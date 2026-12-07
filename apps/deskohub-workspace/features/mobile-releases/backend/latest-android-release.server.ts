@@ -1,13 +1,14 @@
 import "server-only";
 
-import { Effect, type Option } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import type { AndroidRelease } from "../android-release";
 import {
   findLatestAndroidRelease,
-  type MobileReleaseLookupError,
-} from "./android-release-lookup";
+  MobileReleaseLookupError,
+} from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
+import type { AndroidRelease } from "@deskohub/workspace-domain/features/mobile/android-release";
+import { Effect, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
+import { withMobileTransport } from "@/shared/rpc/mobile-transport.server";
 import {
   type AndroidReleaseSnapshot,
   failedLookupLifetime,
@@ -16,8 +17,8 @@ import {
   toAndroidReleaseSnapshot,
 } from "./android-release-snapshot";
 
-export type { AndroidRelease } from "../android-release";
-export { MobileReleaseLookupError } from "./android-release-lookup";
+export { MobileReleaseLookupError } from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
+export type { AndroidRelease } from "@deskohub/workspace-domain/features/mobile/android-release";
 
 /**
  * The latest Android release from GitHub, shared across requests and server
@@ -46,9 +47,13 @@ async function loadSharedLatestAndroidRelease(): Promise<AndroidReleaseSnapshot>
 
   return await readSharedSnapshot(
     "mobile-releases.latest-android.load",
-    findLatestAndroidRelease().pipe(
-      Effect.map(toAndroidReleaseSnapshot),
-      Effect.provide(FetchHttpClient.layer)
+    withMobileTransport(
+      findLatestAndroidRelease().pipe(Effect.provide(FetchHttpClient.layer)),
+      (client) =>
+        client.latestAndroidRelease().pipe(Effect.map(Option.fromNullishOr))
+    ).pipe(
+      Effect.mapError(MobileReleaseLookupError.fromCause),
+      Effect.map(toAndroidReleaseSnapshot)
     ),
     {
       complete: { lifetime: releaseLifetime },

@@ -1,20 +1,18 @@
 "use client";
 
-import { getName } from "country-list";
-import { Info } from "lucide-react";
-import { useSyncExternalStore } from "react";
-import { type FieldPathByValue, useFormContext } from "react-hook-form";
-import {
-  type InvoiceBuyerAddressInput,
-  invoiceCountryCodes,
-} from "@/features/accounting/billing-identity";
-import { type Locale, m } from "@/features/i18n";
+import type { InvoiceBuyerAddressInput } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import { invoiceCountryCodes } from "@deskohub/workspace-domain/features/accounting/billing-identity-schema";
 import {
   defaultReservationBillingSelection,
   emptyBusinessBillingSelection,
   emptyRequestedPersonalBillingSelection,
   type ReservationBillingSelectionInput,
-} from "@/features/reservation/reservation-billing";
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { getName } from "country-list";
+import { Info } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { type FieldPathByValue, useFormContext } from "react-hook-form";
+import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
@@ -148,7 +146,7 @@ export function ReservationBillingFields({
             {invoiceRequested && (
               <section
                 aria-labelledby="reservation-billing-details-heading"
-                className="mt-5 space-y-5 rounded-[1.4rem] border border-navy-blue/10 bg-navy-blue/2.5 p-4 sm:p-5"
+                className="mt-5 space-y-5 rounded-tile border border-navy-blue/10 bg-navy-blue/2.5 p-4 sm:p-5"
               >
                 <h3
                   className="text-sm font-semibold uppercase tracking-[0.14em] text-navy-blue/72"
@@ -205,28 +203,28 @@ export function ReservationBillingAddressFields({
       <BillingTextField
         autoComplete="address-line1"
         label={m.reservationBillingAddressLine1Label({}, { locale })}
-        name={`${address}.line1` as BillingFieldName}
+        name={`${address}.line1` as const}
       />
       <BillingTextField
         autoComplete="address-line2"
         label={m.reservationBillingAddressLine2Label({}, { locale })}
-        name={`${address}.line2` as BillingFieldName}
+        name={`${address}.line2` as const}
         optional
       />
       <BillingTextField
         autoComplete="address-level2"
         label={m.reservationBillingCityLabel({}, { locale })}
-        name={`${address}.city` as BillingFieldName}
+        name={`${address}.city` as const}
       />
       <BillingTextField
         autoComplete="postal-code"
         label={m.reservationBillingPostalCodeLabel({}, { locale })}
-        name={`${address}.postalCode` as BillingFieldName}
+        name={`${address}.postalCode` as const}
       />
       <BillingCountryField
         label={m.reservationBillingCountryLabel({}, { locale })}
         locale={locale}
-        name={`${address}.country` as BillingFieldName}
+        name={`${address}.country` as const}
       />
     </div>
   );

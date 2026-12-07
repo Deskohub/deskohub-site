@@ -57,6 +57,7 @@ export const passPeriodLabel = (
 
 export function PassPurchaseReview({
   quote,
+  showEarlyStart,
   recipient,
   buyer,
   checked,
@@ -67,6 +68,7 @@ export function PassPurchaseReview({
   locale,
 }: {
   readonly quote: CustomerPassPurchase;
+  readonly showEarlyStart: boolean;
   readonly recipient: string | undefined;
   readonly buyer: string;
   readonly checked: boolean;
@@ -83,12 +85,10 @@ export function PassPurchaseReview({
     entryPack ? product.tier : product.selection.tier,
     locale
   );
+  const days = daysBetween(validFrom, lastUsableDate) + 1;
   const units = entryPack
     ? passEntryLabel(product.size, locale)
-    : m.pass_purchase_days(
-        { count: String(daysBetween(validFrom, lastUsableDate) + 1) },
-        { locale }
-      );
+    : m.pass_purchase_days({ count: String(days) }, { locale });
   const monitors =
     product.kind === "unlimited" &&
     product.selection.tier === "reserved-desk-workstation"
@@ -145,6 +145,11 @@ export function PassPurchaseReview({
           last
         />
       </Card>
+      {!entryPack && (
+        <Text variant="bodySmall" tone="muted">
+          {m.pass_purchase_membership_terms({ days }, { locale })}
+        </Text>
+      )}
       <BookingSectionHeading title={m.pass_purchase_price({}, { locale })} />
       <Card padding="none">
         <ReviewRow
@@ -184,6 +189,7 @@ export function PassPurchaseReview({
       />
       <PassPurchaseAgreement
         disclosure={disclosure}
+        showEarlyStart={showEarlyStart}
         checked={checked}
         disabled={busy}
         onToggle={onToggle}

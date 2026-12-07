@@ -31,6 +31,7 @@ export const recordReservationIntent = Effect.fn("E2E.recordReservationIntent")(
     readonly owner: ReservationIntent["owner"];
     readonly startDate: Date;
     readonly endDate: Date;
+    readonly requestedAt?: string;
   }) {
     const context = yield* Effect.serviceOption(E2ERunContextService);
     // Unit tests without a real run context create no campaign evidence.
@@ -43,7 +44,8 @@ export const recordReservationIntent = Effect.fn("E2E.recordReservationIntent")(
       !caseId ||
       !reservationIntentJournalPath(caseId) ||
       !journal ||
-      ("email" in input.owner && !isTestEmailAddress(input.owner.email)) ||
+      ("email" in input.owner &&
+        (!input.owner.email || !isTestEmailAddress(input.owner.email))) ||
       !Number.isFinite(input.startDate.getTime()) ||
       !Number.isFinite(input.endDate.getTime()) ||
       input.endDate.getTime() <= input.startDate.getTime()
@@ -57,6 +59,9 @@ export const recordReservationIntent = Effect.fn("E2E.recordReservationIntent")(
       owner: input.owner,
       startDate: input.startDate.toISOString(),
       endDate: input.endDate.toISOString(),
+      ...(input.requestedAt === undefined
+        ? {}
+        : { requestedAt: input.requestedAt }),
     };
     yield* tryWorkspaceE2EPromise("persist reservation intent", async () => {
       if (!(await readReservationJournal(journal))) {
@@ -69,10 +74,14 @@ export const recordReservationIntent = Effect.fn("E2E.recordReservationIntent")(
 );
 
 export const recordCheckoutIntent = (data: CheckoutData) => {
-  let selected: CheckoutData["meetingRoom"] | CheckoutData["office"];
+  let selected:
+    | CheckoutData["meetingRoom"]
+    | CheckoutData["office"]
+    | CheckoutData["table"];
   const kind = data.expectedReservationDetails.kind;
   if (kind === "meeting-room") selected = data.meetingRoom;
   if (kind === "office") selected = data.office;
+  if (kind === "table") selected = data.table;
   if (kind !== "cowork" && !selected) {
     return Effect.fail(
       workspaceE2EError("Reservation interval coverage is unknown")
@@ -89,7 +98,10 @@ export const recordCheckoutIntent = (data: CheckoutData) => {
 
 export const recordReservationResult = (
   recorded: Effect.Success<ReturnType<typeof recordReservationIntent>>,
-  result: Pick<ReservationIntent, "orderId" | "reservationId">
+  result: Pick<
+    ReservationIntent,
+    "orderId" | "reservationId" | "paymentStartedAt" | "paymentFulfilledAt"
+  >
 ) =>
   recorded
     ? tryWorkspaceE2EPromise("persist reservation result", () =>
@@ -109,7 +121,7 @@ export const reservationIntentJournalPath = (caseId: string) => {
       `${caseId}.json`
     );
   }
-  if ((workspaceE2EAccountCaseIds as readonly string[]).includes(caseId)) {
+  if (workspaceE2EAccountCaseIds.some((id) => id === caseId)) {
     return resolve(
       workspaceDir,
       "e2e-artifacts/checkout/account-journals",

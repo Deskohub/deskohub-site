@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { createServer } from "node:http";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Duration, Effect, Fiber, Layer, Predicate, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -49,14 +50,19 @@ const runWithService = <A, E>(
   return Effect.runPromise(effect.pipe(Effect.provide(serviceLayer)));
 };
 
-const mockNexiFetch = (response: Response) => {
-  const fetchMock = mock(
-    async (_input: RequestInfo | URL, _init?: RequestInit) => response.clone()
-  );
-  return fetchMock as unknown as typeof globalThis.fetch & typeof fetchMock;
+type FetchCall = [RequestInfo | URL, RequestInit?];
+
+const mockFetch = (handler: (...call: FetchCall) => Promise<Response>) =>
+  Object.assign(mock(handler), { preconnect: globalThis.fetch.preconnect });
+
+const firstFetchCall = (fetchMock: ReturnType<typeof mockFetch>) => {
+  const [call] = fetchMock.mock.calls;
+  if (call === undefined) throw new Error("Expected a Nexi request.");
+  return call;
 };
 
-type FetchCall = [RequestInfo | URL, RequestInit?];
+const mockNexiFetch = (response: Response) =>
+  mockFetch(async () => response.clone());
 
 const getUrl = ([input]: FetchCall) =>
   input instanceof Request ? input.url : String(input);
@@ -74,6 +80,94 @@ const readJsonBody = async ([input, init]: FetchCall) => {
     init?.body ?? (input instanceof Request ? input.clone().body : null);
   return JSON.parse(await new Response(body).text());
 };
+
+const createHostedPageAgainst = (baseUrl: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const nexi = yield* NexiService;
+      return yield* Effect.flip(
+        nexi.createHostedPaymentPage({
+          orderId: nexiOrderId("socket-test-order"),
+          correlationId: nexiCorrelationId("socket-test-correlation"),
+          amount: "5000",
+          currency: "CZK",
+          locale: "en-US",
+          resultUrl: "https://example.test/result",
+          cancelUrl: "https://example.test/cancel",
+          notificationUrl: "https://example.test/webhook",
+          customer: { name: "Synthetic customer" },
+        })
+      );
+    }).pipe(
+      Effect.provide(
+        NexiService.Live.pipe(
+          Layer.provide(
+            Layer.succeed(NexiRuntimeConfig, { ...config, baseUrl })
+          )
+        )
+      )
+    )
+  );
+
+const tcpAddress = Schema.decodeUnknownSync(
+  Schema.Struct({ port: Schema.Number })
+);
+
+describe("Nexi hosted payment single-dispatch transport", () => {
+  test("recognizes connection refusal on localhost", async () => {
+    const server = createServer();
+    await new Promise<void>((ready) => server.listen(0, ready));
+    const address = tcpAddress(server.address());
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(
+      await createHostedPageAgainst(`http://localhost:${address.port}`)
+    ).toMatchObject({
+      _tag: "NetworkError",
+      requestNotSent: true,
+    });
+  });
+
+  test.each([302, 421, "reset"] as const)(
+    "does not replay a dispatched POST after %s",
+    async (outcome) => {
+      let requests = 0;
+      const server = createServer((request, response) => {
+        requests++;
+        request.resume();
+        request.on("end", () => {
+          if (outcome === "reset") {
+            request.socket.destroy();
+            return;
+          }
+          response.writeHead(outcome, {
+            location: "http://127.0.0.1:1",
+            connection: "close",
+          });
+          response.end();
+        });
+      });
+      await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+      try {
+        const address = tcpAddress(server.address());
+        const error = await createHostedPageAgainst(
+          `http://127.0.0.1:${address.port}`
+        );
+        expect(requests).toBe(1);
+        if (outcome === "reset") {
+          expect(error._tag).toBe("NetworkError");
+          expect(error).not.toHaveProperty("requestNotSent");
+        } else {
+          expect(error).toMatchObject({
+            _tag: "ExternalAPIError",
+            statusCode: outcome,
+          });
+        }
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  );
+});
 
 describe("NexiService hosted payment pages", () => {
   test("builds and sends the hosted-page request", async () => {
@@ -110,7 +204,7 @@ describe("NexiService hosted payment pages", () => {
       fetchMock
     );
 
-    const call = fetchMock.mock.calls[0] as FetchCall;
+    const call = firstFetchCall(fetchMock);
     expect(getUrl(call)).toBe(
       "https://nexi.example.test/api/phoenix-0.0/psp/api/v1/orders/hpp"
     );
@@ -186,9 +280,7 @@ describe("NexiService hosted payment pages", () => {
   ])(
     "does not resend hosted payment page creation after %s",
     async (_label, respond) => {
-      const fetchMock = mock(
-        async (_input: RequestInfo | URL, _init?: RequestInit) => respond()
-      ) as unknown as typeof globalThis.fetch & ReturnType<typeof mock>;
+      const fetchMock = mockFetch(async () => respond());
 
       const result = await runWithService(
         Effect.gen(function* () {
@@ -218,11 +310,11 @@ describe("NexiService hosted payment pages", () => {
 describe("NexiService verifyPaymentOutcome", () => {
   test("retries an order lookup after a provider 5xx", async () => {
     let calls = 0;
-    const fetchMock = mock(async () =>
+    const fetchMock = mockFetch(async () =>
       calls++ === 0
         ? Response.json({}, { status: 503 })
         : Response.json({ orderId: "order-id", operations: [] })
-    ) as unknown as typeof globalThis.fetch & ReturnType<typeof mock>;
+    );
 
     await runWithService(
       Effect.gen(function* () {
@@ -464,7 +556,7 @@ describe("NexiService verifyPaymentOutcome", () => {
   });
 
   test("stops retrying an unanswered order lookup at its deadline", async () => {
-    const fetchMock = mock(
+    const fetchMock = mockFetch(
       (_input: RequestInfo | URL, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
@@ -497,7 +589,7 @@ describe("NexiService verifyPaymentOutcome", () => {
           result: finished ? yield* Fiber.join(lookup) : undefined,
         };
       }).pipe(Effect.provide(TestClock.layer())),
-      fetchMock as unknown as typeof globalThis.fetch
+      fetchMock
     );
 
     expect(finished).toBe(true);
@@ -515,7 +607,7 @@ describe("NexiService verifyPaymentOutcome", () => {
 
 describe("NexiService verifyPaymentOutcome evidence", () => {
   const verify = (
-    order: unknown,
+    order: Schema.Json,
     input: { readonly currency?: "CZK" | "EUR" } = { currency: "CZK" }
   ) =>
     runWithService(
@@ -697,7 +789,7 @@ describe("NexiService verifyPaymentOutcome evidence", () => {
 
 describe("NexiService request retries", () => {
   test("gives up on an unanswered order lookup within its worst-case duration", async () => {
-    const fetchMock = mock(
+    const fetchMock = mockFetch(
       (_input: RequestInfo | URL, init?: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
@@ -723,7 +815,7 @@ describe("NexiService request retries", () => {
         }
         return { elapsedMilliseconds, result: yield* Fiber.join(lookup) };
       }).pipe(Effect.provide(TestClock.layer())),
-      fetchMock as unknown as typeof globalThis.fetch
+      fetchMock
     );
 
     expect(result).toMatchObject({ failure: { _tag: "NetworkError" } });
@@ -835,7 +927,7 @@ describe("NexiService administration reads", () => {
     expect(JSON.stringify(result)).not.toContain("securityToken");
     expect(JSON.stringify(result)).not.toContain("customerInfo");
     expect(JSON.stringify(result)).not.toContain("paymentInstrumentInfo");
-    expect(getUrl(fetchMock.mock.calls[0] as FetchCall)).toBe(
+    expect(getUrl(firstFetchCall(fetchMock))).toBe(
       "https://nexi.example.test/api/phoenix-0.0/psp/api/v1/orders/order%23id"
     );
   });
@@ -962,11 +1054,11 @@ describe("NexiService administration reads", () => {
         currency: "CZK",
       },
     ]);
-    const url = new URL(getUrl(fetchMock.mock.calls[0] as FetchCall));
+    const url = new URL(getUrl(firstFetchCall(fetchMock)));
     expect(url.pathname).toBe("/api/phoenix-0.0/psp/api/v1/operations");
-    expect(
-      getHeader(fetchMock.mock.calls[0] as FetchCall, "Correlation-Id")
-    ).toBe("correlation-id");
+    expect(getHeader(firstFetchCall(fetchMock), "Correlation-Id")).toBe(
+      "correlation-id"
+    );
   });
 
   test("gets one sanitized operation by encoded ID", async () => {
@@ -1003,7 +1095,7 @@ describe("NexiService administration reads", () => {
       amount: "5000",
       currency: "CZK",
     });
-    expect(getUrl(fetchMock.mock.calls[0] as FetchCall)).toBe(
+    expect(getUrl(firstFetchCall(fetchMock))).toBe(
       "https://nexi.example.test/api/phoenix-0.0/psp/api/v1/operations/operation%23id"
     );
   });

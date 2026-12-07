@@ -3,15 +3,15 @@ import { NoReservationInvitees } from "@/features/reservation-invitees/backend/r
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
-import { DotyposService } from "@deskohub/dotypos";
+import { DotyposService, DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Duration, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { InviteeEmail } from "@/features/office/office-people";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import type { WorkspaceReservation } from "@/features/reservation/backend/workspace-reservation.repository";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
@@ -49,7 +49,7 @@ const testInstant = (value = "2026-06-01T10:00:00Z") =>
   Temporal.Instant.from(value);
 
 const makeReservation = <Overrides extends object>(overrides?: Overrides) => ({
-  id: "reservation-provider-return",
+  id: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
   checkoutSessionKey: "session-key",
   checkoutAttemptKey: "attempt-key",
   correlationId: "correlation-id",
@@ -88,7 +88,7 @@ const makePaymentAttempt = <Overrides extends object>(
   overrides?: Overrides
 ) => ({
   id: "attempt-provider-return",
-  workspaceReservationId: "reservation-provider-return",
+  workspaceReservationId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
   provider: "nexi",
   providerOrderId: "provider-order-id",
   securityToken: null,
@@ -145,10 +145,10 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
-    const orderId = "reservation-provider-return";
+    const orderId = "0198c1a2-cc76-7c23-83b3-0a10457ef2cb";
     const finalizePendingProviderPayment = mock(() =>
       Effect.succeed("paid" as const)
     );
@@ -177,7 +177,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -204,7 +204,7 @@ describe("CheckoutStatusService", () => {
     expect(status.status).toBe("fulfilled");
   });
 
-  test("reports a review account's sandbox order the ledger doesn't hold", async () => {
+  test("reports a review account's sandbox order the ledger doesn't hold, refreshed or not", async () => {
     const { CheckoutStatusService } = await import("./checkout-status.service");
     const { ProviderPaymentFinalizationService } = await import(
       "../payment/provider-payment-finalization.service"
@@ -213,7 +213,7 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
     const orderId = "review-sample-order";
@@ -229,19 +229,27 @@ describe("CheckoutStatusService", () => {
     const sandboxLookup = mock(() =>
       Effect.succeed(Option.some(sandboxStatus))
     );
+    // A sample has no order of its own, so no provider payment to finalize.
+    const finalizePendingProviderPayment = mock(() => Effect.die("not used"));
 
-    const status = await Effect.gen(function* () {
+    const statuses = await Effect.gen(function* () {
       const service = yield* CheckoutStatusService;
-      return yield* service.getStatus({ orderId, returnOutcome: "unknown" });
+      const lookup = { orderId, returnOutcome: "unknown" } as const;
+      return [
+        yield* service.getStatus(lookup),
+        yield* service.refreshStatus(lookup),
+      ];
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
           Layer.provide(
             Layer.mergeAll(
-              Layer.mock(ProviderPaymentFinalizationService, {}),
+              Layer.mock(ProviderPaymentFinalizationService, {
+                finalizePendingProviderPayment,
+              }),
               Layer.mock(WorkspaceReservationRepository, {
                 findById: mock(() => Effect.succeed(null)),
               }),
@@ -257,11 +265,12 @@ describe("CheckoutStatusService", () => {
       Effect.runPromise
     );
 
-    expect(status).toEqual(sandboxStatus);
+    expect(statuses).toEqual([sandboxStatus, sandboxStatus]);
     expect(sandboxLookup).toHaveBeenCalledWith({
       orderId,
       returnOutcome: "unknown",
     });
+    expect(finalizePendingProviderPayment).not.toHaveBeenCalled();
   });
 
   test("renders the stored status without late-payment recovery after refresh finds terminal payment", async () => {
@@ -273,10 +282,10 @@ describe("CheckoutStatusService", () => {
       "../repositories/payment-attempt.repository"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
 
-    const orderId = "reservation-provider-return";
+    const orderId = "0198c1a2-cc76-7c23-83b3-0a10457ef2cb";
     const startRecoveryIfSettled = mock(() =>
       Effect.succeed("not_applicable" as const)
     );
@@ -309,7 +318,7 @@ describe("CheckoutStatusService", () => {
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -347,7 +356,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -434,12 +443,12 @@ describe("CheckoutStatusService", () => {
       Effect.gen(function* () {
         const service = yield* CheckoutStatusService;
         return yield* service.getStatus({
-          orderId: "reservation-provider-return",
+          orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
           returnOutcome: "success",
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -460,6 +469,7 @@ describe("CheckoutStatusService", () => {
       );
 
     const status = await loadStatus(true);
+    expect(status).not.toHaveProperty("supportContactPrefill");
 
     expect(status).toMatchObject({
       kind: "cowork",
@@ -491,7 +501,7 @@ describe("CheckoutStatusService", () => {
     expect(JSON.stringify(status)).not.toContain("phone");
     expect(JSON.stringify(status)).not.toContain("message");
     expect(paymentAttempts.findDisplayableForReservation).toHaveBeenCalledWith({
-      workspaceReservationId: "reservation-provider-return",
+      workspaceReservationId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
       activePaymentAttemptId: "attempt-provider-return",
       paymentState: "paid",
     });
@@ -518,13 +528,13 @@ describe("CheckoutStatusService", () => {
     expect(getTables).toHaveBeenCalledTimes(3);
   });
 
-  test("uses the shared Open Space table list instead of its assigned table", async () => {
+  test("uses the Open Space table list with overlapping Team Tables removed", async () => {
     const { CheckoutStatusService } = await import("./checkout-status.service");
     const { ProviderPaymentFinalizationService } = await import(
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -547,6 +557,9 @@ describe("CheckoutStatusService", () => {
           })
         )
       ),
+      selectTeamTableDotyposReservationIds: () =>
+        Effect.succeed(["synthetic-team-booking"]),
+      selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
     };
     const paymentAttempts = {
       findDisplayableForReservation: mock(() =>
@@ -556,6 +569,7 @@ describe("CheckoutStatusService", () => {
     const finalization: ProviderPaymentFinalizationServiceType = {
       finalizePendingProviderPayment: mock(() => Effect.die("not used")),
     };
+    let overlapAvailable = true;
     const dotypos = makeDotypos({
       getReservationWithoutCustomer: mock(() =>
         Effect.succeed({
@@ -568,6 +582,25 @@ describe("CheckoutStatusService", () => {
           status: "CONFIRMED",
         })
       ),
+      listActiveReservationsOverlapping: () =>
+        overlapAvailable
+          ? Effect.succeed([
+              {
+                _cloudId: "cloud-id",
+                _branchId: "branch-id",
+                id: "synthetic-team-booking",
+                _tableId: "open-space-12",
+                status: "CONFIRMED",
+                startDate: "2026-06-20T08:00:00.000Z",
+                endDate: "2026-06-20T10:00:00.000Z",
+              },
+            ])
+          : Effect.fail(
+              new DotyposUnavailable({
+                operation: "listActiveReservationsOverlapping",
+                reason: "timeout",
+              })
+            ),
       getTables: mock(() =>
         Effect.succeed([
           {
@@ -646,38 +679,40 @@ describe("CheckoutStatusService", () => {
       ),
     });
 
-    const status = await Effect.gen(function* () {
-      const service = yield* CheckoutStatusService;
-      return yield* service.getStatus({
-        orderId: "reservation-provider-return",
-        returnOutcome: "success",
-      });
-    }).pipe(
-      Effect.provide(
-        CheckoutStatusService.Default.pipe(
-          Layer.provide(testReservationPaymentWindow()),
-          Layer.provide(NoReservationInvitees),
-          Layer.provide(observePaymentPagesAs("unknown").layer),
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(ProviderPaymentFinalizationService, finalization),
-              Layer.mock(WorkspaceReservationRepository, reservations),
-              Layer.mock(PaymentAttemptRepository, paymentAttempts),
-              reviewSandboxLayer,
-              dotyposLayer(dotypos),
-              noLatePaymentLayer(),
-              SeatingMapReleaseGate.fromDecision(false)
+    const loadStatus = () =>
+      Effect.gen(function* () {
+        const service = yield* CheckoutStatusService;
+        return yield* service.getStatus({
+          orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
+          returnOutcome: "success",
+        });
+      }).pipe(
+        Effect.provide(
+          CheckoutStatusService.Configured.pipe(
+            Layer.provide(testReservationPaymentWindow()),
+            Layer.provide(NoReservationInvitees),
+            Layer.provide(observePaymentPagesAs("unknown").layer),
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ProviderPaymentFinalizationService, finalization),
+                Layer.mock(WorkspaceReservationRepository, reservations),
+                Layer.mock(PaymentAttemptRepository, paymentAttempts),
+                reviewSandboxLayer,
+                dotyposLayer(dotypos),
+                noLatePaymentLayer(),
+                SeatingMapReleaseGate.fromDecision(false)
+              )
             )
           )
-        )
-      ),
-      Effect.runPromise
-    );
+        ),
+        Effect.runPromise
+      );
 
+    const status = await loadStatus();
     expect(status).toMatchObject({
       kind: "cowork",
       status: "fulfilled",
-      table: { mode: "shared", name: "9-12, 15, 16" },
+      table: { mode: "shared", name: "9-11, 15, 16" },
       summary: {
         kind: "cowork",
         entryTier: "open-space",
@@ -686,6 +721,14 @@ describe("CheckoutStatusService", () => {
     });
     expect(status.table?.name).not.toContain("Assigned-only sentinel");
     expect(status.table?.name).not.toContain("Monitored sentinel");
+
+    overlapAvailable = false;
+    const degraded = await loadStatus();
+    expect(degraded).toMatchObject({
+      status: status.status,
+      summary: status.summary,
+    });
+    expect(degraded.table).toBeUndefined();
   });
 
   const getMeetingRoomStatus = async ({
@@ -703,7 +746,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -761,12 +804,12 @@ describe("CheckoutStatusService", () => {
     return await Effect.gen(function* () {
       const service = yield* CheckoutStatusService;
       return yield* service.getStatus({
-        orderId: "reservation-provider-return",
+        orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
         returnOutcome: "success",
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -843,11 +886,13 @@ describe("CheckoutStatusService", () => {
   });
 
   test.each([
-    ["readable", "3", 3],
-    ["unreadable", "abc", undefined],
+    ["office", "readable", "3", 3],
+    ["office", "unreadable", "abc", undefined],
+    ["table", "readable", "4", 4],
+    ["table", "unreadable", "abc", 4],
   ] as const)(
-    "reconstructs office dates and seats from Dotypos with %s seats",
-    async (_readability, seats, expectedSeats) => {
+    "reconstructs %s dates and seats with %s Dotypos seats",
+    async (kind, _readability, seats, expectedSeats) => {
       const { CheckoutStatusService } = await import(
         "./checkout-status.service"
       );
@@ -855,7 +900,7 @@ describe("CheckoutStatusService", () => {
         "../payment/provider-payment-finalization.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { PaymentAttemptRepository } = await import(
         "../repositories/payment-attempt.repository"
@@ -865,7 +910,10 @@ describe("CheckoutStatusService", () => {
         findById: mock(() =>
           Effect.succeed(
             makeReservation({
-              reservationDetails: { kind: "office" },
+              reservationDetails:
+                kind === "table"
+                  ? { kind, seats: 4, durationMinutes: 45 }
+                  : { kind },
               productTier: null,
               productCoffee: false,
               productMonitorOption: null,
@@ -883,14 +931,18 @@ describe("CheckoutStatusService", () => {
       const finalization: ProviderPaymentFinalizationServiceType = {
         finalizePendingProviderPayment: mock(() => Effect.die("not used")),
       };
+      const startsAt =
+        kind === "table" ? "2026-06-12T09:15:00Z" : "2026-06-11T22:00:00Z";
+      const endsAt =
+        kind === "table" ? "2026-06-12T10:00:00Z" : "2026-06-14T22:00:00Z";
       const dotypos = makeDotypos({
         getReservationWithoutCustomer: mock(() =>
           Effect.succeed({
             id: "dotypos-reservation-id",
             _customerId: "customer-id",
-            _tableId: "office-table",
-            startDate: "2026-06-11T22:00:00.000Z",
-            endDate: "2026-06-14T22:00:00.000Z",
+            _tableId: `${kind}-table`,
+            startDate: startsAt,
+            endDate: endsAt,
             seats,
             status: "CONFIRMED",
           })
@@ -900,12 +952,12 @@ describe("CheckoutStatusService", () => {
       const status = await Effect.gen(function* () {
         const service = yield* CheckoutStatusService;
         return yield* service.getStatus({
-          orderId: "reservation-provider-return",
+          orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
           returnOutcome: "success",
         });
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow()),
             Layer.provide(NoReservationInvitees),
             Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -925,26 +977,22 @@ describe("CheckoutStatusService", () => {
         Effect.runPromise
       );
 
-      expect(status.kind).toBe("office");
+      expect(status.kind).toBe(kind);
       if (expectedSeats === undefined) {
         expect(status.summary).toBeUndefined();
         return;
       }
       expect(status).toMatchObject({
-        kind: "office",
+        kind,
         status: "fulfilled",
         summary: {
-          kind: "office",
+          kind,
           seats: expectedSeats,
           price: { value: 55_000, exponent: 2, currency: "CZK" },
         },
       });
-      expect(status.summary?.reservedFrom.toString()).toBe(
-        "2026-06-11T22:00:00Z"
-      );
-      expect(status.summary?.reservedUntil.toString()).toBe(
-        "2026-06-14T22:00:00Z"
-      );
+      expect(status.summary?.reservedFrom.toString()).toBe(startsAt);
+      expect(status.summary?.reservedUntil.toString()).toBe(endsAt);
     }
   );
 
@@ -1003,7 +1051,7 @@ describe("CheckoutStatusService", () => {
         "../payment/provider-payment-finalization.service"
       );
       const { WorkspaceReservationRepository } = await import(
-        "@/features/reservation/backend/workspace-reservation.repository"
+        "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
       );
       const { PaymentAttemptRepository } = await import(
         "../repositories/payment-attempt.repository"
@@ -1026,7 +1074,7 @@ describe("CheckoutStatusService", () => {
             },
             {
               orderId: workspaceReservationIdSchema.make(
-                "reservation-provider-return"
+                "0198c1a2-cc76-7c23-83b3-0a10457ef2cb"
               ),
               returnOutcome: "success",
               locale: "en-US",
@@ -1035,7 +1083,7 @@ describe("CheckoutStatusService", () => {
           );
         }
         const lookup = {
-          orderId: "reservation-provider-return",
+          orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
           returnOutcome: "success",
           ...(includeSupportContact !== undefined && { includeSupportContact }),
         } as const;
@@ -1044,7 +1092,7 @@ describe("CheckoutStatusService", () => {
           : service.getStatus(lookup);
       }).pipe(
         Effect.provide(
-          CheckoutStatusService.Default.pipe(
+          CheckoutStatusService.Configured.pipe(
             Layer.provide(testReservationPaymentWindow(sharedWindowExpiresAt)),
             Layer.provide(invitees),
             Layer.provide(provider.layer),
@@ -1150,7 +1198,9 @@ describe("CheckoutStatusService", () => {
             ),
         });
         const order = {
-          id: workspaceReservationIdSchema.make("reservation-provider-return"),
+          id: workspaceReservationIdSchema.make(
+            "0198c1a2-cc76-7c23-83b3-0a10457ef2cb"
+          ),
           reservationDetails: { kind: "office", seats: 2 },
           officeContactAttends: true,
           reservationState,
@@ -1189,11 +1239,81 @@ describe("CheckoutStatusService", () => {
           includeSupportContact: false,
           refreshedAs: "terminal",
         });
+        expect(apiStatus).not.toHaveProperty("supportContactPrefill");
         expect(apiStatus).toMatchObject({
-          supportContactPrefill: undefined,
           people: { resendable, invitees: [{ email }] },
         });
         expect(dotypos.getCustomer).not.toHaveBeenCalled();
+      }
+    );
+
+    test.each([
+      { offset: -1, contactAttends: true, seats: 3, canAdd: true },
+      { offset: 0, contactAttends: true, seats: 3, canAdd: false },
+      { offset: -1, contactAttends: true, seats: 2, canAdd: false },
+      { offset: -1, contactAttends: false, seats: 2, canAdd: true },
+    ])(
+      "checks Team Table add eligibility at end offset $offset with $seats live seats and contact attending $contactAttends",
+      async ({ offset, contactAttends, seats, canAdd }) => {
+        const start = testInstant("2026-06-20T12:15:00Z");
+        const end = testInstant("2026-06-20T12:45:00Z");
+        const dotypos = makeDotypos({
+          getReservationWithoutCustomer: mock(() =>
+            Effect.succeed({
+              id: "dotypos-reservation-id",
+              _customerId: "customer-id",
+              startDate: start.toString(),
+              endDate: end.toString(),
+              seats: String(seats),
+              status: "CONFIRMED",
+            })
+          ),
+        });
+        const email = InviteeEmail.make(testEmailAddress("status-table-guest"));
+        const invitees = Layer.mock(ReservationInvitees, {
+          findBookedPeople: ({ id }) =>
+            Effect.succeed(
+              Option.some({
+                contactAttends,
+                invitees: [
+                  {
+                    id: reservationInviteeIdSchema.make("table-guest"),
+                    reservationId: id,
+                    position: 0,
+                    email,
+                    lastInvitationSentAt: paidAt,
+                    invitationSendCount: 1,
+                  },
+                ],
+              })
+            ),
+        });
+        const status = await getPaidStatus(
+          end.add({ milliseconds: offset }),
+          {
+            reservationDetails: {
+              kind: "table",
+              seats: 4,
+              durationMinutes: 30,
+            },
+            officeContactAttends: contactAttends,
+            reservationState: "confirmed",
+            fulfillmentState: "fulfilled",
+            fulfilledAt: paidAt,
+          },
+          { dotypos, invitees, webAuthorized: true, refreshedAs: "terminal" }
+        );
+
+        expect(status).toMatchObject({
+          kind: "table",
+          people: { contactAttends, resendable: true, invitees: [{ email }] },
+        });
+        if (status.status === "not_found" || status.kind !== "table") {
+          throw new Error("Expected the Team Table status");
+        }
+        expect(status.inviteeAdditionEndsAt?.toString()).toBe(
+          canAdd ? end.toString() : undefined
+        );
       }
     );
 
@@ -1208,8 +1328,8 @@ describe("CheckoutStatusService", () => {
 
       expect(status).toMatchObject({
         status: "paid_awaiting_delivery",
-        supportContactPrefill: undefined,
       });
+      expect(status).not.toHaveProperty("supportContactPrefill");
       expect(dotypos.getCustomer).not.toHaveBeenCalled();
     });
 
@@ -1450,7 +1570,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1494,12 +1614,12 @@ describe("CheckoutStatusService", () => {
     const status = await Effect.gen(function* () {
       const service = yield* CheckoutStatusService;
       return yield* service.getStatus({
-        orderId: "reservation-provider-return",
+        orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
         returnOutcome: "cancelled",
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1539,7 +1659,7 @@ describe("CheckoutStatusService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1567,12 +1687,12 @@ describe("CheckoutStatusService", () => {
     const status = await Effect.gen(function* () {
       const service = yield* CheckoutStatusService;
       return yield* service.getStatus({
-        orderId: "reservation-provider-return",
+        orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
         returnOutcome: "success",
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1613,7 +1733,7 @@ describe("CheckoutStatusService summary reconstruction", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1622,13 +1742,13 @@ describe("CheckoutStatusService summary reconstruction", () => {
     return Effect.gen(function* () {
       const service = yield* CheckoutStatusService;
       return yield* service.getStatus({
-        orderId: "reservation-provider-return",
+        orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
         returnOutcome: "success",
         includeSupportContact: false,
       });
     }).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -1764,7 +1884,7 @@ describe("CheckoutStatusService retry selection", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { PaymentAttemptRepository } = await import(
       "../repositories/payment-attempt.repository"
@@ -1773,7 +1893,7 @@ describe("CheckoutStatusService retry selection", () => {
     const getStatus = Effect.gen(function* () {
       const service = yield* CheckoutStatusService;
       return yield* service.getStatus({
-        orderId: "reservation-provider-return",
+        orderId: "0198c1a2-cc76-7c23-83b3-0a10457ef2cb",
         returnOutcome: "cancelled",
       });
     });
@@ -1788,7 +1908,7 @@ describe("CheckoutStatusService retry selection", () => {
           }).pipe(Effect.provide(TestClock.layer()))
     ).pipe(
       Effect.provide(
-        CheckoutStatusService.Default.pipe(
+        CheckoutStatusService.Configured.pipe(
           Layer.provide(testReservationPaymentWindow()),
           Layer.provide(NoReservationInvitees),
           Layer.provide(observePaymentPagesAs("unknown").layer),

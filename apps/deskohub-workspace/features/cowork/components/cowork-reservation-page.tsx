@@ -1,3 +1,17 @@
+import {
+  type CoworkEntryPacks,
+  firstEntryPackDate,
+  getEntryPackCoworkTier,
+  type InitialCoworkEntryPack,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import {
+  type CoworkReservationInput,
+  getCoworkReservationDefaultValues,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import { getCoworkPageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { Effect, Layer } from "effect";
 import { redirect } from "next/navigation";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -9,44 +23,36 @@ import {
 } from "@/features/checkout/product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
+import { isTeamTablePageOpenAfterConnection } from "@/features/public-pages/backend/team-table-public-release.server";
 import { isOvernightStayOfferedAfterConnection } from "@/features/reservation/backend/overnight-stay-release-gate.server";
 import { isRememberedCoworkOfferAvailable } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { createReservationPage } from "@/features/reservation/components/create-reservation-page.server";
-import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
-import {
-  type CoworkReservationInput,
-  getCoworkReservationDefaultValues,
-} from "@/features/reservation/cowork-reservation";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
+import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import { reservationCheckoutStepQueryParam } from "@/features/reservation/reservation-checkout-step";
-import { getCoworkPageOfferings } from "@/features/reservation/reservation-page-offerings";
 import {
   coworkReservationPath,
   getCoworkReservationPath,
 } from "@/features/reservation/routes";
 import { getCoworkAvailabilityQueries } from "@/features/reservation/workspace-availability";
+import { preloadTeamTableSeatCapacities } from "@/features/team-table/backend/team-table-capacity-preload.server";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
+import { CardContent } from "@/shared/components/ui/card";
+import { PanelCard } from "@/shared/components/ui/panel-card";
 import { getSearchParam } from "@/shared/utils";
 import { toURLSearchParams } from "@/shared/utils/search-params";
-import { loadCoworkBookingPasses } from "../backend/cowork-booking-passes";
 import {
-  type CoworkEntryPacks,
-  firstEntryPackDate,
-  getEntryPackCoworkTier,
-  type InitialCoworkEntryPack,
-  noCoworkBookingPasses,
-} from "../cowork-entry-packs";
+  loadCoworkCustomerPasses,
+  unreadCoworkCustomerPasses,
+} from "../backend/cowork-customer-passes";
 import {
   CoworkReservationForm,
   CoworkReservationFormFallback,
 } from "./cowork-reservation-form";
+import {
+  buildCoworkTeamTableOffer,
+  type CoworkTeamTableOffer,
+} from "./cowork-team-table-cta";
 
 const withWorkspaceDate = (values: CoworkReservationInput, today: string) =>
   values.date ? values : { ...values, date: today };
@@ -54,8 +60,15 @@ const withWorkspaceDate = (values: CoworkReservationInput, today: string) =>
 type CoworkReservationPageData = {
   readonly entryPackOffered: boolean;
   readonly bookingPasses: CoworkEntryPacks;
+  /**
+   * Whether the form offers passes to buy: not to a customer holding an
+   * active or upcoming Unlimited pass, nor one whose passes couldn't be read.
+   */
+  readonly passPurchaseOffered: boolean;
   /** Whether a Reserved Desk can be booked as an overnight stay. */
   readonly overnightStayOffered: boolean;
+  /** Configured Team Table sizes and minimum base price when enabled. */
+  readonly teamTableOffer?: CoworkTeamTableOffer;
 };
 
 type CoworkPageSelection = CoworkReservationInput & {
@@ -97,7 +110,7 @@ const applyEntryPack = (
       pack.tier === "reserved-desk-workstation"
         ? (values.monitorOption ?? workspaceProductMonitorOptions[0])
         : undefined,
-    stay: entryTier === "reserved-desk" ? values.stay : undefined,
+    stay: canCoworkTierHaveOvernightStay(entryTier) ? values.stay : undefined,
   };
 };
 
@@ -119,14 +132,27 @@ export const coworkReservationPage = createReservationPage({
   fallback: (locale) => <CoworkReservationFormFallback locale={locale} />,
   kind: "cowork",
   loadPageData: async (): Promise<CoworkReservationPageData> => {
-    const [entryPackOffered, overnightStayOffered] = await Promise.all([
-      isCoworkPassesPageOpenAfterConnection(),
-      isOvernightStayOfferedAfterConnection(),
-    ]);
+    const [entryPackOffered, overnightStayOffered, teamTableEnabled] =
+      await Promise.all([
+        isCoworkPassesPageOpenAfterConnection(),
+        isOvernightStayOfferedAfterConnection(),
+        isTeamTablePageOpenAfterConnection(),
+      ]);
+    const teamTableCapacities = teamTableEnabled
+      ? await preloadTeamTableSeatCapacities(
+          "reservation.cowork.load-team-table-sizes"
+        )
+      : null;
+    const teamTableOffer = teamTableCapacities
+      ? buildCoworkTeamTableOffer(teamTableCapacities)
+      : undefined;
     return {
       entryPackOffered,
       bookingPasses: noCoworkBookingPasses,
+      // The form's page data decides per visitor.
+      passPurchaseOffered: false,
       overnightStayOffered,
+      teamTableOffer,
     };
   },
   loadFormPageData: async (pageData, request) => {
@@ -155,7 +181,7 @@ export const coworkReservationPage = createReservationPage({
         redirect(`${bookingPath}?${params}`);
       }
     }
-    const bookingPasses = await loadCoworkBookingPasses(
+    const customerPasses = await loadCoworkCustomerPasses(
       restoredReservation?.entryPack
     ).pipe(
       Effect.provide(
@@ -164,10 +190,10 @@ export const coworkReservationPage = createReservationPage({
       runWorkspaceEffectOrElse("cowork.load-booking-passes", {
         boundary: "page",
         failureCode: "cowork.booking-passes-unavailable",
-        orElse: () => noCoworkBookingPasses,
+        orElse: () => unreadCoworkCustomerPasses,
       })
     );
-    return { ...pageData, bookingPasses };
+    return { ...pageData, ...customerPasses };
   },
   pathname: coworkReservationPath,
   prefillsContact: true,
@@ -298,8 +324,10 @@ export const coworkReservationPage = createReservationPage({
       initialValues={initialValues}
       locale={form.locale}
       overnightStayOffered={form.pageData.overnightStayOffered}
+      passPurchaseOffered={form.pageData.passPurchaseOffered}
       replacementToken={form.replacementToken}
       submittedCode={form.submittedCode}
+      teamTableOffer={form.pageData.teamTableOffer}
       today={form.today}
     />
   ),
@@ -307,12 +335,12 @@ export const coworkReservationPage = createReservationPage({
 
 export function CoworkOfferReplaced({ locale }: { readonly locale: Locale }) {
   return (
-    <Card className="relative overflow-hidden rounded-4xl border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm">
-      <CardHeader className="space-y-3 pb-6">
-        <CardTitle as="h2" className="text-3xl sm:text-[2.35rem]">
+    <PanelCard padding="none" size="hero">
+      <div className="space-y-3 p-6">
+        <h2 className="text-3xl text-navy-blue sm:text-hero-title">
           {m.reservationValidationCoworkOfferReplaced({}, { locale })}
-        </CardTitle>
-      </CardHeader>
+        </h2>
+      </div>
       <CardContent>
         <Button asChild size="xl" caps fullWidth>
           <a href={getCoworkReservationPath(locale)}>
@@ -320,6 +348,6 @@ export function CoworkOfferReplaced({ locale }: { readonly locale: Locale }) {
           </a>
         </Button>
       </CardContent>
-    </Card>
+    </PanelCard>
   );
 }

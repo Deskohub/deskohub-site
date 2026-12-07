@@ -1,10 +1,15 @@
-import { brandFontVariation } from "@deskohub/brand-tokens";
 import Minus from "lucide-react-native/icons/minus";
 import Plus from "lucide-react-native/icons/plus";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconComponent } from "../../ui/icon";
 import { Text } from "../../ui/text";
-import { color, space, touchTarget, typeScale } from "../../ui/tokens";
+import {
+  color,
+  fontVariation,
+  space,
+  touchTarget,
+  typeScale,
+} from "../../ui/tokens";
 import { stepperModel } from "./stepper-model";
 
 /** How the line under a stepper's label reads: grey, or in warning ink at a limit. */
@@ -151,7 +156,7 @@ const styles = StyleSheet.create({
   hint: { ...typeScale.bodySmall, color: color.ink2 },
   warning: {
     color: color.warningInk,
-    fontVariationSettings: brandFontVariation(500),
+    fontVariationSettings: fontVariation(500),
     fontWeight: "500",
   },
   controls: {
@@ -179,7 +184,7 @@ const styles = StyleSheet.create({
   value: {
     ...typeScale.title,
     color: color.navy,
-    fontVariationSettings: brandFontVariation(700),
+    fontVariationSettings: fontVariation(700),
     fontWeight: "700",
     lineHeight: 24,
     minWidth: 36,

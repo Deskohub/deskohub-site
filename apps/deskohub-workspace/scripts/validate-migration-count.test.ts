@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { Schema } from "effect";
+import { readJsonFile } from "@/shared/testing/json-file.test-utils";
 import { parseWorkflow, workflowStepRuns } from "./shared/workflow-contract";
 import { assertValidMigrationCount } from "./validate-migration-count";
 
@@ -21,16 +22,17 @@ test("regenerates Workspace migrations in CI before accepting them", () => {
   const workflow = parseWorkflow(
     resolve(import.meta.dir, "../../../.github/workflows/workspace-tests.yml")
   );
-  const turbo = JSON.parse(
-    readFileSync(resolve(import.meta.dir, "../turbo.json"), "utf8")
-  ) as {
-    readonly tasks: {
-      readonly "db:generate": {
-        readonly dependsOn: readonly string[];
-        readonly env: readonly string[];
-      };
-    };
-  };
+  const turbo = readJsonFile(
+    Schema.Struct({
+      tasks: Schema.Struct({
+        "db:generate": Schema.Struct({
+          dependsOn: Schema.Array(Schema.String),
+          env: Schema.Array(Schema.String),
+        }),
+      }),
+    }),
+    resolve(import.meta.dir, "../turbo.json")
+  );
 
   expect(turbo.tasks["db:generate"].dependsOn).toContain("i18n:compile");
   expect(turbo.tasks["db:generate"].env).toEqual(
@@ -40,9 +42,9 @@ test("regenerates Workspace migrations in CI before accepting them", () => {
   const runs = workflowStepRuns(workflow).join("\n");
   expect(runs).toContain("bun turbo db:generate --filter=deskohub-workspace");
   expect(runs).toContain(
-    "git add --intent-to-add -- apps/deskohub-workspace/db/migrations"
+    "git add --intent-to-add -- packages/workspace-backend/src/db/migrations"
   );
   expect(runs).toContain(
-    "git diff --exit-code -- apps/deskohub-workspace/db/migrations"
+    "git diff --exit-code -- packages/workspace-backend/src/db/migrations"
   );
 });

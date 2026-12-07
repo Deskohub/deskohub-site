@@ -18,6 +18,7 @@ export const publicPagePathnames = [
   "/contact",
   "/faq",
   "/ai-assistants",
+  "/developers",
   "/android",
   "/pricing",
   "/meeting-room",
@@ -32,6 +33,7 @@ export const publicPagePathnames = [
   "/reservation/cowork",
   "/reservation/meeting-room",
   "/reservation/office",
+  "/reservation/table",
 ] as const satisfies ReadonlyArray<
   "/" | LocalizedPagePathname<StaticLocalizedPageRoute>
 >;

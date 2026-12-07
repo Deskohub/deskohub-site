@@ -2,17 +2,17 @@
 
 import { EmailDraft, EmailId } from "@deskohub/workspace-admin-api";
 import { Effect, Layer, Schema } from "effect";
-import { WorkspaceDatabase } from "@/db/database.service";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { defineAdministrationAction } from "@/features/administrators/server/administration-request.server";
-import { EmailPersistence } from "@/features/emails/backend";
-import { writeEmailDraft } from "@/features/emails/backend/write-email-draft";
+import {
+  createReusableEmail as createLibraryEmail,
+  writeReusableEmail as writeLibraryEmail,
+} from "@/features/emails/admin/email-administration-transport.server";
+import type { Locale } from "@/features/i18n";
 import { emailsEditorActionFailureCopy } from "../editor/editor-action-failure-copy";
 
-const capabilities = EmailPersistence.Default.pipe(
-  Layer.provideMerge(WorkspaceDatabase.Default)
-);
+const capabilities = Layer.empty;
 const libraryHref = administrationHref(
   "/[locale]/admin/email-campaigns/library"
 );
@@ -27,15 +27,23 @@ const createReusableEmailAction = defineAdministrationAction(
     failureCopy: emailsEditorActionFailureCopy,
     revalidates: () => [libraryHref],
   },
-  Effect.fn("createReusableEmail")(function* ({ title }) {
-    const emails = yield* EmailPersistence;
-    const { id } = yield* emails.create({
-      title,
-      draft: { purpose: "marketing", templateKey: "workspace" },
-    });
-    return { emailId: id };
+  Effect.fn("createReusableEmail")(function* (
+    { title },
+    { locale }: { readonly locale: Locale }
+  ) {
+    return yield* createLibraryEmail(locale, title);
   })
 );
+
+/** Saves the draft here or on the Workspace backend, publishing it when asked. */
+const writeReusableEmailWorkflow = (
+  input: {
+    readonly emailId: EmailId;
+    readonly draft: EmailDraft;
+    readonly publish: boolean;
+  },
+  { locale }: { readonly locale: Locale }
+) => writeLibraryEmail(locale, input);
 
 const writeReusableEmailAction = defineAdministrationAction(
   {
@@ -65,11 +73,14 @@ const writeReusableEmailAction = defineAdministrationAction(
         emailId,
       }),
       ...(publish
-        ? [administrationHref("/[locale]/admin/email-campaigns/new")]
+        ? [
+            administrationHref("/[locale]/admin/email-campaigns/new"),
+            administrationHref("/[locale]/admin/email-campaigns"),
+          ]
         : []),
     ],
   },
-  writeEmailDraft
+  writeReusableEmailWorkflow
 );
 
 export const createReusableEmail: typeof createReusableEmailAction = async (

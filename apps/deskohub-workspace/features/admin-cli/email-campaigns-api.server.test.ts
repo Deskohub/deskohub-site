@@ -21,6 +21,7 @@ import {
   makeCliAuthenticationSecret,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { calendarExpressionPhrasingLayer } from "@deskohub/workspace-backend/features/email-campaigns/backend/calendar-expression-phrasing";
 import { NodeCrypto, NodeHttpServer } from "@effect/platform-node";
 import { Effect, Layer, Option } from "effect";
 import { HttpApiTest } from "effect/http-api";
@@ -79,7 +80,9 @@ const customerId = AdministrationDotyposCustomerId.make("1001");
 const otherCustomerId = AdministrationDotyposCustomerId.make("1002");
 const createdAt = Temporal.Instant.from("2026-10-14T08:00:00Z");
 const AuthorizedCliRequest = authorizedCliRequest();
-const TestDhwVersionHeader = cliClientVersion(campaignsMinimumDhwVersion);
+/** The newest minimum a campaign endpoint requires. */
+const repeatVisitDhwVersion = "1.42.0";
+const TestDhwVersionHeader = cliClientVersion(repeatVisitDhwVersion);
 
 const campaignRow = (overrides: Partial<CampaignRow> = {}): CampaignRow => ({
   id: campaignId,
@@ -124,27 +127,12 @@ type CampaignServiceOverrides = {
 
 const campaignServices = (overrides: CampaignServiceOverrides) =>
   Layer.mergeAll(
-    Layer.succeed(CampaignAudienceService, {
-      ...({} as CampaignAudienceService["Service"]),
-      ...overrides.audiences,
-    }),
-    Layer.succeed(CampaignService, {
-      ...({} as CampaignService["Service"]),
-      ...overrides.campaigns,
-    }),
-    Layer.succeed(CampaignRecipientService, {
-      ...({} as CampaignRecipientService["Service"]),
-      ...overrides.recipients,
-    }),
+    Layer.mock(CampaignAudienceService, overrides.audiences ?? {}),
+    Layer.mock(CampaignService, overrides.campaigns ?? {}),
+    Layer.mock(CampaignRecipientService, overrides.recipients ?? {}),
     overrides.sendingLayer ??
-      Layer.succeed(CampaignSendService, {
-        ...({} as CampaignSendService["Service"]),
-        ...overrides.sending,
-      }),
-    Layer.succeed(CampaignSendStatusService, {
-      ...({} as CampaignSendStatusService["Service"]),
-      ...overrides.sendStatus,
-    }),
+      Layer.mock(CampaignSendService, overrides.sending ?? {}),
+    Layer.mock(CampaignSendStatusService, overrides.sendStatus ?? {}),
     automationServiceStubs()
   );
 
@@ -162,7 +150,7 @@ const callCampaignsApi = <A, E>(
   call: (client: CampaignsClient) => Effect.Effect<A, E>,
   overrides: CampaignServiceOverrides = {},
   bearer = AuthorizedCliRequest,
-  dhwVersion: string = campaignsMinimumDhwVersion
+  dhwVersion: string = repeatVisitDhwVersion
 ) =>
   campaignsClient.pipe(
     Effect.flatMap(call),
@@ -170,6 +158,7 @@ const callCampaignsApi = <A, E>(
     Effect.provide(bearer),
     Effect.provide(
       CampaignOperations.Default.pipe(
+        Layer.provide(calendarExpressionPhrasingLayer),
         Layer.provide(
           Layer.mergeAll(campaignServices(overrides), GrantedAdministrator)
         )
@@ -1036,7 +1025,11 @@ describe.skipIf(!testDatabase)(
         Effect.flatMap(call),
         Effect.provide(AdminCliCampaignsApiHandlers),
         Effect.provide(SeededSessionRequest),
-        Effect.provide(CampaignOperations.Default),
+        Effect.provide(
+          CampaignOperations.Default.pipe(
+            Layer.provide(calendarExpressionPhrasingLayer)
+          )
+        ),
         Effect.provide(
           Layer.mergeAll(
             GrantedAdministrator,
@@ -1044,10 +1037,7 @@ describe.skipIf(!testDatabase)(
             CampaignService.Default,
             CampaignAudienceService.Default,
             AdministrationRequestLedger.Default,
-            Layer.succeed(
-              CampaignRecipientService,
-              {} as CampaignRecipientService["Service"]
-            ),
+            Layer.mock(CampaignRecipientService, {}),
             // The one-off guards refuse before sending touches its other
             // capabilities, so they are unimplemented mocks.
             CampaignSendService.Default.pipe(
@@ -1063,10 +1053,7 @@ describe.skipIf(!testDatabase)(
                 )
               )
             ),
-            Layer.succeed(
-              CampaignSendStatusService,
-              {} as CampaignSendStatusService["Service"]
-            )
+            Layer.mock(CampaignSendStatusService, {})
           ).pipe(Layer.provide(testDatabase.layer))
         ),
         Effect.provide(CliClientCompatibilityLive),
@@ -1078,10 +1065,10 @@ describe.skipIf(!testDatabase)(
       );
 
     const countRows = async (table: string, title: string) => {
-      const result = (await testDatabase.pool.query(
+      const result = await testDatabase.pool.query<{ readonly count: number }>(
         `select count(*)::int as count from ${table} where title like $1`,
         [`%${title}%`]
-      )) as { rows: Array<{ count: number }> };
+      );
       return result.rows[0]?.count;
     };
 
@@ -1199,7 +1186,9 @@ describe.skipIf(!testDatabase)(
            returning id`,
           [title, status]
         );
-        const params = { campaignId: rows[0]!.id };
+        const row = rows[0];
+        if (!row) throw new Error("Expected inserted campaign row");
+        const params = { campaignId: row.id };
         // Edits, deletion and duplication follow the automation lifecycle
         // (campaign.service.postgres.test.ts); only sending is one-off.
         const operations = [

@@ -52,6 +52,7 @@ export function EntryPackChoose({
       >
         <PassTierInput
           locale={locale}
+          kind="entry-pack"
           tier={tier}
           onChange={(next) => onChange({ ...product, tier: next })}
           priceForTier={(option) => {
@@ -79,6 +80,9 @@ export function EntryPackChoose({
             className="lg:grid-cols-2"
             idPrefix="entry-pack-size"
             value={String(size)}
+            values={entryPackOffers
+              .filter((offer) => offer.product.tier === tier)
+              .map((offer) => String(offer.product.size))}
             onChange={(next) =>
               onChange({ ...product, size: next === "5" ? 5 : 10 })
             }

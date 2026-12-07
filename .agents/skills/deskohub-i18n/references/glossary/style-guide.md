@@ -54,6 +54,7 @@ Copy that doesn't come from these catalogs is out of scope here: email campaign 
 | Meeting room | zasedací místnost (formal), zasedačka (everyday) | Product name vs everyday word. Use the target's everyday word for both unless a natural pair exists. |
 | Office | (soukromá) kancelář | Private office product. |
 | Day pass | *no Czech term*: the product is the tier name "Basic Day Pass" | Don't invent a translated "day pass". |
+| Unlimited membership | Neomezené členství | Use the localized name in titles. Use Členství or the locale equivalent in purchase comparisons. Each payment covers 30 calendar days. Keep the duration in the price cadence and validity or access details. Open Space access follows its opening hours. Eligible holders can buy an extension separately. |
 | Desk / spot / workstation | místo, vyhrazené místo (reserved desk), pracovní stanice (workstation) | `místo` is the bookable seat. Keep the reserved-desk vs workstation distinction. |
 | Reservation | rezervace / rezervovat | Customer and admin: "reservation" family. Legal English says "Booking". Target legal text uses the same root as the UI, as a defined term. In admin, `rezervace stolu` = **booking** (the Dotypos table booking behind a reservation). It must be told apart from a reservation: by a different word (de *Tischbuchung*, uk *резервування столу*) or by a fixed qualified phrase that is never shortened (sk *rezervácia stola*). |
 | Access | přístupový kód (access code), PIN / PIN kód, klávesnice (keypad), dveře | Access code ≠ passkey. Keypad ≠ keyboard. |
@@ -105,7 +106,7 @@ Counts use plural messages. Never pick a noun form in code or write "1 hodina(y)
 
 ## 10. Legal documents
 
-- The Czech originals live in `features/legal/locales/cs-CZ/` (`documents.tsx` for headings and prose, `summaries.ts` for titles); each target locale has its own folder beside it. Translate headings, defined terms and prose. Keep section numbering and dates.
+- The Czech originals live in `apps/deskohub-workspace/features/legal/locales/cs-CZ/documents.tsx` (headings and prose) and `packages/workspace-domain/src/features/legal/locales/cs-CZ/summaries.ts` (titles); each target locale has its own folder beside each. Translate headings, defined terms and prose. Keep section numbering and dates.
 - Defined terms (Poskytovatel, Klient, Spotřebitel, Prostory, Služby, Tarif, Ceník, Přístupový PIN kód, Rezervace, Provozovatel, Uživatel, VOP) are capitalised in Czech. Each gets one fixed target term from the glossary, capitalised as a defined term where the language allows. Use it identically everywhere.
 - These are Czech-law documents: keep the Czech statute citations, the controller identity and the Czech ADR body. Don't adapt them to German, Ukrainian or Slovak law.
 - Each translated locale carries a translation notice: the text is a translation of the Czech original, and the Czech version prevails if they conflict. Keep that meaning when editing the notice.

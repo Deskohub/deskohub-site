@@ -43,18 +43,20 @@ export function InvoiceReviewDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-2rem)] max-w-5xl flex-col overflow-hidden"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-5xl flex-col"
         locale={locale}
       >
         <DialogHeader>
-          <div className="mb-2 flex size-11 items-center justify-center rounded-full bg-red-100 text-red-800">
+          <div className="mb-2 flex size-11 items-center justify-center rounded-full bg-danger-subtle text-admin-danger-strong">
             <CircleAlert aria-hidden className="size-6" />
           </div>
           <DialogTitle>
             {m.accountingInvoiceFormConfirmTitle({}, { locale })}
           </DialogTitle>
-          <DialogDescription className="text-base leading-6">
-            {m.accountingInvoiceFormConfirmDescription({}, { locale })}
+          <DialogDescription>
+            <span className="text-base leading-6">
+              {m.accountingInvoiceFormConfirmDescription({}, { locale })}
+            </span>
           </DialogDescription>
         </DialogHeader>
         {open && (

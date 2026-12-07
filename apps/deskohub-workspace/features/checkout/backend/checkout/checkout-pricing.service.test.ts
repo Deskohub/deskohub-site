@@ -3,14 +3,32 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  getCoworkAdvertisedPriceReservation,
+  normalizedCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import {
+  getMeetingRoomAdvertisedPriceReservation,
+  normalizeMeetingRoomReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import {
+  getOfficeAdvertisedPriceReservation,
+  officeReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  getTableAdvertisedPriceReservation,
+  tableReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Layer, Schema } from "effect";
 import { getOfficeEditPriceSummary } from "@/features/checkout/checkout-summary-office";
+import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
 import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import {
   affirmedDiscountAdvertisementQuoteCodec,
   type CanonicalPromotionCode,
   canonicalPromotionCodeSchema,
   type DiscountAdvertisementInput,
+  type DiscountQuote,
   discountAdvertisementQuoteCodec,
   discountIdSchema,
   discountQuoteCodec,
@@ -21,18 +39,13 @@ import {
   PromotionCodeUnavailableError,
 } from "@/features/discounts/errors";
 import type { Locale } from "@/features/i18n";
-import { getCoworkAdvertisedPriceReservation } from "@/features/reservation/cowork-reservation";
 import { dotyposCustomerIdSchema } from "@/features/reservation/dotypos-customer";
-import {
-  getMeetingRoomAdvertisedPriceReservation,
-  normalizeMeetingRoomReservationOrder,
-} from "@/features/reservation/meeting-room-reservation";
-import {
-  getOfficeAdvertisedPriceReservation,
-  officeReservationOrderSchema,
-} from "@/features/reservation/office-reservation";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
+import {
+  localDateTimeSchema,
+  plainDateStringSchema,
+} from "@/shared/utils/temporal";
 import type {
   CheckoutPricingService as CheckoutPricing,
   ICheckoutPricingService,
@@ -42,6 +55,7 @@ mock.module("server-only", () => ({}));
 
 const { buildAdvertisedPriceState } = await import("./advertised-price-state");
 const { CheckoutPricingService } = await import("./checkout-pricing.service");
+const { decodeSignedPayStatePricing } = await import("./pay-state");
 
 const contact = {
   name: "Ada Lovelace",
@@ -144,20 +158,21 @@ const advertise = (
     Effect.runPromise
   );
 
-const coworkOrder = {
-  kind: "cowork" as const,
-  entryTier: "basic" as const,
+const coworkOrder = Schema.decodeSync(normalizedCoworkReservationOrderSchema)({
+  kind: "cowork",
+  entryTier: "basic",
   coffee: true,
   date: "2099-07-30",
   ...contact,
-};
+});
 
 const meetingRoomOrder = await normalizeMeetingRoomReservationOrder({
   kind: "meeting-room",
   duration: { unit: "hour", amount: 4 },
-  reservationDate: "2099-06-10",
-  startsAt: "2099-06-10T10:00",
-  endsAt: "2099-06-10T14:00",
+  reservationDate: plainDateStringSchema.make("2099-06-10"),
+  startsAt: localDateTimeSchema.make("2099-06-10T10:00"),
+  endsAt: localDateTimeSchema.make("2099-06-10T14:00"),
+  billing: { purpose: "personal", invoice: "none" },
   ...contact,
 }).pipe(Effect.runPromise);
 
@@ -172,12 +187,54 @@ const officeOrder = Schema.decodeUnknownSync(
   ...contact,
 });
 
+const tableOrder = Schema.decodeUnknownSync(tableReservationOrderSchema("CZ"))({
+  kind: "table",
+  seats: 4,
+  startsAt: "2099-06-20T08:00:00Z",
+  endsAt: "2099-06-20T09:30:00Z",
+  ...contact,
+});
+
+test("advertises and applies a Team Table discount to the booking charge", async () => {
+  const advertised = await advertise({
+    reservation: getTableAdvertisedPriceReservation(tableOrder),
+    locale: "en-US",
+  });
+  expect(advertised.kind).toBe("table");
+  if (advertised.kind !== "table")
+    throw new Error("expected Team Table pricing");
+
+  expect(advertised.quote.items).toMatchObject([
+    { type: "table-base", seats: 4, amount: { value: 40_000 } },
+    { type: "table-usage", durationMinutes: 90, amount: { value: 0 } },
+  ]);
+  expect(advertised.quote.payment).toMatchObject({
+    undiscountedPrice: { value: 40_000 },
+    expectedPrice: { value: 20_000 },
+  });
+  expect(getTableCheckoutSummary(advertised.quote).sections[0]).toMatchObject({
+    key: "order",
+    items: [
+      {
+        key: "product:table:4:90",
+        baseAmount: { value: 40_000 },
+        usageAmount: { value: 0 },
+        originalAmount: { value: 40_000 },
+        amount: { value: 20_000 },
+      },
+    ],
+  });
+});
+
 const families = [
   {
     kind: "cowork",
     order: coworkOrder,
     /** The same family with an input that changes the price. */
-    otherOrder: { ...coworkOrder, coffee: false },
+    otherOrder: Schema.decodeSync(normalizedCoworkReservationOrderSchema)({
+      ...coworkOrder,
+      coffee: false,
+    }),
     advertise: (locale: Locale) =>
       advertise({
         reservation: getCoworkAdvertisedPriceReservation(coworkOrder),
@@ -217,6 +274,20 @@ const families = [
     changedKeys: {
       sectionKeys: ["order", "total"],
       itemKeys: ["product:office:3:2", "total:final"],
+    },
+  },
+  {
+    kind: "table",
+    order: tableOrder,
+    otherOrder: { ...tableOrder, seats: 5 },
+    advertise: (locale: Locale) =>
+      advertise({
+        reservation: getTableAdvertisedPriceReservation(tableOrder),
+        locale,
+      }),
+    changedKeys: {
+      sectionKeys: ["order", "total"],
+      itemKeys: ["product:table:4:90", "total:final"],
     },
   },
 ] as const;
@@ -395,10 +466,7 @@ const displayed =
     });
 
 /** A quote with one more 10% discount, such as a customer discount or a code. */
-const withExtraDiscount = (
-  quote: ReturnType<typeof halfOffSale>,
-  label: string
-) => {
+const withExtraDiscount = (quote: DiscountQuote, label: string) => {
   const amount = {
     ...quote.discountedSubtotal,
     value: quote.discountedSubtotal.value / 10,
@@ -803,17 +871,22 @@ describe("CheckoutPricingService.applyDiscountCode", () => {
           (({ baseQuote }) =>
             Effect.succeed(withExtraDiscount(baseQuote, "Member code")))
       );
+      const displayedPricing = await Effect.runPromise(
+        decodeSignedPayStatePricing({
+          reservation: family.order,
+          quote: displayedQuote,
+        })
+      );
       const result = await run(
         CheckoutPricingService.pipe(
           Effect.flatMap((pricing) =>
             pricing.applyDiscountCode({
-              reservation: family.order,
+              ...displayedPricing,
               dotyposCustomerId,
               locale: "en-US",
-              quote: displayedQuote,
               bookedAt,
               submittedCode,
-            } as Parameters<ICheckoutPricingService["applyDiscountCode"]>[0])
+            })
           ),
           Effect.result
         ),
@@ -955,17 +1028,22 @@ describe("CheckoutPricingService.affirmForPayment", () => {
         value: input.acceptedTotal?.(signedTotal.value) ?? signedTotal.value,
       };
       const affirmDisplayedDiscounts = mock(input.affirmDisplayedDiscounts);
+      const signedPricing = await Effect.runPromise(
+        decodeSignedPayStatePricing({
+          reservation: family.order,
+          quote: signed,
+        })
+      );
       const result = await run(
         CheckoutPricingService.pipe(
           Effect.flatMap((pricing) =>
             pricing.affirmForPayment({
-              reservation: family.order,
+              ...signedPricing,
               dotyposCustomerId,
               locale: "en-US",
-              quote: signed,
               acceptedTotal,
               bookedAt,
-            } as Parameters<ICheckoutPricingService["affirmForPayment"]>[0])
+            })
           ),
           Effect.result
         ),
@@ -1060,16 +1138,21 @@ describe("CheckoutPricingService.affirmForPayment", () => {
 
     test("re-prices for payment without judging the signed price", async () => {
       const signed = (await family.advertise("en-US")).quote;
+      const signedPricing = await Effect.runPromise(
+        decodeSignedPayStatePricing({
+          reservation: family.order,
+          quote: signed,
+        })
+      );
       const result = await run(
         CheckoutPricingService.pipe(
           Effect.flatMap((pricing) =>
             pricing.repriceForPayment({
-              reservation: family.order,
+              ...signedPricing,
               dotyposCustomerId,
               locale: "en-US",
-              quote: signed,
               bookedAt,
-            } as Parameters<ICheckoutPricingService["repriceForPayment"]>[0])
+            })
           )
         ),
         DiscountServiceMock({ affirmDisplayedDiscounts: displayed(noSale) })

@@ -4,6 +4,7 @@ import type {
   CustomerBookingSelection,
   CustomerLocale,
   CustomerOfficePeople,
+  CustomerTeamTableQuote,
 } from "@deskohub/workspace-customer-api";
 import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -20,7 +21,11 @@ import {
   type BookingQueryViewError,
   toBookingQueryError,
 } from "../data/booking-query-error";
-import type { CoworkOvernightStay } from "../selection/cowork-selection";
+import type { BookingSelection } from "../selection/booking-selection";
+import type {
+  CoworkDayHours,
+  CoworkOvernightStay,
+} from "../selection/cowork-selection";
 
 /** One booking catalog read as a selection screen shows it. */
 export type BookingRead<A> =
@@ -95,6 +100,7 @@ export const isRetryableBookingQueryError = (error: BookingQueryViewError) =>
   !(
     error._tag === "SelectionInvalid" ||
     error._tag === "DateOutOfRange" ||
+    error._tag === "SlotUnavailable" ||
     error._tag === "OfferingUnavailable"
   ) && isRetryableViewError(error);
 
@@ -118,29 +124,54 @@ export const quotableSelection = (
   );
 
 /**
+ * Whether Continue can stay enabled while availability finishes loading in the
+ * background: the selection is complete, its quote is fresh, no supporting
+ * availability read failed, and every blocker is `AvailabilityPending`.
+ */
+export const isPendingAvailabilityContinuation = ({
+  selection,
+  blockers,
+  quote,
+  supportingReads,
+}: {
+  readonly selection: Option.Option<BookingSelection>;
+  readonly blockers: ReadonlyArray<{ readonly _tag: string }>;
+  readonly quote: Option.Option<CustomerBookingQuote | CustomerTeamTableQuote>;
+  readonly supportingReads: ReadonlyArray<BookingRead<unknown>>;
+}): boolean =>
+  Option.isSome(selection) &&
+  Option.exists(quote, ({ family }) => family === selection.value.family) &&
+  blockers.length > 0 &&
+  blockers.every((blocker) => blocker._tag === "AvailabilityPending") &&
+  firstFailedRead(supportingReads) === undefined;
+
+/**
  * What Continue hands the checkout: only a complete, available selection
  * with its quote, whose token checkout starts from.
  */
-export const checkoutRequestOf = ({
+export const checkoutRequestOf = <Selection extends BookingSelection>({
   locale,
   selection,
   blockers,
   quote,
   earlySetup,
+  dayHours,
   overnightStay,
   people,
 }: {
   readonly locale: CustomerLocale;
-  readonly selection: Option.Option<CustomerBookingSelection>;
+  readonly selection: Option.Option<Selection>;
   readonly blockers: ReadonlyArray<unknown>;
-  readonly quote: Option.Option<CustomerBookingQuote>;
+  readonly quote: Option.Option<CustomerBookingQuote | CustomerTeamTableQuote>;
   /** Meeting room only. */
   readonly earlySetup?: boolean;
-  /** Overnight Reserved Desk only: the stay's times from the catalog. */
+  /** Cowork only: structured day-stay hours from the catalog. */
+  readonly dayHours?: CoworkDayHours;
+  /** Overnight cowork only: the stay's times from the catalog. */
   readonly overnightStay?: CoworkOvernightStay;
-  /** Office only: who is coming. */
+  /** Office and Team Table: who is coming. */
   readonly people?: CustomerOfficePeople;
-}): Option.Option<BookingRequest> =>
+}): Option.Option<BookingRequest & { readonly selection: Selection }> =>
   blockers.length > 0
     ? Option.none()
     : Option.flatMap(selection, (current) =>
@@ -153,6 +184,7 @@ export const checkoutRequestOf = ({
             advertisedPriceToken,
             quote: { summary, regularPrice },
             ...(earlySetup === undefined ? {} : { earlySetup }),
+            ...(dayHours === undefined ? {} : { dayHours }),
             ...(overnightStay === undefined ? {} : { overnightStay }),
             ...(people === undefined ? {} : { people }),
           })

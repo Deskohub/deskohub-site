@@ -51,7 +51,6 @@ const testPathPatterns = [
     `/(?:e2e|testing|__tests__|__fixtures__|_fixtures|fixtures|\\(testing-only\\))/.*${moduleExtension}`
   ),
   new RegExp(`(?:-fixture|/fixtures?)${moduleExtension}`),
-  /apps\/deskohub-workspace\/scripts\/(?:account-visual|account-sticky)\/.*\.(?:ts|tsx)$/,
   /apps\/deskohub-workspace\/scripts\/posthog-identity-browser\.ts$/,
 ];
 

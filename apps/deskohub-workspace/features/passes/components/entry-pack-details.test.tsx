@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import { m } from "@/features/i18n";
 import {
@@ -29,12 +30,11 @@ test("sign-in returns to Details with the selected tier and size", () => {
       onSubmit={async () => {}}
     />
   );
-  const link = new URL(
-    view
-      .getByRole("link", { name: m.accountSignInTitle({}, { locale }) })
-      .getAttribute("href")!,
-    "https://deskohub.example"
-  );
+  const href = view
+    .getByRole("link", { name: m.accountSignInTitle({}, { locale }) })
+    .getAttribute("href");
+  assert(href);
+  const link = new URL(href, "https://deskohub.example");
   expect(link.pathname).toBe("/en-US/auth/sign-in");
   expect([...link.searchParams.values()]).toContain(
     "/en-US/passes/entry-pack?tier=open-space&size=5&step=details"
@@ -62,7 +62,7 @@ test("submits the gift holder independently of the authenticated buyer", async (
   fireEvent.click(gift);
   expect(
     view.getByText(
-      "We email them an invitation once you’ve paid. They claim it with their email. Only they can use the pass."
+      "After you pay, we email the recipient an invitation. Only they can claim and use the gift with their email address."
     )
   ).toBeDefined();
   fireEvent.change(view.getByLabelText(fieldName), {

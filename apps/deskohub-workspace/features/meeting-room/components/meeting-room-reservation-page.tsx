@@ -1,16 +1,17 @@
+import { getMeetingRoomDurationAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
+import {
+  getMeetingRoomReservationDefaultValues,
+  type MeetingRoomReservationInput,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import { getMeetingRoomPageOfferings } from "@deskohub/workspace-domain/features/reservation/reservation-page-offerings";
 import { Effect } from "effect";
 import { isRememberedMeetingRoomReservationAvailable } from "@/features/reservation/backend/reservation-existing-customer.server";
 import {
   createReservationPage,
   type ReservationPageRestoration,
+  withoutPageData,
 } from "@/features/reservation/components/create-reservation-page.server";
-import { getMeetingRoomDurationAdvertisedPriceRequests } from "@/features/reservation/meeting-room-advertised-price";
-import {
-  getMeetingRoomReservationDefaultValues,
-  type MeetingRoomReservationInput,
-} from "@/features/reservation/meeting-room-reservation";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
-import { getMeetingRoomPageOfferings } from "@/features/reservation/reservation-page-offerings";
 import { meetingRoomReservationPath } from "@/features/reservation/routes";
 import { getMeetingRoomSelectionAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import {
@@ -21,6 +22,7 @@ import {
 export const meetingRoomReservationPage = createReservationPage({
   fallback: (locale) => <MeetingRoomReservationFormFallback locale={locale} />,
   kind: "meeting-room",
+  loadPageData: withoutPageData,
   pathname: meetingRoomReservationPath,
   prefillsContact: true,
   // An ended reservation can't reopen the form.

@@ -1,11 +1,19 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
-import { DotyposRejected, DotyposService } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposCustomerSchema,
+  DotyposRejected,
+  DotyposReservationIdSchema,
+  DotyposReservationSchema,
+  DotyposService,
+  DotyposTableSchema,
+} from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   AdministrationActorEmail,
-  type AdministrationAssistantConnectionId,
+  AdministrationAssistantConnectionId,
   AdministrationAuthentication,
   type AdministrationChannel,
   AdministrationDiscountCodeUpdateInput,
@@ -44,6 +52,7 @@ import {
   toAdministrationActorName,
   WorkspaceAdminApi,
 } from "@deskohub/workspace-admin-api";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { NodeHttpServer } from "@effect/platform-node";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -73,11 +82,19 @@ import { InvoiceCancellationService } from "@/features/accounting/backend/invoic
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
 import { InvoiceArchiveError } from "@/features/accounting/invoice-archive";
 import { InvoiceCancellationError } from "@/features/accounting/invoice-cancellation";
-import type { InvoiceId } from "@/features/accounting/manual-invoice";
-import { ManualInvoiceValidationError } from "@/features/accounting/manual-invoice";
-import { AdministrationService } from "@/features/administration/administration.service";
+import {
+  invoiceIdSchema,
+  ManualInvoiceValidationError,
+} from "@/features/accounting/manual-invoice";
+import {
+  type AdministrationOverview,
+  type AdministrationOverviewSource,
+  AdministrationService,
+} from "@/features/administration/administration.service";
+import { administrationHref } from "@/features/administration/administration-href";
 import { AdministrationCustomerDirectory } from "@/features/administration/customer-directory.service";
 import { UnusedAdministrationCustomerDirectory } from "@/features/administration/customer-directory.test-utils";
+import { loadFixtureReservation } from "@/features/administration/fixtures";
 import {
   ReservationAccessAdministration,
   ReservationAccessAdministrationError,
@@ -86,6 +103,7 @@ import {
   ReservationAdministrationError,
   ReservationAdministrationService,
 } from "@/features/administration/reservation-administration.service";
+import { getAdministrationOverviewDateRanges } from "@/features/administration/reservation-date-range";
 import {
   AdministratorRoster,
   LegacyAdministratorBackfill,
@@ -107,15 +125,17 @@ import {
   DiscountAdministration,
   DiscountAdminServiceDatesError,
 } from "@/features/discounts/admin/discount-administration.service";
+import { DiscountMutationSettlement } from "@/features/discounts/admin/discount-operations.service";
 import { CampaignOperations } from "@/features/email-campaigns/backend/campaign-operations.service";
 import { featureFlagsByCohort } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import {
   ReservationProductDetailsBackfill,
   type ReservationProductDetailsBackfillBatch,
 } from "@/features/reservation/backend/reservation-product-details-backfill.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
+import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReservationAccessService } from "@/features/reservation-access";
+import { reservationAccessGrantIdSchema } from "@/features/reservation-access/reservation-access";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { makeMeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
@@ -153,13 +173,11 @@ const cliAdministrator: AdministratorAccountActor = {
   email: testEmailAddress("cli-administrator"),
 };
 // Every session in these tests acts as `cliAdministrator`.
-const SessionAdministratorAuthentication = Layer.succeed(CliAuthentication, {
-  ...({} as CliAuthentication["Service"]),
+const SessionAdministratorAuthentication = Layer.mock(CliAuthentication, {
   sessionAdministrator: () => Effect.succeed(cliAdministrator),
 });
 // The bearer authenticates, but its session has no approving administrator.
-const UnresolvableSessionAuthentication = Layer.succeed(CliAuthentication, {
-  ...({} as CliAuthentication["Service"]),
+const UnresolvableSessionAuthentication = Layer.mock(CliAuthentication, {
   authenticateSession: () =>
     Effect.succeed({ ...session, id: CliSessionId.make(session.id) }),
   sessionAdministrator: () =>
@@ -167,29 +185,23 @@ const UnresolvableSessionAuthentication = Layer.succeed(CliAuthentication, {
       new CliSessionUnauthorized({ message: "No approving administrator." })
     ),
 });
-const UnusedAdministrationService = Layer.succeed(
-  AdministrationService,
-  {} as AdministrationService["Service"]
-);
-const UnusedReservationAdministration = Layer.succeed(
+const UnusedAdministrationService = Layer.mock(AdministrationService, {});
+const UnusedReservationAdministration = Layer.mock(
   ReservationAdministrationService,
-  {} as ReservationAdministrationService["Service"]
+  {}
 );
 const UnusedReservationProductDetailsBackfill = Layer.succeed(
   ReservationProductDetailsBackfill,
   { runBatch: () => Effect.die("not expected") }
 );
-const UnusedReservationAccessAdministration = Layer.succeed(
+const UnusedReservationAccessAdministration = Layer.mock(
   ReservationAccessAdministration,
-  {} as ReservationAccessAdministration["Service"]
+  {}
 );
-const UnusedDiscountAdministration = Layer.succeed(
-  DiscountAdministration,
-  {} as DiscountAdministration["Service"]
-);
-const UnusedInvoiceAdministration = Layer.succeed(
+const UnusedDiscountAdministration = Layer.mock(DiscountAdministration, {});
+const UnusedInvoiceAdministration = Layer.mock(
   InvoiceAdministrationService,
-  {} as InvoiceAdministrationService["Service"]
+  {}
 );
 const UnusedStandaloneAccessCodeAdministration = Layer.succeed(
   StandaloneAccessCodeAdministration,
@@ -250,8 +262,9 @@ const actorAuthorizedCliRequest = (channel = sessionChannel) =>
 const ActorAuthorizedCliRequest = actorAuthorizedCliRequest();
 const assistantChannel: AdministrationChannel = {
   _tag: "AssistantConnection",
-  connectionId:
-    "01980000-0000-7000-8000-0000000000d2" as AdministrationAssistantConnectionId,
+  connectionId: AdministrationAssistantConnectionId.make(
+    "01980000-0000-7000-8000-0000000000d2"
+  ),
   oauthClientId: "https://assistant.example/client.json",
 };
 /**
@@ -286,6 +299,7 @@ const callAdministrationApi = <A, E>(
   administrationClient.pipe(
     Effect.flatMap(call),
     Effect.provide(AdminCliAdministrationApiHandlers),
+    Effect.provide(DiscountMutationSettlement.Live),
     Effect.provide(UnusedWithdrawalService),
     Effect.provide(GrantedAdministrator),
     Effect.provide(actorAuthorizedCliRequest(services.channel)),
@@ -389,10 +403,18 @@ describe("Workspace Admin API", () => {
   });
 
   test("returns refund attention and customer metrics in the overview", async () => {
-    const source = {};
+    const currentDate = Temporal.PlainDate.from("2026-06-15");
+    const ranges = getAdministrationOverviewDateRanges(currentDate);
+    const source: AdministrationOverviewSource = {
+      currentDate,
+      ranges,
+      reservations: { kind: "unavailable" },
+      rows: [],
+    };
     const sourceInputs: unknown[] = [];
-    const customerId = AdministrationDotyposCustomerId.make("1001");
-    const overview = {
+    const customerId = DotyposCustomerIdSchema.make("1001");
+    const overview: AdministrationOverview = {
+      ranges,
       today: { completed: 1, unavailable: false, value: 2 },
       upcoming: { completed: 0, unavailable: false, value: 3 },
       lastSevenDays: { completed: 4, unavailable: false, value: 5 },
@@ -408,6 +430,8 @@ describe("Workspace Admin API", () => {
             customer: {
               id: customerId,
               displayName: "Synthetic Customer",
+              hasName: true,
+              lifecycle: "active",
               email: testEmailAddress("overview-customer"),
               phone: null,
             },
@@ -417,12 +441,11 @@ describe("Workspace Admin API", () => {
         value: 1,
       },
     };
-    const administration = Layer.succeed(AdministrationService, {
-      ...({} as AdministrationService["Service"]),
-      loadOverviewSource: () => Effect.succeed(source as never),
+    const administration = Layer.mock(AdministrationService, {
+      loadOverviewSource: () => Effect.succeed(source),
       loadOverview: (input) => {
         sourceInputs.push(input);
-        return Effect.succeed(overview as never);
+        return Effect.succeed(overview);
       },
       countReservationsNeedingRefund: () => Effect.succeed(4),
     });
@@ -432,9 +455,24 @@ describe("Workspace Admin API", () => {
       { administration }
     );
 
+    const { ranges: _ranges, ...expectedOverview } = overview;
     expect(sourceInputs).toEqual([source]);
     expect(result).toMatchObject({
-      ...overview,
+      ...expectedOverview,
+      newCustomers: {
+        ...overview.newCustomers,
+        customers: [
+          {
+            customerId,
+            customer: {
+              id: customerId,
+              displayName: "Synthetic Customer",
+              email: testEmailAddress("overview-customer"),
+              phone: null,
+            },
+          },
+        ],
+      },
       refundAttention: { unavailable: false, value: 4 },
     });
   });
@@ -451,8 +489,7 @@ describe("Workspace Admin API", () => {
       to: "2026-10-22",
       dates: null,
     };
-    const administration = Layer.succeed(AdministrationService, {
-      ...({} as AdministrationService["Service"]),
+    const administration = Layer.mock(AdministrationService, {
       loadCustomerReservationActivity: (customerId) => {
         requests.push(customerId);
         return Effect.succeed(requests.length === 1 ? withDates : unavailable);
@@ -494,8 +531,7 @@ describe("Workspace Admin API", () => {
       dates: null,
     };
     let calls = 0;
-    const administration = Layer.succeed(AdministrationService, {
-      ...({} as AdministrationService["Service"]),
+    const administration = Layer.mock(AdministrationService, {
       loadReservationActivity: () => {
         calls += 1;
         return Effect.succeed(calls === 1 ? withDates : unavailable);
@@ -527,21 +563,29 @@ describe("Workspace Admin API", () => {
           searchCustomers: (query) => {
             queries.push(query);
             return Effect.succeed([
-              {
+              Schema.decodeUnknownSync(DotyposCustomerSchema)({
                 id: "deleted-customer",
+                _cloudId: "cloud",
                 firstName: "Synthetic",
+                points: null,
+                flags: "0",
+                display: true,
                 deleted: true,
-              },
-              {
+              }),
+              Schema.decodeUnknownSync(DotyposCustomerSchema)({
                 id: "company-customer",
+                _cloudId: "cloud",
                 companyName: " Synthetic Company ",
                 firstName: "Synthetic",
                 email: ` ${testEmailAddress("customer-search")} `,
                 phone: " +420 000 000 000 ",
                 _discountGroupId: "discount-group",
+                points: null,
+                flags: "0",
+                display: true,
                 deleted: false,
-              },
-            ] as never);
+              }),
+            ]);
           },
         })
       )
@@ -608,8 +652,7 @@ describe("Workspace Admin API", () => {
       })
     );
     const services = Layer.mergeAll(
-      Layer.succeed(CliAuthentication, {
-        ...({} as CliAuthentication["Service"]),
+      Layer.mock(CliAuthentication, {
         listSessions: (owner) =>
           Effect.sync(() => {
             sessionOwners.push(owner);
@@ -617,11 +660,12 @@ describe("Workspace Admin API", () => {
           }),
       }),
       ledger.layer,
-      Layer.succeed(CliAuthenticationAdmission, {} as never),
-      Layer.succeed(AdministrationService, {} as never),
-      Layer.succeed(AdministratorRoster, {} as never),
-      Layer.succeed(LegacyAdministratorBackfill, {} as never),
-      Layer.succeed(CampaignOperations, {} as never),
+      Layer.mock(CliAuthenticationAdmission, {}),
+      DiscountMutationSettlement.Live,
+      Layer.mock(AdministrationService, {}),
+      Layer.mock(AdministratorRoster, {}),
+      Layer.mock(LegacyAdministratorBackfill, {}),
+      Layer.mock(CampaignOperations, {}),
       UnusedReservationAdministration,
       UnusedReservationProductDetailsBackfill,
       UnusedWithdrawalService,
@@ -665,22 +709,19 @@ describe("Workspace Admin API", () => {
       sessionOwners.length = 0;
       ledger.requests.length = 0;
       const memoMap = Layer.makeMemoMapUnsafe();
-      const handlers = Object.fromEntries(
-        instances.map((instance) => [
-          instance,
-          HttpRouter.toWebHandler(
-            makeWorkspaceAdminApiLayer({
-              authentication: authenticationOf(instance),
-              sessionAuthentication: CliBearerAuthenticationLive,
-              clientCompatibility: CliClientCompatibilityLive,
-            }).pipe(Layer.provide(services)),
-            { disableLogger: true, memoMap }
-          ),
-        ])
-      ) as Record<
-        Instance,
-        ReturnType<typeof HttpRouter.toWebHandler<never, never, never, never>>
-      >;
+      const makeHandler = (instance: Instance) =>
+        HttpRouter.toWebHandler(
+          makeWorkspaceAdminApiLayer({
+            authentication: authenticationOf(instance),
+            sessionAuthentication: CliBearerAuthenticationLive,
+            clientCompatibility: CliClientCompatibilityLive,
+          }).pipe(Layer.provide(services)),
+          { disableLogger: true, memoMap }
+        );
+      const handlers = {
+        first: makeHandler("first"),
+        second: makeHandler("second"),
+      };
 
       const statuses: Array<[string, number, string | null]> = [];
       for (const instance of [...order, order[0]]) {
@@ -753,6 +794,7 @@ describe("Workspace Admin API", () => {
       });
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(AuthorizedCliRequest),
@@ -764,7 +806,7 @@ describe("Workspace Admin API", () => {
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
-      Effect.provide(Layer.succeed(AdministrationService, {} as never)),
+      Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(CliClientCompatibilityLive),
       Effect.provide(UnrecordedAdministrationActions),
@@ -777,7 +819,7 @@ describe("Workspace Admin API", () => {
     expect(result).toEqual(batch);
   });
 
-  test("returns the reservation targets of a mixed discount in the v1 dashboard", async () => {
+  test("shows Team Table discount targets to assistants and keeps the released CLI view readable", async () => {
     const id = AdministrationStoredDiscountId.make(
       "01980000-0000-7000-8000-000000000001"
     );
@@ -793,6 +835,7 @@ describe("Workspace Admin API", () => {
               products: [
                 { kind: "entry-pack", tier: "reserved-desk", size: 10 },
                 { kind: "cowork", tier: "reserved-desk" },
+                { kind: "table" },
                 { kind: "unlimited" },
               ],
               codeCount: 0,
@@ -812,20 +855,32 @@ describe("Workspace Admin API", () => {
         }),
     });
 
-    const result = await callAdministrationApi(
+    const assistant = await callAdministrationApi(
+      (client) => client.getDiscountDashboard({}),
+      { discounts, channel: assistantChannel }
+    );
+    const legacyCli = await callAdministrationApi(
       (client) => client.getDiscountDashboard({}),
       { discounts }
     );
 
-    expect(result.discounts).toMatchObject([
+    expect(assistant.discounts).toMatchObject([
+      {
+        id,
+        products: [
+          { kind: "cowork", tier: "reserved-desk" },
+          { kind: "table" },
+        ],
+      },
+    ]);
+    expect(legacyCli.discounts).toMatchObject([
       { id, products: [{ kind: "cowork", tier: "reserved-desk" }] },
     ]);
   });
 
   test("lists discount groups and maps a failed service to unavailable", async () => {
     const calls: string[] = [];
-    const discounts = Layer.succeed(DiscountAdministration, {
-      ...({} as DiscountAdministration["Service"]),
+    const discounts = Layer.mock(DiscountAdministration, {
       listDiscountGroups: () => {
         calls.push("list");
         return calls.length === 1
@@ -872,8 +927,7 @@ describe("Workspace Admin API", () => {
         logRecords.push({ level: logLevel, text: JSON.stringify(message) });
       }
     );
-    const failingAdministration = Layer.succeed(AdministrationService, {
-      ...({} as AdministrationService["Service"]),
+    const failingAdministration = Layer.mock(AdministrationService, {
       listReservations: () =>
         Effect.fail(
           new EffectDrizzleQueryError({
@@ -893,6 +947,7 @@ describe("Workspace Admin API", () => {
         .pipe(Effect.flip);
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(ActorAuthorizedCliRequest),
@@ -924,6 +979,84 @@ describe("Workspace Admin API", () => {
     ).toBe(true);
   });
 
+  test("excludes Team Table from reservation pagination only for released CLI clients", async () => {
+    const listInputs: unknown[] = [];
+    const page = {
+      items: [],
+      page: 1,
+      pageCount: 1,
+      total: 0,
+      dateFilterUnavailable: false,
+      dateSortUnavailable: false,
+    };
+    const administration = Layer.mock(AdministrationService, {
+      listReservations: (input) =>
+        Effect.sync(() => {
+          listInputs.push(input);
+          return page;
+        }),
+      loadCustomerReservations: (input) =>
+        Effect.sync(() => {
+          listInputs.push(input);
+          return page;
+        }),
+    });
+    const customerId = AdministrationDotyposCustomerId.make("customer-1");
+    await callAdministrationApi(
+      (client) =>
+        Effect.all([
+          client.listReservations({ query: { page: 2 } }),
+          client.listCustomerReservations({
+            params: { customerId },
+            query: { page: 3 },
+          }),
+        ]),
+      { administration }
+    );
+    await callAdministrationApi(
+      (client) => client.listReservations({ query: { type: "table" } }),
+      { administration, channel: assistantChannel }
+    );
+
+    expect(listInputs).toEqual([
+      { page: 2, excludedType: "table" },
+      { customerId, page: 3, excludedType: "table" },
+      { type: "table" },
+    ]);
+  });
+
+  test("offers a dhw update when a released CLI requests a Team Table detail", async () => {
+    const fixture = loadFixtureReservation("0198-admin-fixture-attention");
+    if (!fixture) throw new Error("Missing reservation fixture");
+    const administration = Layer.mock(AdministrationService, {
+      loadReservation: () =>
+        Effect.succeed({
+          ...fixture,
+          reservation: {
+            ...fixture.reservation,
+            type: "table",
+            typeLabel: "Team Table",
+            product: { kind: "table" },
+          },
+        }),
+    });
+    const params = { reservationId: fixture.reservation.id };
+    const refusal = await callAdministrationApi(
+      (client) => client.getReservation({ params }).pipe(Effect.flip),
+      { administration }
+    );
+    expect(refusal).toBeInstanceOf(CliServiceUnavailable);
+    expect(refusal).toMatchObject({
+      message:
+        "This dhw version cannot read Team Table reservations. Run `dhw update`.",
+    });
+    const detail = await callAdministrationApi(
+      (client) => client.getReservation({ params }),
+      { administration, channel: assistantChannel }
+    );
+    expect(detail.reservation.type).toBe("table");
+  });
+
   test("returns invoice creation defaults", async () => {
     const defaults = {
       currencies: [{ code: "CZK", exponent: 2, name: "Czech koruna" }],
@@ -931,9 +1064,10 @@ describe("Workspace Admin API", () => {
       defaultServiceDate: "2026-10-22",
       defaultDueDate: "2026-11-05",
       suggestedVariableSymbol: "26000001",
-    };
-    const invoices = Layer.succeed(InvoiceAdministrationService, {
-      ...({} as InvoiceAdministrationService["Service"]),
+    } satisfies Effect.Success<
+      ReturnType<InvoiceAdministrationService["Service"]["getCreationDefaults"]>
+    >;
+    const invoices = Layer.mock(InvoiceAdministrationService, {
       getCreationDefaults: () => Effect.succeed(defaults),
     });
 
@@ -948,8 +1082,7 @@ describe("Workspace Admin API", () => {
   test("previews an invoice with CLI administrator provenance", async () => {
     const pdf = new Uint8Array([37, 80, 68, 70]);
     const previews: unknown[] = [];
-    const invoices = Layer.succeed(InvoiceAdministrationService, {
-      ...({} as InvoiceAdministrationService["Service"]),
+    const invoices = Layer.mock(InvoiceAdministrationService, {
       preview: (input, provenance) => {
         previews.push({ input, provenance });
         return Effect.succeed(pdf);
@@ -972,8 +1105,7 @@ describe("Workspace Admin API", () => {
 
   test("previews an invoice from an assistant with the assistant's provenance", async () => {
     const provenances: unknown[] = [];
-    const invoices = Layer.succeed(InvoiceAdministrationService, {
-      ...({} as InvoiceAdministrationService["Service"]),
+    const invoices = Layer.mock(InvoiceAdministrationService, {
       preview: (_, provenance) => {
         provenances.push(provenance);
         return Effect.succeed(new Uint8Array([37, 80, 68, 70]));
@@ -997,8 +1129,7 @@ describe("Workspace Admin API", () => {
     "records invoice creation from %s with its channel's provenance",
     async (_, channel, source) => {
       const creations: unknown[] = [];
-      const invoices = Layer.succeed(InvoiceAdministrationService, {
-        ...({} as InvoiceAdministrationService["Service"]),
+      const invoices = Layer.mock(InvoiceAdministrationService, {
         create: (input, provenance) => {
           creations.push(provenance);
           return Effect.succeed({
@@ -1020,8 +1151,7 @@ describe("Workspace Admin API", () => {
   );
 
   test("maps invoice preview validation failures to a rejected mutation", async () => {
-    const invoices = Layer.succeed(InvoiceAdministrationService, {
-      ...({} as InvoiceAdministrationService["Service"]),
+    const invoices = Layer.mock(InvoiceAdministrationService, {
       preview: () =>
         Effect.fail(
           new ManualInvoiceValidationError({
@@ -1043,8 +1173,7 @@ describe("Workspace Admin API", () => {
 
   test("maps an in-progress invoice claim for retry without changing provenance", async () => {
     const creations: unknown[] = [];
-    const invoiceAdministration = Layer.succeed(InvoiceAdministrationService, {
-      ...({} as InvoiceAdministrationService["Service"]),
+    const invoiceAdministration = Layer.mock(InvoiceAdministrationService, {
       create: (input, provenance) => {
         creations.push({ input, provenance });
         return creations.length === 1
@@ -1097,6 +1226,7 @@ describe("Workspace Admin API", () => {
       return { created, pending };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(ActorAuthorizedCliRequest),
@@ -1141,8 +1271,7 @@ describe("Workspace Admin API", () => {
     );
     let starts = 0;
     let admissionChecks = 0;
-    const authentication = Layer.succeed(CliAuthentication, {
-      ...({} as CliAuthentication["Service"]),
+    const authentication = Layer.mock(CliAuthentication, {
       start: () =>
         Effect.sync(() => {
           starts += 1;
@@ -1202,7 +1331,7 @@ describe("Workspace Admin API", () => {
       "01980000-0000-7000-8000-000000000021"
     );
     const grant = {
-      id: "access-1" as ReservationAccessGrant["id"],
+      id: reservationAccessGrantIdSchema.make("access-1"),
       reservationId: "reservation-1",
       provider: "igloohome",
       credentialType: "algopin-hourly",
@@ -1261,6 +1390,7 @@ describe("Workspace Admin API", () => {
       return { recovered, rejected };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(AuthorizedCliRequest),
@@ -1272,12 +1402,7 @@ describe("Workspace Admin API", () => {
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
-      Effect.provide(
-        Layer.succeed(
-          AdministrationService,
-          {} as AdministrationService["Service"]
-        )
-      ),
+      Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(reservationAccess),
       Effect.provide(CliClientCompatibilityLive),
       Effect.provide(UnrecordedAdministrationActions),
@@ -1330,8 +1455,7 @@ describe("Workspace Admin API", () => {
       Effect.sync(() => {
         calls.push([name, input]);
       });
-    const authentication = Layer.succeed(CliAuthentication, {
-      ...({} as CliAuthentication["Service"]),
+    const authentication = Layer.mock(CliAuthentication, {
       sessionAdministrator: () => Effect.succeed(cliAdministrator),
       listSessions: (owner) =>
         record("listSessions", owner).pipe(
@@ -1339,6 +1463,7 @@ describe("Workspace Admin API", () => {
             {
               ...session,
               ...cliAdministratorApprover,
+              id: CliSessionId.make(session.id),
               revokedAt: null,
               status: "active" as const,
             },
@@ -1395,16 +1520,12 @@ describe("Workspace Admin API", () => {
       };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(ActorAuthorizedCliRequest),
       Effect.provide(authentication),
-      Effect.provide(
-        Layer.succeed(
-          AdministrationService,
-          {} as AdministrationService["Service"]
-        )
-      ),
+      Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAdministration),
       Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
@@ -1472,8 +1593,7 @@ describe("Workspace Admin API", () => {
 
   test("fails session control closed without touching the service when the session's administrator can't be resolved", async () => {
     let serviceCalls = 0;
-    const authentication = Layer.succeed(CliAuthentication, {
-      ...({} as CliAuthentication["Service"]),
+    const authentication = Layer.mock(CliAuthentication, {
       authenticateSession: () =>
         Effect.succeed({ ...session, id: CliSessionId.make(session.id) }),
       sessionAdministrator: () =>
@@ -1519,6 +1639,7 @@ describe("Workspace Admin API", () => {
       return { renamed, revoked, sessions };
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(
@@ -1528,12 +1649,7 @@ describe("Workspace Admin API", () => {
         )
       ),
       Effect.provide(authentication),
-      Effect.provide(
-        Layer.succeed(
-          AdministrationService,
-          {} as AdministrationService["Service"]
-        )
-      ),
+      Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAdministration),
       Effect.provide(UnusedReservationProductDetailsBackfill),
       Effect.provide(UnusedReservationAccessAdministration),
@@ -1566,8 +1682,7 @@ describe("Workspace Admin API", () => {
     const ledger = recordingRequestLedger();
     const domainInputs: Array<{ readonly id: AdministrationStoredDiscountId }> =
       [];
-    const discounts = Layer.succeed(DiscountAdministration, {
-      ...({} as DiscountAdministration["Service"]),
+    const discounts = Layer.mock(DiscountAdministration, {
       deleteDiscount: (input) =>
         Effect.sync(() => domainInputs.push(input)).pipe(
           Effect.andThen(
@@ -1588,6 +1703,7 @@ describe("Workspace Admin API", () => {
         .pipe(Effect.flip);
     }).pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(AuthorizedCliRequest),
@@ -1599,12 +1715,7 @@ describe("Workspace Admin API", () => {
       Effect.provide(discounts),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(SessionAdministratorAuthentication),
-      Effect.provide(
-        Layer.succeed(
-          AdministrationService,
-          {} as AdministrationService["Service"]
-        )
-      ),
+      Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(CliClientCompatibilityLive),
       Effect.provide(UnrecordedAdministrationActions),
@@ -1623,13 +1734,47 @@ describe("Workspace Admin API", () => {
     });
   });
 
+  test("selects the discount replacement scope the caller supports", async () => {
+    const scopes: unknown[] = [];
+    const discounts = Layer.mock(DiscountAdministration, {
+      updateDiscount: (_input, scope) =>
+        Effect.sync(() => {
+          scopes.push(scope);
+        }),
+    });
+    const payload = {
+      requestId: CliMutationRequestId.make(
+        "01980000-0000-7000-8000-000000000012"
+      ),
+      mutation: {
+        kind: "update-discount",
+        discount: {
+          id: AdministrationStoredDiscountId.make(
+            "01980000-0000-7000-8000-000000000001"
+          ),
+          labels: { "cs-CZ": "Léto", "en-US": "Summer" },
+          adjustment: { kind: "percentage", basisPoints: 1000 },
+          products: [{ kind: "cowork" }],
+        },
+      },
+    } as const;
+
+    for (const channel of [sessionChannel, assistantChannel]) {
+      await callAdministrationApi(
+        (client) => client.mutateDiscounts({ payload }),
+        { discounts, channel }
+      );
+    }
+
+    expect(scopes).toEqual(["reservations-before-team-table", "reservations"]);
+  });
+
   test("passes a code update's service dates through and rejects ones the service refuses", async () => {
     const requestId = Schema.decodeUnknownSync(CliMutationRequestId)(
       "01980000-0000-7000-8000-000000000011"
     );
     const updates: unknown[] = [];
-    const discounts = Layer.succeed(DiscountAdministration, {
-      ...({} as DiscountAdministration["Service"]),
+    const discounts = Layer.mock(DiscountAdministration, {
       updateCode: (input) =>
         Effect.sync(() => updates.push(input)).pipe(
           Effect.andThen(
@@ -1696,15 +1841,17 @@ describe("invoice cancellation and archive endpoints", () => {
     actor: cliAdministrator.email,
     correctiveDocumentNumber: "WS-OD-2026-000001",
     correctiveDocumentIssuedAt: "2026-11-15T10:00:00Z",
-    correctiveDocumentPdfUrl: `/admin/invoices/${invoiceId}/corrective-document`,
+    correctiveDocumentPdfUrl: administrationHref(
+      "/[locale]/admin/invoices/[invoiceId]/corrective-document",
+      { invoiceId }
+    ),
     notices,
   } as const;
   const dhwActor = { source: "dhw-cli", administrator: cliAdministrator };
   const invoicesWith = (
     service: Partial<InvoiceAdministrationService["Service"]>
   ) =>
-    Layer.succeed(InvoiceAdministrationService, {
-      ...({} as InvoiceAdministrationService["Service"]),
+    Layer.mock(InvoiceAdministrationService, {
       ...service,
     });
 
@@ -1798,7 +1945,7 @@ describe("invoice cancellation and archive endpoints", () => {
     const invoices = invoicesWith({
       cancel: (input) => {
         cancellations.push(input);
-        return Effect.succeed(result as never);
+        return Effect.succeed(result);
       },
     });
     const reservation = {
@@ -1865,7 +2012,11 @@ describe("invoice cancellation and archive endpoints", () => {
     ];
     let attempt = 0;
     const invoices = invoicesWith({
-      cancel: () => Effect.fail(failures[attempt++] as never),
+      cancel: () => {
+        const failure = failures[attempt++];
+        if (!failure) throw new Error("Unexpected invoice cancel attempt");
+        return Effect.fail(failure);
+      },
     });
 
     const errors = await callAdministrationApi(
@@ -1916,7 +2067,7 @@ describe("invoice cancellation and archive endpoints", () => {
       Effect.fail(
         new InvoiceArchiveError({
           code: "not_cancelled",
-          invoiceId: invoiceId as never,
+          invoiceId: invoiceIdSchema.make(invoiceId),
           message: "Only a cancelled invoice can be archived.",
         })
       ),
@@ -1925,7 +2076,9 @@ describe("invoice cancellation and archive endpoints", () => {
     const invoices = invoicesWith({
       archive: (input) => {
         archives.push(input);
-        return outcomes[archives.length - 1] as never;
+        const outcome = outcomes[archives.length - 1];
+        if (!outcome) throw new Error("Unexpected invoice archive attempt");
+        return outcome;
       },
     });
 
@@ -1974,7 +2127,9 @@ describe("invoice cancellation and archive endpoints", () => {
     const invoices = invoicesWith({
       getCorrectiveDocumentPdf: (id, scope) => {
         reads.push({ id, scope });
-        return outcomes[reads.length - 1] as never;
+        const outcome = outcomes[reads.length - 1];
+        if (!outcome) throw new Error("Unexpected corrective document read");
+        return outcome;
       },
     });
     const download = (client: AdministrationClient) =>
@@ -2043,6 +2198,7 @@ describe("customer and reservation administration endpoints", () => {
       stats: {
         reservationCount: 0,
         favoriteProduct: null,
+        favoriteReservationProduct: null,
         revenue: [],
         discountSavings: [],
       },
@@ -2085,12 +2241,10 @@ describe("customer and reservation administration endpoints", () => {
         }),
       ],
     });
-    const administration = Layer.succeed(AdministrationService, {
-      ...({} as AdministrationService["Service"]),
-      loadCustomerActivity: () => Effect.succeed(activity as never),
+    const administration = Layer.mock(AdministrationService, {
+      loadCustomerActivity: () => Effect.succeed(activity),
     });
-    const discounts = Layer.succeed(DiscountAdministration, {
-      ...({} as DiscountAdministration["Service"]),
+    const discounts = Layer.mock(DiscountAdministration, {
       loadCustomerProfile: (input) => {
         profileRequests.push(input);
         return Effect.succeed(profile);
@@ -2102,8 +2256,13 @@ describe("customer and reservation administration endpoints", () => {
       { administration, discounts }
     );
 
+    const { favoriteReservationProduct: _favorite, ...expectedStats } =
+      activity.stats;
     expect(profileRequests).toEqual([{ customerId }]);
-    expect(result.activity).toEqual(activity);
+    expect(result.activity).toEqual({
+      ...activity,
+      stats: expectedStats,
+    });
     const datedRange = {
       validFrom: "2026-08-01T08:00:00Z",
       validUntil: "2026-09-01T08:00:00Z",
@@ -2160,8 +2319,7 @@ describe("customer and reservation administration endpoints", () => {
       { code: "cancellation_failed", reason: "reservation_unavailable" },
     ] as const;
     const cancellations: unknown[] = [];
-    const reservations = Layer.succeed(ReservationAdministrationService, {
-      ...({} as ReservationAdministrationService["Service"]),
+    const reservations = Layer.mock(ReservationAdministrationService, {
       cancel: (input) => {
         const failure = failures[cancellations.length];
         cancellations.push(input);
@@ -2216,11 +2374,10 @@ describe("customer and reservation administration endpoints", () => {
     const restorations: unknown[] = [];
     const replacement = {
       outcome: "issued",
-      invoiceId: "0b6f3c7e-2f4a-4c1e-9d55-6a1f2e3b4c5d" as InvoiceId,
+      invoiceId: invoiceIdSchema.make("0b6f3c7e-2f4a-4c1e-9d55-6a1f2e3b4c5d"),
       invoiceNumber: "WS-2026-000002",
     } as const;
-    const reservations = Layer.succeed(ReservationAdministrationService, {
-      ...({} as ReservationAdministrationService["Service"]),
+    const reservations = Layer.mock(ReservationAdministrationService, {
       restore: (input) =>
         Effect.sync(() => {
           restorations.push(input);
@@ -2297,8 +2454,7 @@ describe("customer and reservation administration endpoints", () => {
       }),
     ];
     const restorations: unknown[] = [];
-    const reservations = Layer.succeed(ReservationAdministrationService, {
-      ...({} as ReservationAdministrationService["Service"]),
+    const reservations = Layer.mock(ReservationAdministrationService, {
       restore: (input) => {
         const failure = failures[restorations.length];
         restorations.push(input);
@@ -2389,24 +2545,23 @@ describe("customer and reservation administration endpoints", () => {
     const emails: Array<{ readonly id: string; readonly tableMap: boolean }> =
       [];
     const stored = (id: string) =>
-      ({
-        id,
+      workspaceReservationFixture({
+        id: workspaceReservationIdSchema.make(id),
         activePaymentAttemptId: null,
-        dotyposCustomerId: "customer-id",
-        dotyposReservationId: `dotypos-${id}`,
+        dotyposCustomerId: DotyposCustomerIdSchema.make("customer-id"),
+        dotyposReservationId: DotyposReservationIdSchema.make(`dotypos-${id}`),
         failureCode: null,
         fulfillmentState: "fulfilled",
         locale: "cs-CZ",
         paymentState: "paid",
         reservationDetails: {
           kind: "cowork",
-          entryTier: "profi",
+          entryTier: "open-space",
           coffee: false,
-          monitorOption: "none",
         },
         reservationState: "confirmed",
         updatedAt: Temporal.Now.instant(),
-      }) as never;
+      });
     const shared = Layer.mergeAll(
       recordingDatabase.layer,
       Layer.mock(InvoiceCancellationService, {
@@ -2420,28 +2575,35 @@ describe("customer and reservation administration endpoints", () => {
           getReservation: (id) =>
             Effect.succeed(
               Option.some({
-                reservation: {
-                  id,
-                  _branchId: "branch",
-                  _cloudId: "cloud",
-                  _customerId: "customer-id",
-                  _tableId: "table-id",
-                  startDate: "2026-06-15T22:00:00.000Z",
-                  endDate: "2026-06-16T22:00:00.000Z",
-                  seats: "1",
-                  status: "CONFIRMED",
-                },
-                customer: {
+                reservation: Schema.decodeUnknownSync(DotyposReservationSchema)(
+                  {
+                    id,
+                    _branchId: "branch",
+                    _cloudId: "cloud",
+                    _customerId: "customer-id",
+                    _tableId: "table-id",
+                    startDate: "2026-06-15T22:00:00.000Z",
+                    endDate: "2026-06-16T22:00:00.000Z",
+                    seats: "1",
+                    status: "CONFIRMED",
+                  }
+                ),
+                customer: Schema.decodeUnknownSync(DotyposCustomerSchema)({
+                  id: "customer-id",
                   _cloudId: "cloud",
                   email: testEmailAddress("customer"),
                   firstName: "Synthetic",
                   lastName: "Customer",
-                },
-              }) as never
+                  points: null,
+                  flags: "0",
+                  display: true,
+                  deleted: false,
+                }),
+              })
             ),
           getTables: () =>
             Effect.succeed([
-              {
+              Schema.decodeUnknownSync(DotyposTableSchema)({
                 _cloudId: "cloud",
                 id: "table-id",
                 name: "12",
@@ -2450,8 +2612,8 @@ describe("customer and reservation administration endpoints", () => {
                 locationName: "Main room",
                 seats: "1",
                 tags: ["tier:profi"],
-              },
-            ] as never),
+              }),
+            ]),
         })
       ),
       counted(
@@ -2498,12 +2660,13 @@ describe("customer and reservation administration endpoints", () => {
             ReservationAdministrationService.perOperationOver(shared),
             ClaimEveryCliMutation,
             DiscardedAdministrationActionLog,
-            Layer.succeed(CliAuthentication, {} as never),
-            Layer.succeed(CliAuthenticationAdmission, {} as never),
+            Layer.mock(CliAuthentication, {}),
+            Layer.mock(CliAuthenticationAdmission, {}),
+            DiscountMutationSettlement.Live,
             UnusedAdministrationService,
-            Layer.succeed(AdministratorRoster, {} as never),
-            Layer.succeed(LegacyAdministratorBackfill, {} as never),
-            Layer.succeed(CampaignOperations, {} as never),
+            Layer.mock(AdministratorRoster, {}),
+            Layer.mock(LegacyAdministratorBackfill, {}),
+            Layer.mock(CampaignOperations, {}),
             UnusedReservationProductDetailsBackfill,
             UnusedWithdrawalService,
             UnusedReservationAccessAdministration,
@@ -2676,6 +2839,7 @@ describe("standalone access-code CLI endpoint", () => {
   ) =>
     operation.pipe(
       Effect.provide(AdminCliAdministrationApiHandlers),
+      Effect.provide(DiscountMutationSettlement.Live),
       Effect.provide(UnusedWithdrawalService),
       Effect.provide(GrantedAdministrator),
       Effect.provide(bearer),
@@ -2688,12 +2852,7 @@ describe("standalone access-code CLI endpoint", () => {
       Effect.provide(UnusedDiscountAdministration),
       Effect.provide(UnusedAdministrationCustomerDirectory),
       Effect.provide(authentication),
-      Effect.provide(
-        Layer.succeed(
-          AdministrationService,
-          {} as AdministrationService["Service"]
-        )
-      ),
+      Effect.provide(Layer.mock(AdministrationService, {})),
       Effect.provide(UnusedReservationAccessAdministration),
       Effect.provide(CliClientCompatibilityLive),
       Effect.provide(UnrecordedAdministrationActions),
@@ -2786,11 +2945,12 @@ describe("standalone access-code CLI endpoint", () => {
           return createdOutcome;
         }),
     });
-    const idempotency = Layer.succeed(AdministrationRequestLedger, {
-      applyOnce: ({ apply }) => apply,
+    const idempotency = Layer.mock(AdministrationRequestLedger, {
       applyOnceWithEffects: ({ stored }) =>
-        Effect.succeed(stored.replay(storedResult as never)),
-    } as AdministrationRequestLedger["Service"]);
+        Effect.succeed(
+          stored.replay(Schema.decodeUnknownSync(stored.schema)(storedResult))
+        ),
+    });
 
     const replayed = await runAdministration(
       ActorAuthorizedCliRequest,
@@ -2964,9 +3124,8 @@ describe("standalone access-code CLI endpoint", () => {
       applyOnceWithEffects: () =>
         Effect.sync(() => {
           calls += 1;
-          return createdOutcome;
-        }),
-    } as AdministrationRequestLedger["Service"]);
+        }).pipe(Effect.andThen(Effect.die("Ledger should not be reached"))),
+    });
 
     const error = await runAdministration(
       CliSessionAdministrationAuthenticationLive,

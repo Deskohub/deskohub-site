@@ -36,7 +36,7 @@ export function AccountPasskeyList({
   if (passkeys === null) {
     return (
       <p
-        className="mt-5 rounded-xl border border-[#dfe4ec] px-4 py-5 text-sm leading-6 text-navy-blue/68"
+        className="mt-5 rounded-xl border border-line px-4 py-5 text-sm leading-6 text-navy-blue/68"
         id="account-security-passkeys-unavailable"
       >
         {m.accountSecurityPasskeysUnavailable({}, { locale })}
@@ -45,8 +45,8 @@ export function AccountPasskeyList({
   }
   if (passkeys.length === 0) {
     return (
-      <div className="mt-5 flex flex-col items-center rounded-xl border border-dashed border-[#cfd6e0] bg-[#fbfcfd] px-6 py-8 text-center">
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-burned-orange shadow-[0_12px_28px_-18px_rgba(0,2,79,0.45)]">
+      <div className="mt-5 flex flex-col items-center rounded-xl border border-dashed border-line-dashed bg-surface-mist px-6 py-8 text-center">
+        <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-burned-orange shadow-empty-state-icon">
           <KeyRound aria-hidden className="size-6" />
         </span>
         <p className="mt-4 font-semibold text-navy-blue">
@@ -71,7 +71,7 @@ export function AccountPasskeyList({
   return (
     <ul
       aria-labelledby="account-security-passkeys-title"
-      className="mt-5 divide-y divide-[#e6ebf1] rounded-xl border border-[#dfe4ec]"
+      className="mt-5 divide-y divide-line-soft rounded-xl border border-line"
     >
       {passkeys.map((passkey) => (
         <AccountPasskeyListItem
@@ -108,7 +108,7 @@ function AccountPasskeyListItem({
       className="flex min-w-0 items-center gap-2 py-3 pr-2 pl-4 @xl:gap-4 @xl:p-4"
       data-passkey-id={passkey.id}
     >
-      <span className="hidden size-10 shrink-0 items-center justify-center rounded-xl bg-[#f4f3ef] text-navy-blue @xl:flex">
+      <span className="hidden size-10 shrink-0 items-center justify-center rounded-xl bg-surface-sand text-navy-blue @xl:flex">
         <KeyRound aria-hidden className="size-5" />
       </span>
       <div className="min-w-0 flex-1">

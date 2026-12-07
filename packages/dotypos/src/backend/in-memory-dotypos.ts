@@ -555,27 +555,42 @@ export const makeInMemoryDotypos = (
           )
         )
       ),
-    updateReservation: ({ reservationId, note }) => {
-      const trimmed = note.trim();
-      return trimmed
-        ? readReservationRecord(
-            reservationId,
-            "updateReservation",
-            "reservation.version"
-          ).pipe(
-            Effect.flatMap((reservation) =>
-              writeReservation(reservation, { note: trimmed })
-            )
-          )
-        : Effect.fail(
-            dotyposInvalidRequest(
-              "updateReservation",
-              "Reservation note is required"
-            )
-          );
-    },
-    setCustomerDiscountGroup: (customerId, discountGroupId) =>
-      Effect.gen(function* () {
+    updateReservation: Effect.fnUntraced(function* ({
+      reservationId,
+      note,
+      endDate,
+    }) {
+      const trimmed = note?.trim();
+      if (note !== undefined && !trimmed) {
+        return yield* dotyposInvalidRequest(
+          "updateReservation",
+          "Reservation note is required"
+        );
+      }
+      if (endDate !== undefined && !Number.isFinite(endDate.getTime())) {
+        return yield* dotyposInvalidRequest(
+          "updateReservation",
+          "Reservation endDate must be a valid Date"
+        );
+      }
+      if (trimmed === undefined && endDate === undefined) {
+        return yield* dotyposInvalidRequest(
+          "updateReservation",
+          "Reservation update requires at least one field"
+        );
+      }
+      const reservation = yield* readReservationRecord(
+        reservationId,
+        "updateReservation",
+        "reservation.version"
+      );
+      return yield* writeReservation(reservation, {
+        ...(trimmed !== undefined && { note: trimmed }),
+        ...(endDate !== undefined && { endDate: endDate.toISOString() }),
+      });
+    }),
+    setCustomerDiscountGroup: Effect.fnUntraced(
+      function* (customerId, discountGroupId) {
         const normalized = discountGroupId
           ? yield* normalizeId(
               DotyposDiscountGroupIdSchema,
@@ -596,7 +611,8 @@ export const makeInMemoryDotypos = (
           );
         }
         return written.value;
-      }),
+      }
+    ),
     expireCustomer: (customerId) =>
       Clock.currentTimeMillis.pipe(
         Effect.flatMap((now) =>

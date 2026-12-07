@@ -6,9 +6,10 @@ import { Controller, useForm } from "react-hook-form";
 import {
   getWorkspaceMeetingRoomProductTitle,
   getWorkspaceOfficeProductTitle,
+  getWorkspaceTableProductTitle,
 } from "@/features/checkout/product-catalog.i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { AdministrationLink as Link } from "./admin-link";
 import {
   type AdministrationHref,
@@ -427,6 +428,7 @@ export function ReservationsAdministrationFilterForm({
           <option value="office">
             {getWorkspaceOfficeProductTitle(locale)}
           </option>
+          <option value="table">{getWorkspaceTableProductTitle(locale)}</option>
         </AdministrationFilterSelect>
       </AdministrationFilterField>
       <Controller

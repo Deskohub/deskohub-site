@@ -12,6 +12,8 @@ type ReservationSubmitSectionProps = {
   /** The button moves the form on to its next step instead of checking out. */
   readonly continues?: boolean;
   readonly onRetryPrice: () => void;
+  /** Submission is waiting on a background availability check to finish. */
+  readonly pending?: boolean;
   readonly priceError: boolean;
   readonly retryingPrice: boolean;
   readonly submissionError?: string;
@@ -25,6 +27,7 @@ export function ReservationSubmitSection({
   continues = false,
   locale,
   onRetryPrice,
+  pending = false,
   priceError,
   retryingPrice,
   submissionError,
@@ -42,15 +45,15 @@ export function ReservationSubmitSection({
         data-reservation-unavailable={Boolean(unavailableMessage)}
         disabled={disabled}
         id={continues ? "reservation-continue" : "reservation-submit"}
+        loading={isPriceLoading && !submissionError}
+        pending={pending}
         type="submit"
       >
-        <ArrowRight className="h-4 w-4" />
+        <ArrowRight className="size-4" />
         {m.checkoutContinueButton({}, { locale })}
       </Button>
 
       <ReservationSubmitStatus
-        isAvailabilityLoading={isAvailabilityLoading}
-        isPriceLoading={isPriceLoading}
         locale={locale}
         onRetryPrice={onRetryPrice}
         priceError={priceError}
@@ -67,15 +70,20 @@ export function ReservationSubmitSection({
  * replaces the availability and price states.
  */
 function ReservationSubmitStatus({
-  isAvailabilityLoading,
-  isPriceLoading,
   locale,
   onRetryPrice,
   priceError,
   retryingPrice,
   submissionError,
   unavailableMessage,
-}: Omit<ReservationSubmitSectionProps, "continues" | "disabled">) {
+}: Omit<
+  ReservationSubmitSectionProps,
+  | "continues"
+  | "disabled"
+  | "isAvailabilityLoading"
+  | "isPriceLoading"
+  | "pending"
+>) {
   if (submissionError) {
     return <ReservationError role="alert">{submissionError}</ReservationError>;
   }
@@ -85,23 +93,13 @@ function ReservationSubmitStatus({
       {unavailableMessage && (
         <ReservationError>{unavailableMessage}</ReservationError>
       )}
-      {isAvailabilityLoading && (
-        <ReservationLoadingMessage>
-          {m.reservationAvailabilityLoading({}, { locale })}
-        </ReservationLoadingMessage>
-      )}
-      {isPriceLoading && (
-        <ReservationLoadingMessage>
-          {m.reservationAdvertisedPriceLoading({}, { locale })}
-        </ReservationLoadingMessage>
-      )}
       {priceError && (
         <div
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-burned-orange/20 bg-burned-orange/8 px-4 py-3 text-sm leading-6 text-burned-orange-ink"
           role="alert"
         >
           <span className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange" />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-burned-orange" />
             <span>{m.reservationAdvertisedPriceError({}, { locale })}</span>
           </span>
           <Button
@@ -136,21 +134,9 @@ function ReservationError({
     >
       <AlertTriangle
         aria-hidden="true"
-        className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange"
+        className="mt-0.5 size-4 shrink-0 text-burned-orange"
       />
       <span>{children}</span>
-    </p>
-  );
-}
-
-function ReservationLoadingMessage({
-  children,
-}: {
-  readonly children: string;
-}) {
-  return (
-    <p aria-live="polite" className="text-sm leading-6 text-navy-blue/62">
-      {children}
     </p>
   );
 }

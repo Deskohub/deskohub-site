@@ -24,7 +24,7 @@ export const CustomerBookableCoworkTier = Schema.Literals([
 export type CustomerBookableCoworkTier = typeof CustomerBookableCoworkTier.Type;
 
 /**
- * How long a Reserved Desk is held from its arrival date: a whole Prague
+ * How long a cowork desk is held from its arrival date: a whole Prague
  * calendar day, or overnight from the offering's overnight start time on the
  * arrival date to its end time the next date.
  */
@@ -34,7 +34,7 @@ export const CustomerCoworkStay = Schema.Literals([
 ]).annotate({
   identifier: "CustomerCoworkStay",
   description:
-    "day (the arrival date's Prague calendar day) or overnight (noon on the arrival date to noon the next date, Prague time). Reserved Desk only.",
+    "day (the arrival date's Prague calendar day) or overnight (noon on the arrival date to noon the next date, Prague time). Open Space and Reserved Desk only.",
 });
 export type CustomerCoworkStay = typeof CustomerCoworkStay.Type;
 
@@ -86,7 +86,7 @@ const selectionFields = {
   /** Cowork Reserved Desk only: a monitor workstation configuration. */
   monitorOption: Schema.optionalKey(CustomerMonitorOption),
   /**
-   * Cowork Reserved Desk only: the stay, while its offering advertises an
+   * Cowork Open Space and Reserved Desk only: the stay, while its offering advertises an
    * overnight stay. Defaults to a day stay; `date` is the arrival date.
    */
   stay: Schema.optionalKey(CustomerCoworkStay),
@@ -119,10 +119,10 @@ export const CustomerBookingSelection = Schema.Struct({
 export type CustomerBookingSelection = typeof CustomerBookingSelection.Type;
 
 /**
- * Who is coming to a private office: the checkout's contact while
+ * Who is coming to an office or Team Table: the checkout's contact while
  * `contactAttends`, and the people added by email address in `invitees`, in
- * the order the booker added them. At least one person comes, the office
- * capacity (`maximumSeats`) bounds the count, and an address appears once and
+ * the order the booker added them. At least one person comes, the selected
+ * seats bound the count, and an address appears once and
  * never as the contact's own. Each invitee gets their own access email once
  * the order is paid.
  */

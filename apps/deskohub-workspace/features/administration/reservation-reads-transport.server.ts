@@ -1,0 +1,174 @@
+import "server-only";
+
+import type { DotyposReservationId } from "@deskohub/dotypos";
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import type { ReservationListInput } from "@deskohub/workspace-backend/features/administration/administration-reservation-reads";
+import { Effect } from "effect";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { withAdministrationTransport } from "@/shared/rpc/administration-transport.server";
+import {
+  type AdministrationBookingListInput,
+  type AdministrationOverviewSource,
+  type AdministrationReservationExportInput,
+  AdministrationService,
+  getAdministrationReservationOverview,
+} from "./administration.service";
+import { orderFromWire } from "./payment-administration-transport.server";
+
+const locally = <A, E>(
+  read: (
+    administration: AdministrationService["Service"]
+  ) => Effect.Effect<A, E>
+) =>
+  Effect.flatMap(AdministrationService, read).pipe(
+    Effect.provide(AdministrationService.Live)
+  );
+
+/**
+ * The Overview: reservation counts and the last week's customers. Locally it
+ * counts over `source`, which a request shares with the reservation overview.
+ */
+export const readAdministrationOverview = <E>(
+  locale: SupportedLocale,
+  source: Effect.Effect<AdministrationOverviewSource, E>
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.flatMap(source, (loaded) =>
+      locally((administration) => administration.loadOverview(loaded))
+    ),
+    (client) => client.getAdministrationOverview()
+  );
+
+/** The Overview's reservation counts alone, locally over the request's `source`. */
+export const readAdministrationReservationOverview = <E>(
+  locale: SupportedLocale,
+  source: Effect.Effect<AdministrationOverviewSource, E>
+) =>
+  withAdministrationTransport(
+    locale,
+    Effect.map(source, getAdministrationReservationOverview),
+    (client) => client.getAdministrationReservationOverview()
+  );
+
+/** How many reservations await refund work. */
+export const countAdministrationReservationsNeedingRefund = (
+  locale: SupportedLocale
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) =>
+      administration.countReservationsNeedingRefund()
+    ),
+    (client) => client.countAdministrationReservationsNeedingRefund()
+  );
+
+/** Reservations per day over the activity range. */
+export const readAdministrationReservationActivity = (
+  locale: SupportedLocale
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.loadReservationActivity()),
+    (client) => client.getAdministrationReservationActivity()
+  );
+
+/** One page of the reservation list. */
+export const listAdministrationReservations = (
+  locale: SupportedLocale,
+  input: ReservationListInput
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.listReservations(input)),
+    (client) => client.listAdministrationReservations(input)
+  );
+
+/** Every reservation the list's filters match, for the CSV export. */
+export const exportAdministrationReservations = (
+  locale: SupportedLocale,
+  input: AdministrationReservationExportInput
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.exportReservations(input)),
+    (client) => client.exportAdministrationReservations(input)
+  );
+
+/** One reservation with everything its page shows; null when absent. */
+export const loadAdministrationReservationDetail = (
+  locale: SupportedLocale,
+  reservationId: WorkspaceReservationId
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.loadReservation(reservationId)),
+    (client) =>
+      client
+        .getAdministrationReservation({ reservationId })
+        .pipe(
+          Effect.map(
+            (detail) =>
+              detail && { ...detail, orders: detail.orders.map(orderFromWire) }
+          )
+        )
+  );
+
+/** The product a reservation's breadcrumb names; null when absent. */
+export const loadAdministrationReservationProduct = (
+  locale: SupportedLocale,
+  reservationId: WorkspaceReservationId
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) =>
+      administration.loadReservationProduct(reservationId)
+    ),
+    (client) => client.getAdministrationReservationProduct({ reservationId })
+  );
+
+/** The reservation an administrator's identifier names; null when none. */
+export const findAdministrationReservationId = (
+  locale: SupportedLocale,
+  identifier: string
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.findReservationId(identifier)),
+    (client) => client.findAdministrationReservationId({ identifier })
+  );
+
+/** One page of a day's Dotypos bookings. */
+export const listAdministrationBookings = (
+  locale: SupportedLocale,
+  input: AdministrationBookingListInput
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.listBookings(input)),
+    (client) => client.listAdministrationBookings(input)
+  );
+
+/** One Dotypos booking; null when absent. */
+export const loadAdministrationBookingDetail = (
+  locale: SupportedLocale,
+  bookingId: DotyposReservationId
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) => administration.loadBooking(bookingId)),
+    (client) => client.getAdministrationBooking({ bookingId })
+  );
+
+/** What a booking's breadcrumb names it by; null when absent. */
+export const loadAdministrationBookingBreadcrumb = (
+  locale: SupportedLocale,
+  bookingId: DotyposReservationId
+) =>
+  withAdministrationTransport(
+    locale,
+    locally((administration) =>
+      administration.loadBookingBreadcrumb(bookingId)
+    ),
+    (client) => client.getAdministrationBookingBreadcrumb({ bookingId })
+  );

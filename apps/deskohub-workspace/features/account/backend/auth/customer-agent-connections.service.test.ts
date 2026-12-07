@@ -158,3 +158,63 @@ describe("CustomerAgentConnections", () => {
     });
   });
 });
+
+describe("CustomerAgentConnections.fromRequestHeaders", () => {
+  const listFor = (
+    requestHeaders: Effect.Effect<Headers, "no-request">,
+    listConsents: (requestHeaders: Headers) => Promise<unknown>
+  ) =>
+    Effect.flatMap(
+      CustomerAgentConnections,
+      (connections) => connections.list
+    ).pipe(
+      Effect.provide(
+        CustomerAgentConnections.fromRequestHeaders(
+          requestHeaders,
+          listConsents
+        ).pipe(
+          Layer.provide(
+            CustomerAgentClientDirectory.fromAuthority({
+              findPublicClient: async () => {
+                throw providerRejection();
+              },
+            })
+          )
+        )
+      ),
+      Effect.result,
+      Effect.runPromise
+    );
+
+  const unavailable = {
+    _tag: "Failure",
+    failure: {
+      _tag: "CustomerAccountAccessError",
+      reason: "unavailable",
+      cause: { code: "authentication.agent-connections" },
+    },
+  };
+
+  test("lists the consents of the request's headers", async () => {
+    const seen: Headers[] = [];
+    const headers = new Headers({ cookie: "synthetic=1" });
+    const result = await listFor(Effect.succeed(headers), async (received) => {
+      seen.push(received);
+      return [];
+    });
+    expect(result).toMatchObject({ _tag: "Success", success: [] });
+    expect(seen).toEqual([headers]);
+  });
+
+  test("fails unavailable when the consent listing rejects", async () => {
+    const result = await listFor(Effect.succeed(new Headers()), async () => {
+      throw new Error("auth server failed to load");
+    });
+    expect(result).toMatchObject(unavailable);
+  });
+
+  test("fails unavailable without request headers", async () => {
+    const result = await listFor(Effect.fail("no-request"), async () => []);
+    expect(result).toMatchObject(unavailable);
+  });
+});

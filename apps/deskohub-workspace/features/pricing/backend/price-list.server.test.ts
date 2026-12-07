@@ -2,12 +2,12 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect, Layer } from "effect";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import { calendarSaleDiscountServiceLayer } from "@/features/discounts/calendar-sale.test-utils";
 import type { DiscountReleaseGates } from "@/features/discounts/discount-release-gate.service";
 import { classifiedConstancy } from "@/features/feature-flags/backend/feature-flag-constancy.test-utils";
-import type { PostHogFeatureFlagKey } from "@/features/feature-flags/generated/contract";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 
@@ -111,6 +111,7 @@ describe("loadSharedPriceList", () => {
   test("lists the office and prices sales under gates that are the same for every visitor", async () => {
     constantFlags = {
       office_page: true,
+      team_table_page: false,
       calendar_sales: true,
       customer_discounts: false,
       discount_codes: false,
@@ -132,6 +133,7 @@ describe("loadSharedPriceList", () => {
   test("never keeps catalog fallback prices as long as advertised ones, and advertises the sale once the Calendar answers again", async () => {
     constantFlags = {
       office_page: true,
+      team_table_page: false,
       calendar_sales: true,
       customer_discounts: false,
       discount_codes: false,

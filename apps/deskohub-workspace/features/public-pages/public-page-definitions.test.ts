@@ -36,6 +36,12 @@ const legalDocumentKeys = [
   "marketing-communications",
 ] as const satisfies ReadonlyArray<LegalDocumentKey>;
 
+const teamTableLegalPages = [
+  ["/terms-and-conditions", "2026-12-02"],
+  ["/privacy-policy", "2026-12-01"],
+  ["/operating-rules", "2026-12-01"],
+] as const;
+
 // The legal pages print their date in each locale's long form; English uses
 // the day-first form.
 const dateFormatLocale = (locale: Locale) =>
@@ -50,20 +56,53 @@ const longDate = (isoDate: string, locale: Locale) =>
   }).format(new Date(`${isoDate}T12:00:00Z`));
 
 describe("public page content dates", () => {
-  test("date every page with a calendar day that has passed", () => {
+  test("dates the Open Space seating policy update on each page that presents it", () => {
+    for (const path of ["/coworking", "/faq", "/reservation/cowork"] as const) {
+      for (const locale of locales) {
+        const date = getPublicPageContentDate(
+          publicPageDefinitions[path],
+          locale
+        );
+        expect(date >= "2026-11-27").toBe(true);
+      }
+    }
+  });
+
+  test("date each page by its publication or scheduled legal effective date", () => {
     const today = Temporal.Now.plainDateISO("Europe/Prague");
 
-    for (const { contentDate, localeContentDates } of publicPages) {
+    for (const { pathname, contentDate, localeContentDates } of publicPages) {
       for (const isoDate of [
         contentDate,
         ...Object.values(localeContentDates ?? {}),
       ]) {
         const date = Temporal.PlainDate.from(isoDate);
         expect(date.toString()).toBe(isoDate);
-        expect(Temporal.PlainDate.compare(date, today)).toBeLessThanOrEqual(0);
+        const scheduledLegalRevision =
+          isoDate === contentDate &&
+          teamTableLegalPages.some(
+            ([page, effectiveDate]) =>
+              page === pathname && effectiveDate === isoDate
+          );
+        if (!scheduledLegalRevision) {
+          expect(Temporal.PlainDate.compare(date, today)).toBeLessThanOrEqual(
+            0
+          );
+        }
       }
     }
   });
+
+  test.each(teamTableLegalPages)(
+    "date %s in every locale by its latest Team Table revision",
+    (pathname, effectiveDate) => {
+      for (const locale of locales) {
+        expect(
+          getPublicPageContentDate(publicPageDefinitions[pathname], locale)
+        ).toBe(effectiveDate);
+      }
+    }
+  );
 
   test("date each legal page by its document's last update in every locale", () => {
     for (const documentKey of legalDocumentKeys) {
@@ -109,13 +148,14 @@ describe("public page content dates", () => {
 });
 
 describe("public page titles and descriptions", () => {
-  // The document title appends the site name to the page's own title.
-  test("title every page in every locale without the site name", () => {
-    for (const { title } of publicPages) {
+  test("title every localized page and include the site name only in absolute titles", () => {
+    for (const { title, absoluteTitle } of publicPages) {
       for (const locale of locales) {
         const pageTitle = title({}, { locale });
         expect(pageTitle.trim()).not.toBe("");
-        expect(pageTitle).not.toContain(workspaceSiteConstants.brand.name);
+        expect(pageTitle.includes(workspaceSiteConstants.brand.name)).toBe(
+          absoluteTitle === true
+        );
       }
     }
   });

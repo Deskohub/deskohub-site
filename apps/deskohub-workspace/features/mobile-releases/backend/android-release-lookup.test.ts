@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import {
+  findLatestAndroidRelease,
+  MobileReleaseLookupError,
+} from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
 import { Effect, Exit, Fiber, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -6,10 +10,6 @@ import {
   androidReleaseNotes,
   githubMobileRelease,
 } from "../android-release.test-utils";
-import {
-  findLatestAndroidRelease,
-  MobileReleaseLookupError,
-} from "./android-release-lookup";
 import { fakeGitHubApi } from "./github-api.test-utils";
 
 const lookUp = (api: ReturnType<typeof fakeGitHubApi>) =>

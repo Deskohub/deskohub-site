@@ -1,4 +1,5 @@
 import { testEmailAddress } from "@deskohub/test-email";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Schema } from "effect";
 import {
   checkoutSessionIdSchema,
@@ -7,7 +8,6 @@ import {
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
 import type { CheckoutSummaryChangedKeys } from "@/features/checkout/checkout-summary";
 import type { Locale } from "@/features/i18n";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { type Instant, instantStringSchema } from "@/shared/utils/temporal";
@@ -17,8 +17,9 @@ import {
   sealPayState,
 } from "./pay-state";
 
-export const syntheticPayStateOrderId =
-  workspaceReservationIdSchema.make("reservation-id");
+export const syntheticPayStateOrderId = workspaceReservationIdSchema.make(
+  "0198c1a2-61c4-7e64-83f3-b3b69dc0dac5"
+);
 
 /** The attempt a synthetic order-bound state retries. */
 const syntheticRetriedAttemptId = "retried-attempt-id";

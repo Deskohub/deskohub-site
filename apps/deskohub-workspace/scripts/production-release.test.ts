@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import vercelConfig from "@/vercel.json";
 import {
   assertAuthSessionReady,
   assertCanonicalLandingReady,
+  assertEmailPreferencesRpcReady,
   assertLiveProjectCrons,
   assertStagedDeploymentCrons,
   emitRollbackTarget,
@@ -16,6 +18,7 @@ import {
   resolveCanonicalAlias,
   resolveProductionRollbackTarget,
   verifyCanonicalAliasServes,
+  verifyCutoverInputs,
 } from "./production-release";
 import { runCommand } from "./shared/command";
 
@@ -77,18 +80,16 @@ const nullSessionResponse = () =>
 const stagedDeploymentUrl =
   "https://deskohub-workspace-site-a1b2c3d4e-deskohub-bar.vercel.app";
 
-const restoreFetch = {
-  original: undefined as typeof globalThis.fetch | undefined,
-};
+let originalFetch: typeof globalThis.fetch | undefined;
 const mockGlobalFetch = (implementation: typeof globalThis.fetch) => {
-  restoreFetch.original ??= globalThis.fetch;
+  originalFetch ??= globalThis.fetch;
   globalThis.fetch = mock(implementation);
 };
 
 afterEach(() => {
-  if (restoreFetch.original) {
-    globalThis.fetch = restoreFetch.original;
-    restoreFetch.original = undefined;
+  if (originalFetch) {
+    globalThis.fetch = originalFetch;
+    originalFetch = undefined;
   }
 });
 
@@ -115,6 +116,39 @@ describe("workspace production release checks", () => {
       "x-vercel-protection-bypass": bypassSecret,
     });
     expect(requests[0]?.init?.redirect).toBe("error");
+  });
+
+  test("requires a backend RPC rejection from the staged deployment", async () => {
+    await assertEmailPreferencesRpcReady(
+      stagedDeploymentUrl,
+      "synthetic-bypass",
+      async (input, init) => {
+        const request = new URL(input.toString());
+        expect(request.origin).toBe(stagedDeploymentUrl);
+        expect(request.pathname).toBe("/api/email-campaigns/unsubscribe");
+        expect(request.searchParams.get("token")).toMatch(/^[\w-]+\.A{43}$/);
+        expect(init?.redirect).toBe("error");
+        expect(init?.headers).toEqual({
+          "x-vercel-protection-bypass": "synthetic-bypass",
+        });
+        return Response.json(
+          { code: "email_preferences_rpc_rejected" },
+          { status: 400 }
+        );
+      }
+    );
+    for (const response of [
+      Response.json({ error: "invalid link" }, { status: 400 }),
+      new Response(null, { status: 503 }),
+    ]) {
+      await expect(
+        assertEmailPreferencesRpcReady(
+          stagedDeploymentUrl,
+          "synthetic-bypass",
+          async () => response
+        )
+      ).rejects.toThrow("did not return a typed rejection");
+    }
   });
 
   test("keeps canonical probes free of a configured protection bypass", async () => {
@@ -190,8 +224,9 @@ describe("workspace production release checks", () => {
     ).catch((error) => error);
 
     expect(failure).toBeInstanceOf(Error);
-    expect((failure as Error).message).toContain("failed with 302");
-    expect((failure as Error).message).not.toContain(bypassSecret);
+    assert(failure instanceof Error);
+    expect(failure.message).toContain("failed with 302");
+    expect(failure.message).not.toContain(bypassSecret);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.init?.redirect).toBe("error");
     expect(requests[0]?.url.toString()).not.toBe(redirectTarget);
@@ -379,12 +414,15 @@ describe("workspace production release checks", () => {
       "github-output"
     );
     await appendFile(outputFile, "earlier_step_output=1\n");
-    const previousStdout = process.stdout.write;
     const stdout: string[] = [];
-    process.stdout.write = ((chunk: string) => {
-      stdout.push(chunk);
-      return true;
-    }) as typeof process.stdout.write;
+    const stdoutWrite = spyOn(process.stdout, "write").mockImplementation(
+      (chunk) => {
+        stdout.push(
+          chunk instanceof Uint8Array ? new TextDecoder().decode(chunk) : chunk
+        );
+        return true;
+      }
+    );
     const previousEnv = {
       VERCEL_TOKEN: process.env.VERCEL_TOKEN,
       VERCEL_PROJECT_ID: process.env.VERCEL_PROJECT_ID,
@@ -408,7 +446,7 @@ describe("workspace production release checks", () => {
     try {
       await emitRollbackTarget();
     } finally {
-      process.stdout.write = previousStdout;
+      stdoutWrite.mockRestore();
       if (previousEnv.VERCEL_TOKEN === undefined) {
         delete process.env.VERCEL_TOKEN;
       } else {
@@ -432,10 +470,10 @@ describe("workspace production release checks", () => {
     }
 
     expect(stdout.join("")).toBe(
-      "::add-mask::https://workspace-older.vercel.app\n"
+      "::add-mask::https://workspace-older.vercel.app\n::add-mask::dpl_retained\n"
     );
     expect(await Bun.file(outputFile).text()).toBe(
-      "earlier_step_output=1\nprevious_url=https://workspace-older.vercel.app\n"
+      "earlier_step_output=1\nprevious_url=https://workspace-older.vercel.app\nbaseline_id=dpl_retained\n"
     );
   });
 
@@ -805,6 +843,105 @@ describe("workspace production release checks", () => {
     expect(environment.persisted).toContain("promotion_state=rejected\n");
   });
 
+  test("rejects a rollback URL that resolves to a different deployment ID", async () => {
+    const wrongUrl = "https://workspace-wrong.vercel.app";
+    mockGlobalFetch(() =>
+      Promise.resolve(
+        jsonResponse({
+          id: "dpl_wrong",
+          projectId: "prj_test",
+          target: "production",
+          readyState: "READY",
+          url: "workspace-wrong.vercel.app",
+          crons: [],
+        })
+      )
+    );
+
+    await expect(
+      verifyCutoverInputs({
+        stagedUrl: "https://workspace-staged.vercel.app",
+        recordedBaseline: { id: "dpl_baseline", url: wrongUrl },
+        token: "token",
+        projectId: "prj_test",
+        teamId: "team_test",
+      })
+    ).rejects.toThrow("rollback URL and deployment ID disagree");
+  });
+
+  test("accepts a URL-only baseline verified against production aliases", async () => {
+    const baselineHost = "workspace-baseline.vercel.app";
+    const environment = promotionEnvironment();
+    mockGlobalFetch((input, init) => {
+      if (
+        new URL(input.toString()).pathname ===
+        `/v13/deployments/${baselineHost}`
+      ) {
+        return Promise.resolve(
+          jsonResponse({
+            id: "dpl_baseline",
+            projectId: "prj_test",
+            target: "production",
+            readyState: "READY",
+            url: baselineHost,
+          })
+        );
+      }
+      return environment.mockFetch(input, init);
+    });
+
+    await verifyCutoverInputs({
+      stagedUrl: "https://workspace-staged.vercel.app",
+      recordedBaseline: { id: null, url: baselineHost },
+      token: "token",
+      projectId: "prj_test",
+      teamId: "team_test",
+      pollDeadlineMilliseconds: 500,
+    });
+  });
+
+  test("rejects an untyped response from the canonical RPC probe", async () => {
+    const canonical = "https://workspace.deskohub.cz";
+    mockGlobalFetch((input, init) => {
+      expect(new URL(input.toString()).origin).toBe(canonical);
+      expect(
+        new Headers(init?.headers).get("x-vercel-protection-bypass")
+      ).toBeNull();
+      return Promise.resolve(new Response("{}", { status: 400 }));
+    });
+    await expect(
+      assertEmailPreferencesRpcReady(canonical, undefined)
+    ).rejects.toThrow("did not return a typed rejection");
+  });
+
+  test("defers an HTTP 408 to the coordinated rollback owner", async () => {
+    const environment = promotionEnvironment();
+    environment.setPostStatus(408);
+    mockGlobalFetch(environment.mockFetch);
+    const rollback = mock((_: string) => Promise.resolve());
+
+    await expect(
+      promote(
+        environment,
+        {
+          recordedBaseline: {
+            id: "dpl_baseline",
+            url: "https://workspace-baseline.vercel.app",
+          },
+        },
+        { rollback }
+      )
+    ).rejects.toThrow("requires rollback");
+
+    expect(environment.persisted).toContain(
+      "promotion_state=possibly-started\n"
+    );
+    expect(environment.persisted).toContain(
+      "promotion_state=recovery-needed\n"
+    );
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
   test("does not declare promotion while the custom production domain still serves the baseline", async () => {
     const environment = promotionEnvironment();
     environment.serveAliasUntil(30_000);
@@ -939,6 +1076,29 @@ describe("workspace production release checks", () => {
     expect(environment.persisted[0]).toBe(
       "baseline_url=https://workspace-rebased.vercel.app\nbaseline_id=dpl_rebased\n"
     );
+  });
+
+  test("refuses coordinated promotion when production has moved since baseline capture", async () => {
+    const environment = promotionEnvironment();
+    mockGlobalFetch(environment.mockFetch);
+    const recordedBaseline = await resolveProductionRollbackTarget(
+      "token",
+      "prj_test",
+      "team_test"
+    );
+    environment.rebaseProduction({
+      id: "dpl_rebased",
+      url: "https://workspace-rebased.vercel.app",
+    });
+
+    await expect(promote(environment, { recordedBaseline })).rejects.toThrow(
+      "changed after the rollback baseline was recorded"
+    );
+
+    expect(
+      environment.requestsMade().some((request) => request.startsWith("POST"))
+    ).toBe(false);
+    expect(environment.persisted).toEqual([]);
   });
 
   test("fails rollback verification while the customer domain still serves the staged deployment", async () => {
@@ -1343,7 +1503,7 @@ describe("workspace production release checks", () => {
       let clock = 0;
       let requestSignal: AbortSignal | undefined;
       mockGlobalFetch((_input, init) => {
-        requestSignal = init?.signal as AbortSignal | undefined;
+        requestSignal = init?.signal ?? undefined;
         if (stall === "request") {
           return new Promise<Response>(() => {});
         }

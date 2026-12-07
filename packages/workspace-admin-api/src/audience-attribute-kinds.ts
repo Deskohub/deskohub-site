@@ -1,8 +1,7 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 import { AdministrationCampaignId } from "./campaign-identifiers";
 import type { AdministrationCampaignLocale } from "./campaign-locale-and-purpose";
 import { DatePeriod } from "./date-period";
-import { AdministrationReservationFamily } from "./workspace-admin-api";
 
 /** How a count attribute compares with the condition's number. */
 export const AudienceCountOperator = Schema.Literals([
@@ -94,12 +93,19 @@ export const ReservationProductPropertyCondition = Schema.Union([
 export type ReservationProductPropertyCondition =
   typeof ReservationProductPropertyCondition.Type;
 
+/** Families a released campaign audience or automation can store. */
+export const CampaignReservationFamily = Schema.Literals([
+  "cowork",
+  "meeting-room",
+  "office",
+]);
+
 /**
  * Limits reservation-based attributes to one product family, and optionally
  * to reservations whose catalog properties all meet their conditions.
  */
 export const ReservationProductFilter = Schema.Struct({
-  family: AdministrationReservationFamily,
+  family: CampaignReservationFamily,
   properties: Schema.Array(ReservationProductPropertyCondition),
 }).annotate({
   identifier: "ReservationProductFilter",
@@ -107,6 +113,49 @@ export const ReservationProductFilter = Schema.Struct({
     "A reservation product family and conditions on its catalog properties.",
 });
 export type ReservationProductFilter = typeof ReservationProductFilter.Type;
+
+/**
+ * The booked stay of a cowork reservation, read from its provider interval
+ * and stored tier: a Reserved Desk reservation booked from the noon
+ * changeover on one Prague date to the next is `overnight`; every other
+ * cowork reservation is a `day` stay.
+ */
+export const ReservationStay = Schema.Literals(["day", "overnight"]).annotate({
+  identifier: "ReservationStay",
+  description:
+    "The booked cowork stay: overnight for a noon-to-noon Reserved Desk booking, day otherwise.",
+});
+export type ReservationStay = typeof ReservationStay.Type;
+
+/**
+ * How a reservation was paid. `individual`: by its own paid order with a
+ * positive amount, not covered by an Unlimited pass or an Entry pack entry.
+ * A reservation Workspace didn't book has no payment facts and never is.
+ */
+export const ReservationPayment = Schema.Literal("individual").annotate({
+  identifier: "ReservationPayment",
+  description:
+    "individual: paid by the reservation's own order with a positive amount, not covered by a pass.",
+});
+export type ReservationPayment = typeof ReservationPayment.Type;
+
+/**
+ * Rejects a stay qualifier whose product filter doesn't limit it to cowork,
+ * the one family with stays, rather than silently matching nothing else.
+ */
+export const reservationStayIssue = ({
+  stay,
+  product,
+}: {
+  readonly stay?: ReservationStay;
+  readonly product?: ReservationProductFilter;
+}): Schema.FilterIssue | undefined =>
+  stay !== undefined && product?.family !== "cowork"
+    ? {
+        path: ["stay"],
+        issue: "A stay needs the cowork product family.",
+      }
+    : undefined;
 
 /** Where the Admin UI lists an attribute, in menu order. */
 export const audienceAttributeSections = [
@@ -265,8 +314,13 @@ type ProductFields<Product extends boolean> = Product extends true
   ? { readonly product: typeof productField }
   : Record<never, never>;
 
-const productFields = <Product extends boolean>(product: Product | undefined) =>
-  (product ? { product: productField } : {}) as ProductFields<Product>;
+/** An omitted reservation-product flag infers `Product` as `false`. */
+function productFields<Product extends boolean>(
+  product: Product | undefined
+): ProductFields<Product>;
+function productFields(product: boolean | undefined): ProductFields<boolean> {
+  return product ? { product: productField } : {};
+}
 
 type Simplify<T> = { readonly [Key in keyof T]: T[Key] };
 
@@ -275,20 +329,32 @@ type CountParamsFields<
   Product extends boolean,
 > = Simplify<
   {
-    readonly [Param in keyof Params]: Params[Param]["field"];
+    readonly [Param in keyof Params]: Struct.Apply<
+      AudienceParamField,
+      Params[Param]
+    >;
   } & ProductFields<Product>
 >;
+
+/** The schema field of each param, preserving its param's key. */
+interface AudienceParamField extends Struct.Lambda {
+  <Param extends AudienceParam>(param: Param): Param["field"];
+  readonly "~lambda.out": this["~lambda.in"] extends AudienceParam
+    ? this["~lambda.in"]["field"]
+    : never;
+}
+
+const audienceParamField = Struct.lambda<AudienceParamField>(
+  (param) => param.field
+);
 
 const countParamsFields = <Params extends CountParams, Product extends boolean>(
   params: Params,
   product: Product | undefined
-) =>
-  ({
-    ...Object.fromEntries(
-      Object.entries(params).map(([key, param]) => [key, param.field])
-    ),
-    ...productFields(product),
-  }) as CountParamsFields<Params, Product>;
+): CountParamsFields<Params, Product> => ({
+  ...Struct.map(params, audienceParamField),
+  ...productFields(product),
+});
 
 /**
  * A count attribute, such as reservations or campaign emails received. Its
@@ -359,6 +425,22 @@ type DateParamsFields<Product extends boolean> = Product extends true
     }
   : Record<never, never>;
 
+/** An omitted reservation-product flag infers `Product` as `false`. */
+function dateParamsFields<Product extends boolean>(
+  product: Product | undefined
+): DateParamsFields<Product>;
+function dateParamsFields(
+  product: boolean | undefined
+): DateParamsFields<boolean> {
+  return product
+    ? {
+        params: Schema.optionalKey(
+          Schema.Struct({ product: ReservationProductFilter })
+        ),
+      }
+    : {};
+}
+
 /**
  * A date attribute, such as the last visit. A condition puts its value in a
  * period, outside one, or requires it to be missing. The summary reads
@@ -387,15 +469,7 @@ export const dateAttribute = <
       | { readonly operator: "none" };
   }
 ) => {
-  const params = (
-    definition.reservationProduct
-      ? {
-          params: Schema.optionalKey(
-            Schema.Struct({ product: ReservationProductFilter })
-          ),
-        }
-      : {}
-  ) as DateParamsFields<Product>;
+  const params = dateParamsFields(definition.reservationProduct);
   return {
     kind: "date" as const,
     attribute,
@@ -569,12 +643,20 @@ type ConditionBase = {
   readonly _tag: "Condition";
 };
 
+/** A choice, period, campaign or product value of a count condition's params. */
+type AudienceCountParamValue =
+  | string
+  | DatePeriod
+  | CampaignEmailSource
+  | ReservationProductFilter
+  | undefined;
+
 /** What every condition of a kind has, whatever its attribute. */
 export type AudienceCountCondition = ConditionBase & {
   readonly params: {
     readonly period: DatePeriod;
     readonly product?: ReservationProductFilter;
-    readonly [param: string]: unknown;
+    readonly [param: string]: AudienceCountParamValue;
   };
   readonly operator: AudienceCountOperator;
   readonly value: number;

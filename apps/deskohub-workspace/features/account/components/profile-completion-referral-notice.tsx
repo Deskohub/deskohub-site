@@ -6,6 +6,7 @@ import type { ProfileCompletionReferralOutcome } from "@/features/account/contra
 import { type Locale, m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
 import { Button } from "@/shared/components/ui/button";
+import { cn } from "@/shared/utils";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 const getProfileCompletionReferralMessage = (
@@ -52,11 +53,12 @@ export function ProfileCompletionReferralNotice({
     <div role="status">
       {outcome && (
         <div
-          className={`mb-6 flex items-start justify-between gap-4 rounded-2xl border px-4 py-3 text-sm leading-6 ${
+          className={cn(
+            "mb-6 flex items-start justify-between gap-4 rounded-2xl border px-4 py-3 text-sm leading-6",
             outcome.status === "applied"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              ? "border-success-border bg-success-surface text-account-success-strong"
               : "border-navy-blue/12 bg-white/92 text-navy-blue"
-          }`}
+          )}
         >
           <p className="min-w-0">
             {getProfileCompletionReferralMessage(outcome, locale)}

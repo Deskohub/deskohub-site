@@ -7,19 +7,20 @@ import {
   mock,
   test,
 } from "bun:test";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import type {
   AdvertisedPriceRequest,
   MeetingRoomAdvertisedPriceRequest,
   PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
-import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
-import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import {
   getMeetingRoomDurationAdvertisedPriceRequests,
   meetingRoomDurationOptions,
-} from "@/features/reservation/meeting-room-advertised-price";
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { workspaceMeetingRoomProductsByDurationKey } from "@/features/checkout/meeting-room-product-catalog";
+import { advertiseMeetingRoom } from "@/features/reservation/advertised-price.test-utils";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import { currencyCZK } from "@/shared/money/currencies";
 import {
   registerWorkspaceComponentTestEnv,
@@ -73,9 +74,9 @@ const Harness = ({
   return (
     <>
       <output data-testid="checkout">{JSON.stringify(checkout)}</output>
-      <button onClick={retry} type="button">
+      <UnstyledButton onClick={retry} type="button">
         Retry
-      </button>
+      </UnstyledButton>
       <output data-testid="one-hour">
         {JSON.stringify(prices.of(oneHour)?.amount ?? null)}
       </output>
@@ -171,11 +172,15 @@ test("drops the selected option's price once reloading it fails, and retries it"
 
   getAdvertisedPrices.mockImplementation((batch) =>
     Promise.resolve({
-      data: batch.map((request) =>
-        advertiseMeetingRoom(request as MeetingRoomAdvertisedPriceRequest, {
-          token: "retried",
-        })
-      ),
+      data: batch.map((request) => {
+        if (request.reservation.kind !== "meeting-room") {
+          throw new Error("Expected meeting-room request");
+        }
+        return advertiseMeetingRoom(
+          { ...request, reservation: request.reservation },
+          { token: "retried" }
+        );
+      }),
     })
   );
   fireEvent.click(view.getByRole("button", { name: "Retry" }));

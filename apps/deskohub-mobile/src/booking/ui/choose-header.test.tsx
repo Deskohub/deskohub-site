@@ -34,7 +34,7 @@ const { accountAtom } = await import(
 const { AppLocaleProvider } = await import("../../i18n/locale-context");
 const { clientRoot } = await import("../../testing/client-root");
 const { AppBar } = await import("../../ui/app-bar");
-const { StackHeader } = await import("../../ui/navigation");
+const { StackHeader } = await import("../../navigation/navigation");
 const { ScrollScreen } = await import("../../ui/scroll-screen");
 const { elementTree, find, findAll, flatStyle, hostTree, textOf } =
   await import("../../ui/testing/element-tree");

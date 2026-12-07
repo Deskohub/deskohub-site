@@ -12,9 +12,10 @@ import { get, useController, useForm } from "react-hook-form";
 import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
+import { isPassReminderTrigger } from "../../../automation/automation-triggers";
 import type { CampaignOperationFailureCopy } from "../../campaign-operation-failure";
 import { useCampaignOperation } from "../../use-campaign-operation";
 import {
@@ -27,8 +28,8 @@ import {
   triggerPreviewKey,
 } from "./automation-flow-editing";
 import {
+  type AutomationFlowDraftValues,
   type AutomationFlowFormOutput,
-  type AutomationFlowFormValues,
   automationFlowFormValues,
   createAutomationFlowFormSchema,
   type FlowStepValue,
@@ -85,14 +86,18 @@ export function AutomationFlowBuilder({
   const [revision, setRevision] = useState(0);
   const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null);
   const form = useForm<
-    AutomationFlowFormValues,
+    AutomationFlowDraftValues,
     unknown,
     AutomationFlowFormOutput
   >({
     defaultValues: automationFlowFormValues(automation.flow),
     mode: "onSubmit",
     reValidateMode: "onChange",
-    resolver: effectSchemaResolver(createAutomationFlowFormSchema(locale), {
+    resolver: effectSchemaResolver<
+      AutomationFlowDraftValues,
+      unknown,
+      AutomationFlowFormOutput
+    >(createAutomationFlowFormSchema(locale), {
       onExcessProperty: "error",
     }),
   });
@@ -178,7 +183,7 @@ export function AutomationFlowBuilder({
       {/* Locked while saving: the saved flow replaces the form's values. */}
       <fieldset
         disabled={readOnly || save.isExecuting}
-        className="mx-auto mt-6 max-w-[44rem] min-w-0"
+        className="mx-auto mt-6 max-w-176 min-w-0"
       >
         <ol key={revision}>
           <li>
@@ -249,7 +254,16 @@ export function AutomationFlowBuilder({
                     />
                   )}
                   {step._tag === "Send" && (
-                    <SendStepCard campaign={campaign} number={number} />
+                    <SendStepCard
+                      campaign={campaign}
+                      step={step}
+                      number={number}
+                      skipPassHoldersAvailable={
+                        trigger === null || !isPassReminderTrigger(trigger)
+                      }
+                      onChange={readOnly ? undefined : update}
+                      errorAt={(field) => errorAt(`${path}.${field}`)}
+                    />
                   )}
                 </li>
               </Fragment>
@@ -318,7 +332,7 @@ function FlowToolbar({
                 unsaved: "bg-burned-orange",
                 empty: "bg-navy-blue/30",
                 pending: "bg-sunset-yellow",
-                published: "bg-emerald-600",
+                published: "bg-success-indicator",
               }[state]
             )}
           />

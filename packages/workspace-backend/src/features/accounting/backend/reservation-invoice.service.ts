@@ -1,0 +1,383 @@
+import {
+  type DotyposConditionalWriteFailure,
+  type DotyposCustomerId,
+  DotyposCustomerIdSchema,
+  DotyposService,
+} from "@deskohub/dotypos";
+import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import type { InvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/billing-identity-schema";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { getReservationInvoiceBuyer } from "@deskohub/workspace-domain/features/accounting/reservation-invoice-buyer";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  type WorkspaceReservationId,
+  workspaceReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
+import { Context, Data, Effect, Layer } from "effect";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
+import type { WorkspaceReservationDetailsMalformedError } from "../../reservation/backend/stored-reservation-details";
+import { WorkspaceReservationRepository } from "../../reservation/backend/workspace-reservation.repository";
+import { AccountingDocumentSnapshots } from "../accounting-document-snapshots";
+import { AccountingStorage } from "../accounting-storage";
+import { toDotyposCustomerBillingDetails } from "../billing-identity";
+import {
+  type IInvoiceRepository,
+  InvoiceRepository,
+  type InvoiceRepositoryError,
+  type ReservationInvoice,
+} from "../invoice.repository";
+import {
+  getPostOrderContext as loadPostOrderInvoiceContext,
+  type PostOrderInvoiceAccess,
+  type PostOrderInvoiceState,
+} from "../post-order-invoice-context";
+import type { AccountingRecordUnavailable } from "../sealed-accounting-json";
+import {
+  type InvoiceEmailDeliveryError,
+  InvoiceEmailDeliveryService,
+} from "./invoice-email-delivery.service";
+import {
+  makeRestoredInvoicePlanner,
+  type RestoredInvoicePlan,
+  type RestoredInvoiceReissue,
+} from "./restored-invoice-plan";
+
+export type { PostOrderInvoiceState } from "../post-order-invoice-context";
+
+type ReservationInvoiceProcessingError =
+  | AccountingRecordUnavailable
+  | EffectDrizzleQueryError
+  | DotyposConditionalWriteFailure
+  | InvoiceEmailDeliveryError
+  | InvoiceRepositoryError
+  | WorkspaceReservationDetailsMalformedError;
+
+class PostOrderInvoiceUnavailableError extends Data.TaggedError(
+  "PostOrderInvoiceUnavailableError"
+)<{ readonly message: string }> {}
+
+type InvoiceIssueRequest = Parameters<IInvoiceRepository["issue"]>[0];
+
+/** Where an issuance's buyer comes from, which decides what Dotypos holds. */
+type InvoiceBuyerOrigin<E> =
+  | {
+      /**
+       * The payment attempt's snapshot froze the buyer, so every issuance of
+       * the attempt derives the same one and a lost race committed it too.
+       */
+      readonly kind: "frozen";
+      /** The invoice exists, and Dotypos took this buyer before it was issued. */
+      readonly issued: boolean;
+    }
+  | {
+      /**
+       * The customer submitted the buyer after payment. A concurrent
+       * submission can commit another buyer, which Dotypos must then hold
+       * once `acceptCommitted` accepts it.
+       */
+      readonly kind: "submitted";
+      readonly acceptCommitted: (
+        committed: InvoiceBuyer
+      ) => Effect.Effect<void, E>;
+    };
+
+/** The replacement a restore issued. */
+type RestoredInvoice = {
+  readonly invoiceId: InvoiceId;
+  readonly invoiceNumber: string;
+  /**
+   * False when a post-order replacement was issued but its email failed; the
+   * customer can resend it from the post-order page, as after creating one.
+   */
+  readonly delivered: boolean;
+};
+
+export interface IReservationInvoiceService {
+  /**
+   * Reads what restoring the reservation owes for its latest invoice; the
+   * restore preview and the restore read the same plan.
+   */
+  readonly planRestoredInvoice: (input: {
+    readonly reservationId: WorkspaceReservationId;
+  }) => Effect.Effect<RestoredInvoicePlan, EffectDrizzleQueryError>;
+  /**
+   * Issues and sends a restored reservation's replacement invoice through
+   * the issuance its cancelled invoice came from. `null` when paid
+   * fulfillment's issuance skipped it.
+   */
+  readonly issueRestoredInvoice: (
+    plan: RestoredInvoiceReissue
+  ) => Effect.Effect<
+    RestoredInvoice | null,
+    ReservationInvoiceProcessingError | PostOrderInvoiceUnavailableError
+  >;
+  /**
+   * Issues and delivers the invoice a fulfilled reservation's active payment
+   * attempt froze; a reservation without an active attempt is skipped.
+   */
+  readonly issueAfterFulfillment: (input: {
+    readonly reservationId: WorkspaceReservationId;
+  }) => Effect.Effect<void, ReservationInvoiceProcessingError>;
+  readonly getPostOrderState: (
+    input: PostOrderInvoiceAccess
+  ) => Effect.Effect<PostOrderInvoiceState, ReservationInvoiceProcessingError>;
+  readonly createPostOrderInvoice: (
+    input: PostOrderInvoiceAccess & { readonly address: InvoiceBuyerAddress }
+  ) => Effect.Effect<
+    {
+      readonly status: "created" | "already-issued";
+      readonly delivered: boolean;
+    },
+    ReservationInvoiceProcessingError | PostOrderInvoiceUnavailableError
+  >;
+  readonly resendPostOrderInvoice: (
+    input: PostOrderInvoiceAccess
+  ) => Effect.Effect<
+    void,
+    ReservationInvoiceProcessingError | PostOrderInvoiceUnavailableError
+  >;
+}
+
+export class ReservationInvoiceService extends Context.Service<
+  ReservationInvoiceService,
+  IReservationInvoiceService
+>()("ReservationInvoiceService") {
+  static Default = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const accountingSnapshots = yield* AccountingDocumentSnapshots;
+      const dotypos = yield* DotyposService;
+      const invoiceDeliveries = yield* InvoiceEmailDeliveryService;
+      const invoices = yield* InvoiceRepository;
+      const reservations = yield* WorkspaceReservationRepository;
+
+      const getPostOrderContext = (input: PostOrderInvoiceAccess) =>
+        loadPostOrderInvoiceContext(input, {
+          findReservation: reservations.findById,
+          findSnapshot: accountingSnapshots.find,
+          findLiveInvoice: invoices.findLiveByPaymentAttemptId,
+          findLatestInvoice: invoices.findLatestByReservationId,
+        });
+
+      /**
+       * Issues the payment attempt's invoice. Dotypos takes the buyer before
+       * the invoice commits it, so a failed PATCH stops issuance; after a lost
+       * race it takes the committed buyer, when the origin allows one. The
+       * caller delivers the issued invoice under its own policy.
+       */
+      const issueInvoice = Effect.fnUntraced(function* <E = never>(input: {
+        readonly request: InvoiceIssueRequest;
+        readonly dotyposCustomerId: DotyposCustomerId;
+        readonly origin: InvoiceBuyerOrigin<E>;
+      }) {
+        const { request, origin } = input;
+        const updateBilling = (buyer: InvoiceBuyer) =>
+          dotypos.updateCustomerBillingDetails(
+            input.dotyposCustomerId,
+            toDotyposCustomerBillingDetails(buyer)
+          );
+
+        if (origin.kind === "submitted" || !origin.issued) {
+          yield* updateBilling(request.buyer);
+        }
+        const issuance = yield* invoices.issue(request);
+        if (origin.kind === "submitted" && !issuance.changed) {
+          const committed = issuance.invoice.document.buyer;
+          yield* origin.acceptCommitted(committed);
+          yield* updateBilling(committed);
+        }
+        return issuance;
+      });
+
+      const issueAfterFulfillment = Effect.fn(
+        "ReservationInvoiceService.issueAfterFulfillment"
+      )(function* ({
+        reservationId,
+      }: {
+        readonly reservationId: WorkspaceReservationId;
+      }) {
+        const reservation = yield* reservations.findById(reservationId);
+        const paymentAttemptId = reservation?.activePaymentAttemptId;
+        if (!paymentAttemptId) {
+          yield* Effect.logWarning(
+            "Reservation invoice processing skipped: payment attempt missing",
+            { workspaceReservationId: reservationId }
+          );
+          return;
+        }
+
+        const source = yield* accountingSnapshots.find(paymentAttemptId);
+        if (!source?.billing) return;
+        const buyer = getReservationInvoiceBuyer({
+          billing: source.billing,
+          customerName: source.buyer.legalName,
+        });
+        if (!buyer) return;
+
+        const issued =
+          yield* invoices.findLiveByPaymentAttemptId(paymentAttemptId);
+        yield* issueInvoice({
+          request: { paymentAttemptId, buyer },
+          dotyposCustomerId: source.dotyposCustomerId,
+          origin: { kind: "frozen", issued: issued !== null },
+        });
+        yield* invoiceDeliveries.deliverByPaymentAttemptId({
+          paymentAttemptId,
+        });
+      });
+
+      const planRestoredInvoice = makeRestoredInvoicePlanner({
+        accountingSnapshots,
+        invoices,
+      });
+
+      /**
+       * Reissues a post-order invoice to the cancelled invoice's buyer, as the
+       * post-order page creates one: Dotypos takes the buyer first, and a
+       * failed email leaves the issued invoice for the customer to resend.
+       */
+      const reissuePostOrderInvoice = Effect.fnUntraced(function* (
+        cancelled: ReservationInvoice
+      ) {
+        const paymentAttemptId = paymentAttemptIdSchema.make(
+          cancelled.paymentAttemptId
+        );
+        yield* issueInvoice({
+          request: {
+            paymentAttemptId,
+            buyer: cancelled.document.buyer,
+            provenance: { source: "post-order-link" },
+          },
+          dotyposCustomerId: DotyposCustomerIdSchema.make(
+            cancelled.dotyposCustomerId
+          ),
+          origin: { kind: "submitted", acceptCommitted: requirePerson },
+        });
+        return yield* invoiceDeliveries
+          .deliverByPaymentAttemptId({ paymentAttemptId })
+          .pipe(
+            Effect.as(true),
+            Effect.catchTag("InvoiceEmailDeliveryError", (error) =>
+              Effect.succeed(error.customerDelivered === true)
+            )
+          );
+      });
+
+      return ReservationInvoiceService.of({
+        issueAfterFulfillment,
+        planRestoredInvoice,
+        issueRestoredInvoice: Effect.fn(
+          "ReservationInvoiceService.issueRestoredInvoice"
+        )(function* (plan) {
+          const delivered =
+            plan.origin === "payment"
+              ? yield* issueAfterFulfillment({
+                  reservationId: workspaceReservationIdSchema.make(
+                    plan.cancelled.workspaceReservationId
+                  ),
+                }).pipe(Effect.as(true))
+              : yield* reissuePostOrderInvoice(plan.cancelled);
+          const replacement = yield* invoices.findLiveByPaymentAttemptId(
+            plan.cancelled.paymentAttemptId
+          );
+          return replacement && replacement.id !== plan.cancelled.id
+            ? {
+                invoiceId: replacement.id,
+                invoiceNumber: replacement.invoiceNumber,
+                delivered,
+              }
+            : null;
+        }),
+        getPostOrderState: Effect.fn(
+          "ReservationInvoiceService.getPostOrderState"
+        )(function* (input) {
+          return (yield* getPostOrderContext(input)).state;
+        }),
+        createPostOrderInvoice: Effect.fn(
+          "ReservationInvoiceService.createPostOrderInvoice"
+        )(function* (input) {
+          const context = yield* getPostOrderContext(input);
+          if (context.state === "issued") {
+            return { status: "already-issued", delivered: true } as const;
+          }
+          if (context.state !== "create") {
+            return yield* new PostOrderInvoiceUnavailableError({
+              message: "Post-order invoice creation is unavailable.",
+            });
+          }
+
+          const issuance = yield* issueInvoice({
+            request: {
+              paymentAttemptId: context.paymentAttemptId,
+              buyer: {
+                kind: "person",
+                legalName: context.source.buyer.legalName,
+                address: input.address,
+              },
+              provenance: { source: "post-order-link" },
+            },
+            dotyposCustomerId: context.source.dotyposCustomerId,
+            origin: { kind: "submitted", acceptCommitted: requirePerson },
+          });
+          const delivered = yield* invoiceDeliveries
+            .deliverByPaymentAttemptId({
+              paymentAttemptId: context.paymentAttemptId,
+            })
+            .pipe(
+              Effect.as(true),
+              Effect.catchTag("InvoiceEmailDeliveryError", (error) =>
+                Effect.succeed(error.customerDelivered === true)
+              )
+            );
+          return {
+            status: issuance.changed ? "created" : "already-issued",
+            delivered,
+          } as const;
+        }),
+        resendPostOrderInvoice: Effect.fn(
+          "ReservationInvoiceService.resendPostOrderInvoice"
+        )(function* (input) {
+          const context = yield* getPostOrderContext(input);
+          if (context.state !== "issued") {
+            return yield* new PostOrderInvoiceUnavailableError({
+              message: "Post-order invoice resend is unavailable.",
+            });
+          }
+          yield* invoiceDeliveries.resendCustomerByPaymentAttemptId({
+            paymentAttemptId: context.paymentAttemptId,
+          });
+        }),
+      });
+    })
+  );
+
+  /** Over the caller's database, with live storage, Dotypos and invoice email. */
+  static LiveOverDatabase = this.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AccountingStorage.LiveOverDatabase,
+        WorkspaceDotyposLayer,
+        WorkspaceReservationRepository.Default,
+        InvoiceEmailDeliveryService.LiveOverDatabase
+      )
+    ),
+    Layer.orDie
+  );
+  static Live = this.LiveOverDatabase.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
+  );
+}
+
+/**
+ * A post-order request only submits a person, so the request it lost to
+ * committed a person too; any other buyer is not this reservation's.
+ */
+const requirePerson = Effect.fnUntraced(function* (buyer: InvoiceBuyer) {
+  if (buyer.kind !== "person") {
+    return yield* new PostOrderInvoiceUnavailableError({
+      message: "The issued invoice buyer does not match the reservation.",
+    });
+  }
+});

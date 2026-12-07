@@ -12,10 +12,11 @@ import {
 } from "@/shared/components/unsaved-changes-guard";
 
 type SignOutButtonProps = {
+  readonly loading?: boolean;
   readonly locale: Locale;
 };
 
-export function SignOutButton({ locale }: SignOutButtonProps) {
+export function SignOutButton({ loading, locale }: SignOutButtonProps) {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const confirmDiscardChanges = useConfirmDiscardChanges();
@@ -40,6 +41,7 @@ export function SignOutButton({ locale }: SignOutButtonProps) {
   return (
     <div className="flex flex-col items-end gap-2">
       <Button
+        loading={loading}
         id="account-sign-out"
         type="button"
         disabled={signingOut}
@@ -51,7 +53,7 @@ export function SignOutButton({ locale }: SignOutButtonProps) {
         {m.accountSignOut({}, { locale })}
       </Button>
       {signOutFailed && (
-        <div role="alert" className="text-sm text-red-700">
+        <div role="alert" className="text-sm text-account-danger">
           {m.accountSignOutFailed({}, { locale })}
         </div>
       )}

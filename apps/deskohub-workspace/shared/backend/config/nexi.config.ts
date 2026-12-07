@@ -1,29 +1,13 @@
-import {
-  getNexiRequestWorstCaseDuration,
-  NexiRuntimeConfig,
-  NexiService,
-} from "@deskohub/nexi";
-import { Duration, Layer } from "effect";
+import { getNexiRequestWorstCaseDuration } from "@deskohub/nexi";
+import { getNexiRequestTimeoutMilliseconds } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-request-timeout";
+import { Duration } from "effect";
 import { env } from "@/env";
-import {
-  byStage,
-  type DeploymentEnvironment,
-} from "@/shared/deployment/deployment-stage";
 
-/**
- * The Nexi sandbox can take several seconds to create a hosted payment page,
- * and a timeout there leaves the payment attempt ambiguous, so non-production
- * deployments wait much longer than production.
- */
-export const getNexiRequestTimeoutMilliseconds = (
-  deploymentEnvironment: DeploymentEnvironment
-) =>
-  Duration.toMillis(
-    byStage(deploymentEnvironment, {
-      production: Duration.seconds(5),
-      otherwise: Duration.seconds(30),
-    })
-  );
+export {
+  makeWorkspaceNexiLayer,
+  WorkspaceNexiLayer,
+} from "@deskohub/workspace-backend/shared/backend/config/nexi.config";
+export { getNexiRequestTimeoutMilliseconds };
 
 /** The per-request Nexi timeout of this deployment. */
 export const nexiRequestTimeout = Duration.millis(
@@ -36,18 +20,3 @@ export const nexiRequestTimeout = Duration.millis(
  */
 export const nexiRequestWorstCaseDuration =
   getNexiRequestWorstCaseDuration(nexiRequestTimeout);
-
-export const makeWorkspaceNexiLayer = (
-  deploymentEnvironment: DeploymentEnvironment
-) =>
-  NexiService.Live.pipe(
-    Layer.provide(
-      Layer.succeed(NexiRuntimeConfig, {
-        baseUrl: env.NEXI_API_ORIGIN,
-        apiKey: env.NEXI_API_KEY,
-        apiTimeout: getNexiRequestTimeoutMilliseconds(deploymentEnvironment),
-      })
-    )
-  );
-
-export const WorkspaceNexiLayer = makeWorkspaceNexiLayer(env.VERCEL_ENV);

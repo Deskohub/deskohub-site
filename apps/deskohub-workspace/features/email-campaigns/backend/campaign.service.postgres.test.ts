@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
@@ -26,7 +27,9 @@ import {
   campaignContentFixture,
   deleteAutomatedCampaigns,
   everyoneFilter,
+  passReminderEmailDocumentFixture,
   seedAutomationVersion,
+  seedPublishedEmail,
 } from "./email-campaigns.test-utils";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
@@ -124,7 +127,7 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
     const content = campaignContentFixture();
     const withReason = {
       "cs-CZ": {
-        ...content["cs-CZ"]!,
+        ...content["cs-CZ"],
         operationalReason: "Měníme provozní dobu.",
       },
     };
@@ -152,7 +155,7 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
           campaigns.update({
             campaignId: draft.id,
             content: {
-              "cs-CZ": { ...content["cs-CZ"]!, operationalReason: "  " },
+              "cs-CZ": { ...content["cs-CZ"], operationalReason: "  " },
             },
           })
         )
@@ -171,7 +174,7 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
             campaignId: draft.id,
             content: {
               "cs-CZ": {
-                ...content["cs-CZ"]!,
+                ...content["cs-CZ"],
                 body: {
                   formatVersion: 1,
                   doc: { type: "doc", content: [{ type: "unknownNode" }] },
@@ -306,8 +309,10 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
       "insert into email_campaign_audiences (title, filter) values ('Regulars', $1) returning id",
       [everyoneFilter]
     );
-    audienceIds.push(rows[0]!.id);
-    return rows[0]!.id;
+    const [audience] = rows;
+    assert(audience, "Expected an inserted audience");
+    audienceIds.push(audience.id);
+    return audience.id;
   };
 
   test("creates an automated draft with its automation row in one transaction", async () => {
@@ -435,7 +440,7 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
 
   test("patches content as the CLI merges it", async () => {
     const draft = await createDraft();
-    const czech = campaignContentFixture()["cs-CZ"]!;
+    const czech = campaignContentFixture()["cs-CZ"];
     const patch = (
       changes: Omit<Parameters<ICampaignService["patch"]>[0], "campaignId">
     ) =>
@@ -531,7 +536,7 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
       sources.map((source) => `![Obrázek](${source})`).join("\n\n");
 
     const czechWith = async (...sources: string[]) => ({
-      ...campaignContentFixture()["cs-CZ"]!,
+      ...campaignContentFixture()["cs-CZ"],
       body: await markdownCampaignBody(imageMarkdown(...sources)),
     });
 
@@ -942,5 +947,98 @@ describe.skipIf(!testDatabase)("CampaignService on disposable Postgres", () => {
       )
     );
     expect(failure(lookup)).toMatchObject({ _tag: "CampaignNotFound" });
+  });
+
+  test("links trigger-valued published emails only to automated campaigns and blocks customer values on automated", async () => {
+    const triggerEmail = await seedPublishedEmail(db, {
+      title: "Entry pack trigger email",
+      document: passReminderEmailDocumentFixture("entry-pack-expiring"),
+    });
+    const customerEmail = await seedPublishedEmail(db, {
+      title: "Customer personalized email",
+      document: {
+        purpose: "marketing",
+        templateKey: "workspace",
+        values: [
+          {
+            name: "first_name",
+            source: {
+              kind: "customer",
+              path: ["profile", "customer", "displayName"],
+            },
+          },
+        ],
+        structure: [{ _tag: "Paragraph", id: "body", textKey: "body" }],
+        translations: {
+          "cs-CZ": {
+            subject: [{ _tag: "Text", text: "Ahoj" }],
+            preheader: [],
+            texts: {
+              body: [
+                { _tag: "Text", text: "Ahoj " },
+                { _tag: "Value", name: "first_name" },
+              ],
+            },
+          },
+        },
+      },
+    });
+    const onceDraft = await createDraft();
+    const automatedId = await createAutomated("draft");
+
+    // Once campaign rejects trigger-valued email.
+    expect(
+      failure(
+        await withCampaigns((campaigns) =>
+          campaigns.update({
+            campaignId: onceDraft.id,
+            emailId: triggerEmail.emailId,
+          })
+        )
+      )
+    ).toMatchObject({
+      _tag: "CampaignPublishedEmailInvalid",
+      reason: "trigger-required",
+    });
+
+    // Automated campaign rejects customer-valued email.
+    expect(
+      failure(
+        await withCampaigns((campaigns) =>
+          campaigns.update({
+            campaignId: automatedId,
+            emailId: customerEmail.emailId,
+          })
+        )
+      )
+    ).toMatchObject({
+      _tag: "CampaignPublishedEmailInvalid",
+      reason: "automated-values-unsupported",
+    });
+
+    // Automated campaign links trigger-valued email, then detaches back to inline.
+    const linked = succeeded(
+      await withCampaigns((campaigns) =>
+        campaigns.update({
+          campaignId: automatedId,
+          emailId: triggerEmail.emailId,
+        })
+      )
+    );
+    expect(linked.emailId).toBe(triggerEmail.emailId);
+    expect(linked.purpose).toBe("marketing");
+
+    const detached = succeeded(
+      await withCampaigns((campaigns) =>
+        campaigns.update({
+          campaignId: automatedId,
+          emailId: null,
+          templateKey: "workspace",
+          content: campaignContentFixture("Inline copy"),
+        })
+      )
+    );
+    expect(detached.emailId).toBeNull();
+    expect(detached.content).toEqual(campaignContentFixture("Inline copy"));
   });
 });

@@ -12,9 +12,9 @@ import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfill
 import { FioPaymentSettlementService } from "@/features/checkout/backend/payment/fio-payment-settlement.service";
 import { LatePaymentRecoveryQueueService } from "@/features/checkout/backend/payment/late-payment-recovery-queue.service";
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
-import { PaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
+import { livePaymentLifecycleRepository } from "@/features/checkout/backend/repositories/payment-lifecycle.repository";
 import { QrPaymentRepository } from "@/features/checkout/backend/repositories/qr-payment.repository";
-import { defineVercelQueueRoute } from "@/shared/backend/queue/vercel-queue-consumer";
+import { defineQueueRoute } from "@/shared/backend/queue/queue-route";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 
 // The persisted interrupted-read gate includes this execution limit.
@@ -32,7 +32,7 @@ const SettlementsLive = FioPaymentSettlementService.Default.pipe(
       FioPaymentSettlementRepository.Default.pipe(
         Layer.provide(WorkspaceDatabase.Default)
       ),
-      PaymentLifecycleRepository.Live,
+      livePaymentLifecycleRepository,
       PaidFulfillmentQueueService.Default.pipe(
         Layer.provide(VercelQueuePublisher)
       ),
@@ -56,8 +56,9 @@ const PollerLive = FioAccountPoller.Default.pipe(
   )
 );
 
-export const POST = defineVercelQueueRoute(
+export const POST = defineQueueRoute(
   "fioAccountPollQueue",
+  fioPollTopic.topic,
   fioPollTopic.consume(
     (job) =>
       Effect.flatMap(FioAccountPoller, (poller) => poller.consume(job)).pipe(

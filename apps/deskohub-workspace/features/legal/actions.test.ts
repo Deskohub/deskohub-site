@@ -24,14 +24,17 @@ mock.module("@/shared/backend/workspace-action", () => ({
       logInput?: boolean;
       schema: StandardSchemaV1<ActionInput>;
     },
-    handler: (input: ActionInput) => Effect.Effect<unknown>
+    handler: (
+      input: ActionInput,
+      context: { readonly locale: "en-US" }
+    ) => Effect.Effect<unknown>
   ) => {
     options.push(config);
     return async (input: ActionInput) => {
       const parsed = await config.schema["~standard"].validate(input);
       if (parsed.issues) return { validationErrors: parsed.issues };
       const result = await Effect.runPromise(
-        handler(parsed.value).pipe(Effect.result)
+        handler(parsed.value, { locale: "en-US" }).pipe(Effect.result)
       );
       return result._tag === "Failure"
         ? { serverError: unexpected }
@@ -117,25 +120,27 @@ describe("marketing Server Action edges", () => {
   });
 
   test("accepts only the hydration and banner-save occasions for device analytics consent", async () => {
+    // Each arrives as untyped JSON, the way a client sends it.
     for (const invalid of [
-      { occasion: "sign_in" },
-      { occasion: "hydration", decision: "grant" },
-      {},
+      '{ "occasion": "sign_in" }',
+      '{ "occasion": "hydration", "decision": "grant" }',
+      "{}",
     ]) {
       expect(
-        await recordDeviceAnalyticsConsent(invalid as never)
+        await recordDeviceAnalyticsConsent(JSON.parse(invalid))
       ).toHaveProperty("validationErrors");
     }
   });
 
   test("accepts only a boolean analytics preference", async () => {
+    // Each arrives as untyped JSON, the way a client sends it.
     for (const invalid of [
-      { granted: "true" },
-      { granted: true, accountId: "browser-account" },
-      {},
+      '{ "granted": "true" }',
+      '{ "granted": true, "accountId": "browser-account" }',
+      "{}",
     ]) {
       expect(
-        await saveAccountAnalyticsPreference(invalid as never)
+        await saveAccountAnalyticsPreference(JSON.parse(invalid))
       ).toHaveProperty("validationErrors");
     }
   });

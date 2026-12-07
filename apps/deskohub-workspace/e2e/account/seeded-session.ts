@@ -1,12 +1,12 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
 import type { BrowserContext } from "@playwright/test";
 import { makeSignature } from "better-auth/crypto";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { accountRoleGrants } from "@/db/schema/account-role-grants";
 import { authSession } from "@/db/schema/auth";
-import { parseBetterAuthSecrets } from "@/features/account/backend/auth/auth-secrets";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import type { AccountRole } from "@/features/administrators/account-role";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import type { E2EBrowserSession } from "../browser-session";
@@ -125,7 +125,7 @@ export const seedWorkspaceE2ESyntheticAccount = (
     yield* runDatabaseOperation(
       "seed synthetic account",
       workspaceFixtures(db).account("e2e-synthetic-account", {
-        id: account.accountId as CustomerAccountId,
+        id: customerAccountIdSchema.make(account.accountId),
         email: account.email,
         name: account.name,
         linkedCustomer: account.linkedCustomerId,
@@ -147,7 +147,12 @@ export const revokeWorkspaceE2ESyntheticAccountRoles = (
       "revoke synthetic account roles",
       db
         .delete(accountRoleGrants)
-        .where(eq(accountRoleGrants.accountId, accountId as CustomerAccountId))
+        .where(
+          eq(
+            accountRoleGrants.accountId,
+            customerAccountIdSchema.make(accountId)
+          )
+        )
     );
   });
 
@@ -157,7 +162,7 @@ export const revokeWorkspaceE2ESyntheticAccountRoles = (
  * session cookie value. Nothing changes in the deployment; the app
  * authenticates the cookie through its normal session lookup.
  */
-const issueWorkspaceE2ESyntheticSession = ({
+export const issueWorkspaceE2ESyntheticSession = ({
   accountId,
   secret,
 }: {
@@ -235,7 +240,7 @@ export const signInWorkspaceE2ESyntheticBrowserSession = ({
   readonly accountId: string;
   readonly origin: string;
   readonly secret: WorkspaceE2ESessionSigningSecret;
-  readonly session: E2EBrowserSession;
+  readonly session: Pick<E2EBrowserSession, "addCookies">;
 }): Effect.Effect<void, WorkspaceE2EError, E2EDatabase> =>
   Effect.gen(function* () {
     const cookie = workspaceE2ESessionCookieFor(origin);
@@ -244,11 +249,9 @@ export const signInWorkspaceE2ESyntheticBrowserSession = ({
       secret,
     });
     yield* session
-      .use(syntheticSessionCookieOperation, (page) =>
-        page
-          .context()
-          .addCookies([toSyntheticSessionCookie(cookie, origin, value)])
-      )
+      .addCookies(syntheticSessionCookieOperation, [
+        toSyntheticSessionCookie(cookie, origin, value),
+      ])
       .pipe(Effect.mapError(syntheticSessionCookieFailure));
   });
 

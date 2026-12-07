@@ -18,6 +18,7 @@ export type ReservationAccessNavigation = "guarded" | "client" | "document";
  * `href` it renders disabled with `unavailableNote` under it.
  */
 export function ReservationAccessButton({
+  loading,
   href,
   id,
   layout,
@@ -25,6 +26,7 @@ export function ReservationAccessButton({
   navigation = "guarded",
   unavailableNote,
 }: {
+  readonly loading?: boolean;
   readonly href: string | undefined;
   readonly id?: string;
   readonly layout: "account" | "status" | "status-end";
@@ -43,6 +45,7 @@ export function ReservationAccessButton({
     return (
       <div className="min-w-0">
         <Button
+          loading={loading}
           className={layout === "account" ? "@3xl:w-auto" : "sm:w-auto"}
           disabled
           fullWidth
@@ -54,7 +57,7 @@ export function ReservationAccessButton({
           {label}
         </Button>
         {unavailableNote && (
-          <p className="mt-2 max-w-sm break-words text-xs leading-5 text-[#64748b]">
+          <p className="mt-2 max-w-sm break-words text-xs leading-5 text-site-ink-muted">
             {unavailableNote}
           </p>
         )}
@@ -75,6 +78,7 @@ export function ReservationAccessButton({
 
   return (
     <Button
+      loading={loading}
       asChild
       className={cn(
         layout === "account" ? "@3xl:w-auto" : "sm:w-auto",

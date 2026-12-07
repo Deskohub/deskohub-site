@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import { LogLevel, Predicate } from "effect";
+import { LogLevel, Predicate, Record } from "effect";
 import { workspaceClientEnvSchema } from "./client-env.schema";
 import { createWorkspaceEnv } from "./env";
 import {
@@ -9,6 +9,7 @@ import {
 } from "./env.schema";
 
 type WorkspaceRuntimeEnv = Parameters<typeof createWorkspaceEnv>[0];
+type WorkspaceEnvOverrides = Partial<WorkspaceRuntimeEnv>;
 
 const environmentFields = {
   ...workspaceServerEnvSchema.fields,
@@ -20,11 +21,9 @@ const environmentFields = {
 // without, is a valid baseline; each case overrides only the variables it is
 // about.
 const workspaceRuntimeEnv = (
-  overrides: Partial<Record<keyof WorkspaceRuntimeEnv, string | undefined>>
+  overrides: WorkspaceEnvOverrides
 ): WorkspaceRuntimeEnv => ({
-  ...(Object.fromEntries(
-    Object.keys(environmentFields).map((key) => [key, process.env[key]])
-  ) as WorkspaceRuntimeEnv),
+  ...Record.map(environmentFields, (_field, key) => process.env[key]),
   EMAIL_API_KEY: "re_test",
   ...overrides,
 });
@@ -34,9 +33,7 @@ const serverEnvironmentSchema = createEnvironmentSchema(
   true
 );
 
-const invalidVariables = (
-  overrides: Partial<Record<keyof WorkspaceRuntimeEnv, string | undefined>>
-) => {
+const invalidVariables = (overrides: WorkspaceEnvOverrides) => {
   const result = serverEnvironmentSchema["~standard"].validate(
     workspaceRuntimeEnv(overrides)
   );
@@ -52,9 +49,7 @@ const invalidVariables = (
   );
 };
 
-const environmentError = (
-  overrides: Partial<Record<keyof WorkspaceRuntimeEnv, string | undefined>>
-) => {
+const environmentError = (overrides: WorkspaceEnvOverrides) => {
   try {
     createWorkspaceEnv(workspaceRuntimeEnv(overrides));
   } catch (error) {
@@ -215,22 +210,21 @@ describe("workspace environment schemas", () => {
     ]);
   });
 
-  test("leaves PostHog log export to its default unless a deployment opts in", () => {
-    expect(
-      createWorkspaceEnv(
-        workspaceRuntimeEnv({ POSTHOG_LOGS_EXPORT: undefined })
-      ).POSTHOG_LOGS_EXPORT
-    ).toBeUndefined();
-    for (const logsExport of ["production-only", "always"] as const) {
-      expect(
-        createWorkspaceEnv(
-          workspaceRuntimeEnv({ POSTHOG_LOGS_EXPORT: logsExport })
-        ).POSTHOG_LOGS_EXPORT
-      ).toBe(logsExport);
-    }
-    expect(invalidVariables({ POSTHOG_LOGS_EXPORT: "preview" })).toEqual([
+  test("leaves PostHog log and trace export to their defaults unless a deployment opts in", () => {
+    for (const key of [
       "POSTHOG_LOGS_EXPORT",
-    ]);
+      "POSTHOG_TRACES_EXPORT",
+    ] as const) {
+      expect(
+        createWorkspaceEnv(workspaceRuntimeEnv({ [key]: undefined }))[key]
+      ).toBeUndefined();
+      for (const policy of ["production-only", "always"] as const) {
+        expect(
+          createWorkspaceEnv(workspaceRuntimeEnv({ [key]: policy }))[key]
+        ).toBe(policy);
+      }
+      expect(invalidVariables({ [key]: "preview" })).toEqual([key]);
+    }
   });
 
   test("accepts Effect log level names as the Workspace log level", () => {
@@ -402,9 +396,7 @@ describe("workspace environment schemas", () => {
 
   test("reports invalid secrets without echoing configured values", () => {
     const cases: readonly {
-      readonly overrides: Partial<
-        Record<keyof WorkspaceRuntimeEnv, string | undefined>
-      >;
+      readonly overrides: WorkspaceEnvOverrides;
       readonly expected: string;
       readonly neverEcho?: readonly string[];
     }[] = [
@@ -483,4 +475,114 @@ describe("payment provider deployment policy", () => {
       expect(enabled.WORKSPACE_PAYMENT_PROVIDER).toBe(mode);
     }
   );
+});
+
+describe("deployment host environment", () => {
+  const containerHost = {
+    WORKSPACE_RUNTIME_HOST: "container",
+    WORKSPACE_PUBLIC_ORIGIN: "https://workspace-preview.deskohub.invalid",
+    WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER: "x-deskohub-client-address",
+    VERCEL_URL: undefined,
+    VERCEL_PROJECT_PRODUCTION_URL: undefined,
+    VERCEL_ENV: "preview",
+  } as const;
+
+  test("a container host needs neither Vercel host", () => {
+    expect(invalidVariables(containerHost)).toEqual([]);
+  });
+
+  test("a production container host needs no cron secret", () => {
+    expect(
+      invalidVariables({
+        ...containerHost,
+        VERCEL_ENV: "production",
+        CRON_SECRET: undefined,
+      })
+    ).not.toContain("CRON_SECRET");
+    expect(
+      invalidVariables({
+        ...containerHost,
+        WORKSPACE_RUNTIME_HOST: "vercel",
+        VERCEL_ENV: "production",
+        CRON_SECRET: undefined,
+      })
+    ).toContain("CRON_SECRET");
+  });
+
+  test("a container host requires its public origin and trusted client address header", () => {
+    expect(
+      invalidVariables({
+        ...containerHost,
+        WORKSPACE_PUBLIC_ORIGIN: undefined,
+        WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER: undefined,
+      })
+    ).toEqual([
+      "WORKSPACE_PUBLIC_ORIGIN",
+      "WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER",
+    ]);
+  });
+
+  test("Vercel keeps requiring its hosts unless a public origin replaces them", () => {
+    expect(
+      invalidVariables({
+        VERCEL_URL: undefined,
+        VERCEL_PROJECT_PRODUCTION_URL: undefined,
+      })
+    ).toEqual(["VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"]);
+    expect(
+      invalidVariables({
+        VERCEL_URL: undefined,
+        VERCEL_PROJECT_PRODUCTION_URL: undefined,
+        WORKSPACE_PUBLIC_ORIGIN: "https://workspace.deskohub.invalid",
+      })
+    ).toEqual([]);
+  });
+
+  test("accepts only a bare origin as the public origin", () => {
+    for (const origin of [
+      "https://workspace.deskohub.invalid/",
+      "https://workspace.deskohub.invalid/app",
+      "https://workspace.deskohub.invalid?token=synthetic",
+      "workspace.deskohub.invalid",
+    ]) {
+      expect(
+        new Set(
+          invalidVariables({
+            ...containerHost,
+            WORKSPACE_PUBLIC_ORIGIN: origin,
+          })
+        )
+      ).toEqual(new Set(["WORKSPACE_PUBLIC_ORIGIN"]));
+    }
+  });
+
+  test("never trusts a client-appendable header as the client address", () => {
+    expect(
+      invalidVariables({
+        ...containerHost,
+        WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER: "x-forwarded-for",
+      })
+    ).toEqual(["WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER"]);
+  });
+
+  test("accepts the container's stage, identity and telemetry settings", () => {
+    expect(
+      invalidVariables({
+        ...containerHost,
+        WORKSPACE_DEPLOYMENT_STAGE: "preview",
+        WORKSPACE_REVISION_SHA: "synthetic-sha",
+        WORKSPACE_DEPLOYMENT_ID: "workspace-00007-abc",
+        K_REVISION: "workspace-00007-abc",
+        WORKSPACE_SERVICE_ROLE: "web",
+        WORKSPACE_LOG_FORMAT: "cloud-logging-json",
+        POSTHOG_TRACES_EXPORT: "always",
+      })
+    ).toEqual([]);
+    expect(
+      invalidVariables({
+        ...containerHost,
+        WORKSPACE_DEPLOYMENT_STAGE: "staging",
+      })
+    ).toEqual(["WORKSPACE_DEPLOYMENT_STAGE"]);
+  });
 });

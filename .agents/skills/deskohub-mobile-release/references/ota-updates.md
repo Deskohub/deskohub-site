@@ -50,19 +50,9 @@ Before planning an OTA, check that some build can receive it:
   build of that commit before the publish; it then takes the update as a
   customer's app would.
 
-The `ota-update` job of `mobile-release.yml` publishes the tagged commit to
-production after its release is published. It first runs the app's
-`eas-build-post-install` script, the hook in which EAS generated the APK
-build's untracked sources (the Paraglide catalogs); without them `expo export`
-fails to resolve `./paraglide/messages.js`. Keep the job's generation steps
-equal to that hook. It then checks that the APK's `assets/fingerprint` equals
-the runtime version the commit resolves, and fails instead of publishing an
-update no build can receive. A failed publish leaves the release alone; rerun
-only that job. A JavaScript-only fix therefore ships as a new patch release.
-Expo's default fingerprint preset ignores the version fields, so installed apps
-of earlier releases get that update whenever nothing native changed between
-them; after a native change they keep their old runtime until the customer
-installs the new APK, which the update banner offers.
+`.github/workflows/mobile-ota.yml` is the single production OTA publisher. On pushes to `main` touching mobile runtime files, `bun.lock`, root `package.json`, or `patches/**`, a `decide` job checks out explicit `refs/heads/main` with full history and runs `apps/deskohub-mobile/scripts/release/mobile-ota-trigger.ts` to reject stale reruns and skip docs, tests, web-only platform files (`*.web.*`, `web-sign-in*.ts`), unrelated patches, and lockfile changes that do not affect `apps/deskohub-mobile`'s resolved production dependency closure. Only when `decide` returns `should-publish=true` does `publish` enter the `mobile-ota-main` concurrency group (so skipped lockfile runs never evict a queued mobile publish). Inside `publish`, the job also checks out live `refs/heads/main`, verifies the event commit is on `main`, runs `eas-build-post-install`, and publishes the live `main` tip using the `main`-only `mobile-ota` GitHub environment (`MOBILE_UPDATES_PUBLISH_TOKEN` and `BLOB_READ_WRITE_TOKEN`, without the Android release keystore), so a delayed queued job or a `publish` rerun can never drop or revert a newer `main` OTA. `mobile-ota-workflow.test.ts` and `mobile-ota-trigger.test.ts` pin these invariants.
+
+`mobile-release.yml` runs a `verify-runtime` job before publishing the GitHub Release to check that the APK's embedded `assets/fingerprint` matches `expo-updates runtimeversion:resolve`, and does not publish an OTA itself so a slow tag build can never overwrite a newer `main` OTA with an older commit's JavaScript. A JavaScript-only fix on `main` reaches installed apps automatically through `mobile-ota.yml` whenever nothing native changed since their APK; after a native change they keep their old runtime until the customer installs the new APK, which the update banner offers.
 
 A manual publish runs from `apps/deskohub-workspace`:
 
@@ -101,7 +91,8 @@ update downloaded for its next start. `expo-updates` reports the directive as
 no update available with `isRollBackToEmbedded` while its commit time is later
 than that of the update the app runs, so it keeps reporting it until the app
 restarts, and ignores it after the restart or on an APK built after the
-rollback. `findReadyUpdate` (`apps/deskohub-mobile/src/updates/ota-update.ts`)
+rollback. A cold start applies it before launching (see Client); while the app runs,
+`findReadyUpdate` (`apps/deskohub-mobile/src/updates/ota-update.ts`)
 fetches it, which gives the embedded update the directive's commit time so the
 next start launches it over any downloaded update, and the app offers the
 usual Restart banner unless it already runs its embedded update. A dismissed
@@ -109,20 +100,40 @@ rollback stays hidden for the session and applies at the next cold start.
 
 ## Client
 
-`app/_layout.tsx` mounts `UpdateBanner`. `use-update-prompt.ts` checks on
-launch and on returning to the foreground, at most every 15 minutes. On
-Android it also reads `GET /api/mobile/releases/latest` and compares its
-`versionCode` with the installed build: a newer APK takes precedence and opens
-that version's `/android/download/deskohub-X.Y.Z.apk`, an OTA update restarts the app on accept, and dismissing
-lasts for the session. An app that an updater or store installed
-(`src/updates/updater-install.ts`: Obtainium, F-Droid clients, Google Play)
-skips the APK check and leaves new versions to that installer; one installed
-from a browser or file manager keeps it. A rollback offers the same restart into the embedded
-update. iOS checks OTA only. `app.config.ts` sets
-`checkAutomatically: "ON_ERROR_RECOVERY"`, which turns off the launch-time
-check; only error recovery after a failed launch still downloads on its own.
-The restart applies a downloaded update or fetched rollback at once; otherwise
-it takes effect at the next cold start.
+`app.config.ts` sets `checkAutomatically: "ON_ERROR_RECOVERY"` and
+`fallbackToCacheTimeout: 0`: a cold start boots the cached bundle immediately
+so JS (`src/updates/launch-update.ts` and `use-launch-update.ts`, mounted in
+`app/_layout.tsx`) can check for a new update or rollback while keeping the
+native splash up (up to 5 seconds on a stalled connection). When nothing is
+available, or the device is offline, the app opens with no extra UI. When an
+update or rollback needs to be fetched and applied, `app/_layout.tsx` hides the
+static splash and renders `LaunchUpdateScreen` (splash navy, the animated white
+logo die, and `"Updating…"`), downloads for up to 15 seconds, and reloads
+straight into it over a solid navy reload backdrop (`reloadIntoUpdate`, no
+native system spinner). The restarted bundle sees `restartCount > 0` and opens
+directly without re-checking. A download that outlasts the 15-second wait lets
+the app open and finishes in the background, handing the ready update to
+`UpdateOfferProvider` so the Restart banner offers it (and applying at the next
+cold start otherwise). `ON_ERROR_RECOVERY` keeps native error recovery active
+after a failed launch. Both settings in `app.config.ts` are part of the native
+runtime fingerprint, so they reach installed apps only with a new APK.
+
+`app/_layout.tsx` mounts `UpdateBanner`. `use-update-prompt.ts` records an
+applied update on launch, and `scheduleUpdateChecks` (`update-check.ts`) plans
+the JS checks: launch checks only for a newer APK on Android, and returning to
+the foreground at least 15 minutes after launch or the previous check runs
+every planned check, so the OTA banner offers an update or rollback
+published while the app ran, including while it waited in the background. On Android it also reads
+`GET /api/mobile/releases/latest` and compares its `versionCode` with the
+installed build: a newer APK takes precedence and opens that version's
+`/android/download/deskohub-X.Y.Z.apk`, an OTA update restarts the app on
+accept, and dismissing lasts for the session. An app that an updater or store
+installed (`src/updates/updater-install.ts`: Obtainium, F-Droid clients,
+Google Play) skips the APK check and leaves new versions to that installer;
+one installed from a browser or file manager keeps it. A rollback offers the
+same restart into the embedded update. iOS checks OTA only. The restart
+applies a downloaded update or fetched rollback at once; otherwise it takes
+effect at the next cold start.
 
 Development clients load from Metro and never take OTA updates. Before a tag,
 the one OTA check is a release-shaped build (`--signing debug`) against

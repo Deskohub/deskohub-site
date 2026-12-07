@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { WorkspaceE2EConfig } from "../config";
 import { parseWorkspaceE2EBaseUrl } from "../config";
@@ -83,7 +84,18 @@ export const makeWorkspaceE2EAccountRecipientForRunId = (
 ) => {
   const localPart = `${runId}-${label}`;
   assertSyntheticRecipientLabel(localPart);
-  const recipient = testEmailAddress(`delivered+${localPart}`);
+  const deliveryPrefix = "delivered+";
+  const labelBudget = 64 - deliveryPrefix.length;
+  const hashPrefix = "h-";
+  const deliveryLabel =
+    localPart.length <= labelBudget
+      ? localPart
+      : hashPrefix +
+        createHash("sha256")
+          .update(localPart)
+          .digest("hex")
+          .slice(0, labelBudget - hashPrefix.length);
+  const recipient = testEmailAddress(`${deliveryPrefix}${deliveryLabel}`);
   addRedaction(recipient);
   return recipient;
 };

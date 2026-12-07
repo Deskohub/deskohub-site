@@ -61,7 +61,7 @@ category) is in the app's `marketingCategories`, otherwise `transactional`.
 
 | App | Composition | Transactional | Marketing |
 | --- | --- | --- | --- |
-| Workspace | `apps/deskohub-workspace/shared/backend/config/email.config.ts` (`workspaceEmailProviders`, `makeWorkspaceEmailLayer`, `WorkspaceEmailLayer`), recipient routed | Resend | PostHog, then Resend, for categories `email-campaign` and `email-campaign-test`; Resend alone without `POSTHOG_EMAIL_SECRET_KEY` |
+| Workspace | `packages/workspace-backend/src/shared/backend/config/email.config.ts` (`workspaceEmailProviders`, `makeWorkspaceEmailLayer`, `WorkspaceEmailLayer`), recipient routed; the app (`apps/deskohub-workspace/shared/backend/config/email.config.ts`) and the API host (`ReportedWorkspaceEmail` in `reported-email.config.ts`) add analytics reporting | Resend | PostHog, then Resend, for categories `email-campaign` and `email-campaign-test`; Resend alone without `POSTHOG_EMAIL_SECRET_KEY` |
 | Boardgame Bar | `apps/deskohub-boardgame-bar/shared/backend/config/email.config.ts` (`boardgameProviderChain`) | Resend or Console (`EMAIL_PROVIDER`, `EMAIL_API_KEY`, `EMAIL_TEST_MODE`, stage) | none |
 
 Without a Resend key, Workspace sends everything to Console. The marketing

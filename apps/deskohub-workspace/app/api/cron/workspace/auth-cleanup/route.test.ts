@@ -18,9 +18,10 @@ interface IFakeCleanup {
   >;
 }
 
-const FakeCleanupService = Context.Service<FakeCleanupService, IFakeCleanup>()(
-  "@test/FakeAuthCleanupService"
-);
+class FakeCleanupService extends Context.Service<
+  FakeCleanupService,
+  IFakeCleanup
+>()("@test/FakeAuthCleanupService") {}
 
 const fakeCleanupLayer = Layer.succeed(FakeCleanupService, {
   deleteExpiredRows: (input) => {
@@ -32,13 +33,16 @@ const fakeCleanupLayer = Layer.succeed(FakeCleanupService, {
       orphanedAccounts: 0,
     });
   },
-}) as Layer.Layer<FakeCleanupService>;
+});
 
 Object.assign(FakeCleanupService, { Live: fakeCleanupLayer });
 
-mock.module("@/features/account/backend/auth/auth-cleanup.service", () => ({
-  AuthCleanupService: FakeCleanupService,
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/account/backend/auth/auth-cleanup.service",
+  () => ({
+    AuthCleanupService: FakeCleanupService,
+  })
+);
 
 describe("auth cleanup cron route", () => {
   beforeEach(() => {
@@ -46,9 +50,7 @@ describe("auth cleanup cron route", () => {
   });
 
   test("sweeps rows expired at the run's time and returns the counts", async () => {
-    const { GET } = (await import("./route")) as {
-      GET: (request: Request) => Promise<Response>;
-    };
+    const { GET } = await import("./route");
     const before = Date.now();
     const response = await GET(
       new Request("https://workspace.test/api/cron/workspace/auth-cleanup", {

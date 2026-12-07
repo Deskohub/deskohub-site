@@ -11,7 +11,9 @@ MarketingManagementCookies.Default = memory.layer;
 afterAll(() => {
   MarketingManagementCookies.Default = originalDefault;
 });
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect: () => (effect: Effect.Effect<unknown>) =>
     Effect.runPromise(effect),
 }));

@@ -1,9 +1,25 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import {
+  findMeetingRoomDurationAdvertisedPriceRequest,
+  getMeetingRoomDurationAdvertisedPriceRequests,
+  meetingRoomDurationOptions,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price";
+import {
+  getMeetingRoomReservationDefaultValues,
+  getMeetingRoomReservationOrder,
+  type MeetingRoomReservationData,
+  type MeetingRoomReservationInput,
+  meetingRoomReservationDefaultValues,
+  meetingRoomReservationSchema,
+  type NormalizedMeetingRoomReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { useMemo } from "react";
 import { useForm } from "react-hook-form";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import { workspaceMeetingRoomCatalog } from "@/features/checkout/product-catalog";
 import {
@@ -16,6 +32,7 @@ import { MeetingRoomEarlySetupField } from "@/features/meeting-room/components/m
 import { MeetingRoomStartTimeOptions } from "@/features/meeting-room/components/meeting-room-start-time-options";
 import { ReservationAdvertisedPrice } from "@/features/reservation/components/reservation-advertised-price";
 import { ReservationCheckoutForm } from "@/features/reservation/components/reservation-checkout-form";
+import type { ReservationEmailConfirmationValues } from "@/features/reservation/components/reservation-customer-fields";
 import { ReservationFormDateTimeInput } from "@/features/reservation/components/reservation-date-time-input";
 import {
   ReservationCustomerFieldsFallback,
@@ -37,20 +54,6 @@ import {
   useWatchedSelection,
 } from "@/features/reservation/components/use-reservation-selection-url";
 import {
-  findMeetingRoomDurationAdvertisedPriceRequest,
-  getMeetingRoomDurationAdvertisedPriceRequests,
-  meetingRoomDurationOptions,
-} from "@/features/reservation/meeting-room-advertised-price";
-import {
-  getMeetingRoomReservationDefaultValues,
-  getMeetingRoomReservationOrder,
-  type MeetingRoomReservationData,
-  type MeetingRoomReservationInput,
-  meetingRoomReservationDefaultValues,
-  meetingRoomReservationSchema,
-  type NormalizedMeetingRoomReservationOrder,
-} from "@/features/reservation/meeting-room-reservation";
-import {
   getMeetingRoomReservationDuration,
   getMeetingRoomReservationDurationKey,
   isMeetingRoomWholeDayReservationDuration,
@@ -60,9 +63,7 @@ import {
   getMeetingRoomReservationDate,
   getMeetingRoomReservationInterval,
 } from "@/features/reservation/meeting-room-reservation-time";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
 import { getReservationCheckoutAvailability } from "@/features/reservation/reservation.i18n";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
 import {
   getMeetingRoomSelectionAvailabilityQuery,
   isMeetingRoomAvailable,
@@ -113,7 +114,7 @@ export function MeetingRoomReservationForm({
       ? getMeetingRoomReservationDefaultValues(initialReservation)
       : { ...meetingRoomReservationDefaultValues });
   const form = useForm<
-    MeetingRoomReservationInput,
+    MeetingRoomReservationInput & ReservationEmailConfirmationValues,
     unknown,
     MeetingRoomReservationData
   >({
@@ -221,10 +222,23 @@ export function MeetingRoomReservationForm({
         },
         locale
       )}
+      fields={{
+        selection: meetingRoomSelectionLink.params,
+        emailConfirmation: "emailConfirmation",
+        marketingConsent: { name: "marketingConsent", value: true },
+      }}
       selection={{
         kind: meetingRoomSelectionLink.kind,
-        fromSearchParams: (searchParams) =>
-          meetingRoomSelectionLink.readSelection(searchParams, { locale }),
+        fromSearchParams: (searchParams, visit) => {
+          for (const {
+            name,
+            value,
+          } of meetingRoomSelectionLink.readFieldValues(searchParams, {
+            locale,
+          })) {
+            visit(name, value);
+          }
+        },
       }}
     >
       <FormField
@@ -280,6 +294,9 @@ export function MeetingRoomReservationForm({
                 onBlur={field.onBlur}
                 onChange={field.onChange}
                 value={field.value}
+                values={workspaceMeetingRoomCatalog.map((product) =>
+                  getMeetingRoomReservationDurationKey(product.duration)
+                )}
               >
                 {workspaceMeetingRoomCatalog.map((product) => {
                   const durationKey = getMeetingRoomReservationDurationKey(
@@ -296,13 +313,14 @@ export function MeetingRoomReservationForm({
                   return (
                     <ReservationTypeOption
                       key={durationKey}
-                      className={`pb-4 ${
+                      className={cn(
+                        "pb-4",
                         {
                           "hour:1": "sm:col-start-1 lg:col-start-1",
                           "hour:4": "sm:col-start-2 lg:col-start-2",
                           "day:1": "sm:col-start-3 lg:col-start-3",
                         }[durationKey]
-                      }`}
+                      )}
                       price={
                         durationPrice ? (
                           <ReservationAdvertisedPrice
@@ -349,8 +367,8 @@ export function MeetingRoomReservationFormFallback({
       <div className="space-y-2">
         <ReservationSkeletonBlock className="h-4 w-40" />
         <div className="grid gap-3 sm:grid-cols-2">
-          <ReservationSkeletonBlock className="h-13 w-full rounded-[1.1rem]" />
-          <ReservationSkeletonBlock className="h-13 w-full rounded-[1.1rem]" />
+          <ReservationSkeletonBlock className="h-13 w-full rounded-field" />
+          <ReservationSkeletonBlock className="h-13 w-full rounded-field" />
         </div>
       </div>
       <div className="flex flex-col gap-y-2">
@@ -366,7 +384,7 @@ export function MeetingRoomReservationFormFallback({
             >
               <div className="mt-4 mb-3 flex items-start justify-between gap-2">
                 <ReservationSkeletonBlock className="h-6 w-28" />
-                <ReservationSkeletonBlock className="mt-1 h-4 w-4 shrink-0" />
+                <ReservationSkeletonBlock className="mt-1 size-4 shrink-0" />
               </div>
               <div className="mb-3 flex">
                 <ReservationSkeletonBlock className="h-5 w-24 bg-aquamarine-green/15" />

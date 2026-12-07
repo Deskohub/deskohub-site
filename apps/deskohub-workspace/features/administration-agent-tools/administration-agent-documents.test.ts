@@ -1,22 +1,22 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import {
+  AdministrationAgentDocuments,
+  type AdministrationDocument,
+} from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-documents";
+import { administrationOperationTools } from "@deskohub/workspace-backend/features/administration-agent-tools/administration-agent-tools";
 import { Effect, Layer, Option } from "effect";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { invoicePreviewIdSchema } from "@/features/accounting/admin/invoice-preview-id";
 import { InvoicePreviews } from "@/features/accounting/admin/invoice-previews.service";
 import { AccountingRecordUnavailable } from "@/features/accounting/backend/sealed-accounting-json";
 import { invoiceIdSchema } from "@/features/accounting/manual-invoice";
-import {
-  AdministrationAgentDocuments,
-  type AdministrationDocument,
-} from "./administration-agent-documents";
-import { administrationOperationTools } from "./administration-agent-tools";
 
 const previewId = invoicePreviewIdSchema.make(crypto.randomUUID());
 const invoiceId = invoiceIdSchema.make(crypto.randomUUID());
 const expiresAt = Temporal.Instant.from("2026-11-18T10:15:00Z");
-const owner = "synthetic-administrator" as CustomerAccountId;
+const owner = customerAccountIdSchema.make("synthetic-administrator");
 
 const link = (
   document: Pick<AdministrationDocument, "reference" | "args">,

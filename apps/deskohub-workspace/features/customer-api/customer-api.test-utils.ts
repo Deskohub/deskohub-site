@@ -1,4 +1,11 @@
 import { expect, test } from "bun:test";
+import { makeWorkspaceCustomerApiLayer } from "@deskohub/workspace-backend/features/customer-api/customer-api";
+import { localWorkspaceAvailabilityLoads } from "@deskohub/workspace-backend/features/reservation/backend/workspace-availability-loads";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  makeMemoryRequestBudget,
+  unavailableRequestBudget,
+} from "@deskohub/workspace-backend/shared/backend/request-budget/memory-request-budget.test-utils";
 import {
   customerApiClientHeader,
   customerApiPathPrefix,
@@ -66,28 +73,26 @@ import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnig
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
+import { ReservationInviteeEmailKeys } from "@/features/reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReservationInviteeNoticeWorker } from "@/features/reservation-invitees/backend/reservation-invitee-notice-worker";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewAccountsMock } from "@/features/review-accounts/backend/review-accounts.repository.mock";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalService } from "@/features/withdrawal/backend/withdrawal.service";
 import { WithdrawalReleaseGate } from "@/features/withdrawal/backend/withdrawal-release-gate";
-import {
-  makeMemoryRequestBudget,
-  unavailableRequestBudget,
-} from "@/shared/backend/request-budget/memory-request-budget.test-utils";
 import { toWorkspaceWebHandler } from "@/shared/backend/workspace-effect";
 import { continueMutationsAfterDisconnect } from "@/shared/backend/workspace-http-api-route";
+import { WorkspaceRouterRequestContext } from "@/shared/backend/workspace-router-request-context";
 import { makeMeetingPoint } from "@/shared/testing/overlapping-requests.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { makeRecordingWorkspaceDatabase } from "@/shared/testing/workspace-recording-database.test-utils";
 import {
   CustomerAccountLayers,
   type CustomerAccountServiceLayers,
+  websiteAccountHost,
 } from "./customer-account-layers";
-import { makeWorkspaceCustomerApiLayer } from "./customer-api.server";
 import {
   type CustomerBookingCatalogLayerSet,
   CustomerBookingCatalogLayers,
@@ -202,6 +207,7 @@ export const makeCustomerApiTestServer = (
     Layer.succeed(CustomerAccountLayers, {
       services: { ...unusedAccountServices, ...options.services },
       releases: { ...closedReleases, ...options.releases },
+      host: websiteAccountHost,
     }),
     Layer.succeed(CustomerBookingCatalogLayers, {
       ...unusedBookingCatalog,
@@ -217,13 +223,19 @@ export const makeCustomerApiTestServer = (
     }),
     CustomerPassLayers.withLayers({
       release: CoworkPassesReleaseGate.fromDecision(false),
+      // Pass and reservation handlers read the same signed-in account.
+      currentAccount:
+        options.reservations?.currentAccount ??
+        unusedReservationServices.currentAccount,
       ...options.passes,
     })
   );
 
   const handle = continueMutationsAfterDisconnect(
     toWorkspaceWebHandler(
-      makeWorkspaceCustomerApiLayer().pipe(Layer.provide(fakes))
+      makeWorkspaceCustomerApiLayer(WorkspaceRouterRequestContext).pipe(
+        Layer.provide(fakes)
+      )
     )
   );
 
@@ -263,17 +275,28 @@ const unusedAccountServices: CustomerAccountServiceLayers = {
   companyLookup: Layer.mock(CompanyLookupService, {}),
 };
 
+const unusedInvitationServices = Layer.mergeAll(
+  Layer.mock(WorkspaceDatabaseAdvisoryLock, {}),
+  Layer.mock(WorkspaceReservationRepository, {}),
+  Layer.mock(WorkspaceReservationService, {}),
+  Layer.mock(ReservationInvitees, {}),
+  Layer.mock(ReservationInviteeNoticeWorker, {}),
+  Layer.mock(WithdrawalRepository, {
+    findByContract: () => Effect.succeed(Option.none()),
+  })
+);
+
 const unusedReservationServices: CustomerReservationServiceLayers = {
   invitedReservations: () => Layer.mock(CustomerInvitedReservationsService, {}),
-  invitationResend: Layer.mergeAll(
-    Layer.mock(WorkspaceDatabaseAdvisoryLock, {}),
-    Layer.mock(WorkspaceReservationRepository, {}),
-    Layer.mock(WorkspaceReservationService, {}),
-    Layer.mock(ReservationInvitees, {}),
-    Layer.mock(ReservationInviteeNoticeWorker, {}),
-    Layer.mock(WithdrawalRepository, {
-      findByContract: () => Effect.succeed(Option.none()),
-    })
+  invitationResend: unusedInvitationServices,
+  invitationAdd: Layer.mergeAll(
+    unusedInvitationServices,
+    Layer.unwrap(
+      Effect.promise(async () => (await makeRecordingWorkspaceDatabase()).layer)
+    ),
+    ReservationInviteeEmailKeys.OverSealedStateKeys.pipe(
+      Layer.provide(TestSealedStateKeys)
+    )
   ),
   currentAccount: Layer.mock(CurrentCustomerAccount, {}),
   history: () => Layer.mock(CustomerReservationHistoryWithAccessService, {}),
@@ -391,6 +414,7 @@ export const linkedAccountServices: CustomerAccountServiceLayers = {
 };
 
 const unusedBookingCatalog: CustomerBookingCatalogLayerSet = {
+  teamTableRelease: TeamTableReleaseGate.fromDecision(false),
   pricing: Layer.mock(CheckoutPricingService, {}),
   inventory: Layer.mock(AdvisoryAvailabilityInventory, {}),
   availability: Layer.mergeAll(
@@ -398,6 +422,7 @@ const unusedBookingCatalog: CustomerBookingCatalogLayerSet = {
     Layer.mock(PayableCheckout, {}),
     TestSealedStateKeys
   ),
+  availabilityLoads: localWorkspaceAvailabilityLoads,
   sealedStateKeys: TestSealedStateKeys,
   entryPackQuote: Layer.mergeAll(
     CoworkPassesReleaseGate.fromDecision(false),
@@ -477,50 +502,59 @@ type CohortAnswers<A> = {
   readonly arrivals: Readonly<Record<string, number>>;
 };
 
+type CohortRequests = {
+  readonly serve: (featureFlags: Layer.Layer<WorkspaceFeatureFlagService>) => {
+    readonly handle: (request: Request) => Promise<Response>;
+  };
+  readonly send: (cohort: ReleaseCohort) => Request;
+};
+
 /**
  * Answers the request `send` makes for each release cohort twice: alone, on
  * its own server, and overlapping the other cohort's request on one server,
  * where each request evaluates every flag while the other evaluates it too.
  * `serve` makes a server whose release gates are decided over the feature
  * flags it's given, which decide by each request's own cohort. `answer`
- * reads what a test compares from a response, by default its status and
- * JSON body.
+ * reads what a test compares from a response.
  */
-export const answerInEachReleaseCohort = async <A = unknown>({
+export const readInEachReleaseCohort = async <A>({
   serve,
   send,
-  answer = statusAndBody as (response: Response) => Promise<A>,
-}: {
-  readonly serve: (featureFlags: Layer.Layer<WorkspaceFeatureFlagService>) => {
-    readonly handle: (request: Request) => Promise<Response>;
-  };
-  readonly send: (cohort: ReleaseCohort) => Request;
-  readonly answer?: (response: Response) => Promise<A>;
+  answer,
+}: CohortRequests & {
+  readonly answer: (response: Response) => Promise<A>;
 }): Promise<CohortAnswers<A>> => {
-  const alone: Partial<Record<ReleaseCohort, A>> = {};
-  for (const cohort of releaseCohorts) {
+  const answerAlone = async (cohort: ReleaseCohort) => {
     const server = serve(featureFlagsByRequestCohort(makeMeetingPoint(1)));
-    alone[cohort] = await answer(await server.handle(send(cohort)));
-  }
+    return answer(await server.handle(send(cohort)));
+  };
+  const alone = {
+    open: await answerAlone("open"),
+    closed: await answerAlone("closed"),
+  };
   const meetingPoint = makeMeetingPoint(releaseCohorts.length);
   const server = serve(featureFlagsByRequestCohort(meetingPoint));
-  const overlapping = Object.fromEntries(
-    await Promise.all(
-      releaseCohorts.map(async (cohort) => [
-        cohort,
-        await answer(await server.handle(send(cohort))),
-      ])
-    )
-  ) as Record<ReleaseCohort, A>;
+  const answerOverlapping = async (cohort: ReleaseCohort) =>
+    answer(await server.handle(send(cohort)));
+  const [open, closed] = await Promise.all([
+    answerOverlapping("open"),
+    answerOverlapping("closed"),
+  ]);
   return {
-    alone: alone as Record<ReleaseCohort, A>,
-    overlapping,
+    alone,
+    overlapping: { open, closed },
     arrivals: meetingPoint.arrivals(),
   };
 };
 
 /**
- * Checks what `answerInEachReleaseCohort` found: the cohorts answer
+ * `readInEachReleaseCohort`, comparing each response's status and JSON body.
+ */
+export const answerInEachReleaseCohort = (requests: CohortRequests) =>
+  readInEachReleaseCohort({ ...requests, answer: statusAndBody });
+
+/**
+ * Checks what `readInEachReleaseCohort` found: the cohorts answer
  * differently alone, each overlapping request answers as its cohort does
  * alone, and both requests evaluated every flag either evaluated.
  */

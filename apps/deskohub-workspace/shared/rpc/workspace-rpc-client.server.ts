@@ -1,0 +1,233 @@
+import "server-only";
+
+import { isIP } from "node:net";
+import { GoogleIdToken } from "@deskohub/google-oidc";
+import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
+import {
+  type AnonymousCaller,
+  allowlistCallerCookies,
+  BackendUnavailable,
+  layerCallerContextClient,
+  layerWorkspaceRpcProtocol,
+  makeWorkspaceRpcClient,
+} from "@deskohub/workspace-rpc";
+import { getVercelOidcToken } from "@vercel/oidc";
+import {
+  Config,
+  type Duration,
+  Effect,
+  Layer,
+  Option,
+  type Redacted,
+  Schema,
+} from "effect";
+import { FetchHttpClient } from "effect/http";
+import { cookieStoreFromHeader } from "posthog-node";
+import { env } from "@/env";
+import { resolveWorkspaceLocale } from "@/features/i18n/locale-resolution";
+import { trustedClientAddressHeaders } from "@/shared/deployment/trusted-client-address";
+import {
+  failPreviewBackend,
+  type PreviewBackendUnavailable,
+  previewBackendTarget,
+  type WorkspacePreviewBinding,
+  withPreviewBackendDeadline,
+} from "./workspace-backend-preview.server";
+
+const httpsOrigin = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      value.startsWith("https://") &&
+      URL.canParse(value) &&
+      new URL(value).origin === value
+  )
+);
+
+const googleIdentitySegment = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)
+);
+
+const rpcConfig = Config.all({
+  audience: Config.schema(httpsOrigin, "WORKSPACE_API_ORIGIN"),
+  projectNumber: Config.schema(
+    Schema.String.check(Schema.isPattern(/^\d+$/)),
+    "WORKSPACE_GCP_PROJECT_NUMBER"
+  ),
+  pool: Config.schema(googleIdentitySegment, "WORKSPACE_WIF_POOL"),
+  provider: Config.schema(googleIdentitySegment, "WORKSPACE_WIF_PROVIDER"),
+  serviceAccount: Config.schema(
+    Schema.String.check(
+      Schema.isPattern(/^[\w.-]+@[\w.-]+\.iam\.gserviceaccount\.com$/)
+    ),
+    "WORKSPACE_FRONTEND_SERVICE_ACCOUNT"
+  ),
+});
+
+const unavailable = () => new BackendUnavailable({ reason: "authorization" });
+
+const googleIdTokens = shareAcrossRequests(
+  GoogleIdToken.Default.pipe(Layer.provide(FetchHttpClient.layer))
+);
+
+export const authenticatedWorkspaceBackend = Effect.gen(function* () {
+  const { audience, projectNumber, pool, provider, serviceAccount } =
+    yield* Effect.mapError(rpcConfig, unavailable);
+  const tokens = yield* GoogleIdToken;
+  const identity = {
+    serviceAccount,
+    audience,
+    workloadIdentityProvider: `//iam.googleapis.com/projects/${projectNumber}/locations/global/workloadIdentityPools/${pool}/providers/${provider}`,
+  };
+  return {
+    audience,
+    authorization: tokens
+      .get({
+        ...identity,
+        getSubjectToken: () => getVercelOidcToken(),
+      })
+      .pipe(Effect.mapError(unavailable)),
+    invalidateAuthorization: (token: Redacted.Redacted<string>) =>
+      tokens.evict(identity, token),
+  };
+}).pipe(Effect.provide(googleIdTokens));
+
+const callerFromHeaders = (
+  headers: Pick<Headers, "get">,
+  locale: SupportedLocale,
+  scope: "caller" | "protected-reservation" | "customer"
+): AnonymousCaller => {
+  const [trustedHeader] = trustedClientAddressHeaders(env);
+  const clientAddress = trustedHeader ? headers.get(trustedHeader) : null;
+  const userAgent = headers.get("user-agent");
+
+  return {
+    correlationId: crypto.randomUUID(),
+    cookie: allowlistCallerCookies(headers.get("cookie"), scope),
+    locale,
+    clientAddress: Option.fromNullishOr(clientAddress).pipe(
+      Option.filter((address) => isIP(address) !== 0)
+    ),
+    userAgent: Option.fromNullishOr(userAgent).pipe(
+      Option.filter((value) => value.length > 0 && value.length <= 2048)
+    ),
+  };
+};
+
+const requestCaller = ({ headers, url }: Request): AnonymousCaller =>
+  callerFromHeaders(
+    headers,
+    resolveWorkspaceLocale(
+      {
+        pathname: new URL(url).pathname,
+        cookies: cookieStoreFromHeader(headers.get("cookie") ?? ""),
+        headers,
+      },
+      undefined
+    ),
+    "caller"
+  );
+
+export const RequestCaller = {
+  request: requestCaller,
+  customer: (headers: Pick<Headers, "get">, locale: SupportedLocale) =>
+    callerFromHeaders(headers, locale, "customer"),
+  protectedReservation: (
+    headers: Pick<Headers, "get">,
+    locale: SupportedLocale
+  ) => callerFromHeaders(headers, locale, "protected-reservation"),
+  public: (locale: SupportedLocale): Omit<AnonymousCaller, "cookie"> => ({
+    correlationId: crypto.randomUUID(),
+    locale,
+    clientAddress: Option.none(),
+    userAgent: Option.none(),
+  }),
+};
+
+export const workspaceRpcCaller = RequestCaller.request;
+
+/** Each inbound request gets its own client scope and caller headers. */
+export const withWorkspaceRpcClient = <A, E>(
+  caller: AnonymousCaller,
+  preview: WorkspacePreviewBinding | undefined,
+  use: (
+    client: Effect.Success<ReturnType<typeof makeWorkspaceRpcClient>>
+  ) => Effect.Effect<A, E>,
+  policy: "standard" | "protected-reservation" | "availability" = "standard",
+  previewDeadline?: Duration.Input
+) => {
+  const call = Effect.gen(function* () {
+    const { audience, ...auth } = yield* authenticatedWorkspaceBackend;
+    const target = preview
+      ? yield* previewBackendTarget(audience, preview)
+      : { url: audience };
+    const transport = layerWorkspaceRpcProtocol({ ...target, ...auth }).pipe(
+      Layer.provide(FetchHttpClient.layer)
+    );
+    return yield* makeWorkspaceRpcClient().pipe(
+      Effect.flatMap(use),
+      Effect.scoped,
+      Effect.provide(Layer.merge(transport, layerCallerContextClient(caller)))
+    );
+  }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, {
+      cache: policy === "protected-reservation" ? "no-store" : undefined,
+    }),
+    Effect.catchDefect(
+      (
+        defect
+      ): Effect.Effect<
+        never,
+        BackendUnavailable | PreviewBackendUnavailable
+      > => {
+        let causeName = "NonErrorDefect";
+        if (Schema.isSchemaError(defect)) {
+          causeName = "SchemaError";
+        } else if (defect instanceof TypeError) {
+          causeName = "TypeError";
+        } else if (defect instanceof RangeError) {
+          causeName = "RangeError";
+        } else if (defect instanceof Error) {
+          causeName = "Error";
+        }
+        const details = { reason: "protocol" as const, causeName };
+        return preview
+          ? failPreviewBackend(details)
+          : Effect.logWarning("Workspace RPC defect", {
+              reason: details.reason,
+              causeType: causeName,
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(new BackendUnavailable({ reason: "protocol" }))
+              )
+            );
+      }
+    )
+  );
+  if (preview) {
+    return withPreviewBackendDeadline(
+      call.pipe(
+        Effect.catch(
+          (error): Effect.Effect<never, E | PreviewBackendUnavailable> =>
+            error instanceof BackendUnavailable
+              ? failPreviewBackend({
+                  reason: error.reason,
+                  status: error.status,
+                  causeName: error.causeName ?? "BackendUnavailable",
+                })
+              : Effect.fail(error)
+        )
+      ),
+      previewDeadline ?? "25 seconds"
+    );
+  }
+  return policy === "availability"
+    ? call.pipe(
+        Effect.timeoutOrElse({
+          duration: "25 seconds",
+          orElse: () =>
+            Effect.fail(new BackendUnavailable({ reason: "protocol" })),
+        })
+      )
+    : call;
+};

@@ -41,7 +41,12 @@ const run = async (options: {
             deleteCurrentAccount: (headers) =>
               Effect.sync(() => {
                 endpointCalls.push(headers);
-                return options.endpointResult ?? { status: "deleted" };
+                return (
+                  options.endpointResult ?? {
+                    status: "deleted",
+                    setCookies: [],
+                  }
+                );
               }),
           })
         )
@@ -56,7 +61,13 @@ describe("requestCurrentAccountDeletion", () => {
   test("deletes through the endpoint with the request's headers", async () => {
     const { exit, endpointCalls } = await run({});
 
-    expect(exit).toEqual(Exit.succeed({ status: "deleted" }));
+    expect(exit).toEqual(
+      Exit.succeed({
+        status: "deleted",
+        accountId: testCustomerSession.accountId,
+        setCookies: [],
+      })
+    );
     expect(endpointCalls).toEqual([requestHeaders]);
   });
 

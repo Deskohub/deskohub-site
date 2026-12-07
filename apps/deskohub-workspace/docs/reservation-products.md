@@ -1,14 +1,13 @@
 # Workspace reservation products
 
-Workspace offers three reservation families: cowork, meeting room, and office. Each family owns its selection rules, availability, customer summary, and product identity; checkout must not treat one family as the default for another.
+Workspace offers cowork, meeting room, and office reservations. Team Table is a planned reservation family. Each family has its own selection rules, availability, customer summary, and product identity. Checkout applies the rules of the selected family.
 
 ## Opening hours
 
-The space is open 24/7, every day. Open Space is usable only from Prague-local
-midnight until 17:00 on the reserved date. Reserved Desk and office
-reservations have 24/7 code access for their reserved dates. An overnight
-Reserved Desk stay has code access from noon on its arrival date until noon
-the next day.
+The space is open 24/7, every day. Open Space, Reserved Desk and office
+reservations have 24/7 code access for their reserved dates, from Prague-local
+midnight to the next midnight. An overnight Open Space or Reserved Desk stay
+has code access from noon on its arrival date until noon the next day.
 
 The public price page lists every bookable product at its catalog price, with
 the price of any public sale running that day, together with these opening
@@ -18,9 +17,10 @@ hours. The contact page also shows the opening hours.
 
 Cowork offers are exactly two, both booked for a single Prague date:
 
-- **Open Space** (CZK 290/day): a shared desk available Prague-local 00:00
-  until 17:00 exclusive on the reserved date. An optional coffee addon costs
-  CZK 50. Open Space is never marketed as 24/7 access.
+- **Open Space** (CZK 290/day): a shared desk for the whole Prague calendar
+  day (midnight to next midnight, DST-correct) with 24/7 code access, for
+  single-day bookings, Entry Packs and Unlimited Passes alike. An optional
+  coffee addon costs CZK 50.
 - **Reserved Desk** (CZK 410/day, coffee included): a reserved desk for the
   whole Prague calendar day (midnight to next midnight, DST-correct) with
   24/7 code access. An optional workstation addon costs CZK 120/day and is
@@ -35,28 +35,30 @@ Cowork offers are exactly two, both booked for a single Prague date:
   desk nor any workstation configuration is available for the full calendar
   date.
 
-### Reserved Desk stay
+### Cowork stay
 
-A Reserved Desk reservation has a **stay**: **Day** or **Overnight**. A day
+An Open Space or Reserved Desk reservation has a **stay**: **Day** or **Overnight**. A day
 stay is the whole Prague calendar day described above. An overnight stay runs
 from 12:00 on the picked date, the arrival day, until 12:00 on the next day,
 Prague wall-clock time, so a night across a daylight-saving change lasts 23 or
-25 hours. Open Space has no overnight stay, and no stay spans more than one
-night.
+25 hours. No stay spans more than one night.
 
-- An overnight stay costs the same as a Reserved Desk day, with the same
+- An overnight stay costs the same as a day of its tier, with the same
   coffee, workstation addon, discount codes, promotions and Calendar sales. The
   arrival day is its service date for every discount and sale rule.
-- An overnight stay on a date is available only when one desk, bare or in the
-  chosen workstation configuration, is free for the whole noon-to-noon stay,
+- An overnight stay on a date is available only when one desk of its tier
+  (for a Reserved Desk, bare or in the chosen workstation configuration) is
+  free for the whole noon-to-noon stay,
   and neither the arrival day nor the next day is closed as fully occupied in
   the Calendar.
 - Arrival days follow the usual booking horizon, so a stay that arrives on
   the last bookable day ends the day after it. Same-day booking follows the
-  rule for a Reserved Desk day.
-- Workspace doesn't record the stay separately: a Reserved Desk reservation
-  that runs from noon to noon the next day is an overnight stay, and any other
-  Reserved Desk reservation is a day stay.
+  rule for a day of its tier. An Open Space Entry Pack can be redeemed for an
+  overnight Open Space stay.
+- Workspace doesn't record the stay separately: an Open Space or Reserved
+  Desk reservation that runs from noon to noon the next day is an overnight
+  stay, and any other one is a day stay. Email campaign automations that target
+  overnight stays include both tiers.
 - Overnight stays are released behind one switch. While it is off, no booking
   surface offers them and any request for one is refused; Day stays are
   unaffected. Customers who don't choose a stay, including those on older app
@@ -110,6 +112,30 @@ Office price is calculated per selected day from the daily office access price p
 
 The office is exclusive for the complete selected date range. Any existing occupancy makes it unavailable, regardless of unused seat capacity.
 
+## Team Table (planned)
+
+A Team Table reservation gives one group exclusive use of a table for the booked interval. The group chooses a table size from the seat capacities of enabled, visible Team Tables configured in Dotypos. Workspace checks availability and assigns a table of exactly the selected size.
+
+Starts and ends fall on Prague-local 15-minute boundaries. A booking lasts 15 minutes to 24 elapsed hours and must fit within the same usable hours as Open Space. Open Space is available around the clock, so a booking may cross midnight as long as the full interval fits the applicable hours.
+
+The booking calendar covers six months. A customer can book for today, and can submit and pay after the start, while the exclusive end is still in the future and a table is available. The table is held from the booked start until the exclusive end. Team Table checkout offers neither early setup nor a coffee add-on.
+
+Team Table costs CZK 100 per seat in the selected table size for the entire reservation. The booking charge is discountable and independent of duration. The reservation form, checkout, and invoice show the booking charge. Existing paid reservations retain their original price breakdown.
+
+Within 14 days of concluding the contract, a consumer can withdraw from the entire Team Table booking before its booked start and receive a full refund. The booking counts as one unit. Once it starts, the rest of the booking is ineligible for partial withdrawal.
+
+Team Table becomes bookable when its reservation flow is complete and its release switch is on. While the switch is off, booking surfaces hide the offer and refuse new Team Table selections and bookings.
+
+### Shared tables and reassignment
+
+Workspace assigns Open Space bookings to tables outside the Team Table pool first. Within the Team Table pool, it fills tables already in use before assigning an empty table. An active Team Table hold or confirmed booking blocks all Open Space and Team Table use of its table for the booked interval.
+
+For Team Table, Workspace chooses a table that needs the fewest moves. When tables need the same number of moves, it prefers one with a non-overlapping Team Table booking on a Prague date the request touches.
+
+To make room on a future Prague date, Workspace can reassign unseated Open Space holds for paid single-day bookings, Entry Pack visits, and Unlimited Pass days. Each hold needs room at a different Open Space table for its entire reserved interval. Workspace can move several holds to free one table. Today's bookings, Reserved Desk bookings, and bookings without a matching Workspace record stay in place.
+
+Availability includes a Team Table slot only when a table is clear or every blocker can be moved. Checkout checks live availability again and places the Team Table hold only after the moves have cleared its table. Reassignment preserves the Open Space booking, payment, and door code.
+
 ## Cross-family rules
 
 - The customer confirmation email contains a protected link to the dedicated reservation access page, never the door PIN itself. Once an authorized paid, locally and live-confirmed reservation has an issued PIN, the access page displays it together with the exact reservation access span, including any selected early setup. Igloohome's programmed AlgoPIN bounds alone determine when the lock accepts the code; there is no local display time gate, and display never extends the reserved use of the space. Payment redirects and fulfillment recovery remain on the separate reservation status page.
@@ -128,3 +154,10 @@ pairs remain separate. Nonnumeric names follow in provider order. For example,
 omits the table block and never falls back to an assigned table ID. Reserved
 Desk, other reservation families, and historical cowork tiers retain assigned-
 table email behavior.
+
+With Team Table, Open Space confirmation, preview, and retry emails will omit
+tables held by active Team Table bookings that overlap the Open Space booking's
+usable interval. Active bookings include unexpired holds and confirmed bookings.
+If the overlap check fails, fulfillment will retry the confirmation. Status and
+on-site views will omit the list while the check is unavailable. Team Table
+confirmation emails, status pages, and access pages will name the assigned table.

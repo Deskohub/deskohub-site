@@ -9,6 +9,8 @@ import {
 } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useEffect, useRef } from "react";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
+import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -36,12 +38,8 @@ mock.module("./landing-page-interactive-map", () => ({
     }, []);
     return (
       <div data-testid="interactive-map" ref={containerRef} tabIndex={-1}>
-        <button onClick={onMoveStart} type="button">
-          move
-        </button>
-        <button onClick={onTilesLoad} type="button">
-          tiles
-        </button>
+        <UnstyledButton onClick={onMoveStart}>move</UnstyledButton>
+        <UnstyledButton onClick={onTilesLoad}>tiles</UnstyledButton>
       </div>
     );
   },
@@ -126,9 +124,12 @@ describe("LandingPageLocationMap", () => {
       const map = await activate(view);
 
       fireEvent.click(
-        Array.from(map.querySelectorAll("button")).find(
-          (button) => button.textContent === event
-        ) as HTMLButtonElement
+        elementOf(
+          Array.from(map.querySelectorAll("button")).find(
+            (button) => button.textContent === event
+          ),
+          HTMLButtonElement
+        )
       );
 
       expect(staticMap(view)).toBeNull();

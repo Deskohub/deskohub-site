@@ -1,11 +1,14 @@
 "use server";
 
-import { Effect, Predicate } from "effect";
+import { Predicate } from "effect";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import type { WorkspaceActionFailureCopy } from "@/shared/backend/workspace-action";
 import { AdministratorRoster } from "../backend/administrator-roster.service";
-import { CurrentAdministrator } from "../backend/current-administrator";
+import {
+  grantAdministrator as grantRosterAdministrator,
+  revokeAdministrator as revokeRosterAdministrator,
+} from "../backend/administrator-roster-transport.server";
 import { defineAdministrationAction } from "../server/administration-request.server";
 import {
   grantAdministratorStandardSchema,
@@ -36,11 +39,7 @@ const grantAdministratorAction = defineAdministrationAction(
         : undefined,
     revalidates: administratorsPath,
   },
-  Effect.fn(function* (input) {
-    const actor = yield* CurrentAdministrator;
-    const roster = yield* AdministratorRoster;
-    return yield* roster.grant({ email: input.email, actor });
-  })
+  (input, { locale }) => grantRosterAdministrator(locale, input.email)
 );
 
 export const grantAdministrator: typeof grantAdministratorAction = async (
@@ -63,11 +62,7 @@ const revokeAdministratorAction = defineAdministrationAction(
         : undefined,
     revalidates: administratorsPath,
   },
-  Effect.fn(function* (input) {
-    const actor = yield* CurrentAdministrator;
-    const roster = yield* AdministratorRoster;
-    return yield* roster.revoke({ accountId: input.accountId, actor });
-  })
+  (input, { locale }) => revokeRosterAdministrator(locale, input.accountId)
 );
 
 export const revokeAdministrator: typeof revokeAdministratorAction = async (

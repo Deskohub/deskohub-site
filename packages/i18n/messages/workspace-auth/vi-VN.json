@@ -1,0 +1,10 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "accountMagicLinkEmailSubject": "Liên kết đăng nhập Deskohub Workspace",
+  "accountMagicLinkEmailHeading": "Đăng nhập Deskohub Workspace",
+  "accountMagicLinkEmailBody": "Nhấn nút bên dưới để mở tài khoản Workspace của bạn. Liên kết chỉ dùng được một lần và có hiệu lực trong 10 phút.",
+  "accountMagicLinkEmailButton": "Đăng nhập",
+  "accountMagicLinkEmailCodeIntro": "Hoặc nhập mã này:",
+  "accountMagicLinkEmailCodeExpiry": "Mã có hiệu lực trong 10 phút. Nếu bạn yêu cầu email mới, mã này sẽ hết hiệu lực.",
+  "accountMagicLinkEmailNote": "Nếu bạn không yêu cầu email này, bạn có thể bỏ qua."
+}

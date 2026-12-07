@@ -6,13 +6,14 @@ import { Data, Effect, Layer, Option, Predicate, Result } from "effect";
 import { notFound } from "next/navigation";
 import type {
   FlattenedValidationErrors,
-  SafeActionResult,
   ValidationErrors,
 } from "next-safe-action";
 import type { SingleInputActionFn } from "next-safe-action/hooks";
 import type { AdministrationPath } from "@/features/administration/administration-href";
 import type { Locale } from "@/features/i18n";
 import { revalidateLocalizedPath } from "@/features/i18n/server/revalidate-localized-path";
+import type { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import {
   defineWorkspaceAction,
   type WorkspaceActionContext,
@@ -61,12 +62,15 @@ class AdministrationRefreshError extends Data.TaggedError(
 }> {}
 
 const actingAs = <R, LE>(
-  capabilities: Layer.Layer<R, LE, CurrentAdministrator>,
+  capabilities: Layer.Layer<R, LE, CurrentAdministrator | QueuePublisher>,
   administrator: CurrentAdministrator["Service"]
 ) =>
   Layer.provideMerge(
     capabilities,
-    Layer.succeed(CurrentAdministrator, administrator)
+    Layer.merge(
+      Layer.succeed(CurrentAdministrator, administrator),
+      VercelQueuePublisher
+    )
   );
 
 /**
@@ -78,7 +82,7 @@ const callingFromAdminUi = <R, LE>(
   capabilities: Layer.Layer<
     R,
     LE,
-    CurrentAdministrator | CurrentAdministrationCaller
+    CurrentAdministrator | CurrentAdministrationCaller | QueuePublisher
   >,
   administrator: CurrentAdministrator["Service"]
 ) =>
@@ -89,7 +93,8 @@ const callingFromAdminUi = <R, LE>(
       Layer.succeed(CurrentAdministrationCaller, {
         actor: administrator,
         channel: { _tag: "AdminUi" },
-      })
+      }),
+      VercelQueuePublisher
     )
   );
 
@@ -107,7 +112,7 @@ export const runAdministrationPage = async <A, E, R, LE>(
     E | AdministrationRecordNotFound,
     R | CurrentAdministrator
   >,
-  capabilities: Layer.Layer<R, LE, CurrentAdministrator>
+  capabilities: Layer.Layer<R, LE, CurrentAdministrator | QueuePublisher>
 ): Promise<A> => {
   const administrator = await authorizeAdministratorPage();
   const found = await query.pipe(
@@ -133,7 +138,7 @@ export interface AdministrationActionOptions<
   readonly capabilities: Layer.Layer<
     R,
     LE,
-    CurrentAdministrator | CurrentAdministrationCaller
+    CurrentAdministrator | CurrentAdministrationCaller | QueuePublisher
   >;
   /**
    * The public message for a failure, in the action's locale, or undefined to
@@ -257,54 +262,43 @@ export const defineAdministrationAction = <
         : new PublicSafeActionError({ message, cause: failure });
     };
 
-  const action = defineWorkspaceAction(
-    workspaceOptions,
-    (input, context) =>
-      requireAdministratorAuthorization.pipe(
-        Effect.flatMap((administrator) =>
-          handler(input, context).pipe(
-            Effect.map(
-              (result): SettledAdministrationAction<A> => ({
-                result,
-                locale: context.locale,
-                revalidates: revalidates?.(input, result) ?? [],
-                refresh: () => refreshes?.(input, result),
-              })
-            ),
-            Effect.provide(callingFromAdminUi(capabilities, administrator))
-          )
-        ),
-        Effect.catchIf(
-          (failure) =>
-            unauthorizedResult !== undefined &&
-            Predicate.isTagged(failure, "AdministratorUnauthorizedError"),
-          () =>
-            Effect.succeed<SettledAdministrationAction<A>>({
-              result: unauthorizedResult as A,
+  const action = defineWorkspaceAction(workspaceOptions, (input, context) =>
+    requireAdministratorAuthorization.pipe(
+      Effect.flatMap((administrator) =>
+        handler(input, context).pipe(
+          Effect.map(
+            (result): SettledAdministrationAction<A> => ({
+              result,
               locale: context.locale,
-              revalidates: [],
-              refresh: () => undefined,
+              revalidates: revalidates?.(input, result) ?? [],
+              refresh: () => refreshes?.(input, result),
             })
-        ),
-        Effect.mapError(toPublicFailure(context.locale))
-      ) as Effect.Effect<
-        SettledAdministrationAction<A>,
-        E | LE | AdministratorUnauthorizedError | PublicSafeActionError
-      >
+          ),
+          Effect.provide(callingFromAdminUi(capabilities, administrator))
+        )
+      ),
+      Effect.catchFilter(
+        (failure) =>
+          unauthorizedResult !== undefined &&
+          Predicate.isTagged(failure, "AdministratorUnauthorizedError")
+            ? Result.succeed(unauthorizedResult)
+            : Result.fail(failure),
+        (result) =>
+          Effect.succeed<SettledAdministrationAction<A>>({
+            result,
+            locale: context.locale,
+            revalidates: [],
+            refresh: () => undefined,
+          })
+      ),
+      Effect.mapError(toPublicFailure(context.locale))
+    )
   );
 
-  type ActionResult = SafeActionResult<
-    string,
-    S,
-    AdministrationValidationErrors<S>,
-    A
-  >;
-
   const administrationAction: AdministrationAction<S, A> = async (input) => {
-    const { data, ...settled } = await action(
-      input as Parameters<typeof action>[0]
-    );
-    if (data === undefined) return settled as ActionResult;
+    const settled = await action(input);
+    if (settled.data === undefined) return settled;
+    const { data } = settled;
 
     const { refreshed, revalidated } = applySettledChanges(data);
     if (Result.isFailure(refreshed) || Result.isFailure(revalidated)) {
@@ -334,9 +328,9 @@ export const defineAdministrationAction = <
           {},
           { locale: data.locale }
         ),
-      } as ActionResult;
+      };
     }
-    return { ...settled, data: data.result } as ActionResult;
+    return { ...settled, data: data.result };
   };
   return administrationAction;
 };

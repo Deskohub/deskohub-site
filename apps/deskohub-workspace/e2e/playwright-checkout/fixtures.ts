@@ -1,8 +1,12 @@
 import { Effect, Exit, Scope } from "effect";
 import { runUntracedE2EEffect } from "../effect-edge";
+import { isWorkspaceE2ECaseSelected } from "../flows";
 import {
   isWorkspaceE2ENightlyCaseId,
   isWorkspaceE2EOfficeCaseId,
+  isWorkspaceE2ETableCaseId,
+  unlimitedPassAutoRenewalCaseId,
+  type WorkspaceE2ECaseId,
 } from "./case-catalog";
 import { readWorkspaceE2ERunPlan } from "./run-plan";
 import { runtimeTest } from "./runtime-fixtures";
@@ -51,20 +55,38 @@ export type WorkspaceE2ECaseBinder = (input: {
 }) => Promise<import("../types").WorkspaceE2ECase>;
 
 export const registerWorkspaceE2ECases = (
-  caseIds: readonly string[],
+  caseIds: readonly WorkspaceE2ECaseId[],
   options: { readonly bindCase?: WorkspaceE2ECaseBinder } = {}
 ) => {
   for (const caseId of caseIds) {
     test(
       caseId,
       async ({ browser, environment, runEffect, runPlan, testScope }) => {
-        const { nightlyCasesEnabled } = await import("../e2e-env");
+        const {
+          nightlyCasesEnabled,
+          unlimitedPassAutoRenewalCaseEnabled,
+          unlimitedPassReviewOnly,
+          workspaceE2EFlowSelection,
+        } = await import("../e2e-env");
+        test.skip(
+          !isWorkspaceE2ECaseSelected(
+            caseId,
+            workspaceE2EFlowSelection(environment),
+            {
+              includeUnlimitedPassAutoRenewal:
+                unlimitedPassAutoRenewalCaseEnabled(environment),
+              unlimitedPassReviewOnly: unlimitedPassReviewOnly(environment),
+            }
+          ),
+          "Excluded by WORKSPACE_E2E_FLOWS"
+        );
         test.skip(
           isWorkspaceE2ENightlyCaseId(caseId) &&
             !nightlyCasesEnabled(environment),
           "Runs only in the nightly Workspace E2E"
         );
-        const { makeWorkspaceE2ECases } = await import("../cases");
+        const { makePublicSiteWorkspaceE2ECases, makeWorkspaceE2ECases } =
+          await import("../cases");
         const { getConfig, getDatasourceConfig } = await import("../config");
         const { workspaceDir } = await import("../runtime");
         const { runWorkspaceE2ECase } = await import("../suite");
@@ -74,23 +96,40 @@ export const registerWorkspaceE2ECases = (
 
         const planned = await runEffect(
           Effect.gen(function* () {
-            const flowStates: import("../types").CheckoutFlowState[] = [];
-            const cases = yield* makeWorkspaceE2ECases({
-              allocation: runPlan.runContext.allocation,
-              config,
-              datasourceConfig,
-              flowStates,
-              preparation: runPlan.preparation,
-              traceConstruction: false,
-            });
-            const selected = cases.find((testCase) => testCase.id === caseId);
-            return selected;
+            if (caseId === unlimitedPassAutoRenewalCaseId) {
+              const { makeUnlimitedPassAutoRenewalCase } =
+                yield* Effect.promise(
+                  () => import("../cases/unlimited-pass-auto-renewal")
+                );
+              const { allocation, runId } = runPlan.runContext;
+              return makeUnlimitedPassAutoRenewalCase({
+                allocation,
+                environment,
+                runId,
+              });
+            }
+            const { preparation } = runPlan;
+            const cases = preparation
+              ? yield* makeWorkspaceE2ECases({
+                  allocation: runPlan.runContext.allocation,
+                  config,
+                  datasourceConfig,
+                  flowStates: [],
+                  preparation,
+                  traceConstruction: false,
+                })
+              : makePublicSiteWorkspaceE2ECases(config);
+            return cases.find((testCase) => testCase.id === caseId);
           })
         );
         if (!planned) {
           test.skip(
             isWorkspaceE2EOfficeCaseId(caseId),
             "The office page is disabled in this preview"
+          );
+          test.skip(
+            isWorkspaceE2ETableCaseId(caseId),
+            "The Team Table page is disabled in this preview"
           );
           throw new Error(`Workspace E2E case ${caseId} was not constructed`);
         }
@@ -103,9 +142,14 @@ export const registerWorkspaceE2ECases = (
             })
           : planned;
 
+        if (selected.id !== caseId) {
+          throw new Error(
+            `Workspace E2E case ${caseId} changed its journal owner`
+          );
+        }
         const journalStartedAt = new Date();
         await writeWorkspaceE2ECaseJournal(
-          selected.id as import("./case-catalog").WorkspaceE2ECaseId,
+          caseId,
           selected.checkoutStates,
           journalStartedAt
         );
@@ -122,7 +166,7 @@ export const registerWorkspaceE2ECases = (
           );
         } finally {
           await writeWorkspaceE2ECaseJournal(
-            selected.id as import("./case-catalog").WorkspaceE2ECaseId,
+            caseId,
             selected.checkoutStates,
             journalStartedAt
           );

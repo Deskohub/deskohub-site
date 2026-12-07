@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { MobileReleaseLookupError } from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
+import { selectLatestAndroidRelease } from "@deskohub/workspace-domain/features/mobile/android-release";
 import { Effect, Layer, Option } from "effect";
-import { selectLatestAndroidRelease } from "../android-release";
 import { githubMobileRelease } from "../android-release.test-utils";
-import { MobileReleaseLookupError } from "./android-release-lookup";
 import { AndroidReleases } from "./android-releases.service";
 import { respondWithLatestAndroidRelease } from "./latest-android-release-response";
 

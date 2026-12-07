@@ -1,5 +1,17 @@
+import { collectSpanMetadata } from "@deskohub/workspace-backend/shared/backend/observability/span-metadata";
+import { workspaceActionDeadline } from "@deskohub/workspace-backend/shared/backend/workspace-action-deadline";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import { Cause, Data, Duration, Effect, Predicate, Ref, Result } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Data,
+  Duration,
+  Effect,
+  Predicate,
+  Ref,
+  Result,
+} from "effect";
 import type {
   FlattenedValidationErrors,
   SafeActionResult,
@@ -19,10 +31,7 @@ import {
   type SafeActionFailure,
 } from "../utils/safe-action-client";
 import { BotProtectionService } from "./bot-protection/bot-protection.service";
-import {
-  collectSpanMetadata,
-  continueActiveTrace,
-} from "./observability/trace-correlation";
+import { continueActiveTrace } from "./observability/trace-correlation";
 import { runStandaloneWorkspaceEffect } from "./standalone-workspace-effect";
 import { getRequestHeaders } from "./utils/request-headers";
 import { findNextControlFlow, runWorkspaceEffect } from "./workspace-effect";
@@ -36,6 +45,9 @@ interface WorkspaceActionArgs<S extends StandardSchemaV1> {
 
 type WorkspaceActionValidationErrors<S extends StandardSchemaV1> =
   FlattenedValidationErrors<ValidationErrors<S>>;
+
+type WorkspaceActionFieldErrors<S extends StandardSchemaV1> =
+  WorkspaceActionValidationErrors<S>["fieldErrors"];
 
 /** What a state action's previous submission ended with. */
 interface WorkspaceActionState<S extends StandardSchemaV1, A> {
@@ -113,23 +125,36 @@ export interface WorkspaceActionContext<S extends StandardSchemaV1> {
   readonly locale: Locale;
 }
 
-/** The deadline of an action that sets none of its own. */
-export const workspaceActionDeadline = Duration.seconds(45);
+export { workspaceActionDeadline };
 
 /** An action outlived its deadline. */
 class WorkspaceActionTimeout extends Data.TaggedError(
   "WorkspaceActionTimeout"
 ) {}
 
+/** The outer action deadline, including setup before the handler. */
+export const WorkspaceActionDeadlineAt = Context.Reference<number>(
+  "@deskohub-workspace/WorkspaceActionDeadlineAt",
+  { defaultValue: () => Number.POSITIVE_INFINITY }
+);
+
 /** Fails an action that outlives `deadline` with a `WorkspaceActionTimeout`. */
 export const withActionDeadline =
   (deadline: Duration.Input) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.timeoutOrElse({
-        duration: deadline,
-        orElse: () => Effect.fail(new WorkspaceActionTimeout()),
-      })
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        effect.pipe(
+          Effect.provideService(
+            WorkspaceActionDeadlineAt,
+            now + Duration.toMillis(Duration.fromInputUnsafe(deadline))
+          ),
+          Effect.timeoutOrElse({
+            duration: deadline,
+            orElse: () => Effect.fail(new WorkspaceActionTimeout()),
+          })
+        )
+      )
     );
 
 const getFailureCopy = ({
@@ -392,28 +417,35 @@ const handleWorkspaceActionValidationFailure = async <
     );
   }).pipe(runWorkspaceEffect(operation, { boundary: "action" }));
 
-  const fieldErrors = Object.groupBy(
-    issues.filter(({ path }) => path.length > 0),
-    ({ path }) => path[0] ?? ""
-  );
+  const formErrors: string[] = [];
+  const fieldMessages = new Map<string, string[]>();
 
-  return {
-    formErrors: issues
-      .filter(({ path }) => path.length === 0)
-      .map(({ message }) => message),
-    fieldErrors: Object.fromEntries(
-      Object.entries(fieldErrors).map(([field, fieldIssues]) => [
-        field,
-        (fieldIssues ?? []).map(({ message, path }) => {
-          const nestedPath = formatWorkspaceActionValidationPath(
-            path.slice(1),
-            ""
-          );
-          return nestedPath ? `${nestedPath}: ${message}` : message;
-        }),
-      ])
-    ),
-  } as WorkspaceActionValidationErrors<S>;
+  for (const { message, path } of issues) {
+    const [field, ...nested] = path;
+    if (field === undefined) {
+      formErrors.push(message);
+    } else {
+      const nestedPath = formatWorkspaceActionValidationPath(nested, "");
+      fieldMessages.set(field, [
+        ...(fieldMessages.get(field) ?? []),
+        nestedPath ? `${nestedPath}: ${message}` : message,
+      ]);
+    }
+  }
+
+  const fieldErrors: WorkspaceActionFieldErrors<S> = {};
+  for (const [field, messages] of fieldMessages) {
+    // Each issue's first path segment names its field. The field is written
+    // as an own data property, so a field such as `__proto__` stays a field.
+    Object.defineProperty(fieldErrors, field, {
+      configurable: true,
+      enumerable: true,
+      value: messages,
+      writable: true,
+    });
+  }
+
+  return { formErrors, fieldErrors };
 };
 
 const collectWorkspaceActionValidationIssues = <T>(

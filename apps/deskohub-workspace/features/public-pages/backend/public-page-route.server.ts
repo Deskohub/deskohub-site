@@ -11,13 +11,18 @@ import { createPublicPageMetadata } from "../page-metadata";
 import { publicPageDefinitions } from "../public-page-definitions";
 import type { PublicPagePathname } from "../public-pages";
 import { PublishedPublicPagesService } from "./published-public-pages.service";
+import { TeamTableReleaseGateRequest } from "./team-table-public-release.server";
 
 // Each release gate evaluates once per render, shared with the page's other
 // readers of that gate such as the header and the advertised prices.
 const PublishedPublicPagesRenderLayer =
   PublishedPublicPagesService.Default.pipe(
     Layer.provide(
-      Layer.mergeAll(MeetingRoomReleaseGateRequest, OfficeReleaseGateRequest)
+      Layer.mergeAll(
+        MeetingRoomReleaseGateRequest,
+        OfficeReleaseGateRequest,
+        TeamTableReleaseGateRequest
+      )
     )
   );
 
@@ -53,12 +58,16 @@ export const publicPageMetadata =
   (pathname: PublicPagePathname) => async (): Promise<Metadata> =>
     runWithRequestLocale(async (locale) => {
       await requirePublishedPublicPage(pathname);
-      const { title, description, article } = publicPageDefinitions[pathname];
+      const { title, absoluteTitle, description, article } =
+        publicPageDefinitions[pathname];
+      const localizedTitle = title({}, { locale });
 
       return createPublicPageMetadata({
         locale,
         pathname,
-        title: { page: title({}, { locale }) },
+        title: absoluteTitle
+          ? { absolute: localizedTitle }
+          : { page: localizedTitle },
         description: description?.({}, { locale }),
         type: article ? "article" : "website",
       });

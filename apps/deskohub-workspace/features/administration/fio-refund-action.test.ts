@@ -5,7 +5,7 @@ import { Context, Effect, Layer } from "effect";
 import type { FioPaymentSettlement } from "@/db/schema/fio-payment-settlements";
 import { mockAdministrationActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 import { fioDiscrepancy, fioPendingRefund } from "./fio-settlement.fixtures";
-import type { FioStaffQueue } from "./fio-settlement-page-data.server";
+import type { FioStaffQueue } from "./fio-settlement-transport.server";
 
 const request = await mockAdministrationActionRequest({
   administrator: "fio-operator",
@@ -39,7 +39,7 @@ class SettlementRepository extends Context.Service<
 >()("@test/FioPaymentSettlementRepository") {}
 
 mock.module(
-  "@/features/checkout/backend/repositories/fio-payment-settlement.repository",
+  "@deskohub/workspace-backend/features/checkout/backend/repositories/fio-payment-settlement.repository",
   () => ({
     FioPaymentSettlementRepository: Object.assign(SettlementRepository, {
       Default: Layer.succeed(SettlementRepository, {
@@ -126,8 +126,11 @@ test("guards both Fio detail and queue evidence for accounts without the role", 
   await expect(
     loadAdministrationFioQueue("unmatched", undefined)
   ).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+  if (!fioPendingRefund.orderId) {
+    throw new Error("Expected pending refund fixture to have an orderId");
+  }
   await expect(
-    loadAdministrationFioMovements(fioPendingRefund.orderId!)
+    loadAdministrationFioMovements(fioPendingRefund.orderId)
   ).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
   expect(listForStaff).not.toHaveBeenCalled();
   expect(listForOrder).not.toHaveBeenCalled();

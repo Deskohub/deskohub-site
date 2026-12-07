@@ -1,10 +1,15 @@
-import { createEnv } from "@t3-oss/env-nextjs";
-import { Predicate } from "effect";
+import {
+  type WorkspaceRuntimeEnv,
+  workspaceEnvValidationOptions,
+} from "@deskohub/workspace-backend/shared/env/workspace-env";
+import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
+import { createEnv } from "@t3-oss/env-core";
 import { workspaceClientEnvSchema } from "./client-env.schema";
 import {
   createEnvironmentSchema,
   workspaceServerEnvSchema,
 } from "./env.schema";
+import { selectDeploymentStageSetting } from "./shared/deployment/deployment-stage-setting.js";
 
 // Next only transforms statically named environment accesses. Key rotation is
 // additive: configure the new variable, add its direct access here, deploy,
@@ -15,94 +20,24 @@ const accountingDocumentSnapshotSecrets: Readonly<
   K202608: process.env.ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_K202608,
 };
 
-type WorkspaceRuntimeEnv = Readonly<
-  Record<
-    | keyof typeof workspaceServerEnvSchema.fields
-    | keyof typeof workspaceClientEnvSchema.fields,
-    string | undefined
-  >
->;
+// The Vercel stage identifies its host even when Workspace sets another stage.
+export const vercelHostStage = process.env.VERCEL_ENV;
 
 /**
  * Validates a runtime environment, reporting failures without echoing
  * configured values. `env` below supplies the statically named
  * `process.env` reads that Next requires.
  */
-export const createWorkspaceEnv = (runtimeEnv: WorkspaceRuntimeEnv) =>
+export const createWorkspaceEnv = (
+  runtimeEnv: WorkspaceRuntimeEnv<PostHogFeatureFlagKey>
+) =>
   createEnv({
     server: workspaceServerEnvSchema.fields,
+    clientPrefix: "NEXT_PUBLIC_",
     client: workspaceClientEnvSchema.fields,
     runtimeEnv: { ...runtimeEnv },
     createFinalSchema: createEnvironmentSchema,
-    emptyStringAsUndefined: true,
-    onValidationError: (error) => {
-      const sanitizedError = error.map((issue) => {
-        const hasPath = (key: string) =>
-          issue.path?.some((segment) =>
-            Predicate.isObject(segment) ? segment.key === key : segment === key
-          );
-
-        if (hasPath("POSTHOG_FEATURE_FLAG_OVERRIDES")) {
-          return {
-            ...issue,
-            message: "Invalid PostHog feature flag override configuration.",
-          };
-        }
-
-        if (hasPath("BETTER_AUTH_SECRETS")) {
-          return {
-            ...issue,
-            message: "Invalid Better Auth secret configuration.",
-          };
-        }
-
-        if (hasPath("REVIEW_ACCOUNT_CREDENTIALS")) {
-          return {
-            ...issue,
-            message: "Invalid review account credential configuration.",
-          };
-        }
-
-        if (hasPath("IGLOOHOME_CLIENT_SECRET")) {
-          return {
-            ...issue,
-            message: "Invalid Igloohome client credential configuration.",
-          };
-        }
-
-        if (hasPath("EMAIL_API_KEY")) {
-          return {
-            ...issue,
-            message: "Invalid email delivery configuration.",
-          };
-        }
-
-        if (hasPath("ANALYTICS_WAREHOUSE_SOURCE_TOKEN")) {
-          return {
-            ...issue,
-            message: "Invalid analytics warehouse source token configuration.",
-          };
-        }
-
-        if (hasPath("CRON_SECRET")) {
-          return {
-            ...issue,
-            message: "Invalid production cron authentication configuration.",
-          };
-        }
-
-        return issue;
-      });
-
-      throw new Error(
-        `Invalid workspace environment variables: ${JSON.stringify(sanitizedError, null, 2)}`
-      );
-    },
-    onInvalidAccess: (variable) => {
-      throw new Error(
-        `Attempted to access server-side workspace environment variable '${variable}' on the client`
-      );
-    },
+    ...workspaceEnvValidationOptions,
   });
 
 export const env = createWorkspaceEnv({
@@ -121,6 +56,8 @@ export const env = createWorkspaceEnv({
   DOTYPOS_CLOUD_ID: process.env.DOTYPOS_CLOUD_ID,
   DOTYPOS_EMPLOYEE_ID: process.env.DOTYPOS_EMPLOYEE_ID,
   DOTYPOS_REFRESH_TOKEN: process.env.DOTYPOS_REFRESH_TOKEN,
+  DOTYPOS_RESERVATION_WEBHOOK_SECRET:
+    process.env.DOTYPOS_RESERVATION_WEBHOOK_SECRET,
   EMAIL_API_KEY: process.env.EMAIL_API_KEY,
   EMAIL_CAMPAIGN_ADMIN_INBOX: process.env.EMAIL_CAMPAIGN_ADMIN_INBOX,
   EMAIL_CAMPAIGN_FROM: process.env.EMAIL_CAMPAIGN_FROM,
@@ -170,27 +107,57 @@ export const env = createWorkspaceEnv({
   POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET:
     process.env.POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET,
   POSTHOG_LOGS_EXPORT: process.env.POSTHOG_LOGS_EXPORT,
+  POSTHOG_TRACES_EXPORT: process.env.POSTHOG_TRACES_EXPORT,
   POSTHOG_PERSON_PRIVACY_API_KEY: process.env.POSTHOG_PERSON_PRIVACY_API_KEY,
   POSTHOG_PROJECT_ID: process.env.POSTHOG_PROJECT_ID,
   PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
   VERCEL_AUTOMATION_BYPASS_SECRET: process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+  K_REVISION: process.env.K_REVISION,
   VERCEL_BRANCH_URL: process.env.VERCEL_BRANCH_URL,
-  VERCEL_ENV: process.env.VERCEL_ENV,
+  VERCEL_DEPLOYMENT_ID: process.env.VERCEL_DEPLOYMENT_ID,
+  // The deployment stage, whichever host sets it.
+  VERCEL_ENV: selectDeploymentStageSetting({
+    WORKSPACE_DEPLOYMENT_STAGE: process.env.WORKSPACE_DEPLOYMENT_STAGE,
+    VERCEL_ENV: vercelHostStage,
+  }),
   VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA,
   VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
   VERCEL_URL: process.env.VERCEL_URL,
   WEBMCP_ORIGIN_TRIAL_TOKENS: process.env.WEBMCP_ORIGIN_TRIAL_TOKENS,
+  WORKSPACE_DEPLOYMENT_ID: process.env.WORKSPACE_DEPLOYMENT_ID,
+  WORKSPACE_DEPLOYMENT_STAGE: process.env.WORKSPACE_DEPLOYMENT_STAGE,
   WORKSPACE_E2E_BASE_URL: process.env.WORKSPACE_E2E_BASE_URL,
+  WORKSPACE_LOG_FORMAT: process.env.WORKSPACE_LOG_FORMAT,
   WORKSPACE_LOG_LEVEL: process.env.WORKSPACE_LOG_LEVEL,
   WORKSPACE_PAYMENT_PROVIDER: process.env.WORKSPACE_PAYMENT_PROVIDER,
+  WORKSPACE_PUBLIC_ORIGIN: process.env.WORKSPACE_PUBLIC_ORIGIN,
+  WORKSPACE_CACHE_INVALIDATORS: process.env.WORKSPACE_CACHE_INVALIDATORS,
+  WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN:
+    process.env.WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN,
+  WORKSPACE_REVISION_SHA: process.env.WORKSPACE_REVISION_SHA,
+  WORKSPACE_RUNTIME_HOST: process.env.WORKSPACE_RUNTIME_HOST,
+  WORKSPACE_SCHEDULER_AUDIENCE: process.env.WORKSPACE_SCHEDULER_AUDIENCE,
+  WORKSPACE_SCHEDULER_INVOKER_EMAIL:
+    process.env.WORKSPACE_SCHEDULER_INVOKER_EMAIL,
+  WORKSPACE_SERVICE_ROLE: process.env.WORKSPACE_SERVICE_ROLE,
+  WORKSPACE_TASKS_PROJECT_ID: process.env.WORKSPACE_TASKS_PROJECT_ID,
+  WORKSPACE_TASKS_AUDIENCE: process.env.WORKSPACE_TASKS_AUDIENCE,
+  WORKSPACE_TASKS_INVOKER_EMAIL: process.env.WORKSPACE_TASKS_INVOKER_EMAIL,
+  WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER:
+    process.env.WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER,
   NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
     process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME,
   NEXT_PUBLIC_GTM_ID: process.env.NEXT_PUBLIC_GTM_ID,
   NEXT_PUBLIC_POSTHOG_HOST: process.env.NEXT_PUBLIC_POSTHOG_HOST,
   NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN:
     process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN,
-  NEXT_PUBLIC_VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV,
+  // The browser's stage, resolved as `client-env.ts` resolves it.
+  NEXT_PUBLIC_VERCEL_ENV: selectDeploymentStageSetting({
+    WORKSPACE_DEPLOYMENT_STAGE:
+      process.env.NEXT_PUBLIC_WORKSPACE_DEPLOYMENT_STAGE,
+    VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV,
+  }),
 });
 
 export const getAccountingDocumentSnapshotSecret = (keyId: string) =>

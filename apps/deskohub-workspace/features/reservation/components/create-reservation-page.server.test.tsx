@@ -1,30 +1,49 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Deferred, Effect, Schema } from "effect";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
-import { makeOfficePayRouteFixture } from "@/features/checkout/backend/checkout/office-pay-route.test-utils";
-import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
-import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
-import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
-import type { Locale } from "@/features/i18n";
-import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
-import { getCoworkDateAdvertisedPriceRequests } from "@/features/reservation/cowork-advertised-price";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import {
+  getCoworkBookingPasses,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import { getCoworkDateAdvertisedPriceRequests } from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
 import {
   type NormalizedCoworkReservationOrder,
   normalizedCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import type {
   CustomerLastReservationForKind,
   ReservationCheckoutAccount,
-} from "@/features/reservation/reservation-existing-customer";
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import { normalizedTableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
+import { Deferred, Effect, Predicate, Schema } from "effect";
+import { isValidElement, type ReactNode } from "react";
+import { makeOfficePayRouteFixture } from "@/features/checkout/backend/checkout/office-pay-route.test-utils";
+import { checkoutSessionIdSchema } from "@/features/checkout/checkout-identifiers";
+import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
+import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
+import type { CoworkCustomerPasses } from "@/features/cowork/backend/cowork-customer-passes";
+import { canonicalPromotionCodeSchema } from "@/features/discounts/contracts";
+import type { Locale } from "@/features/i18n";
+import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
+import { orderIdSchema } from "@/features/order";
+import type { HeldEntryPack } from "@/features/passes/backend/held-entry-packs";
+import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import { getOfficeAvailabilityQuery } from "@/features/reservation/workspace-availability";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import {
+  renderComponentElement,
+  requireElement,
+} from "@/shared/testing/route-element.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { getSearchParam, type SearchParamsRecord } from "@/shared/utils";
-import { instantStringSchema } from "@/shared/utils/temporal";
+import {
+  instantStringSchema,
+  plainDateStringSchema,
+} from "@/shared/utils/temporal";
 import type {
   ReservationPageForm,
   ReservationPageRestoration,
@@ -71,6 +90,22 @@ mock.module("@/features/office/backend/office-release-gate.server", () => ({
     Effect.promise(isOfficePageEnabled)
   ),
 }));
+mock.module(
+  "@/features/public-pages/backend/team-table-public-release.server",
+  () => ({
+    TeamTableReleaseGateRequest: TeamTableReleaseGate.fromDecision(true),
+    isTeamTablePageOpenAfterConnection: () => Promise.resolve(teamTableOpen),
+  })
+);
+let teamTableOpen = false;
+// The Cowork page offers the Team Tables its inventory preload reads.
+let teamTableCapacities: ReadonlyArray<number> | null = null;
+mock.module(
+  "@/features/team-table/backend/team-table-capacity-preload.server",
+  () => ({
+    preloadTeamTableSeatCapacities: () => Promise.resolve(teamTableCapacities),
+  })
+);
 beforeEach(() => {
   officePageEnabled = true;
   draftCookies.clear();
@@ -109,6 +144,20 @@ mock.module(
   })
 );
 
+// The Cowork page serves what its pass loader reads, or its fallback.
+let coworkCustomerPasses: Effect.Effect<CoworkCustomerPasses, Error> =
+  Effect.succeed({
+    bookingPasses: noCoworkBookingPasses,
+    passPurchaseOffered: true,
+  });
+const coworkCustomerPassReads = await import(
+  "@/features/cowork/backend/cowork-customer-passes"
+);
+mock.module("@/features/cowork/backend/cowork-customer-passes", () => ({
+  ...coworkCustomerPassReads,
+  loadCoworkCustomerPasses: () => coworkCustomerPasses,
+}));
+
 const payStateBookedAt = instantStringSchema.make("2026-06-01T09:58:00.000Z");
 
 const officeCheckout = makeOfficePayRouteFixture();
@@ -134,7 +183,7 @@ const {
   "@/features/reservation/backend/checkout-contact-return-state"
 );
 const { checkoutContactQueryParam } = await import(
-  "@/features/reservation/reservation-checkout-contact"
+  "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact"
 );
 
 const checkoutAccount = {
@@ -172,6 +221,7 @@ const createFakeFamily = (
 ) => ({
   fallback: mock((_locale: string): ReactNode => "loading reservation form"),
   kind: "cowork" as const,
+  loadPageData: async () => undefined,
   pathname: "/reservation/cowork" as const,
   prefillsContact: true,
   restore: mock(
@@ -242,22 +292,13 @@ const createPreloadFreeFamily = () => ({
   preload: () => ({ advertisedPrices: [], availability: [] }),
 });
 
-type ReservationContentProps = {
-  readonly definition: unknown;
-  readonly searchParams: Promise<Record<string, string>>;
-};
-
 /** Renders the request-bound content the page shell suspends on. */
 const renderContent = async (page: ReactNode) => {
-  const content = (
-    page as ReactElement<{
-      readonly children: ReactElement<ReservationContentProps>;
-    }>
-  ).props.children;
-  const Content = content.type as (
-    props: ReservationContentProps
-  ) => Promise<ReactNode>;
-  return Content(content.props);
+  const { props } = requireElement(page);
+  assert(Predicate.hasProperty(props, "children"));
+  const { children } = props;
+  assert(Predicate.isObject(children) && isValidElement(children));
+  return renderComponentElement(children);
 };
 
 test("preserves a signed-out Entry pack link as the sign-in return path", async () => {
@@ -324,6 +365,130 @@ test("returns to the selection with verified contact before continuing a linked 
   } finally {
     coworkPassesOpen = false;
   }
+});
+
+describe("the Cowork page's pass offers", () => {
+  const heldEntryPack = {
+    id: orderIdSchema.make("b53b3c15-9799-45d2-95b5-20f3ef69f3d2"),
+    tier: "open-space",
+    entryCount: 5,
+    entriesLeft: 3,
+    status: "active",
+    paidAt: Temporal.Instant.from("2099-07-09T12:00:00Z"),
+    validFrom: plainDateStringSchema.make("2099-07-09"),
+    validUntil: plainDateStringSchema.make("2099-09-09"),
+    claimedDates: [],
+    bookedDates: [],
+    reservedEntryDates: {},
+    giftIssuedAt: null,
+    giftClaimedAt: null,
+    giftPaymentIsUsable: true,
+  } satisfies HeldEntryPack;
+  const bookingPasses = getCoworkBookingPasses([heldEntryPack], "2099-07-30");
+
+  /** The props the page hands the Cowork form. */
+  const renderCoworkFormProps = async () => {
+    const { coworkReservationPage } = await import(
+      "@/features/cowork/components/cowork-reservation-page"
+    );
+    coworkPassesOpen = true;
+    try {
+      const page = await coworkReservationPage.Page({
+        searchParams: Promise.resolve({}),
+      });
+      const { props } = requireElement(await renderContent(page));
+      assert(Predicate.hasProperty(props, "children"));
+      const children = [props.children].flat();
+      for (const child of children) {
+        if (
+          Predicate.isObject(child) &&
+          isValidElement(child) &&
+          Predicate.hasProperty(child.props, "passPurchaseOffered") &&
+          Predicate.hasProperty(child.props, "bookingPasses")
+        ) {
+          return child.props;
+        }
+      }
+      throw new Error("Expected the Cowork form");
+    } finally {
+      coworkPassesOpen = false;
+    }
+  };
+
+  test.each([
+    [
+      "offers passes to buy beside the Entry packs the loader reads",
+      Effect.succeed({ bookingPasses, passPurchaseOffered: true }),
+      { bookingPasses, passPurchaseOffered: true },
+    ],
+    [
+      "withholds passes to buy from an Unlimited holder and keeps their Entry pack",
+      Effect.succeed({ bookingPasses, passPurchaseOffered: false }),
+      { bookingPasses, passPurchaseOffered: false },
+    ],
+    [
+      "withholds every pass when the loader fails",
+      Effect.fail(new Error("synthetic pass read failure")),
+      { bookingPasses: noCoworkBookingPasses, passPurchaseOffered: false },
+    ],
+  ])("%s", async (_, loaded, expected) => {
+    coworkCustomerPasses = loaded;
+    try {
+      expect(await renderCoworkFormProps()).toMatchObject(expected);
+    } finally {
+      coworkCustomerPasses = Effect.succeed({
+        bookingPasses: noCoworkBookingPasses,
+        passPurchaseOffered: true,
+      });
+    }
+  });
+});
+
+describe("the Cowork page's Team Table offer", () => {
+  /** The Team Table offer the page hands the Cowork form. */
+  const renderTeamTableOffer = async () => {
+    const { coworkReservationPage } = await import(
+      "@/features/cowork/components/cowork-reservation-page"
+    );
+    const page = await coworkReservationPage.Page({
+      searchParams: Promise.resolve({}),
+    });
+    const { props } = requireElement(await renderContent(page));
+    assert(Predicate.hasProperty(props, "children"));
+    for (const child of [props.children].flat()) {
+      if (
+        Predicate.isObject(child) &&
+        isValidElement(child) &&
+        Predicate.hasProperty(child.props, "bookingPasses")
+      ) {
+        return Predicate.hasProperty(child.props, "teamTableOffer")
+          ? child.props.teamTableOffer
+          : undefined;
+      }
+    }
+    throw new Error("Expected the Cowork form");
+  };
+
+  test.each([
+    ["offers the Team Tables the inventory reads", true, [4, 2], true],
+    ["withholds the offer while Team Tables are closed", false, [4, 2], false],
+    [
+      "withholds the offer when the inventory is unavailable",
+      true,
+      null,
+      false,
+    ],
+  ] as const)("%s", async (_, open, capacities, offered) => {
+    teamTableOpen = open;
+    teamTableCapacities = capacities;
+    try {
+      const offer = await renderTeamTableOffer();
+      expect(offer !== undefined).toBe(offered);
+    } finally {
+      teamTableOpen = false;
+      teamTableCapacities = null;
+    }
+  });
 });
 
 /** Fails a deadlocked load quickly instead of at the test timeout. */
@@ -400,19 +565,16 @@ test("renders the reservation shell before request-bound content resolves", asyn
   expect(family.fallback).toHaveBeenCalledWith("en-US");
   expect(isValidElement(page)).toBe(true);
 
-  const pageProps = (
-    page as ReactElement<{
-      readonly children: ReactNode;
-      readonly fallback: ReactNode;
-      readonly locale: string;
-    }>
-  ).props;
+  const pageProps = requireElement(page).props;
 
   expect(pageProps).toMatchObject({
     fallback: "loading reservation form",
     locale: "en-US",
   });
-  expect(isValidElement(pageProps.children)).toBe(true);
+  assert(Predicate.hasProperty(pageProps, "children"));
+  expect(
+    Predicate.isObject(pageProps.children) && isValidElement(pageProps.children)
+  ).toBe(true);
 });
 
 test("gates a page by its registry release gate inside its content, keeping the shell static", async () => {
@@ -745,6 +907,53 @@ test("restores the office people from Pay for its author only", async () => {
   expect(
     family.renderForm.mock.calls.at(-1)?.[0].checkoutOfficeSelection
   ).toBeUndefined();
+});
+
+test("starts a clean Team Table booking before an unverified Pay edit can carry its draft into sign-in", async () => {
+  const reservation = normalizedTableReservationOrderSchema.make({
+    kind: "table",
+    seats: 6,
+    startsAt: "2099-06-20T07:00:00Z",
+    endsAt: "2099-06-20T08:00:00Z",
+    name: "Ada Lovelace",
+    email: testEmailAddressForAda,
+    phone: "+420777000111",
+    billing: defaultReservationBillingSelection,
+  });
+  const token = await Effect.runPromise(
+    Effect.gen(function* () {
+      const quote = yield* buildTableReservationQuote(reservation);
+      const state = yield* buildSignedPayState({
+        locale: "en-US",
+        reservation,
+        quote,
+        orderId: "unverified-table-order",
+        bookedAt: payStateBookedAt,
+        holdExpiresAt: instantStringSchema.make("2099-06-01T10:08:00Z"),
+        checkoutSessionId: "table-session",
+      });
+      return yield* sealPayState(state);
+    }).pipe(Effect.provide(TestSealedStateKeys))
+  );
+  const family = {
+    ...createPreloadFreeFamily(),
+    kind: "table" as const,
+    pathname: "/reservation/table" as const,
+  };
+  const definition = createReservationPage(family);
+  const page = await definition.Page({
+    searchParams: Promise.resolve({
+      payState: token,
+      contact: "unverified-contact",
+      step: "contact",
+      seats: "4",
+    }),
+  });
+
+  await expect(renderContent(page)).rejects.toThrow(
+    "redirect to /en-US/reservation/table?seats=4"
+  );
+  expect(family.renderForm).not.toHaveBeenCalled();
 });
 
 describe("the reservation page recipe", () => {

@@ -4,9 +4,12 @@ import { Effect, Layer } from "effect";
 import { CheckoutService } from "@/features/checkout/backend/checkout/checkout.service";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
 import { publicReservationPaymentStatusServices } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
+import { continueReservationPaymentRemotely } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { m } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   continueReservationPaymentForAuthor,
   continueReservationPaymentSchema,
@@ -15,7 +18,7 @@ import {
 const continueReservationPaymentServices = Layer.merge(
   CheckoutService.Live,
   publicReservationPaymentStatusServices
-).pipe(Layer.provide(ReferralReleaseGateRequest));
+).pipe(Layer.provide(VercelQueuePublisher));
 
 const continueReservationPaymentAction = defineWorkspaceAction(
   {
@@ -24,10 +27,14 @@ const continueReservationPaymentAction = defineWorkspaceAction(
     fallback: m.checkoutPaySubmitError,
     schema: continueReservationPaymentSchema,
   },
-  (input) =>
-    continueReservationPaymentForAuthor(input).pipe(
-      Effect.provide(continueReservationPaymentServices)
-    )
+  Effect.fnUntraced(function* (input) {
+    const { transport, preview } = yield* checkoutBackend;
+    return transport === "local"
+      ? yield* continueReservationPaymentForAuthor(input).pipe(
+          Effect.provide(continueReservationPaymentServices)
+        )
+      : yield* continueReservationPaymentRemotely(input, preview);
+  }, Effect.provide(ReferralReleaseGateRequest))
 );
 
 export const continueReservationPayment: typeof continueReservationPaymentAction =

@@ -1,0 +1,254 @@
+import "server-only";
+
+import {
+  backendRevisionHeader,
+  PreviewRuntimeBinding,
+  previewBackendBranchTag,
+  previewDatabaseEndpoint,
+  previewGenerationHeader,
+  previewRuntimeGeneration,
+  taggedCloudRunOrigin,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+import type { BackendUnavailable } from "@deskohub/workspace-rpc";
+import { Config, Data, Duration, Effect, Redacted, Schema } from "effect";
+import { selectDeploymentStageSetting } from "@/shared/deployment/deployment-stage-setting";
+
+export class PreviewBackendUnavailable extends Data.TaggedError(
+  "PreviewBackendUnavailable"
+)<{
+  readonly reason: BackendUnavailable["reason"] | "configuration" | "timeout";
+  readonly status?: number | undefined;
+  readonly timeoutMs?: number;
+  readonly causeName?: string;
+}> {}
+
+export const failPreviewBackend = Effect.fnUntraced(function* (
+  details: ConstructorParameters<typeof PreviewBackendUnavailable>[0]
+) {
+  const { causeName, ...diagnostics } = details;
+  yield* Effect.logWarning("Workspace preview backend unavailable", {
+    ...diagnostics,
+    causeType: causeName,
+  });
+  return yield* new PreviewBackendUnavailable(details);
+});
+
+const transportSetting = (name: string) =>
+  Config.schema(Schema.Literals(["local", "rpc"]), name).pipe(
+    Config.withDefault("local")
+  );
+
+const runtimeSettings = Config.all({
+  VERCEL_ENV: Config.String("VERCEL_ENV").pipe(Config.withDefault("")),
+  WORKSPACE_DEPLOYMENT_STAGE: Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+    Config.withDefault("")
+  ),
+  host: Config.String("WORKSPACE_RUNTIME_HOST").pipe(
+    Config.withDefault("vercel")
+  ),
+});
+
+const resolveTransport = Effect.fnUntraced(function* (name: string) {
+  const transport = yield* transportSetting(name);
+  if (transport === "local") {
+    return transport;
+  }
+  const settings = yield* runtimeSettings;
+  const stage = selectDeploymentStageSetting(settings);
+  if (settings.VERCEL_ENV === "preview") {
+    return stage === "preview" && settings.host === "vercel"
+      ? "preview-rpc"
+      : "unclassified-rpc";
+  }
+  if (
+    (stage === "development" || stage === "production") &&
+    (settings.host === "container" || settings.VERCEL_ENV === stage)
+  ) {
+    return "rpc";
+  }
+  return "unclassified-rpc";
+});
+
+export const emailPreferencesTransport = resolveTransport(
+  "WORKSPACE_EMAIL_PREFERENCES_TRANSPORT"
+);
+
+const previewBindingConfig = Config.all({
+  commitSha: Config.String("VERCEL_GIT_COMMIT_SHA"),
+  deploymentId: Config.String("VERCEL_DEPLOYMENT_ID"),
+  branch: Config.schema(
+    Schema.String.check(Schema.isMinLength(1)),
+    "VERCEL_GIT_COMMIT_REF"
+  ),
+  databaseUrl: Config.Redacted("DATABASE_URL"),
+});
+
+export const workspacePreviewBinding = Effect.gen(function* () {
+  const { commitSha, deploymentId, branch, databaseUrl } =
+    yield* previewBindingConfig.pipe(
+      Effect.catch(() =>
+        failPreviewBackend({
+          reason: "configuration",
+          causeName: "ConfigError",
+        })
+      )
+    );
+  const databaseEndpoint = previewDatabaseEndpoint(Redacted.value(databaseUrl));
+  if (databaseEndpoint === undefined) {
+    return yield* failPreviewBackend({ reason: "configuration" });
+  }
+  const binding = yield* Schema.decodeEffect(PreviewRuntimeBinding)({
+    commitSha,
+    deploymentId,
+    branchTag: previewBackendBranchTag(branch),
+    databaseEndpoint,
+  }).pipe(
+    Effect.catch(() =>
+      failPreviewBackend({ reason: "configuration", causeName: "SchemaError" })
+    )
+  );
+  return {
+    commitSha: binding.commitSha,
+    branchTag: binding.branchTag,
+    generation: previewRuntimeGeneration(binding),
+  };
+});
+
+export type WorkspacePreviewBinding = Effect.Success<
+  typeof workspacePreviewBinding
+>;
+
+const resolveBackend = Effect.fnUntraced(function* (
+  setting: ReturnType<typeof resolveTransport>
+) {
+  const transport = yield* setting;
+  if (transport === "unclassified-rpc") {
+    return yield* failPreviewBackend({ reason: "configuration" });
+  }
+  const preview =
+    transport === "preview-rpc" ? yield* workspacePreviewBinding : undefined;
+  return { transport, preview };
+});
+
+export const emailPreferencesBackend = resolveBackend(
+  emailPreferencesTransport
+);
+export const emailWebhooksBackend = resolveBackend(
+  resolveTransport("WORKSPACE_EMAIL_WEBHOOKS_TRANSPORT")
+);
+export const capabilitiesTransport = resolveTransport(
+  "WORKSPACE_CAPABILITIES_TRANSPORT"
+);
+export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
+export const accountBackend = resolveBackend(
+  resolveTransport("WORKSPACE_ACCOUNT_TRANSPORT")
+);
+export const customerApiBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CUSTOMER_API_TRANSPORT")
+);
+export const agentToolsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_AGENT_TOOLS_TRANSPORT")
+);
+export const adminApiBackend = resolveBackend(
+  resolveTransport("WORKSPACE_ADMIN_API_TRANSPORT")
+);
+export const avatarBackend = resolveBackend(
+  resolveTransport("WORKSPACE_AVATAR_TRANSPORT")
+);
+export const referralsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_REFERRALS_TRANSPORT")
+);
+export const legalBackend = resolveBackend(
+  resolveTransport("WORKSPACE_LEGAL_TRANSPORT")
+);
+export const checkoutBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CHECKOUT_TRANSPORT")
+);
+export const administrationBackend = resolveBackend(
+  resolveTransport("WORKSPACE_ADMIN_TRANSPORT")
+);
+export const mobileBackend = resolveBackend(
+  resolveTransport("WORKSPACE_MOBILE_TRANSPORT")
+);
+export const passesBackend = resolveBackend(
+  resolveTransport("WORKSPACE_PASSES_TRANSPORT")
+);
+export const analyticsWarehouseBackend = resolveBackend(
+  resolveTransport("WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT")
+);
+export const galleryBackend = resolveBackend(
+  resolveTransport("WORKSPACE_GALLERY_TRANSPORT")
+);
+export const webMcpBackend = resolveBackend(
+  resolveTransport("WORKSPACE_WEB_MCP_TRANSPORT")
+);
+export const reservationReadsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_RESERVATION_READS_TRANSPORT")
+);
+export const reservationInviteesBackend = resolveBackend(
+  resolveTransport("WORKSPACE_RESERVATION_INVITEES_TRANSPORT")
+);
+export const protectedReservationReadsBackend = resolveBackend(
+  resolveTransport("WORKSPACE_PROTECTED_RESERVATION_READS_TRANSPORT")
+);
+export const postOrderInvoiceBackend = resolveBackend(
+  resolveTransport("WORKSPACE_POST_ORDER_INVOICE_TRANSPORT")
+);
+export const contactBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CONTACT_TRANSPORT")
+);
+
+// This is the immutable deployment hostname that preview provisioning verifies.
+const previewAuthHost = Config.schema(
+  Schema.String.check(
+    Schema.isPattern(/^[a-z0-9-]+\.vercel\.app$/),
+    Schema.makeFilter((host) => !host.includes("-git-"))
+  ),
+  "VERCEL_URL"
+);
+
+export const authBackend = Effect.gen(function* () {
+  const backend = yield* resolveBackend(
+    resolveTransport("WORKSPACE_AUTH_TRANSPORT")
+  );
+  const publicOrigin =
+    backend.transport === "preview-rpc"
+      ? `https://${yield* previewAuthHost}`
+      : undefined;
+  return { ...backend, publicOrigin };
+});
+
+export const previewBackendTarget = (
+  audience: string,
+  preview: WorkspacePreviewBinding
+) => {
+  const url = taggedCloudRunOrigin(audience, preview.branchTag);
+  if (url === undefined) {
+    return failPreviewBackend({ reason: "configuration" });
+  }
+  const requestHeaders = { [previewGenerationHeader]: preview.generation };
+  return Effect.succeed({
+    url,
+    path: "/rpc/preview" as const,
+    requestHeaders,
+    expectedResponseHeaders: {
+      ...requestHeaders,
+      [backendRevisionHeader]: preview.commitSha,
+    },
+  });
+};
+
+export const withPreviewBackendDeadline = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  duration: Duration.Input
+) =>
+  effect.pipe(
+    Effect.timeoutOrElse({
+      duration,
+      orElse: () =>
+        failPreviewBackend({
+          reason: "timeout",
+          timeoutMs: Duration.toMillis(duration),
+        }),
+    })
+  );

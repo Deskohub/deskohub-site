@@ -1,12 +1,10 @@
 import { Effect, type Exit, type Layer } from "effect";
 import { type ExecuteOptions, executeExit, settle } from "./internal/executor";
-import {
-  makeSharedLayerProvider,
-  shareAcrossRequests,
-} from "./internal/shared-layer";
+import { makeSharedLayerProvider } from "./internal/shared-layer";
 
 interface NextEffectBaseOptions {
-  readonly mapError?: (error: unknown) => unknown;
+  /** Maps the failure of any run, whatever its error type. */
+  readonly mapError?: <E>(error: E) => unknown;
 }
 
 interface NextEffectRunnableOptions extends NextEffectBaseOptions {
@@ -97,5 +95,4 @@ function make<R, LE>(
 export const NextEffect = {
   make,
   settle,
-  shareAcrossRequests,
 };

@@ -7,20 +7,26 @@ import {
   mock,
   test,
 } from "bun:test";
+import assert from "node:assert/strict";
+import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { within } from "@testing-library/react";
 import { prerender } from "react-dom/static";
 import type {
   AdministrationCustomerListInput,
   AdministrationCustomerSummary,
 } from "@/features/administration/administration.service";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 
 mock.module("server-only", () => ({}));
-mock.module("next/server", () => ({ connection: () => Promise.resolve() }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({
+  ...nextServer,
+  connection: () => Promise.resolve(),
+}));
 let routeLocale: "cs-CZ" | "en-US" = "en-US";
 
 mock.module("next/root-params", () => ({
@@ -104,8 +110,7 @@ describe("CustomersAdministrationPage", () => {
         items: [
           {
             customer: null,
-            customerId:
-              "customer-one" as AdministrationCustomerSummary["customerId"],
+            customerId: DotyposCustomerIdSchema.make("customer-one"),
             lastActivityAt: "2026-10-10T08:00:00Z",
             marketingConsent: "active",
             reservationCount: 2,
@@ -118,9 +123,8 @@ describe("CustomersAdministrationPage", () => {
     };
     const view = await prerenderCustomersPage();
 
-    const form = view
-      .getByLabelText("Marketing consent")
-      .closest("form") as HTMLFormElement;
+    const form = view.getByLabelText("Marketing consent").closest("form");
+    assert(form);
     expect(form.getAttribute("action")).toBe("/en-US/admin/customers");
     expect(new FormData(form).get("from")).toBe("2026-10-01");
     expect(view.getByLabelText("49 customers")).toBeDefined();

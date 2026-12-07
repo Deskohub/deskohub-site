@@ -8,13 +8,13 @@ import { useForm } from "react-hook-form";
 import type { PasswordSignIn } from "@/features/account/auth-return";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
 import {
   Form,
   FormControl,
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { cn } from "@/shared/utils";
@@ -136,7 +136,7 @@ export function SignInPasswordForm({
                     disabled={signedIn}
                   />
                 </FormControl>
-                <FormMessage className="text-sm font-normal text-red-700" />
+                <DangerFormMessage />
               </FormItem>
             )}
           />
@@ -149,7 +149,7 @@ export function SignInPasswordForm({
             pending={pending}
           >
             {pending && (
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
             )}
             {pending
               ? m.accountSignInPasswordSubmitting({}, { locale })
@@ -162,7 +162,7 @@ export function SignInPasswordForm({
         aria-live="polite"
         className={cn(
           "mt-3 flex min-h-5 items-start gap-2 text-sm leading-5",
-          signedIn ? "text-aquamarine-ink" : "text-red-700"
+          signedIn ? "text-aquamarine-ink" : "text-account-danger"
         )}
       >
         {signedIn && (

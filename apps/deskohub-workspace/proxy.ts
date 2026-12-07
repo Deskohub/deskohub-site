@@ -3,7 +3,11 @@ import {
   getLocalizedRedirectPathname,
   setLocaleCookie,
 } from "@deskohub/i18n/next";
-import { stripLocaleFromPathname } from "@deskohub/i18n/pathname";
+import {
+  pathnameHasLocale,
+  stripLocaleFromPathname,
+} from "@deskohub/i18n/pathname";
+import { findLegalDocumentOfPathname } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { getSessionCookie } from "better-auth/cookies";
 import { Result } from "effect";
 import {
@@ -25,15 +29,13 @@ import {
   localeCookieName,
   locales,
 } from "@/features/i18n/routing";
-import {
-  findLegalDocumentOfPathname,
-  getInAppLegalDocumentPath,
-} from "@/features/legal/legal-document-path";
+import { getInAppLegalDocumentPath } from "@/features/legal/legal-document-path";
 import { entryPackCheckoutPath } from "@/features/passes/routes";
 import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-access";
 import {
   findLocalizedPublicPage,
   getPageMarkdownRoutePath,
+  getUnmatchedPageMarkdownRoutePath,
   prefersMarkdown,
 } from "@/features/public-pages/page-markdown-negotiation";
 import {
@@ -50,6 +52,13 @@ import { classifyAgentTraffic } from "./shared/agent-traffic/agent-traffic";
 import { scheduleAgentPageRequest } from "./shared/backend/agent-traffic/agent-page-request";
 import { resolveWorkspaceRuntimeCallbackOrigin } from "./shared/backend/config/workspace-url.config";
 import { withRequestPathname } from "./shared/backend/utils/request-pathname";
+import { addressedOrigin } from "./shared/deployment/addressed-origin";
+import {
+  containerPublicOrigin,
+  publicUrl,
+  withOrigin,
+} from "./shared/deployment/public-origin";
+import { isUnmatchedLocalePath } from "./shared/utils/locale-routes";
 import { isOpenedFromApp } from "./shared/utils/opened-from-app";
 import { markPrivateResponse } from "./shared/utils/private-response";
 import { workspaceSiteOrigin } from "./shared/utils/site-constants";
@@ -82,17 +91,12 @@ const isPrivateReservationPath = (pathname: string) =>
   pathname.includes("/reservation/access/") ||
   pathname.includes("/reservation/invoice/");
 
-const isReservationCapabilityExchangePath = (pathname: string) =>
-  pathname.includes("/reservation/status/") ||
-  pathname.includes("/reservation/access/");
-
-// Only these requests carry a reservation access token to exchange, so the
-// exchange module and its Effect runtime load for them alone.
 const hasReservationCapabilityToExchange = (request: NextRequest) =>
   request.method === "GET" &&
-  isReservationCapabilityExchangePath(request.nextUrl.pathname) &&
+  isPrivateReservationPath(request.nextUrl.pathname) &&
   (request.nextUrl.searchParams.has(reservationAccessTokenQueryParam) ||
-    request.nextUrl.searchParams.has(reservationInvitationTokenQueryParam));
+    request.nextUrl.searchParams.has(reservationInvitationTokenQueryParam) ||
+    request.nextUrl.searchParams.has(unlimitedAccessTokenQueryParam));
 
 const isAccountPath = (pathname: string) => /\/account(\/|$)/.test(pathname);
 
@@ -232,17 +236,6 @@ async function localizedPageResponse(
 
   // An access capability is bound to its original locale. Exchange it before
   // any preference redirect moves the request elsewhere.
-  if (
-    localeFromUrl &&
-    request.method === "GET" &&
-    isPrivateReservationPath(request.nextUrl.pathname) &&
-    request.nextUrl.searchParams.has(unlimitedAccessTokenQueryParam)
-  ) {
-    const { exchangeUnlimitedAccessCapability } = await import(
-      "./features/passes/backend/unlimited-access-capability-exchange"
-    );
-    return exchangeUnlimitedAccessCapability(request, localeFromUrl);
-  }
   if (localeFromUrl && hasReservationCapabilityToExchange(request)) {
     const { exchangeReservationCapability } = await import(
       "./features/reservation/backend/reservation-capability-exchange"
@@ -270,7 +263,8 @@ async function localizedPageResponse(
 }
 
 // The URL already names the resolved locale, so the page renders there: as
-// Markdown when a public page's request prefers it, or redirected when it is
+// Markdown when a public page's request prefers it, as a Markdown 404 when
+// no page serves a request that prefers Markdown, or redirected when it is
 // a retired account section link.
 const resolvedLocalePageResponse = (
   request: NextRequest,
@@ -279,7 +273,7 @@ const resolvedLocalePageResponse = (
 ) => {
   const sectionRedirect = findLegacyAccountSectionRedirect(
     locale,
-    new URL(request.url)
+    publicUrl(request.url)
   );
   if (sectionRedirect) {
     const response = markPrivateResponse(
@@ -299,12 +293,21 @@ const resolvedLocalePageResponse = (
       )
     );
   }
+  const notFoundMarkdown = unmatchedPathMarkdownResponse(request);
+  if (notFoundMarkdown) {
+    recordAgentPageRequest(request, locale);
+    setLocaleCookie(notFoundMarkdown, localeCookieName, locale);
+    return notFoundMarkdown;
+  }
 
   const response =
     inAppLegalDocumentResponse(request, locale) ??
     continuePageRequest(request, locale, { forwardRequestHeaders });
-  // The same URL answers with Markdown when `Accept` prefers it.
-  if (publicPage) response.headers.append("Vary", "Accept");
+  // The same URL answers with Markdown when `Accept` prefers it, as a public
+  // page or as the 404 of a path no page serves.
+  if (publicPage || isUnmatchedPagePath(request.nextUrl.pathname)) {
+    response.headers.append("Vary", "Accept");
+  }
   if (isPrivatePagePath(request.nextUrl.pathname)) {
     markPrivateResponse(response);
   } else if (isEntryPackOrderRequest(request)) {
@@ -313,6 +316,27 @@ const resolvedLocalePageResponse = (
   }
   setLocaleCookie(response, localeCookieName, locale);
   return response;
+};
+
+// Outside the administration, a localized path no page or route handler
+// serves renders the HTML not-found page.
+const isUnmatchedPagePath = (pathname: string) =>
+  !isAdministrationPath(pathname) &&
+  pathnameHasLocale(pathname, locales) &&
+  isUnmatchedLocalePath(pathname);
+
+// A page load that prefers Markdown, for a path no page serves, gets the
+// Markdown 404 instead of the HTML not-found page, under the cache policy
+// the HTML page would have.
+const unmatchedPathMarkdownResponse = (request: NextRequest) => {
+  const { pathname } = request.nextUrl;
+  if (!requestsPageMarkdown(request) || !isUnmatchedPagePath(pathname)) {
+    return undefined;
+  }
+  const response = NextResponse.rewrite(
+    new URL(getUnmatchedPageMarkdownRoutePath(pathname), request.url)
+  );
+  return isPrivatePagePath(pathname) ? markPrivateResponse(response) : response;
 };
 
 // A legal document the mobile app opened (`native=1`) renders without the
@@ -363,10 +387,11 @@ const localeRedirectResponse = (
     locale,
     locales
   );
+  const localizedPublicUrl = publicUrl(localizedUrl.href);
   // A retired account section link goes straight to its section's path.
   const redirectUrl =
-    findLegacyAccountSectionRedirect(locale, new URL(localizedUrl.href)) ??
-    localizedUrl;
+    findLegacyAccountSectionRedirect(locale, localizedPublicUrl) ??
+    localizedPublicUrl;
 
   const response = NextResponse.redirect(redirectUrl);
   response.headers.set("Vary", "Accept-Language");
@@ -418,12 +443,12 @@ const requestLocale = (request: NextRequest) =>
 // Sends a signed-out page load to sign-in, coming back afterwards.
 const administrationSignInRedirect = (request: NextRequest) =>
   NextResponse.redirect(
-    new URL(
+    publicUrl(
       getAccountSignInPath(
         requestLocale(request),
         `${request.nextUrl.pathname}${request.nextUrl.search}`
       ),
-      request.nextUrl
+      request.url
     )
   );
 
@@ -488,29 +513,33 @@ const customerAgentSignInRedirect = (request: NextRequest) => {
   if (step.step !== "sign-in") return;
   return markPrivateResponse(
     NextResponse.redirect(
-      new URL(
+      publicUrl(
         getAccountSignInPath(locale, step.returnTo, "assistant"),
-        request.nextUrl
+        request.url
       )
     )
   );
 };
 
-// Production also answers on its `*.vercel.app` aliases. Their page loads move
-// permanently to the canonical origin, so search engines index one host.
-// Preview deployments serve their own hosts.
+// Production also answers on its `*.vercel.app` aliases, and a container on
+// its host's service URL. Their page loads move permanently to the canonical
+// origin, so search engines index one host: a container's configured public
+// origin, else the site's. Preview deployments serve their own hosts.
 const canonicalHostRedirect = (request: NextRequest) => {
   if (env.VERCEL_ENV !== "production" || !isPageLoad(request)) {
     return undefined;
   }
-  const canonicalOrigin = new URL(workspaceSiteOrigin);
-  if (request.nextUrl.host === canonicalOrigin.host) return undefined;
+  const canonicalOrigin =
+    containerPublicOrigin(env) ?? new URL(workspaceSiteOrigin);
+  if (
+    addressedOrigin(request, env.WORKSPACE_RUNTIME_HOST).host ===
+    canonicalOrigin.host
+  ) {
+    return undefined;
+  }
 
   return NextResponse.redirect(
-    new URL(
-      `${request.nextUrl.pathname}${request.nextUrl.search}`,
-      canonicalOrigin
-    ),
+    withOrigin(request.nextUrl, canonicalOrigin),
     308
   );
 };
@@ -541,8 +570,15 @@ export async function proxy(request: NextRequest) {
   if (isMobileWebAppPath(pathname)) return mobileWebAppResponse(request);
 
   // A file-like path under an exact locale goes on untouched to the localized
-  // catch-all.
-  if (isFileLikePath(pathname)) return NextResponse.next();
+  // catch-all, or to its Markdown 404 when the request prefers Markdown.
+  if (isFileLikePath(pathname)) {
+    const notFoundMarkdown = unmatchedPathMarkdownResponse(request);
+    if (notFoundMarkdown) return notFoundMarkdown;
+    const response = NextResponse.next();
+    if (isUnmatchedPagePath(pathname))
+      response.headers.append("Vary", "Accept");
+    return response;
+  }
 
   if (isAdministrationPath(pathname)) {
     return markAdministrationResponse(await administrationResponse(request));
@@ -570,7 +606,7 @@ const isMobileWebAppPath = (pathname: string) =>
 const mobileWebAppResponse = (request: NextRequest) => {
   if (request.nextUrl.pathname === "/app") {
     // `NextURL` drops a trailing slash when it serializes.
-    const appUrl = new URL(request.url);
+    const appUrl = publicUrl(request.url);
     appUrl.pathname = "/app/";
     return NextResponse.redirect(appUrl, 308);
   }
@@ -584,12 +620,14 @@ const previewCallbackOriginRedirect = (request: NextRequest) => {
   const callbackOrigin = Result.getOrThrow(
     resolveWorkspaceRuntimeCallbackOrigin()
   );
-  if (request.nextUrl.origin === callbackOrigin.origin) return undefined;
+  if (
+    addressedOrigin(request, env.WORKSPACE_RUNTIME_HOST).origin ===
+    callbackOrigin.origin
+  ) {
+    return undefined;
+  }
 
-  const redirectUrl = new URL(
-    `${request.nextUrl.pathname}${request.nextUrl.search}`,
-    callbackOrigin
-  );
+  const redirectUrl = withOrigin(request.nextUrl, callbackOrigin);
   appendVercelPreviewProtectionBypass(redirectUrl, { setBypassCookie: true });
   return markPrivateResponse(NextResponse.redirect(redirectUrl));
 };

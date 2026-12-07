@@ -10,24 +10,24 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Schema } from "effect";
+import { biomeFixtureConfig } from "@/shared/testing/biome-config.test-utils";
 import { runCommand } from "./shared/command";
 
 const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
 const lint = async (
   source: string,
-  workspaceDirectory = "scripts",
+  repositoryDirectory = "apps/deskohub-workspace/scripts",
   filename = "probe.ts"
 ) => {
   const temporaryRoot = mkdtempSync(join(tmpdir(), "deskohub-anti-slop-"));
-  const directory = join(
-    temporaryRoot,
-    "apps/deskohub-workspace",
-    workspaceDirectory
-  );
+  const directory = join(temporaryRoot, repositoryDirectory);
   mkdirSync(directory, { recursive: true });
   const path = join(directory, filename);
   writeFileSync(path, source);
+  const config = join(temporaryRoot, "biome.json");
+  writeFileSync(config, JSON.stringify(biomeFixtureConfig(repositoryRoot)));
 
   try {
     return await runCommand(
@@ -37,9 +37,7 @@ const lint = async (
         "lint",
         path,
         "--config-path",
-        "biome.json",
-        "--vcs-root",
-        ".",
+        config,
         "--max-diagnostics=none",
       ],
       { cwd: repositoryRoot }
@@ -49,15 +47,29 @@ const lint = async (
   }
 };
 
-test("anti-slop allows independent assertions and parsed unknown values", async () => {
-  const result = await lint(`
+test("strict assertion rule rejects independent assertions without reporting a chain in Workspace E2E", async () => {
+  const result = await lint(
+    `
 declare const input: unknown;
 declare function parse(value: string): number;
 const result = parse(input as string) as number;
 const parenthesizedResult = (parse(input as string)) as number;
-const payload: unknown = JSON.parse("{}");
 void result;
 void parenthesizedResult;
+`,
+    "apps/deskohub-workspace/e2e",
+    "probe.test.ts"
+  );
+
+  const output = `${result.stdout}${result.stderr}`;
+  expect(result.exitCode).not.toBe(0);
+  expect(output).toContain("[anti-slop/no-type-assertions]");
+  expect(output).not.toContain("[anti-slop/no-chained-type-assertions]");
+});
+
+test("anti-slop allows parsed unknown values in Workspace scripts", async () => {
+  const result = await lint(`
+const payload: unknown = JSON.parse("{}");
 void payload;
 `);
 
@@ -124,6 +136,56 @@ void reconstruct;
   }
 });
 
+test("anti-slop reports the generic rules in packages", async () => {
+  const result = await lint(
+    `
+declare const externalValue: unknown;
+const asserted = externalValue as string;
+const conditionalSpread = { ...(true ? { value: 1 } : {}) };
+const widened: unknown = { value: 1 };
+const objectParameter = (_value: object) => undefined;
+declare function operationOn(value: { id: string }): string;
+declare const repeatedConditionalOperands: readonly ({ id: string } | undefined)[];
+const repeatedConditional = repeatedConditionalOperands[0]
+  ? operationOn(repeatedConditionalOperands[0])
+  : null;
+const runtimeType = typeof externalValue;
+const payloadShape = 1;
+const unknownParameter = (_value: unknown) => undefined;
+type HiddenUnknown = unknown;
+type UnsafeDictionary = Record<string, unknown>;
+const renamed = asserted;
+void conditionalSpread;
+void widened;
+void objectParameter;
+void repeatedConditional;
+void runtimeType;
+void payloadShape;
+void unknownParameter;
+void renamed;
+`,
+    "packages/catalog/src"
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  for (const rule of [
+    "no-type-assertions",
+    "no-conditional-empty-object-spread",
+    "no-known-value-widening",
+    "no-object-parameters",
+    "no-repeated-computed-conditional-operand",
+    "no-runtime-typeof",
+    "no-unknown-parameters",
+    "no-unknown-type-aliases",
+    "no-unsafe-dictionary-type",
+    "no-useless-alias",
+  ]) {
+    expect(output).toContain(`[anti-slop/${rule}]`);
+  }
+  // Workspace-only rules stay out of packages in this pass.
+  expect(output).not.toContain("[anti-slop/no-shape-in-symbol-names]");
+});
+
 test("repeated computed conditional operand rule allows independent branches", async () => {
   const result = await lint(`
 declare const condition: boolean;
@@ -155,7 +217,7 @@ void value;
 test("chained assertion rule retains Workspace e2e coverage", async () => {
   const result = await lint(
     "declare const value: unknown; value as unknown as string;",
-    "e2e"
+    "apps/deskohub-workspace/e2e"
   );
   const output = `${result.stdout}${result.stderr}`;
 
@@ -170,7 +232,7 @@ configure({ defaultValidationErrorsShape: "flattened" });
 const view = <Map tableShapeInlineStyle={() => ({})} />;
 void view;
 `,
-    "scripts",
+    "apps/deskohub-workspace/scripts",
     "probe.tsx"
   );
   const output = `${result.stdout}${result.stderr}`;
@@ -568,11 +630,22 @@ void [savedPierCount, savedDockCount, savedQuayCount];
   expect(output).not.toContain("[anti-slop/no-useless-alias]");
 });
 
+const WorkspaceLintManifest = Schema.Struct({
+  name: Schema.String,
+  scripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  devDependencies: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.String)
+  ),
+});
+
 test("every workspace shared package dependency defines a lint task", () => {
-  const workspaceManifest = JSON.parse(
-    readFileSync(
-      join(repositoryRoot, "apps/deskohub-workspace/package.json"),
-      "utf8"
+  const workspaceManifest = Schema.decodeUnknownSync(WorkspaceLintManifest)(
+    JSON.parse(
+      readFileSync(
+        join(repositoryRoot, "apps/deskohub-workspace/package.json"),
+        "utf8"
+      )
     )
   );
   const dependencyNames = Object.entries({
@@ -584,28 +657,26 @@ test("every workspace shared package dependency defines a lint task", () => {
 
   expect(dependencyNames.length).toBeGreaterThan(0);
 
-  const rootManifest = JSON.parse(
-    readFileSync(join(repositoryRoot, "package.json"), "utf8")
-  );
-  const workspaceDirectories = (rootManifest.workspaces as string[]).flatMap(
-    (pattern) =>
-      pattern.endsWith("/*")
-        ? readdirSync(join(repositoryRoot, pattern.slice(0, -2)), {
-            withFileTypes: true,
-          })
-            .filter((entry) => entry.isDirectory())
-            .map((entry) => join(pattern.slice(0, -2), entry.name))
-        : [pattern]
+  const rootManifest = Schema.decodeUnknownSync(
+    Schema.Struct({ workspaces: Schema.Array(Schema.String) })
+  )(JSON.parse(readFileSync(join(repositoryRoot, "package.json"), "utf8")));
+  const workspaceDirectories = rootManifest.workspaces.flatMap((pattern) =>
+    pattern.endsWith("/*")
+      ? readdirSync(join(repositoryRoot, pattern.slice(0, -2)), {
+          withFileTypes: true,
+        })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => join(pattern.slice(0, -2), entry.name))
+      : [pattern]
   );
   const lintTasks = new Map(
     workspaceDirectories.map((directory) => {
-      const manifest = JSON.parse(
-        readFileSync(join(repositoryRoot, directory, "package.json"), "utf8")
+      const manifest = Schema.decodeUnknownSync(WorkspaceLintManifest)(
+        JSON.parse(
+          readFileSync(join(repositoryRoot, directory, "package.json"), "utf8")
+        )
       );
-      return [
-        manifest.name as string,
-        manifest.scripts?.lint as string | undefined,
-      ];
+      return [manifest.name, manifest.scripts?.lint];
     })
   );
 
@@ -621,9 +692,26 @@ test("every workspace shared package dependency defines a lint task", () => {
 test("Workspace lint is a Turbo dependency graph", () => {
   const readJson = (path: string) =>
     JSON.parse(readFileSync(join(repositoryRoot, path), "utf8"));
-  const rootTurbo = readJson("turbo.json");
-  const workspaceManifest = readJson("apps/deskohub-workspace/package.json");
-  const workspaceTurbo = readJson("apps/deskohub-workspace/turbo.json");
+  const decodeTurboLint = Schema.decodeUnknownSync(
+    Schema.Struct({
+      tasks: Schema.optionalKey(
+        Schema.Struct({
+          lint: Schema.optionalKey(
+            Schema.Struct({
+              dependsOn: Schema.optionalKey(Schema.Array(Schema.String)),
+            })
+          ),
+        })
+      ),
+    })
+  );
+  const rootTurbo = decodeTurboLint(readJson("turbo.json"));
+  const workspaceManifest = Schema.decodeUnknownSync(WorkspaceLintManifest)(
+    readJson("apps/deskohub-workspace/package.json")
+  );
+  const workspaceTurbo = decodeTurboLint(
+    readJson("apps/deskohub-workspace/turbo.json")
+  );
 
   const lintTasks = ["lint:biome", "lint:eslint", "lint:knip"];
 

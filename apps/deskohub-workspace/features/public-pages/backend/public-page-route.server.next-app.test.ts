@@ -1,14 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import { testEmailAddress } from "@deskohub/test-email";
+import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { withNextAppFixture } from "@/shared/testing/next-app-fixture.test-utils";
-import { postHogFeatureFlags } from "../../feature-flags/generated/contract";
 
 // A production build of pages gated like the meeting-room page, served by
 // `next start`, against a synthetic PostHog that answers the flag-definition
 // list as each test sets it. Remote evaluation is never reached: the gate is
 // constant or no classification could be read.
-let definitionList: "meeting-room-off" | "unavailable" = "meeting-room-off";
+let definitionList: "meeting-room-off" | "malformed" | "unavailable" =
+  "meeting-room-off";
 
 const synthetic = {
   id: 1,
@@ -57,6 +58,9 @@ const postHog = Bun.serve({
     if (definitionList === "unavailable") {
       return Response.json({ detail: "unavailable" }, { status: 503 });
     }
+    if (definitionList === "malformed") {
+      return Response.json({ results: "invalid" });
+    }
     const results = postHogFeatureFlags.keys.map(definition);
     return Response.json({ count: results.length, next: null, results });
   },
@@ -76,12 +80,19 @@ export default {
   webpack: (config) => {
     // A snapshot older than its age limit, so a failed list leaves the
     // flags unclassified.
-    config.resolve.alias[${JSON.stringify(
-      join(appRoot, "features/feature-flags/generated/flag-snapshot.ts")
-    )}] = new URL(
+    const staleSnapshot = new URL(
       "./stale-flag-snapshot.ts",
       import.meta.url
     ).pathname;
+    config.resolve.alias[${JSON.stringify(
+      join(
+        appRoot,
+        "../../packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts"
+      )
+    )}] = staleSnapshot;
+    config.resolve.alias[
+      "@deskohub/workspace-domain/features/feature-flags/generated/flag-snapshot"
+    ] = staleSnapshot;
     return config;
   },
 };
@@ -193,6 +204,22 @@ export function generateStaticParams() {
         }
       }
     );
+  });
+
+  test("reports an unavailable gate during prerender after a malformed flag list", {
+    timeout: 240_000,
+  }, async () => {
+    definitionList = "malformed";
+
+    await expect(
+      fixture(
+        "workspace-snapshot-public-page",
+        { "app/[locale]/gated/page.tsx": gatedPage },
+        async () => {
+          throw new Error("The build unexpectedly succeeded.");
+        }
+      )
+    ).rejects.toThrow(/ReleaseGateUnavailableError/);
   });
 
   test("never answers not found while PostHog can't decide its gate", {

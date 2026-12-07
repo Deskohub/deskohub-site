@@ -1,6 +1,5 @@
 import type {
   CustomerBookingQuote,
-  CustomerBookingSelection,
   CustomerCheckout,
   CustomerLocale,
   CustomerOffering,
@@ -36,7 +35,13 @@ import {
 } from "../data/booking-services-layer";
 import { RememberedReferralCode } from "../remembered-referral.service";
 import {
+  type BookingSelection,
+  isEntryPassBooking,
+} from "../selection/booking-selection";
+import {
+  type CoworkDayHours,
   type CoworkOvernightStay,
+  coworkDayHours,
   coworkOvernightStay,
 } from "../selection/cowork-selection";
 import { isSideEffect, runCheckoutCommand } from "./checkout-commands";
@@ -62,7 +67,7 @@ export type CheckoutRequest = BookingRequest | PaymentRetryRequest;
 export interface BookingRequest {
   readonly _tag: "Booking";
   readonly locale: CustomerLocale;
-  readonly selection: CustomerBookingSelection;
+  readonly selection: BookingSelection;
   readonly advertisedPriceToken: string;
   /**
    * The same quote's price, which the booking bar shows until checkout holds
@@ -71,10 +76,12 @@ export interface BookingRequest {
   readonly quote: Pick<CustomerBookingQuote, "summary" | "regularPrice">;
   /** Meeting room only. */
   readonly earlySetup?: boolean;
-  /** Office only: who is coming, one seat each. */
+  /** Office and Team Table: who is coming, one seat each. */
   readonly people?: CustomerOfficePeople;
+  /** Cowork only: structured day-stay hours from the catalog. */
+  readonly dayHours?: CoworkDayHours;
   /**
-   * Overnight Reserved Desk only: the stay's times from the catalog, which
+   * Overnight cowork only: the stay's times from the catalog, which
    * the booking bar shows.
    */
   readonly overnightStay?: CoworkOvernightStay;
@@ -88,7 +95,7 @@ export interface PaymentRetryRequest {
   readonly _tag: "PaymentRetry";
   readonly locale: CustomerLocale;
   /** The order's booked selection. */
-  readonly selection: CustomerBookingSelection;
+  readonly selection: BookingSelection;
   readonly earlySetup?: boolean;
   readonly checkout: CustomerCheckout;
   /** Who the order is for and its invoice, as the server kept them. */
@@ -105,13 +112,38 @@ export interface PaymentRetryRequest {
 export const checkoutOvernightStay = (
   request: CheckoutRequest,
   offerings: Option.Option<ReadonlyArray<CustomerOffering>>
-): CoworkOvernightStay | undefined =>
-  request._tag === "Booking"
-    ? request.overnightStay
-    : offerings.pipe(
-        Option.flatMap(coworkOvernightStay),
-        Option.getOrUndefined
-      );
+): CoworkOvernightStay | undefined => {
+  if (request._tag === "Booking") return request.overnightStay;
+  const { selection } = request;
+  if (selection.family !== "cowork" || selection.tier === undefined) {
+    return undefined;
+  }
+  const { tier } = selection;
+  return offerings.pipe(
+    Option.flatMap((list) => coworkOvernightStay(list, tier)),
+    Option.getOrUndefined
+  );
+};
+
+/**
+ * Structured cowork day hours the checkout shows: a new booking's own, or,
+ * for an order paid again, the catalog's while it has loaded.
+ */
+export const checkoutDayHours = (
+  request: CheckoutRequest,
+  offerings: Option.Option<ReadonlyArray<CustomerOffering>>
+): CoworkDayHours | undefined => {
+  if (request._tag === "Booking") return request.dayHours;
+  const { selection } = request;
+  if (selection.family !== "cowork" || selection.tier === undefined) {
+    return undefined;
+  }
+  const { tier } = selection;
+  return offerings.pipe(
+    Option.flatMap((list) => Option.fromNullishOr(coworkDayHours(list, tier))),
+    Option.getOrUndefined
+  );
+};
 
 /**
  * The checkout the customer is about to start. A family screen sets it and
@@ -257,7 +289,7 @@ export const checkoutFlowAtom = (
         get.registry.refresh(reservationHistoryAtom);
         if (
           request._tag === "Booking" &&
-          request.selection.funding?.kind === "entry"
+          isEntryPassBooking(request.selection)
         ) {
           get.registry.refresh(heldPassesAtom(request.locale));
         }

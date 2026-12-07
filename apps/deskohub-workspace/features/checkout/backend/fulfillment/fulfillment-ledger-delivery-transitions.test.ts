@@ -2,15 +2,16 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { type EmailDeliveryId, EmailDeliveryIdSchema } from "@deskohub/email";
-import { inArray } from "drizzle-orm";
-import { Effect, Layer } from "effect";
-import { type FulfillmentState, workspaceReservations } from "@/db/schema";
 import {
   type IWorkspaceReservationRepository,
   WorkspaceReservationRepository,
   WorkspaceReservationStateError,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { inArray } from "drizzle-orm";
+import { Effect, Layer } from "effect";
+import { type FulfillmentState, workspaceReservations } from "@/db/schema";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   connectWorkspacePostgresTestDatabase,
@@ -36,7 +37,7 @@ const postgresDatabase = await connectWorkspacePostgresTestDatabase();
 describe.skipIf(!postgresDatabase)(
   "FulfillmentLedger customer email delivery transitions on Postgres",
   () => {
-    const postgres = postgresDatabase as WorkspacePostgresTestDatabase;
+    let postgres: WorkspacePostgresTestDatabase;
     let reservations: IWorkspaceReservationRepository;
     let ledger: IFulfillmentLedger;
     const fixtureReservationIds: WorkspaceReservationId[] = [];
@@ -48,6 +49,7 @@ describe.skipIf(!postgresDatabase)(
       readonly fulfillmentState: FulfillmentState;
       readonly activeCustomerEmailDeliveryId?: EmailDeliveryId;
       readonly activeCustomerEmailDeliveryLocale?: "en-US" | "cs-CZ";
+      readonly activeCustomerEmailDeliveryOpenSpaceTables?: string;
     }) =>
       workspaceFixtures(postgres.db)
         .reservation({
@@ -67,6 +69,7 @@ describe.skipIf(!postgresDatabase)(
         );
 
     beforeAll(async () => {
+      postgres = requireValue(postgresDatabase, "Workspace test Postgres");
       [reservations, ledger] = await Effect.runPromise(
         Effect.gen(function* () {
           return [
@@ -197,11 +200,12 @@ describe.skipIf(!postgresDatabase)(
       expect(stored?.activeCustomerEmailDeliveryLocale).toBeNull();
     });
 
-    test("clears the retained email locale when fulfillment records the accepted delivery", async () => {
+    test("clears retained email details when fulfillment records the accepted delivery", async () => {
       const id = await Effect.runPromise(
         insertPaidReservationFixture({
           fulfillmentState: "processing",
           activeCustomerEmailDeliveryLocale: "cs-CZ",
+          activeCustomerEmailDeliveryOpenSpaceTables: "12–16",
         })
       );
       const customerEmailDeliveryId = newEmailDeliveryId();
@@ -219,6 +223,42 @@ describe.skipIf(!postgresDatabase)(
         customerEmailDeliveryId
       );
       expect(stored?.activeCustomerEmailDeliveryLocale).toBeNull();
+      expect(stored?.activeCustomerEmailDeliveryOpenSpaceTables).toBeNull();
+    });
+
+    test("retains an empty Open Space list until its delivery generation closes", async () => {
+      const id = await Effect.runPromise(
+        insertPaidReservationFixture({ fulfillmentState: "processing" })
+      );
+      const retain = (tableNames: string) =>
+        Effect.runPromise(
+          ledger.retainActiveCustomerEmailDeliveryOpenSpaceTables({
+            id,
+            tableNames,
+            expectedActiveCustomerEmailDeliveryId: null,
+          })
+        );
+
+      expect(await retain("")).toBe("");
+      expect(await retain("12–16")).toBe("");
+      expect(
+        (await Effect.runPromise(reservations.findById(id)))
+          ?.activeCustomerEmailDeliveryOpenSpaceTables
+      ).toBe("");
+
+      await Effect.runPromise(
+        ledger.markAwaitingCustomerEmailDelivery({
+          id,
+          customerEmailDeliveryId: newEmailDeliveryId(),
+          expectedActiveCustomerEmailDeliveryId: null,
+        })
+      );
+
+      expect(await retain("12–16")).toBeNull();
+      expect(
+        (await Effect.runPromise(reservations.findById(id)))
+          ?.activeCustomerEmailDeliveryOpenSpaceTables
+      ).toBeNull();
     });
 
     test("returns the authoritative retained locale to a losing retain writer", async () => {

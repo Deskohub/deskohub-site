@@ -1,16 +1,16 @@
+import {
+  getPublicOfferingSelection,
+  type PublicPriceListOffering,
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
 import { connection } from "next/server";
 import { Fragment, Suspense } from "react";
 import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
-import {
-  getPublicOfferingSelection,
-  type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
 import { GlobalReleaseGate } from "@/features/feature-flags/components/global-release-gate";
 import { type Locale, m } from "@/features/i18n";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { getMeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
-import { getSelectionPath } from "@/features/reservation/selection-path";
 import { Container } from "@/shared/components/container";
 import { GuardedLink as Link } from "@/shared/components/guarded-link";
 import { Button } from "@/shared/components/ui/button";
@@ -23,6 +23,8 @@ import {
 import { getOfferingSale } from "../offering-sale";
 import { getPriceFamilies } from "../price-family";
 import { EntryPackPrices } from "./entry-pack-prices";
+import { PassPricesStructuredData } from "./pass-prices-structured-data";
+import { TeamTablePrices } from "./team-table-prices";
 import { UnlimitedPassPrices } from "./unlimited-pass-prices";
 
 type PricingPageProps = {
@@ -35,7 +37,6 @@ type PricingPageProps = {
  */
 export function PricingPage({ locale }: PricingPageProps) {
   const { address } = workspaceSiteConstants.location;
-  const { openSpaceUsableUntil } = workspaceSiteConstants.openingHours;
 
   return (
     <main className="min-h-dvh overflow-x-clip bg-[linear-gradient(180deg,#05083f_0%,#0d1258_45%,#15123e_100%)] pb-20 pt-[calc(var(--site-header-height)+4rem)] text-white sm:pb-24 sm:pt-[calc(var(--site-header-height)+5rem)]">
@@ -53,12 +54,6 @@ export function PricingPage({ locale }: PricingPageProps) {
           </h2>
           <ul className="mt-5 grid gap-3 text-base leading-7 text-white/86">
             <li>{m.pricingOpeningHoursSpace({}, { locale })}</li>
-            <li>
-              {m.pricingOpeningHoursOpenSpace(
-                { until: openSpaceUsableUntil },
-                { locale }
-              )}
-            </li>
             <li>{m.pricingOpeningHoursCodeAccess({}, { locale })}</li>
           </ul>
         </section>
@@ -93,8 +88,14 @@ export function PricingPage({ locale }: PricingPageProps) {
  * visitor's own list stream in its place.
  */
 async function PriceLists({ locale }: PricingPageProps) {
-  const { offerings, variesByVisitor } = await loadSharedPriceList(locale);
-  const shared = <PriceList locale={locale} offerings={offerings} />;
+  const { offerings, teamTablePrices, variesByVisitor } =
+    await loadSharedPriceList(locale);
+  const shared = (
+    <>
+      <PriceList locale={locale} offerings={offerings} />
+      <TeamTablePrices locale={locale} prices={teamTablePrices} />
+    </>
+  );
 
   return (
     <>
@@ -112,9 +113,14 @@ async function PriceLists({ locale }: PricingPageProps) {
 
 async function VisitorPriceList({ locale }: PricingPageProps) {
   await connection();
-  const offerings = await loadVisitorPriceList(locale);
+  const { offerings, teamTablePrices } = await loadVisitorPriceList(locale);
 
-  return <PriceList locale={locale} offerings={offerings} />;
+  return (
+    <>
+      <PriceList locale={locale} offerings={offerings} />
+      <TeamTablePrices locale={locale} prices={teamTablePrices} />
+    </>
+  );
 }
 
 function PriceList({
@@ -202,6 +208,7 @@ function PriceList({
             >
               <EntryPackPrices locale={locale} />
               <UnlimitedPassPrices locale={locale} />
+              <PassPricesStructuredData locale={locale} />
             </GlobalReleaseGate>
           )}
         </Fragment>

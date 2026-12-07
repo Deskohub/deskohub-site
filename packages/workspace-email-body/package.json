@@ -1,0 +1,48 @@
+{
+  "name": "@deskohub/workspace-email-body",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./features/email-campaigns/body/campaign-body-content": "./src/features/email-campaigns/body/campaign-body-content.tsx",
+    "./features/emails/body/email-rich-text": "./src/features/emails/body/email-rich-text.tsx",
+    "./features/emails/components/email-arrow-badge": "./src/features/emails/components/email-arrow-badge.tsx",
+    "./features/emails/components/pass-offer-email-card": "./src/features/emails/components/pass-offer-email-card.tsx",
+    "./features/*": "./src/features/*.ts"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "test": "bun test",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@deskohub/i18n": "workspace:*",
+    "@deskohub/workspace-admin-api": "workspace:*",
+    "@deskohub/workspace-domain": "workspace:*",
+    "@tiptap/core": "3.32.0",
+    "@tiptap/extension-bold": "3.32.0",
+    "@tiptap/extension-document": "3.32.0",
+    "@tiptap/extension-heading": "3.32.0",
+    "@tiptap/extension-horizontal-rule": "3.32.0",
+    "@tiptap/extension-image": "3.32.0",
+    "@tiptap/extension-italic": "3.32.0",
+    "@tiptap/extension-link": "3.32.0",
+    "@tiptap/extension-list": "3.32.0",
+    "@tiptap/extension-paragraph": "3.32.0",
+    "@tiptap/extension-text": "3.32.0",
+    "@tiptap/extensions": "3.32.0",
+    "@tiptap/markdown": "3.32.0",
+    "@tiptap/pm": "3.32.0",
+    "@tiptap/static-renderer": "3.32.0",
+    "effect": "4.1.4",
+    "marked": "17.0.6",
+    "react": "19.3.0",
+    "react-email": "6.11.1"
+  },
+  "devDependencies": {
+    "@deskohub/test-email": "workspace:*",
+    "@types/node": "^24.19.1",
+    "@types/react": "^19.3.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}

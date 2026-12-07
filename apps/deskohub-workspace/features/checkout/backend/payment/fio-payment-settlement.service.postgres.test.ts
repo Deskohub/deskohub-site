@@ -7,9 +7,13 @@ import {
   workspaceReservations,
 } from "@/db/schema";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
-import { reservationOrderId } from "@/features/reservation/persistence-contracts";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { FioAccounts } from "../fio/fio-accounts.service";
 import {
   PaidFulfillmentQueueError,
@@ -28,9 +32,11 @@ const database = await createWorkspacePostgresSuiteDatabase("fio_settlement");
 afterAll(() => database?.close());
 
 const accountKey = "settlement-test-account";
+const account = { accountNumber: "1234567890", bankCode: "2010" };
 const movement = {
   accountKey,
   movementId: "foreign-credit",
+  constantSymbol: null,
   variableSymbol: null,
   referenceStatus: "invalid",
   amount: { _tag: "OtherCurrency", currency: "EUR", decimalAmount: "100.2500" },
@@ -48,7 +54,7 @@ const runSettlement = <A, E>(
   >,
   fulfillmentQueue: Partial<PaidFulfillmentQueueService["Service"]> = {}
 ) => {
-  const databaseLayer = database!.layer;
+  const databaseLayer = requireTestDatabase(database).layer;
   return Effect.runPromise(
     effect.pipe(
       Effect.provide(
@@ -64,13 +70,13 @@ const runSettlement = <A, E>(
                   key === accountKey
                     ? {
                         accountKey,
-                        account: {
-                          accountNumber: "1234567890",
-                          bankCode: "2010",
-                        },
+                        account,
                         readToken: Redacted.make("synthetic-fio-token"),
                       }
                     : undefined,
+                getDefaultReceivingAccount: () => ({ accountKey, ...account }),
+                getReceivingAccountDisplay: (key) =>
+                  key === accountKey ? { accountKey, ...account } : undefined,
               }),
               QrPaymentRepository.Default.pipe(Layer.provide(databaseLayer)),
               PaymentLifecycleRepository.Default.pipe(
@@ -115,6 +121,54 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
         discrepancyReason: "reference_invalid",
       },
     ]);
+  });
+
+  test("keeps unmatched card payouts out of settlement evidence and the staff queue", async () => {
+    const ignoredPayouts = [
+      { movementId: "payout-unmatched", variableSymbol: "966220031" },
+      { movementId: "payout-absent", variableSymbol: null },
+      { movementId: "payout-invalid", variableSymbol: "invalid" },
+    ];
+    const otherTransfer = {
+      ...movement,
+      movementId: "unmatched-other-constant-symbol",
+      constantSymbol: "0308",
+      variableSymbol: "966220032",
+    };
+    const { accountRows, staffRows } = await runSettlement(
+      Effect.gen(function* () {
+        const settlements = yield* FioPaymentSettlementService;
+        yield* settlements.recordMovement(otherTransfer);
+        for (const payout of ignoredPayouts) {
+          yield* settlements.recordMovement({
+            accountKey,
+            ...payout,
+            constantSymbol: "0558",
+            amount: { _tag: "CZK", minorUnits: 10_000 },
+            bookingDate: movement.bookingDate,
+            observedAt: movement.observedAt,
+          });
+        }
+        const staffRepository = yield* FioPaymentSettlementRepository;
+        return {
+          accountRows: yield* settlements.listForAccount({ accountKey }),
+          staffRows: yield* staffRepository.listForStaff({ kind: "unmatched" }),
+        };
+      })
+    );
+
+    const recordedTransfer = expect.objectContaining({
+      movementId: otherTransfer.movementId,
+      discrepancyReason: "reference_unmatched",
+    });
+    for (const rows of [accountRows, staffRows]) {
+      expect(rows).toContainEqual(recordedTransfer);
+      for (const { movementId } of ignoredPayouts) {
+        expect(rows).not.toContainEqual(
+          expect.objectContaining({ movementId })
+        );
+      }
+    }
   });
 
   test("ignores movements from an unconfigured receiving account", async () => {
@@ -171,6 +225,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
     const credit = {
       accountKey,
       movementId: "winner-credit",
+      constantSymbol: "0558",
       variableSymbol,
       amount: { _tag: "CZK", minorUnits: 14_500 },
       bookingDate: movement.bookingDate,
@@ -239,6 +294,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
         yield* settlements.recordMovement({
           ...credit,
           movementId: "unknown-reference",
+          constantSymbol: null,
           variableSymbol: "1111111111",
         });
         const linked = yield* settlements.listForOrder(orderId);
@@ -287,9 +343,10 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
           )
         ).toBe(true);
 
-        const refund = linked.find(
-          (row) => row.movementId === "duplicate-credit"
-        )!;
+        const refund = requireValue(
+          linked.find((row) => row.movementId === "duplicate-credit"),
+          "duplicate credit"
+        );
         const refundedAt = credit.observedAt.add({ hours: 1 });
         yield* settlements.markManualRefunded(refund.id, refundedAt);
         const recordedRefund = yield* settlements.markManualRefunded(
@@ -306,16 +363,16 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
 });
 
 const createQrReservation = () => {
-  const db = database!.db;
+  const db = requireTestDatabase(database).db;
   return Effect.runPromise(
     Effect.gen(function* () {
       const reservation = yield* workspaceFixtures(db).reservation({
         stage: { reservation: "held", payment: "pending" },
         at: movement.observedAt,
       });
-      const orderId = reservationOrderId(reservation.id);
+      const orderId = standaloneReservationOrderId(reservation.id);
       const variableSymbol = "1234567890";
-      const [attempt] = yield* db
+      const [insertedAttempt] = yield* db
         .insert(paymentAttempts)
         .values({
           orderId,
@@ -328,14 +385,15 @@ const createQrReservation = () => {
           amountExponent: 2,
         })
         .returning();
+      const attempt = requireValue(insertedAttempt, "inserted Fio attempt");
       yield* db
         .update(workspaceReservations)
-        .set({ activePaymentAttemptId: attempt!.id })
+        .set({ activePaymentAttemptId: attempt.id })
         .where(eq(workspaceReservations.id, reservation.id));
       yield* db.insert(reservationPaymentWindows).values({
         orderId,
         accountKey,
-        qrAttemptId: attempt!.id,
+        qrAttemptId: attempt.id,
         expiresAt: movement.observedAt.add({ minutes: 30 }),
       });
       return { orderId, variableSymbol };

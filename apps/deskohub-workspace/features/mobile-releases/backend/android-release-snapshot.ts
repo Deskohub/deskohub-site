@@ -1,9 +1,9 @@
 import "server-only";
 
+import { MobileReleaseLookupError } from "@deskohub/workspace-backend/features/mobile/android-release-lookup";
+import type { AndroidRelease } from "@deskohub/workspace-domain/features/mobile/android-release";
 import { Effect, Match, Option } from "effect";
 import { fromSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import type { AndroidRelease } from "../android-release";
-import { MobileReleaseLookupError } from "./android-release-lookup";
 
 /**
  * What one shared release lookup found. A plain object, not an `Option` or

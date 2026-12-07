@@ -1,11 +1,10 @@
 import { NextEffect } from "@deskohub/next-effect";
-import { Effect, Layer } from "effect";
-import { WorkspaceLoggerLive } from "./logging/censorship";
-import { WorkspaceClockLive } from "./observability/workspace-clock";
+import { StandaloneObservabilityLive } from "@deskohub/workspace-backend/shared/backend/standalone-workspace-observability";
+import { Effect } from "effect";
 
-const runtime = NextEffect.make({
-  layer: Layer.merge(WorkspaceLoggerLive, WorkspaceClockLive),
-});
+export { setStandaloneWorkspaceObservability } from "@deskohub/workspace-backend/shared/backend/standalone-workspace-observability";
+
+const runtime = NextEffect.make({ layer: StandaloneObservabilityLive });
 
 export const runStandaloneWorkspaceEffect = (operation: string) =>
   function runEffect<A, E>(effect: Effect.Effect<A, E, never>) {

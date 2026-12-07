@@ -1,13 +1,15 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
+import assert from "node:assert/strict";
 import {
   AdministrationCampaignId,
+  AdministrationCampaignLocale,
   audienceAttributeCatalogue,
 } from "@deskohub/workspace-admin-api";
 import { Result, Schema } from "effect";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { coworkReservationKind } from "@/features/reservation/reservation-kind";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -17,17 +19,16 @@ import {
   audienceFilterSchema,
 } from "../../audience-filter";
 import type { AudienceFilterHolder } from "../../audience-filter-usage";
+import type { DatePeriod } from "../../date-period";
 import type {
   AudienceCampaignOption,
   AudienceValueLookups,
 } from "../audience-filter-summary";
 import {
-  type AudienceCountWording,
-  type AudienceDateWording,
   type AudienceSetWording,
   audienceAttributeWording,
 } from "./audience-attribute-wording";
-import { newCondition } from "./audience-filter-editing";
+import { newCondition, newConditionFrom } from "./audience-filter-editing";
 import { reservationProductFamilyLabel } from "./reservation-product-wording";
 
 registerWorkspaceComponentTestEnv();
@@ -52,11 +53,17 @@ const formErrors = (input: AudienceCondition) => {
     issues.find(({ path }) => (path ?? []).join(".") === field)?.message;
 };
 
-const campaignEmailCountWording = (locale: Locale) =>
-  audienceAttributeWording(
-    "campaignEmailCount",
-    locale
-  ) as AudienceCountWording;
+const campaignEmailCountWording = (locale: Locale) => {
+  const wording = audienceAttributeWording("campaignEmailCount", locale);
+  assert(wording?.kind === "count");
+  return wording;
+};
+
+const reservationCountWording = () => {
+  const wording = audienceAttributeWording("reservationCount", "en-US");
+  assert(wording?.kind === "count");
+  return wording;
+};
 
 describe("CountConditionControls", () => {
   test.each([
@@ -402,6 +409,7 @@ const changed = (onChange: ReturnType<typeof mock>) =>
 describe("campaign picker with a chosen campaign", () => {
   const sourceWording =
     campaignEmailCountWording("en-US").campaignSources?.campaign;
+  assert(sourceWording);
   const specific = (campaignId: string) =>
     ({
       ...newCondition("campaignEmailCount"),
@@ -421,13 +429,15 @@ describe("campaign picker with a chosen campaign", () => {
       specific("01970000-0000-7000-8000-0000000000ff"),
       onChange
     );
-    const picker = view.getByRole("combobox", { name: sourceWording?.label });
-    expect(picker.textContent).toBe(sourceWording?.unknown);
+    const picker = view.getByRole("combobox", { name: sourceWording.label });
+    expect(picker.textContent).toBe(sourceWording.unknown);
     await openCampaignPicker(picker);
     const options = view.getAllByRole("option");
     expect(options).toHaveLength(campaigns.length + 2);
-    expect(options[1]?.textContent).toBe(sourceWording?.unknown);
-    fireEvent.click(options[1] as HTMLElement);
+    const unknownOption = options[1];
+    assert(unknownOption);
+    expect(unknownOption.textContent).toBe(sourceWording.unknown);
+    fireEvent.click(unknownOption);
     expect(onChange).not.toHaveBeenCalled();
     expect(picker.getAttribute("aria-expanded")).toBe("false");
   });
@@ -436,11 +446,9 @@ describe("campaign picker with a chosen campaign", () => {
     const onChange = mock((_condition: AudienceCondition) => undefined);
     const view = renderCampaignEmailCount(specific(springSaleId), onChange);
     await openCampaignPicker(
-      view.getByRole("combobox", { name: sourceWording?.label })
+      view.getByRole("combobox", { name: sourceWording.label })
     );
-    fireEvent.click(
-      view.getByRole("option", { name: sourceWording?.absent ?? "" })
-    );
+    fireEvent.click(view.getByRole("option", { name: sourceWording.absent }));
     expect(changed(onChange)).toEqual({
       ...newCondition("campaignEmailCount"),
       params: { purpose: "any", period: { _tag: "Past" } },
@@ -449,10 +457,7 @@ describe("campaign picker with a chosen campaign", () => {
 });
 
 describe("ChoiceParamControl", () => {
-  const wording = audienceAttributeWording(
-    "reservationCount",
-    "en-US"
-  ) as AudienceCountWording;
+  const wording = reservationCountWording();
   const renderReservationCount = (
     condition: AudienceCondition,
     onChange: (condition: AudienceCondition) => void
@@ -482,7 +487,10 @@ describe("ChoiceParamControl", () => {
     expect(
       within(group)
         .getAllByRole("radio")
-        .map((radio) => (radio as HTMLInputElement).checked)
+        .map((radio) => {
+          assert(radio instanceof HTMLInputElement);
+          return radio.checked;
+        })
     ).toEqual([true, false, false]);
     fireEvent.click(
       within(group).getByRole("radio", {
@@ -510,12 +518,14 @@ describe("ChoiceParamControl", () => {
 
   test("an optional select unsets its value", async () => {
     const onChange = mock((_condition: AudienceCondition) => undefined);
-    const condition = newCondition("reservationCount");
+    const condition = newConditionFrom(
+      audienceAttributeCatalogue.reservationCount
+    );
     const view = renderReservationCount(
       {
         ...condition,
         params: { ...condition.params, status: "complete" },
-      } as AudienceCondition,
+      },
       onChange
     );
     await choose(view, status?.label ?? "", status?.absent ?? "");
@@ -523,9 +533,167 @@ describe("ChoiceParamControl", () => {
   });
 });
 
+describe("reservation stay and payment", () => {
+  const wording = reservationCountWording();
+  const stay = wording.choices.stay;
+  const payment = wording.choices.payment;
+  const cowork = { family: "cowork", properties: [] } as const;
+  const reservationCount = (
+    params: Partial<
+      Extract<AudienceCondition, { attribute: "reservationCount" }>["params"]
+    >
+  ) => {
+    const condition = newConditionFrom(
+      audienceAttributeCatalogue.reservationCount
+    );
+    return {
+      ...condition,
+      params: { ...condition.params, ...params },
+    };
+  };
+  const renderReservationCount = (
+    condition: AudienceCondition,
+    onChange: (condition: AudienceCondition) => void = () => undefined
+  ) =>
+    render(
+      <RouteLocaleProvider locale="en-US">
+        <CountConditionControls
+          entry={audienceAttributeCatalogue.reservationCount}
+          wording={wording}
+          value={condition}
+          onChange={onChange}
+          errorAt={formErrors(condition)}
+          lookups={{}}
+        />
+      </RouteLocaleProvider>
+    );
+
+  test("starts on any stay and any payment", () => {
+    const view = renderReservationCount(newCondition("reservationCount"));
+
+    expect(view.getByRole("combobox", { name: stay?.label }).textContent).toBe(
+      stay?.absent
+    );
+    expect(
+      view.getByRole("combobox", { name: payment?.label }).textContent
+    ).toBe(payment?.absent);
+  });
+
+  test.each([
+    ["stay", "day"],
+    ["stay", "overnight"],
+    ["payment", "individual"],
+  ] as const)("sets the %s to %s", async (param, option) => {
+    const onChange = mock((_condition: AudienceCondition) => undefined);
+    const condition = reservationCount({ product: cowork });
+    const choice = wording.choices[param];
+    const view = renderReservationCount(condition, onChange);
+
+    await choose(view, choice?.label ?? "", choice?.options[option] ?? "");
+
+    expect(changed(onChange)).toEqual(
+      reservationCount({ product: cowork, [param]: option })
+    );
+  });
+
+  test.each(["stay", "payment"] as const)(
+    "clears the %s and keeps the rest",
+    async (param) => {
+      const onChange = mock((_condition: AudienceCondition) => undefined);
+      const choice = wording.choices[param];
+      const view = renderReservationCount(
+        reservationCount({
+          product: cowork,
+          stay: "overnight",
+          payment: "individual",
+        }),
+        onChange
+      );
+
+      await choose(view, choice?.label ?? "", choice?.absent ?? "");
+
+      const { [param]: _, ...rest } = {
+        product: cowork,
+        stay: "overnight",
+        payment: "individual",
+      };
+      expect(changed(onChange)).toEqual(reservationCount(rest));
+    }
+  );
+
+  const needsCowork = m.emailCampaignsAudienceReservationCountStayNeedsCowork(
+    {},
+    { locale: "en-US" }
+  );
+  const needsVisitDate =
+    m.emailCampaignsAudienceReservationCountStayNeedsVisitDate(
+      {},
+      { locale: "en-US" }
+    );
+
+  test.each([
+    ["without the cowork product", { stay: "day" }, needsCowork],
+    [
+      "with another product",
+      { stay: "day", product: { family: "office", properties: [] } },
+      needsCowork,
+    ],
+    [
+      "by booking date",
+      { stay: "overnight", product: cowork, dateBasis: "booking" },
+      needsVisitDate,
+    ],
+    [
+      "by booking date without the cowork product",
+      { stay: "day", dateBasis: "booking" },
+      needsVisitDate,
+    ],
+  ] as const)(
+    "explains a stay %s, which the condition rejects",
+    (_case, params, message) => {
+      const condition = reservationCount(params);
+      expect(
+        Result.isFailure(
+          Schema.decodeUnknownResult(audienceFilterSchema)(condition)
+        )
+      ).toBe(true);
+      const view = renderReservationCount(condition);
+
+      const select = view.getByRole("combobox", { name: stay?.label });
+      expect(select.getAttribute("aria-invalid")).toBe("true");
+      const alert = view.container.ownerDocument.getElementById(
+        select.getAttribute("aria-describedby") ?? ""
+      );
+      expect(alert?.textContent).toBe(message);
+    }
+  );
+
+  test("a cowork stay by visit date has no error", () => {
+    const condition = reservationCount({
+      product: cowork,
+      stay: "day",
+      payment: "individual",
+      dateBasis: "visitEnd",
+    });
+    expect(
+      Result.isSuccess(
+        Schema.decodeUnknownResult(audienceFilterSchema)(condition)
+      )
+    ).toBe(true);
+    const view = renderReservationCount(condition);
+
+    for (const select of view.getAllByRole("combobox")) {
+      expect(select.getAttribute("aria-invalid")).not.toBe("true");
+    }
+  });
+});
+
 describe("DateConditionControls", () => {
-  const wording = (attribute: "lastVisit" | "accountCreated") =>
-    audienceAttributeWording(attribute, "en-US") as AudienceDateWording;
+  const wording = (attribute: "lastVisit" | "accountCreated") => {
+    const result = audienceAttributeWording(attribute, "en-US");
+    assert(result?.kind === "date");
+    return result;
+  };
   const { label } = wording("lastVisit");
   const subject = { subject: label };
   const en = { locale: "en-US" } as const;
@@ -556,12 +724,22 @@ describe("DateConditionControls", () => {
     );
 
   const lastVisit = (
-    fields: Partial<
-      Extract<AudienceCondition, { readonly attribute: "lastVisit" }>
-    > = {}
-  ): AudienceCondition =>
-    ({ ...newCondition("lastVisit"), ...fields }) as AudienceCondition;
-  const range = { _tag: "Range", from: "2026-01-01", to: "2026-02-01" };
+    fields: {
+      readonly params?: Extract<
+        AudienceCondition,
+        { readonly attribute: "lastVisit" }
+      >["params"];
+      readonly value?: DatePeriod;
+    } = {}
+  ) => ({
+    ...newConditionFrom(audienceAttributeCatalogue.lastVisit),
+    ...fields,
+  });
+  const range: DatePeriod = {
+    _tag: "Range",
+    from: "2026-01-01",
+    to: "2026-02-01",
+  };
   const operatorSelect = m.emailCampaignsAudienceDateConditionLabel(
     subject,
     en
@@ -673,7 +851,8 @@ describe("DateConditionControls", () => {
     const period = { _tag: tag, date: "2026-03-01" };
     const view = renderDate(lastVisit({ value: period }), { onChange });
     const date = view.getByLabelText(dateLabel);
-    expect((date as HTMLInputElement).value).toBe(period.date);
+    assert(date instanceof HTMLInputElement);
+    expect(date.value).toBe(period.date);
     expect(date.getAttribute("min")).toBeNull();
     expect(date.getAttribute("max")).toBeNull();
     expect(
@@ -693,7 +872,7 @@ describe("DateConditionControls", () => {
     ).not.toBeNull();
     cleanup();
     expect(
-      renderDate({ ...newCondition("accountCreated") } as AudienceCondition, {
+      renderDate(newCondition("accountCreated"), {
         attribute: "accountCreated",
       }).queryByRole("combobox", { name: productSelect })
     ).toBeNull();
@@ -724,8 +903,38 @@ describe("DateConditionControls", () => {
 });
 
 describe("SetConditionControls", () => {
-  const setWording = (attribute: "locale" | "dotyposTags" | "discountGroup") =>
-    audienceAttributeWording(attribute, "en-US") as AudienceSetWording;
+  const setWording = (
+    attribute: "locale" | "dotyposTags" | "discountGroup"
+  ) => {
+    const wording = audienceAttributeWording(attribute, "en-US");
+    assert(wording?.kind === "set");
+    return wording;
+  };
+  const decodeLocales = Schema.decodeUnknownSync(
+    Schema.Array(AdministrationCampaignLocale)
+  );
+  const setCondition = (
+    attribute: "locale" | "dotyposTags" | "discountGroup",
+    value: readonly string[]
+  ) => {
+    switch (attribute) {
+      case "locale":
+        return {
+          ...newConditionFrom(audienceAttributeCatalogue.locale),
+          value: decodeLocales(value),
+        };
+      case "dotyposTags":
+        return {
+          ...newConditionFrom(audienceAttributeCatalogue.dotyposTags),
+          value,
+        };
+      case "discountGroup":
+        return {
+          ...newConditionFrom(audienceAttributeCatalogue.discountGroup),
+          value,
+        };
+    }
+  };
 
   const renderSet = (
     attribute: "locale" | "dotyposTags" | "discountGroup",
@@ -747,7 +956,7 @@ describe("SetConditionControls", () => {
         <SetConditionControls
           entry={audienceAttributeCatalogue[attribute]}
           wording={wording}
-          value={{ ...newCondition(attribute), value } as AudienceCondition}
+          value={setCondition(attribute, value)}
           onChange={onChange}
           errorAt={(field) =>
             invalid && field === "value" ? "empty" : undefined
@@ -817,22 +1026,24 @@ describe("SetConditionControls", () => {
       const onChange = mock((_condition: AudienceCondition) => undefined);
       const view = renderSet("dotyposTags", ["regular"], { onChange });
       const input = view.getByRole("textbox", { name: tagEntry.add });
+      assert(input instanceof HTMLInputElement);
       fireEvent.change(input, { target: { value: "  vip " } });
       fireEvent.keyDown(input, key);
       expect(valuesOf(onChange)).toEqual([["regular", "vip"]]);
-      expect((input as HTMLInputElement).value).toBe("");
+      expect(input.value).toBe("");
     });
 
     test("adds the draft on blur, but not a blank or repeated one", () => {
       const onChange = mock((_condition: AudienceCondition) => undefined);
       const view = renderSet("dotyposTags", ["regular"], { onChange });
       const input = view.getByRole("textbox", { name: tagEntry.add });
+      assert(input instanceof HTMLInputElement);
       fireEvent.keyDown(input, { key: "a" });
       fireEvent.change(input, { target: { value: "   " } });
       fireEvent.blur(input);
       fireEvent.change(input, { target: { value: "regular" } });
       fireEvent.keyDown(input, { key: "Enter" });
-      expect((input as HTMLInputElement).value).toBe("");
+      expect(input.value).toBe("");
       fireEvent.change(input, { target: { value: "new" } });
       fireEvent.blur(input);
       expect(valuesOf(onChange)).toEqual([["regular", "new"]]);
@@ -921,8 +1132,10 @@ describe("SetConditionControls", () => {
         "true",
         "false",
       ]);
+      const students = items[1];
+      assert(students);
       await act(async () => {
-        fireEvent.click(items[1] as HTMLElement);
+        fireEvent.click(students);
       });
       expect(valuesOf(onChange)).toEqual([["1", "2"]]);
       expect(view.getAllByRole("menuitemcheckbox")).toHaveLength(2);

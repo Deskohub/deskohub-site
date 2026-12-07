@@ -1,0 +1,69 @@
+import type { InvoiceNumber } from "@deskohub/workspace-domain/features/accounting/invoice";
+import type { InvoiceCancellationFact } from "@deskohub/workspace-domain/features/accounting/invoice-cancellation";
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type {
+  InvoiceDocument,
+  ReservationInvoiceDocument,
+} from "./invoice-document-schema";
+
+export interface Invoice {
+  readonly id: InvoiceId;
+  readonly workspaceReservationId: string | null;
+  readonly paymentAttemptId: string | null;
+  readonly dotyposCustomerId: string;
+  readonly invoiceNumber: InvoiceNumber;
+  readonly issuedAt: Temporal.Instant;
+  readonly document: InvoiceDocument;
+  /** `null` while the invoice is live. */
+  readonly cancellation: InvoiceCancellationFact | null;
+  /** When an administrator hid the cancelled invoice from the administration UI. */
+  readonly archivedAt: Temporal.Instant | null;
+  /** The cancelled invoice of the same reservation that this one replaces. */
+  readonly replacesInvoiceId: InvoiceId | null;
+  /** The invoice that replaced this cancelled one. */
+  readonly replacedByInvoiceId: InvoiceId | null;
+}
+
+/**
+ * An issued invoice whose document could not be opened, as when it was
+ * sealed under another deployment's key: only its unencrypted columns and
+ * its standing.
+ */
+export interface UnreadableInvoice {
+  readonly id: InvoiceId;
+  readonly invoiceNumber: InvoiceNumber;
+  readonly issuedAt: Temporal.Instant;
+  /** `null` while the invoice is live. */
+  readonly cancellation: InvoiceCancellationFact | null;
+  readonly archivedAt: Temporal.Instant | null;
+  readonly replacesInvoiceId: InvoiceId | null;
+  readonly replacedByInvoiceId: InvoiceId | null;
+}
+
+/**
+ * An issued invoice's numbering and source references, read without its
+ * document: no decryption, no encrypted bytes and no key id.
+ * `documentSnapshotRecordedAt` is when the accounting snapshot of a
+ * reservation invoice's payment attempt was recorded; a manual invoice has
+ * none. `cancellation` carries no actor; `archivedAt` is when the
+ * administration hid the cancelled invoice from its own list.
+ */
+export interface InvoiceMetadata {
+  readonly invoiceNumber: InvoiceNumber;
+  readonly issuedAt: Temporal.Instant;
+  readonly numberingYear: number;
+  readonly numberingSequence: number;
+  readonly workspaceReservationId: WorkspaceReservationId | null;
+  readonly paymentAttemptId: PaymentAttemptId | null;
+  readonly documentSnapshotRecordedAt: Temporal.Instant | null;
+  readonly cancellation: InvoiceCancellationFact | null;
+  readonly archivedAt: Temporal.Instant | null;
+}
+
+export interface ReservationInvoice extends Invoice {
+  readonly workspaceReservationId: string;
+  readonly paymentAttemptId: string;
+  readonly document: ReservationInvoiceDocument;
+}

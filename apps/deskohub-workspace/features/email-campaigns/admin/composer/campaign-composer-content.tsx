@@ -4,8 +4,8 @@ import { Option } from "effect";
 import { CheckCircle2 } from "lucide-react";
 import { getClientEnv } from "@/client-env";
 import { m } from "@/features/administration/i18n";
-import { m as customerMessages, type Locale } from "@/features/i18n";
-import { Badge } from "@/shared/components/ui/badge";
+import { m as customerMessages, isLocale, type Locale } from "@/features/i18n";
+import { CompactBadge } from "@/shared/components/ui/compact-badge";
 import {
   FormControl,
   FormField,
@@ -113,7 +113,9 @@ export function CampaignContentTabs({
   const { editable, required, shown, hiddenWithContent, englishMissing } = view;
   return (
     <Tabs
-      onValueChange={(value) => onLocaleChange(value as Locale)}
+      onValueChange={(value) => {
+        if (isLocale(value)) onLocaleChange(value);
+      }}
       value={shown}
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -126,16 +128,18 @@ export function CampaignContentTabs({
         >
           {editable.map((option) => (
             <TabsTrigger
-              className="h-auto min-h-7 flex-1 flex-wrap gap-y-0.5 self-stretch whitespace-normal px-2 py-1 sm:h-7 sm:flex-none sm:flex-nowrap sm:self-auto sm:whitespace-nowrap sm:px-3 sm:py-0"
+              className="h-auto min-h-7 flex-1 self-stretch sm:h-7 sm:flex-none sm:self-auto"
               key={option}
               value={option}
             >
-              {campaignLocaleName(option)}
-              <LocaleStatus
-                fields={localeFields[option]}
-                locale={routeLocale}
-                required={option === required}
-              />
+              <span className="-mx-1 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 whitespace-normal py-1 sm:mx-0 sm:flex-nowrap sm:whitespace-nowrap sm:py-0">
+                {campaignLocaleName(option)}
+                <LocaleStatus
+                  fields={localeFields[option]}
+                  locale={routeLocale}
+                  required={option === required}
+                />
+              </span>
             </TabsTrigger>
           ))}
         </TabsList>
@@ -203,24 +207,24 @@ function LocaleStatus({
 }) {
   if (!hasLocaleContent(fields)) {
     return required ? (
-      <Badge className="px-1.5 py-0 text-[11px]" variant="emphasis">
+      <CompactBadge variant="emphasis">
         {m.emailCampaignsComposerLocaleRequired({}, { locale })}
-      </Badge>
+      </CompactBadge>
     ) : (
-      <Badge className="px-1.5 py-0 text-[11px]" variant="subtle">
+      <CompactBadge variant="subtle">
         {m.emailCampaignsComposerLocaleOptional({}, { locale })}
-      </Badge>
+      </CompactBadge>
     );
   }
   const issueCount = localeContentIssues(fields, imageCloudName()).length;
   return issueCount > 0 ? (
-    <Badge className="px-1.5 py-0 text-[11px]" variant="default">
+    <CompactBadge variant="default">
       {m.emailCampaignsComposerLocaleIssues({ count: issueCount }, { locale })}
-    </Badge>
+    </CompactBadge>
   ) : (
     <CheckCircle2
       aria-label={m.emailCampaignsComposerLocaleReady({}, { locale })}
-      className="size-3.5 text-emerald-700"
+      className="size-3.5 text-success-accent"
     />
   );
 }

@@ -10,14 +10,38 @@ import {
   DotyposVersionConflict,
 } from "@deskohub/dotypos";
 import { EmailDeliveryIdSchema } from "@deskohub/email";
-import { Cause, type Context, Effect, Exit, Layer, Predicate } from "effect";
+import { EmailServiceError } from "@deskohub/email/backend/service";
+import type { WorkspaceReservation } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  Cause,
+  ConfigProvider,
+  type Context,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+} from "effect";
 import { env, getAccountingDocumentSnapshotSecret } from "@/env";
 import { ReservationInvoiceService } from "@/features/accounting/backend/reservation-invoice.service";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { ReservationAccessIssuanceError } from "@/features/reservation-access";
 import {
   type EffectTrace,
   recordEffectTrace,
   startEffectTrace,
 } from "@/shared/testing/effect-trace.test-utils";
+import type { ReservationAccessDeliveryReport } from "./reservation-fulfillment.service";
+import {
+  bouncedReservationFixture,
+  confirmDotyposReservationFixture,
+  customerAccessCodeFixture,
+  deliveredReservationFixture,
+  fulfillmentDetailsFixture,
+  fulfillmentOrderFixture,
+  fulfillmentQueryFailure,
+  fulfillmentReservationId as orderId,
+} from "./reservation-fulfillment.test-utils";
 
 mock.module("server-only", () => ({}));
 
@@ -46,15 +70,14 @@ const { WorkspaceReservationEmailService } = await import(
   "./workspace-reservation-email.service"
 );
 const { WorkspaceReservationRepository } = await import(
-  "@/features/reservation/backend/workspace-reservation.repository"
+  "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
 );
 const {
   FulfillmentLedger,
   WorkspaceReservationDeliveryGenerationSupersededError,
 } = await import("./fulfillment-ledger.repository");
-const { WorkspaceReservationService } = await import(
-  "@/features/reservation/backend/workspace-reservation.service"
-);
+const { WorkspaceReservationService, WorkspaceReservationDetailsError } =
+  await import("@/features/reservation/backend/workspace-reservation.service");
 const { CustomerEmailLocaleService, ReservationAuthorDirectory } = await import(
   "@/features/account"
 );
@@ -65,65 +88,55 @@ const { silentCheckoutAnalytics } = await import(
   "../analytics/checkout-analytics.service.mock"
 );
 
-type Methods = Record<
-  string,
-  (...args: never[]) => Effect.Effect<unknown, unknown>
->;
-
 interface Collaborators {
-  readonly reservations?: Methods;
-  readonly ledger?: Methods;
-  readonly dotypos?: Methods;
-  readonly reservationService?: Methods;
-  readonly accessCodes?: Methods;
-  readonly emails?: Methods;
-  readonly authors?: Methods;
-  readonly invoices?: Methods;
+  readonly reservations?: Partial<
+    typeof WorkspaceReservationRepository.Service
+  >;
+  readonly ledger?: Partial<typeof FulfillmentLedger.Service>;
+  readonly dotypos?: Partial<typeof DotyposService.Service>;
+  readonly reservationService?: Partial<
+    typeof WorkspaceReservationService.Service
+  >;
+  readonly accessCodes?: Partial<
+    typeof WorkspaceCheckoutAccessCodeService.Service
+  >;
+  readonly emails?: Partial<typeof WorkspaceReservationEmailService.Service>;
+  readonly authors?: Partial<typeof ReservationAuthorDirectory.Service>;
+  readonly invoices?: Partial<typeof ReservationInvoiceService.Service>;
 }
 
-const orderId = "reservation-id";
 const staleUpdatedAt = () =>
   Temporal.Now.instant().subtract({
     milliseconds: PAID_FULFILLMENT_PROCESSING_RETRY_AFTER_MS + 1000,
   });
 
-const paidOrder = {
-  id: orderId,
-  activePaymentAttemptId: "payment-attempt-id",
-  paymentState: "paid",
-  fulfillmentState: "not_started",
+const paidOrder = fulfillmentOrderFixture({
+  activePaymentAttemptId: paymentAttemptIdSchema.make("payment-attempt-id"),
   updatedAt: Temporal.Instant.from("2026-07-01T07:00:00.000Z"),
-};
+});
 
-const claimedOrder = {
+const claimedOrder = fulfillmentOrderFixture({
   ...paidOrder,
   fulfillmentState: "processing",
   reservationState: "confirmed",
-  dotyposReservationId: "dotypos-reservation-id",
-  dotyposCustomerId: "dotypos-customer-id",
-  activeCustomerEmailDeliveryId: null,
-  activeCustomerEmailDeliveryLocale: null,
-  authorAccountId: "author-account-id",
-};
+});
 
-const reservationForDelivery = {
-  ...claimedOrder,
+const reservationForDelivery = fulfillmentDetailsFixture(claimedOrder, {
   reservedFrom: Temporal.Instant.from("2026-07-01T08:00:00.000Z"),
   reservedUntil: Temporal.Instant.from("2026-07-01T10:00:00.000Z"),
-  setupFrom: undefined as Temporal.Instant | undefined,
-};
+});
 
 const resendDeliveryId = EmailDeliveryIdSchema.make("resend-delivery-id");
 const consoleDeliveryId = EmailDeliveryIdSchema.make("console-delivery-id");
 
 const succeed =
-  <A>(value: A) =>
+  <const A>(value: A) =>
   () =>
-    Effect.succeed(value as never);
+    Effect.succeed(value);
 const fail =
   <E>(error: E) =>
   () =>
-    Effect.fail(error as never);
+    Effect.fail(error);
 
 /** Collaborators of a run that claims a confirmed order and sends its email. */
 const deliveringCollaborators = (
@@ -146,7 +159,8 @@ const deliveringCollaborators = (
     ...overrides.reservationService,
   },
   accessCodes: {
-    resolveCustomerAccessCode: succeed("access-code"),
+    resolveCustomerAccessCode: (input) =>
+      Effect.succeed(customerAccessCodeFixture(input)),
     ...overrides.accessCodes,
   },
   emails: {
@@ -171,8 +185,10 @@ const traceFulfillment = async (
 ) => {
   vercelEnv = deployment;
   const trace: EffectTrace = startEffectTrace();
-  const record = (service: string, methods: Methods | undefined) =>
-    trace.recordCalls(service, methods ?? {});
+  const record = <Methods extends object>(
+    service: string,
+    methods: Methods | undefined
+  ) => trace.recordCalls(service, methods ?? {});
   const exit = await Effect.gen(function* () {
     const fulfillment = yield* ReservationFulfillment;
     return yield* recordEffectTrace(trace, operation(fulfillment));
@@ -226,6 +242,13 @@ const traceFulfillment = async (
         )
       )
     ),
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({
+          VERCEL_ENV: vercelEnv ?? "development",
+        })
+      )
+    ),
     Effect.runPromise
   );
   return { exit, trace: trace.entries };
@@ -237,7 +260,7 @@ const runFulfillment = (
 ) =>
   traceFulfillment(
     collaborators,
-    (fulfillment) => fulfillment.run(orderId as never),
+    (fulfillment) => fulfillment.run(orderId),
     deployment
   );
 
@@ -255,7 +278,11 @@ const failureCodeOf = (exit: Exit.Exit<unknown, unknown>) => {
 describe("ReservationFulfillment.run trace", () => {
   test("fails to load the order without marking it failed", async () => {
     const { exit, trace } = await runFulfillment({
-      reservations: { findById: fail(new Error("database down")) },
+      reservations: {
+        findById: fail(
+          fulfillmentQueryFailure("select reservations", "database down")
+        ),
+      },
     });
 
     expect(failureCodeOf(exit)).toBe("fulfillment_order_load_failed");
@@ -269,7 +296,7 @@ describe("ReservationFulfillment.run trace", () => {
     `);
   });
 
-  const expectSkipped = async (order: object | null) => {
+  const expectSkipped = async (order: WorkspaceReservation | null) => {
     const { exit, trace } = await runFulfillment({
       reservations: { findById: succeed(order) },
     });
@@ -370,7 +397,11 @@ describe("ReservationFulfillment.run trace", () => {
       reservations: {
         findById: succeed({ ...paidOrder, fulfillmentState: "fulfilled" }),
       },
-      invoices: { issueAfterFulfillment: fail(new Error("invoice down")) },
+      invoices: {
+        issueAfterFulfillment: fail(
+          fulfillmentQueryFailure("select invoices", "invoice down")
+        ),
+      },
     });
 
     expect(failureCodeOf(exit)).toBe("invoice_processing_failed");
@@ -384,7 +415,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Info Paid access fulfillment already completed; retrying invoice processing (reason=already_fulfilled) {activePaymentAttemptId,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "span workspacePaidFulfillment.processReservationInvoice",
         "call invoices.issueAfterFulfillment(reservationId=reservation-id)",
-        "Fatal Reservation invoice processing failed (orderId=reservation-id, cause=<Error>) {activePaymentAttemptId,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.processReservationInvoice",
+        "Fatal Reservation invoice processing failed (orderId=reservation-id, cause=<EffectDrizzleQueryError>) {activePaymentAttemptId,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.processReservationInvoice",
       ]
     `);
   });
@@ -420,7 +451,11 @@ describe("ReservationFulfillment.run trace", () => {
   test("fails a claim error without marking the order failed", async () => {
     const { exit, trace } = await runFulfillment({
       reservations: { findById: succeed(paidOrder) },
-      ledger: { claimPaidFulfillment: fail(new Error("claim failed")) },
+      ledger: {
+        claimPaidFulfillment: fail(
+          fulfillmentQueryFailure("update reservations", "claim failed")
+        ),
+      },
     });
 
     expect(failureCodeOf(exit)).toBe("fulfillment_claim_failed");
@@ -437,8 +472,8 @@ describe("ReservationFulfillment.run trace", () => {
   });
 
   const expectUnfulfillable = async (
-    claimed: Record<string, string | null | Temporal.Instant>,
-    markFulfillmentFailed: Methods[string]
+    claimed: WorkspaceReservation,
+    markFulfillmentFailed: typeof FulfillmentLedger.Service.markFulfillmentFailed
   ) => {
     const { exit, trace } = await runFulfillment({
       reservations: { findById: succeed(paidOrder) },
@@ -452,7 +487,7 @@ describe("ReservationFulfillment.run trace", () => {
     expect(
       await expectUnfulfillable(
         { ...claimedOrder, dotyposReservationId: null },
-        fail(new Error("marker failed"))
+        fail(fulfillmentQueryFailure("update reservations", "marker failed"))
       )
     ).toMatchInlineSnapshot(`
       [
@@ -469,7 +504,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "call ledger.markFulfillmentFailed(id=reservation-id, failureCode=dotypos_reservation_unfulfillable, failedAt=<Instant>)",
-        "Error Paid fulfillment failure marker failed (orderId=reservation-id, failureCode=dotypos_reservation_unfulfillable, cause=<Error>) {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
+        "Error Paid fulfillment failure marker failed (orderId=reservation-id, failureCode=dotypos_reservation_unfulfillable, cause=<EffectDrizzleQueryError>) {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker completed {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Fatal Paid fulfillment failure handling completed {activePaymentAttemptId,cause,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
       ]
@@ -646,7 +681,9 @@ describe("ReservationFulfillment.run trace", () => {
     const { exit, trace } = await runFulfillment({
       reservations: {
         findById: succeed(paidOrder),
-        markReservationConfirmed: fail(new Error("update failed")),
+        markReservationConfirmed: fail(
+          fulfillmentQueryFailure("update reservations", "update failed")
+        ),
       },
       ledger: {
         claimPaidFulfillment: succeed({
@@ -655,7 +692,7 @@ describe("ReservationFulfillment.run trace", () => {
         }),
         markFulfillmentFailed: succeed(undefined),
       },
-      dotypos: { confirmReservation: succeed(undefined) },
+      dotypos: { confirmReservation: confirmDotyposReservationFixture },
     });
 
     expect(failureCodeOf(exit)).toBe("fulfillment_completion_failed");
@@ -674,7 +711,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Info Dotypos paid reservation confirmation succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment reservation confirmed marker started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "call reservations.markReservationConfirmed(id=reservation-id, confirmedAt=<Instant>)",
-        "Error Paid fulfillment reservation confirmed marker failed (claimed=<Object>, cause=<Error>) {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
+        "Error Paid fulfillment reservation confirmed marker failed (claimed=<Object>, cause=<EffectDrizzleQueryError>) {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
@@ -695,8 +732,16 @@ describe("ReservationFulfillment.run trace", () => {
             reservationState: "held",
           }),
         },
-        dotypos: { confirmReservation: succeed(undefined) },
-        reservationService: { getReservation: fail(new Error("read failed")) },
+        dotypos: { confirmReservation: confirmDotyposReservationFixture },
+        reservationService: {
+          getReservation: fail(
+            new WorkspaceReservationDetailsError({
+              reservationId: orderId,
+              errorCode: "dotypos_reservation_load_failed",
+              message: "read failed",
+            })
+          ),
+        },
       })
     );
 
@@ -719,8 +764,8 @@ describe("ReservationFulfillment.run trace", () => {
         "Info Paid fulfillment reservation confirmed marker succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "call checkoutAnalytics.reservationCompleted(reservation=<Object>, timestamp=<Instant>)",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
-        "Error Workspace paid reservation email flow failed (workspaceReservationId=reservation-id, dotyposCustomerId=dotypos-customer-id, cause=<Error>) {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
+        "Error Workspace paid reservation email flow failed (workspaceReservationId=reservation-id, dotyposCustomerId=dotypos-customer-id, cause=<WorkspaceReservationDetailsError>) {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure marker started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
@@ -732,7 +777,17 @@ describe("ReservationFulfillment.run trace", () => {
   });
 
   test("issues an early-setup room's code from its setup start and fails when issuance fails", async () => {
-    const resolveCustomerAccessCode = mock(fail(new Error("igloo down")));
+    const resolveCustomerAccessCode = mock<
+      typeof WorkspaceCheckoutAccessCodeService.Service.resolveCustomerAccessCode
+    >(
+      fail(
+        new ReservationAccessIssuanceError({
+          reservationId: orderId,
+          outcome: "uncertain",
+          message: "igloo down",
+        })
+      )
+    );
     const setupFrom = Temporal.Instant.from("2026-07-01T07:30:00.000Z");
     const { exit, trace } = await runFulfillment(
       deliveringCollaborators({
@@ -749,7 +804,7 @@ describe("ReservationFulfillment.run trace", () => {
       dotyposReservationId: reservationForDelivery.dotyposReservationId,
       reservedFrom: setupFrom,
       reservedUntil: reservationForDelivery.reservedUntil,
-    } as never);
+    });
     expect(trace).toMatchInlineSnapshot(`
       [
         "span workspacePaidFulfillment.fulfillPaidOrder",
@@ -761,7 +816,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "span workspacePaidFulfillment.fail",
         "Info Paid fulfillment failure handling started {activePaymentAttemptId,claimed,dotyposReservationId,failureCode,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fail",
@@ -792,7 +847,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
@@ -800,8 +855,77 @@ describe("ReservationFulfillment.run trace", () => {
     `);
   });
 
+  test("does not issue or email access for a booking cancelled in Dotypos", async () => {
+    const sendPaidReservationEmails = mock<
+      typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
+    >(succeed(resendDeliveryId));
+    const { exit, trace } = await runFulfillment(
+      deliveringCollaborators({
+        reservationService: {
+          getReservation: succeed({
+            ...reservationForDelivery,
+            providerStatus: "CANCELLED",
+          }),
+        },
+        emails: { sendPaidReservationEmails },
+      })
+    );
+    expect(failureCodeOf(exit)).toBe("dotypos_reservation_unfulfillable");
+    expect(sendPaidReservationEmails).not.toHaveBeenCalled();
+    expect(
+      trace.some((event) => event.includes("resolveCustomerAccessCode"))
+    ).toBe(false);
+  });
+
+  test("refreshing an accepted delivery never looks up an author to notify again", async () => {
+    const describe = mock(() => Effect.succeed(new Map()));
+    const { exit } = await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            accessDeliveryRefreshAt: Temporal.Instant.from(
+              "2026-11-24T12:43:47Z"
+            ),
+            accessDeliveryRefreshAfterAccepted: true,
+          }),
+        },
+        authors: { describe },
+      })
+    );
+    expect(failureCodeOf(exit)).toBeUndefined();
+    expect(describe).not.toHaveBeenCalled();
+  });
+
+  test("uses a fresh customer delivery key for previously fulfilled access without a recorded delivery ID", async () => {
+    const fulfilledAt = Temporal.Instant.from("2026-11-24T12:43:47Z");
+    const sendPaidReservationEmails = mock<
+      typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
+    >(succeed(resendDeliveryId));
+    await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            fulfilledAt,
+            accessDeliveryRefreshAt: fulfilledAt,
+          }),
+        },
+        emails: { sendPaidReservationEmails },
+      })
+    );
+    expect(sendPaidReservationEmails).toHaveBeenCalledWith(
+      expect.objectContaining({
+        author: null,
+        customerEmailIdempotencyKey: `workspace-paid-reservation-access-reservation-id-refresh-${fulfilledAt.epochNanoseconds}`,
+      })
+    );
+  });
+
   test("re-sends a recovery delivery in its retained locale without the author and fails when the send fails", async () => {
-    const sendPaidReservationEmails = mock(fail(new Error("send failed")));
+    const sendPaidReservationEmails = mock<
+      typeof WorkspaceReservationEmailService.Service.sendPaidReservationEmails
+    >(fail(new EmailServiceError("send failed")));
     const { exit, trace } = await runFulfillment(
       deliveringCollaborators({
         ledger: {
@@ -822,7 +946,7 @@ describe("ReservationFulfillment.run trace", () => {
         author: null,
         customerEmailIdempotencyKey:
           createCustomerEmailRecoveryIdempotencyKey(resendDeliveryId),
-      }) as never
+      })
     );
     expect(trace).toMatchInlineSnapshot(`
       [
@@ -835,7 +959,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emails.sendPaidReservationEmails(reservation=<Object>, customerEmailLocale=en-US, author=null, customerEmailIdempotencyKey=workspace-paid-reservation-access-recovery-cde0dff88b3036e45f0faa1990fda8caa6b1dcf7b54f900a0dcb6d28f7bad31b)",
         "span workspacePaidFulfillment.fail",
@@ -863,7 +987,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
@@ -878,6 +1002,31 @@ describe("ReservationFulfillment.run trace", () => {
         "Info Paid fulfillment completed after email provider acceptance (acceptedByConsole=false) {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
       ]
     `);
+  });
+
+  test("delivers refreshed access without counting an already fulfilled booking again", async () => {
+    const { exit, trace } = await runFulfillment(
+      deliveringCollaborators({
+        ledger: {
+          claimPaidFulfillment: succeed({
+            ...claimedOrder,
+            fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
+            accessDeliveryRefreshAt: Temporal.Instant.from(
+              "2026-11-27T19:31:00Z"
+            ),
+          }),
+        },
+      })
+    );
+    expect(exit._tag).toBe("Success");
+    expect(trace.some((event) => event.includes("ledger.markFulfilled"))).toBe(
+      true
+    );
+    expect(
+      trace.some((event) =>
+        event.includes("checkoutAnalytics.reservationFulfilled")
+      )
+    ).toBe(false);
   });
 
   test("completes a production fulfillment accepted by the console provider", async () => {
@@ -900,7 +1049,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
@@ -918,7 +1067,7 @@ describe("ReservationFulfillment.run trace", () => {
   });
 
   const awaitProductionDelivery = (
-    markAwaitingCustomerEmailDelivery: Methods[string]
+    markAwaitingCustomerEmailDelivery: typeof FulfillmentLedger.Service.markAwaitingCustomerEmailDelivery
   ) =>
     runFulfillment(
       deliveringCollaborators({
@@ -942,7 +1091,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
@@ -962,7 +1111,7 @@ describe("ReservationFulfillment.run trace", () => {
       fail(
         new WorkspaceReservationDeliveryGenerationSupersededError({
           operation: "markAwaitingCustomerEmailDelivery",
-          reservationId: orderId as never,
+          reservationId: orderId,
           expectedActiveCustomerEmailDeliveryId: null,
           activeCustomerEmailDeliveryId: resendDeliveryId,
         })
@@ -981,7 +1130,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
@@ -999,7 +1148,7 @@ describe("ReservationFulfillment.run trace", () => {
 
   test("fails a production fulfillment as incomplete when its accepted delivery can't be recorded", async () => {
     const { exit, trace } = await awaitProductionDelivery(
-      fail(new Error("db"))
+      fail(fulfillmentQueryFailure("update reservations", "db"))
     );
 
     expect(failureCodeOf(exit)).toBe("fulfillment_completion_failed");
@@ -1014,7 +1163,7 @@ describe("ReservationFulfillment.run trace", () => {
         "Debug Paid fulfillment claim completed {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid fulfillment claim succeeded {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
         "Info Paid reservation email flow started {activePaymentAttemptId,claimed,dotyposReservationId,fulfillmentState,orderId,paymentState,reservationId,reservationState} in workspacePaidFulfillment.fulfillPaidOrder",
-        "call reservationService.getReservation(reservation-id)",
+        "call reservationService.getReservation(reservation-id; requireOpenSpaceTableNames=true)",
         "call accessCodes.resolveCustomerAccessCode(reservationId=reservation-id, dotyposReservationId=dotypos-reservation-id, reservedFrom=<Instant>, reservedUntil=<Instant>)",
         "call emailLocale.byDotyposCustomer(dotypos-customer-id)",
         "call ledger.retainActiveCustomerEmailDeliveryLocale(id=reservation-id, locale=cs-CZ, expectedActiveCustomerEmailDeliveryId=null)",
@@ -1035,28 +1184,28 @@ describe("ReservationFulfillment.run trace", () => {
   });
 });
 
-const deliveryReport = {
+const deliveryReport: ReservationAccessDeliveryReport = {
   deliveryId: resendDeliveryId,
-  outcome: "delivered" as "delivered" | "failed",
+  outcome: "delivered",
   occurredAt: Temporal.Instant.from("2026-07-01T07:05:00.000Z"),
-  accessEmail: { reservationId: orderId } as
-    | { readonly reservationId: string }
-    | undefined,
+  accessEmail: { reservationId: orderId },
 };
 
-const awaitingOrder = {
+const awaitingOrder = fulfillmentOrderFixture({
   ...claimedOrder,
   fulfillmentState: "awaiting_delivery",
   activeCustomerEmailDeliveryId: resendDeliveryId,
-};
+});
 
 const recordDelivery = (
-  ledger: Methods,
-  report: Partial<typeof deliveryReport> = {},
-  invoices: Methods = { issueAfterFulfillment: succeed(undefined) }
+  ledger: Partial<typeof FulfillmentLedger.Service>,
+  report: Partial<ReservationAccessDeliveryReport> = {},
+  invoices: Partial<typeof ReservationInvoiceService.Service> = {
+    issueAfterFulfillment: succeed(undefined),
+  }
 ) =>
   traceFulfillment({ ledger, invoices }, (fulfillment) =>
-    fulfillment.recordDelivery({ ...deliveryReport, ...report } as never)
+    fulfillment.recordDelivery({ ...deliveryReport, ...report })
   );
 
 const outcomeOf = (exit: Exit.Exit<unknown, unknown>) => {
@@ -1070,7 +1219,9 @@ const outcomeOf = (exit: Exit.Exit<unknown, unknown>) => {
 describe("ReservationFulfillment.recordDelivery trace", () => {
   test("fails a report whose reservation can't be loaded", async () => {
     const { exit, trace } = await recordDelivery({
-      findByActiveCustomerEmailDeliveryId: fail(new Error("db down")),
+      findByActiveCustomerEmailDeliveryId: fail(
+        fulfillmentQueryFailure("reservations", "db down")
+      ),
     });
 
     expect(outcomeOf(exit)).toBe("reservation_load_failed");
@@ -1131,7 +1282,13 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
   test("ignores a delivery tagged with another reservation", async () => {
     const { exit, trace } = await recordDelivery(
       { findByActiveCustomerEmailDeliveryId: succeed(awaitingOrder) },
-      { accessEmail: { reservationId: "other-reservation-id" } }
+      {
+        accessEmail: {
+          reservationId: workspaceReservationIdSchema.make(
+            "other-reservation-id"
+          ),
+        },
+      }
     );
 
     expect(outcomeOf(exit)).toEqual({ ignored: "reservation_mismatch" });
@@ -1142,6 +1299,46 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
         "Warn Resend webhook reservation tag did not match the active delivery (workspaceReservationId=other-reservation-id) {} in reservationFulfillment.recordDelivery",
       ]
     `);
+  });
+
+  test("recovers a bounced refresh without counting an already fulfilled booking again", async () => {
+    const refreshed = {
+      ...awaitingOrder,
+      fulfilledAt: Temporal.Instant.from("2026-11-24T12:43:47Z"),
+      accessDeliveryRefreshAt: Temporal.Instant.from("2026-11-27T19:31:00Z"),
+    };
+    const failedAt = deliveryReport.occurredAt.subtract({ seconds: 1 });
+    const bounced = {
+      ...bouncedReservationFixture(refreshed, failedAt),
+      fulfilledAt: refreshed.fulfilledAt,
+    };
+    const failure = await recordDelivery(
+      {
+        findByActiveCustomerEmailDeliveryId: succeed(refreshed),
+        markCustomerEmailDeliveryFailed: succeed(bounced),
+      },
+      { outcome: "bounced", occurredAt: failedAt }
+    );
+    expect(outcomeOf(failure.exit)).toBe("applied");
+
+    const { exit, trace } = await recordDelivery({
+      findByActiveCustomerEmailDeliveryId: succeed(bounced),
+      markCustomerEmailDeliveryFulfilled: succeed(refreshed),
+    });
+    expect(outcomeOf(exit)).toBe("applied");
+    expect(
+      trace.some((event) =>
+        event.includes("ledger.markCustomerEmailDeliveryFulfilled")
+      )
+    ).toBe(true);
+    expect(
+      trace.some((event) => event.includes("invoices.issueAfterFulfillment"))
+    ).toBe(true);
+    expect(
+      trace.some((event) =>
+        event.includes("checkoutAnalytics.reservationFulfilled")
+      )
+    ).toBe(false);
   });
 
   test("retries the invoice of an already fulfilled reservation on a delivered report", async () => {
@@ -1174,7 +1371,11 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
         }),
       },
       {},
-      { issueAfterFulfillment: fail(new Error("invoice down")) }
+      {
+        issueAfterFulfillment: fail(
+          fulfillmentQueryFailure("select invoices", "invoice down")
+        ),
+      }
     );
 
     expect(outcomeOf(exit)).toBe("invoice_processing_failed");
@@ -1208,13 +1409,16 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
   });
 
   test("repairs an email-failed reservation on a delivered report", async () => {
-    const fulfilled = { ...awaitingOrder, fulfillmentState: "fulfilled" };
+    const failedReservation = bouncedReservationFixture(
+      awaitingOrder,
+      deliveryReport.occurredAt.subtract({ minutes: 1 })
+    );
+    const fulfilled = deliveredReservationFixture(
+      failedReservation,
+      deliveryReport.occurredAt
+    );
     const { exit, trace } = await recordDelivery({
-      findByActiveCustomerEmailDeliveryId: succeed({
-        ...awaitingOrder,
-        fulfillmentState: "failed",
-        fulfillmentFailureCode: "fulfillment_email_failed",
-      }),
+      findByActiveCustomerEmailDeliveryId: succeed(failedReservation),
       markCustomerEmailDeliveryFulfilled: succeed(fulfilled),
     });
 
@@ -1253,7 +1457,9 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
   test("asks for a retry when a delivered report can't be recorded", async () => {
     const { exit, trace } = await recordDelivery({
       findByActiveCustomerEmailDeliveryId: succeed(awaitingOrder),
-      markCustomerEmailDeliveryFulfilled: fail(new Error("db down")),
+      markCustomerEmailDeliveryFulfilled: fail(
+        fulfillmentQueryFailure("reservations", "db down")
+      ),
     });
 
     expect(outcomeOf(exit)).toBe("reservation_update_failed");
@@ -1270,10 +1476,9 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
     const { exit, trace } = await recordDelivery(
       {
         findByActiveCustomerEmailDeliveryId: succeed(awaitingOrder),
-        markCustomerEmailDeliveryFailed: succeed({
-          ...awaitingOrder,
-          fulfillmentState: "failed",
-        }),
+        markCustomerEmailDeliveryFailed: succeed(
+          bouncedReservationFixture(awaitingOrder, deliveryReport.occurredAt)
+        ),
       },
       { outcome: "failed" }
     );
@@ -1314,7 +1519,9 @@ describe("ReservationFulfillment.recordDelivery trace", () => {
     const { exit, trace } = await recordDelivery(
       {
         findByActiveCustomerEmailDeliveryId: succeed(awaitingOrder),
-        markCustomerEmailDeliveryFailed: fail(new Error("db down")),
+        markCustomerEmailDeliveryFailed: fail(
+          fulfillmentQueryFailure("reservations", "db down")
+        ),
       },
       { outcome: "failed" }
     );

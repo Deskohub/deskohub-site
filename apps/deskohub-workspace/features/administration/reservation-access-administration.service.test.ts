@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
+import { AlgoPinSchema } from "@deskohub/igloohome";
 import { Context, Effect, Layer } from "effect";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import {
@@ -12,14 +13,15 @@ import {
   type ReservationAccessGrant,
   ReservationAccessService,
 } from "@/features/reservation-access";
+import { reservationAccessGrantIdSchema } from "@/features/reservation-access/reservation-access";
 import {
   ReservationAccessAdministration,
   ReservationAccessAdministrationError,
 } from "./reservation-access-administration.service";
 
 const reservationId = workspaceReservationIdSchema.make("reservation-id");
-const baseGrant = {
-  id: "grant-id",
+const baseGrant: ReservationAccessGrant = {
+  id: reservationAccessGrantIdSchema.make("grant-id"),
   reservationId,
   provider: "igloohome",
   credentialType: "algopin_hourly",
@@ -36,7 +38,7 @@ const baseGrant = {
   failureCode: "provider_request_rejected",
   createdAt: Temporal.Instant.from("2099-06-01T08:00:00Z"),
   updatedAt: Temporal.Instant.from("2099-06-01T08:00:00Z"),
-} as ReservationAccessGrant;
+};
 
 const reservation = {
   id: reservationId,
@@ -54,20 +56,26 @@ const runMutation = (
   mutation: Parameters<ReservationAccessAdministration["Service"]["mutate"]>[0],
   grant: ReservationAccessGrant = baseGrant,
   fulfillment = Effect.void,
-  target = Effect.succeed(reservation),
+  target: Effect.Effect<
+    typeof reservation,
+    WorkspaceReservationDetailsError
+  > = Effect.succeed(reservation),
   resume = false
 ) => {
   const issueForReservation = mock(() =>
     Effect.succeed({
       grantId: grant.id,
-      accessCode: "1".repeat(7),
+      accessCode: AlgoPinSchema.make("1".repeat(7)),
       accessStartsAt: grant.accessStartsAt,
       accessEndsAt: grant.accessEndsAt,
-    } as never)
+    })
   );
   const fulfillPaidOrder = mock(() => fulfillment);
-  const confirmProviderCredentialRemoved = mock(() =>
-    Effect.succeed({ ...grant, state: "failed" as const })
+  const confirmProviderCredentialRemoved = mock(
+    (
+      _reservationId: typeof reservationId,
+      stateAfterRemoval: "expired" | "failed" = "failed"
+    ) => Effect.succeed({ ...grant, state: stateAfterRemoval })
   );
   let loadCount = 0;
   const loadGrant = mock(() =>
@@ -83,7 +91,10 @@ const runMutation = (
     result: Effect.gen(function* () {
       const administration = yield* ReservationAccessAdministration;
       return yield* resume
-        ? administration.resumeInterruptedMutation(mutation.reservationId)
+        ? administration.resumeInterruptedMutation(
+            mutation.reservationId,
+            mutation.kind
+          )
         : administration.mutate(mutation);
     }).pipe(
       Effect.provide(
@@ -123,6 +134,26 @@ describe("ReservationAccessAdministration", () => {
     expect(harness.fulfillPaidOrder).toHaveBeenCalledWith(reservationId);
     expect(harness.confirmProviderCredentialRemoved).not.toHaveBeenCalled();
   });
+
+  test.each([false, true])(
+    "refreshes issued access using the current reservation window (resumed: %s)",
+    async (resume) => {
+      const harness = runMutation(
+        { kind: "reissue", reservationId },
+        { ...baseGrant, state: "issued" },
+        Effect.void,
+        Effect.succeed(reservation),
+        resume
+      );
+      expect((await harness.result).state).toBe("issued");
+      expect(harness.issueForReservation).toHaveBeenCalledWith({
+        reservationId,
+        reservedFrom: reservation.reservedFrom,
+        reservedUntil: reservation.reservedUntil,
+      });
+      expect(harness.fulfillPaidOrder).toHaveBeenCalledWith(reservationId);
+    }
+  );
 
   test("retries a pending grant whose issuance never ran, as a restored reservation's", async () => {
     const harness = runMutation(
@@ -174,6 +205,108 @@ describe("ReservationAccessAdministration", () => {
     expect(confirmed.confirmProviderCredentialRemoved).toHaveBeenCalledWith(
       reservationId
     );
+  });
+
+  test.each([false, true])(
+    "confirms removal without reissuing if a booking was cancelled after ambiguous issuance (resumed: %s)",
+    async (resume) => {
+      const harness = runMutation(
+        {
+          kind: "confirm-provider-credential-removed",
+          providerCredentialRemoved: true,
+          reservationId,
+        },
+        {
+          ...baseGrant,
+          state: resume ? "failed" : "uncertain",
+          failureCode: resume
+            ? "provider_credential_removed"
+            : "provider_outcome_ambiguous",
+        },
+        Effect.void,
+        Effect.fail(
+          new WorkspaceReservationDetailsError({
+            reservationId,
+            errorCode: "reservation_access_unavailable",
+            message: "The booking has been cancelled.",
+          })
+        ),
+        resume
+      );
+      expect(await harness.result).toMatchObject({ state: "expired" });
+      expect(harness.issueForReservation).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([false, true])(
+    "expires access after confirmed removal for an ended confirmed booking (resumed: %s)",
+    async (resume) => {
+      const harness = runMutation(
+        {
+          kind: "confirm-provider-credential-removed",
+          providerCredentialRemoved: true,
+          reservationId,
+        },
+        {
+          ...baseGrant,
+          state: resume ? "failed" : "uncertain",
+          failureCode: resume
+            ? "provider_credential_removed"
+            : "provider_outcome_ambiguous",
+        },
+        Effect.void,
+        Effect.succeed({
+          reservedFrom: Temporal.Instant.from("2000-01-01T10:00:00Z"),
+          reservedUntil: Temporal.Instant.from("2000-01-01T12:00:00Z"),
+        }),
+        resume
+      );
+      expect(await harness.result).toMatchObject({ state: "expired" });
+      expect(harness.issueForReservation).not.toHaveBeenCalled();
+    }
+  );
+
+  test("keeps removal confirmable after a temporary eligibility read failure", async () => {
+    const mutation = {
+      kind: "confirm-provider-credential-removed",
+      providerCredentialRemoved: true,
+      reservationId,
+    } as const;
+    const uncertain = {
+      ...baseGrant,
+      state: "uncertain" as const,
+      failureCode: "provider_outcome_ambiguous",
+    };
+    const failed = runMutation(
+      mutation,
+      uncertain,
+      Effect.void,
+      Effect.fail(
+        new WorkspaceReservationDetailsError({
+          reservationId,
+          errorCode: "dotypos_reservation_load_failed",
+          message: "Fixture provider unavailable",
+        })
+      )
+    );
+    await expect(failed.result).rejects.toMatchObject({
+      reason: "retryable_failure",
+    });
+    expect(failed.confirmProviderCredentialRemoved).not.toHaveBeenCalled();
+
+    const retry = runMutation(
+      mutation,
+      uncertain,
+      Effect.void,
+      Effect.fail(
+        new WorkspaceReservationDetailsError({
+          reservationId,
+          errorCode: "reservation_access_unavailable",
+          message: "Fixture booking cancelled",
+        })
+      )
+    );
+    expect(await retry.result).toMatchObject({ state: "expired" });
   });
 
   test("returns issued access for a repeated recovery request", async () => {

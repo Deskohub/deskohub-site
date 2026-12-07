@@ -8,9 +8,9 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import type { Locale } from "@/features/i18n";
+import { isLocale, type Locale } from "@/features/i18n";
 import { languageNames } from "@/features/i18n/language-labels";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -18,7 +18,9 @@ import {
 
 let currentPathname = "/en-US/admin";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => currentPathname,
   useSearchParams: () => new URLSearchParams("status=paid"),
 }));
@@ -36,12 +38,17 @@ afterAll(async () => {
 });
 
 // The root layout provides the locale of the current route.
-const renderInRoute = (ui: ReactNode) =>
-  render(
-    <RouteLocaleProvider locale={currentPathname.split("/")[1] as Locale}>
-      {ui}
-    </RouteLocaleProvider>
+const renderInRoute = (ui: ReactNode) => {
+  const locale = currentPathname.split("/")[1];
+  if (!isLocale(locale)) {
+    throw new Error(
+      `Invalid test route locale in pathname: ${currentPathname}`
+    );
+  }
+  return render(
+    <RouteLocaleProvider locale={locale}>{ui}</RouteLocaleProvider>
   );
+};
 
 const renderShell = async (pathname: string) => {
   currentPathname = pathname;
@@ -123,6 +130,7 @@ test("groups the navigation into sections in both locales", async () => {
         ["Faktury", "/cs-CZ/admin/invoices"],
         ["Přístupové kódy", "/cs-CZ/admin/access-codes"],
         ["Administrátoři", "/cs-CZ/admin/administrators"],
+        ["Tajné údaje", "/cs-CZ/admin/secrets"],
         ["Relace CLI", "/cs-CZ/admin/cli/sessions"],
       ],
     ],
@@ -181,6 +189,7 @@ test("groups the navigation into sections in both locales", async () => {
         ["Invoices", "/en-US/admin/invoices"],
         ["Access codes", "/en-US/admin/access-codes"],
         ["Administrators", "/en-US/admin/administrators"],
+        ["Secrets", "/en-US/admin/secrets"],
         ["CLI sessions", "/en-US/admin/cli/sessions"],
       ],
     ],

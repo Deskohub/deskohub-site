@@ -1,0 +1,31 @@
+{
+  "$schema": "https://inlang.com/schema/project-settings",
+  "baseLocale": "en-US",
+  "locales": ["en-US", "cs-CZ", "de-DE", "uk-UA", "sk-SK", "vi-VN", "hi-IN"],
+  "strategy": ["url", "cookie", "preferredLanguage", "baseLocale"],
+  "modules": [
+    "https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4/dist/index.js",
+    "https://cdn.jsdelivr.net/npm/@inlang/message-lint-rule-empty-pattern@1/dist/index.js",
+    "https://cdn.jsdelivr.net/npm/@inlang/message-lint-rule-missing-translation@1/dist/index.js"
+  ],
+  "plugin.inlang.messageFormat": {
+    "pathPattern": [
+      "./messages/shell/{languageTag}.json",
+      "./messages/administration/{languageTag}.json",
+      "./messages/pass-actions/{languageTag}.json",
+      "./messages/discounts/{languageTag}.json",
+      "./messages/accounting/{languageTag}.json",
+      "./messages/access-codes/{languageTag}.json",
+      "./messages/email-campaigns/{languageTag}.json",
+      "./messages/emails/{languageTag}.json",
+      "./messages/email-automations/{languageTag}.json",
+      "./messages/email-automation-flow/{languageTag}.json",
+      "./messages/email-automation-activation/{languageTag}.json",
+      "./messages/email-automation-runs/{languageTag}.json",
+      "./messages/admin-cli/{languageTag}.json",
+      "./messages/administrators/{languageTag}.json",
+      "./messages/passes/{languageTag}.json",
+      "./messages/secrets/{languageTag}.json"
+    ]
+  }
+}

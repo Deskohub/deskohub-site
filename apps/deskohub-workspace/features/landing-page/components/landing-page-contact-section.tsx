@@ -2,15 +2,7 @@ import Link from "next/link";
 import type { Locale } from "@/features/i18n";
 import { m } from "@/features/i18n";
 import { Container } from "@/shared/components/container";
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
 import { workspaceSiteConstants } from "@/shared/utils";
 
 type LandingPageContactSectionProps = {
@@ -29,23 +21,20 @@ export function LandingPageContactSection({
   return (
     <section className="bg-[linear-gradient(180deg,#05083f_0%,#0d1258_45%,#15123e_100%)] pb-20 pt-20 sm:pb-24 sm:pt-24">
       <Container className="max-w-3xl">
-        <Card className="rounded-4xl border-white/10 bg-navy-blue text-white shadow-[0_34px_90px_-55px_rgba(0,2,79,0.9)]">
-          <CardHeader>
-            <Badge className="border-white/12 bg-white/8 text-white">
+        <div className="rounded-4xl border border-white/10 bg-navy-blue text-white shadow-panel-sm">
+          <div className="space-y-1.5 p-6 pb-4">
+            <div className="inline-flex items-center rounded-full border border-white/12 bg-white/8 px-2.5 py-1 font-semibold text-white text-xs uppercase tracking-[0.08em]">
               {m.landingNavContactLabel({}, { locale })}
-            </Badge>
-            <CardTitle
-              as="h2"
-              className="text-4xl leading-tight text-white sm:text-[2.8rem]"
-            >
+            </div>
+            <h2 className="text-4xl text-white leading-tight sm:text-5xl">
               {m.landingFooterContactTitle({}, { locale })}
-            </CardTitle>
-            <CardDescription className="text-base leading-8 text-white/74">
+            </h2>
+            <p className="text-base text-white/74 leading-8">
               {m.landingFooterContactLead({}, { locale })}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="rounded-[1.6rem] border border-white/10 bg-white/6 p-5 text-sm leading-7 text-white/78">
+            </p>
+          </div>
+          <div className="space-y-5 p-6 pt-0">
+            <div className="rounded-3xl border border-white/10 bg-white/6 p-5 text-sm leading-7 text-white/78">
               <p>
                 <a
                   href={`mailto:${contactEmail}`}
@@ -68,8 +57,8 @@ export function LandingPageContactSection({
                 </a>
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </Container>
     </section>
   );

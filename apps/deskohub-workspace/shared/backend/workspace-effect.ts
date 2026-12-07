@@ -1,20 +1,29 @@
 import { NextEffect } from "@deskohub/next-effect";
-import { NodeHttpServer } from "@effect/platform-node";
-import { waitUntil } from "@vercel/functions";
+import { toWebHandler } from "@deskohub/workspace-backend/shared/web-handler";
+import { ControlFlowPassthrough } from "@deskohub/workspace-domain/shared/backend/control-flow-passthrough";
+import type { NodeHttpServer } from "@effect/platform-node";
 import { Cause, Data, Effect, Exit, identity, Layer, Result } from "effect";
-import { HttpRouter } from "effect/http";
+import type { HttpRouter } from "effect/http";
 import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
+import {
+  keepRuntimeAliveUntil,
+  trackRuntimeWork,
+} from "@/shared/deployment/runtime-lifecycle";
 import {
   flushServerAnalytics,
   isServerAnalyticsEnabled,
 } from "./analytics/analytics-event-delivery.service";
+import { WorkspacePrerenderClockLive } from "./observability/workspace-clock";
 import {
+  exportsWorkspaceTraces,
   flushWorkspaceLogs,
+  flushWorkspaceTracesAfterResponse,
   WorkspaceObservabilityLive,
   workspaceLoggerProvider,
 } from "./observability/workspace-telemetry";
 import { runStandaloneWorkspaceEffect } from "./standalone-workspace-effect";
+import { NextRequestHeaderReaderLive } from "./utils/request-headers";
 import { withAnonymousVisitor } from "./workspace-request-context";
 
 export type WorkspaceEffectBoundary =
@@ -27,6 +36,8 @@ export type WorkspaceEffectBoundary =
 interface RunWorkspaceEffectOptions {
   readonly boundary?: WorkspaceEffectBoundary;
   readonly signal?: AbortSignal;
+  /** Use the performance clock for runs that can execute during prerender. */
+  readonly prerender?: true;
 }
 
 interface RunWorkspaceEffectOrElseOptions<B> extends RunWorkspaceEffectOptions {
@@ -79,13 +90,16 @@ const runWorkspaceExit = <A, E>(
 ) => {
   const exit = workspaceRuntime.runExit(
     effect.pipe(
+      Effect.provideService(ControlFlowPassthrough, findNextControlFlowError),
+      Effect.provide(NextRequestHeaderReaderLive),
       flushTiming === "before-settling"
         ? Effect.ensuring(flushTelemetry)
         : identity,
       Effect.annotateLogs({
         boundary: options.boundary ?? "run",
         operation,
-      })
+      }),
+      options.prerender ? Effect.provide(WorkspacePrerenderClockLive) : identity
     ),
     { signal: options.signal }
   );
@@ -93,7 +107,7 @@ const runWorkspaceExit = <A, E>(
   // once the shell is ready, so a revalidation started by a later-streamed
   // boundary can outlive the response. The suspended instance then fires
   // the run's timers on its next invocation as spurious timeouts.
-  waitUntil(exit.then(ignoreSettlement));
+  keepRuntimeAliveUntil(exit.then(ignoreSettlement));
   if (flushTiming === "after-response") {
     // Scheduled now, in the caller's request context, which the run's fibers
     // may not keep.
@@ -202,8 +216,21 @@ const causeFailures = (cause: Cause.Cause<unknown>) =>
     return [];
   });
 
+/**
+ * The Next.js control flow `cause` carries, as the error Next.js must receive:
+ * a failure holding it, or a success when `cause` carries none.
+ */
+const findNextControlFlowError = (cause: unknown) =>
+  Result.try(() => unstable_rethrow(cause));
+
 const isNextControlFlow = (cause: unknown) =>
-  Result.isFailure(Result.try(() => unstable_rethrow(cause)));
+  Result.isFailure(findNextControlFlowError(cause));
+
+/** Lets backend recovery pass Next.js control flow through to Next.js. */
+export const NextControlFlowPassthroughLive = Layer.succeed(
+  ControlFlowPassthrough,
+  findNextControlFlowError
+);
 
 /**
  * The Next.js control flow `cause` carries, such as a redirect, `notFound`,
@@ -214,43 +241,11 @@ export const findNextControlFlow = (cause: Cause.Cause<unknown>) =>
   causeFailures(cause).find(isNextControlFlow);
 
 /**
- * `cause` with each typed failure as a defect and every other reason, such as
- * interruption or Next.js control flow beside it, kept as it was.
- */
-export const failuresAsDefects = <E>(cause: Cause.Cause<E>) =>
-  Cause.fromReasons<never>(
-    cause.reasons.map((reason) =>
-      Cause.isFailReason(reason) ? Cause.makeDieReason(reason.error) : reason
-    )
-  );
-
-/**
  * Whether a fallback may answer `cause`: it is neither only interruption nor
  * carries Next.js control flow, both of which must propagate unchanged.
  */
-export const isRecoverableCause = (cause: Cause.Cause<unknown>) =>
+const isRecoverableCause = (cause: Cause.Cause<unknown>) =>
   !Cause.hasInterruptsOnly(cause) && findNextControlFlow(cause) === undefined;
-
-/**
- * Answers every failure a fallback may answer, defects included, with
- * `onFailure`. Interruption and Next.js control flow propagate, with any typed
- * failure beside them as a defect (`failuresAsDefects`), so the result never
- * fails.
- */
-export const catchRecoverableCause =
-  <B, R2>(
-    onFailure: (cause: Cause.Cause<unknown>) => Effect.Effect<B, never, R2>
-  ) =>
-  <A, E, R>(
-    self: Effect.Effect<A, E, R>
-  ): Effect.Effect<A | B, never, R | R2> =>
-    self.pipe(
-      Effect.catchCause((cause) =>
-        isRecoverableCause(cause)
-          ? onFailure(cause)
-          : Effect.failCause(failuresAsDefects(cause))
-      )
-    );
 
 export const defineWorkspaceTask =
   <Args extends readonly unknown[], A, E>(
@@ -330,6 +325,9 @@ const flushTelemetry = Effect.all(
         message: "Server analytics flush failed",
       })
     ),
+    flushWorkspaceTracesAfterResponse.pipe(
+      Effect.ignoreCause({ log: "Warn", message: "Trace flush failed" })
+    ),
   ],
   { concurrency: "unbounded", discard: true }
 );
@@ -344,7 +342,9 @@ const runTelemetryFlush = () =>
   );
 
 const sendsTelemetry = () =>
-  isServerAnalyticsEnabled || workspaceLoggerProvider() !== undefined;
+  isServerAnalyticsEnabled ||
+  workspaceLoggerProvider() !== undefined ||
+  exportsWorkspaceTraces();
 
 /**
  * Flushes the telemetry of the work `settled` stands for after the current
@@ -360,8 +360,15 @@ const flushAfterResponse = (settled: Promise<unknown>) => {
   if (Result.isFailure(enabled) || !enabled.success) return;
   const flushOnceSettled = () =>
     settled.then(runTelemetryFlush, runTelemetryFlush);
-  if (Result.isFailure(Result.try(() => after(flushOnceSettled)))) {
-    waitUntil(flushOnceSettled());
+  // Next.js runs the callback after the response; a container waits for it
+  // from then on, as Vercel's `waitUntil` does.
+  const trackedFlush = () => {
+    const flush = flushOnceSettled();
+    trackRuntimeWork(flush);
+    return flush;
+  };
+  if (Result.isFailure(Result.try(() => after(trackedFlush)))) {
+    keepRuntimeAliveUntil(flushOnceSettled());
   }
 };
 
@@ -391,25 +398,20 @@ export const toWorkspaceWebHandler = <A, E>(
     | HttpRouter.HttpRouter
     | Layer.Success<typeof NodeHttpServer.layerHttpServices>
   >
-): ((request: Request) => Promise<Response>) => {
-  // A Layer that registers routes or middleware memoizes with the router it
-  // was built for, so a memo map handlers shared would leave a later
-  // handler's router without them.
-  const memoMap = Layer.forkMemoMapUnsafe(workspaceMemoMap);
-  // Effect's web handler starts building its Layer when it's made; made on
-  // the first request, the API builds then, not when a route module loads.
-  let handler: ((request: Request) => Promise<Response>) | undefined;
-  return (request) => {
-    handler ??= HttpRouter.toWebHandler(
-      Layer.merge(api, SharedWorkspaceObservabilityLive).pipe(
-        Layer.provide(NodeHttpServer.layerHttpServices)
-      ),
-      { disableLogger: true, memoMap }
-    ).handler;
-    const response = handler(request);
-    // The handler runs outside the Workspace runtime, so it schedules the
-    // flush a run would.
-    flushAfterResponse(response);
-    return response;
-  };
-};
+): ((request: Request) => Promise<Response>) =>
+  toWebHandler(api, {
+    layer: Layer.mergeAll(
+      SharedWorkspaceObservabilityLive,
+      NextControlFlowPassthroughLive,
+      NextRequestHeaderReaderLive
+    ),
+    memoMap: workspaceMemoMap,
+    onResponse: (response) => {
+      // A container waits for the route's work before it exits, as it does
+      // for a Workspace run.
+      trackRuntimeWork(response);
+      // The handler runs outside the Workspace runtime, so it schedules the
+      // flush a run would.
+      flushAfterResponse(response);
+    },
+  });

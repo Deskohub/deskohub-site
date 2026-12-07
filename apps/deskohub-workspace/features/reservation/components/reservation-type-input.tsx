@@ -37,6 +37,8 @@ type ReservationTypeInputProps<Value extends ReservationTypeValue> = Omit<
   readonly presentation?: ReservationTypePresentation;
   readonly ref?: Ref<HTMLDivElement>;
   readonly value: Value;
+  /** The values the options offer; a change to any other value is ignored. */
+  readonly values: readonly Value[];
 };
 
 type ReservationTypeOptionProps<Value extends ReservationTypeValue> = {
@@ -67,6 +69,7 @@ export function ReservationTypeInput<Value extends ReservationTypeValue>({
   presentation,
   ref,
   value,
+  values,
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   "aria-required": ariaRequired,
@@ -80,7 +83,10 @@ export function ReservationTypeInput<Value extends ReservationTypeValue>({
       ariaRequired: ariaRequired === true || ariaRequired === "true",
       name,
       onBlur,
-      onChange: (nextValue) => onChange(nextValue as Value),
+      onChange: (nextValue) => {
+        const offered = values.find((candidate) => candidate === nextValue);
+        if (offered !== undefined) onChange(offered);
+      },
       presentation,
       value,
     }),
@@ -94,6 +100,7 @@ export function ReservationTypeInput<Value extends ReservationTypeValue>({
       onChange,
       presentation,
       value,
+      values,
     ]
   );
 
@@ -128,11 +135,11 @@ export const reservationTypeInputLayout =
 
 /** The option card grid, shared with its loading fallbacks. */
 export const reservationTypeOptionLayout =
-  "grid rounded-[1.4rem] px-4 lg:grid-rows-subgrid lg:row-span-4";
+  "grid rounded-tile px-4 lg:grid-rows-subgrid lg:row-span-4";
 
 /** The illustrated option card grid, shared with its loading fallback. */
 export const illustratedReservationTypeOptionLayout =
-  "relative isolate @container/card grid content-start grid-cols-[minmax(0,3fr)_minmax(0,2fr)] grid-rows-[auto_auto_minmax(5.625rem,auto)_auto] gap-0 overflow-hidden rounded-[1.4rem] px-4 py-5 sm:px-6 sm:py-6 lg:grid-rows-[minmax(3.75rem,auto)_auto_minmax(6.75rem,auto)_auto]";
+  "relative isolate @container/card grid content-start grid-cols-[minmax(0,3fr)_minmax(0,2fr)] grid-rows-[auto_auto_minmax(--spacing(22.5),auto)_auto] gap-0 overflow-hidden rounded-tile px-4 py-5 sm:px-6 sm:py-6 lg:grid-rows-[minmax(--spacing(15),auto)_auto_minmax(--spacing(27),auto)_auto]";
 
 export function ReservationTypeOption<Value extends ReservationTypeValue>({
   children,
@@ -173,10 +180,10 @@ export function ReservationTypeOption<Value extends ReservationTypeValue>({
         "after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-[inherit] after:border after:border-burned-orange after:content-['']",
       title: "relative z-10 col-start-1 col-end-3 row-start-1 mt-0 mb-2",
       titleText:
-        "min-w-0 flex-1 break-words text-[1.375rem] font-semibold leading-7 lg:text-2xl lg:leading-8",
+        "min-w-0 flex-1 break-words text-title-sm font-semibold leading-7 lg:text-2xl lg:leading-8",
       radio: "mt-1 h-6 w-6 border-2 sm:h-7 sm:w-7",
       priceRow:
-        "relative z-20 col-start-1 col-end-3 row-start-2 mb-2 min-w-0 break-words text-[1.75rem] normal-case leading-8 tracking-normal lg:text-[1.875rem] lg:leading-9",
+        "relative z-20 col-start-1 col-end-3 row-start-2 mb-2 min-w-0 break-words text-title normal-case leading-8 tracking-normal lg:text-[1.875rem] lg:leading-9",
       price:
         "-ml-2 min-w-0 w-fit max-w-full gap-0 break-words rounded-lg bg-white/90 px-2 py-1 backdrop-blur-[1px] group-has-[input:checked]:bg-[color:color-mix(in_srgb,var(--color-burned-orange)_8%,white)]/90",
     },
@@ -190,7 +197,7 @@ export function ReservationTypeOption<Value extends ReservationTypeValue>({
       htmlFor={inputId}
       data-reservation-type-option={value}
       className={cn(
-        "group cursor-pointer outline -outline-offset-1 outline-1 transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_44px_-28px_rgba(0,2,79,0.7)]",
+        "group cursor-pointer outline -outline-offset-1 outline-1 transition duration-200 hover:-translate-y-0.5 hover:shadow-tile-hover",
         presentationClassNames.label,
         disabled &&
           "cursor-not-allowed opacity-45 hover:translate-y-0 hover:shadow-none",
@@ -238,7 +245,7 @@ export function ReservationTypeOption<Value extends ReservationTypeValue>({
         <span
           data-reservation-type-radio-visual={value}
           className={cn(
-            "mt-1 h-4 w-4 shrink-0 rounded-full border transition",
+            "mt-1 size-4 shrink-0 rounded-full border transition",
             presentationClassNames.radio,
             isSelected
               ? "border-burned-orange bg-burned-orange shadow-[inset_0_0_0_4px_white]"

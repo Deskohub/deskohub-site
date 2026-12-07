@@ -1,7 +1,10 @@
 import "@/shared/polyfills/temporal";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
 import "@/shared/testing/workspace-test-env";
 
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, type Mock, mock, test } from "bun:test";
+import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
 import {
@@ -10,14 +13,16 @@ import {
 } from "@/features/account/backend/current-customer-account.test-utils";
 import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { sealSyntheticPayStateToken } from "@/features/checkout/backend/checkout/signed-pay-state.test-utils";
+import {
+  sealSyntheticPayStateToken,
+  syntheticPayStateOrderId,
+} from "@/features/checkout/backend/checkout/signed-pay-state.test-utils";
 import { QrPaymentRepository } from "@/features/checkout/backend/repositories/qr-payment.repository";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
+import type { ReferralService } from "@/features/referrals/referral.service";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 
@@ -45,13 +50,18 @@ const runSubmitReservation = async (options?: {
   readonly alreadyPaid?: boolean;
   readonly invalidPayState?: boolean;
   readonly bookerCustomerId?: string;
-  readonly hasSettledReferral?: ReturnType<typeof mock>;
+  readonly hasSettledReferral?: Mock<
+    (typeof ReferralService)["Service"]["hasSettledReferral"]
+  >;
 }) => {
   const { CheckoutService } = await import(
     "@/features/checkout/backend/checkout"
   );
   const { submitWorkspaceReservation } = await import(
     "./submit-workspace-reservation"
+  );
+  const { withReservationSubmitVerification } = await import(
+    "./submit-reservation-composition"
   );
   const { FioAccounts } = await import(
     "@/features/checkout/backend/fio/fio-accounts.service"
@@ -73,7 +83,8 @@ const runSubmitReservation = async (options?: {
       Effect.succeed({
         status: "redirect" as const,
         redirectUrl: "https://payments.example.test/checkout",
-        statusUrl: "/en-US/reservation/status/reservation-id",
+        statusUrl:
+          "/en-US/reservation/status/0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
       })
     );
 
@@ -84,12 +95,14 @@ const runSubmitReservation = async (options?: {
           ...testPeekedStandings.linked,
           account: {
             ...testLinkedAccount,
-            dotyposCustomerId: options.bookerCustomerId as never,
+            dotyposCustomerId: DotyposCustomerIdSchema.make(
+              options.bookerCustomerId
+            ),
           },
         }
   );
   const referrals = ReferralServiceMock({
-    hasSettledReferral: hasSettledReferral as never,
+    hasSettledReferral,
   });
   const payStateToken =
     options?.method && !options.invalidPayState
@@ -99,12 +112,16 @@ const runSubmitReservation = async (options?: {
     options?.legacyActivePayment || options?.pinnedAccountKey
       ? "pending"
       : "not_started";
-  const effect = submitWorkspaceReservation({
-    ...input,
-    payStateToken,
-    locale: options?.locale ?? input.locale,
-    ...(options?.method && { method: options.method }),
-  }).pipe(
+  const locale = options?.locale ?? input.locale;
+  const effect = withReservationSubmitVerification(
+    locale,
+    submitWorkspaceReservation({
+      ...input,
+      payStateToken,
+      locale,
+      ...(options?.method && { method: options.method }),
+    })
+  ).pipe(
     Effect.provide(
       Layer.mergeAll(
         BotProtectionServiceMock({ verifyHuman }),
@@ -132,11 +149,13 @@ const runSubmitReservation = async (options?: {
               : undefined,
         }),
         Layer.mock(QrPaymentRepository, {
-          findPaymentWindow: (orderId) =>
+          findPaymentWindow: (reservationId) =>
             Effect.succeed(
-              options?.pinnedAccountKey
+              // The pinned window belongs to the signed reservation only.
+              options?.pinnedAccountKey &&
+                reservationId === syntheticPayStateOrderId
                 ? {
-                    orderId,
+                    orderId: standaloneReservationOrderId(reservationId),
                     accountKey: options.pinnedAccountKey,
                     expiresAt: Temporal.Now.instant().add({ minutes: 1 }),
                     cardAttemptId: null,
@@ -154,15 +173,17 @@ const runSubmitReservation = async (options?: {
         }),
         Layer.mock(WorkspaceReservationRepository, {
           findById: (id) =>
-            Effect.succeed({
-              id,
-              authorAccountId: testLinkedAccount.accountId,
-              reservationState: options?.alreadyPaid ? "confirmed" : "held",
-              paymentState: options?.alreadyPaid ? "paid" : unpaidState,
-              activePaymentAttemptId: options?.legacyActivePayment
-                ? "legacy-card-attempt"
-                : null,
-            } as WorkspaceReservation),
+            Effect.succeed(
+              workspaceReservationFixture({
+                id,
+                authorAccountId: testLinkedAccount.accountId,
+                reservationState: options?.alreadyPaid ? "confirmed" : "held",
+                paymentState: options?.alreadyPaid ? "paid" : unpaidState,
+                activePaymentAttemptId: options?.legacyActivePayment
+                  ? paymentAttemptIdSchema.make("legacy-card-attempt")
+                  : null,
+              })
+            ),
         }),
         TestSealedStateKeys,
         referrals,
@@ -194,7 +215,7 @@ describe("submitWorkspaceReservation", () => {
     "returns the paid reservation to a second signed Pay tab using %s",
     async (method) => {
       const redirectUrl =
-        "/en-US/reservation/status/reservation-id?outcome=success";
+        "/en-US/reservation/status/0198c1a2-61c4-7e64-83f3-b3b69dc0dac5?outcome=success";
       const createHostedPaymentCheckout = mock(() =>
         Effect.succeed({
           status: "redirect" as const,
@@ -397,7 +418,8 @@ describe("submitWorkspaceReservation", () => {
         return {
           status: "redirect" as const,
           redirectUrl: "https://payments.example.test/checkout",
-          statusUrl: "/en-US/reservation/status/reservation-id",
+          statusUrl:
+            "/en-US/reservation/status/0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
         };
       })
     );
@@ -426,7 +448,8 @@ describe("submitWorkspaceReservation", () => {
       message: "Checkout started successfully",
       status: "redirect",
       redirectUrl: "https://payments.example.test/checkout",
-      statusUrl: "/en-US/reservation/status/reservation-id",
+      statusUrl:
+        "/en-US/reservation/status/0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
     });
   });
 
@@ -435,9 +458,10 @@ describe("submitWorkspaceReservation", () => {
       "a hosted payment",
       {
         status: "redirect",
-        orderId: "reservation-id",
+        orderId: "0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
         redirectUrl: "https://payments.example.test/checkout",
-        statusUrl: "/en-US/reservation/status/reservation-id",
+        statusUrl:
+          "/en-US/reservation/status/0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
       },
       ["message", "redirectUrl", "status", "statusUrl"],
     ],
@@ -445,8 +469,9 @@ describe("submitWorkspaceReservation", () => {
       "a paid order",
       {
         status: "redirect",
-        orderId: "reservation-id",
-        redirectUrl: "/en-US/reservation/status/reservation-id",
+        orderId: "0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
+        redirectUrl:
+          "/en-US/reservation/status/0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
         paid: true,
       },
       ["message", "paid", "redirectUrl", "status"],

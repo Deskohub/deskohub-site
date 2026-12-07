@@ -13,8 +13,8 @@ import { prerender } from "react-dom/static";
 import { m } from "@/features/administration/i18n";
 import type { loadAdministrationOperation } from "@/features/administration/page-data.server";
 import { getProviderValueLabel } from "@/features/administration/payment-presentation";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -148,7 +148,9 @@ describe("OperationAdministrationDetail", () => {
       m.administrationPaymentNotReported({}, { locale: "en-US" }),
     ]);
     // Type, result, origin, time, and amount; the reversal is not applicable.
-    expect(values.filter((value) => unreported.has(value!))).toHaveLength(5);
+    expect(
+      values.filter((value) => value !== null && unreported.has(value))
+    ).toHaveLength(5);
     expect(values).toContain(
       m.administrationOperationNotApplicable({}, { locale: "en-US" })
     );

@@ -16,9 +16,9 @@ export type NexiHostedNavigation = {
 // The new context starts with a single checkout tab. Observe top-level
 // navigation across the Pay action, including server redirects and popups
 // whose opener the app deliberately clears.
-export const observeNexiHostedNavigation = (
+export const observeNexiHostedNavigation = <R>(
   session: E2EBrowserSession,
-  launch: Effect.Effect<HostedPaymentPage, WorkspaceE2EError>
+  launch: Effect.Effect<HostedPaymentPage, WorkspaceE2EError, R>
 ) =>
   Effect.acquireUseRelease(
     session.use("observe hosted payment navigation", async (checkoutPage) => {
@@ -88,7 +88,13 @@ export const leaveNexiPageForMockFallback = ({
   timeouts,
 }: {
   readonly hostedPaymentPage: HostedPaymentPage;
-  readonly row: HostedProviderSessionRow;
+  readonly row: Pick<
+    HostedProviderSessionRow,
+    | "payment_attempt_state"
+    | "payment_state"
+    | "provider"
+    | "provider_redirect_url"
+  >;
   readonly session: E2EBrowserSession;
   readonly statusPageUrl: string;
   readonly timeouts: Pick<WorkspaceE2ETimeouts, "browserAction">;

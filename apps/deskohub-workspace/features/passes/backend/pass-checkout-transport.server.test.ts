@@ -1,0 +1,294 @@
+import "@/shared/testing/workspace-test-env";
+
+import { beforeEach, expect, mock, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
+import {
+  CallerDeletionPending,
+  CallerEmailUnverified,
+  CallerForbidden,
+  CallerUnauthenticated,
+  workspaceCacheTags,
+} from "@deskohub/workspace-rpc";
+import { ConfigProvider, Effect } from "effect";
+import { orderIdSchema } from "@/features/order";
+import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
+
+const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
+type RpcClient = Effect.Success<
+  ReturnType<typeof import("@deskohub/workspace-rpc").makeWorkspaceRpcClient>
+>;
+type CheckoutClient = Pick<
+  RpcClient,
+  | "beginEntryPackCheckout"
+  | "beginUnlimitedCheckout"
+  | "repricePassCheckout"
+  | "payPassCheckout"
+  | "refreshPassPurchaseStatus"
+>;
+
+const orderId = orderIdSchema.make("72823c14-d2de-4a19-94ec-8b70ad590242");
+const paidOrderId = orderIdSchema.make("1f0c5d0e-3f0b-4c39-9a51-0b8a8a4b7e10");
+const noEffects = { analytics: [], publications: [], fulfillments: [] };
+
+const beginEntryPack = mock<CheckoutClient["beginEntryPackCheckout"]>(() =>
+  Effect.die("not stubbed")
+);
+const beginUnlimited = mock<CheckoutClient["beginUnlimitedCheckout"]>(() =>
+  Effect.die("not stubbed")
+);
+const reprice = mock<CheckoutClient["repricePassCheckout"]>(() =>
+  Effect.die("not stubbed")
+);
+const pay = mock<CheckoutClient["payPassCheckout"]>(() =>
+  Effect.die("not stubbed")
+);
+const refresh = mock<CheckoutClient["refreshPassPurchaseStatus"]>(() =>
+  Effect.die("not stubbed")
+);
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcModule,
+  withWorkspaceRpcClient: (
+    _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
+    run: (client: CheckoutClient) => Effect.Effect<unknown, unknown>
+  ) =>
+    Effect.suspend(() =>
+      run({
+        beginEntryPackCheckout: beginEntryPack,
+        beginUnlimitedCheckout: beginUnlimited,
+        repricePassCheckout: reprice,
+        payPassCheckout: pay,
+        refreshPassPurchaseStatus: refresh,
+      })
+    ),
+}));
+const nextCache = await import("next/cache");
+mock.module("next/cache", () => ({
+  ...nextCache,
+  revalidateTag: mock(() => undefined),
+  updateTag: mock(() => undefined),
+}));
+
+const releaseModule = await import(
+  "@/features/checkout/backend/checkout/reservation-payment-transport.server"
+);
+mock.module(
+  "@/features/checkout/backend/checkout/reservation-payment-transport.server",
+  () => ({
+    ...releaseModule,
+    paymentRelease: Effect.succeed({
+      coworkPasses: true,
+      calendarSales: true,
+      customerDiscounts: true,
+      discountCodes: true,
+      referrals: true,
+    }),
+  })
+);
+const passPaymentTermsModule = await import("./pass-payment-terms.server");
+mock.module("./pass-payment-terms.server", () => ({
+  ...passPaymentTermsModule,
+  passCheckoutTerms: () => [],
+}));
+const referralModule = await import(
+  "@/features/referrals/remembered-referral.service"
+);
+mock.module("@/features/referrals/remembered-referral.service", () => ({
+  ...referralModule,
+  RememberedReferral: class extends referralModule.RememberedReferral {
+    static override browserCode = Effect.succeed(undefined);
+  },
+}));
+
+const queueOutage = new Error("queue unavailable");
+const replayQueue = mock((_publications: readonly unknown[]) =>
+  Effect.succeed(undefined)
+);
+mock.module("@/shared/backend/queue/replay-queue-publications", () => ({
+  replayQueuePublications: replayQueue,
+}));
+const captureAnalytics = mock((_events: readonly unknown[]) =>
+  Effect.succeed(undefined)
+);
+mock.module(
+  "@/features/checkout/backend/analytics/captured-payment-analytics.server",
+  () => ({ capturePaymentAnalytics: captureAnalytics })
+);
+const handlersModule = await import(
+  "@/features/checkout/backend/payment/order-payment-handlers.service"
+);
+const fulfill = mock((_orderIds: readonly string[]) =>
+  Effect.succeed(undefined)
+);
+mock.module(
+  "@/features/checkout/backend/payment/order-payment-handlers.service",
+  () => ({ ...handlersModule, fulfillPassPurchases: fulfill })
+);
+
+const {
+  beginEntryPackCheckoutWithTransport,
+  beginUnlimitedCheckoutWithTransport,
+  loadPassPurchaseStatusRemotely,
+  payPassCheckoutWithTransport,
+  repricePassCheckoutWithTransport,
+} = await import("./pass-checkout-transport.server");
+
+const rpcTransport = ConfigProvider.layer(
+  ConfigProvider.fromEnvRecord({
+    VERCEL_ENV: "production",
+    WORKSPACE_PASSES_TRANSPORT: "rpc",
+  })
+);
+const run = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.runPromise(
+    effect.pipe(
+      Effect.provideService(CurrentWorkspaceRequestHeaders, new Headers()),
+      Effect.provide(rpcTransport)
+    )
+  );
+
+const steps = {
+  beginEntryPack: () =>
+    beginEntryPackCheckoutWithTransport({
+      orderId,
+      locale: "en-US",
+      product: { kind: "entry-pack", tier: "open-space", size: 5 },
+      buyerEmail: testEmailAddress("pass-buyer"),
+    }),
+  beginUnlimited: () =>
+    beginUnlimitedCheckoutWithTransport({
+      orderId,
+      locale: "en-US",
+      selection: {
+        tier: "reserved-desk",
+        startDate: "2026-06-10",
+      },
+      buyerEmail: testEmailAddress("pass-buyer"),
+    }),
+  reprice: () =>
+    repricePassCheckoutWithTransport({
+      orderId,
+      locale: "en-US",
+      productKind: "entry-pack",
+      displayedPriceFingerprint: "a".repeat(64),
+    }),
+  pay: () =>
+    payPassCheckoutWithTransport({
+      orderId,
+      locale: "en-US",
+      productKind: "entry-pack",
+      accepted: true,
+      acceptedDocuments: [],
+    }),
+};
+const refuseEveryStep = (
+  error:
+    | CallerUnauthenticated
+    | CallerDeletionPending
+    | CallerEmailUnverified
+    | CallerForbidden
+) => {
+  beginEntryPack.mockImplementationOnce(() => Effect.fail(error));
+  beginUnlimited.mockImplementationOnce(() => Effect.fail(error));
+  reprice.mockImplementationOnce(() => Effect.fail(error));
+  pay.mockImplementationOnce(() => Effect.fail(error));
+};
+
+beforeEach(() => {
+  for (const spy of [replayQueue, captureAnalytics, fulfill, refresh]) {
+    spy.mockClear();
+  }
+});
+
+test.each([
+  new CallerUnauthenticated(),
+  new CallerDeletionPending(),
+  new CallerEmailUnverified(),
+])("answers every step refused with $_tag as signed out", async (error) => {
+  refuseEveryStep(error);
+  for (const step of Object.values(steps)) {
+    expect(await run(step())).toEqual({ status: "signed_out" });
+  }
+});
+
+// On this deployment a review account has no Dotypos customer, so Continue
+// asks for a buyer profile, and it owns no order to reprice or pay.
+test("answers a review account as this deployment's purchase does", async () => {
+  refuseEveryStep(new CallerForbidden());
+  expect(await run(steps.beginEntryPack())).toEqual({
+    status: "purchase_error",
+    reason: "buyer-profile-required",
+  });
+  expect(await run(steps.beginUnlimited())).toEqual({
+    status: "purchase_error",
+    reason: "buyer-profile-required",
+  });
+  expect(await run(steps.reprice())).toEqual({
+    status: "purchase_error",
+    reason: "unavailable",
+  });
+  expect(await run(steps.pay())).toEqual({
+    status: "purchase_error",
+    reason: "unavailable",
+  });
+});
+
+test("delivers paid passes when the queue replay fails", async () => {
+  pay.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: {
+        checkout: { status: "purchase_error", reason: "unavailable" },
+        ...noEffects,
+        fulfillments: [paidOrderId],
+      },
+      invalidated: [],
+    })
+  );
+  replayQueue.mockImplementationOnce(() => Effect.fail(queueOutage));
+  const outcome = await run(Effect.flip(steps.pay()));
+  expect(outcome).toBe(queueOutage);
+  expect(captureAnalytics).toHaveBeenCalledTimes(1);
+  expect(fulfill).toHaveBeenCalledWith([paidOrderId]);
+});
+
+test("re-reads the status after delivering a settled payment", async () => {
+  refresh
+    .mockImplementationOnce(() =>
+      Effect.succeed({
+        result: {
+          status: { status: "not_found" },
+          ...noEffects,
+          fulfillments: [orderId],
+        },
+        invalidated: [workspaceCacheTags.reservations],
+      })
+    )
+    .mockImplementationOnce(() =>
+      Effect.succeed({
+        result: { status: { status: "sign_in" }, ...noEffects },
+        invalidated: [],
+      })
+    );
+  const status = await run(
+    loadPassPurchaseStatusRemotely(orderId, "site", "en-US", undefined)
+  );
+  expect(status).toEqual({
+    status: { status: "sign_in" },
+    invalidated: [workspaceCacheTags.reservations],
+  });
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(fulfill).toHaveBeenNthCalledWith(1, [orderId]);
+});
+
+test("reads the status once when no payment settled", async () => {
+  refresh.mockImplementationOnce(() =>
+    Effect.succeed({
+      result: { status: { status: "not_found" }, ...noEffects },
+      invalidated: [],
+    })
+  );
+  await run(
+    loadPassPurchaseStatusRemotely(orderId, "site", "en-US", undefined)
+  );
+  expect(refresh).toHaveBeenCalledTimes(1);
+});

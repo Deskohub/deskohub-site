@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { Locale } from "@/features/i18n";
-import { cn } from "@/shared/utils";
+import { cn, type VariableStyle } from "@/shared/utils";
 import { formatWeekday } from "@/shared/utils/date-time-format";
 import type {
   AdministrationReservationActivity,
@@ -31,16 +31,14 @@ export const getReservationActivityCountAppearance = (
   count: number
 ): ReservationActivityDayAppearance => {
   const intensity = getReservationActivityIntensity(count);
-  return intensity === 0
-    ? { className: emptyDayClassName }
-    : {
-        className: "bg-aquamarine-green/(--reservation-activity-intensity)",
-        style: {
-          "--reservation-activity-intensity": `${
-            Math.round(intensity * 1000) / 10
-          }%`,
-        } as CSSProperties,
-      };
+  if (intensity === 0) return { className: emptyDayClassName };
+  const style: VariableStyle<"reservation-activity-intensity"> = {
+    "--reservation-activity-intensity": `${Math.round(intensity * 1000) / 10}%`,
+  };
+  return {
+    className: "bg-aquamarine-green/(--reservation-activity-intensity)",
+    style,
+  };
 };
 
 const emptyDayClassName = "bg-navy-blue/[0.035]";
@@ -178,7 +176,7 @@ function ReservationActivityGrid<
       <div className="mb-1 grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2">
         <span />
         <div
-          className="grid gap-px text-[0.5rem] text-navy-blue/55 @lg:gap-0.5 @lg:text-[0.625rem] @3xl:gap-1 @3xl:text-xs"
+          className="grid gap-px text-calendar-axis text-navy-blue/55 @lg:gap-0.5 @lg:text-calendar-axis-wide @3xl:gap-1 @3xl:text-xs"
           style={gridStyle}
         >
           {weekStarts.map((weekStart, week) => (
@@ -201,7 +199,7 @@ function ReservationActivityGrid<
       <div className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2">
         <div
           aria-hidden="true"
-          className="grid grid-rows-7 gap-px text-[0.5rem] leading-none text-navy-blue/55 @lg:gap-0.5 @lg:text-[0.625rem] @3xl:gap-1 @3xl:text-xs"
+          className="grid grid-rows-7 gap-px text-calendar-axis leading-none text-navy-blue/55 @lg:gap-0.5 @lg:text-calendar-axis-wide @3xl:gap-1 @3xl:text-xs"
         >
           <span>{formatWeekday({ isoDay: 1, locale })}</span>
           <span />

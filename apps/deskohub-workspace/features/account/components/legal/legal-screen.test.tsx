@@ -49,7 +49,9 @@ const routerRefresh = mock(() => undefined);
 type MarketingActionInput = { readonly context: string };
 type MarketingActionResult = { readonly data?: unknown };
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   unstable_rethrow: () => undefined,
   useRouter: () => ({ refresh: routerRefresh }),
 }));
@@ -276,7 +278,8 @@ test.each(["en-US", "cs-CZ"] as const)(
       name: m.marketingPreferencesFormRowTitle({}, { locale }),
     });
     expect(marketingSwitch.getAttribute("aria-checked")).toBe("true");
-    expect((marketingSwitch as HTMLButtonElement).disabled).toBe(false);
+    expect(marketingSwitch).toBeInstanceOf(HTMLButtonElement);
+    expect(marketingSwitch.hasAttribute("disabled")).toBe(false);
 
     // The signed-in account's data export follows the preference group as
     // its own region, never inside it.

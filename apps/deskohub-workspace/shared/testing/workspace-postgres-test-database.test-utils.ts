@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+import { workspaceMigrationsFolder } from "@deskohub/workspace-backend/db/migrations-folder";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import {
@@ -11,6 +11,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Schema,
 } from "effect";
 import { SqlClient, type SqlConnection } from "effect/sql";
 import type { Pool } from "pg";
@@ -23,7 +24,10 @@ import {
 } from "@/db/database-client";
 import { databasePoolTimeouts } from "@/db/database-pool-timeouts";
 import { openDatabasePool } from "@/shared/testing/workspace-database-pool.test-utils";
-import { createScratchPostgresDatabase } from "./postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "./postgres-scratch-database.test-utils";
 import { fixtureReservationAuthorId } from "./workspace-fixtures.test-utils";
 
 const testStatementTimeoutMillis = 30_000;
@@ -55,7 +59,7 @@ const connectWorkspacePostgres = async (
   });
 
   const failClosed = async (step: string, cause: unknown): Promise<never> => {
-    await pool.end().catch(() => {});
+    await endPoolConnections(pool).catch(() => {});
     throw new Error(
       `WORKSPACE_TEST_DATABASE_URL is configured but the disposable Postgres test database ${step}.`,
       { cause }
@@ -70,9 +74,7 @@ const connectWorkspacePostgres = async (
 
   try {
     await migrate(drizzle({ client: pool }), {
-      migrationsFolder: fileURLToPath(
-        new URL("../../db/migrations", import.meta.url)
-      ),
+      migrationsFolder: workspaceMigrationsFolder,
     });
   } catch (cause) {
     return failClosed("migration failed", cause);
@@ -98,7 +100,7 @@ const connectWorkspacePostgres = async (
       try {
         await databasePool.close();
       } finally {
-        await pool.end();
+        await endPoolConnections(pool);
       }
     },
   };
@@ -116,6 +118,20 @@ const connectConfiguredWorkspacePostgres = async () => {
 export const connectWorkspacePostgresTestDatabase =
   (): Promise<WorkspacePostgresTestDatabase | null> =>
     (connection ??= connectConfiguredWorkspacePostgres());
+
+/**
+ * `database` from `connectWorkspacePostgresTestDatabase` or
+ * `createWorkspacePostgresSuiteDatabase`, for a suite that
+ * `describe.skipIf(!database)` skips when no test database is configured.
+ */
+export const requireTestDatabase = <Database>(
+  database: Database | null
+): Database => {
+  if (database === null) {
+    throw new Error("No test database: set WORKSPACE_TEST_DATABASE_URL");
+  }
+  return database;
+};
 
 /**
  * A test database no other suite uses. Helpers whose subject reads or writes
@@ -204,18 +220,38 @@ export interface HeldDatabaseConnection {
   readonly pool: DatabasePool;
   /** The held transaction's level, which `withHeldTransaction` joins. */
   readonly context: Context.Context<never>;
-  readonly query: <Row>(
-    sql: string,
-    params?: ReadonlyArray<unknown>
-  ) => Promise<{ readonly rows: Row[]; readonly rowCount: number | null }>;
+  readonly query: HeldQuery;
   /** Rolls the transaction back if the test has not ended it. */
   readonly release: () => Promise<void>;
 }
 
-type NativeResult = {
-  readonly rows: ReadonlyArray<unknown>;
+interface HeldQueryResult<Row> {
+  readonly rows: ReadonlyArray<Row>;
   readonly rowCount: number | null;
-};
+}
+
+/**
+ * Runs a statement inside the held transaction. Rows stay untyped unless the
+ * caller passes `row`, the schema each row decodes with.
+ */
+interface HeldQuery {
+  (
+    sql: string,
+    params?: ReadonlyArray<unknown>
+  ): Promise<HeldQueryResult<unknown>>;
+  <Row extends Schema.Decoder<unknown>>(
+    sql: string,
+    params: ReadonlyArray<unknown>,
+    row: Row
+  ): Promise<HeldQueryResult<Row["Type"]>>;
+}
+
+const decodeNativeResult = Schema.decodeUnknownSync(
+  Schema.Struct({
+    rows: Schema.Array(Schema.Unknown),
+    rowCount: Schema.NullOr(Schema.Number),
+  })
+);
 
 class HeldRollback extends Data.TaggedError("HeldRollback") {}
 
@@ -276,26 +312,48 @@ export const holdDatabaseConnection = async (database: {
       throw Cause.squash(exit.cause);
     }
   };
-  return {
-    pool,
-    context,
-    query: async <Row>(sql: string, params: ReadonlyArray<unknown> = []) => {
-      const statement = sql.trim().toLowerCase();
-      if (statement === "begin") return { rows: [], rowCount: null };
-      if (statement === "commit" || statement === "rollback") {
-        await end(statement);
-        return { rows: [], rowCount: null };
-      }
-      // Rejects with the driver's error, which carries the server's fields
-      // (`code`, `constraint`) as node-postgres errors do.
-      const { rows, rowCount } = (await Effect.runPromise(
+  async function query(
+    sql: string,
+    params?: ReadonlyArray<unknown>
+  ): Promise<HeldQueryResult<unknown>>;
+  async function query<Row extends Schema.Decoder<unknown>>(
+    sql: string,
+    params: ReadonlyArray<unknown>,
+    row: Row
+  ): Promise<HeldQueryResult<Row["Type"]>>;
+  async function query(
+    sql: string,
+    params: ReadonlyArray<unknown> = [],
+    row?: Schema.Decoder<unknown>
+  ): Promise<HeldQueryResult<unknown>> {
+    const statement = sql.trim().toLowerCase();
+    if (statement === "begin") return { rows: [], rowCount: null };
+    if (statement === "commit" || statement === "rollback") {
+      await end(statement);
+      return { rows: [], rowCount: null };
+    }
+    // Rejects with the driver's error, which carries the server's fields
+    // (`code`, `constraint`) as node-postgres errors do.
+    const { rows, rowCount } = decodeNativeResult(
+      await Effect.runPromise(
         Effect.mapError(
           connection.executeRaw(sql, params),
           (error) => error.reason.cause
         )
-      )) as NativeResult;
-      return { rows: [...rows] as Row[], rowCount };
-    },
+      )
+    );
+    return {
+      rows:
+        row === undefined
+          ? rows
+          : Schema.decodeUnknownSync(Schema.Array(row))(rows),
+      rowCount,
+    };
+  }
+  return {
+    pool,
+    context,
+    query,
     release: async () => {
       if (!Deferred.isDoneUnsafe(ending)) await end("rollback");
     },

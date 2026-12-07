@@ -43,6 +43,7 @@ const { UnsavedChangesProvider, useUnsavedChanges } = await import(
   "./unsaved-changes-guard"
 );
 const { GuardedLink } = await import("./guarded-link");
+const { Button } = await import("./ui/button");
 
 const originalConfirm = window.confirm;
 let confirmMock: ReturnType<typeof mock>;
@@ -150,4 +151,25 @@ test("allows exact-page and hash-only links without confirmation", () => {
 
   expect(callerCalls).toBe(2);
   expect(confirmMock).not.toHaveBeenCalled();
+});
+
+test("a guarded link stays mounted and defers the navigation guard while loading", () => {
+  const markup = (loading: boolean) =>
+    withProvider(
+      <Button asChild loading={loading}>
+        <GuardedLink href="/next">Next</GuardedLink>
+      </Button>
+    );
+  const view = render(markup(false));
+  const link = view.getByRole("link");
+  view.rerender(markup(true));
+  expect(view.getByRole("link")).toBe(link);
+  expect(link.getAttribute("aria-disabled")).toBe("true");
+  expect(invokeNavigate().prevented).toBe(true);
+  expect(confirmMock).not.toHaveBeenCalled();
+
+  view.rerender(markup(false));
+  expect(view.getByRole("link")).toBe(link);
+  expect(invokeNavigate().prevented).toBe(true);
+  expect(confirmMock).toHaveBeenCalledTimes(1);
 });

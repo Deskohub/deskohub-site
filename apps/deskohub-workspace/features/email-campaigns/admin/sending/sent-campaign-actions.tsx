@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import type { CampaignId } from "../../campaign-identifiers";
 import { useCampaignOperation } from "../use-campaign-operation";
 import { campaignSendingFailureCopy } from "./campaign-sending-failure";
@@ -123,11 +123,13 @@ export function SentCampaignActions({
 }
 
 function RetryUndeliveredButton({
+  loading,
   busy,
   locale,
   onClick,
   retrying,
 }: {
+  readonly loading?: boolean;
   readonly busy: boolean;
   readonly locale: Locale;
   readonly onClick: () => void;
@@ -135,6 +137,7 @@ function RetryUndeliveredButton({
 }) {
   return (
     <Button
+      loading={loading}
       disabled={busy}
       onClick={onClick}
       size="sm"
@@ -150,18 +153,26 @@ function RetryUndeliveredButton({
 }
 
 function DuplicateCampaignButton({
+  loading,
   busy,
   duplicating,
   locale,
   onClick,
 }: {
+  readonly loading?: boolean;
   readonly busy: boolean;
   readonly duplicating: boolean;
   readonly locale: Locale;
   readonly onClick: () => void;
 }) {
   return (
-    <Button disabled={busy} onClick={onClick} size="sm" type="button">
+    <Button
+      loading={loading}
+      disabled={busy}
+      onClick={onClick}
+      size="sm"
+      type="button"
+    >
       <Copy aria-hidden className="size-4" />
       {duplicating
         ? m.emailCampaignsSentDuplicating({}, { locale })

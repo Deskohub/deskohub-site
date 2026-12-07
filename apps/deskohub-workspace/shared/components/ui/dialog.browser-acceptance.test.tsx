@@ -20,6 +20,7 @@ beforeAll(async () => {
     Bun.build({
       entrypoints: [join(import.meta.dir, "dialog.browser-harness.tsx")],
       target: "browser",
+      define: { "process.env": JSON.stringify({ NODE_ENV: "production" }) },
     }),
     compileWorkspaceAppStyles(),
   ]);
@@ -141,6 +142,227 @@ test.skipIf(!chromiumAvailable)(
         await page.keyboard.press("Escape");
         await expectInBrowser(panel).toHaveCount(0);
       }
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "a busy composed trigger keeps its size and a busy summary stays closed",
+  async () => {
+    await withPage(async (page) => {
+      const idle = page.locator("[data-test-id=idle-trigger]");
+      const loading = page.locator("[data-test-id=loading-trigger]");
+      await expectInBrowser(loading).toBeDisabled();
+      await expectInBrowser(loading).toHaveAttribute("aria-haspopup", "dialog");
+      const idleBox = await idle.boundingBox();
+      const loadingBox = await loading.boundingBox();
+      expect(idleBox).not.toBeNull();
+      expect(loadingBox).not.toBeNull();
+      expect(loadingBox?.width).toBe(idleBox?.width);
+      expect(loadingBox?.height).toBe(idleBox?.height);
+
+      const enabledAppearance = await idle.evaluate((button) => {
+        const { backgroundColor, backgroundImage, boxShadow, color } =
+          getComputedStyle(button);
+        return { backgroundColor, backgroundImage, boxShadow, color };
+      });
+      const busyAppearance = await loading.evaluate((button) => {
+        const { backgroundColor, backgroundImage, boxShadow, color } =
+          getComputedStyle(button);
+        return { backgroundColor, backgroundImage, boxShadow, color };
+      });
+      expect(busyAppearance).toEqual(enabledAppearance);
+      await expectInBrowser(loading).toHaveCSS("opacity", "1");
+      await expectInBrowser(loading).toHaveCSS("pointer-events", "none");
+      await expectInBrowser(loading).toHaveCSS(
+        "-webkit-text-fill-color",
+        "rgba(0, 0, 0, 0)"
+      );
+      await expectInBrowser(loading.locator("span")).toHaveCSS("opacity", "0");
+
+      const die = loading.locator("svg[data-button-loading-die]");
+      await expectInBrowser(die).toBeVisible();
+      const dieBox = await die.boundingBox();
+      if (!(dieBox && loadingBox)) throw new Error("Missing loading indicator");
+      expect(dieBox.height).toBeCloseTo(loadingBox.height * 0.7, 1);
+      expect(dieBox.x + dieBox.width / 2).toBeCloseTo(
+        loadingBox.x + loadingBox.width / 2,
+        1
+      );
+      expect(dieBox.y + dieBox.height / 2).toBeCloseTo(
+        loadingBox.y + loadingBox.height / 2,
+        1
+      );
+
+      await page
+        .locator("details > summary[data-button-loading]")
+        .first()
+        .click({ force: true });
+      await expectInBrowser(
+        page.locator("details").first()
+      ).not.toHaveAttribute("open");
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "a focused trigger that becomes busy allows Tab and Shift+Tab",
+  async () => {
+    await withPage(async (page) => {
+      const fixture = page.locator("[data-test-id=loading-focus]");
+      const summary = fixture.locator("summary");
+      await summary.focus();
+      await expectInBrowser(summary).toHaveAttribute("aria-busy", "true");
+      await expectInBrowser(summary).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expectInBrowser(
+        fixture.locator("[data-test-id=after-trigger]")
+      ).toBeFocused();
+      await summary.focus();
+      await page.keyboard.press("Shift+Tab");
+      await expectInBrowser(
+        fixture.locator("[data-test-id=before-trigger]")
+      ).toBeFocused();
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "the die stays centered on the field button at the compact breakpoint",
+  async () => {
+    await withPage(async (page) => {
+      const control = page.getByRole("button", { name: "Calendar" });
+      await expectInBrowser(control).toHaveCSS("width", "176px");
+      const geometry = await control.evaluate((button) => {
+        const die = button.querySelector("[data-button-loading-die]");
+        if (!die) throw new Error("Missing loading indicator");
+        return {
+          position: getComputedStyle(button).position,
+          centerY: Number.parseFloat(getComputedStyle(die).top),
+          height: button.clientHeight,
+        };
+      });
+      expect(geometry.position).toBe("relative");
+      expect(geometry.centerY).toBe(geometry.height / 2);
+    });
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "slotted inputs keep their width and center the die when loading",
+  async () => {
+    for (const width of [375, 1280]) {
+      await withPage(async (page) => {
+        await page.setViewportSize({ width, height: 900 });
+        const inputs = page.locator('input[type="button"]');
+        await expectInBrowser(inputs).toHaveCount(2);
+        const idle = await inputs.evaluateAll((elements) =>
+          elements.map((element) => element.getBoundingClientRect().width)
+        );
+        expect(idle[0]).toBe(400);
+        if (width === 375) {
+          expect(idle[1]).toBe(400);
+        } else {
+          expect(idle[1]).toBeLessThan(400);
+        }
+        await page
+          .getByRole("button", { name: "Toggle slotted controls" })
+          .click();
+        const dies = page.locator("[data-button-loading-input] svg");
+        const expectCenteredDies = async () => {
+          for (const [index, idleWidth] of idle.entries()) {
+            await expectInBrowser(inputs.nth(index)).toBeDisabled();
+            await expectInBrowser(dies.nth(index)).toBeVisible();
+            await expectInBrowser
+              .poll(async () => {
+                const control = await inputs.nth(index).boundingBox();
+                const die = await dies.nth(index).boundingBox();
+                if (!(control && die))
+                  throw new Error("Missing input or loading die");
+                expect(control.width).toBeCloseTo(idleWidth, 1);
+                expect(die.width).toBeCloseTo(22, 1);
+                expect(die.height).toBeCloseTo(22, 1);
+                return Math.hypot(
+                  die.x + die.width / 2 - control.x - control.width / 2,
+                  die.y + die.height / 2 - control.y - control.height / 2
+                );
+              })
+              .toBeLessThan(1);
+          }
+        };
+        await expectCenteredDies();
+        const firstInput = await inputs.first().boundingBox();
+        await page.locator("section details > summary").click();
+        const movedInput = await inputs.first().boundingBox();
+        expect(movedInput?.y).toBeGreaterThan(firstInput?.y ?? 0);
+        await expectCenteredDies();
+      });
+    }
+  }
+);
+
+test.skipIf(!chromiumAvailable)(
+  "focused slotted links stay mounted and block activation while loading",
+  async () => {
+    for (const id of ["loading-anchor", "loading-router-link"]) {
+      await withPage(async (page) => {
+        const link = page.locator(`[data-test-id=${id}]`);
+        const toggle = page.getByRole("button", {
+          name: "Toggle slotted controls",
+        });
+        await link.focus();
+        const original = await link.elementHandle();
+        if (!original) throw new Error("Missing slotted link");
+        // Resolve loading without moving focus to the fixture toggle.
+        await toggle.evaluate((button) => button.click());
+        await expectInBrowser(link).toHaveAttribute("aria-disabled", "true");
+        await expectInBrowser(link).toHaveAttribute("aria-busy", "true");
+        await expectInBrowser(link).toBeFocused();
+        await page.keyboard.press("Enter");
+        for (const event of [
+          newEvent("click"),
+          newEvent("click", { ctrlKey: true }),
+          newEvent("auxclick", { button: 1 }),
+        ]) {
+          expect(
+            await link.evaluate(
+              (anchor, { type, init }) =>
+                anchor.dispatchEvent(new MouseEvent(type, init)),
+              event
+            )
+          ).toBe(false);
+        }
+        expect(page.url()).toBe("about:blank");
+        await toggle.evaluate((button) => button.click());
+        await expectInBrowser(link).not.toHaveAttribute("aria-busy");
+        await expectInBrowser(link).toBeFocused();
+        expect(
+          await original.evaluate((anchor) => anchor === document.activeElement)
+        ).toBe(true);
+      });
+    }
+  }
+);
+
+function newEvent(type: string, init?: MouseEventInit) {
+  return { type, init: { bubbles: true, cancelable: true, ...init } };
+}
+
+test.skipIf(!chromiumAvailable)(
+  "a loading die stays still with reduced motion and animates when allowed",
+  async () => {
+    await withPage(async (page) => {
+      const die = page.locator(
+        "[data-test-id=loading-trigger] [data-button-loading-die]"
+      );
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expectInBrowser(die.locator(":scope > path")).toBeVisible();
+
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const face = die.locator("g path").first();
+      await expectInBrowser(face).toBeVisible();
+      const firstFrame = await face.getAttribute("d");
+      await expectInBrowser(face).not.toHaveAttribute("d", firstFrame ?? "");
     });
   }
 );

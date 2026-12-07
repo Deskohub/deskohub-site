@@ -34,7 +34,7 @@ export function ReferralScreen({
           title={m.accountReferralsCountTitle({}, { locale })}
         >
           <p
-            className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950"
+            className="rounded-2xl border border-warning-border bg-warning-surface px-4 py-3 text-sm leading-6 text-warning-strong"
             role="status"
           >
             {m.accountReferralsSummaryUnavailable({}, { locale })}
@@ -78,7 +78,7 @@ export function ReferralScreen({
               {eligible}
             </span>
             <span
-              className="text-2xl font-semibold tabular-nums text-[#64748b]"
+              className="text-2xl font-semibold tabular-nums text-subtle-foreground"
               id="account-referrals-total-count"
             >
               / {total}
@@ -88,7 +88,7 @@ export function ReferralScreen({
             {m.accountReferralsCountSummary({ eligible, total }, { locale })}
           </p>
           {summary.inviteeCount === 0 && (
-            <p className="mt-3 text-sm leading-6 text-[#51627c] @xl:mt-5">
+            <p className="mt-3 text-sm leading-6 text-ink-subdued @xl:mt-5">
               {m.accountReferralsCountEmpty({}, { locale })}
             </p>
           )}
@@ -133,7 +133,7 @@ export function ReferralScreen({
             </ul>
           ) : (
             <p
-              className="mt-3 text-sm leading-6 text-[#51627c] @xl:mt-5"
+              className="mt-3 text-sm leading-6 text-ink-subdued @xl:mt-5"
               data-state="empty"
               id="account-referrals-savings"
             >
@@ -157,7 +157,7 @@ export function ReferralScreen({
             value={summary.code}
           >
             <code
-              className="block break-all text-lg font-semibold tracking-wide text-[#344258]"
+              className="block break-all text-lg font-semibold tracking-wide text-ink"
               id="account-referrals-code"
             >
               {summary.code}
@@ -197,7 +197,7 @@ export function ReferralScreen({
         size="compact"
         title={m.accountReferralsHowTitle({}, { locale })}
       >
-        <ul className="m-0 min-w-0 list-disc space-y-3 pl-5 text-sm leading-6 text-[#344258] marker:text-[#8291a6]">
+        <ul className="m-0 min-w-0 list-disc space-y-3 pl-5 text-sm leading-6 text-ink marker:text-list-marker">
           <li>
             {m.accountReferralsHowInvite(
               {

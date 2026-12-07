@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { isSyntheticE2EEmailRecipient } from "@deskohub/workspace-backend/features/account/auth/magic-link-policy";
 import { Schema } from "effect";
 import { makeWorkspaceE2EEnvironment } from "../e2e-env";
 import { validE2ERuntimeEnvironment } from "../e2e-env.test-fixture";
@@ -17,7 +18,7 @@ import {
 } from "./config";
 
 const runId = (value: string): WorkspaceE2ERunId =>
-  Schema.decodeUnknownSync(workspaceE2ERunIdSchema)(value);
+  Schema.decodeSync(workspaceE2ERunIdSchema)(value);
 
 const makeAccountEnvironment = (
   overrides: Readonly<Record<string, string | undefined>> = {}
@@ -33,7 +34,8 @@ describe("workspace account e2e configuration", () => {
   test("fails closed before account cases when the Vercel log-read token is absent", () => {
     expect(() =>
       getAccountE2EConfig(
-        makeAccountEnvironment({ WORKSPACE_E2E_VERCEL_TOKEN: undefined })
+        makeAccountEnvironment({ WORKSPACE_E2E_VERCEL_TOKEN: undefined }),
+        runId("1234567890-2")
       )
     ).toThrow("WORKSPACE_E2E_VERCEL_TOKEN is required");
   });
@@ -41,7 +43,8 @@ describe("workspace account e2e configuration", () => {
   test("fails closed before account cases when the Vercel project id is absent", () => {
     expect(() =>
       getAccountE2EConfig(
-        makeAccountEnvironment({ WORKSPACE_E2E_VERCEL_PROJECT: undefined })
+        makeAccountEnvironment({ WORKSPACE_E2E_VERCEL_PROJECT: undefined }),
+        runId("1234567890-2")
       )
     ).toThrow("WORKSPACE_E2E_VERCEL_PROJECT is required");
   });
@@ -50,7 +53,8 @@ describe("workspace account e2e configuration", () => {
     getAccountE2EConfig(
       makeAccountEnvironment({
         VERCEL_AUTOMATION_BYPASS_SECRET: "bypass-secret-value",
-      })
+      }),
+      runId("1234567890-2")
     );
 
     expect(redact("probe bypass-secret-value tail")).toBe(
@@ -59,11 +63,25 @@ describe("workspace account e2e configuration", () => {
   });
 
   test("registers the Vercel log-read token with the process redactor", () => {
-    getAccountE2EConfig(makeAccountEnvironment());
+    getAccountE2EConfig(makeAccountEnvironment(), runId("1234567890-2"));
 
     expect(redact("token vercel-log-read-token tail")).toBe(
       "token [redacted] tail"
     );
+  });
+
+  test("bounds long recipient local parts and preserves distinct labels", () => {
+    const id = runId("a".repeat(64));
+    const label = "a".repeat(64);
+    const recipient = makeWorkspaceE2EAccountRecipientForRunId(id, label);
+
+    expect(recipient.split("@")[0]).toHaveLength(64);
+    expect(isSyntheticE2EEmailRecipient(recipient)).toBe(true);
+    expect(makeWorkspaceE2EAccountRecipientForRunId(id, label)).toBe(recipient);
+    expect(makeWorkspaceE2EAccountRecipientForRunId(id, `${label}b`)).not.toBe(
+      recipient
+    );
+    expect(redact(recipient)).toBe("[redacted]");
   });
 
   test("derives unique synthetic recipients and registers them for redaction", () => {

@@ -1,7 +1,4 @@
-import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-/** `seating_map`: table assignment from the seating map. */
-export class SeatingMapReleaseGate extends ReleaseGate<SeatingMapReleaseGate>()(
-  "@deskohub-workspace/reservation/SeatingMapReleaseGate",
-  "seating_map"
-) {}
+export { SeatingMapReleaseGate } from "@deskohub/workspace-backend/features/reservation/backend/seating-map-release-gate";

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Effect, Layer, Option } from "effect";
+import { Effect, Option } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { requireVerifiedSession } from "@/features/account/backend/verified-customer-session";
 import type { Locale } from "@/features/i18n";
@@ -11,9 +11,9 @@ import type { WorkspaceReservationId } from "@/features/reservation/persistence-
 import type { WithdrawableContractRef } from "@/features/withdrawal/withdrawable-contract";
 import type { ContractWithdrawalEntry } from "@/features/withdrawal/withdrawal-read-model";
 import { WithdrawalRepository } from "./withdrawal.repository";
-import { WithdrawalService } from "./withdrawal.service";
 import { WithdrawalReleaseGate } from "./withdrawal-release-gate";
 import { WithdrawalReleaseGateRequest } from "./withdrawal-release-gate.server";
+import { quoteWithdrawalWithTransport } from "./withdrawal-transport.server";
 
 /**
  * Whether the signed-in customer can withdraw from this reservation now: the
@@ -35,25 +35,16 @@ const isWithdrawalOffered = Effect.fn("withdrawal.entry.offered")(
     ) {
       return false;
     }
-    const user = yield* requireVerifiedSession;
-    const withdrawals = yield* WithdrawalService;
-    yield* withdrawals.quote({
-      accountId: user.accountId,
-      locale: input.locale,
-      contract: input.contract,
-    });
-    return true;
+    const quoted = yield* quoteWithdrawalWithTransport(
+      input.locale,
+      input.contract
+    );
+    return quoted.status === "available";
   },
   (effect) =>
     effect.pipe(
       Effect.catchCause(() => Effect.succeed(false)),
-      Effect.provide(
-        Layer.mergeAll(
-          WithdrawalService.Live,
-          CustomerAuthentication.Default,
-          WithdrawalReleaseGateRequest
-        )
-      )
+      Effect.provide(WithdrawalReleaseGateRequest)
     )
 );
 

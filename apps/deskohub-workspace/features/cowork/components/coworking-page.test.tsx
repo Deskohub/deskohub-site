@@ -7,12 +7,12 @@ import {
   mock,
   test,
 } from "bun:test";
-import { prerender } from "react-dom/static";
-import type { WorkspaceCoworkCurrentTier } from "@/features/checkout/product-catalog";
 import {
   getPublicCatalogOfferings,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { prerender } from "react-dom/static";
+import type { WorkspaceCoworkCurrentTier } from "@/features/checkout/product-catalog";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import { type Locale, locales } from "@/features/i18n";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -88,14 +88,23 @@ const renderPage = async (
     readonly visibleOnly?: boolean;
   } = {}
 ) => {
+  const renderErrors: unknown[] = [];
   const { prelude } = await prerender(
     <CoworkingPage locale={locale} offerings={offerings} photos={[]} />,
-    { signal }
+    {
+      signal,
+      onError(error) {
+        if (!signal?.aborted || error !== signal.reason) {
+          renderErrors.push(error);
+        }
+      },
+    }
   );
   const document = new DOMParser().parseFromString(
     await new Response(prelude).text(),
     "text/html"
   );
+  expect(renderErrors).toEqual([]);
   if (visibleOnly) {
     for (const element of document.querySelectorAll("[hidden], script")) {
       element.remove();

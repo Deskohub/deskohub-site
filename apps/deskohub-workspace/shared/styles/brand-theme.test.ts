@@ -25,12 +25,39 @@ describe("brand theme", () => {
       compiled,
       (node) =>
         node.type === "rule" &&
-        (node as postcss.Rule).selector === ":root" &&
+        "selector" in node &&
+        node.selector === ":root" &&
         node.parent?.type === "root"
     );
 
     for (const [name, value] of Object.entries(brandThemeVariables)) {
       expect(rootVariables[name]).toBe(normalize(value ?? ""));
     }
+  });
+});
+
+describe("theme files", () => {
+  test("each theme token is declared in one theme file", async () => {
+    const themeDirectory = new URL(".", import.meta.url);
+    const glob = new Bun.Glob("*.css");
+    const owners = new Map<string, string[]>();
+    for await (const file of glob.scan({ cwd: themeDirectory.pathname })) {
+      const root = postcss.parse(
+        await Bun.file(new URL(file, themeDirectory)).text()
+      );
+      const declared = new Set<string>();
+      root.walkAtRules("theme", (rule) => {
+        rule.walkDecls(/^--/, (declaration) => {
+          declared.add(declaration.prop);
+        });
+      });
+      for (const token of declared) {
+        owners.set(token, [...(owners.get(token) ?? []), file]);
+      }
+    }
+
+    const redeclared = [...owners].filter(([, files]) => files.length > 1);
+
+    expect(redeclared).toEqual([]);
   });
 });

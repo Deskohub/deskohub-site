@@ -17,7 +17,7 @@ export function MeetingRoomSpecifications({
     >
       <div className="mx-auto grid w-full max-w-8xl gap-14 px-4 py-24 sm:px-6 sm:py-32 lg:grid-cols-[minmax(16rem,0.58fr)_minmax(0,1.42fr)] lg:gap-[clamp(4rem,8vw,8.125rem)] lg:px-8 xl:px-14">
         <div>
-          <p className="mb-7 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.13em] text-sunset-yellow">
+          <p className="mb-7 font-mono text-site-caption font-semibold uppercase tracking-[0.13em] text-sunset-yellow">
             {m.meetingRoomSpecificationsEyebrow({}, { locale })}
           </p>
           <h2
@@ -26,7 +26,7 @@ export function MeetingRoomSpecifications({
           >
             {m.meetingRoomSpecificationsTitle({}, { locale })}
           </h2>
-          <p className="mt-8 max-w-[27.5rem] leading-[1.65] text-silver/76">
+          <p className="mt-8 max-w-110 leading-[1.65] text-silver/76">
             {m.meetingRoomSpecificationsIntro({}, { locale })}
           </p>
         </div>
@@ -37,7 +37,7 @@ export function MeetingRoomSpecifications({
               className="grid min-h-32 grid-cols-[2.375rem_1fr] items-start gap-3 border-b border-white/18 py-7 sm:grid-cols-[3.5rem_minmax(11.25rem,0.72fr)_minmax(13.75rem,1fr)] sm:items-center sm:gap-6 sm:py-5"
               key={specification.number}
             >
-              <span className="font-mono text-[0.625rem] text-sunset-yellow">
+              <span className="font-mono text-micro text-sunset-yellow">
                 {specification.number}
               </span>
               <h3 className="text-2xl tracking-[-0.035em] sm:text-[clamp(1.5rem,2.1vw,2.125rem)]">

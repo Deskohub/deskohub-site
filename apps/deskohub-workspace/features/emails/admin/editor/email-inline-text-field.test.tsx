@@ -8,7 +8,7 @@ import type { Editor } from "@tiptap/core";
 import type { ReactNode } from "react";
 import { FormProvider, type UseFormReturn, useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -105,7 +105,11 @@ const renderSubject = async ({
   const subject = () =>
     form?.getValues(`translations.${contentLocale}.subject`);
   const textbox = () => view.getByRole("textbox", { name: "Subject" });
-  return { view, editor, subject, textbox, form: () => form! };
+  const startedForm = () => {
+    if (!form) throw new Error("The form has not started");
+    return form;
+  };
+  return { view, editor, subject, textbox, form: startedForm };
 };
 
 /** Types at the caret, as ProseMirror does for keyboard input. */

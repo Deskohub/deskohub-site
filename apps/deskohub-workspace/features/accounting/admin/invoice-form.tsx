@@ -3,6 +3,7 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import {
   getLocaleDefinition,
+  isSupportedLocale,
   supportedLocales,
 } from "@deskohub/i18n/locale-registry";
 import { BigDecimal, Option, Schema } from "effect";
@@ -20,7 +21,6 @@ import type { InvoiceAdministrationCustomer } from "@/features/accounting/admin/
 import { AdministrationAlert } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { getLocalizedPagePath } from "@/features/i18n/routing";
 import { FormDateInput } from "@/shared/components/date-time/form-fields";
 import { Button } from "@/shared/components/ui/button";
@@ -37,6 +37,7 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { formatCount } from "@/shared/utils/number";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import {
@@ -728,9 +729,12 @@ function InvoiceCustomerFields({
               <FormControl>
                 <select
                   className={selectClassName}
-                  onChange={(event) =>
-                    field.onChange(event.target.value as "person" | "business")
-                  }
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    if (value === "person" || value === "business") {
+                      field.onChange(value);
+                    }
+                  }}
                   value={field.value}
                 >
                   <option value="person">
@@ -1113,11 +1117,10 @@ function InvoiceDetailsSection({
               <FormControl>
                 <select
                   className={selectClassName}
-                  onChange={(event) =>
-                    field.onChange(
-                      event.target.value as InvoiceFormOutput["locale"]
-                    )
-                  }
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    if (isSupportedLocale(value)) field.onChange(value);
+                  }}
                   value={field.value}
                 >
                   {supportedLocales.map((option) => (
@@ -1357,10 +1360,8 @@ function InvoicePriceInput({
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    const handleNativeChange = (event: Event) => {
-      const price = normalizeInvoicePriceInput(
-        (event.currentTarget as HTMLInputElement).value
-      );
+    const handleNativeChange = () => {
+      const price = normalizeInvoicePriceInput(input.value);
       if (!isInvoicePriceInput(price, exponent)) {
         // Rejected input never reaches form state, so restore the DOM to the
         // accepted value instead of letting it drift.

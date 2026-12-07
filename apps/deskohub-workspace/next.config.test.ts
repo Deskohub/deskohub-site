@@ -21,6 +21,19 @@ const resolveHeaders = async (path: string) =>
 const resolveReferrerPolicy = async (path: string) =>
   (await resolveHeaders(path)).get("referrer-policy");
 
+test("redirects the prices alias to the canonical price list with locale and query intact", async () => {
+  for (const prefix of ["", "/cs-CZ", "/en-US"]) {
+    const response = await unstable_getResponseFromNextConfig({
+      url: `https://workspace.example${prefix}/prices?source=booking`,
+      nextConfig,
+    });
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(
+      `https://workspace.example${prefix}/pricing?source=booking`
+    );
+  }
+});
+
 const originTrialTokensBefore = process.env.WEBMCP_ORIGIN_TRIAL_TOKENS;
 
 afterEach(() => {
@@ -203,4 +216,86 @@ test("keeps Turbopack's build cache out of Vercel's build cache", () => {
   expect(packageJson.scripts["build:compile"]).toStartWith(
     "rm -rf .next/cache/turbopack && "
   );
+});
+
+test("emits the standalone server only for a container image build", async () => {
+  // Vercel and CI builds leave the output to Next's default.
+  expect(nextConfig.output).toBeUndefined();
+
+  const buildTargetBefore = process.env.WORKSPACE_BUILD_TARGET;
+  process.env.WORKSPACE_BUILD_TARGET = "oci";
+  try {
+    const { default: containerConfig } = await import(
+      "./next.config.mjs?build-target=oci"
+    );
+    expect(containerConfig.output).toBe("standalone");
+  } finally {
+    if (buildTargetBefore === undefined) {
+      delete process.env.WORKSPACE_BUILD_TARGET;
+    } else {
+      process.env.WORKSPACE_BUILD_TARGET = buildTargetBefore;
+    }
+  }
+});
+
+const importConfigWith = async (
+  variables: Readonly<Record<string, string | undefined>>,
+  cacheKey: string
+) => {
+  const before = Object.fromEntries(
+    Object.keys(variables).map((name) => [name, process.env[name]])
+  );
+  const assign = (values: Readonly<Record<string, string | undefined>>) => {
+    for (const [name, value] of Object.entries(values)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  assign(variables);
+  try {
+    const { default: config }: { readonly default: typeof nextConfig } =
+      await import(`./next.config.mjs?stage=${cacheKey}`);
+    return config;
+  } finally {
+    assign(before);
+  }
+};
+
+test("gates browser source maps and the testing API by the Workspace stage before Vercel's", async () => {
+  const containerProduction = await importConfigWith(
+    { WORKSPACE_DEPLOYMENT_STAGE: "production", VERCEL_ENV: undefined },
+    "container-production"
+  );
+  expect(containerProduction.productionBrowserSourceMaps).toBe(true);
+
+  const containerPreview = await importConfigWith(
+    { WORKSPACE_DEPLOYMENT_STAGE: "preview", VERCEL_ENV: "production" },
+    "container-preview"
+  );
+  expect(containerPreview.productionBrowserSourceMaps).toBe(false);
+  expect(containerPreview.experimental?.exposeTestingApiInProductionBuild).toBe(
+    true
+  );
+
+  const vercelProduction = await importConfigWith(
+    { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "production" },
+    "vercel-production"
+  );
+  expect(vercelProduction.productionBrowserSourceMaps).toBe(true);
+});
+
+test("hands a host's Workspace stage to the browser bundle and leaves Vercel's alone", async () => {
+  const container = await importConfigWith(
+    { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    "container-browser-stage"
+  );
+  expect(container.env).toEqual({
+    NEXT_PUBLIC_WORKSPACE_DEPLOYMENT_STAGE: "production",
+  });
+
+  const vercel = await importConfigWith(
+    { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "production" },
+    "vercel-browser-stage"
+  );
+  expect(vercel.env).toBeUndefined();
 });

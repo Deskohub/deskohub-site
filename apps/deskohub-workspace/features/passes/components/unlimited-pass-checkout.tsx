@@ -1,5 +1,6 @@
 "use client";
 
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getAccountSignInPath } from "@/features/account/routes";
@@ -10,7 +11,6 @@ import {
 import { getWorkspaceProductMonitorTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
 import { type OrderId, orderIdSchema } from "@/features/order";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { formatCount } from "@/shared/utils/number";
 import { type PlainDate, plainDateStringSchema } from "@/shared/utils/temporal";
 import { unlimitedPassDays } from "../pass-offer";
@@ -67,6 +67,8 @@ type UnlimitedPassCheckoutProps = PassPurchasePaymentActions & {
   readonly initialOptions: UnlimitedPassOptions;
   readonly initialStartDate?: PlainDate;
   readonly initialDetails?: UnlimitedPassSelection;
+  readonly autoRenewAvailable?: boolean;
+  readonly initialAutoRenew?: boolean;
   readonly renewsPassId?: OrderId;
   readonly initialBounds: Pick<
     UnlimitedPassAvailabilityData,
@@ -95,6 +97,7 @@ type UnlimitedPassCheckoutProps = PassPurchasePaymentActions & {
     locale: Locale;
     selection: UnlimitedPassSelection;
     renewsPassId?: OrderId;
+    autoRenew?: true;
     supersedeOrderId?: OrderId;
     supersedeOrderIds?: readonly OrderId[];
     buyerEmail: string;
@@ -134,6 +137,8 @@ export function UnlimitedPassCheckout({
   initialOptions,
   initialStartDate,
   initialDetails,
+  autoRenewAvailable,
+  initialAutoRenew,
   renewsPassId,
   initialBounds,
   draft,
@@ -175,7 +180,7 @@ export function UnlimitedPassCheckout({
   });
   const [paymentRequested, setPaymentRequested] = useState(false);
   const [details, setDetails] = useState<DetailsSchema["Encoded"] | undefined>(
-    !renewsPassId && draft?.holderEmail
+    !renewsPassId && !initialAutoRenew && draft?.holderEmail
       ? {
           holderEmail: draft.holderEmail,
           billing: defaultReservationBillingSelection,
@@ -185,6 +190,11 @@ export function UnlimitedPassCheckout({
   const [error, setError] = useState<string>();
   const [order, setOrder] = useState<UnlimitedPassOrderLink | undefined>(draft);
   const [handoff, setHandoff] = useState(initialHandoff);
+  const [renewalSelected, setRenewalSelected] = useState(
+    initialAutoRenew === true
+  );
+  const canChooseAutoRenew = autoRenewAvailable === true && !handoff;
+  const autoRenew = canChooseAutoRenew && renewalSelected;
   const detailRevision = useRef(0);
   useEffect(
     () => () => {
@@ -281,14 +291,16 @@ export function UnlimitedPassCheckout({
     options: UnlimitedPassOptions,
     date: PlainDate | undefined,
     order: UnlimitedPassOrderLink | undefined,
-    token?: string
+    token?: string,
+    renew = autoRenew
   ) => {
     const path = getUnlimitedPassChoosePath(
       locale,
       options,
       date,
       token ? undefined : order,
-      renewsPassId
+      renewsPassId,
+      !token && renew
     );
     return token ? withPassCheckoutHandoff(path, token) : path;
   };
@@ -296,13 +308,15 @@ export function UnlimitedPassCheckout({
   const detailsPath = (
     selection: UnlimitedPassSelection,
     order: UnlimitedPassOrderLink | undefined,
-    token?: string
+    token?: string,
+    renew = autoRenew
   ) => {
     const path = getUnlimitedPassDetailsPath(
       locale,
       selection,
       token ? undefined : order,
-      renewsPassId
+      renewsPassId,
+      !token && renew
     );
     return token ? withPassCheckoutHandoff(path, token) : path;
   };
@@ -320,7 +334,8 @@ export function UnlimitedPassCheckout({
 
   const updateSelection = (
     nextOptions: UnlimitedPassOptions,
-    nextDate?: PlainDate
+    nextDate?: PlainDate,
+    renew = autoRenew
   ) => {
     if (predecessorOrderIds.length > unlimitedCheckoutPredecessorLimit) {
       setError(m.actionFailedUnexpectedly({}, { locale }));
@@ -330,12 +345,17 @@ export function UnlimitedPassCheckout({
     setOrder(editedOrder);
     setError(undefined);
     setOptions(nextOptions);
+    if (renew && details?.holderEmail !== undefined) {
+      const { holderEmail: _holderEmail, ...selfPurchaseDetails } = details;
+      setDetails(selfPurchaseDetails);
+    }
+    setRenewalSelected(renew);
     const date = fixedStartDate ?? nextDate;
     setStartDate(date);
     window.history.replaceState(
       null,
       "",
-      choosePath(nextOptions, date, editedOrder, handoff?.token)
+      choosePath(nextOptions, date, editedOrder, handoff?.token, renew)
     );
   };
 
@@ -362,9 +382,10 @@ export function UnlimitedPassCheckout({
     setError(undefined);
     const { recipientName, ...draftDetails } = values;
     setDetails(draftDetails);
-    const enteredHolder = renewsPassId
-      ? undefined
-      : draftDetails.holderEmail?.toLowerCase();
+    const enteredHolder =
+      renewsPassId || autoRenew
+        ? undefined
+        : draftDetails.holderEmail?.toLowerCase();
     const holderEmail =
       enteredHolder === buyer.email.toLowerCase() ? undefined : enteredHolder;
     let submission: SubmittedOrder;
@@ -418,6 +439,7 @@ export function UnlimitedPassCheckout({
           locale,
           selection,
           ...(renewsPassId && { renewsPassId }),
+          ...(autoRenew && !activeHandoff && { autoRenew: true }),
           ...(supersedeOrderId && { supersedeOrderId }),
           ...(attempt.predecessorOrderIds.length > 0 && {
             supersedeOrderIds: attempt.predecessorOrderIds,
@@ -579,6 +601,195 @@ export function UnlimitedPassCheckout({
     }
   };
 
+  const switchToOneTime = async (
+    appliedDiscountCode?: string
+  ): Promise<string | undefined> => {
+    if (
+      step.kind !== "pay" ||
+      step.retry ||
+      beginPending.current ||
+      (buyer.kind !== "linked" && buyer.kind !== "profile-required")
+    ) {
+      return;
+    }
+    const baseOrder = order ?? {
+      kind: "resume" as const,
+      orderId: step.orderId,
+    };
+    const edited = editOrder(baseOrder);
+    const nextPredecessorOrderIds = getUnlimitedCheckoutPredecessors(edited);
+    if (nextPredecessorOrderIds.length > unlimitedCheckoutPredecessorLimit) {
+      return m.actionFailedUnexpectedly({}, { locale });
+    }
+    const supersedeOrderId =
+      edited?.kind === "edit" ? edited.supersedeOrderId : step.orderId;
+    const legacyPredecessorOrderIds =
+      edited?.kind === "edit" ? edited.legacyPredecessorOrderIds : undefined;
+    const submission: SubmittedOrder = {
+      kind: "submitted",
+      orderId: orderIdSchema.make(crypto.randomUUID()),
+      predecessorOrderIds: nextPredecessorOrderIds,
+      ...(supersedeOrderId && { supersedeOrderId }),
+      ...(legacyPredecessorOrderIds && { legacyPredecessorOrderIds }),
+    };
+    const revision = ++detailRevision.current;
+    beginPending.current = true;
+    setBeginning(true);
+    const { selection, state: payState } = step;
+    try {
+      const result = await beginCheckout({
+        orderId: submission.orderId,
+        locale,
+        selection,
+        ...(renewsPassId && { renewsPassId }),
+        ...(supersedeOrderId && { supersedeOrderId }),
+        ...(submission.predecessorOrderIds.length > 0 && {
+          supersedeOrderIds: submission.predecessorOrderIds,
+          ...(legacyPredecessorOrderIds && { legacyPredecessorOrderIds }),
+        }),
+        buyerEmail: buyer.email,
+        ...(payState.holderEmail !== undefined && {
+          holderEmail: payState.holderEmail,
+        }),
+      });
+      if (detailRevision.current !== revision) return;
+      const retired = result.data?.retiredPredecessorOrderIds;
+      const remainingPredecessors = retired?.length
+        ? submission.predecessorOrderIds.filter((id) => !retired.includes(id))
+        : submission.predecessorOrderIds;
+      const unretiredLegacyOrderIds = legacyPredecessorOrderIds?.filter((id) =>
+        remainingPredecessors.includes(id)
+      );
+      const nextSubmitted: SubmittedOrder = {
+        kind: "submitted",
+        orderId: submission.orderId,
+        predecessorOrderIds: remainingPredecessors,
+        ...(supersedeOrderId &&
+          !retired?.includes(supersedeOrderId) && { supersedeOrderId }),
+        ...(unretiredLegacyOrderIds?.length && {
+          legacyPredecessorOrderIds: unretiredLegacyOrderIds,
+        }),
+      };
+      if (result.data?.status === "signed_out") {
+        window.location.assign(
+          getAccountSignInPath(
+            locale,
+            detailsPath(selection, nextSubmitted, undefined, false)
+          )
+        );
+        return;
+      }
+      if (result.data?.status === "status") {
+        window.location.assign(result.data.statusPath);
+        return;
+      }
+      if (result.data?.status === "ready") {
+        let nextPrice = result.data.price;
+        let nextDisclosure = result.data.disclosure;
+        if (appliedDiscountCode) {
+          const repriced = await repriceCheckout({
+            locale,
+            orderId: submission.orderId,
+            displayedPriceFingerprint: nextPrice.fingerprint,
+            submittedCode: appliedDiscountCode,
+          }).catch(() => undefined);
+          if (detailRevision.current !== revision) return;
+          if (
+            repriced?.data?.status === "ready" ||
+            repriced?.data?.status === "pricing_changed"
+          ) {
+            nextPrice = repriced.data.price;
+          } else if (repriced?.data?.status === "terms_changed") {
+            nextDisclosure = repriced.data.disclosure;
+          }
+        }
+        const savedOrder: UnlimitedPassOrderLink =
+          remainingPredecessors.length === 0
+            ? { kind: "resume", orderId: submission.orderId }
+            : nextSubmitted;
+        setRenewalSelected(false);
+        setDetails((current) => ({ ...current, billing: payState.billing }));
+        setOrder(savedOrder);
+        window.history.replaceState(
+          null,
+          "",
+          detailsPath(selection, savedOrder, undefined, false)
+        );
+        setPaymentRequested(false);
+        focusStep({
+          kind: "pay",
+          orderId: submission.orderId,
+          selection,
+          state: {
+            ...result.data,
+            price: nextPrice,
+            disclosure: nextDisclosure,
+            billing: payState.billing,
+            ...(payState.holderEmail !== undefined && {
+              holderEmail: payState.holderEmail,
+            }),
+          },
+        });
+        return;
+      }
+      if (
+        result.data?.status === "capacity_unavailable" ||
+        result.data?.status === "draft_voided"
+      ) {
+        const retryHandoff = result.data.handoff;
+        setHandoff(retryHandoff);
+        let edit: UnlimitedPassOrderLink | undefined;
+        if (retryHandoff) {
+          edit = { kind: "resume", orderId: retryHandoff.orderId };
+        } else if (remainingPredecessors.length) {
+          edit = {
+            kind: "edit",
+            predecessorOrderIds: remainingPredecessors,
+            ...(nextSubmitted.supersedeOrderId && {
+              supersedeOrderId: nextSubmitted.supersedeOrderId,
+            }),
+            ...(nextSubmitted.legacyPredecessorOrderIds && {
+              legacyPredecessorOrderIds:
+                nextSubmitted.legacyPredecessorOrderIds,
+            }),
+          };
+        }
+        setRenewalSelected(false);
+        setOrder(edit);
+        setStartDate(fixedStartDate);
+        window.history.replaceState(
+          null,
+          "",
+          choosePath(options, fixedStartDate, edit, retryHandoff?.token, false)
+        );
+        const dates = new Intl.ListFormat(locale).format(
+          result.data.blockingDates.map((date) => formatPassDate(date, locale))
+        );
+        const blockingDatesMessage = renewsPassId
+          ? m.unlimitedPassCheckoutRenewalBlockingDates
+          : m.unlimitedPassCheckoutBlockingDates;
+        const unavailableMessage = renewsPassId
+          ? m.unlimitedPassCheckoutNoStarts
+          : m.unlimitedPassCheckoutStartUnavailable;
+        focusStep(
+          { kind: "choose" },
+          dates
+            ? blockingDatesMessage({ dates }, { locale })
+            : unavailableMessage({}, { locale })
+        );
+        return;
+      }
+      return result.serverError ?? m.actionFailedUnexpectedly({}, { locale });
+    } catch {
+      if (detailRevision.current === revision) {
+        return m.actionFailedUnexpectedly({}, { locale });
+      }
+    } finally {
+      beginPending.current = false;
+      setBeginning(false);
+    }
+  };
+
   const stage = checkoutStages[step.kind];
   const days = formatCount(unlimitedPassDays, locale);
   return (
@@ -590,7 +801,7 @@ export function UnlimitedPassCheckout({
           activeStepKey={stage}
           label={m.unlimitedPassCheckoutSteps({}, { locale })}
           labels={{
-            chooseSpace: m.unlimitedPassCheckoutChoose({ days }, { locale }),
+            chooseSpace: m.unlimitedPassCheckoutChoose({}, { locale }),
             contact: m.unlimitedPassCheckoutHolder({}, { locale }),
           }}
           locale={locale}
@@ -634,6 +845,12 @@ export function UnlimitedPassCheckout({
             startDate={startDate}
             fixedStartDate={fixedStartDate}
             availability={calendarAvailability}
+            autoRenew={autoRenew}
+            onAutoRenewChange={
+              canChooseAutoRenew
+                ? (renew) => updateSelection(options, startDate, renew)
+                : undefined
+            }
             onOptionsChange={updateSelection}
             onMonthChange={setCalendarMonth}
             onStartDateChange={(next) => updateSelection(options, next)}
@@ -651,6 +868,7 @@ export function UnlimitedPassCheckout({
           draftRef={detailsDraft}
           order={order}
           renewsPassId={renewsPassId}
+          autoRenew={autoRenew}
           error={error}
           onChangeSelection={goToChoose}
           onSubmit={submitDetails}
@@ -658,6 +876,7 @@ export function UnlimitedPassCheckout({
       )}
       {step.kind === "pay" && (
         <PassPurchasePay
+          key={step.orderId}
           locale={locale}
           orderId={step.orderId}
           state={step.state}
@@ -675,15 +894,15 @@ export function UnlimitedPassCheckout({
             locale,
             step.retry
               ? getUnlimitedPassPayPath(locale, step.orderId)
-              : getUnlimitedPassDetailsPath(
-                  locale,
-                  step.selection,
-                  order,
-                  renewsPassId
-                )
+              : detailsPath(step.selection, order)
           )}
           headingRef={heading}
           onRequestPayment={() => setPaymentRequested(true)}
+          {...(!step.retry &&
+            !paymentRequested &&
+            (buyer.kind === "linked" || buyer.kind === "profile-required") && {
+              onSwitchToOneTime: switchToOneTime,
+            })}
           onExpire={() => {
             const editedOrder =
               predecessorOrderIds.length > unlimitedCheckoutPredecessorLimit

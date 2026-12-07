@@ -8,6 +8,7 @@ import {
   prepareEntryPackGiftSignInDocument,
 } from "./features/passes/entry-pack-gift-sign-in.browser";
 import { initializeWorkspaceBotId } from "./shared/bot-protection/bot-protection.policy.js";
+import { botIdProtectedRoutes } from "./shared/bot-protection/protected-routes";
 
 prepareEntryPackGiftSignInDocument();
 initializeWorkspaceBotId(getClientEnv().NEXT_PUBLIC_VERCEL_ENV, () => {
@@ -16,46 +17,5 @@ initializeWorkspaceBotId(getClientEnv().NEXT_PUBLIC_VERCEL_ENV, () => {
     isEntryPackGiftSignInHash(window.location.hash)
   )
     return;
-  initBotId({
-    protect: [
-      {
-        path: "/*/contact",
-        method: "POST",
-      },
-      {
-        path: "/*/reservation/cowork",
-        method: "POST",
-      },
-      {
-        path: "/*/reservation/meeting-room",
-        method: "POST",
-      },
-      {
-        path: "/*/reservation/office",
-        method: "POST",
-      },
-      {
-        path: "/*/checkout/pay",
-        method: "POST",
-      },
-      {
-        path: "/*/reservation/invoice/*",
-        method: "POST",
-      },
-      // Verified in the Better Auth guard for every sign-in email, code
-      // sign-in, and review login password sign-in.
-      {
-        path: "/api/auth/sign-in/magic-link",
-        method: "POST",
-      },
-      {
-        path: "/api/auth/sign-in/email-otp",
-        method: "POST",
-      },
-      {
-        path: "/api/auth/sign-in/email",
-        method: "POST",
-      },
-    ],
-  });
+  initBotId({ protect: [...botIdProtectedRoutes] });
 });

@@ -8,22 +8,20 @@ import {
   emailCustomerFieldAtPath,
   emailCustomerFieldCatalogue,
 } from "@deskohub/workspace-admin-api";
-import { Effect, Layer } from "effect";
-import { discountProductTargets, discounts } from "@/db/schema";
-import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
-import { seedCampaignSend } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
-import {
-  EmailPersistence,
-  EmailRecipientPersistence,
-} from "@/features/emails/backend";
-import { locales } from "@/features/i18n";
-import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   CustomerValueMissing,
   CustomerValueRejected,
   CustomerValueSource,
   CustomerValueUnavailable,
-} from "../customer/customer-value-source.service";
+} from "@deskohub/workspace-backend/features/emails/customer-value-source";
+import { Effect, Layer } from "effect";
+import { discountProductTargets, discounts } from "@/db/schema";
+import { storedDiscountIdSchema } from "@/features/discounts/persistence-contracts";
+import { seedCampaignSend } from "@/features/email-campaigns/backend/email-campaigns.test-utils";
+import { EmailPersistence } from "@/features/emails/backend/email-persistence.service";
+import { EmailRecipientPersistence } from "@/features/emails/backend/email-recipient-persistence.service";
+import { locales } from "@/features/i18n";
+import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { CustomerValues } from "../customer/customer-values.service";
 import { emailDiscountSampleCode } from "../discount/email-discount-value";
 import { EmailDiscountValues } from "../discount/email-discount-values.service";

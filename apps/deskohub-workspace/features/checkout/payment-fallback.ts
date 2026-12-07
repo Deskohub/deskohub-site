@@ -1,2 +1,1 @@
-export const NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE =
-  "workspace_e2e_nexi_fallback_eligible";
+export { NEXI_FALLBACK_ELIGIBLE_FAILURE_CODE } from "@deskohub/workspace-domain/features/checkout/payment-fallback";

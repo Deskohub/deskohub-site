@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { MobileUpdatePublication } from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
-import type { MobileUpdatePublication } from "../mobile-update-publication";
 import { MobileUpdatePublishConfig } from "./mobile-update-publish-config";
 import { MobileUpdatesDeployment } from "./mobile-updates-deployment.service";
 
@@ -37,8 +37,16 @@ const deployment = (answers: ReadonlyArray<() => Response>) => {
           blobToken: Option.none(),
           publishToken: Redacted.make("synthetic-publish-token"),
           protectionBypass: Option.none(),
+          cloudStorage: {
+            bucket: Option.none(),
+            accessToken: Option.none(),
+            assetOrigin: Option.none(),
+          },
         }),
-        Layer.succeed(FetchHttpClient.Fetch, fetch as typeof globalThis.fetch)
+        Layer.succeed(
+          FetchHttpClient.Fetch,
+          Object.assign(fetch, { preconnect: globalThis.fetch.preconnect })
+        )
       )
     )
   );

@@ -1,7 +1,7 @@
 import { type KeyObject, verify } from "node:crypto";
+import { parseMultipartMixed } from "@deskohub/workspace-domain/shared/utils/multipart-mixed";
 import { Data, Effect, Schema } from "effect";
 import { parseDictionary } from "structured-headers";
-import { parseMultipartMixed } from "@/shared/utils/multipart-mixed";
 
 /** The key id and algorithm the app's `updates.codeSigningMetadata` names. */
 const appSigningKeyId = "main";

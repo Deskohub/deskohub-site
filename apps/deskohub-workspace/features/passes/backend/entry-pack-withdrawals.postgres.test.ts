@@ -1,11 +1,20 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { DotyposService } from "@deskohub/dotypos";
+import { type DotyposReservationId, DotyposService } from "@deskohub/dotypos";
 import {
   EmailConfigTag,
   EmailServiceTag,
 } from "@deskohub/email/backend/service";
 import type { EmailMessage } from "@deskohub/email/types/email.types";
 import { testEmailAddress } from "@deskohub/test-email";
+import { EntryPackWithdrawalContracts } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawal-contracts";
+import { EntryPackWithdrawals } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-withdrawals";
+import {
+  type BookedWorkspaceReservation,
+  ReservationBookingDetails,
+  ReservationBookingDetailsError,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-booking-details";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Option } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -18,9 +27,7 @@ import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { ReservationCancellation } from "@/features/reservation/backend/reservation-cancellation.service";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
 import { WithdrawalEmails } from "@/features/withdrawal/backend/withdrawal-emails.service";
 import { staffLocale } from "@/shared/backend/staff-locale";
@@ -31,7 +38,6 @@ import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { applyPackAdjustment } from "../admin/apply-pass-adjustment";
 import { consumeEntryPackClaim } from "./entry-pack-redemption";
-import { EntryPackWithdrawals } from "./entry-pack-withdrawals";
 
 const database = await createWorkspacePostgresSuiteDatabase(
   "entry_pack_withdrawals"
@@ -49,21 +55,28 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
   const providerStatuses = new Map<string, string>();
   const providerFailures = new Set<string>();
   const providerCalls: string[] = [];
-  const providerTimings = new Map<
+  const providerReservations = new Map<
     string,
     {
-      readonly dotyposReservationId: string;
-      readonly reservedFrom: Temporal.Instant;
-      readonly reservedUntil: Temporal.Instant;
+      readonly dotyposReservationId: DotyposReservationId;
+      readonly reservedFrom?: Temporal.Instant;
+      readonly reservedUntil?: Temporal.Instant;
     }
   >();
+  const getProviderReservation = (id: string) => {
+    const reservation = providerReservations.get(id);
+    if (!reservation) throw new Error(`Missing provider reservation for ${id}`);
+    return reservation;
+  };
   const reservationDetails = Layer.mock(WorkspaceReservationService, {
-    getReservation: (id) =>
-      Effect.succeed({
-        dotyposReservationId: id,
-        providerStatus: providerStatuses.get(id) ?? "CONFIRMED",
-        ...providerTimings.get(id),
-      }),
+    getReservation: (id) => {
+      const reservation = getProviderReservation(id);
+      return Effect.succeed({
+        ...reservation,
+        providerStatus:
+          providerStatuses.get(reservation.dotyposReservationId) ?? "CONFIRMED",
+      });
+    },
   });
   const storage = Layer.mergeAll(
     database.layer,
@@ -91,17 +104,76 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       )
     )
   );
+  // What Dotypos holds for each booking comes from the synthetic provider map.
+  const bookingDetails = Layer.effect(
+    ReservationBookingDetails,
+    Effect.gen(function* () {
+      const reservations = yield* WorkspaceReservationRepository;
+      const read = (reservation: BookedWorkspaceReservation) => {
+        const provider = providerReservations.get(reservation.id);
+        if (!provider?.reservedFrom || !provider.reservedUntil) {
+          return Effect.fail(
+            new ReservationBookingDetailsError({
+              reservationId: reservation.id,
+              errorCode: "dotypos_reservation_load_failed",
+              message: "Synthetic provider reservation is missing.",
+            })
+          );
+        }
+        return Effect.succeed({
+          dotyposReservationId: provider.dotyposReservationId,
+          reservationDetails: reservation.reservationDetails,
+          reservedFrom: provider.reservedFrom,
+          reservedUntil: provider.reservedUntil,
+          seats: 1,
+        });
+      };
+      return {
+        read,
+        get: (id) =>
+          reservations.findById(id).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ReservationBookingDetailsError({
+                  reservationId: id,
+                  errorCode: "reservation_load_failed",
+                  message: "Workspace reservation could not be loaded.",
+                  cause,
+                })
+            ),
+            Effect.flatMap((reservation) =>
+              reservation
+                ? read(reservation)
+                : Effect.fail(
+                    new ReservationBookingDetailsError({
+                      reservationId: id,
+                      errorCode: "reservation_load_failed",
+                      message: "Workspace reservation was not found.",
+                    })
+                  )
+            )
+          ),
+      };
+    })
+  );
   const snapshots = new Map<string, unknown>();
+  const snapshotLayer = Layer.mock(AccountingDocumentSnapshots, {
+    findPassPurchase: (id) => Effect.succeed(snapshots.get(id)),
+  });
   const layer = EntryPackWithdrawals.Default.pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        storage,
-        cancellation,
-        reservationDetails,
-        Layer.mock(AccountingDocumentSnapshots, {
-          findPassPurchase: (id) => Effect.succeed(snapshots.get(id)),
-        })
+    Layer.provide(
+      EntryPackWithdrawalContracts.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            bookingDetails.pipe(Layer.provide(storage)),
+            storage,
+            snapshotLayer
+          )
+        )
       )
+    ),
+    Layer.provideMerge(
+      Layer.mergeAll(storage, cancellation, reservationDetails, snapshotLayer)
     )
   );
   const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
@@ -194,18 +266,18 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1,$2,$3,$4)",
       [reservation.id, pack.id, date, status]
     );
-    if (pack.tier !== "open-space") {
-      const { startsAt, endsAt } = getCoworkReservationInterval(
-        pack.tier,
-        date,
-        stay
+    const { dotyposReservationId } = reservation;
+    if (!dotyposReservationId) {
+      throw new Error(
+        "An Entry Pack claim fixture requires a provider reservation"
       );
-      providerTimings.set(reservation.id, {
-        dotyposReservationId: reservation.dotyposReservationId,
-        reservedFrom: instant(startsAt),
-        reservedUntil: instant(endsAt),
-      });
     }
+    const interval = getCoworkReservationInterval(pack.tier, date, stay);
+    providerReservations.set(reservation.id, {
+      dotyposReservationId,
+      reservedFrom: instant(interval.startsAt),
+      reservedUntil: instant(interval.endsAt),
+    });
     return reservation.id;
   };
 
@@ -299,7 +371,10 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
     const future = await addClaim(pack, "2027-03-29", "consumed");
     const retry = await addClaim(pack, "2027-03-30", "consumed");
     const reserved = await addClaim(pack, "2027-03-31", "reserved");
-    providerFailures.add(retry);
+    const futureProviderId =
+      getProviderReservation(future).dotyposReservationId;
+    const retryProviderId = getProviderReservation(retry).dotyposReservationId;
+    providerFailures.add(retryProviderId);
 
     expect(Option.isNone(await find(pack.id, pack.holder))).toBe(true);
     const localized = Option.getOrThrow(
@@ -345,7 +420,9 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         status: "consumed",
         reservation_state: "confirmed",
       });
-      expect(providerCalls).not.toContain(id);
+      expect(providerCalls).not.toContain(
+        getProviderReservation(id).dotyposReservationId
+      );
     }
     for (const id of [future, retry, reserved]) {
       expect(await claim(id)).toEqual({
@@ -354,31 +431,32 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
         cancellation_cause: "customer_withdrawal",
       });
     }
-    expect(providerCalls.filter((id) => id === future)).toHaveLength(1);
-    expect(providerCalls.filter((id) => id === retry)).toHaveLength(2);
+    expect(providerCalls.filter((id) => id === futureProviderId)).toHaveLength(
+      1
+    );
+    expect(providerCalls.filter((id) => id === retryProviderId)).toHaveLength(
+      2
+    );
   });
 
-  test("opens on verified delivery and closes at the Prague day cutoff", async () => {
-    const pack = await seed();
+  test("opens on verified delivery and closes after the extended final day", async () => {
+    const delivery = instant("2027-03-27T08:00:00Z");
+    const cutoff = instant("2027-04-12T22:00:00Z");
+    const pack = await seed({ delivery: delivery.toString() });
     const contract = Option.getOrThrow(await find(pack.id, pack.buyer));
-    expect(
-      contract.assess(instant(delivered).subtract({ nanoseconds: 1 }))
-    ).toEqual({
+    expect(contract.assess(delivery.subtract({ nanoseconds: 1 }))).toEqual({
       withdrawable: false,
       reason: "not_withdrawable",
     });
-    const assessment = contract.assess(instant(delivered));
-    expect(assessment).toMatchObject({
+    expect(contract.assess(delivery)).toMatchObject({
       withdrawable: true,
       refundAmount: currencyCZK(100_119),
+      periodEndsAt: cutoff,
     });
-    if (!assessment.withdrawable)
-      throw new Error("Expected delivery to start the window");
     expect(
-      contract.assess(assessment.periodEndsAt.subtract({ nanoseconds: 1 }))
-        .withdrawable
+      contract.assess(cutoff.subtract({ milliseconds: 1 })).withdrawable
     ).toBe(true);
-    expect(contract.assess(assessment.periodEndsAt)).toEqual({
+    expect(contract.assess(cutoff)).toEqual({
       withdrawable: false,
       reason: "period_ended",
     });
@@ -423,11 +501,11 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       [pack.id]
     );
     const contract = Option.getOrThrow(await find(pack.id, pack.buyer));
-    expect(contract.assess(instant("2027-03-29T15:00:00Z"))).toEqual({
+    expect(contract.assess(instant("2027-03-29T22:00:00Z"))).toEqual({
       withdrawable: false,
       reason: "performance_started",
     });
-    const input = await statement(pack, instant("2027-03-29T14:59:59.999999Z"));
+    const input = await statement(pack, instant("2027-03-29T21:59:59.999999Z"));
     expect(input.refundBasis).toEqual({
       kind: "partial",
       unit: "entry",
@@ -530,7 +608,9 @@ describe.skipIf(!database)("Entry pack withdrawals on Postgres", () => {
       status: "reserved",
       reservation_state: "held",
     });
-    expect(providerCalls).not.toContain(reservationId);
+    expect(providerCalls).not.toContain(
+      getProviderReservation(reservationId).dotyposReservationId
+    );
     await run(
       attachPaymentProviderSession({
         id: attempt,

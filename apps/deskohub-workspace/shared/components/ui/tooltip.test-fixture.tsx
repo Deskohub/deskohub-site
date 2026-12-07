@@ -1,9 +1,5 @@
-import { Schema } from "effect";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { FutureFeatureTooltip } from "@/features/account/components/future-feature-tooltip";
-import { CheckoutSummaryDiscountDetails } from "@/features/checkout/components/checkout-summary-discount-details";
-import { discountIdSchema } from "@/features/discounts/contracts";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +16,7 @@ function Fixture() {
   return (
     <>
       <button type="button">Before</button>
-      <div style={{ margin: "100px 0 0 150px" }}>
+      <div className="fixture-stage">
         <Tooltip trigger={<Toggle aria-label="Format">Format</Toggle>}>
           Formatting hint
         </Tooltip>
@@ -34,11 +30,6 @@ function Fixture() {
             Submit hint
           </Tooltip>
         </form>
-        <FutureFeatureTooltip locale="cs-CZ">
-          <button disabled type="button">
-            Unavailable action
-          </button>
-        </FutureFeatureTooltip>
         <Popover>
           <Tooltip
             trigger={
@@ -63,23 +54,9 @@ function Fixture() {
             <DropdownMenuItem>Customer name</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <CheckoutSummaryDiscountDetails
-          discounts={[
-            {
-              amount: { currency: "CZK", exponent: 2, value: 27_500 },
-              discount: {
-                adjustment: { basisPoints: 5000, kind: "percentage" },
-                id: Schema.decodeUnknownSync(discountIdSchema)("summer-sale"),
-                label: "Summer sale",
-              },
-            },
-          ]}
-          locale="en-US"
-          productLabel="Reserved Desk"
-        />
         <output aria-label="Submissions">{submissions}</output>
       </div>
-      <div data-testid="outside" style={{ height: 1000 }} />
+      <div className="fixture-scroll-space" data-testid="outside" />
     </>
   );
 }

@@ -1,4 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { getPreloadedOptionPrices } from "@deskohub/workspace-domain/features/reservation/advertised-option-prices";
+import {
+  findOfficeSeatAdvertisedPriceRequest,
+  getOfficeSeatAdvertisedPriceRequests,
+  officeSeatOptions,
+} from "@deskohub/workspace-domain/features/reservation/office-advertised-price";
 import { Schema } from "effect";
 import {
   getWorkspaceOfficeAccessPrice,
@@ -6,13 +12,7 @@ import {
 } from "@/features/checkout/product-catalog";
 import { moneyWithValue } from "@/shared/money/money";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { getPreloadedOptionPrices } from "./advertised-option-prices";
 import { advertiseOffice } from "./advertised-price.test-utils";
-import {
-  findOfficeSeatAdvertisedPriceRequest,
-  getOfficeSeatAdvertisedPriceRequests,
-  officeSeatOptions,
-} from "./office-advertised-price";
 
 const decodePlainDate = Schema.decodeUnknownSync(plainDateStringSchema);
 const requests = getOfficeSeatAdvertisedPriceRequests({

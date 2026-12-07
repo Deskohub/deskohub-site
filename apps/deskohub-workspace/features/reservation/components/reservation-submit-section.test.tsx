@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import type { ComponentProps } from "react";
 import { m } from "@/features/i18n";
+import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -33,7 +34,10 @@ const renderSection = (
       {...props}
     />
   );
-  const button = view.container.querySelector("button") as HTMLButtonElement;
+  const button = elementOf(
+    view.container.querySelector("button"),
+    HTMLButtonElement
+  );
   const messages = () =>
     [...view.container.querySelectorAll("p, [role='alert']")].map(
       (element) => ({
@@ -66,16 +70,18 @@ describe("ReservationSubmitSection", () => {
     expect(next.button.type).toBe("submit");
   });
 
-  test("marks the button with what blocks it", () => {
+  test("marks the button with what blocks it and its pending state", () => {
     const { button } = renderSection({
       disabled: true,
       isAvailabilityLoading: true,
       isPriceLoading: true,
+      pending: true,
       priceError: true,
       unavailableMessage: "Taken",
     });
 
     expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
     expect(button.dataset).toMatchObject({
       reservationAvailabilityLoading: "true",
       reservationPriceError: "true",
@@ -88,6 +94,7 @@ describe("ReservationSubmitSection", () => {
     const { button, messages } = renderSection();
 
     expect(messages()).toEqual([]);
+    expect(button.getAttribute("aria-busy")).toBeNull();
     expect(button.dataset).toMatchObject({
       reservationAvailabilityLoading: "false",
       reservationPriceError: "false",
@@ -96,26 +103,17 @@ describe("ReservationSubmitSection", () => {
     });
   });
 
-  test("announces the unavailable selection and what still loads", () => {
-    const { messages } = renderSection({
+  test("shows price loading inside the button and preserves the unavailable message", () => {
+    const { button, messages } = renderSection({
       isAvailabilityLoading: true,
       isPriceLoading: true,
       unavailableMessage: "Taken",
     });
 
-    expect(messages()).toEqual([
-      { live: "polite", role: null, text: "Taken" },
-      {
-        live: "polite",
-        role: null,
-        text: m.reservationAvailabilityLoading({}, en),
-      },
-      {
-        live: "polite",
-        role: null,
-        text: m.reservationAdvertisedPriceLoading({}, en),
-      },
-    ]);
+    expect(messages()).toEqual([{ live: "polite", role: null, text: "Taken" }]);
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(button.hasAttribute("data-button-loading")).toBe(true);
   });
 
   test("offers a retry for a failed price", () => {
@@ -131,9 +129,10 @@ describe("ReservationSubmitSection", () => {
       },
     ]);
     const retry = () =>
-      view.container.querySelector(
-        "#reservation-advertised-price-retry"
-      ) as HTMLButtonElement;
+      elementOf(
+        view.container.querySelector("#reservation-advertised-price-retry"),
+        HTMLButtonElement
+      );
     expect(retry().type).toBe("button");
     fireEvent.click(retry());
     expect(onRetryPrice).toHaveBeenCalledTimes(1);

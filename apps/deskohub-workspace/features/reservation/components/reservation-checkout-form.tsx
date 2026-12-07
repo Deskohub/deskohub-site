@@ -1,12 +1,14 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef } from "react";
+import type { OfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import type { CheckoutOfficeSelection } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import type {
-  FieldValues,
-  Path,
-  PathValue,
-  UseFormReturn,
-} from "react-hook-form";
+  ReservationOrderData,
+  ReservationOrderIssuanceData,
+} from "@deskohub/workspace-domain/features/reservation/reservation-order";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { FieldPath, FieldValues, UseFormReturn } from "react-hook-form";
 import { usePrepareReservationSiteTool } from "@/features/agent-tools/webmcp/use-prepare-reservation-site-tool";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import type { CheckoutStatusSummaryPresentation } from "@/features/checkout/checkout-status-summary-presentation";
@@ -17,21 +19,17 @@ import type {
 import { CheckoutPayPageSkeleton } from "@/features/checkout/components/checkout-pay-page-skeleton";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
-import type { OfficeReservationDetails } from "@/features/reservation/office-reservation";
-import type { CheckoutOfficeSelection } from "@/features/reservation/reservation-checkout-contact";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
-import type {
-  ReservationOrderData,
-  ReservationOrderIssuanceData,
-} from "@/features/reservation/reservation-order";
 import { Form } from "@/shared/components/ui/form";
 import type { Money } from "@/shared/money/money";
 import { ReservationBillingFields } from "./reservation-billing-fields";
 import {
   continueReservationToContact,
   isReservationSubmitDisabled,
+  type ReservationCheckoutFormFields,
   type ReservationFormData,
+  type ReservationFormFieldVisitor,
   type ReservationFormSubmission,
+  type ReservationFormSubmissionContext,
   type ReservationSubmitOptions,
   submitReservationForm,
 } from "./reservation-checkout-form-submission";
@@ -95,10 +93,12 @@ type ReservationCheckoutFormProps<
   readonly entryPackId?: OrderId;
   readonly applyEntryPack?: (passId: OrderId) => boolean;
   readonly children: ReactNode;
+  readonly fields: ReservationCheckoutFormFields<Input>;
   readonly form: UseFormReturn<Input, unknown, Data>;
   readonly getOfficeSelection?: (data: Data) => CheckoutOfficeSelection;
   readonly getReservation: (data: Data) => ReservationOrderIssuanceData;
   readonly locale: Locale;
+  readonly confirmSelection?: () => Promise<boolean>;
   readonly onEntryPackUnavailable?: () => void;
   /** The space picked at the first step, summarized at the contact step. */
   readonly selectionSummary: CheckoutStatusSummaryPresentation;
@@ -106,9 +106,11 @@ type ReservationCheckoutFormProps<
   readonly selection: {
     readonly kind: ReservationOrderData["kind"];
     readonly officeSelection?: OfficeReservationDetails;
+    /** Visits each selection field a link's parameters set, in link order. */
     readonly fromSearchParams: (
-      searchParams: URLSearchParams
-    ) => Partial<Input>;
+      searchParams: URLSearchParams,
+      visit: ReservationFormFieldVisitor<Input>
+    ) => void;
   };
 };
 
@@ -145,6 +147,7 @@ function useReservationFormSiteTool<Input extends FieldValues>({
   asksMarketingConsent,
   availability,
   entryPackId,
+  fields,
   form,
   locale,
   selection,
@@ -162,6 +165,7 @@ function useReservationFormSiteTool<Input extends FieldValues>({
     readonly isPending: boolean;
     readonly unavailableMessage?: string;
   };
+  readonly fields: ReservationCheckoutFormFields<Input>;
   readonly form: Pick<UseFormReturn<Input>, "getValues" | "setValue">;
   readonly locale: Locale;
   readonly selection: ReservationCheckoutFormProps<
@@ -172,42 +176,40 @@ function useReservationFormSiteTool<Input extends FieldValues>({
     options: ReservationSubmitOptions
   ) => Promise<ReservationFormSubmission>;
 }) {
-  const marketingConsentField = "marketingConsent" as Path<Input>;
+  const { marketingConsent } = fields;
   usePrepareReservationSiteTool({
     asksMarketingConsent,
     ...(applyEntryPack && { applyEntryPack }),
     ...(entryPackId && { entryPackId }),
-    hasMarketingConsent: () => form.getValues(marketingConsentField) === true,
+    hasMarketingConsent: () =>
+      Object.is(form.getValues(marketingConsent.name), marketingConsent.value),
     giveMarketingConsent: () =>
-      form.setValue(
-        marketingConsentField,
-        true as PathValue<Input, Path<Input>>,
-        { shouldDirty: true, shouldTouch: true }
-      ),
+      form.setValue(marketingConsent.name, marketingConsent.value, {
+        shouldDirty: true,
+        shouldTouch: true,
+      }),
     applySelection: (searchParams) => {
       let changed = false;
-      for (const [name, value] of Object.entries(
-        selection.fromSearchParams(searchParams)
-      )) {
-        const field = name as Path<Input>;
-        if (Object.is(form.getValues(field), value)) continue;
-        form.setValue(field, value, {
+      selection.fromSearchParams(searchParams, (name, value) => {
+        if (Object.is(form.getValues(name), value)) return;
+        form.setValue(name, value, {
           shouldDirty: true,
           shouldValidate: true,
         });
         changed = true;
-      }
+      });
       return changed;
     },
     captureSelection: (searchParams) => {
-      const fields = Object.keys(selection.fromSearchParams(searchParams)).map(
-        (name) => {
-          const field = name as Path<Input>;
-          return { field, value: form.getValues(field) };
-        }
-      );
+      const captured: {
+        readonly field: FieldPath<Input>;
+        readonly value: unknown;
+      }[] = [];
+      selection.fromSearchParams(searchParams, (field) => {
+        captured.push({ field, value: form.getValues(field) });
+      });
       return () =>
-        fields.every(({ field, value }) =>
+        captured.every(({ field, value }) =>
           Object.is(form.getValues(field), value)
         );
     },
@@ -333,6 +335,127 @@ function ReservationContactStep({
   );
 }
 
+/**
+ * Keeps the latest committed submission context and lets a submit wait for a
+ * background availability check (and any advertised price refresh it triggers)
+ * to finish.
+ */
+function useAvailabilitySubmissionWait<
+  Input extends FieldValues,
+  Data extends ReservationFormData,
+>(
+  baseSubmission: Omit<
+    ReservationFormSubmissionContext<Input, Data>,
+    "awaitAvailability"
+  >
+) {
+  type Context = ReservationFormSubmissionContext<Input, Data>;
+  const waitersRef = useRef<Array<(settled: Context | undefined) => void>>([]);
+  const [isAwaitingAvailability, setIsAwaitingAvailability] = useState(false);
+
+  const latestRef = useRef<Context | undefined>(undefined);
+  const awaitAvailability = () => {
+    const latest = latestRef.current;
+    if (
+      latest &&
+      !latest.availability.isPending &&
+      !latest.advertisedPrice.isFetching
+    ) {
+      return Promise.resolve(latest);
+    }
+    setIsAwaitingAvailability(true);
+    return new Promise<Context | undefined>((resolve) => {
+      waitersRef.current.push(resolve);
+    });
+  };
+  const submission: Context = {
+    ...baseSubmission,
+    awaitAvailability,
+  };
+
+  const isAvailabilityPending = submission.availability.isPending;
+  const isPriceFetching = submission.advertisedPrice.isFetching;
+
+  useEffect(() => {
+    latestRef.current = submission;
+  });
+
+  useEffect(() => {
+    if (
+      !isAwaitingAvailability ||
+      isAvailabilityPending ||
+      isPriceFetching ||
+      waitersRef.current.length === 0
+    ) {
+      return;
+    }
+    const latest = latestRef.current;
+    if (!latest) return;
+    const pendingWaiters = waitersRef.current;
+    waitersRef.current = [];
+    setIsAwaitingAvailability(false);
+    for (const resolve of pendingWaiters) resolve(latest);
+  }, [isAvailabilityPending, isAwaitingAvailability, isPriceFetching]);
+
+  useEffect(
+    () => () => {
+      const pendingWaiters = waitersRef.current;
+      waitersRef.current = [];
+      for (const resolve of pendingWaiters) resolve(undefined);
+    },
+    []
+  );
+
+  return { isAwaitingAvailability, submission };
+}
+
+/**
+ * The submit section, hidden on the contact step when support must sort out
+ * the account before it can book.
+ */
+function ReservationCheckoutFooter({
+  advertisedPrice,
+  availability,
+  checkoutCustomer,
+  disabled,
+  isAwaitingAvailability,
+  isContactStep,
+  locale,
+  submissionError,
+}: {
+  readonly advertisedPrice: ReservationCheckoutAdvertisedPrice;
+  readonly availability: ReservationCheckoutFormProps<
+    FieldValues,
+    ReservationFormData
+  >["availability"];
+  readonly checkoutCustomer: ReservationCheckoutCustomerForm;
+  readonly disabled: boolean;
+  readonly isAwaitingAvailability: boolean;
+  readonly isContactStep: boolean;
+  readonly locale: Locale;
+  readonly submissionError?: string;
+}) {
+  if (isContactStep && checkoutCustomer.status === "support-required") {
+    return null;
+  }
+
+  return (
+    <ReservationSubmitSection
+      continues={!isContactStep}
+      disabled={disabled}
+      isAvailabilityLoading={availability.isPending}
+      isPriceLoading={advertisedPrice.isFetching && !advertisedPrice.token}
+      locale={locale}
+      onRetryPrice={advertisedPrice.retry}
+      pending={isAwaitingAvailability}
+      priceError={advertisedPrice.isError}
+      retryingPrice={advertisedPrice.isFetching}
+      submissionError={submissionError}
+      unavailableMessage={availability.unavailableMessage}
+    />
+  );
+}
+
 export function ReservationCheckoutForm<
   Input extends FieldValues,
   Data extends ReservationFormData,
@@ -344,11 +467,13 @@ export function ReservationCheckoutForm<
   checkoutSessionId,
   children,
   entryPackId,
+  fields,
   form,
   getOfficeSelection,
   getReservation,
   heldOfficePrice,
   locale,
+  confirmSelection,
   onEntryPackUnavailable,
   selectionSummary,
   selection,
@@ -367,7 +492,8 @@ export function ReservationCheckoutForm<
         onEntryPackUnavailable();
       }),
   });
-  const submission = {
+  const isSubmissionActiveRef = useRef(false);
+  const { isAwaitingAvailability, submission } = useAvailabilitySubmissionWait({
     advertisedPrice,
     asksMarketingConsent,
     availability,
@@ -377,12 +503,13 @@ export function ReservationCheckoutForm<
     checkoutStep,
     emailVerification,
     entryPackId,
+    fields,
     form,
     getOfficeSelection,
     getReservation,
     displayedOfficePrice: heldOfficePrice?.summary,
     locale,
-  };
+  });
   const submit = (options?: ReservationSubmitOptions) =>
     submitReservationForm(submission, options);
   useReservationFormSiteTool({
@@ -391,6 +518,7 @@ export function ReservationCheckoutForm<
     availability,
     ...(applyEntryPack && { applyEntryPack }),
     ...(entryPackId && { entryPackId }),
+    fields,
     form,
     locale,
     selection,
@@ -423,12 +551,25 @@ export function ReservationCheckoutForm<
             // The selection step's button submits too, so the date and time
             // fields can stop an entry they can't take before the step moves
             // on.
+            event.preventDefault();
+            if (isSubmissionActiveRef.current) return;
+            isSubmissionActiveRef.current = true;
+            const finish = () => {
+              isSubmissionActiveRef.current = false;
+            };
             if (isContactStep) {
-              void submit({ event });
+              void submit({ event }).finally(finish);
               return;
             }
-            event.preventDefault();
-            void continueReservationToContact(submission);
+            void (async () => {
+              if (confirmSelection) {
+                const valid = await form.trigger(fields.selection);
+                if (!valid) return;
+                const confirmed = await confirmSelection();
+                if (!confirmed) return;
+              }
+              await continueReservationToContact(submission);
+            })().finally(finish);
           }}
           ref={formRef}
         >
@@ -453,29 +594,18 @@ export function ReservationCheckoutForm<
             selectionSummary={selectionSummary}
             total={displayedPrice.total}
           />
-          {/* Support has to sort out the account before it can book, so the
-              contact step shows only what was chosen and how to reach
-              support. */}
-          {!(
-            isContactStep && checkoutCustomer.status === "support-required"
-          ) && (
-            <ReservationSubmitSection
-              disabled={isSubmitDisabled}
-              isAvailabilityLoading={availability.isPending}
-              isPriceLoading={
-                advertisedPrice.isFetching && !advertisedPrice.token
-              }
-              locale={locale}
-              continues={!isContactStep}
-              onRetryPrice={advertisedPrice.retry}
-              priceError={advertisedPrice.isError}
-              retryingPrice={advertisedPrice.isFetching}
-              submissionError={
-                checkout.submissionError ?? emailVerification.error
-              }
-              unavailableMessage={availability.unavailableMessage}
-            />
-          )}
+          <ReservationCheckoutFooter
+            advertisedPrice={advertisedPrice}
+            availability={availability}
+            checkoutCustomer={checkoutCustomer}
+            disabled={isSubmitDisabled}
+            isAwaitingAvailability={isAwaitingAvailability}
+            isContactStep={isContactStep}
+            locale={locale}
+            submissionError={
+              checkout.submissionError ?? emailVerification.error
+            }
+          />
         </form>
       </Form>
     </ReservationFormCard>

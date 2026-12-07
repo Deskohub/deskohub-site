@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type Browser, chromium, type Locator } from "@playwright/test";
 import { type Locale, locales } from "@/features/i18n";
 import { languageNames } from "@/features/i18n/language-labels";
-import { expectAccessibleLanguageMenu } from "@/shared/components/language-menu.browser.test-utils";
+import { expectAccessibleLanguageMenu } from "@/features/site-chrome/language-menu.browser.test-utils";
 import { browserModuleStubPlugin } from "@/shared/testing/browser-module-stubs.test-utils";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 import { compileWorkspaceAppStyles } from "@/shared/testing/workspace-app-styles.test-utils";

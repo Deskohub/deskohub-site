@@ -131,7 +131,7 @@ const fixtureSiteHeaderConfig = (contactHrefExpression: string) => `
 import { isCustomerSignedIn } from "@/features/account/server/customer-session.server";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import type { Locale } from "@/features/i18n";
-import type { SiteHeaderMenuItem } from "@/shared/components/site-header-links";
+import type { SiteHeaderMenuItem } from "@/features/site-chrome/site-header-links";
 
 export type SiteHeaderAccountEntry = {
   readonly label: string;
@@ -253,7 +253,7 @@ export async function getAnalyticsPreference(
 }
 `;
 
-const fixtureMarketingActionError =
+const fixtureUnavailableActionMessage =
   "Unavailable in account continuity fixture: backend action was not executed.";
 
 const fixtureMarketingActions = `
@@ -263,7 +263,7 @@ type UnavailableActionResult = {
   readonly serverError: string;
 };
 
-const unavailableMessage = "${fixtureMarketingActionError}";
+const unavailableMessage = "${fixtureUnavailableActionMessage}";
 
 export async function saveMarketingPreferencesAction(
   _input: unknown
@@ -377,6 +377,15 @@ export async function loadCustomerAccountPasses() {
 
 export async function loadCustomerAccountUnlimitedPasses() {
   return [];
+}
+`;
+
+// The fixture has no memberships with automatic renewal.
+const fixtureUnlimitedAutoRenewalActions = `
+"use server";
+
+export async function cancelAccountUnlimitedAutoRenewal(_input: unknown) {
+  return { serverError: "${fixtureUnavailableActionMessage}" };
 }
 `;
 
@@ -546,6 +555,8 @@ const writeFixture = async (
         ? 'localePath + "/consent-waypoint"'
         : 'localePath + "/contact"'
     ),
+    "fixture/unlimited-auto-renewal-actions.ts":
+      fixtureUnlimitedAutoRenewalActions,
     "fixture/workspace-effect.ts": fixtureWorkspaceEffect,
     "instrumentation.ts": "export function register() {}",
     "next.config.mjs": nextConfig,
@@ -592,6 +603,9 @@ const writeFixture = async (
         "@/features/account/account-unlimited-passes.server": [
           "./fixture/account-passes.server.ts",
         ],
+        "@/features/account/unlimited-auto-renewal-actions": [
+          "./fixture/unlimited-auto-renewal-actions.ts",
+        ],
         "@/features/account/backend/customer-authentication.service": [
           "./fixture/customer-authentication.service.ts",
         ],
@@ -613,7 +627,7 @@ const writeFixture = async (
           "./fixture/referral-release-gate.server.ts",
         ],
         "@/shared/backend/workspace-effect": ["./fixture/workspace-effect.ts"],
-        "@/shared/components/site-header-config": [
+        "@/features/site-chrome/site-header-config": [
           "./fixture/site-header-config.ts",
         ],
         "@/*": ["./*"],
@@ -726,9 +740,9 @@ const startAccountLegalFixture = async ({
   );
   const serverUrl = `http://localhost:${port}`;
   const readyUrl = `${serverUrl}${accountFixtureReadyPath}`;
-  const processExit = {
+  const processExit: { complete: boolean; code: number | undefined } = {
     complete: false,
-    code: undefined as number | undefined,
+    code: undefined,
   };
   const contexts = new Set<BrowserContext>();
   let server: ReturnType<typeof Bun.spawn> | undefined;

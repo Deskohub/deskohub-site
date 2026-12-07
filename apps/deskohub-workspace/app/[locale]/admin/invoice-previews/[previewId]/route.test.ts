@@ -11,7 +11,9 @@ const access = mockAdministratorAccess();
 
 // The page gate reads the request outside a Next request scope here.
 mock.module("server-only", () => ({}));
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined }),
   headers: async () => new Headers(),
 }));
@@ -21,8 +23,10 @@ mock.module("next/server", () => ({
   after: () => {},
   connection: () => Promise.resolve(),
 }));
+// Next refuses root params inside a Route Handler; the route reads its segment.
 mock.module("next/root-params", () => ({
-  locale: () => Promise.resolve("en-US"),
+  locale: () =>
+    Promise.reject(new Error("root params used inside a Route Handler")),
 }));
 
 const { InvoicePreviews } = await import(
@@ -47,7 +51,7 @@ InvoicePreviews.Live = Layer.mock(InvoicePreviews)({
         input.administratorAccountId === access.administrator.accountId
         ? Option.some({ bytes, fileName: "WS-FA-2026-000001-preview.pdf" })
         : Option.none();
-    }) as never,
+    }),
 });
 
 const { GET } = await import("./route");
@@ -57,7 +61,7 @@ const download = (previewId: string) =>
     new Request(
       `https://deskohub.test/en-US/admin/invoice-previews/${previewId}`
     ),
-    { params: Promise.resolve({ previewId }) }
+    { params: Promise.resolve({ locale: "en-US", previewId }) }
   );
 
 /** The digest of the signal Next's `notFound()` throws. */

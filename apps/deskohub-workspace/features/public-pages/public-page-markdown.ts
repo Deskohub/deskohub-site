@@ -1,9 +1,10 @@
+import type { PublicOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { Effect } from "effect";
 import { aiAssistantsPageMarkdown } from "@/features/ai-assistants/ai-assistants-page-markdown";
-import type { PublicOffering } from "@/features/checkout/public-offerings";
 import { contactPageMarkdown } from "@/features/contact/contact-page-markdown";
 import { coworkReservationPageMarkdown } from "@/features/cowork/cowork-reservation-page-markdown";
 import { coworkingPageMarkdown } from "@/features/cowork/coworking-page-markdown";
+import { developersPageMarkdown } from "@/features/developers/developers-page-markdown";
 import { faqPageMarkdown } from "@/features/faq/faq-page-markdown";
 import { galleryPageMarkdown } from "@/features/gallery/gallery-page-markdown";
 import type { Locale } from "@/features/i18n";
@@ -16,10 +17,12 @@ import { meetingRoomReservationPageMarkdown } from "@/features/meeting-room/meet
 import { androidDownloadPageMarkdown } from "@/features/mobile-distribution/android-download-page-markdown";
 import { officeReservationPageMarkdown } from "@/features/office/office-reservation-page-markdown";
 import { pricingPageMarkdown } from "@/features/pricing/pricing-page-markdown";
+import type { TeamTablePrice } from "@/features/pricing/team-table-price";
 import { teamPageMarkdown } from "@/features/team/team-page-markdown";
 import { ttrpgRoomPageMarkdown } from "@/features/ttrpg-room/ttrpg-room-page-markdown";
 import type { MarkdownBlocks } from "@/shared/markdown/markdown";
 import type { PublicPagePathname } from "./public-pages";
+import { teamTableReservationPageMarkdown } from "./team-table-reservation-page-markdown";
 
 /** What a page is about, which groups it in `llms.txt`. */
 export type PublicPageTopic =
@@ -37,10 +40,17 @@ export interface PublicPageMarkdownSources {
    * while a gated page is released, such as a link to it, checks its page.
    */
   readonly isPublished: (pathname: PublicPagePathname) => boolean;
+  /** Whether cowork passes are released for every visitor. */
   /** Every bookable product with its advertised price, in catalog order. */
   readonly offerings: Effect.Effect<ReadonlyArray<PublicOffering>>;
+  /** Live configured sizes with their regular rates and optional sale. */
+  readonly teamTablePrices: Effect.Effect<ReadonlyArray<TeamTablePrice>>;
   /** The home page's sale banner while a sale runs. */
   readonly saleBanner: Effect.Effect<LandingPageSaleBannerContent | undefined>;
+  /** Pass purchase options shown on the pricing page while released. */
+  readonly pricingPasses?: { readonly offersAutoRenewal: boolean };
+  /** Whether legal pages include the Unlimited Pass automatic renewal terms. */
+  readonly unlimitedAutoRenewalEnabled?: boolean;
 }
 
 export interface PublicPageMarkdown {
@@ -54,7 +64,12 @@ export interface PublicPageMarkdown {
 
 const legalPage = (documentKey: LegalDocumentKey): PublicPageMarkdown => ({
   topic: "legal",
-  render: (locale) => Effect.succeed(legalPageMarkdown(locale, documentKey)),
+  render: (locale, sources) =>
+    Effect.succeed(
+      legalPageMarkdown(locale, documentKey, {
+        unlimitedAutoRenewalEnabled: sources.unlimitedAutoRenewalEnabled,
+      })
+    ),
 });
 
 const reservationPage = (
@@ -84,6 +99,7 @@ export const publicPageMarkdown = {
   "/contact": { topic: "contact", render: contactPageMarkdown },
   "/faq": { topic: "offer", render: faqPageMarkdown },
   "/ai-assistants": { topic: "booking", render: aiAssistantsPageMarkdown },
+  "/developers": { topic: "booking", render: developersPageMarkdown },
   "/android": { topic: "booking", render: androidDownloadPageMarkdown },
   "/pricing": { topic: "prices", render: pricingPageMarkdown },
   "/meeting-room": { topic: "offer", render: meetingRoomPageMarkdown },
@@ -100,4 +116,8 @@ export const publicPageMarkdown = {
     meetingRoomReservationPageMarkdown
   ),
   "/reservation/office": reservationPage(officeReservationPageMarkdown),
+  "/reservation/table": {
+    topic: "booking",
+    render: teamTableReservationPageMarkdown,
+  },
 } satisfies Record<PublicPagePathname, PublicPageMarkdown>;

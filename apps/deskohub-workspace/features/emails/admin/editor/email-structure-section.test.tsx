@@ -16,6 +16,7 @@ import {
 import { Effect, Option } from "effect";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
+import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -48,11 +49,15 @@ mock.module("@/shared/browser/image-size", () => ({
     Effect.sync(() => Option.some({ width: 800, height: 600 })),
 }));
 
+// Bun types `fetch` with a `preconnect` helper; the fakes keep the real one.
+const { preconnect } = globalThis.fetch;
 const fetchSpy = spyOn(globalThis, "fetch");
 const answer = (body: typeof storedImage) =>
-  fetchSpy.mockImplementation(async () => Response.json(body));
+  fetchSpy.mockImplementation(
+    Object.assign(async () => Response.json(body), { preconnect })
+  );
 
-const { RouteLocaleProvider } = await import("@/features/i18n/route-locale");
+const { RouteLocaleProvider } = await import("@/shared/i18n/route-locale");
 const { EmailEditorProvider } = await import("./email-editor-context");
 const { emailEditorFieldIds } = await import("./email-editor-field-ids");
 const { EmailStructureSection } = await import("./email-structure-section");
@@ -702,7 +707,7 @@ describe("images", () => {
     const input =
       view.container.querySelector<HTMLInputElement>('input[type="file"]');
     await act(async () => {
-      fireEvent.change(input as HTMLInputElement, {
+      fireEvent.change(elementOf(input, HTMLInputElement), {
         target: {
           files: [
             new File([new Uint8Array(3)], "hero.png", { type: "image/png" }),
@@ -763,10 +768,15 @@ describe("images", () => {
 
   test("an upload that ends after the block moved and changed sets only its source", async () => {
     const { promise: stored, resolve: store } = Promise.withResolvers<void>();
-    fetchSpy.mockImplementation(async () => {
-      await stored;
-      return Response.json(storedImage);
-    });
+    fetchSpy.mockImplementation(
+      Object.assign(
+        async () => {
+          await stored;
+          return Response.json(storedImage);
+        },
+        { preconnect }
+      )
+    );
     const { view, values } = renderSection({
       structure: [
         { _tag: "Image", id: "hero", altKey: "hero-alt" },
@@ -815,10 +825,15 @@ describe("images", () => {
 
   test("an upload that ends after its block was removed changes nothing", async () => {
     const { promise: stored, resolve: store } = Promise.withResolvers<void>();
-    fetchSpy.mockImplementation(async () => {
-      await stored;
-      return Response.json(storedImage);
-    });
+    fetchSpy.mockImplementation(
+      Object.assign(
+        async () => {
+          await stored;
+          return Response.json(storedImage);
+        },
+        { preconnect }
+      )
+    );
     const { view, values } = renderSection(imageDraft);
 
     await chooseImage(view);
@@ -1168,4 +1183,70 @@ test("a button's destination problem is described under its control", async () =
       name: m.emailsEditorBlockButtonLabel({}, { locale }),
     }).id
   ).toBe(emailEditorFieldIds.text("en-US", "cta-label"));
+});
+
+test("a button can switch to a dynamic trigger link value and blocks can configure display conditions", async () => {
+  const { view, values: form } = renderSection({
+    values: [
+      {
+        name: "pass",
+        source: { kind: "trigger", trigger: "unlimited-ending" },
+      },
+    ],
+    structure: [
+      {
+        _tag: "Paragraph",
+        id: "desk",
+        textKey: "desk-text",
+      },
+      {
+        _tag: "Button",
+        id: "cta",
+        labelKey: "cta-label",
+        href: "https://workspace.deskohub.cz/",
+      },
+    ],
+    translations: {
+      "en-US": {
+        texts: {
+          "desk-text": text("Your desk"),
+          "cta-label": text("Renew"),
+        },
+      },
+    },
+  });
+
+  // Configure a display condition on the paragraph block.
+  const [conditionSelect] = view.getAllByRole("combobox", {
+    name: m.emailsEditorBlockVisibilityLabel({}, { locale }),
+  });
+  if (!conditionSelect) throw new Error("The block has no display condition.");
+  await choose(
+    view,
+    conditionSelect,
+    m.emailsEditorBlockVisibilityWhenPresent(
+      { field: "pass.deskLabel" },
+      { locale }
+    )
+  );
+  expect(form().structure?.[0]?.when).toEqual({
+    name: "pass",
+    field: ["deskLabel"],
+    present: true,
+  });
+
+  // Switch the button to a dynamic link value.
+  const modeSelect = view.getByRole("combobox", {
+    name: m.emailsEditorBlockHrefModeLabel({}, { locale }),
+  });
+  await choose(
+    view,
+    modeSelect,
+    m.emailsEditorBlockHrefModeDynamic({}, { locale })
+  );
+  expect(form().structure?.[1]?.href).toBeUndefined();
+  expect(form().structure?.[1]?.hrefValue).toEqual({
+    name: "pass",
+    field: ["actionUrl"],
+  });
 });

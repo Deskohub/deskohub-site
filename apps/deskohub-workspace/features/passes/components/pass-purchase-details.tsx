@@ -1,13 +1,20 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { Gift } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, type Ref, useImperativeHandle, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useId,
+  useImperativeHandle,
+  useState,
+} from "react";
 import { useForm } from "react-hook-form";
 import { type Locale, m } from "@/features/i18n";
 import { ReservationBillingFields } from "@/features/reservation/components/reservation-billing-fields";
 import { ReservationFormCard } from "@/features/reservation/components/reservation-form-card";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { Button } from "@/shared/components/ui/button";
+import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
   Form,
   FormControl,
@@ -68,6 +75,7 @@ export function PassPurchaseDetails({
       }),
     },
   });
+  const giftId = useId();
   const [gift, setGift] = useState(
     allowGift && initialValues?.holderEmail !== undefined
   );
@@ -96,14 +104,14 @@ export function PassPurchaseDetails({
                   )
                 : m.passUnlimited({}, { locale })}
             </h2>
-            <button
-              className="cursor-pointer font-semibold text-burned-orange underline underline-offset-4"
+            <Button
               disabled={pending}
               onClick={() => onChangeSelection()}
               type="button"
+              variant="link"
             >
               {m.reservationSelectionChange({}, { locale })}
-            </button>
+            </Button>
           </div>
           <dl className="mt-3 grid gap-3 sm:grid-cols-3">{summary}</dl>
         </section>
@@ -200,14 +208,16 @@ export function PassPurchaseDetails({
                     unlimited: m.unlimitedPassCheckoutHolder,
                   }[product.kind]({}, { locale })}
                 </legend>
-                <label className="flex cursor-pointer items-center gap-2 font-semibold text-sm">
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-burned-orange"
+                <label
+                  className="flex cursor-pointer items-center gap-2 font-semibold text-sm"
+                  htmlFor={giftId}
+                >
+                  <Checkbox
                     checked={gift}
-                    onChange={(event) => {
-                      setGift(event.currentTarget.checked);
-                      if (!event.currentTarget.checked)
+                    id={giftId}
+                    onCheckedChange={(checked) => {
+                      setGift(checked === true);
+                      if (checked !== true)
                         form.unregister(["holderEmail", "recipientName"]);
                     }}
                   />
@@ -305,7 +315,7 @@ export function PassPurchaseSummaryItem({
   value,
 }: {
   readonly label: string;
-  readonly value: string;
+  readonly value: ReactNode;
 }) {
   return (
     <div>

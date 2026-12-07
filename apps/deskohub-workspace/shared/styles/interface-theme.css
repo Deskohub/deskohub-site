@@ -1,0 +1,133 @@
+/*
+ * Semantic interface colors for status feedback and neutral UI chrome.
+ * Each token names the role a color plays; values match the colors the
+ * account screens used before they moved off raw palette steps.
+ */
+@theme inline {
+  /* Danger: errors and destructive actions. */
+  --color-account-danger: oklch(50.5% 0.213 27.518);
+  --color-account-danger-strong: oklch(39.6% 0.141 25.723);
+  --color-account-danger-surface: oklch(97.1% 0.013 17.38);
+
+  /* Critical: blocking notices such as a failed payment or lost access. */
+  --color-critical: oklch(64.5% 0.246 16.439);
+  --color-critical-ink: oklch(45.5% 0.188 13.697);
+  --color-critical-strong: oklch(41% 0.159 10.272);
+  --color-critical-border: oklch(89.2% 0.058 10.001);
+  --color-critical-subtle: oklch(94.1% 0.03 12.58);
+  --color-critical-surface: oklch(96.9% 0.015 12.422);
+
+  /* Success: confirmations and active states. */
+  --color-account-success: oklch(59.6% 0.145 163.225);
+  --color-success-ink: oklch(43.2% 0.095 166.913);
+  --color-account-success-strong: oklch(37.8% 0.077 168.94);
+  --color-success-border: oklch(90.5% 0.093 164.15);
+  --color-success-surface: oklch(97.9% 0.021 166.113);
+
+  /* Warning: attention without failure. */
+  --color-warning-ink: oklch(41.4% 0.112 45.904);
+  --color-warning-strong: oklch(27.9% 0.077 45.635);
+  --color-warning-border: oklch(92.4% 0.12 95.746);
+  --color-warning-surface: oklch(98.7% 0.022 95.277);
+
+  /* Neutral text. */
+  --color-ink: #344258;
+  --color-account-ink-strong: #202b3d;
+  --color-muted-foreground: oklch(44.6% 0.043 257.281);
+  --color-muted-foreground-strong: oklch(37.2% 0.044 257.287);
+  --color-subtle-foreground: #64748b;
+
+  /* Neutral lines and surfaces. */
+  --color-line: #dfe4ec;
+  --color-line-soft: #e6ebf1;
+  --color-line-muted: oklch(92.9% 0.013 255.508);
+  --color-line-strong: oklch(86.9% 0.022 252.894);
+  --color-surface-muted: oklch(98.4% 0.003 247.858);
+  --color-surface-paper: oklch(98.5% 0.001 106.423);
+  --color-surface-sand: #f4f3ef;
+  --color-surface-quiet: #f7f8fa;
+
+  /* Account screens: neutral ink, lines, label type and raised-card shadows. */
+  --color-ink-heading: #1f2d43;
+  --color-account-ink-muted: #586c88;
+  --color-ink-quiet: #52647c;
+  --color-ink-subdued: #51627c;
+  --color-list-marker: #8291a6;
+  --color-line-faint: #e5e9ef;
+  --color-line-dashed: #cfd6e0;
+  --color-field-border: #cad3df;
+  --color-surface-mist: #fbfcfd;
+  --color-accent-surface: #eef0ff;
+  --color-account-accent-ink: #3536c9;
+  --text-label: 13px;
+  --tracking-label: 0.04em;
+  --shadow-empty-state-icon: 0 12px 28px -18px rgba(0, 2, 79, 0.45);
+  --shadow-dialog-icon: 0 18px 40px -20px rgba(0, 2, 79, 0.5);
+  --shadow-account-card: 0 26px 80px -48px rgba(0, 2, 79, 0.55);
+}
+
+/* Account security dialogs: decorative glows behind the icon. */
+:root {
+  --gradient-reauthentication-glow: radial-gradient(circle at 30% 20%, rgba(236, 164, 35, 0.28), transparent 60%), radial-gradient(circle at 80% 90%, rgba(0, 223, 153, 0.2), transparent 55%);
+  --gradient-passkey-glow: radial-gradient(circle at 30% 20%, rgba(236, 164, 35, 0.28), transparent 55%), radial-gradient(circle at 80% 90%, rgba(0, 223, 153, 0.18), transparent 50%);
+}
+
+/* Account reservation history, billing and pass surfaces. */
+@theme inline {
+  --color-detail-foreground: #475569;
+  --color-secondary-foreground: #51627c;
+  --color-column-label: #6b7a90;
+  --color-account-icon-muted: #8291a6;
+  --color-surface-chip: #f3f5f8;
+  --color-surface-detail: #f6f8fa;
+  --color-surface-date: #f3f6ff;
+  --color-line-date: #dbe4ff;
+  --color-line-attention: #e9b8a7;
+  --color-pass-savings-ink: #813311;
+  --color-pass-savings-line: #e9ded0;
+  --color-pass-savings-surface: #fbf6ee;
+  --color-pass-savings-surface-hover: #f6ebdc;
+  --shadow-pass-savings: 0 -8px 18px -14px #522d1b55;
+  --shadow-history-card: 0 18px 40px -28px rgba(0, 2, 79, 0.35);
+  --shadow-reservation-card: 0 12px 30px -24px rgba(0, 2, 79, 0.45);
+  --text-account-2xs: 10px;
+  --text-account-section-title: 15px;
+}
+
+:root {
+  --border-width-chevron: 1.5px;
+}
+
+/* Account shell, sign-in and auth surfaces. */
+@theme inline {
+  /* Warm stone fill for account help and sidebar footers. */
+  --color-surface-linen: #eeebe5;
+  /* Large panel corners on the account shell. */
+  --radius-account-panel: 20px;
+  /* Count badges on account navigation, such as open reservations. */
+  --color-count-badge: #b06147;
+  /* Resting shadow of a raised white card. */
+  /* Floating shadow of the sign-in and auth cards. */
+  --shadow-auth-card: 0 32px 100px -48px rgba(0, 2, 79, 0.55);
+  /* Page title between text-2xl and text-4xl on standard phones. */
+  --text-title-compact: 28px;
+  /* Standard phone width (375px), for type that steps up past small phones. */
+  --breakpoint-phone: 23.4375rem;
+}
+
+/* Page backgrounds, read through var() in arbitrary properties. */
+:root {
+  --background-account-page: radial-gradient(
+      circle at 0% 0%,
+      rgba(255, 242, 214, 0.9),
+      transparent 34%
+    ),
+    radial-gradient(circle at 100% 0%, rgba(218, 244, 235, 0.82), transparent 38%),
+    #f8f5ef;
+  --background-auth-glow: radial-gradient(
+      circle at 15% 15%,
+      rgba(236, 164, 35, 0.22),
+      transparent 34%
+    ),
+    radial-gradient(circle at 85% 75%, rgba(0, 223, 153, 0.12), transparent 30%);
+}

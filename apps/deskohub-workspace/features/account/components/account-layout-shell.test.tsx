@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { accountSectionLabel } from "@/features/account/sections";
 import { m } from "@/features/i18n";
+import { UnstyledButton } from "@/shared/components/ui/unstyled-button";
 import {
   UnsavedChangesProvider,
   useUnsavedChanges,
@@ -25,7 +26,9 @@ const routerPush = mock((_href: string) => undefined);
 const routerRefresh = mock(() => undefined);
 const routerReplace = mock((_href: string) => undefined);
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   usePathname: () => pathname,
   useRouter: () => ({
     push: routerPush,
@@ -38,7 +41,7 @@ mock.module("next/navigation", () => ({
 }));
 
 mock.module("@/features/account/components/sign-out-button", () => ({
-  SignOutButton: () => <button type="button">Sign out</button>,
+  SignOutButton: () => <UnstyledButton>Sign out</UnstyledButton>,
 }));
 
 class TestResizeObserver implements ResizeObserver {
@@ -127,18 +130,17 @@ function ReferralBadgePublisher({
   const { changeSection, setReferralBadge } = useAccountLayout();
   return (
     <>
-      <button
+      <UnstyledButton
         onClick={() =>
           setReferralBadge({ text: "-15%", label: "15% referral discount" })
         }
-        type="button"
       >
         Publish badge
-      </button>
+      </UnstyledButton>
       {section && (
-        <button onClick={() => changeSection(section)} type="button">
+        <UnstyledButton onClick={() => changeSection(section)}>
           Open {section}
-        </button>
+        </UnstyledButton>
       )}
     </>
   );
@@ -181,20 +183,14 @@ describe("AccountLayoutShell", () => {
 
     for (const section of privateSections) {
       const label = accountSectionLabel(section, "en-US");
-      expect(
-        (
-          getDesktopNavigation(view).getByRole("button", {
-            name: label,
-          }) as HTMLButtonElement
-        ).disabled
-      ).toBe(true);
-      expect(
-        (
-          getMobileNavigation(view).getByRole("button", {
-            name: label,
-          }) as HTMLButtonElement
-        ).disabled
-      ).toBe(true);
+      for (const navigation of [
+        getDesktopNavigation(view),
+        getMobileNavigation(view),
+      ]) {
+        const button = navigation.getByRole("button", { name: label });
+        expect(button).toBeInstanceOf(HTMLButtonElement);
+        expect(button.hasAttribute("disabled")).toBe(true);
+      }
     }
 
     expect(
@@ -360,12 +356,14 @@ describe("AccountLayoutShell", () => {
   });
 
   test.each([false, true])(
-    "opens Passes at its path only when the release gate is %s",
+    "opens Packs and memberships at its path only when the release gate is %s",
     (passesEnabled) => {
       pathname = "/en-US/account/passes";
       const view = renderLayout(<p>Page</p>, { passesEnabled });
       const navigation = getDesktopNavigation(view);
-      const passes = navigation.queryByRole("link", { name: "Passes" });
+      const passes = navigation.queryByRole("link", {
+        name: "Packs and memberships",
+      });
 
       if (passesEnabled) {
         expect(passes?.getAttribute("aria-current")).toBe("page");

@@ -1,17 +1,18 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { type DotyposTable, DotyposTableSchema } from "@deskohub/dotypos";
+import { getShareableReservationUrl } from "@deskohub/workspace-backend/features/reservation/backend/shareable-reservation-url";
+import { BookingSelectionRejected } from "@deskohub/workspace-domain/features/reservation/booking-selection-rejection";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
 import { Effect, Layer, Schema } from "effect";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
-import { getShareableReservationUrl } from "@/features/reservation/backend/shareable-reservation-url";
 import type { MeetingRoomReservationDurationKey } from "@/features/reservation/meeting-room-reservation-duration";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import type { PlainDate } from "@/shared/utils/temporal";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { AdvisoryAvailabilityInventory } from "./availability-inventory";
 import {
   type BookingSelectionInput,
-  BookingSelectionRejected,
   getRebookingSelection,
   resolveBookingQuoteSelection,
   resolveMeetingRoomSelection,
@@ -26,8 +27,8 @@ const pragueInstant = (local: string) =>
 // 15:20 in Prague, so some hourly bookings that began earlier today are
 // still open; checkout and reservation links keep a selection until it ends.
 const now = pragueInstant("2099-07-30T15:20");
-const today = "2099-07-30" as PlainDate;
-const tomorrow = "2099-07-31" as PlainDate;
+const today = plainDateStringSchema.make("2099-07-30");
+const tomorrow = plainDateStringSchema.make("2099-07-31");
 const latest = "2100-01-30";
 
 /**
@@ -50,15 +51,18 @@ const officeTable = Schema.decodeSync(DotyposTableSchema)({
 const makeServices = ({
   officeOpen = true,
   overnightStayOpen = false,
+  tableOpen = false,
   tables = [officeTable],
 }: {
   readonly officeOpen?: boolean;
   readonly overnightStayOpen?: boolean;
+  readonly tableOpen?: boolean;
   readonly tables?: readonly DotyposTable[];
 } = {}) =>
   Layer.mergeAll(
     OfficeReleaseGate.fromDecision(officeOpen),
     OvernightStayReleaseGate.fromDecision(overnightStayOpen),
+    TeamTableReleaseGate.fromDecision(tableOpen),
     Layer.succeed(AdvisoryAvailabilityInventory, {
       tables: Effect.succeed(tables),
       listActiveReservationsOverlapping: () => Effect.succeed([]),
@@ -87,6 +91,56 @@ const rejectQuote = (
       Effect.provide(services)
     )
   );
+
+describe("resolveBookingQuoteSelection Team Table", () => {
+  const selection = {
+    family: "table",
+    date: today,
+    seats: 6,
+    startTime: "15:15",
+    endTime: "15:30",
+  } as const satisfies BookingSelectionInput;
+
+  test("quotes a slot whose end is still in the future on an exact capacity", async () => {
+    const table = Schema.decodeSync(DotyposTableSchema)({
+      _cloudId: "cloud",
+      display: true,
+      enabled: true,
+      name: "table-6",
+      seats: "6",
+      id: "table-6",
+      tags: ["reservation:table", "cowork:open-space"],
+    });
+    const services = makeServices({ tableOpen: true, tables: [table] });
+
+    const selected = await quote(selection, services);
+    expect(selected.reservation).toEqual({
+      kind: "table",
+      seats: 6,
+      startsAt: "2099-07-30T13:15:00Z",
+      endsAt: "2099-07-30T13:30:00Z",
+    });
+    expect(selected.reservationSelection).toEqual({
+      kind: "table",
+      date: today,
+      seats: 6,
+      startTime: "15:15",
+      endTime: "15:30",
+    });
+    await expect(
+      rejectQuote({ ...selection, seats: 1 }, services)
+    ).resolves.toEqual({ kind: "invalid-field", field: "seats" });
+    await expect(
+      rejectQuote({ ...selection, seats: 7 }, services)
+    ).resolves.toEqual({ kind: "invalid-field", field: "seats" });
+  });
+
+  test("refuses direct selections when the release is closed", async () => {
+    await expect(rejectQuote(selection)).resolves.toEqual({
+      kind: "table-closed",
+    });
+  });
+});
 
 describe("resolveBookingQuoteSelection overnight stays", () => {
   const reservedDesk = {
@@ -121,13 +175,18 @@ describe("resolveBookingQuoteSelection overnight stays", () => {
     });
   });
 
-  test("rejects an overnight Open Space", async () => {
-    expect(
-      await rejectQuote(
-        { ...reservedDesk, tier: "open-space", stay: "overnight" },
-        makeServices({ overnightStayOpen: true })
-      )
-    ).toEqual({ kind: "invalid-field", field: "stay" });
+  test("books an overnight Open Space while the gate is open", async () => {
+    const overnight = await quote(
+      { ...reservedDesk, tier: "open-space", stay: "overnight" },
+      makeServices({ overnightStayOpen: true })
+    );
+
+    expect(overnight.reservation).toMatchObject({
+      kind: "cowork",
+      entryTier: "open-space",
+      date: tomorrow,
+      stay: "overnight",
+    });
   });
 
   test("books a day stay without a stay key while the gate is closed", async () => {
@@ -202,7 +261,7 @@ describe("resolveBookingQuoteSelection", () => {
     const selection = await quote({
       family: "office",
       date: tomorrow,
-      endDate: "2099-08-01" as PlainDate,
+      endDate: plainDateStringSchema.make("2099-08-01"),
     });
 
     expect(selection.reservationSelection).toEqual({
@@ -245,7 +304,7 @@ describe("resolveBookingQuoteSelection", () => {
       selection: {
         family: "cowork",
         date: tomorrow,
-        endDate: "2099-08-01" as PlainDate,
+        endDate: plainDateStringSchema.make("2099-08-01"),
         tier: "open-space",
       },
       field: "endDate",
@@ -266,7 +325,7 @@ describe("resolveBookingQuoteSelection", () => {
         family: "cowork",
         date: tomorrow,
         tier: "open-space",
-        monitorOption: "monitor",
+        monitorOption: "2x27-qhd",
       },
       field: "monitorOption",
     },
@@ -284,7 +343,7 @@ describe("resolveBookingQuoteSelection", () => {
       name: "an office range that ends before it starts",
       selection: {
         family: "office",
-        date: "2099-08-01" as PlainDate,
+        date: plainDateStringSchema.make("2099-08-01"),
         endDate: tomorrow,
       },
       field: "endDate",
@@ -317,7 +376,7 @@ describe("resolveBookingQuoteSelection", () => {
     expect(
       await rejectQuote({
         family: "cowork",
-        date: "2100-01-31" as PlainDate,
+        date: plainDateStringSchema.make("2100-01-31"),
         tier: "open-space",
       })
     ).toEqual({ kind: "date-out-of-range", earliest: today, latest });
@@ -326,7 +385,7 @@ describe("resolveBookingQuoteSelection", () => {
   test("rejects an office start in the past with the office horizon", async () => {
     const rejection = await rejectQuote({
       family: "office",
-      date: "2099-07-29" as PlainDate,
+      date: plainDateStringSchema.make("2099-07-29"),
     });
 
     expect(rejection).toMatchObject({
@@ -579,7 +638,7 @@ describe("getRebookingSelection", () => {
       {
         family: "office",
         date: tomorrow,
-        endDate: "2099-08-02" as PlainDate,
+        endDate: plainDateStringSchema.make("2099-08-02"),
         seats: 3,
       },
       { family: "office", date: tomorrow, seats: 1 },

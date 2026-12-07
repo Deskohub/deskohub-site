@@ -25,7 +25,7 @@ afterAll(async () => {
 // grows with its long-date description below the field. The plain time inputs
 // show the same text with and without Chromium's own clock button.
 const markup = renderToStaticMarkup(
-  <main className="grid gap-4 p-4" style={{ width: 720 }}>
+  <main className="grid w-180 gap-4 p-4">
     <DateTimeInput
       className="grid-cols-2"
       dateLabel="Start date"
@@ -35,7 +35,7 @@ const markup = renderToStaticMarkup(
       value="2099-11-28T10:00"
     />
     {["with-button", "without-button"].map((plainTime) => (
-      <div key={plainTime} style={{ width: 340 }}>
+      <div className="w-85" key={plainTime}>
         <Input
           aria-label="Plain time"
           data-plain-time={plainTime}

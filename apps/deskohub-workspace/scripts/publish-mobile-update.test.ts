@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import {
   chmodSync,
@@ -12,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { runCommand } from "./shared/command";
 
 const scriptPath = fileURLToPath(
@@ -29,6 +30,12 @@ const workspaceRoot = resolve(import.meta.dir, "..");
 const blobToken = "vercel_blob_rw_fixturestore_syntheticblobtoken";
 const publishToken = "synthetic-mobile-updates-publish-token";
 const bypassSecret = "synthetic-protection-bypass-secret";
+const cloudStorageToken = "synthetic-cloud-storage-access-token";
+const cloudStorageBucket = "fixture-mobile-updates";
+const cloudStorage = {
+  MOBILE_UPDATES_GCS_BUCKET: cloudStorageBucket,
+  MOBILE_UPDATES_GCS_ACCESS_TOKEN: cloudStorageToken,
+};
 
 const appKeys = generateKeyPairSync("rsa", {
   modulusLength: 2048,
@@ -55,12 +62,44 @@ const stored = {
 };
 const blobUrl = (pathname: string) =>
   `https://fixture-store.public.blob.vercel-storage.com/${pathname}`;
+const cloudStorageUrl = (pathname: string) =>
+  `https://storage.googleapis.com/${cloudStorageBucket}/${pathname}`;
 
 /** A request or Expo CLI call the fixtures recorded, as JSON. */
 interface Recorded {
   readonly kind: string;
   readonly [field: string]: Schema.Json;
 }
+
+/** The arguments a recorded Expo CLI call ran with. */
+const expoArgs = (call: Recorded): readonly string[] =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({ args: Schema.Array(Schema.String) })
+  )(call).args;
+
+/** The update id a recorded publish request carried. */
+const publicationId = (request: Recorded): string =>
+  Schema.decodeUnknownSync(
+    Schema.Struct({ publication: Schema.Struct({ id: Schema.String }) })
+  )(request).publication.id;
+
+const PublishedFile = Schema.Struct({
+  url: Schema.String,
+  hash: Schema.String,
+});
+
+/** The launch asset and assets a published update manifest lists. */
+const publishedFiles = (
+  publication: Schema.Json | undefined
+): readonly (typeof PublishedFile.Type)[] => {
+  const { launchAsset, assets } = Schema.decodeUnknownSync(
+    Schema.Struct({
+      launchAsset: PublishedFile,
+      assets: Schema.Array(PublishedFile),
+    })
+  )(publication);
+  return [launchAsset, ...assets];
+};
 
 let workDirectory: string | undefined;
 afterEach(() => {
@@ -121,6 +160,10 @@ const publish = async ({
         MOBILE_UPDATES_PUBLISH_TOKEN: publishToken,
         VERCEL_AUTOMATION_BYPASS_SECRET: "",
         VERCEL_BLOB_RETRIES: "0",
+        // Empty counts as unset, so a developer's own settings don't leak in.
+        MOBILE_UPDATES_GCS_BUCKET: "",
+        MOBILE_UPDATES_GCS_ACCESS_TOKEN: "",
+        MOBILE_UPDATES_ASSET_ORIGIN: "",
         PUBLISH_FIXTURE_RECORD: recordFile,
         PUBLISH_FIXTURE_SIGNING_KEY: deployedKey,
         ...env,
@@ -144,7 +187,12 @@ const publish = async ({
 };
 
 const expectNoSecrets = (output: string) => {
-  for (const secret of [blobToken, publishToken, bypassSecret]) {
+  for (const secret of [
+    blobToken,
+    publishToken,
+    bypassSecret,
+    cloudStorageToken,
+  ]) {
     expect(output).not.toContain(secret);
   }
 };
@@ -210,9 +258,7 @@ describe("publish-mobile-update", () => {
         }),
       }),
     ]);
-    const [androidId, iosId] = publications.map(
-      ({ publication }) => (publication as { readonly id: string }).id
-    );
+    const [androidId, iosId] = publications.map(publicationId);
     expect(androidId).not.toBe(iosId);
 
     // Each platform is checked once before anything changes, then once
@@ -237,6 +283,13 @@ describe("publish-mobile-update", () => {
     expect(result.output).toContain(`id=${androidId}`);
     expect(result.output).toContain(`id=${iosId}`);
     expectNoSecrets(result.output);
+    // Without Cloud Storage settings files go to Blob, and the Expo CLI
+    // never sees a publish secret.
+    expect(result.recorded.some(({ kind }) => kind.startsWith("gcs-"))).toBe(
+      false
+    );
+    expect(result.of("expo").length).toBeGreaterThan(0);
+    for (const call of result.of("expo")) expect(call.secrets).toEqual([]);
   });
 
   test("exports only the requested platforms and leaves the export behind", async () => {
@@ -245,8 +298,9 @@ describe("publish-mobile-update", () => {
     expect(result.exitCode).toBe(0);
     const [exportCall] = result
       .of("expo")
-      .filter(({ args }) => (args as string[])[0] === "export");
-    const exportArgs = exportCall?.args as string[];
+      .filter((call) => expoArgs(call)[0] === "export");
+    assert(exportCall);
+    const exportArgs = expoArgs(exportCall);
     expect(exportArgs).toEqual(
       expect.arrayContaining(["--platform", "ios", "--dump-assetmap"])
     );
@@ -269,7 +323,168 @@ describe("publish-mobile-update", () => {
     expect(result.of("blob-put").map(({ pathname }) => pathname)).toEqual([
       stored.androidBundle,
     ]);
+    // A stored file is reused only once its downloaded bytes match.
+    expect(
+      result
+        .of("blob-download")
+        .map(({ pathname }) => pathname)
+        .sort()
+    ).toEqual([stored.iosBundle, stored.image].sort());
     expect(result.of("publish")).toHaveLength(2);
+  });
+
+  test("reuses a file another publish stored while this one uploaded it", async () => {
+    const result = await publish({
+      env: { PUBLISH_FIXTURE_STORED_DURING_UPLOAD: stored.image },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.of("blob-download")).toEqual([
+      expect.objectContaining({ pathname: stored.image }),
+    ]);
+    expect(result.of("publish")).toHaveLength(2);
+  });
+
+  test("publishes nothing when another publish stored other bytes while this one uploaded", async () => {
+    const result = await publish({
+      env: { PUBLISH_FIXTURE_STORED_DIFFERENT_DURING_UPLOAD: stored.image },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.of("blob-download")).toEqual([
+      expect.objectContaining({ pathname: stored.image }),
+    ]);
+    expect(result.output).toContain(stored.image);
+    expect(result.of("publish")).toHaveLength(0);
+    expectNoSecrets(result.output);
+  });
+
+  test("publishes nothing when a file's pathname holds other bytes", async () => {
+    const result = await publish({
+      env: { PUBLISH_FIXTURE_STORED_DIFFERENT: stored.image },
+    });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain(stored.image);
+    expect(result.of("publish")).toHaveLength(0);
+    expectNoSecrets(result.output);
+  });
+
+  test("stores files in Cloud Storage when a bucket is set and publishes their URLs, signed and verified", async () => {
+    const result = await publish({
+      env: { ...cloudStorage, BLOB_READ_WRITE_TOKEN: "" },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.recorded.some(({ kind }) => kind.startsWith("blob-"))).toBe(
+      false
+    );
+    const creates = result.of("gcs-create");
+    expect(creates.map(({ pathname }) => pathname).sort()).toEqual(
+      [stored.androidBundle, stored.iosBundle, stored.image].sort()
+    );
+    for (const create of creates) {
+      expect(create).toMatchObject({
+        status: 200,
+        ifGenerationMatch: "0",
+        cacheControl: "public, max-age=31536000, immutable",
+        authorization: `Bearer ${cloudStorageToken}`,
+      });
+    }
+
+    const publications = result
+      .of("publish")
+      .map(({ publication }) => publication);
+    expect(publications).toEqual([
+      expect.objectContaining({
+        platform: "android",
+        launchAsset: expect.objectContaining({
+          url: cloudStorageUrl(stored.androidBundle),
+        }),
+        assets: [
+          expect.objectContaining({ url: cloudStorageUrl(stored.image) }),
+        ],
+      }),
+      expect.objectContaining({
+        platform: "ios",
+        launchAsset: expect.objectContaining({
+          url: cloudStorageUrl(stored.iosBundle),
+        }),
+      }),
+    ]);
+    // The bytes stored at each URL are the ones the manifest's hash names.
+    const storedHashes = new Map(
+      creates.map(({ pathname, sha256 }) => [
+        pathname,
+        Buffer.from(String(sha256), "hex").toString("base64url"),
+      ])
+    );
+    for (const publication of publications) {
+      for (const { url, hash } of publishedFiles(publication)) {
+        expect(
+          storedHashes.get(url.replace(`${cloudStorageUrl("")}`, ""))
+        ).toBe(hash);
+      }
+    }
+    // The deployment served each update, signed so the app's key verifies it.
+    expect(result.of("update-check")).toHaveLength(4);
+    for (const call of result.of("expo")) expect(call.secrets).toEqual([]);
+    expectNoSecrets(result.output);
+  });
+
+  test("publishes Cloud Storage files under a configured delivery origin", async () => {
+    const result = await publish({
+      env: {
+        ...cloudStorage,
+        MOBILE_UPDATES_ASSET_ORIGIN: "https://updates-cdn.test/ota/",
+      },
+      args: ["--platform", "android"],
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.of("publish")).toEqual([
+      expect.objectContaining({
+        publication: expect.objectContaining({
+          launchAsset: expect.objectContaining({
+            url: `https://updates-cdn.test/ota/${stored.androidBundle}`,
+          }),
+        }),
+      }),
+    ]);
+  });
+
+  test("reuses a Cloud Storage file whose upload response was lost once its bytes match", async () => {
+    const result = await publish({
+      env: {
+        ...cloudStorage,
+        PUBLISH_FIXTURE_GCS_LOSE_RESPONSE: stored.image,
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.of("gcs-download").map(({ pathname }) => pathname)).toEqual([
+      stored.image,
+    ]);
+    expect(result.of("publish")).toHaveLength(2);
+  });
+
+  test.each([
+    [
+      "an http delivery origin",
+      { MOBILE_UPDATES_ASSET_ORIGIN: "http://updates-cdn.test" },
+    ],
+    ["a bucket without a token", { MOBILE_UPDATES_GCS_ACCESS_TOKEN: "" }],
+    ["an invalid bucket name", { MOBILE_UPDATES_GCS_BUCKET: "Not A Bucket" }],
+    ["a token without a bucket", { MOBILE_UPDATES_GCS_BUCKET: "" }],
+  ])("publishes nothing with %s", async (_, settings) => {
+    const result = await publish({ env: { ...cloudStorage, ...settings } });
+
+    expect(result.exitCode).toBe(1);
+    expect(result.recorded.some(({ kind }) => kind.startsWith("gcs-"))).toBe(
+      false
+    );
+    expect(result.of("publish")).toHaveLength(0);
+    expectNoSecrets(result.output);
   });
 
   test("sends the protection bypass to a protected preview deployment", async () => {
@@ -333,7 +548,7 @@ describe("publish-mobile-update", () => {
     expect(result.exitCode).toBe(0);
     expect(result.of("blob-put")).toHaveLength(0);
     expect(
-      result.of("expo").filter(({ args }) => (args as string[])[0] === "export")
+      result.of("expo").filter((call) => expoArgs(call)[0] === "export")
     ).toHaveLength(0);
     expect(result.of("publish").map(({ publication }) => publication)).toEqual([
       {
@@ -350,6 +565,20 @@ describe("publish-mobile-update", () => {
       },
     ]);
     expect(result.of("update-check")).toHaveLength(4);
+  });
+
+  test("rolls back whatever the Cloud Storage settings", async () => {
+    const result = await publish({
+      args: ["--rollback"],
+      env: {
+        BLOB_READ_WRITE_TOKEN: "",
+        MOBILE_UPDATES_GCS_BUCKET: "fixture-mobile-updates",
+        MOBILE_UPDATES_ASSET_ORIGIN: "http://updates-cdn.test",
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(result.of("publish")).toHaveLength(2);
   });
 
   test("rolls back without a Blob token", async () => {
@@ -375,9 +604,7 @@ describe("publish-mobile-update", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    const ids = result
-      .of("publish")
-      .map(({ publication }) => (publication as { readonly id: string }).id);
+    const ids = result.of("publish").map(publicationId);
     expect(ids).toHaveLength(3);
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);

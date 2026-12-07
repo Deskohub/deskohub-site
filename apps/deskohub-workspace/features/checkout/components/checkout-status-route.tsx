@@ -10,10 +10,12 @@ import {
   CheckoutStatusService,
   loadCheckoutStatusPage,
 } from "@/features/checkout/backend/checkout";
+import type { CheckoutStatusPageInput } from "@/features/checkout/backend/checkout/checkout-status-page.server";
 import {
   getReservationStatusSignInPath,
   isStatusViewerSignedOut,
 } from "@/features/checkout/backend/checkout/checkout-status-sign-in";
+import { loadCheckoutStatusRemotely } from "@/features/checkout/backend/checkout/checkout-status-transport.server";
 import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import {
   publicReservationPaymentStatusServices,
@@ -33,6 +35,7 @@ import { orderIdSchema } from "@/features/order/order";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { loadEntryPackStatusPage } from "@/features/passes/backend/entry-pack-status";
 import { EntryPackStatusPage } from "@/features/passes/components/entry-pack-status-page";
+import { addReservationInvitees } from "@/features/reservation/actions/add-reservation-invitees";
 import { resendReservationInvitation } from "@/features/reservation/actions/resend-reservation-invitation";
 import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
@@ -45,11 +48,13 @@ import {
   readPassWithdrawalEntry,
   readReservationWithdrawalEntry,
 } from "@/features/withdrawal/backend/withdrawal-entry.server";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import {
   runWorkspaceEffect,
   runWorkspaceEffectOrElse,
 } from "@/shared/backend/workspace-effect";
 import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   getSearchParamsDecoder,
   type SearchParamsRecord,
@@ -146,7 +151,7 @@ async function renderEntryPackStatus({
   readonly searchParams: Promise<SearchParamsRecord>;
 }) {
   const id = Option.getOrElse(decodePassOrderId(orderId), () => notFound());
-  const status = await loadEntryPackStatusPage(id, await headers());
+  const status = await loadEntryPackStatusPage(id, await headers(), locale);
   if (status.status === "not_found") notFound();
   if (status.status === "sign_in") {
     const outcome = Option.getOrUndefined(
@@ -213,16 +218,30 @@ async function renderReservationStatus({
     () => ({ outcome: undefined })
   );
   const returnOutcome = decodedSearchParams.outcome ?? "unknown";
-  const loadStatus = Effect.gen(function* () {
+  const pageInput: CheckoutStatusPageInput = {
+    accessCookie,
+    locale,
+    orderId,
+    requestHeaders,
+    returnOutcome,
+  };
+  const loadLocalStatus = Effect.gen(function* () {
     const service = yield* CheckoutStatusService;
     const authorization = yield* ReservationAuthorizationService;
-    return yield* loadCheckoutStatusPage(service, authorization, {
-      accessCookie,
-      locale,
-      orderId,
-      requestHeaders,
-      returnOutcome,
-    });
+    return yield* loadCheckoutStatusPage(service, authorization, pageInput);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        CheckoutStatusService.Live,
+        ReservationAuthorizationService.Live
+      ).pipe(Layer.provide(VercelQueuePublisher))
+    )
+  );
+  const loadStatus = Effect.gen(function* () {
+    const { transport, preview } = yield* checkoutBackend;
+    return transport === "local"
+      ? yield* loadLocalStatus
+      : yield* loadCheckoutStatusRemotely(pageInput, preview);
   }).pipe(
     Effect.tapError((cause) =>
       Effect.logError("Checkout status load failed", {
@@ -230,12 +249,6 @@ async function renderReservationStatus({
         returnOutcome,
         cause,
       })
-    ),
-    Effect.provide(
-      Layer.mergeAll(
-        CheckoutStatusService.Live,
-        ReservationAuthorizationService.Live
-      )
     )
   );
   const [status, withdrawal] = await Effect.all(
@@ -284,7 +297,14 @@ async function renderReservationStatus({
           Boolean(paymentMethods) ||
           checkoutStatusTraits[status.status].autoRefresh
         }
-        refreshAt={paymentMethods?.expiresAt}
+        refreshAt={
+          paymentMethods?.expiresAt ??
+          (status.status !== "not_found" &&
+          status.kind === "table" &&
+          withdrawal.status !== "withdrawn"
+            ? status.inviteeAdditionEndsAt?.toString()
+            : undefined)
+        }
       />
       <CheckoutStatusReferralCodeSettlement
         status={status.status}
@@ -293,6 +313,7 @@ async function renderReservationStatus({
         })}
       />
       <CheckoutStatusPage
+        addInvitees={addReservationInvitees}
         locale={locale}
         paymentMethods={
           paymentMethods && {

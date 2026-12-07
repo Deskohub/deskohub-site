@@ -17,6 +17,7 @@ type UnlimitedPassPurchaseButtonProps = {
   readonly children: ReactNode;
   readonly locale: Locale;
   readonly tier: PassTier;
+  readonly loading?: boolean;
 };
 
 /**
@@ -51,6 +52,7 @@ function DraftPurchaseButton(props: UnlimitedPassPurchaseButtonProps) {
 function PurchaseButton({
   children,
   draft,
+  loading,
   locale,
   pending = false,
   tier,
@@ -61,7 +63,7 @@ function PurchaseButton({
   readonly pending?: boolean;
 }) {
   return (
-    <Button asChild size="md" caps className="mt-3">
+    <Button loading={loading} asChild size="md" caps className="mt-3">
       <Link
         {...props}
         href={getUnlimitedPassPurchasePath(locale, { ...draft, tier })}

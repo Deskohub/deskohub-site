@@ -1,15 +1,17 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
+import type { prepareAgentPayState as PrepareAgentPayState } from "@deskohub/workspace-backend/features/reservation/backend/agent-booking";
 import { Data, Effect, Layer, Option, type Schema } from "effect";
-import type {
-  CustomerAgentClientId,
-  CustomerAgentGrant,
-  CustomerAgentScope,
-} from "@/features/account";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import type { prepareAgentPayState as PrepareAgentPayState } from "@/features/reservation/backend/agent-booking";
+import type { CustomerAgentScope } from "@/features/account/agent-scopes";
+import {
+  type CustomerAgentGrant,
+  customerAgentClientIdSchema,
+} from "@/features/account/backend/auth/customer-agent-authorization.service";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 
 type Prepared =
@@ -25,29 +27,34 @@ const { AgentBookingPaymentInProgressError } = await import(
   "@/features/reservation/backend/booking-agent"
 );
 const agentBookingModule = await import(
-  "@/features/reservation/backend/agent-booking"
+  "@deskohub/workspace-backend/features/reservation/backend/agent-booking"
 );
-mock.module("@/features/reservation/backend/agent-booking", () => ({
-  ...agentBookingModule,
-  prepareAgentPayState: (request: Parameters<typeof PrepareAgentPayState>[0]) =>
-    Effect.sync(() => requests.push(request)).pipe(
-      Effect.flatMap(() =>
-        "fail" in prepared
-          ? Effect.fail(prepared.fail)
-          : Effect.succeed(
-              prepared.status === "error"
-                ? { status: "error" as const, message: "Conflict" }
-                : {
-                    status: prepared.status,
-                    orderId: "order-1",
-                    redirectUrl: `/${request.locale}/checkout/pay?payState=sealed&orderId=order-1`,
-                    expiresAt: "2099-01-01T10:10:00.000Z",
-                    affectedProductKeys: [],
-                  }
-            )
-      )
-    ),
-}));
+mock.module(
+  "@deskohub/workspace-backend/features/reservation/backend/agent-booking",
+  () => ({
+    ...agentBookingModule,
+    prepareAgentPayState: (
+      request: Parameters<typeof PrepareAgentPayState>[0]
+    ) =>
+      Effect.sync(() => requests.push(request)).pipe(
+        Effect.flatMap(() =>
+          "fail" in prepared
+            ? Effect.fail(prepared.fail)
+            : Effect.succeed(
+                prepared.status === "error"
+                  ? { status: "error" as const, message: "Conflict" }
+                  : {
+                      status: prepared.status,
+                      orderId: "order-1",
+                      redirectUrl: `/${request.locale}/checkout/pay?payState=sealed&orderId=order-1`,
+                      expiresAt: "2099-01-01T10:10:00.000Z",
+                      affectedProductKeys: [],
+                    }
+              )
+        )
+      ),
+  })
+);
 
 type Contact = {
   readonly name: string;
@@ -61,21 +68,19 @@ const {
   makeAgentToolTestServices,
   workspaceDateFromToday,
 } = await import("./agent-tools.test-utils");
-const { startReservationTool } = await import("./start-reservation.tool");
+const { startReservationTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/start-reservation.tool"
+);
 
 const callerServices = inMemoryCustomerAgentCallServices(({ accountId }) => ({
   contact: {
-    current: Effect.sync(() =>
-      contact
-        ? ({ accountId, dotyposCustomerId: "customer-1", ...contact } as never)
-        : null
-    ),
+    current: Effect.sync(() => (contact ? { accountId, ...contact } : null)),
   },
 }));
 
 const grantFor = (clientId: string): CustomerAgentGrant => ({
-  accountId: "account-1" as CustomerAccountId,
-  clientId: clientId as CustomerAgentClientId,
+  accountId: customerAccountIdSchema.make("account-1"),
+  clientId: customerAgentClientIdSchema.make(clientId),
   scopes: new Set<CustomerAgentScope>(["reservations:create"]),
 });
 
@@ -86,14 +91,17 @@ const start = (
   {
     clientId = assistant,
     now = Temporal.Now.instant(),
-  }: { readonly clientId?: string; readonly now?: Temporal.Instant } = {}
+    services = makeAgentToolTestServices(),
+  }: {
+    readonly clientId?: string;
+    readonly now?: Temporal.Instant;
+    readonly services?: ReturnType<typeof makeAgentToolTestServices>;
+  } = {}
 ) =>
   startReservationTool
     .call(args, Option.some({ grant: grantFor(clientId), accessToken: "t" }))
     .pipe(
-      Effect.provide(
-        Layer.merge(makeAgentToolTestServices().layer, callerServices)
-      ),
+      Effect.provide(Layer.merge(services.layer, callerServices)),
       atInstant(now),
       Effect.result,
       Effect.runPromise
@@ -122,6 +130,55 @@ describe("start_reservation", () => {
       email: testEmailAddress("start-reservation"),
       phone: "+420 777 123 456",
     };
+  });
+
+  test("starts a Team Table hold for the exact selection while the gate is open", async () => {
+    const date = workspaceDateFromToday(2);
+    const selection = {
+      family: "table",
+      date,
+      seats: 4,
+      start_time: "09:15",
+      end_time: "10:45",
+    };
+
+    const closed = await start(selection);
+    expect(closed).toMatchObject({
+      _tag: "Failure",
+      failure: { details: { code: "unsupported_family" } },
+    });
+    expect(requests).toEqual([]);
+
+    const result = await start(selection, {
+      services: makeAgentToolTestServices({
+        teamTableEnabled: true,
+        teamTableSizes: [4],
+      }),
+    });
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: { family: "table", total: { amount: 400, currency: "CZK" } },
+    });
+    expect(requests).toMatchObject([
+      {
+        reservation: { kind: "table", seats: 4 },
+      },
+    ]);
+    const reservation = requests[0]?.reservation;
+    if (reservation?.kind !== "table")
+      throw new Error("Expected a Team Table hold");
+    expect(
+      Temporal.Instant.from(reservation.startsAt)
+        .toZonedDateTimeISO("Europe/Prague")
+        .toPlainDateTime()
+        .toString({ smallestUnit: "minute" })
+    ).toBe(`${date}T09:15`);
+    expect(
+      Temporal.Instant.from(reservation.endsAt)
+        .toZonedDateTimeISO("Europe/Prague")
+        .toPlainDateTime()
+        .toString({ smallestUnit: "minute" })
+    ).toBe(`${date}T10:45`);
   });
 
   test("holds the selection as the account's own booking and returns the Pay link", async () => {
@@ -161,6 +218,37 @@ describe("start_reservation", () => {
     ]);
   });
 
+  test.each([
+    ["WorkspaceTableUnavailableError", "selection_unavailable"],
+    ["TableAssignmentUnavailableError", "selection_unavailable"],
+    ["TeamTableReservationsDisabledError", "unsupported_family"],
+    ["TeamTableAvailabilityClosed", "unsupported_family"],
+  ])("maps %s after a Team Table quote", async (_tag, code) => {
+    prepared = { fail: { _tag } };
+
+    const result = await start(
+      {
+        family: "table",
+        date: workspaceDateFromToday(2),
+        seats: 4,
+        start_time: "09:15",
+        end_time: "10:45",
+      },
+      {
+        services: makeAgentToolTestServices({
+          teamTableEnabled: true,
+          teamTableSizes: [4],
+        }),
+      }
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { details: { code } },
+    });
+  });
+
   test("passes a repeated selection the same way and another selection as its own", async () => {
     await start(cowork());
     await start(cowork());
@@ -171,12 +259,13 @@ describe("start_reservation", () => {
     const [first, repeat, otherSelection, otherClient] = requests.map(
       ({ advertisedPriceToken: _, ...request }) => request
     );
-    expect(repeat).toEqual(first as never);
+    assert(first);
+    expect(repeat).toEqual(first);
     expect(otherSelection?.reservation).not.toEqual(first?.reservation);
     expect(otherClient?.grant.clientId).toBe(
-      "https://other.example/c.json" as CustomerAgentClientId
+      customerAgentClientIdSchema.make("https://other.example/c.json")
     );
-    expect(otherClient?.reservation).toEqual(first?.reservation as never);
+    expect(otherClient?.reservation).toEqual(first.reservation);
   });
 
   test("books a meeting room with early setup at the same price under its own selection", async () => {
@@ -192,20 +281,18 @@ describe("start_reservation", () => {
     const early = await start({ ...meetingRoom, early_setup: true });
 
     expect(requests).toHaveLength(3);
-    const [plainRequest, declinedRequest, earlyRequest] = requests as [
-      (typeof requests)[number],
-      (typeof requests)[number],
-      (typeof requests)[number],
-    ];
+    const [plainRequest, declinedRequest, earlyRequest] = requests;
+    assert(plainRequest && declinedRequest && earlyRequest);
     expect(plainRequest.reservation).not.toHaveProperty("earlySetup");
     // Declining books the same selection, so the same request.
     expect(declinedRequest.reservation).toEqual(plainRequest.reservation);
     // The booked time stays; only the flag is added, which makes it another
     // selection.
-    expect(earlyRequest.reservation).toEqual({
+    // The selection gains a field its kind declares only optionally.
+    expect<unknown>(earlyRequest.reservation).toEqual({
       ...plainRequest.reservation,
       earlySetup: true,
-    } as never);
+    });
     const totals = [plain, declined, early].map((result) =>
       result._tag === "Success" ? result.success.total : undefined
     );
@@ -286,7 +373,7 @@ describe("start_reservation", () => {
   test("maps a pending payment to payment_in_progress", async () => {
     prepared = {
       fail: new AgentBookingPaymentInProgressError({
-        reservationId: "reservation-1" as never,
+        reservationId: workspaceReservationIdSchema.make("reservation-1"),
       }),
     };
 

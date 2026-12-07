@@ -2,12 +2,13 @@ import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { formatAdministrationDateTime } from "@/features/administration/components";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import {
+  automatedCampaignFixture,
   automationDetailFixture,
   automationFlowFixture,
   fixtureCampaignId,
@@ -40,7 +41,7 @@ registerWorkspaceComponentTestEnv();
 const { AutomationRunPage } = await import("./automation-run-page");
 
 const automated: AutomatedCampaign = {
-  campaign: { id: fixtureCampaignId } as AutomatedCampaign["campaign"],
+  campaign: automatedCampaignFixture(),
   automation: automationDetailFixture(),
 };
 const runId = "run-1";

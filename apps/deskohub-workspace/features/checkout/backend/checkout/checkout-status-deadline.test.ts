@@ -5,13 +5,16 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, mock, test } from "bun:test";
 import { DotyposService } from "@deskohub/dotypos";
+import { nexiCurrencyOverride } from "@deskohub/workspace-backend/features/checkout/backend/payment/nexi-currency";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
 import { ReservationRecords } from "@/features/reservation/backend/reservation-records";
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
+import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { ReviewSandboxMock } from "@/features/review-accounts/backend/review-sandbox.service.mock";
 import { makeWorkspaceNexiLayer } from "@/shared/backend/config/nexi.config";
@@ -20,7 +23,6 @@ import { PaidFulfillmentQueueService } from "../fulfillment/paid-fulfillment-que
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { LatePaymentRecoveryQueueService } from "../payment/late-payment-recovery-queue.service";
 import { LatePaymentVerificationService } from "../payment/late-payment-verification.service";
-import { getNexiCurrencyOverride } from "../payment/nexi-currency";
 import { PaymentProvidersFromNexi } from "../payment/payment-providers";
 import { ProviderPaymentFinalizationService } from "../payment/provider-payment-finalization.service";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
@@ -34,52 +36,56 @@ import {
   testReservationPaymentWindow,
 } from "./payment-page-provider-status.test-utils";
 
+import {
+  checkoutDotyposReservationId,
+  paymentAttemptWithPageFixture,
+} from "./testing/checkout-payment-fixture";
+
+import { statusPageAuthorizationFixture } from "./testing/checkout-status-fixture";
+
 mock.module("server-only", () => ({}));
 
 /** The status page route's `maxDuration`. */
 const statusPageMaxDurationSeconds = 60;
 
-const orderId = workspaceReservationIdSchema.make("reservation-stalled-nexi");
+const orderId = workspaceReservationIdSchema.make(
+  "0198c1a2-58cb-72a4-84fd-084db1c4c63b"
+);
 const createdAt = Temporal.Instant.from("2026-06-01T10:00:00Z");
 
-const pendingReservation = {
+const attemptId = paymentAttemptIdSchema.make("attempt-stalled-nexi");
+
+const pendingReservation = workspaceReservationFixture({
   id: orderId,
-  correlationId: "correlation-id",
-  dotyposCustomerId: "customer-id",
-  dotyposReservationId: "dotypos-reservation-id",
+  dotyposReservationId: checkoutDotyposReservationId,
   reservationDetails: {
     kind: "cowork",
     entryTier: "profi",
     coffee: true,
     monitorOption: "2x27-qhd",
   },
+  productTier: "profi",
+  productCoffee: true,
+  productMonitorOption: "2x27-qhd",
   locale: "en-US",
   reservationState: "held",
   paymentState: "pending",
   fulfillmentState: "not_started",
-  activePaymentAttemptId: "attempt-stalled-nexi",
+  activePaymentAttemptId: attemptId,
+  reservationCreatedAt: createdAt,
+  reservationHoldExpiresAt: createdAt.add({ seconds: 600 }),
+  reservationConfirmedAt: null,
+  paidAt: null,
+  fulfilledAt: null,
   createdAt,
   updatedAt: createdAt,
-};
+});
 
-const pendingAttempt = {
-  orderId,
-  id: "attempt-stalled-nexi",
-  workspaceReservationId: orderId,
-  provider: "nexi" as const,
-  providerOrderId: "provider-order-id",
-  state: "pending" as const,
-  amount: { value: 35_000, exponent: 2, currency: "CZK" },
-  securityToken: "security-token",
-  providerRedirectUrl: "https://provider.example/pay",
-  providerOrderCreatedAt: createdAt,
-  lastWebhookEventId: null,
-  lastProviderOperationId: null,
-  lastProviderStatus: null,
-  failureCode: null,
+const pendingAttempt = paymentAttemptWithPageFixture({
+  id: attemptId,
+  reservationId: orderId,
   createdAt,
-  updatedAt: createdAt,
-};
+});
 
 type ProviderFetch = (
   input: RequestInfo | URL,
@@ -106,16 +112,12 @@ const loadStatusPageOnTestClock = (options: {
   Effect.gen(function* () {
     const checkoutStatus = yield* CheckoutStatusService;
     const page = yield* Effect.forkChild(
-      loadCheckoutStatusPage(
-        checkoutStatus,
-        { isAuthorized: () => Effect.succeed(true) },
-        {
-          locale: "en-US",
-          orderId,
-          requestHeaders: new Headers(),
-          returnOutcome: "success",
-        }
-      ).pipe(Effect.provideService(FetchHttpClient.Fetch, options.fetch))
+      loadCheckoutStatusPage(checkoutStatus, statusPageAuthorizationFixture(), {
+        locale: "en-US",
+        orderId,
+        requestHeaders: new Headers(),
+        returnOutcome: "success",
+      }).pipe(Effect.provideService(FetchHttpClient.Fetch, options.fetch))
     );
     let elapsedSeconds = 0;
     while (
@@ -133,7 +135,7 @@ const loadStatusPageOnTestClock = (options: {
     return { elapsedSeconds, status: yield* Fiber.join(page) };
   }).pipe(
     Effect.provide(
-      CheckoutStatusService.Default.pipe(
+      CheckoutStatusService.Configured.pipe(
         Layer.provide(testReservationPaymentWindow()),
         Layer.provide(NoReservationInvitees),
         Layer.provide(observePaymentPagesAs("unknown").layer),
@@ -159,14 +161,17 @@ const loadStatusPageOnTestClock = (options: {
                 Effect.succeed({
                   ...pendingReservation,
                   paymentState: options.paymentState(),
-                } as never),
+                }),
             }),
             Layer.mock(PaymentAttemptRepository, {
-              findById: () =>
-                Effect.succeed({
+              findById: () => {
+                const state = options.paymentState();
+                return Effect.succeed({
                   ...pendingAttempt,
-                  state: options.paymentState(),
-                } as never),
+                  state,
+                  failureCode: state === "expired" ? "payment_expired" : null,
+                });
+              },
               findDisplayableForReservation: () => Effect.succeed(null),
             }),
             Layer.mock(LatePaymentRecoveryRepository, {
@@ -217,7 +222,7 @@ test("renders the stored status within the route limit when Nexi and Dotypos sta
 });
 
 test("defers late-payment verification when a slow lookup loses a race with a terminal transition", async () => {
-  const currency = getNexiCurrencyOverride() ?? "CZK";
+  const currency = (await Effect.runPromise(nexiCurrencyOverride)) ?? "CZK";
   const settledOrder = {
     orderStatus: {
       order: { orderId: "provider-order-id", amount: "35000", currency },

@@ -1,4 +1,4 @@
-import { Effect, Layer, ManagedRuntime, Scope } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 
 /**
  * Returns a function that provides `layer` to an Effect through a
@@ -33,33 +33,4 @@ export const makeSharedLayerProvider = <R, LE>(
         context
       )
     );
-};
-
-/**
- * `layer` built at most once per process, by the first run that uses it, and
- * shared by every later run, such as a provider client and its token cache.
- * Wherever a run provides it, the run gets the process instance.
- *
- * - Share only capabilities that read nothing from a request and need no
- *   finalizer. The build's scope is never closed, since serverless processes
- *   end without a shutdown hook, and anything the build captured from the
- *   first request (headers, request context, an abort signal) would serve
- *   every later one.
- * - Only a successful build is kept. A build that fails or is interrupted
- *   fails the runs waiting for it and is dropped, so the next run builds
- *   again. A runtime's own layer (`NextEffect.make`) instead keeps a failed
- *   build.
- * - The build runs in the first run's fiber, so its logs and spans belong to
- *   that run.
- * - Each shared layer memoizes the layers it is built from by itself. A run
- *   that provides one of those layers directly builds its own, and two shared
- *   layers share only what they both are built from as a shared layer.
- */
-export const shareAcrossRequests = <A, E>(
-  layer: Layer.Layer<A, E, never>
-): Layer.Layer<A, E> => {
-  const memoMap = Layer.makeMemoMapUnsafe();
-  const scope = Scope.makeUnsafe();
-
-  return Layer.fromBuild(() => Layer.buildWithMemoMap(layer, memoMap, scope));
 };

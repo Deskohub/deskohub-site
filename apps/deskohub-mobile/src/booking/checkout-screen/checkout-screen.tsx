@@ -22,10 +22,10 @@ import { type AppLocale, isAppLocale } from "../../i18n/app-locale";
 import { useDeviceCountry } from "../../i18n/device-locale";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
+import { StackHeader } from "../../navigation/navigation";
 import { openSitePage } from "../../routing/open-site-page";
 import { LoadingState } from "../../ui/async-states";
 import { Button } from "../../ui/controls";
-import { StackHeader } from "../../ui/navigation";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { space } from "../../ui/tokens";
@@ -39,6 +39,7 @@ import {
   type BookingRequest,
   type CheckoutController,
   type CheckoutRequest,
+  checkoutDayHours,
   checkoutOvernightStay,
   checkoutRequestAtom,
   useCheckoutFlow,
@@ -50,6 +51,7 @@ import {
   type ReviewState,
 } from "../checkout/checkout-state";
 import { bookingOfferingsAtom } from "../data/booking-queries";
+import { isEntryPassBooking } from "../selection/booking-selection";
 import { quotedBarSummary } from "../ui/booking-summary";
 import { HoldChip, HoldEndedDialog } from "../ui/hold-timer";
 import { retryMessage } from "./checkout-copy";
@@ -326,10 +328,12 @@ function ReviewForAccount({
     })
   );
   const catalog = useAtomValue(bookingOfferingsAtom(locale));
-  const overnightStay = checkoutOvernightStay(
-    request,
-    Option.map(AsyncResult.value(catalog), ({ offerings }) => offerings)
+  const catalogOfferings = Option.map(
+    AsyncResult.value(catalog),
+    ({ offerings }) => offerings
   );
+  const overnightStay = checkoutOvernightStay(request, catalogOfferings);
+  const dayHours = checkoutDayHours(request, catalogOfferings);
   const backToSelection = (restart?: CheckoutRestartReason) =>
     leaveCheckout(router, {
       _tag: "FamilyScreen",
@@ -340,6 +344,7 @@ function ReviewForAccount({
       <ReviewStep
         review={review}
         selection={request.selection}
+        dayHours={dayHours}
         overnightStay={overnightStay}
         quotedTotal={
           request._tag === "Booking"
@@ -457,18 +462,18 @@ function DetailsWithProfile({
         linked ? Option.some(() => router.push(bookProfileHref)) : Option.none()
       }
       draft={draft}
-      holderOnly={request.selection.funding?.kind === "entry"}
+      holderOnly={isEntryPassBooking(request.selection)}
       onDraftChange={setDraft}
       notice={notice}
       busy={busy}
-      summary={quotedBarSummary(
-        request.selection,
-        request.quote,
-        locale,
-        request.overnightStay === undefined
+      summary={quotedBarSummary(request.selection, request.quote, locale, {
+        ...(request.dayHours === undefined
           ? {}
-          : { overnightStay: request.overnightStay }
-      )}
+          : { dayHours: request.dayHours }),
+        ...(request.overnightStay === undefined
+          ? {}
+          : { overnightStay: request.overnightStay }),
+      })}
       consentLocale={consentLocale}
       onOpenMarketingDocument={() =>
         void WebBrowser.openBrowserAsync(
@@ -538,7 +543,8 @@ function FinishedNotice({
   const router = useRouter();
   const destination = checkoutDestination(
     { _tag: "Running", state, now: 0 },
-    request.selection.family
+    request.selection.family,
+    request._tag === "PaymentRetry" ? request.checkout.orderId : undefined
   );
   const done = state._tag === "Done";
   return (
@@ -553,9 +559,10 @@ function FinishedNotice({
         destination === undefined
           ? undefined
           : {
-              label: done
-                ? m.booking_checkout_show_status({}, { locale })
-                : m.booking_checkout_back_to_booking({}, { locale }),
+              label:
+                destination._tag === "Status"
+                  ? m.booking_checkout_show_status({}, { locale })
+                  : m.booking_checkout_back_to_booking({}, { locale }),
               onPress: () => leaveCheckout(router, destination),
               disabled: false,
             }

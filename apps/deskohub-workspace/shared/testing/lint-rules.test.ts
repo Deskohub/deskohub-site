@@ -9,18 +9,26 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Schema } from "effect";
 import { commandOutput, runCommand } from "@/scripts/shared/command";
+import { biomeFixtureConfig, readBiomeConfig } from "./biome-config.test-utils";
+import { decodeJson, readJsonFile } from "./json-file.test-utils";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const fixtureRoot = mkdtempSync(join(tmpdir(), "deskohub-lint-rules-"));
 const config = join(fixtureRoot, "biome.json");
 
-const repositoryConfig = JSON.parse(
-  readFileSync(join(repositoryRoot, "biome.json"), "utf8")
-) as {
-  readonly plugins: readonly string[];
-  readonly overrides: readonly { readonly includes: readonly string[] }[];
-};
+const LintMessageReport = Schema.Struct({
+  diagnostics: Schema.Array(
+    Schema.Struct({
+      message: Schema.String,
+      location: Schema.Struct({ path: Schema.String }),
+    })
+  ),
+});
+
+const repositoryConfig = readBiomeConfig(repositoryRoot);
+const fixtureConfig = biomeFixtureConfig(repositoryRoot, repositoryConfig);
 
 // Every case lives in its own `case-<n>/` directory beside its siblings, so the
 // repository's path-scoped overrides gain one leading directory segment.
@@ -29,9 +37,9 @@ const caseScoped = (glob: string) =>
 
 // biome-ignore format: compact configuration literal.
 writeFileSync(config, JSON.stringify({
-  linter: { enabled: true },
-  plugins: repositoryConfig.plugins.map((plugin) => join(repositoryRoot, plugin)),
-  overrides: repositoryConfig.overrides.map((override) => ({ ...override, includes: override.includes.map(caseScoped) })),
+  linter: { enabled: true, rules: { style: { noNonNullAssertion: "off" } } },
+  plugins: fixtureConfig.plugins,
+  overrides: fixtureConfig.overrides.map((override) => ({ ...override, includes: override.includes.map(caseScoped) })),
 }));
 
 type Row = readonly [string, string, boolean, string?];
@@ -215,6 +223,9 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits namespace imports", 'import * as reservations from "./reservations";\n', false, booking],
       ["permits test modules", 'export * from "./reservation-fixtures";\n', false, `${reservations}/index.test.ts`],
       ["permits generated modules", 'export * from "./dotypos-types";\n', false, generated],
+      ["rejects package wildcards", 'export * from "./catalog";\n', true, "packages/catalog/src/index.ts"],
+      ["permits package test modules", 'export * from "./catalog-fixtures";\n', false, "packages/catalog/src/index.test.ts"],
+      ["permits generated package modules", 'export * from "./dotypos-types";\n', false, "packages/dotypos/src/generated/index.ts"],
       ["permits modules outside Workspace", 'export * from "./catalog";\n', false, "apps/dhw/src/barrel.ts"],
     ],
   },
@@ -234,6 +245,9 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
     module: "apps/deskohub-workspace/features/reservation/load-reservation.ts",
     cases: [
       ["rejects a traced direct generator", traced(gen), true],
+      ["rejects an untraced package generator", untracedGen, true, "packages/catalog/src/load-catalog.ts"],
+      ["rejects a package ES module generator", untracedGen, true, "packages/catalog/src/load-catalog.mts"],
+      ["permits a generated package generator", untracedGen, false, "packages/dotypos/src/generated/effect.gen.ts"],
       ["rejects a traced piped generator", traced(piped), true],
       ["rejects generators piped to multiple operators", traced(multiPiped), true],
       ["rejects piped generators with a trailing transform", traced(piped, transform), true],
@@ -298,6 +312,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits an unrelated factory", 'export const loadValue = Effect.fn("Workspace.loadValue")(() => database.query("headers"));\n', false],
       ["permits an Effect.all composition factory", 'export const loadValue = Effect.fn("Workspace.loadValue")(() => Effect.all([Effect.sync(() => headers()), Effect.sync(() => headers())]));\n', false],
       ["permits test modules", tracedLazyValue("sync(() => headers())"), false, "apps/deskohub-workspace/features/reservation/load-value.test.ts"],
+      ["rejects package modules", tracedLazyValue("sync(() => headers())"), true, "packages/catalog/src/load-value.ts"],
+      ["permits generated package modules", tracedLazyValue("sync(() => headers())"), false, "packages/dotypos/src/generated/load-value.ts"],
       ["permits generated modules", tracedLazyValue("sync(() => headers())"), false, generated],
       ["permits modules outside Workspace", tracedLazyValue("sync(() => headers())"), false, "apps/dhw/src/load-value.ts"],
     ],
@@ -388,6 +404,8 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["rejects a dynamic import", 'export const load = () => import("@/features/administration-agent-tools");\n', true],
       ["permits the MCP route", 'import { AdministrationAgentAccess } from "@/features/administration-agent-tools";\nexport const access = AdministrationAgentAccess;\n', false, "apps/deskohub-workspace/app/api/mcp/route.ts"],
       ["permits the module's own files", 'import { makeAdministrationAgentTools } from "./administration-agent-tools";\nexport const tools = makeAdministrationAgentTools;\n', false, "apps/deskohub-workspace/features/administration-agent-tools/administration-agent-access.ts"],
+      ["rejects the backend customer catalog importing them", 'import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";\nexport const access = AdministrationAgentAccess;\n', true, "packages/workspace-backend/src/features/agent-tools/customer-agent-catalog.ts"],
+      ["permits the backend MCP entry", 'import { AdministrationAgentAccess } from "../administration-agent-tools/administration-agent-access";\nexport const access = AdministrationAgentAccess;\n', false, "packages/workspace-backend/src/features/agent-tools/agent-tools-mcp.ts"],
     ],
   },
   {
@@ -721,7 +739,6 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits the browser runner", 'import { NextEffect } from "@deskohub/next-effect";\n', false, browserRunner],
       ["permits the server runner", 'import { NextEffect } from "@deskohub/next-effect";\n', false, "apps/deskohub-workspace/shared/backend/workspace-effect.ts"],
       ["permits the standalone runner", 'import { NextEffect } from "@deskohub/next-effect";\n', false, "apps/deskohub-workspace/shared/backend/standalone-workspace-effect.ts"],
-      ["permits the shared-layer module", 'import { NextEffect } from "@deskohub/next-effect";\n', false, "apps/deskohub-workspace/shared/backend/share-across-requests.ts"],
       ["rejects the action boundary", 'import { EffectAction } from "@deskohub/next-effect/effect-action";\n', true, "apps/deskohub-workspace/shared/backend/workspace-action.ts"],
     ],
   },
@@ -917,6 +934,342 @@ const rules: { name: string; diagnostic: string; module: string; cases: Row[] }[
       ["permits tests", "new Pool({});\n", false, "apps/deskohub-workspace/features/x/probe.postgres.test.ts"],
     ],
   },
+  {
+    name: "no-type-assertions", diagnostic: "[anti-slop/no-type-assertions]",
+    module: "packages/workspace-infrastructure/src/resources/edge-compute-api.ts",
+    cases: [
+      ["rejects asserting an operation to a library parameter type", "export const settle = waitGlobalOperation(project, operation as Parameters<typeof waitGlobalOperation>[1]);\n", true],
+      ["rejects asserting parsed JSON", "export const parsed = JSON.parse(body) as { error?: { message?: unknown } };\n", true],
+      ["rejects as never", 'export const scheme = "EXTERNAL" as never;\n', true],
+      ["rejects as unknown as", "export const credentials = failure as unknown as Credentials;\n", true],
+      ["rejects an angle-bracket assertion", "export const policy = <EdgeCdnPolicy>live;\n", true, "packages/workspace-infrastructure/scripts/probe.ts"],
+      ["rejects assertions in tests", "export const value = exit.value as EdgeBackendServiceAttributes;\n", true, "packages/workspace-infrastructure/src/resources/edge-backend-service.test.ts"],
+      ["rejects assertions in the sandbox probe tests", "export const { port } = server.address() as AddressInfo;\n", true, "packages/workspace-infrastructure/sandbox-probe/probe.test.ts"],
+      ["permits a const angle-bracket assertion", "export const codes = <const>[0, 2];\n", false, "packages/workspace-infrastructure/scripts/probe.ts"],
+      ["permits a comment before the angle-bracket const token", "export const codes = < /* keep literal */ const >[0, 2];\n", false, "packages/workspace-infrastructure/scripts/probe.ts"],
+      ["permits a comment after the angle-bracket const token", "export const codes = <const /* keep literal */>[0, 2];\n", false, "packages/workspace-infrastructure/scripts/probe.ts"],
+      ["rejects an angle-bracket type assertion with a const comment", "export const codes = < /* const */ number[]>input;\n", true, "packages/workspace-infrastructure/scripts/probe.ts"],
+      ["rejects a type assertion around a const angle-bracket assertion", "export const codes = (<const>[0, 2]) as number[];\n", true, "packages/workspace-infrastructure/scripts/probe.ts"],
+      ["rejects a type assertion inside a const angle-bracket assertion", "export const codes = <const>[input as number];\n", true, "packages/workspace-infrastructure/scripts/probe.ts"],
+      ["rejects assertions in a new top-level module", "export const value = input as string;\n", true, "packages/workspace-infrastructure/review-probe.ts"],
+      ["rejects assertions in an ES module file", "export const value = input as string;\n", true, "packages/workspace-infrastructure/review-probe.mts"],
+      ["rejects assertions in a CommonJS module file", "export const value = input as string;\n", true, "packages/workspace-infrastructure/src/review-probe.cts"],
+      ["permits as const", 'export const conflict = { status: "conflict" as const, codes: [0, 2] as const };\n', false],
+      ["permits satisfies", "export const settled = { name } satisfies ComputeOperation;\n", false],
+      ["rejects assertions in another package", "export const value = input as Settled;\n", true, "packages/workspace-admin-api/src/probe.ts"],
+      ["rejects angle-bracket assertions in another package", "export const value = <Settled>input;\n", true, "packages/standard-schema/src/index.ts"],
+      ["permits generated package modules", "export const value = input as Settled;\n", false, "packages/dotypos/src/generated/effect.gen.ts"],
+      ["permits assertions outside packages", "export const value = input as Settled;\n", false, "apps/dhw/src/probe.ts"],
+      ["rejects Workspace feature assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/reservation/backend/probe.ts"],
+      ["rejects Workspace route assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/app/api/workspace/probe/route.ts"],
+      ["rejects Workspace component assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/shared/components/probe.tsx"],
+      ["rejects Workspace angle-bracket assertions", "export const value = <Settled>input;\n", true, "apps/deskohub-workspace/features/reservation/probe.ts"],
+      ["rejects Workspace database assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/db/probe.ts"],
+      ["rejects Workspace email assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/emails/probe.tsx"],
+      ["rejects Workspace script assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/scripts/probe.ts"],
+      ["rejects Workspace top-level module assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/probe.config.ts"],
+      ["permits Workspace as const", "export const codes = [0, 2] as const;\n", false, "apps/deskohub-workspace/features/reservation/backend/probe.ts"],
+      ["permits Workspace const angle-bracket assertions", "export const codes = <const>[0, 2];\n", false, "apps/deskohub-workspace/features/reservation/backend/probe.ts"],
+      ["rejects Workspace email campaign backend tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/backend/probe.postgres.test.ts"],
+      ["rejects Workspace email campaign specs", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.spec.ts"],
+      ["rejects Workspace email campaign Playwright tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.pw.ts"],
+      ["rejects Workspace email campaign test utilities", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.test-utils.ts"],
+      ["rejects Workspace email campaign browser harnesses", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.browser-harness.tsx"],
+      ["rejects Workspace email campaign fixtures", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe-fixture.ts"],
+      ["rejects Workspace email campaign dotted fixtures", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.fixture.ts"],
+      ["rejects Workspace email campaign testing modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/testing/probe.ts"],
+      ["rejects Workspace email campaign automation testing modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/email-campaigns/automation/testing/probe.ts"],
+      ["rejects Workspace shared testing modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/shared/testing/probe.ts"],
+      ["rejects Workspace shared tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/shared/utils/probe.test.ts"],
+      ["rejects Workspace app tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/app/probe.test.tsx"],
+      ["rejects Workspace db tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/db/probe.test.ts"],
+      ["rejects Workspace script tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/scripts/probe.test.ts"],
+      ["rejects Workspace unlisted-directory tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/types/probe.test.ts"],
+      ["rejects Workspace future-directory tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/lib/future.test.ts"],
+      ["rejects Workspace small-feature tests", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/emails/probe.test.ts"],
+      ["rejects Workspace large-feature production modules", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/features/checkout/product-catalog.ts"],
+      ["rejects Workspace E2E assertions", "export const value = input as Settled;\n", true, "apps/deskohub-workspace/e2e/probe.ts"],
+      ["permits Workspace generated modules", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/generated/probe.ts"],
+      ["permits Workspace Paraglide output", "export const value = input as Settled;\n", false, "apps/deskohub-workspace/features/i18n/paraglide/probe.ts"],
+    ],
+  },
+  {
+    name: "style/noNonNullAssertion", diagnostic: "non-null assertion",
+    module: "packages/catalog/src/probe.ts",
+    cases: [
+      ["rejects package non-null assertions", "export const first = values[0]!;\n", true],
+      ["rejects non-null assertions in workspace infrastructure", "export const first = values[0]!;\n", true, "packages/workspace-infrastructure/src/probe.ts"],
+      ["rejects Workspace feature non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/features/reservation/backend/probe.ts"],
+      ["rejects Workspace route non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/app/api/workspace/probe/route.ts"],
+      ["rejects Workspace top-level module non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/probe.config.ts"],
+      ["rejects Workspace shared test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/shared/utils/probe.test.ts"],
+      ["rejects Workspace unlisted-directory test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/types/probe.test.ts"],
+      ["rejects Workspace future-directory test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/lib/future.test.ts"],
+      ["rejects Workspace small-feature test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/features/emails/probe.test.ts"],
+      ["rejects Workspace E2E non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/e2e/probe.ts"],
+      ["rejects Workspace email campaign test non-null assertions", "export const first = values[0]!;\n", true, "apps/deskohub-workspace/features/email-campaigns/probe.test.ts"],
+    ],
+  },
+  {
+    name: "no-unknown-parameters", diagnostic: "[anti-slop/no-unknown-parameters]",
+    module: "packages/catalog/src/parse.ts",
+    cases: [
+      ["rejects package parameters", "export const parse = (value: unknown) => String(value);\n", true],
+      ["rejects package CommonJS module parameters", "export const parse = (value: unknown) => String(value);\n", true, "packages/catalog/src/parse.cts"],
+      ["rejects modules beside a Standard Schema boundary", "export const parse = (value: unknown) => String(value);\n", true, "packages/standard-schema/src/parse.ts"],
+      ["permits the Standard Schema boundary", "export const validate = (value: unknown) => value;\n", false, "packages/standard-schema/src/index.ts"],
+      ["permits the next-safe-action Effect boundary", "export const validate = (value: unknown) => value;\n", false, "packages/next-effect/src/effect-action.ts"],
+      ["permits the next-safe-action i18n boundary", "export const validate = (value: unknown) => value;\n", false, "packages/i18n/src/action.ts"],
+      ["permits generated package modules", "export const parse = (value: unknown) => String(value);\n", false, "packages/dotypos/src/generated/index.ts"],
+    ],
+  },
+  {
+    name: "no-runtime-typeof", diagnostic: "[anti-slop/no-runtime-typeof]",
+    module: "packages/catalog/src/narrow.ts",
+    cases: [
+      ["rejects package narrowing", 'export const isText = (value: string | number) => typeof value === "string";\n', true],
+      ["rejects narrowing beside the Standard Schema boundary", 'export const isText = (value: string | number) => typeof value === "string";\n', true, "packages/standard-schema/src/result.ts"],
+      ["permits the Standard Schema thenable check", 'export const isAsync = (result: Result) => typeof result.then === "function";\n', false, "packages/standard-schema/src/index.ts"],
+      ["rejects narrowing in a next-safe-action boundary", 'export const isText = (value: string | number) => typeof value === "string";\n', true, "packages/next-effect/src/effect-action.ts"],
+      ["permits generated package modules", 'export const isText = (value: string | number) => typeof value === "string";\n', false, "packages/dotypos/src/generated/index.ts"],
+      ["permits type queries", "export type Catalog = typeof catalog;\n", false],
+    ],
+  },
+  {
+    name: "design-system-classname-passthrough", diagnostic: "className is taken from the props and never reaches an element",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a dropped className", "export const Card = ({ className, children }: Props) => <div>{children}</div>;\n", true],
+      ["permits a merged className", "export const Card = ({ className, children }: Props) => <div className={cn(\"p-4\", className)}>{children}</div>;\n", false],
+    ],
+  },
+  {
+    name: "design-system-closed-variants", diagnostic: "This prop accepts any string or number",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects an open variant", "interface CardProps { variant: string }\n", true],
+      ["permits a union variant", "interface CardProps { variant: \"plain\" | \"raised\" }\n", false],
+    ],
+  },
+  {
+    name: "design-system-icon-button-label", diagnostic: "This button holds only an icon",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an unlabelled icon button", "export const Close = () => <Button><CloseIcon /></Button>;\n", true],
+      ["permits a labelled icon button", "export const Close = () => <Button aria-label=\"Close\"><CloseIcon /></Button>;\n", false],
+    ],
+  },
+  {
+    name: "design-system-layout-only-classname", diagnostic: "className on a primitive can only place it",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a colour on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"bg-surface\" />;\n", true],
+      ["permits layout on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"mt-4 w-full\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-boolean-variants", diagnostic: "This is a boolean for one look",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a look boolean", "interface ButtonProps { primary: boolean }\n", true],
+      ["rejects a prefixed look boolean", "interface ButtonProps { isLarge: boolean }\n", true],
+      ["permits a look boolean outside src/ui", "interface ButtonProps { primary: boolean }\n", false, "apps/deskohub-mobile/src/booking/probe.tsx"],
+      ["permits a state boolean", "interface ButtonProps { disabled: boolean }\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-important", diagnostic: "A class forces a style with !important",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an important modifier", "export const Box = () => <div className=\"!mt-4\" />;\n", true],
+      ["permits a plain class", "export const Box = () => <div className=\"mt-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-inline-style", diagnostic: "style sets a property to a fixed value",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a fixed style value", "export const Box = () => <div style={{ width: 12 }} />;\n", true],
+      ["permits a custom property", "export const Box = () => <div style={{ \"--offset\": \"4px\" }} />;\n", false],
+      ["permits overriding the liquid-glass root style", "export const Card = () => <Glass style={{ display: \"block\" }} />;\n", false],
+      ["still rejects other components named like Glass", "export const Card = () => <GlassPanel style={{ display: \"block\" }} />;\n", true],
+      ["still rejects other fixed properties on Glass", "export const Card = () => <Glass style={{ padding: 12 }} />;\n", true],
+    ],
+  },
+  {
+    name: "design-system-no-raw-values", diagnostic: "A class hardcodes a color or a length",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an arbitrary colour", "export const Box = () => <div className=\"bg-[#fff]\" />;\n", true],
+      ["permits a token class", "export const Box = () => <div className=\"bg-surface p-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-reach-in-selectors", diagnostic: "A class on a primitive styles the inside",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a child selector on a primitive", "import { Card } from \"@/shared/components/ui/card\";\nexport const Box = () => <Card className=\"[&>svg]:size-4\" />;\n", true],
+      ["permits a plain element selector", "export const Box = () => <div className=\"[&>svg]:size-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-rebuilt-primitives", diagnostic: "This element rebuilds a primitive",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a raw button", "export const Save = () => <button type=\"submit\">Save</button>;\n", true],
+      ["permits a hidden input", "export const Field = () => <input type=\"hidden\" name=\"id\" value=\"1\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-no-template-classname", diagnostic: "className is built with a template literal",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects an interpolated className", `export const Box = ({ tone }: Props) => <div className={\`p-4 \${tone}\`} />;\n`, true],
+      ["permits cn", "export const Box = ({ tone }: Props) => <div className={cn(\"p-4\", tone)} />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-one-way-imports", diagnostic: "sits below the layer this imports from",
+    module: "apps/deskohub-workspace/shared/components/ui/probe.tsx",
+    cases: [
+      ["rejects a primitive importing a feature", "import { load } from \"@/features/reservation/load\";\nexport const probe = load;\n", true],
+      ["permits a primitive importing a utility", "import { cn } from \"@/shared/utils/cn\";\nexport const probe = cn;\n", false],
+    ],
+  },
+  {
+    name: "design-system-prefer-shorthand", diagnostic: "Use the shorthand",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects h-screen", "export const Box = () => <div className=\"h-screen\" />;\n", true],
+      ["permits h-dvh", "export const Box = () => <div className=\"h-dvh\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-prefer-shorthand", diagnostic: "Use size-* instead",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects equal width and height", "export const Box = () => <div className=\"w-4 h-4\" />;\n", true],
+      ["permits size", "export const Box = () => <div className=\"size-4\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-semantic-tokens-only", diagnostic: "A class uses a raw palette token",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a palette step", "export const Box = () => <div className=\"bg-red-500\" />;\n", true],
+      ["permits a semantic token", "export const Box = () => <div className=\"bg-destructive\" />;\n", false],
+    ],
+  },
+  {
+    name: "design-system-wrapped-libraries", diagnostic: "This is a library the design system wraps",
+    module: "apps/deskohub-workspace/features/reservation/probe.tsx",
+    cases: [
+      ["rejects a value import", "import { Dialog } from \"@base-ui/react/dialog\";\nexport const probe = Dialog;\n", true],
+      ["permits a type-only import", "import type { DialogProps } from \"@base-ui/react/dialog\";\nexport type Probe = DialogProps;\n", false],
+      ["rejects liquid-glass outside the primitives", "import { Glass } from \"@samasante/liquid-glass\";\nexport const probe = Glass;\n", true],
+    ],
+  },
+  {
+    name: "mobile-design-system-closed-variants", diagnostic: "This prop accepts any string or number",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects an open variant", "interface CardProps { variant: string }\n", true],
+      ["rejects an open size string", "interface CardProps { size?: string }\n", true],
+      ["permits a union variant", "interface CardProps { variant: \"plain\" | \"raised\" }\n", false],
+      ["permits a numeric size", "interface IconProps { size?: number }\n", false],
+      ["permits an open variant outside src/ui", "interface CardProps { variant: string }\n", false, "apps/deskohub-mobile/src/booking/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-boolean-variants", diagnostic: "This is a boolean for one look",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects a look boolean", "interface ButtonProps { primary: boolean }\n", true],
+      ["permits a state boolean", "interface ButtonProps { disabled: boolean }\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-inline-style", diagnostic: "style sets a property to a fixed value",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects a fixed inline number", "export const Box = () => <View style={{ padding: 12 }} />;\n", true],
+      ["permits a runtime inline value", "export const Box = ({ width }: { width: number }) => <View style={{ width }} />;\n", false],
+      ["permits a StyleSheet reference", "export const Box = () => <View style={styles.box} />;\n", false],
+      ["leaves an inline colour to no-raw-colors", "export const Box = () => <View style={{ backgroundColor: \"#ffffff\" }} />;\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-raw-colors", diagnostic: "This is a hardcoded color",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects a hex colour in a style sheet", "export const styles = { box: { backgroundColor: \"#ffffff\" } };\n", true],
+      ["rejects an rgba colour prop", "export const Box = () => <Icon color=\"rgba(0, 0, 0, 0.5)\" />;\n", true],
+      ["permits a colour token", "export const styles = { box: { backgroundColor: color.surface } };\n", false],
+      ["permits a hex colour in the tokens", "export const color = { surface: \"#FFFFFF\" };\n", false, "apps/deskohub-mobile/src/ui/tokens.ts"],
+    ],
+  },
+  {
+    name: "mobile-design-system-icon-button-label", diagnostic: "This pressable holds only an icon",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects an unlabelled icon pressable", "export const Close = () => <Pressable onPress={close}><CloseIcon /></Pressable>;\n", true],
+      ["rejects an unlabelled lucide icon pressable", "import X from \"lucide-react-native/icons/x\";\nexport const Close = () => <Pressable onPress={close}><X size={20} /></Pressable>;\n", true],
+      ["permits a labelled icon pressable", "export const Close = () => <Pressable accessibilityLabel=\"Close\" onPress={close}><CloseIcon /></Pressable>;\n", false],
+      ["permits a pressable with text", "export const Close = () => <Pressable onPress={close}><Text>Close</Text></Pressable>;\n", false],
+      ["permits a pressable with a spread", "export const Close = (rest: object) => <Pressable {...rest}><CloseIcon /></Pressable>;\n", false],
+      ["permits text followed by an icon", "export const Next = () => <Pressable onPress={next}><Text>Next</Text><ChevronRightIcon /></Pressable>;\n", false],
+      ["rejects an unlabelled icon touchable", "export const Close = () => <TouchableOpacity onPress={close}><CloseIcon /></TouchableOpacity>;\n", true],
+      ["permits a test file", "export const Close = () => <Pressable onPress={close}><CloseIcon /></Pressable>;\n", false, "apps/deskohub-mobile/src/booking/probe.test.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-no-rebuilt-primitives", diagnostic: "This rebuilds a primitive the design system already has",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects React Native's Modal", "import { Modal, View } from \"react-native\";\nexport { Modal, View };\n", true],
+      ["rejects React Native's ActivityIndicator", "import { ActivityIndicator } from \"react-native\";\nexport { ActivityIndicator };\n", true],
+      ["rejects React Native's Switch", "import { Switch } from \"react-native\";\nexport { Switch };\n", true],
+      ["rejects a re-export of React Native's Modal", "export { Modal } from \"react-native\";\n", true],
+      ["permits React Native's View", "import { View } from \"react-native\";\nexport { View };\n", false],
+      ["permits a type-only import", "import type { ModalProps } from \"react-native\";\nexport type { ModalProps };\n", false],
+      ["permits Modal inside src/ui", "import { Modal } from \"react-native\";\nexport { Modal };\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-wrapped-libraries", diagnostic: "This is a library the design system wraps",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects lottie outside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", true],
+      ["rejects a dynamic lottie import", "export const load = () => import(\"lottie-react-native\");\n", true],
+      ["rejects a lottie re-export", "export { default } from \"lottie-react-native\";\n", true],
+      ["permits a type-only lottie import", "import type { LottieViewProps } from \"lottie-react-native\";\nexport type Probe = LottieViewProps;\n", false],
+      ["rejects brand motion outside src/ui", "import { die } from \"@deskohub/brand-motion/loading-die\";\nexport const probe = die;\n", true],
+      ["permits lottie inside src/ui", "import LottieView from \"lottie-react-native\";\nexport const probe = LottieView;\n", false, "apps/deskohub-mobile/src/ui/probe.tsx"],
+    ],
+  },
+  {
+    name: "mobile-design-system-semantic-tokens-only", diagnostic: "This imports the raw brand tokens",
+    module: "apps/deskohub-mobile/src/booking/probe.tsx",
+    cases: [
+      ["rejects the brand palette outside src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", true],
+      ["rejects a brand-token re-export", "export { brandColors } from \"@deskohub/brand-tokens\";\n", true],
+      ["permits the brand palette in src/ui", "import { brandColors } from \"@deskohub/brand-tokens\";\nexport const probe = brandColors;\n", false, "apps/deskohub-mobile/src/ui/tokens.ts"],
+      ["permits a type-only import", "import type { BrandColor } from \"@deskohub/brand-tokens\";\nexport type Probe = BrandColor;\n", false],
+    ],
+  },
+  {
+    name: "mobile-design-system-one-way-imports", diagnostic: "src/ui sits below the feature folders",
+    module: "apps/deskohub-mobile/src/ui/probe.tsx",
+    cases: [
+      ["rejects a feature import from src/ui", "import { book } from \"../booking/book\";\nexport const probe = book;\n", true],
+      ["rejects an app import from src/ui", "import Screen from \"../../app/index\";\nexport const probe = Screen;\n", true],
+      ["rejects a feature import from a src/ui subfolder", "import { book } from \"../../booking/book\";\nexport const probe = book;\n", true, "apps/deskohub-mobile/src/ui/gallery/probe.tsx"],
+      ["permits a sibling import", "import { color } from \"./tokens\";\nexport const probe = color;\n", false],
+      ["permits a src/ui import from a subfolder", "import { color } from \"../tokens\";\nexport const probe = color;\n", false, "apps/deskohub-mobile/src/ui/gallery/probe.tsx"],
+      ["permits a package import", "import { View } from \"react-native\";\nexport { View };\n", false],
+      ["permits the i18n foundation", "import { m } from \"../i18n/messages\";\nexport const probe = m;\n", false],
+    ],
+  },
 ];
 
 const lintCases = rules.flatMap(({ name, diagnostic, module, cases }) =>
@@ -936,9 +1289,10 @@ const writeCase = (directory: string, module: string, source: string) => {
   return path;
 };
 
-const casePaths = lintCases.map(({ module, source }, index) =>
-  writeCase(`case-${index}`, module, source)
-);
+const lintCaseRuns = lintCases.map((lintCase, index) => ({
+  ...lintCase,
+  path: writeCase(`case-${index}`, lintCase.module, lintCase.source),
+}));
 const singleDiagnosticPath = writeCase(
   "case-single-diagnostic",
   "apps/deskohub-workspace/features/reservation/load-reservation.ts",
@@ -962,12 +1316,7 @@ beforeAll(async () => {
     ],
     { cwd: repositoryRoot }
   );
-  const report = JSON.parse(result.stdout) as {
-    readonly diagnostics: readonly {
-      readonly message: string;
-      readonly location: { readonly path: string };
-    }[];
-  };
+  const report = decodeJson(LintMessageReport, result.stdout, "Biome report");
   for (const { message, location } of report.diagnostics) {
     const path = resolve(repositoryRoot, location.path);
     messagesByPath.set(path, [...(messagesByPath.get(path) ?? []), message]);
@@ -976,9 +1325,9 @@ beforeAll(async () => {
 
 const messagesOf = (path: string) => messagesByPath.get(path) ?? [];
 
-lintCases.forEach(({ title, diagnostic, flagged }, index) => {
+lintCaseRuns.forEach(({ title, diagnostic, flagged, path }) => {
   test(title, () => {
-    const reported = messagesOf(casePaths[index]!).some((message) =>
+    const reported = messagesOf(path).some((message) =>
       message.includes(diagnostic)
     );
     expect(reported).toBe(flagged);
@@ -1040,12 +1389,7 @@ test("no-promise-matchers-in-browser-tests holds across Workspace browser tests"
     ],
     { cwd: repositoryRoot }
   );
-  const report = JSON.parse(result.stdout) as {
-    readonly diagnostics: readonly {
-      readonly message: string;
-      readonly location: { readonly path: string };
-    }[];
-  };
+  const report = decodeJson(LintMessageReport, result.stdout, "Biome report");
   // Other diagnostics, such as suppressions aimed at rules this config leaves
   // off, belong to the regular lint run.
   expect(
@@ -1054,5 +1398,380 @@ test("no-promise-matchers-in-browser-tests holds across Workspace browser tests"
         message.includes("Await the promise before asserting")
       )
       .map(({ location }) => location.path)
+  ).toEqual([]);
+});
+
+// The corpus above lints with Biome's default file set, so these cases lint a
+// copy of the repository layout with the production `files.includes` and run
+// a package's own `lint` script from its directory, the way Turbo runs it.
+const assertionProbe =
+  "export const probe = (input?: string) => input! as string;\n";
+const productionProbes = [
+  "packages/standard-schema/src/probe.ts",
+  "packages/standard-schema/probe.ts",
+  "packages/standard-schema/probe.mts",
+  "packages/standard-schema/probe.cts",
+  "packages/standard-schema/src/probe.mts",
+  "packages/standard-schema/src/probe.cts",
+];
+const workspaceProductionProbes = [
+  "apps/deskohub-workspace/e2e/probe.ts",
+  "apps/deskohub-workspace/e2e/probe.test.ts",
+  "apps/deskohub-workspace/e2e/probe.mts",
+  "apps/deskohub-workspace/e2e/access-codes/probe.test.ts",
+  "apps/deskohub-workspace/e2e/accessibility/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/administrators/probe.postgres.test.ts",
+  "apps/deskohub-workspace/e2e/agent-evals/probe.ts",
+  "apps/deskohub-workspace/e2e/coordination/probe.test.ts",
+  "apps/deskohub-workspace/e2e/email-campaigns/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/instant-navigation/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/integrations/probe.ts",
+  "apps/deskohub-workspace/e2e/account/probe.ts",
+  "apps/deskohub-workspace/e2e/account/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/account/probe.test.ts",
+  "apps/deskohub-workspace/e2e/cases/probe.ts",
+  "apps/deskohub-workspace/e2e/cases/probe.browser-acceptance.test.ts",
+  "apps/deskohub-workspace/e2e/checkout/probe.ts",
+  "apps/deskohub-workspace/e2e/checkout/probe.browser-acceptance.test.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/probe.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/probe.pw.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/probe.test.ts",
+  "apps/deskohub-workspace/e2e/referrals/probe.ts",
+  "apps/deskohub-workspace/e2e/referrals/probe.test.ts",
+  "apps/deskohub-workspace/app/api/probe/route.ts",
+  "apps/deskohub-workspace/db/probe.ts",
+  "apps/deskohub-workspace/emails/probe.tsx",
+  "apps/deskohub-workspace/features/reservation/probe.ts",
+  "apps/deskohub-workspace/scripts/probe.ts",
+  "apps/deskohub-workspace/shared/probe.ts",
+  "apps/deskohub-workspace/shared/probe.mts",
+  "apps/deskohub-workspace/features/reservation/probe.cts",
+  "apps/deskohub-workspace/probe.ts",
+  "apps/deskohub-workspace/probe.tsx",
+  "apps/deskohub-workspace/probe.mts",
+  "apps/deskohub-workspace/probe.cts",
+  // Names containing e2e or test still get checked outside the exempt paths.
+  "apps/deskohub-workspace/features/e2e/loader.mts",
+  "apps/deskohub-workspace/shared/probe.test.config.cts",
+  "apps/deskohub-workspace/probe with spaces.tsx",
+  "apps/deskohub-workspace/shared/testing/probe.ts",
+  "apps/deskohub-workspace/shared/utils/probe.test.ts",
+  "apps/deskohub-workspace/app/probe.test.tsx",
+  "apps/deskohub-workspace/db/probe.test.ts",
+  "apps/deskohub-workspace/scripts/probe.test.ts",
+  "apps/deskohub-workspace/types/probe.test.ts",
+  "apps/deskohub-workspace/lib/future.test.ts",
+  "apps/deskohub-workspace/docs/probe.test.ts",
+  "apps/deskohub-workspace/assets/probe.test.ts",
+  "apps/deskohub-workspace/public/probe.test.ts",
+  "apps/deskohub-workspace/.config/probe.test.ts",
+  "apps/deskohub-workspace/features/emails/probe.test.ts",
+  "apps/deskohub-workspace/features/accounting/probe.test.ts",
+  "apps/deskohub-workspace/features/admin-cli/probe.pw.ts",
+  "apps/deskohub-workspace/features/discounts/probe.fixture.ts",
+  "apps/deskohub-workspace/features/passes/probe-fixture.ts",
+  "apps/deskohub-workspace/features/referrals/backend/testing/probe.ts",
+  "apps/deskohub-workspace/features/reservation/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/administration/probe.test.tsx",
+  "apps/deskohub-workspace/features/administration/testing/probe.ts",
+  "apps/deskohub-workspace/features/reservation/backend/testing/probe.ts",
+  "apps/deskohub-workspace/features/account/backend/probe.ts",
+  "apps/deskohub-workspace/features/account/backend/probe.test.ts",
+  "apps/deskohub-workspace/features/account/backend/probe.test-utils.ts",
+  "apps/deskohub-workspace/features/account/backend/probe.fixture.ts",
+  "apps/deskohub-workspace/features/account/backend/auth/probe.test.ts",
+  "apps/deskohub-workspace/features/account/backend/auth/probe.fixture.ts",
+  "apps/deskohub-workspace/features/account/backend/auth/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/account/probe.test.ts",
+  "apps/deskohub-workspace/features/account/probe.fixture.ts",
+  "apps/deskohub-workspace/features/account/components/probe.test.tsx",
+  "apps/deskohub-workspace/features/account/components/passkeys/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/email-campaigns/automation/probe.ts",
+  "apps/deskohub-workspace/features/email-campaigns/automation/probe.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/admin/probe.test.tsx",
+  "apps/deskohub-workspace/features/email-campaigns/admin/automation/builder/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/email-campaigns/backend/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/backend/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/email-campaigns/automation/backend/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/automation/testing/probe.fixture.mts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.spec.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.pw.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.test-utils.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.browser-harness.tsx",
+  "apps/deskohub-workspace/features/email-campaigns/probe-fixture.ts",
+  "apps/deskohub-workspace/features/email-campaigns/probe.fixture.ts",
+  "apps/deskohub-workspace/features/email-campaigns/testing/probe.ts",
+  "apps/deskohub-workspace/features/checkout/product-catalog.ts",
+  "apps/deskohub-workspace/features/checkout/actions/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/analytics/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/checkout/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/checkout/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/backend/fio/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/fulfillment/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/fulfillment/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/backend/holds/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/holds/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/backend/payment/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/payment/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/backend/repositories/probe.test-utils.ts",
+  "apps/deskohub-workspace/features/checkout/backend/repositories/testing/probe.ts",
+  "apps/deskohub-workspace/features/checkout/backend/reservation/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/backend/reservation/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/checkout-quote.test.ts",
+  "apps/deskohub-workspace/features/checkout/components/probe.browser.test.tsx",
+  "apps/deskohub-workspace/features/checkout/components/testing/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/schemas/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/workspace-table-map.test.ts",
+  "apps/deskohub-workspace/features/checkout/probe.test.ts",
+  "apps/deskohub-workspace/features/checkout/probe.postgres.test.ts",
+  "apps/deskohub-workspace/features/checkout/probe.spec.ts",
+  "apps/deskohub-workspace/features/checkout/probe.pw.ts",
+  "apps/deskohub-workspace/features/checkout/probe.test-utils.ts",
+  "apps/deskohub-workspace/features/checkout/probe.browser-harness.tsx",
+  "apps/deskohub-workspace/features/checkout/probe-fixture.ts",
+  "apps/deskohub-workspace/features/checkout/probe.fixture.ts",
+  "apps/deskohub-workspace/features/checkout/testing/probe.ts",
+  "apps/deskohub-workspace/features/checkout/backend/testing/probe.ts",
+];
+const generatedProbes = [
+  "packages/standard-schema/generated/probe.mts",
+  "packages/standard-schema/generated/probe.cts",
+];
+const workspaceExemptProbes = [
+  "apps/deskohub-workspace/e2e/generated/probe.mts",
+  "apps/deskohub-workspace/e2e/paraglide/probe.ts",
+  "apps/deskohub-workspace/e2e/account/generated/probe.ts",
+  "apps/deskohub-workspace/e2e/account/paraglide/probe.ts",
+  "apps/deskohub-workspace/features/checkout/backend/repositories/generated/probe.ts",
+  "apps/deskohub-workspace/features/generated/probe.ts",
+  "apps/deskohub-workspace/features/i18n/paraglide/probe.ts",
+];
+const workspaceE2eAllowedProbes = [
+  "apps/deskohub-workspace/e2e/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/integrations/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/account/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/cases/allowed.test.ts",
+  "apps/deskohub-workspace/e2e/checkout/allowed.browser-acceptance.test.ts",
+  "apps/deskohub-workspace/e2e/playwright-checkout/allowed.pw.ts",
+  "apps/deskohub-workspace/e2e/referrals/allowed.test.ts",
+];
+
+const LintReport = Schema.Struct({
+  diagnostics: Schema.Array(
+    Schema.Struct({
+      category: Schema.optionalKey(Schema.String),
+      message: Schema.String,
+      severity: Schema.String,
+      location: Schema.Struct({ path: Schema.String }),
+    })
+  ),
+});
+
+const diagnosticsByPath = (report: typeof LintReport.Type, cwd: string) => {
+  const byPath = new Map<string, string[]>();
+  for (const { category, message, severity, location } of report.diagnostics) {
+    const path = resolve(cwd, location.path);
+    byPath.set(path, [
+      ...(byPath.get(path) ?? []),
+      `${severity} ${category ?? ""} ${message}`,
+    ]);
+  }
+  return byPath;
+};
+
+const lintProduction = async (cwd: string, command: string) => {
+  const result = await runCommand(
+    [
+      "bash",
+      "-c",
+      // A script may end in `find -exec … {} +`, so the flags follow the
+      // Biome subcommand instead of the whole command.
+      command.replace(
+        /\bbiome (check|lint)\b/,
+        "$& --reporter=json --max-diagnostics=none"
+      ),
+    ],
+    {
+      cwd,
+      env: {
+        ...process.env,
+        PATH: `${join(repositoryRoot, "node_modules/.bin")}:${process.env.PATH ?? ""}`,
+      },
+    }
+  );
+  return diagnosticsByPath(
+    decodeJson(LintReport, result.stdout, "Biome report"),
+    cwd
+  );
+};
+
+const expectAssertionDiagnostics = (
+  productionRoot: string,
+  byPath: Map<string, string[]>,
+  rejected: readonly string[],
+  exempt: readonly string[]
+) => {
+  for (const probe of rejected) {
+    const messages = byPath.get(join(productionRoot, probe)) ?? [];
+    expect({
+      probe,
+      assertion: messages.some(
+        (m) =>
+          m.startsWith("error ") && m.includes("[anti-slop/no-type-assertions]")
+      ),
+    }).toEqual({ probe, assertion: true });
+    expect({
+      probe,
+      nonNull: messages.some(
+        (m) =>
+          m.startsWith("error ") && m.includes("lint/style/noNonNullAssertion")
+      ),
+    }).toEqual({ probe, nonNull: true });
+  }
+  for (const probe of exempt) {
+    expect({
+      probe,
+      messages: byPath.get(join(productionRoot, probe)) ?? [],
+    }).toEqual({ probe, messages: [] });
+  }
+};
+
+// Directory names above the checkout must not be treated as generated code.
+test.each([
+  "packages/generated/testing/production",
+  "apps/deskohub-workspace/paraglide/testing/production",
+])(
+  "production Biome config rejects assertions from the root and each lint script in %s",
+  async (productionFixture) => {
+    const productionRoot = join(fixtureRoot, productionFixture);
+    writeCase(productionFixture, "biome.json", JSON.stringify(fixtureConfig));
+    for (const probe of [
+      ...productionProbes,
+      ...generatedProbes,
+      ...workspaceProductionProbes,
+      ...workspaceExemptProbes,
+    ]) {
+      writeCase(productionFixture, probe, assertionProbe);
+    }
+    for (const probe of workspaceE2eAllowedProbes) {
+      writeCase(
+        productionFixture,
+        probe,
+        [
+          'const defaults = ["fallback"] as const;',
+          "export const config = <const>{ enabled: true };",
+          "export const probe = (input?: string) => input ?? defaults[0];",
+          "",
+        ].join("\n")
+      );
+    }
+    // The Workspace lint script resolves the root config through git.
+    await runCommand(["git", "init", "--quiet"], { cwd: productionRoot });
+    const packageManifest = readJsonFile(
+      Schema.Struct({ scripts: Schema.Struct({ lint: Schema.String }) }),
+      join(repositoryRoot, "packages/standard-schema/package.json"),
+      "package manifest"
+    );
+
+    const workspaceManifest = readJsonFile(
+      Schema.Struct({
+        scripts: Schema.Struct({ "lint:biome": Schema.String }),
+      }),
+      join(repositoryRoot, "apps/deskohub-workspace/package.json"),
+      "package manifest"
+    );
+
+    expectAssertionDiagnostics(
+      productionRoot,
+      await lintProduction(
+        productionRoot,
+        "biome check packages apps/deskohub-workspace"
+      ),
+      [...productionProbes, ...workspaceProductionProbes],
+      [
+        ...generatedProbes,
+        ...workspaceExemptProbes,
+        ...workspaceE2eAllowedProbes,
+      ]
+    );
+    expectAssertionDiagnostics(
+      productionRoot,
+      await lintProduction(
+        join(productionRoot, "packages/standard-schema"),
+        packageManifest.scripts.lint
+      ),
+      productionProbes,
+      generatedProbes
+    );
+    expectAssertionDiagnostics(
+      productionRoot,
+      await lintProduction(
+        join(productionRoot, "apps/deskohub-workspace"),
+        workspaceManifest.scripts["lint:biome"]
+      ),
+      workspaceProductionProbes,
+      [...workspaceExemptProbes, ...workspaceE2eAllowedProbes]
+    );
+  }
+);
+
+test("package lint scripts resolve the root Biome config by discovery", async () => {
+  // A relative --config-path makes Biome 2.5 match override globs against
+  // paths relative to the working directory, so `packages/**` overrides stop
+  // applying when a package lints itself.
+  const manifests = await commandOutput(
+    ["git", "ls-files", "--", "packages/*/package.json"],
+    {
+      cwd: repositoryRoot,
+    }
+  );
+  const scripts = manifests
+    .split("\n")
+    .filter((path) => path !== "")
+    .map((path) => {
+      const manifest = readJsonFile(
+        Schema.Struct({
+          scripts: Schema.optionalKey(
+            Schema.Struct({ lint: Schema.optionalKey(Schema.String) })
+          ),
+        }),
+        join(repositoryRoot, path),
+        "package manifest"
+      );
+      return { path, lint: manifest.scripts?.lint ?? "" };
+    });
+  expect(scripts.length).toBeGreaterThan(0);
+  expect(scripts.filter(({ lint }) => lint.includes("--config-path"))).toEqual(
+    []
+  );
+});
+
+test("lint caches miss when the Biome config or a Grit plugin changes", () => {
+  const turbo = readJsonFile(
+    Schema.Struct({
+      tasks: Schema.Struct({
+        lint: Schema.Struct({
+          inputs: Schema.optionalKey(Schema.Array(Schema.String)),
+        }),
+      }),
+    }),
+    join(repositoryRoot, "turbo.json"),
+    "Turbo config"
+  );
+  expect(turbo.tasks.lint.inputs).toEqual(
+    expect.arrayContaining([
+      "$TURBO_DEFAULT$",
+      "$TURBO_ROOT$/biome.json",
+      "$TURBO_ROOT$/lint/*.grit",
+    ])
+  );
+  // `lint/*.grit` covers a plugin only when it sits directly in `lint/`.
+  expect(
+    [
+      ...repositoryConfig.plugins,
+      ...repositoryConfig.overrides.flatMap(({ plugins }) => plugins ?? []),
+    ].filter((plugin) => !/^\.\/lint\/[^/]+\.grit$/.test(plugin))
   ).toEqual([]);
 });

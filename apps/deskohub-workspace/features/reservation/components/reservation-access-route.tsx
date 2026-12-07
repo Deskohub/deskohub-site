@@ -1,3 +1,4 @@
+import type { UnlimitedAccessState } from "@deskohub/workspace-rpc";
 import { Effect, Option, Schema } from "effect";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -8,13 +9,17 @@ import { CheckoutFlowPageSkeleton } from "@/features/checkout/components/checkou
 import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { loadOrderKind } from "@/features/order/backend/order-kind";
-import { orderIdSchema } from "@/features/order/order";
+import { type OrderId, orderIdSchema } from "@/features/order/order";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { loadUnlimitedAccessPage } from "@/features/passes/backend/unlimited-access";
 import { getUnlimitedAccessCookieName } from "@/features/passes/backend/unlimited-access-capability";
 import { UnlimitedAccessPage } from "@/features/passes/components/unlimited-access-page";
 import { getUnlimitedAccessPath } from "@/features/passes/routes";
-import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
+import type { UnlimitedAccessView } from "@/features/passes/unlimited-access";
+import {
+  ReservationAccessService,
+  type ReservationAccessViewModel,
+} from "@/features/reservation/backend/reservation-access.service";
 import { readReservationAccessCookie } from "@/features/reservation/backend/reservation-access-cookie";
 import { readReservationInvitationCookie } from "@/features/reservation/backend/reservation-invitation-capability";
 import { ReservationAccessPage } from "@/features/reservation/components/reservation-access-page";
@@ -24,7 +29,13 @@ import {
 } from "@/features/reservation/persistence-contracts";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
-import { Skeleton } from "@/shared/components/ui/skeleton";
+import { ShapedSkeleton } from "@/shared/components/ui/shaped-skeleton";
+import { protectedReservationReadsBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 
 type ReservationAccessPresentation = "page" | "modal";
 
@@ -67,34 +78,125 @@ async function ReservationAccessContent({
 
   return runWithRequestLocale(async (locale) => {
     await connection();
-    switch (await loadOrderKind(orderId)) {
-      case "pass-purchase":
-        return renderUnlimitedAccess(locale, orderId);
-      case "reservation":
-      case undefined:
-        // Without an order row the reservation page still answers, as it
-        // does for an ID no reservation has.
-        return renderReservationAccess({ locale, orderId, presentation });
+    const { transport, preview } = await protectedReservationReadsBackend.pipe(
+      runWorkspaceEffect("reservation.access.transport")
+    );
+    let access: ReservationAccessViewModel;
+    if (transport === "local") {
+      if ((await loadOrderKind(orderId)) === "pass-purchase") {
+        return renderUnlimitedAccess(locale, orderId, async (passOrderId) =>
+          loadUnlimitedAccessPage(
+            passOrderId,
+            await headers(),
+            (await cookies()).get(getUnlimitedAccessCookieName(passOrderId))
+              ?.value
+          )
+        );
+      }
+      access = await loadLocalReservationAccess({
+        locale,
+        orderId,
+        requestHeaders: await headers(),
+      });
+    } else {
+      const caller = RequestCaller.protectedReservation(
+        await headers(),
+        locale
+      );
+      const view = await withWorkspaceRpcClient(
+        caller,
+        preview,
+        (client) => client.reservationAccessState({ orderId }),
+        "protected-reservation"
+      ).pipe(runWorkspaceEffect("reservation.access.load"));
+      if (view.state === "pass-purchase") {
+        return renderUnlimitedAccess(locale, orderId, (passOrderId) =>
+          withWorkspaceRpcClient(
+            caller,
+            preview,
+            (client) => client.unlimitedAccessState({ orderId: passOrderId }),
+            "protected-reservation"
+          ).pipe(
+            Effect.map(restoreUnlimitedAccessView),
+            runWorkspaceEffect("passes.unlimitedAccess.load")
+          )
+        );
+      }
+      access =
+        view.state === "available"
+          ? {
+              ...view,
+              accessStartsAt: Temporal.Instant.from(view.accessStartsAt),
+              accessEndsAt: Temporal.Instant.from(view.accessEndsAt),
+            }
+          : view;
     }
+
+    return (
+      <ReservationAccessPage
+        access={access}
+        locale={locale}
+        orderId={orderId}
+        presentation={presentation}
+      />
+    );
   });
 }
 
-async function renderUnlimitedAccess(locale: Locale, rawOrderId: string) {
+type UnlimitedPageState =
+  | UnlimitedAccessView
+  | { readonly state: "sign-in" }
+  | { readonly state: "not-found" };
+
+function restoreUnlimitedAccessView(
+  view: typeof UnlimitedAccessState.Type
+): UnlimitedPageState {
+  if (view.state === "sign-in" || view.state === "not-found") return view;
+  const period = {
+    tier: view.tier,
+    validFrom: plainDateStringSchema.make(view.validFrom),
+    validUntil: plainDateStringSchema.make(view.validUntil),
+  };
+  switch (view.state) {
+    case "before-start":
+      return { ...period, state: view.state };
+    case "ended":
+      return {
+        ...period,
+        state: view.state,
+        ...(view.renewalOrderId && {
+          renewalOrderId: orderIdSchema.make(view.renewalOrderId),
+        }),
+      };
+    case "closed":
+    case "retry":
+      return {
+        ...view,
+        ...period,
+        date: Temporal.PlainDate.from(view.date),
+      };
+    default:
+      return {
+        ...view,
+        ...period,
+        date: Temporal.PlainDate.from(view.date),
+        endsAt: Temporal.Instant.from(view.endsAt),
+      };
+  }
+}
+
+async function renderUnlimitedAccess(
+  locale: Locale,
+  rawOrderId: string,
+  load: (orderId: OrderId) => Promise<UnlimitedPageState>
+) {
   const orderId = Option.getOrElse(
     Schema.decodeOption(orderIdSchema)(rawOrderId),
     () => notFound()
   );
   if (!(await isCoworkPassesPageOpenAfterConnection())) notFound();
 
-  const cookieStore = await cookies();
-  const accessCookie = cookieStore.get(
-    getUnlimitedAccessCookieName(orderId)
-  )?.value;
-  const access = await loadUnlimitedAccessPage(
-    orderId,
-    await headers(),
-    accessCookie
-  );
+  const access = await load(orderId);
   if (access.state === "sign-in") {
     redirect(
       getAccountSignInPath(locale, getUnlimitedAccessPath(locale, orderId))
@@ -107,23 +209,22 @@ async function renderUnlimitedAccess(locale: Locale, rawOrderId: string) {
   );
 }
 
-async function renderReservationAccess({
+async function loadLocalReservationAccess({
   locale,
   orderId,
-  presentation,
+  requestHeaders,
 }: {
   readonly locale: Locale;
   readonly orderId: WorkspaceReservationId;
-  readonly presentation: ReservationAccessPresentation;
+  readonly requestHeaders: Headers;
 }) {
   const cookieStore = await cookies();
-  const requestHeaders = await headers();
   const accessCookie = readReservationAccessCookie(cookieStore, orderId);
   const invitationCookie = readReservationInvitationCookie(
     cookieStore,
     orderId
   );
-  const access = await Effect.flatMap(ReservationAccessService, (service) =>
+  return Effect.flatMap(ReservationAccessService, (service) =>
     service.getAccess({ orderId, locale, accessCookie, invitationCookie })
   ).pipe(
     Effect.provide(ReservationAccessService.Live),
@@ -131,15 +232,6 @@ async function renderReservationAccess({
     // Next's `headers()` behind the request context.
     withWorkspaceRequestContext(requestHeaders),
     runWorkspaceEffect("reservation.access.load")
-  );
-
-  return (
-    <ReservationAccessPage
-      access={access}
-      locale={locale}
-      orderId={orderId}
-      presentation={presentation}
-    />
   );
 }
 
@@ -166,11 +258,15 @@ function ReservationAccessFallback({
       className="block bg-white p-6 text-navy-blue sm:p-10"
     >
       <div aria-hidden="true" className="flex items-center gap-4 sm:gap-6">
-        <Skeleton className="h-13 w-13 shrink-0 rounded-full bg-aquamarine-green/14 ring-8 ring-aquamarine-green/8 sm:h-16 sm:w-16" />
+        <ShapedSkeleton
+          shape="circle"
+          tone="success"
+          className="size-13 shrink-0 sm:size-16"
+        />
         <div className="min-w-0 flex-1 space-y-5">
-          <Skeleton className="h-12 w-full max-w-lg rounded-2xl" />
-          <Skeleton className="h-5 w-full max-w-xl rounded-full" />
-          <Skeleton className="h-5 w-3/4 rounded-full" />
+          <ShapedSkeleton shape="panel" className="h-12 w-full max-w-lg" />
+          <ShapedSkeleton shape="line" className="h-5 w-full max-w-xl" />
+          <ShapedSkeleton shape="line" className="h-5 w-3/4" />
         </div>
       </div>
     </output>

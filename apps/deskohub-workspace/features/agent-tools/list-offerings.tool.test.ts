@@ -2,14 +2,17 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
 import { Effect, type Schema } from "effect";
 import { m } from "@/features/i18n";
-import type { ListOfferingsResult } from "./list-offerings.schema";
+import { listOfferingsResultSchema } from "./list-offerings.schema";
 
 const {
+  agentToolResultOf,
   agentToolTestOfficeSeats,
   makeAgentToolTestServices,
   workspaceDateFromToday,
 } = await import("./agent-tools.test-utils");
-const { listOfferingsTool } = await import("./list-offerings.tool");
+const { listOfferingsTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/list-offerings.tool"
+);
 
 const listOfferings = (
   args: Schema.Json,
@@ -17,14 +20,44 @@ const listOfferings = (
 ) =>
   listOfferingsTool
     .call(args)
-    .pipe(
-      Effect.provide(services.layer),
-      Effect.runPromise
-    ) as Promise<ListOfferingsResult>;
+    .pipe(Effect.provide(services.layer), Effect.runPromise)
+    .then(agentToolResultOf(listOfferingsResultSchema));
 
 const czk = (amount: number) => ({ amount, currency: "CZK" });
 
 describe("list_offerings", () => {
+  test("lists one one-hour Team Table price per offered size only while enabled", async () => {
+    const tableOfferings = (teamTableEnabled: boolean) =>
+      listOfferings(
+        {},
+        makeAgentToolTestServices({
+          teamTableEnabled,
+          teamTableSizes: [8, 4, 4],
+        })
+      );
+
+    expect((await tableOfferings(false)).offerings).not.toContainEqual(
+      expect.objectContaining({ family: "table" })
+    );
+    const { offerings } = await tableOfferings(true);
+    expect(offerings.filter(({ family }) => family === "table")).toEqual([
+      expect.objectContaining({
+        seats: 4,
+        duration_minutes: 60,
+        price: czk(400),
+        advertised_price: czk(400),
+        following_hour_price: czk(0),
+      }),
+      expect.objectContaining({
+        seats: 8,
+        duration_minutes: 60,
+        price: czk(800),
+        advertised_price: czk(800),
+        following_hour_price: czk(0),
+      }),
+    ]);
+  });
+
   test("lists every product at its catalog and advertised price with its reservation page", async () => {
     const services = makeAgentToolTestServices();
     const result = await listOfferings({}, services);
@@ -38,7 +71,7 @@ describe("list_offerings", () => {
         price_unit: "day",
         advertised_price: czk(290),
         discount: czk(0),
-        usage: "Usable from midnight until 17:00 on the reserved day.",
+        usage: m.publicOfferingOpenSpaceUsage({}, { locale: "en-US" }),
         add_ons: [
           {
             id: "coffee",
@@ -100,8 +133,7 @@ describe("list_offerings", () => {
     expect(result.business).toEqual({
       name: "Deskohub Workspace",
       address: "Turnovská 430/10, 180 00 Praha 8",
-      opening_hours:
-        "The space is open 24/7. Open Space desks are usable until 17:00.",
+      opening_hours: m.publicOfferingAlwaysOpen({}, { locale: "en-US" }),
       booking: m.agentToolBookingHandoff({}, { locale: "en-US" }),
     });
     expect(services.snapshotReads).toEqual(["tables"]);
@@ -148,10 +180,10 @@ describe("list_offerings", () => {
     const result = await listOfferings({ locale: "cs-CZ" });
 
     expect(result.business.opening_hours).toBe(
-      "Prostor je otevřený nonstop. Místa v Open Space lze využívat do 17:00."
+      m.publicOfferingAlwaysOpen({}, { locale: "cs-CZ" })
     );
     expect(result.offerings[0]).toMatchObject({
-      usage: "K dispozici od půlnoci do 17:00 v den rezervace.",
+      usage: m.publicOfferingOpenSpaceUsage({}, { locale: "cs-CZ" }),
       add_ons: [{ name: m.reservationCoffeeLabel({}, { locale: "cs-CZ" }) }],
     });
     expect(result.offerings[2]).toMatchObject({

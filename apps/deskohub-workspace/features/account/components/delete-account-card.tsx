@@ -28,7 +28,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/shared/components/ui/dialog";
-import { Label } from "@/shared/components/ui/label";
 import { useAllowNextUnload } from "@/shared/components/unsaved-changes-guard";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
@@ -116,7 +115,7 @@ export function DeleteAccountCard({
         <>
           <span
             aria-hidden
-            className="mr-2 inline-block size-2 shrink-0 rounded-full bg-rose-500"
+            className="mr-2 inline-block size-2 shrink-0 rounded-full bg-critical"
           />
           {cardHeading}
         </>
@@ -192,13 +191,13 @@ function DeleteAccountNotice({
   readonly locale: Locale;
 }) {
   return (
-    <div className="rounded-xl border border-rose-100 bg-rose-50 p-4">
-      <h3 className="text-sm font-semibold leading-5 text-rose-800">
+    <div className="rounded-xl border border-critical-subtle bg-critical-surface p-4">
+      <h3 className="text-sm font-semibold leading-5 text-critical-ink">
         {deletionPending
           ? m.accountDeletionPendingTitle({}, { locale })
           : m.accountDeletionTitle({}, { locale })}
       </h3>
-      <div className="mt-2 space-y-2 text-sm leading-5 text-rose-800">
+      <div className="mt-2 space-y-2 text-sm leading-5 text-critical-ink">
         {deletionPending && (
           <p>{m.accountDeletionPendingDescription({}, { locale })}</p>
         )}
@@ -244,18 +243,18 @@ function DeleteAccountConfirmation({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="mt-5 flex items-start gap-3 rounded-2xl border border-red-900/12 bg-red-50/70 p-4">
+      <div className="mt-5 flex items-start gap-3 rounded-2xl border border-account-danger-strong/12 bg-account-danger-surface/70 p-4">
         <Checkbox
           id="confirm-account-deletion"
           checked={confirmed}
           onCheckedChange={(checked) => onConfirmedChange(checked === true)}
         />
-        <Label
+        <label
           htmlFor="confirm-account-deletion"
-          className="cursor-pointer text-sm leading-6 text-navy-blue/78"
+          className="cursor-pointer text-sm font-medium leading-6 text-navy-blue/78"
         >
           {m.accountDeletionConfirmLabel({}, { locale })}
-        </Label>
+        </label>
       </div>
 
       <DeletionRequestFeedback {...outcome} />
@@ -295,7 +294,10 @@ function DeletionRequestFeedback({
   locale,
 }: DeletionRequestOutcome) {
   return (
-    <div aria-live="assertive" className="mt-4 min-h-5 text-sm text-red-700">
+    <div
+      aria-live="assertive"
+      className="mt-4 min-h-5 text-sm text-account-danger"
+    >
       {deletionStatus === "failed"
         ? m.accountDeletionRetryableError({}, { locale })
         : null}

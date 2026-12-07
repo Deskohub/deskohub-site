@@ -2,6 +2,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+  DotyposBranchIdSchema,
+  DotyposCloudIdSchema,
   type DotyposCustomer,
   type DotyposCustomerId,
   DotyposCustomerIdSchema,
@@ -20,26 +22,33 @@ import {
   type DatePeriodType,
 } from "@deskohub/workspace-admin-api";
 import { and, asc, eq, inArray, like } from "drizzle-orm";
-import { Effect, Exit, Layer, Schema } from "effect";
+import { Array as Arr, Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   customerAccounts,
   customerEvents,
   customerMarketingConsents,
   emailCampaignAudiences,
+  emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationPreviewRows,
   emailCampaignAutomationPreviews,
   emailCampaignAutomationRuns,
   emailCampaignAutomations,
+  emailCampaignAutomationVersions,
   emailCampaignAutomationWorkUnits,
+  emailCampaignDeliveryBatches,
   emailCampaignRecipients,
   emailCampaignSends,
   emailCampaigns,
   workspaceReservations,
 } from "@/db/schema";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { getPassReminderEndDates } from "@/features/passes/pass-reminder-schedule";
-import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import {
+  type WorkspaceReservationId,
+  workspaceReservationIdSchema,
+} from "@/features/reservation/persistence-contracts";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
@@ -50,15 +59,22 @@ import { CampaignRecipientService } from "../../backend/campaign-recipient.servi
 import {
   deleteAutomatedCampaigns,
   everyoneFilter,
+  passReminderEmailDocumentFixture,
   seedAutomatedCampaign,
+  seedAutomatedSend,
   seedCampaignSend,
+  seedPublishedEmail,
 } from "../../backend/email-campaigns.test-utils";
 import type {
   CampaignAudienceId,
   CampaignId,
 } from "../../campaign-identifiers";
 import { campaignLocales } from "../../recipient-locale";
-import type { AutomationPreviewId } from "../automation-identifiers";
+import type {
+  AutomationPreviewId,
+  AutomationWorkUnitId,
+} from "../automation-identifiers";
+import { oneOffCampaignGapEndsAt } from "../automation-send-policies";
 import { automationTickAtOrAfter } from "../automation-ticks";
 import { AutomationConditionEvaluation } from "./automation-condition-evaluation.service";
 import { AutomationDryRun } from "./automation-dry-run.service";
@@ -78,7 +94,10 @@ import {
 } from "./automation-lifecycle.test-utils";
 import { nextPassReminderPreviewOccurrence } from "./automation-pass-reminder-preview";
 import { makePreviewUnitHandler } from "./automation-preview-unit";
-import { seedKnownCustomers } from "./automation-steps.test-utils";
+import {
+  seedAutomationRun,
+  seedKnownCustomers,
+} from "./automation-steps.test-utils";
 import {
   comeBackOfferFlow,
   lapsedRegularsFilter,
@@ -112,7 +131,7 @@ const profile = (
 ) =>
   ({
     id,
-    _cloudId: "dry-run-cloud",
+    _cloudId: DotyposCloudIdSchema.make("dry-run-cloud"),
     firstName: "Test",
     lastName: id.slice(-4),
     email: options.email ?? testEmailAddress(id),
@@ -121,9 +140,12 @@ const profile = (
     display: true,
     deleted: false,
     tags: options.tags ?? [],
-  }) as DotyposCustomer;
+  }) satisfies DotyposCustomer;
 
 const decodeFlow = Schema.decodeUnknownSync(AutomationFlow);
+const readPreviewCustomers = Schema.decodeUnknownSync(
+  Schema.Struct({ customerIds: Schema.Array(DotyposCustomerIdSchema) })
+);
 
 const send = { _tag: "Send", id: "send" } as const;
 const waitHours = (id: string, count: number) => ({
@@ -160,15 +182,19 @@ const weekly = (weekday: string) => ({
 
 /** The mutable Dotypos fake: tests change what it returns between previews. */
 const dotyposState = {
-  customers: [] as DotyposCustomer[],
-  reservations: [] as DotyposReservation[],
+  customers: Arr.empty<DotyposCustomer>(),
+  reservations: Arr.empty<DotyposReservation>(),
   failNextCustomerPage: false,
-  customerPageCalls: [] as number[],
+  customerPageCalls: Arr.empty<number>(),
   reservationReads: 0,
+  /** Fails every reservation lookup by id that asks for any id. */
+  failReservationLookups: false,
+  reservationLookups: Arr.empty<number>(),
 };
 const dotypos = DotyposServiceMock({
   getCustomersByIds: (ids) => {
-    dotyposState.customerPageCalls.push(ids.length);
+    const requested = [...ids];
+    dotyposState.customerPageCalls.push(requested.length);
     if (dotyposState.failNextCustomerPage) {
       dotyposState.failNextCustomerPage = false;
       return Effect.fail(
@@ -181,7 +207,7 @@ const dotypos = DotyposServiceMock({
     }
     return makeInMemoryDotypos({
       customers: dotyposState.customers,
-    }).service.getCustomersByIds(ids);
+    }).service.getCustomersByIds(requested);
   },
 
   listReservations: (options) => {
@@ -192,6 +218,17 @@ const dotypos = DotyposServiceMock({
   },
   getReservationsByIds: (ids, readOptions) => {
     dotyposState.reservationReads += 1;
+    const asked = [...ids].length;
+    dotyposState.reservationLookups.push(asked);
+    if (dotyposState.failReservationLookups && asked > 0) {
+      return Effect.fail(
+        new DotyposUnavailable({
+          operation: "getReservationsByIds",
+          reason: "server",
+          httpStatus: 503,
+        })
+      );
+    }
     return makeInMemoryDotypos({
       reservations: dotyposState.reservations,
     }).service.getReservationsByIds(ids, readOptions);
@@ -216,7 +253,9 @@ describe.skipIf(!testDatabase)(
     const kit = automationLifecycleTestKit(testDatabase, { now });
     const campaignIds: CampaignId[] = [];
     const audienceIds: CampaignAudienceId[] = [];
-    const reservationIds: string[] = [];
+    const reservationIds: WorkspaceReservationId[] = [];
+    /** Campaigns whose seeded claims must go before their runs. */
+    const claimedCampaignIds: CampaignId[] = [];
 
     const candidates = CampaignCandidateRepository.Default.pipe(
       Layer.provide(testDatabase.layer)
@@ -285,7 +324,7 @@ describe.skipIf(!testDatabase)(
       );
 
     /** Delivers one unit: enqueues it as a promotion would, then processes it. */
-    const processUnit = async (unitId: string) => {
+    const processUnit = async (unitId: AutomationWorkUnitId) => {
       await query(
         db
           .update(emailCampaignAutomationWorkUnits)
@@ -302,7 +341,7 @@ describe.skipIf(!testDatabase)(
       );
       return Effect.runPromiseExit(
         Effect.flatMap(AutomationUnitProcessor, (processor) =>
-          processor.process(unitId as never)
+          processor.process(unitId)
         ).pipe(Effect.provide(await engineLayer))
       );
     };
@@ -336,7 +375,7 @@ describe.skipIf(!testDatabase)(
           .select()
           .from(emailCampaignAutomationPreviews)
           .where(eq(emailCampaignAutomationPreviews.id, previewId))
-      ).then(([row]) => row!);
+      ).then(([row]) => requireValue(row));
 
     const seedAudience = async (filter: AudienceFilter) => {
       const [audience] = await query(
@@ -345,8 +384,8 @@ describe.skipIf(!testDatabase)(
           .values({ title: `Dry run ${runId}`, filter })
           .returning({ id: emailCampaignAudiences.id })
       );
-      audienceIds.push(audience!.id);
-      return audience!.id;
+      audienceIds.push(requireValue(audience).id);
+      return requireValue(audience).id;
     };
 
     /** An automated campaign with its audience and working-copy flow. */
@@ -440,8 +479,8 @@ describe.skipIf(!testDatabase)(
           (reservation) =>
             ({
               id: dotyposReservationIdOf(reservation.label),
-              _branchId: "dry-run-branch",
-              _cloudId: "dry-run-cloud",
+              _branchId: DotyposBranchIdSchema.make("dry-run-branch"),
+              _cloudId: DotyposCloudIdSchema.make("dry-run-cloud"),
               _customerId: reservation.customer,
               startDate: reservation.startsAt.toString(),
               endDate: reservation.endsAt.toString(),
@@ -491,7 +530,7 @@ describe.skipIf(!testDatabase)(
         dotyposCustomerId: event.customer,
         workspaceReservationId: reservationIdOf(event.reservation),
       }));
-      const ids: string[] = [];
+      const ids: (typeof customerEvents.$inferSelect)["id"][] = [];
       for (let index = 0; index < rows.length; index += 500) {
         const inserted = await query(
           db
@@ -525,7 +564,60 @@ describe.skipIf(!testDatabase)(
       return ids;
     };
 
+    const seedPassHolder = async (
+      dotyposCustomerId: DotyposCustomerId,
+      options: Parameters<typeof profile>[1] = { tags: ["vip"] }
+    ) => {
+      const id = crypto.randomUUID();
+      await testDatabase.pool.query(
+        "insert into customer_accounts (id, dotypos_customer_id) values ($1, $2)",
+        [id, dotyposCustomerId]
+      );
+      await testDatabase.pool.query(
+        `insert into auth."user" (id, name, email, email_verified)
+         values ($1, 'Synthetic holder', $2, true)`,
+        [id, testEmailAddress(dotyposCustomerId)]
+      );
+      dotyposState.customers.push(profile(dotyposCustomerId, options));
+      return id;
+    };
+
+    const seedPass = async (input: {
+      readonly holder: string;
+      readonly kind: "entry-pack" | "unlimited";
+      readonly validUntil: string;
+    }) => {
+      const passId = crypto.randomUUID();
+      await testDatabase.pool.query(
+        `insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state, fulfilled_at)
+         values ($1, 'pass-purchase', 'synthetic-billing-id', 'complimentary', 'fulfilled', now())`,
+        [passId]
+      );
+      await testDatabase.pool.query(
+        `insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier,
+           entry_count, unlimited_coffee, status, valid_from, valid_until, quote, locale, created_at)
+         values ($1, $2, $2, $3, 'open-space',
+           case when $3 = 'entry-pack' then 5 end,
+           case when $3 = 'unlimited' then false end, 'active',
+           $4::date - 30, $4, '{}', 'en-US', now())`,
+        [passId, input.holder, input.kind, input.validUntil]
+      );
+      return passId;
+    };
+
     afterAll(async () => {
+      if (claimedCampaignIds.length > 0) {
+        await query(
+          db
+            .delete(emailCampaignAutomationCustomerClaims)
+            .where(
+              inArray(
+                emailCampaignAutomationCustomerClaims.campaignId,
+                claimedCampaignIds
+              )
+            )
+        );
+      }
       await kit.cleanup();
       await deleteAutomatedCampaigns(db, campaignIds);
       if (audienceIds.length > 0) {
@@ -546,21 +638,13 @@ describe.skipIf(!testDatabase)(
 
     test("replays 30 days of events with per-customer overlays", async () => {
       const [alice, bob, carol, dave, erin, frank, gina] = [
-        "alice",
-        "bob",
-        "carol",
-        "dave",
-        "erin",
-        "frank",
-        "gina",
-      ].map(customerId) as [
-        DotyposCustomerId,
-        DotyposCustomerId,
-        DotyposCustomerId,
-        DotyposCustomerId,
-        DotyposCustomerId,
-        DotyposCustomerId,
-        DotyposCustomerId,
+        customerId("alice"),
+        customerId("bob"),
+        customerId("carol"),
+        customerId("dave"),
+        customerId("erin"),
+        customerId("frank"),
+        customerId("gina"),
       ];
       const finished = (
         label: string,
@@ -665,40 +749,40 @@ describe.skipIf(!testDatabase)(
       );
       const byEvent = new Map(rows.map((row) => [row.customerEventId, row]));
 
-      expect(byEvent.get(e1!)).toMatchObject({
+      expect(byEvent.get(requireValue(e1))).toMatchObject({
         outcome: "would-send",
         stepId: "send",
         projected: false,
       });
       // On the engine tick: the event's tick, a day later.
-      expect(byEvent.get(e1!)?.sendAt).toEqual(
+      expect(byEvent.get(requireValue(e1))?.sendAt).toEqual(
         automationTickAtOrAfter(ago({ hours: 24 * 19 }))
       );
       // D4: the first run is still waiting.
-      expect(byEvent.get(e2!)?.outcome).toBe("already-active");
+      expect(byEvent.get(requireValue(e2))?.outcome).toBe("already-active");
       // The simulated send counts toward "this campaign" afterwards.
-      expect(byEvent.get(e3!)).toMatchObject({
+      expect(byEvent.get(requireValue(e3))).toMatchObject({
         outcome: "condition-failed",
         stepId: "first",
       });
-      expect(byEvent.get(bobEvent!)).toMatchObject({
+      expect(byEvent.get(requireValue(bobEvent))).toMatchObject({
         outcome: "withdrawn",
         stepId: null,
       });
       // Cancelled in Workspace before the send: withdrawn at the send step.
-      expect(byEvent.get(carolEvent!)).toMatchObject({
+      expect(byEvent.get(requireValue(carolEvent))).toMatchObject({
         outcome: "withdrawn",
         stepId: "send",
       });
       // Cancelled only after the email went out.
-      expect(byEvent.get(daveEvent!)?.outcome).toBe("would-send");
-      expect(byEvent.get(erinEvent!)).toMatchObject({
+      expect(byEvent.get(requireValue(daveEvent))?.outcome).toBe("would-send");
+      expect(byEvent.get(requireValue(erinEvent))).toMatchObject({
         outcome: "would-send",
         projected: true,
       });
-      expect(byEvent.get(frankEvent!)?.outcome).toBe("would-send");
-      expect(byEvent.has(ginaFirst!)).toBe(false);
-      expect(byEvent.get(ginaSecond!)?.outcome).toBe("would-send");
+      expect(byEvent.get(requireValue(frankEvent))?.outcome).toBe("would-send");
+      expect(byEvent.has(requireValue(ginaFirst))).toBe(false);
+      expect(byEvent.get(requireValue(ginaSecond))?.outcome).toBe("would-send");
 
       const dryRun = await read(started.previewId);
       expect(dryRun.counts["already-active"]).toBeGreaterThanOrEqual(1);
@@ -708,15 +792,22 @@ describe.skipIf(!testDatabase)(
     });
 
     test("replays a sign-up's account creation but never an existing customer's", async () => {
-      const [newcomer, existing] = ["d37-signup", "d37-legacy"].map(
-        customerId
-      ) as [DotyposCustomerId, DotyposCustomerId];
+      const [newcomer, existing] = [
+        customerId("d37-signup"),
+        customerId("d37-legacy"),
+      ];
       dotyposState.customers.push(profile(newcomer), profile(existing));
       // The capture reconciler recorded the existing customer's event before
       // it skipped legacy accounts (D37).
       const accounts = [
-        { id: `${newcomer}-account` as CustomerAccountId, legacy: false },
-        { id: `${existing}-account` as CustomerAccountId, legacy: true },
+        {
+          id: customerAccountIdSchema.make(`${newcomer}-account`),
+          legacy: false,
+        },
+        {
+          id: customerAccountIdSchema.make(`${existing}-account`),
+          legacy: true,
+        },
       ];
       await query(
         Effect.forEach(accounts, (account) =>
@@ -733,7 +824,7 @@ describe.skipIf(!testDatabase)(
                 occurredAt: ago({ hours: 24 * 3 }),
                 recordedAt: ago({ hours: 24 * 3 }),
                 dotyposCustomerId: customer,
-                customerAccountId: accounts[index]!.id,
+                customerAccountId: requireValue(accounts[index]).id,
               }))
             )
             .returning({ id: customerEvents.id })
@@ -750,7 +841,9 @@ describe.skipIf(!testDatabase)(
         await processAll(started.previewId);
 
         const rows = await rowsOf(started.previewId);
-        expect(rows.map((row) => row.customerEventId)).toEqual([events[0]!.id]);
+        expect(rows.map((row) => row.customerEventId)).toEqual([
+          requireValue(events[0]).id,
+        ]);
         expect((await read(started.previewId)).eventsTotal).toBe(1);
       } finally {
         // Their events go with the accounts.
@@ -790,9 +883,10 @@ describe.skipIf(!testDatabase)(
        * campaign's email two days before it, the other five days after it.
        */
       const seedCustomers = async (label: string) => {
-        const [before, after] = [`${label}-before`, `${label}-after`].map(
-          customerId
-        ) as [DotyposCustomerId, DotyposCustomerId];
+        const [before, after] = [
+          customerId(`${label}-before`),
+          customerId(`${label}-after`),
+        ];
         await seedReservations(
           [before, after].map((customer, index) => ({
             label: `${label}-${index}`,
@@ -833,7 +927,11 @@ describe.skipIf(!testDatabase)(
               )
           );
         }
-        return { other, before: beforeEvent!, after: afterEvent! };
+        return {
+          other,
+          before: requireValue(beforeEvent),
+          after: requireValue(afterEvent),
+        };
       };
 
       /** Each event's outcome in a completed dry run of the flow. */
@@ -932,9 +1030,10 @@ describe.skipIf(!testDatabase)(
        * booked another five days after it.
        */
       const seedBookers = async (label: string) => {
-        const [steady, later] = [`${label}-steady`, `${label}-later`].map(
-          customerId
-        ) as [DotyposCustomerId, DotyposCustomerId];
+        const [steady, later] = [
+          customerId(`${label}-steady`),
+          customerId(`${label}-later`),
+        ];
         const upcoming = {
           startsAt: triggerAt.add({ hours: 24 * 20 }),
           endsAt: triggerAt.add({ hours: 24 * 20 + 2 }),
@@ -970,7 +1069,10 @@ describe.skipIf(!testDatabase)(
             occurredAt: triggerAt,
           }))
         );
-        return { steady: steadyEvent!, later: laterEvent! };
+        return {
+          steady: requireValue(steadyEvent),
+          later: requireValue(laterEvent),
+        };
       };
 
       test("an entry gate counts reservations booked by the event", async () => {
@@ -1027,9 +1129,11 @@ describe.skipIf(!testDatabase)(
 
       test("an entry gate reads reservation statuses as they stood at the event, and marks undated ones", async () => {
         const label = "status-gate";
-        const [dated, undated, settled] = ["dated", "undated", "settled"].map(
-          (role) => customerId(`${label}-${role}`)
-        ) as [DotyposCustomerId, DotyposCustomerId, DotyposCustomerId];
+        const [dated, undated, settled] = [
+          customerId(`${label}-dated`),
+          customerId(`${label}-undated`),
+          customerId(`${label}-settled`),
+        ];
         const customers = [dated, undated, settled];
         const twoDaysAfter = triggerAt.add({ hours: 24 * 2 });
         await seedReservations(
@@ -1098,17 +1202,17 @@ describe.skipIf(!testDatabase)(
         );
         const [datedEvent, undatedEvent, settledEvent] = events;
 
-        expect(byEvent.get(datedEvent!)).toMatchObject({
+        expect(byEvent.get(requireValue(datedEvent))).toMatchObject({
           outcome: "would-send",
           reservationStatusesApproximate: false,
         });
         // Read as it is now, which may not be how it stood at the event.
-        expect(byEvent.get(undatedEvent!)).toMatchObject({
+        expect(byEvent.get(requireValue(undatedEvent))).toMatchObject({
           outcome: "not-in-audience",
           reservationStatusesApproximate: true,
         });
         // Unchanged since before the event, so exact.
-        expect(byEvent.get(settledEvent!)).toMatchObject({
+        expect(byEvent.get(requireValue(settledEvent))).toMatchObject({
           outcome: "not-in-audience",
           reservationStatusesApproximate: false,
         });
@@ -1122,9 +1226,10 @@ describe.skipIf(!testDatabase)(
       test("an approximate admission marks the events it holds off and the later ones that count its send", async () => {
         const label = "status-carry";
         const roles = ["carried", "exact"] as const;
-        const [carried, exact] = roles.map((role) =>
-          customerId(`${label}-${role}`)
-        ) as [DotyposCustomerId, DotyposCustomerId];
+        const [carried, exact] = [
+          customerId(`${label}-${roles[0]}`),
+          customerId(`${label}-${roles[1]}`),
+        ];
         const twoDaysAfter = triggerAt.add({ hours: 24 * 2 });
         const visitEnds = [
           triggerAt,
@@ -1203,7 +1308,7 @@ describe.skipIf(!testDatabase)(
         );
         const outcomes = (ids: readonly (string | undefined)[]) =>
           ids.map((id) => {
-            const row = byEvent.get(id!);
+            const row = byEvent.get(requireValue(id));
             return [row?.outcome, row?.reservationStatusesApproximate];
           });
 
@@ -1234,7 +1339,7 @@ describe.skipIf(!testDatabase)(
       await seedReservations(
         labels.map((label, index) => ({
           label,
-          customer: customers[index % 3]!,
+          customer: requireValue(customers[index % 3]),
           startsAt: ago({ hours: 24 * 40 }),
           endsAt: ago({ hours: 24 * 40 - 1 }),
           workspaceCancelledAt: cancelledAt(index),
@@ -1244,7 +1349,7 @@ describe.skipIf(!testDatabase)(
         labels.map((label, index) => ({
           kind: "reservation-cancelled",
           reservation: label,
-          customer: customers[index % 3]!,
+          customer: requireValue(customers[index % 3]),
           occurredAt: cancelledAt(index),
         }))
       );
@@ -1298,6 +1403,351 @@ describe.skipIf(!testDatabase)(
         kind: "replay",
       });
       expect(await unitsOf(started.previewId)).toEqual([]);
+    });
+
+    test("a stay trigger replays only the visits of its stay", async () => {
+      const [ida, jack, lena] = [
+        customerId("ida"),
+        customerId("jack"),
+        customerId("lena"),
+      ];
+      const noonDaysAgo = (days: number) =>
+        pragueOf(ago({ hours: 24 * days }))
+          .toPlainDate()
+          .toZonedDateTime({ timeZone: "Europe/Prague", plainTime: "12:00" })
+          .toInstant();
+      /** 09:00 to 17:00 in Prague. */
+      const dayOf = (days: number) => ({
+        startsAt: noonDaysAgo(days).subtract({ hours: 3 }),
+        endsAt: noonDaysAgo(days).add({ hours: 5 }),
+      });
+      /** Noon to noon the next day in Prague. */
+      const overnightFrom = (days: number) => ({
+        startsAt: noonDaysAgo(days),
+        endsAt: noonDaysAgo(days - 1),
+      });
+      const visits = {
+        "ida-overnight": { customer: ida, ...overnightFrom(8) },
+        "jack-day": { customer: jack, ...dayOf(7) },
+        // Ends while jack's day run still waits.
+        "jack-overnight": { customer: jack, ...overnightFrom(6) },
+        "lena-day": { customer: lena, ...dayOf(10) },
+      };
+      await seedReservations(
+        Object.entries(visits).map(([label, visit]) => ({
+          label,
+          ...visit,
+          // Workspace cancelled lena's visit after its email went out.
+          ...(label === "lena-day" && { workspaceCancelledAt: noonDaysAgo(2) }),
+        }))
+      );
+      await query(
+        db
+          .update(workspaceReservations)
+          .set({
+            reservationDetails: {
+              kind: "cowork",
+              entryTier: "reserved-desk",
+              coffee: true,
+            },
+          })
+          .where(
+            inArray(
+              workspaceReservations.id,
+              Object.keys(visits).map(reservationIdOf)
+            )
+          )
+      );
+      const [idaEvent, jackDay, jackOvernight, lenaDay] = await seedEvents(
+        Object.entries(visits).map(([reservation, visit]) => ({
+          kind: "reservation-finished" as const,
+          reservation,
+          customer: visit.customer,
+          occurredAt: visit.endsAt,
+        }))
+      );
+      const campaignId = await seedAutomation({
+        flow: decodeFlow({
+          trigger: {
+            _tag: "ReservationFinished",
+            product: { family: "cowork", properties: [] },
+            stay: "day",
+          },
+          steps: [waitHours("hold", 72), send],
+        }),
+      });
+
+      const started = await start(campaignId);
+      await processAll(started.previewId);
+
+      const outcomes = new Map(
+        (await rowsOf(started.previewId)).map(
+          (row): [string | null, string] => [row.customerEventId, row.outcome]
+        )
+      );
+      expect(outcomes.has(requireValue(idaEvent))).toBe(false);
+      expect(outcomes.get(requireValue(jackDay))).toBe("would-send");
+      expect(outcomes.has(requireValue(jackOvernight))).toBe(false);
+      expect(outcomes.get(requireValue(lenaDay))).toBe("would-send");
+    });
+
+    test("a payment trigger replays only individually paid reservations", async () => {
+      const [mona, nina] = [customerId("mona"), customerId("nina")];
+      const finishedAt = ago({ hours: 24 * 4 });
+      await seedReservations(
+        [
+          { label: "mona-card", customer: mona },
+          { label: "nina-unpaid-attempt", customer: nina },
+        ].map((reservation) => ({
+          ...reservation,
+          startsAt: finishedAt.subtract({ hours: 2 }),
+          endsAt: finishedAt,
+        }))
+      );
+      // Only mona's order has a paid attempt that keeps its amount.
+      const attemptId = `dry-run-card-${runId}`;
+      await testDatabase.pool.query(
+        `insert into payment_attempts (id, order_id, workspace_reservation_id, provider,
+           provider_order_id, state, amount_value, amount_exponent, currency)
+         values ($1, $2, $2, 'nexi', $1, 'paid', 29000, 2, 'CZK')`,
+        [attemptId, reservationIdOf("mona-card")]
+      );
+      await testDatabase.pool.query(
+        "update workspace_reservations set active_payment_attempt_id = $2 where id = $1",
+        [reservationIdOf("mona-card"), attemptId]
+      );
+      const [monaEvent, ninaEvent] = await seedEvents([
+        {
+          kind: "reservation-finished",
+          reservation: "mona-card",
+          customer: mona,
+          occurredAt: finishedAt,
+        },
+        {
+          kind: "reservation-finished",
+          reservation: "nina-unpaid-attempt",
+          customer: nina,
+          occurredAt: finishedAt,
+        },
+      ]);
+      const campaignId = await seedAutomation({
+        flow: decodeFlow({
+          trigger: { _tag: "ReservationFinished", payment: "individual" },
+          steps: [send],
+        }),
+      });
+
+      const started = await start(campaignId);
+      await processAll(started.previewId);
+
+      const outcomes = new Map(
+        (await rowsOf(started.previewId)).map(
+          (row): [string | null, string] => [row.customerEventId, row.outcome]
+        )
+      );
+      expect(outcomes.get(requireValue(monaEvent))).toBe("would-send");
+      expect(outcomes.has(requireValue(ninaEvent))).toBe(false);
+
+      // A unit that kept missing its deadline still judges payment locally.
+      const fallback = await start(
+        await seedAutomation({
+          flow: decodeFlow({
+            trigger: { _tag: "ReservationFinished", payment: "individual" },
+            steps: [send],
+          }),
+        })
+      );
+      for (const unit of await unitsOf(fallback.previewId)) {
+        await query(
+          db
+            .update(emailCampaignAutomationWorkUnits)
+            .set({ deadlineMisses: 3 })
+            .where(eq(emailCampaignAutomationWorkUnits.id, unit.id))
+        );
+      }
+      await processAll(fallback.previewId);
+      const fallbackOutcomes = new Map(
+        (await rowsOf(fallback.previewId)).map(
+          (row): [string | null, string] => [row.customerEventId, row.outcome]
+        )
+      );
+      expect(fallbackOutcomes.get(requireValue(monaEvent))).toBe("unavailable");
+      expect(fallbackOutcomes.has(requireValue(ninaEvent))).toBe(false);
+    });
+
+    test("a unit past its deadline still drops events payment and stored tiers settle", async () => {
+      const [ola, pia, quin] = [
+        customerId("ola"),
+        customerId("pia"),
+        customerId("quin"),
+      ];
+      const finishedAt = ago({ hours: 24 * 3 });
+      const reservations = {
+        "ola-open-space": ola,
+        "pia-reserved-desk": pia,
+        "quin-reserved-desk-unpaid": quin,
+      };
+      await seedReservations(
+        Object.entries(reservations).map(([label, customer]) => ({
+          label,
+          customer,
+          startsAt: finishedAt.subtract({ hours: 24 }),
+          endsAt: finishedAt,
+        }))
+      );
+      await query(
+        db
+          .update(workspaceReservations)
+          .set({
+            reservationDetails: {
+              kind: "cowork",
+              entryTier: "reserved-desk",
+              coffee: true,
+            },
+          })
+          .where(
+            inArray(workspaceReservations.id, [
+              reservationIdOf("pia-reserved-desk"),
+              reservationIdOf("quin-reserved-desk-unpaid"),
+            ])
+          )
+      );
+      for (const label of ["ola-open-space", "pia-reserved-desk"]) {
+        const attemptId = `dry-run-card-${runId}-${label}`;
+        await testDatabase.pool.query(
+          `insert into payment_attempts (id, order_id, workspace_reservation_id, provider,
+             provider_order_id, state, amount_value, amount_exponent, currency)
+           values ($1, $2, $2, 'nexi', $1, 'paid', 29000, 2, 'CZK')`,
+          [attemptId, reservationIdOf(label)]
+        );
+        await testDatabase.pool.query(
+          "update workspace_reservations set active_payment_attempt_id = $2 where id = $1",
+          [reservationIdOf(label), attemptId]
+        );
+      }
+      const [olaEvent, piaEvent, quinEvent] = await seedEvents(
+        Object.entries(reservations).map(([reservation, customer]) => ({
+          kind: "reservation-finished" as const,
+          reservation,
+          customer,
+          occurredAt: finishedAt,
+        }))
+      );
+      const started = await start(
+        await seedAutomation({
+          flow: decodeFlow({
+            trigger: {
+              _tag: "ReservationFinished",
+              product: { family: "cowork", properties: [] },
+              stay: "overnight",
+              payment: "individual",
+            },
+            steps: [send],
+          }),
+        })
+      );
+      for (const unit of await unitsOf(started.previewId)) {
+        await query(
+          db
+            .update(emailCampaignAutomationWorkUnits)
+            .set({ deadlineMisses: 3 })
+            .where(eq(emailCampaignAutomationWorkUnits.id, unit.id))
+        );
+      }
+      await processAll(started.previewId);
+
+      const outcomes = new Map(
+        (await rowsOf(started.previewId)).map(
+          (row): [string | null, string] => [row.customerEventId, row.outcome]
+        )
+      );
+      // Open Space can't be overnight; the unpaid one fails payment; only
+      // the paid Reserved Desk visit needs its unread interval.
+      expect(outcomes.has(requireValue(olaEvent))).toBe(false);
+      expect(outcomes.has(requireValue(quinEvent))).toBe(false);
+      expect(outcomes.get(requireValue(piaEvent))).toBe("unavailable");
+    });
+
+    test("a stay its stored tiers rule out reads no visits, so Dotypos can't stall the replay", async () => {
+      const [rita, sven] = [customerId("rita"), customerId("sven")];
+      const finishedAt = ago({ hours: 24 * 2 });
+      const labels = { "rita-basic": rita, "sven-basic": sven };
+      await seedReservations(
+        Object.entries(labels).map(([label, customer]) => ({
+          label,
+          customer,
+          startsAt: finishedAt.subtract({ hours: 24 }),
+          endsAt: finishedAt,
+        }))
+      );
+      await query(
+        db
+          .update(workspaceReservations)
+          .set({
+            reservationDetails: {
+              kind: "cowork",
+              entryTier: "basic",
+              coffee: false,
+            },
+          })
+          .where(
+            inArray(
+              workspaceReservations.id,
+              Object.keys(labels).map(reservationIdOf)
+            )
+          )
+      );
+      const events = await seedEvents(
+        Object.entries(labels).map(([reservation, customer]) => ({
+          kind: "reservation-finished" as const,
+          reservation,
+          customer,
+          occurredAt: finishedAt,
+        }))
+      );
+      const started = await start(
+        await seedAutomation({
+          flow: decodeFlow({
+            trigger: {
+              _tag: "ReservationFinished",
+              // Only this test's historical Basic visits are candidates.
+              product: {
+                family: "cowork",
+                properties: [
+                  {
+                    property: "tier",
+                    operator: "anyOf",
+                    value: ["basic"],
+                  },
+                ],
+              },
+              stay: "overnight",
+            },
+            steps: [send],
+          }),
+        })
+      );
+
+      dotyposState.reservationLookups = [];
+      dotyposState.failReservationLookups = true;
+      try {
+        await processAll(started.previewId);
+      } finally {
+        dotyposState.failReservationLookups = false;
+      }
+
+      expect(
+        dotyposState.reservationLookups.filter((asked) => asked > 0)
+      ).toEqual([]);
+      expect(
+        (await unitsOf(started.previewId)).map(({ status }) => status)
+      ).toEqual(["done"]);
+      const rows = await rowsOf(started.previewId);
+      expect(
+        rows.filter(({ customerEventId }) =>
+          events.includes(customerEventId ?? "")
+        )
+      ).toEqual([]);
     });
 
     test("a reschedule in Dotypos changes the next preview without local writes", async () => {
@@ -1365,15 +1815,10 @@ describe.skipIf(!testDatabase)(
 
     test("a Workspace-cancelled reservation skips the live re-check, which compares at stored precision, and a standing cancellation trigger is not withdrawn", async () => {
       const [moved, movedCancelled, sameMoment, cancellation] = [
-        "recheck-moved",
-        "recheck-moved-cancelled",
-        "recheck-same-moment",
-        "recheck-cancellation",
-      ].map(customerId) as [
-        DotyposCustomerId,
-        DotyposCustomerId,
-        DotyposCustomerId,
-        DotyposCustomerId,
+        customerId("recheck-moved"),
+        customerId("recheck-moved-cancelled"),
+        customerId("recheck-same-moment"),
+        customerId("recheck-cancellation"),
       ];
       const finishedAt = ago({ hours: 24 * 9 });
       // Dotypos already reports each visit as it stands now.
@@ -1466,21 +1911,25 @@ describe.skipIf(!testDatabase)(
         ].map((row) => [row.customerEventId, row])
       );
       // The visit moved past the event, so the sweep's later event stands for it.
-      expect(byEvent.has(movedEvent!)).toBe(false);
+      expect(byEvent.has(requireValue(movedEvent))).toBe(false);
       // Cancelled in Workspace before the send: the pre-submit check withdraws it.
-      expect(byEvent.get(movedCancelledEvent!)).toMatchObject({
+      expect(byEvent.get(requireValue(movedCancelledEvent))).toMatchObject({
         outcome: "withdrawn",
         stepId: "send",
       });
-      expect(byEvent.get(sameMomentEvent!)?.outcome).toBe("would-send");
-      expect(byEvent.get(cancellationEvent!)?.outcome).toBe("would-send");
+      expect(byEvent.get(requireValue(sameMomentEvent))?.outcome).toBe(
+        "would-send"
+      );
+      expect(byEvent.get(requireValue(cancellationEvent))?.outcome).toBe(
+        "would-send"
+      );
     });
 
     test("a cancellation a restore undid is withdrawn before entry, and the reservation's later cancellation replays", async () => {
       const [restored, cancelledAgain] = [
-        "undone-restored",
-        "undone-again",
-      ].map(customerId) as [DotyposCustomerId, DotyposCustomerId];
+        customerId("undone-restored"),
+        customerId("undone-again"),
+      ];
       // The newest cancellations, so the 1,000-event cap keeps them.
       const firstCancelledAt = ago({ minutes: 45 });
       const secondCancelledAt = ago({ minutes: 20 });
@@ -1535,15 +1984,15 @@ describe.skipIf(!testDatabase)(
           row,
         ])
       );
-      expect(byEvent.get(restoredEvent!)).toMatchObject({
+      expect(byEvent.get(requireValue(restoredEvent))).toMatchObject({
         outcome: "withdrawn",
         stepId: null,
       });
-      expect(byEvent.get(undoneEvent!)).toMatchObject({
+      expect(byEvent.get(requireValue(undoneEvent))).toMatchObject({
         outcome: "withdrawn",
         stepId: null,
       });
-      expect(byEvent.get(againEvent!)?.outcome).toBe("would-send");
+      expect(byEvent.get(requireValue(againEvent))?.outcome).toBe("would-send");
     });
 
     test("a saved audience edited after planning still evaluates", async () => {
@@ -1578,7 +2027,7 @@ describe.skipIf(!testDatabase)(
         _tag: "Condition",
         operator: "is",
         value: true,
-      } as AudienceFilter);
+      });
       const campaignId = await seedAutomation({
         flow: decodeFlow({
           trigger: { _tag: "ReservationCancelled" },
@@ -1606,7 +2055,7 @@ describe.skipIf(!testDatabase)(
               _tag: "Condition",
               operator: "in",
               value: { _tag: "Last", count: 1, unit: "year" },
-            } as AudienceFilter,
+            },
           })
           .where(eq(emailCampaignAudiences.id, savedAudience))
       );
@@ -1620,6 +2069,495 @@ describe.skipIf(!testDatabase)(
           (row) => row.customerEventId === event
         )?.outcome
       ).toBe("would-send");
+    });
+
+    test("a Send's delivery policies skip, defer and hold off replayed sends", async () => {
+      const triggerAt = ago({ hours: 24 * 10 });
+      const [plain, claimed, gapped, packHolder, unlimitedHolder] = [
+        customerId("policy-plain"),
+        customerId("policy-claimed"),
+        customerId("policy-gapped"),
+        customerId("policy-pack"),
+        customerId("policy-unlimited"),
+      ];
+      const { campaignId, previewId: activationPreviewId } =
+        await kit.seedActive(
+          decodeFlow({
+            trigger: { _tag: "ReservationFinished" },
+            steps: [
+              {
+                ...send,
+                oncePerCustomer: true,
+                oneOffCampaignGap: { days: 14 },
+                skipPassHolders: true,
+              },
+            ],
+          })
+        );
+
+      const validUntil = pragueOf(now)
+        .toPlainDate()
+        .add({ days: 30 })
+        .toString();
+      for (const [holder, kind] of [
+        [packHolder, "entry-pack"],
+        [unlimitedHolder, "unlimited"],
+      ] as const) {
+        await seedPass({
+          holder: await seedPassHolder(holder),
+          kind,
+          validUntil,
+        });
+      }
+      dotyposState.customers.push(
+        ...[plain, claimed, gapped].map((id) => profile(id))
+      );
+      await seedKnownCustomers(db, [
+        plain,
+        claimed,
+        gapped,
+        packHolder,
+        unlimitedHolder,
+      ]);
+
+      // Activation's completed dry run would otherwise be reused.
+      await query(
+        db
+          .update(emailCampaignAutomationPreviews)
+          .set({ status: "superseded" })
+          .where(eq(emailCampaignAutomationPreviews.id, activationPreviewId))
+      );
+      claimedCampaignIds.push(campaignId);
+      // A live run of the campaign already holds the claimed customer.
+      const [version] = await query(
+        db
+          .select({ id: emailCampaignAutomationVersions.id })
+          .from(emailCampaignAutomationVersions)
+          .where(eq(emailCampaignAutomationVersions.campaignId, campaignId))
+      );
+      const claimingRun = await seedAutomationRun(db, {
+        campaignId,
+        versionId: requireValue(version).id,
+        customerId: claimed,
+        stepId: "send",
+        phase: "waiting",
+        stepEnteredAt: ago({ hours: 1 }),
+        dueAt: ago({ hours: 1 }),
+      });
+      await query(
+        db.insert(emailCampaignAutomationCustomerClaims).values({
+          campaignId,
+          dotyposCustomerId: claimed,
+          runId: claimingRun,
+        })
+      );
+
+      // One-off emails to the gapped customer: one received six days before
+      // the event, a later one requested three days before it.
+      const sent = await seedCampaignSend(db, {
+        purpose: "marketing",
+        status: "sent",
+        recipients: [{ dotyposCustomerId: gapped, status: "sent" as const }],
+      });
+      const requested = await seedCampaignSend(db, {
+        purpose: "marketing",
+        recipients: [{ dotyposCustomerId: gapped, status: "pending" as const }],
+      });
+      campaignIds.push(sent.campaignId, requested.campaignId);
+      await query(
+        db
+          .update(emailCampaignRecipients)
+          .set({ statusUpdatedAt: triggerAt.subtract({ hours: 24 * 6 }) })
+          .where(eq(emailCampaignRecipients.sendId, sent.sendId))
+      );
+      const [pending] = await query(
+        db
+          .select({ deliveryAttempt: emailCampaignRecipients.deliveryAttempt })
+          .from(emailCampaignRecipients)
+          .where(eq(emailCampaignRecipients.sendId, requested.sendId))
+      );
+      const batchRequestedAt = triggerAt.subtract({ hours: 24 * 3 });
+      await query(
+        db.insert(emailCampaignDeliveryBatches).values({
+          sendId: requested.sendId,
+          deliveryAttempt: requireValue(pending).deliveryAttempt,
+          batchIndex: 0,
+          dotyposCustomerIds: [gapped],
+          payloadHash: "synthetic-payload-hash",
+          requestedAt: batchRequestedAt,
+        })
+      );
+
+      const customers = [plain, claimed, gapped, packHolder, unlimitedHolder];
+      const laterAt = triggerAt.add({ hours: 24 * 2 });
+      await seedReservations([
+        ...customers.map((customer, index) => ({
+          label: `policy-${index}`,
+          customer,
+          startsAt: triggerAt.subtract({ hours: 2 }),
+          endsAt: triggerAt,
+        })),
+        ...[plain, gapped].map((customer, index) => ({
+          label: `policy-later-${index}`,
+          customer,
+          startsAt: laterAt.subtract({ hours: 2 }),
+          endsAt: laterAt,
+        })),
+      ]);
+      await seedEvents([
+        ...customers.map((customer, index) => ({
+          kind: "reservation-finished" as const,
+          reservation: `policy-${index}`,
+          customer,
+          occurredAt: triggerAt,
+        })),
+        ...[plain, gapped].map((customer, index) => ({
+          kind: "reservation-finished" as const,
+          reservation: `policy-later-${index}`,
+          customer,
+          occurredAt: laterAt,
+        })),
+      ]);
+
+      const started = await start(campaignId);
+      await processAll(started.previewId);
+      const report = await read(started.previewId);
+
+      const sendTick = automationTickAtOrAfter(triggerAt).toString();
+      const gapSendAt = automationTickAtOrAfter(
+        oneOffCampaignGapEndsAt(batchRequestedAt, { days: 14 })
+      );
+      expect(Temporal.Instant.compare(gapSendAt, now)).toBeGreaterThan(0);
+      const rowOf = (customer: DotyposCustomerId, at: Temporal.Instant) =>
+        report.rows.find(
+          (row) =>
+            row.customerId === customer && row.triggerAt === at.toString()
+        );
+      expect(rowOf(plain, triggerAt)).toMatchObject({
+        outcome: "would-send",
+        sendAt: sendTick,
+        skipReason: null,
+      });
+      expect(rowOf(plain, laterAt)).toMatchObject({
+        outcome: "skipped",
+        sendAt: null,
+        skipReason: "already-sent-once",
+        projected: false,
+      });
+      expect(rowOf(claimed, triggerAt)).toMatchObject({
+        outcome: "skipped",
+        skipReason: "already-sent-once",
+      });
+      expect(rowOf(gapped, triggerAt)).toMatchObject({
+        outcome: "would-send",
+        sendAt: gapSendAt.toString(),
+        skipReason: null,
+        projected: true,
+      });
+      // The deferred send holds the customer's later event off.
+      expect(rowOf(gapped, laterAt)).toMatchObject({
+        outcome: "already-active",
+        skipReason: null,
+      });
+      for (const holder of [packHolder, unlimitedHolder]) {
+        expect(rowOf(holder, triggerAt)).toMatchObject({
+          outcome: "skipped",
+          sendAt: null,
+          skipReason: "pass-holder",
+        });
+      }
+      expect(report.counts).toMatchObject({
+        "would-send": 2,
+        skipped: 4,
+        "already-active": 1,
+      });
+      const stored = await rowsOf(started.previewId);
+      expect(
+        stored
+          .filter((row) => row.outcome === "skipped")
+          .map((row) => row.skipReason)
+          .toSorted()
+      ).toEqual([
+        "already-sent-once",
+        "already-sent-once",
+        "pass-holder",
+        "pass-holder",
+      ]);
+    });
+
+    test("a stay and payment trigger replays only qualifying visits through its Send's policies", async () => {
+      const [repeat, holder, unpaidHolder, overnight] = [
+        customerId("qualified-repeat"),
+        customerId("qualified-holder"),
+        customerId("qualified-unpaid-holder"),
+        customerId("qualified-overnight"),
+      ];
+      const noonDaysAgo = (days: number) =>
+        pragueOf(ago({ hours: 24 * days }))
+          .toPlainDate()
+          .toZonedDateTime({ timeZone: "Europe/Prague", plainTime: "12:00" })
+          .toInstant();
+      /** 09:00 to 17:00 in Prague. */
+      const dayOf = (days: number) => ({
+        startsAt: noonDaysAgo(days).subtract({ hours: 3 }),
+        endsAt: noonDaysAgo(days).add({ hours: 5 }),
+      });
+      /** Noon to noon the next day in Prague. */
+      const overnightFrom = (days: number) => ({
+        startsAt: noonDaysAgo(days),
+        endsAt: noonDaysAgo(days - 1),
+      });
+      const visits = {
+        "qualified-repeat-first": {
+          customer: repeat,
+          ...dayOf(10),
+          paid: true,
+        },
+        "qualified-repeat-overnight": {
+          customer: repeat,
+          ...overnightFrom(8),
+          paid: true,
+        },
+        "qualified-repeat-later": { customer: repeat, ...dayOf(5), paid: true },
+        "qualified-holder-day": { customer: holder, ...dayOf(9), paid: true },
+        "qualified-unpaid-holder-day": {
+          customer: unpaidHolder,
+          ...dayOf(9),
+          paid: false,
+        },
+        "qualified-overnight-stay": {
+          customer: overnight,
+          ...overnightFrom(7),
+          paid: true,
+        },
+      };
+      await seedReservations(
+        Object.entries(visits).map(
+          ([label, { customer, startsAt, endsAt }]) => ({
+            label,
+            customer,
+            startsAt,
+            endsAt,
+          })
+        )
+      );
+      await query(
+        db
+          .update(workspaceReservations)
+          .set({
+            reservationDetails: {
+              kind: "cowork",
+              entryTier: "reserved-desk",
+              coffee: true,
+            },
+          })
+          .where(
+            inArray(
+              workspaceReservations.id,
+              Object.keys(visits).map(reservationIdOf)
+            )
+          )
+      );
+      for (const [label, { paid }] of Object.entries(visits)) {
+        if (!paid) continue;
+        const attemptId = `dry-run-${label}-${runId}`;
+        await testDatabase.pool.query(
+          `insert into payment_attempts (id, order_id, workspace_reservation_id, provider,
+             provider_order_id, state, amount_value, amount_exponent, currency)
+           values ($1, $2, $2, 'nexi', $1, 'paid', 29000, 2, 'CZK')`,
+          [attemptId, reservationIdOf(label)]
+        );
+        await testDatabase.pool.query(
+          "update workspace_reservations set active_payment_attempt_id = $2 where id = $1",
+          [reservationIdOf(label), attemptId]
+        );
+      }
+      const validUntil = pragueOf(now)
+        .toPlainDate()
+        .add({ days: 30 })
+        .toString();
+      for (const passHolder of [holder, unpaidHolder]) {
+        await seedPass({
+          holder: await seedPassHolder(passHolder),
+          kind: "entry-pack",
+          validUntil,
+        });
+      }
+      dotyposState.customers.push(
+        ...[repeat, overnight].map((id) => profile(id))
+      );
+      await seedKnownCustomers(db, [repeat, holder, unpaidHolder, overnight]);
+      const [
+        repeatFirst,
+        repeatOvernight,
+        repeatLater,
+        holderDay,
+        unpaidHolderDay,
+        overnightStay,
+      ] = await seedEvents(
+        Object.entries(visits).map(([reservation, visit]) => ({
+          kind: "reservation-finished" as const,
+          reservation,
+          customer: visit.customer,
+          occurredAt: visit.endsAt,
+        }))
+      );
+      const campaignId = await seedAutomation({
+        flow: decodeFlow({
+          trigger: {
+            _tag: "ReservationFinished",
+            product: { family: "cowork", properties: [] },
+            stay: "day",
+            payment: "individual",
+          },
+          steps: [{ ...send, oncePerCustomer: true, skipPassHolders: true }],
+        }),
+      });
+
+      const started = await start(campaignId);
+      await processAll(started.previewId);
+
+      const rows = await rowsOf(started.previewId);
+      const rowOf = (eventId: string | undefined) =>
+        rows.find((row) => row.customerEventId === eventId);
+      expect(rowOf(repeatFirst)).toMatchObject({
+        outcome: "would-send",
+        skipReason: null,
+      });
+      expect(rowOf(repeatLater)).toMatchObject({
+        outcome: "skipped",
+        skipReason: "already-sent-once",
+      });
+      expect(rowOf(holderDay)).toMatchObject({
+        outcome: "skipped",
+        skipReason: "pass-holder",
+      });
+      for (const ruledOut of [
+        repeatOvernight,
+        unpaidHolderDay,
+        overnightStay,
+      ]) {
+        expect(rowOf(ruledOut)).toBeUndefined();
+      }
+      // A customer whose every event the trigger rules out shows no row.
+      expect(
+        rows
+          .map((row) => row.dotyposCustomerId)
+          .filter((id) => id === unpaidHolder || id === overnight)
+      ).toEqual([]);
+    });
+
+    test("an earlier version's sent run counts as sent once, and skipping pass holders reads marketing consent on an operational campaign", async () => {
+      const triggerAt = ago({ hours: 24 * 10 });
+      const [plain, sentEarlier, withdrawn] = [
+        customerId("policy-op-plain"),
+        customerId("policy-op-sent-earlier"),
+        customerId("policy-op-withdrawn"),
+      ];
+      const { campaignId, previewId: activationPreviewId } =
+        await kit.seedActive(
+          decodeFlow({
+            trigger: { _tag: "ReservationFinished" },
+            steps: [{ ...send, oncePerCustomer: true, skipPassHolders: true }],
+          })
+        );
+      await query(
+        db
+          .update(emailCampaigns)
+          .set({ purpose: "operational" })
+          .where(eq(emailCampaigns.id, campaignId))
+      );
+      const customers = [plain, sentEarlier, withdrawn];
+      dotyposState.customers.push(...customers.map((id) => profile(id)));
+      await seedKnownCustomers(db, customers);
+      await query(
+        db
+          .update(customerMarketingConsents)
+          .set({ withdrawnAt: now })
+          .where(eq(customerMarketingConsents.dotyposCustomerId, withdrawn))
+      );
+      // Activation's completed dry run would otherwise be reused.
+      await query(
+        db
+          .update(emailCampaignAutomationPreviews)
+          .set({ status: "superseded" })
+          .where(eq(emailCampaignAutomationPreviews.id, activationPreviewId))
+      );
+      claimedCampaignIds.push(campaignId);
+      // A run of the campaign sent `sentEarlier` the email without a claim,
+      // as a version without the policy does.
+      const [version] = await query(
+        db
+          .select({ id: emailCampaignAutomationVersions.id })
+          .from(emailCampaignAutomationVersions)
+          .where(eq(emailCampaignAutomationVersions.campaignId, campaignId))
+      );
+      const sendId = await seedAutomatedSend(db, {
+        campaignId,
+        versionId: requireValue(version).id,
+        purpose: "operational",
+        recipients: [
+          { dotyposCustomerId: sentEarlier, status: "sent" as const },
+        ],
+      });
+      const earlierRun = await seedAutomationRun(db, {
+        campaignId,
+        versionId: requireValue(version).id,
+        customerId: sentEarlier,
+        stepId: "send",
+        phase: "ready",
+        stepEnteredAt: ago({ hours: 24 * 20 }),
+        dueAt: ago({ hours: 24 * 20 }),
+      });
+      await query(
+        db
+          .update(emailCampaignAutomationRuns)
+          .set({
+            status: "ended",
+            phase: null,
+            dueAt: null,
+            sendId,
+            outcome: "sent",
+            endedAt: ago({ hours: 24 * 20 }),
+          })
+          .where(eq(emailCampaignAutomationRuns.id, earlierRun))
+      );
+
+      await seedReservations(
+        customers.map((customer, index) => ({
+          label: `policy-op-${index}`,
+          customer,
+          startsAt: triggerAt.subtract({ hours: 2 }),
+          endsAt: triggerAt,
+        }))
+      );
+      await seedEvents(
+        customers.map((customer, index) => ({
+          kind: "reservation-finished" as const,
+          reservation: `policy-op-${index}`,
+          customer,
+          occurredAt: triggerAt,
+        }))
+      );
+
+      const started = await start(campaignId);
+      await processAll(started.previewId);
+      const report = await read(started.previewId);
+      const rowOf = (customer: DotyposCustomerId) =>
+        report.rows.find((row) => row.customerId === customer);
+
+      expect(rowOf(plain)).toMatchObject({
+        outcome: "would-send",
+        skipReason: null,
+      });
+      expect(rowOf(sentEarlier)).toMatchObject({
+        outcome: "skipped",
+        skipReason: "already-sent-once",
+      });
+      expect(rowOf(withdrawn)).toMatchObject({
+        outcome: "skipped",
+        skipReason: "consent-withdrawn",
+      });
     });
 
     describe("schedule triggers", () => {
@@ -1667,13 +2605,15 @@ describe.skipIf(!testDatabase)(
             row,
           ])
         );
-        expect(rows.get(customers[0]!)).toMatchObject({
+        expect(rows.get(requireValue(customers[0]))).toMatchObject({
           outcome: "would-send",
           stepId: "send",
           projected: true,
         });
-        expect(rows.get(customers[0]!)?.sendAt?.equals(fire)).toBe(true);
-        expect(rows.get(customers[20]!)).toMatchObject({
+        expect(rows.get(requireValue(customers[0]))?.sendAt?.equals(fire)).toBe(
+          true
+        );
+        expect(rows.get(requireValue(customers[20]))).toMatchObject({
           outcome: "condition-failed",
           stepId: "vip",
         });
@@ -1688,7 +2628,10 @@ describe.skipIf(!testDatabase)(
             .from(emailCampaignAutomations)
             .where(eq(emailCampaignAutomations.campaignId, campaignId))
         );
-        const nextMonday = active!.nextFireAt!;
+        const nextMonday = requireValue(
+          requireValue(active, "active automation").nextFireAt,
+          "next Monday fire"
+        );
         expect(pragueOf(nextMonday).dayOfWeek).toBe(1);
         await kit.run(
           kit.lifecycle((lifecycle) =>
@@ -1727,8 +2670,12 @@ describe.skipIf(!testDatabase)(
         // The last unit fails its Dotypos read once and is redelivered.
         const [last, ...rest] = units.toReversed();
         dotyposState.failNextCustomerPage = true;
-        expect(Exit.isFailure(await processUnit(last!.id))).toBe(true);
-        expect(Exit.isSuccess(await processUnit(last!.id))).toBe(true);
+        expect(Exit.isFailure(await processUnit(requireValue(last).id))).toBe(
+          true
+        );
+        expect(Exit.isSuccess(await processUnit(requireValue(last).id))).toBe(
+          true
+        );
         for (const unit of rest) {
           expect(Exit.isSuccess(await processUnit(unit.id))).toBe(true);
         }
@@ -1740,7 +2687,7 @@ describe.skipIf(!testDatabase)(
         });
         const rows = await rowsOf(started.previewId);
         const subjects = units.flatMap(
-          (unit) => (unit.subject as { customerIds: string[] }).customerIds
+          (unit) => readPreviewCustomers(unit.subject).customerIds
         );
         expect(rows.length).toBe(subjects.length);
         expect(new Set(rows.map((row) => row.dotyposCustomerId)).size).toBe(
@@ -1775,18 +2722,22 @@ describe.skipIf(!testDatabase)(
         });
         const started = await start(campaignId);
         const [first, second, ...rest] = await unitsOf(started.previewId);
-        expect(Exit.isSuccess(await processUnit(first!.id))).toBe(true);
+        expect(Exit.isSuccess(await processUnit(requireValue(first).id))).toBe(
+          true
+        );
         const written = (await rowsOf(started.previewId)).length;
 
         await editFlow(campaignId, scheduleFlow("thursday", "edited"));
-        expect(Exit.isSuccess(await processUnit(second!.id))).toBe(true);
+        expect(Exit.isSuccess(await processUnit(requireValue(second).id))).toBe(
+          true
+        );
 
         expect((await previewRow(started.previewId)).status).toBe("superseded");
         expect((await rowsOf(started.previewId)).length).toBe(written);
         const units = await unitsOf(started.previewId);
-        expect(units.find((unit) => unit.id === second!.id)?.status).toBe(
-          "done"
-        );
+        expect(
+          units.find((unit) => unit.id === requireValue(second).id)?.status
+        ).toBe("done");
         // Planned units drop; ones a hand-off already enqueued are marked.
         expect(
           units
@@ -1848,11 +2799,11 @@ describe.skipIf(!testDatabase)(
         const named = page.customers.find(
           ({ customerId }) => customerId === customers[0]
         );
-        expect(named?.email).toBe(testEmailAddress(customers[0]!));
+        expect(named?.email).toBe(testEmailAddress(requireValue(customers[0])));
         expect(page.nextCursor).not.toBeNull();
 
         const next = await read(started.previewId, {
-          cursor: page.nextCursor!,
+          cursor: requireValue(page.nextCursor),
         });
         expect(next.rows.length).toBeGreaterThan(0);
         expect(
@@ -1872,12 +2823,16 @@ describe.skipIf(!testDatabase)(
           db
             .update(emailCampaignAutomationWorkUnits)
             .set({ deadlineMisses: 3 })
-            .where(eq(emailCampaignAutomationWorkUnits.id, unit!.id))
+            .where(
+              eq(emailCampaignAutomationWorkUnits.id, requireValue(unit).id)
+            )
         );
-        expect(Exit.isSuccess(await processUnit(unit!.id))).toBe(true);
+        expect(Exit.isSuccess(await processUnit(requireValue(unit).id))).toBe(
+          true
+        );
         const rows = await rowsOf(started.previewId);
         expect(rows.length).toBe(
-          (unit!.subject as { customerIds: string[] }).customerIds.length
+          readPreviewCustomers(requireValue(unit).subject).customerIds.length
         );
         expect(rows.every((row) => row.outcome === "unavailable")).toBe(true);
       });
@@ -1922,55 +2877,32 @@ describe.skipIf(!testDatabase)(
           at
         );
 
-      const seedPassHolder = async (
-        dotyposCustomerId: DotyposCustomerId,
-        options: Parameters<typeof profile>[1] = { tags: ["vip"] }
-      ) => {
-        const id = crypto.randomUUID();
-        await testDatabase.pool.query(
-          "insert into customer_accounts (id, dotypos_customer_id) values ($1, $2)",
-          [id, dotyposCustomerId]
-        );
-        await testDatabase.pool.query(
-          `insert into auth."user" (id, name, email, email_verified)
-           values ($1, 'Synthetic holder', $2, true)`,
-          [id, testEmailAddress(dotyposCustomerId)]
-        );
-        dotyposState.customers.push(profile(dotyposCustomerId, options));
-        return id;
-      };
-
-      const seedPass = async (input: {
-        readonly holder: string;
-        readonly kind: "entry-pack" | "unlimited";
-        readonly validUntil: string;
-      }) => {
-        const passId = crypto.randomUUID();
-        await testDatabase.pool.query(
-          `insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state, fulfilled_at)
-           values ($1, 'pass-purchase', 'synthetic-billing-id', 'complimentary', 'fulfilled', now())`,
-          [passId]
-        );
-        await testDatabase.pool.query(
-          `insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier,
-             entry_count, unlimited_coffee, status, valid_from, valid_until, quote, locale, created_at)
-           values ($1, $2, $2, $3, 'open-space',
-             case when $3 = 'entry-pack' then 5 end,
-             case when $3 = 'unlimited' then false end, 'active',
-             $4::date - 30, $4, '{}', 'en-US', now())`,
-          [passId, input.holder, input.kind, input.validUntil]
-        );
-        return passId;
-      };
-
       for (const _tag of ["EntryPackExpiring", "UnlimitedEnding"] as const) {
         test(`${_tag} previews current recipients and synthetic emails without entering runs`, async () => {
           const trigger = { _tag };
+          const published = await seedPublishedEmail(db, {
+            title: `Dry-run ${_tag} email`,
+            document: passReminderEmailDocumentFixture(
+              _tag === "EntryPackExpiring"
+                ? "entry-pack-expiring"
+                : "unlimited-ending"
+            ),
+          });
           const campaignId = await seedAutomation({
             flow: decodeFlow({ trigger, steps: [send] }),
             purpose: "marketing",
             filter: { ...everyoneFilter, filters: [taggedVip] },
           });
+          await query(
+            db
+              .update(emailCampaigns)
+              .set({
+                emailId: published.emailId,
+                content: {},
+                templateKey: "workspace",
+              })
+              .where(eq(emailCampaigns.id, campaignId))
+          );
           const operationalId = await seedAutomation({
             flow: decodeFlow({ trigger, steps: [send] }),
             purpose: "operational",
@@ -2080,7 +3012,9 @@ describe.skipIf(!testDatabase)(
           );
           for (const email of report.emails) {
             expect(email.preheader).toBeTruthy();
-            expect(email.html).toContain("https://example.com/");
+            expect(email.html).toContain(
+              _tag === "EntryPackExpiring" ? "/reservation/cowork" : "/passes/"
+            );
             expect(email.html).not.toContain(passId);
             expect(email.html).not.toContain(testEmailAddress(eligible));
             expect(email.subject).not.toBe("Rozpracovaný koncept");
@@ -2320,8 +3254,9 @@ describe.skipIf(!testDatabase)(
         const row = rows.find(
           (candidate) => candidate.customer_event_id === run.trigger_event_id
         );
-        expect(row).toBeDefined();
-        expect(rowOutcome(row!)).toEqual(engineOutcome(run));
+        expect(rowOutcome(requireValue(row, "row for the live run"))).toEqual(
+          engineOutcome(run)
+        );
       }
       const byCustomer = new Map(
         runs.map((run) => [run.dotypos_customer_id, engineOutcome(run)])
@@ -2438,19 +3373,23 @@ describe.skipIf(!testDatabase)(
       const run = runs.find(
         (candidate) => candidate.dotypos_customer_id === customer
       );
-      expect(rowOutcome(row!)).toEqual({
+      expect(rowOutcome(requireValue(row))).toEqual({
         outcome: "would-send",
         stepId: "send",
         sendAt: nextMonday,
       });
-      expect(engineOutcome(run!)).toEqual(rowOutcome(row!));
+      expect(engineOutcome(requireValue(run))).toEqual(
+        rowOutcome(requireValue(row))
+      );
       for (const other of runs) {
         expect(
           rowOutcome(
-            rows.find(
-              (candidate) =>
-                candidate.dotypos_customer_id === other.dotypos_customer_id
-            )!
+            requireValue(
+              rows.find(
+                (candidate) =>
+                  candidate.dotypos_customer_id === other.dotypos_customer_id
+              )
+            )
           )
         ).toEqual(engineOutcome(other));
       }

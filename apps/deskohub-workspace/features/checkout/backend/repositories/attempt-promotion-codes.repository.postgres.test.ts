@@ -15,6 +15,7 @@ import {
   type PaymentAttemptId,
   paymentAttemptIdSchema,
 } from "@/features/checkout/checkout-identifiers";
+import { discountIdSchema } from "@/features/discounts/contracts";
 import {
   canonicalPromotionCodeSchema,
   discountCodeIdSchema,
@@ -23,18 +24,17 @@ import {
 } from "@/features/discounts/persistence-contracts";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import {
-  connectWorkspacePostgresTestDatabase,
-  type WorkspacePostgresTestDatabase,
-} from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { AttemptPromotionCodesRepository } from "./attempt-promotion-codes.repository";
 
-const testDatabase = await connectWorkspacePostgresTestDatabase();
+const applicationDiscountId = discountIdSchema.make("synthetic-discount");
 
-describe.skipIf(!testDatabase)(
+const postgres = await connectWorkspacePostgresTestDatabase();
+
+describe.skipIf(!postgres)(
   "AttemptPromotionCodesRepository on disposable Postgres",
   () => {
-    const postgres = testDatabase as WorkspacePostgresTestDatabase;
+    if (!postgres) return;
     const reservationIds: WorkspaceReservationId[] = [];
     const discountIds: string[] = [];
 
@@ -125,7 +125,7 @@ describe.skipIf(!testDatabase)(
             paymentAttemptId: input.paymentAttemptId,
             workspaceReservationId: input.reservationId,
             sequence: 0,
-            publicDiscountId: "synthetic-discount",
+            publicDiscountId: applicationDiscountId,
             label: "Synthetic discount",
             adjustment: { kind: "percentage", basisPoints: 1000 },
             productIdentity: { kind: "cowork", tier: "basic" },
@@ -179,7 +179,7 @@ describe.skipIf(!testDatabase)(
       await claimCode({ ...attempt, code });
 
       expect(await find(attempt.paymentAttemptId)).toEqual({
-        enteredCode: code,
+        enteredCode: { code, discountId: applicationDiscountId },
       });
     });
 

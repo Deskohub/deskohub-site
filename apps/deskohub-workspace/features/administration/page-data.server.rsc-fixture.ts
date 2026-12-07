@@ -5,10 +5,11 @@ import "@/shared/testing/workspace-test-env";
 import "@/shared/testing/flight-request-storage";
 
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import type {
-  DotyposCustomer,
-  DotyposCustomerId,
-  DotyposReadFailure,
+import {
+  DotyposCloudIdSchema,
+  type DotyposCustomer,
+  DotyposCustomerIdSchema,
+  type DotyposReadFailure,
 } from "@deskohub/dotypos";
 import { Effect, Layer, Option } from "effect";
 import React, { Suspense } from "react";
@@ -33,6 +34,11 @@ mock.module("next/navigation", () => ({
 mock.module("next/server", () => ({
   after: () => undefined,
   connection: () => Promise.resolve(),
+}));
+// The order and operation loaders read the page locale for the
+// administration transport.
+mock.module("next/root-params", () => ({
+  locale: () => Promise.resolve("en-US"),
 }));
 
 // Imported after the Next.js stubs: its chain reaches `next/navigation`,
@@ -120,13 +126,17 @@ const { AdministrationCustomerDirectory } = await import(
   "./customer-directory.service"
 );
 const originalDirectoryLive = AdministrationCustomerDirectory.Live;
-const customerId = "customer-synthetic" as DotyposCustomerId;
-const namedCustomer = {
+const customerId = DotyposCustomerIdSchema.make("customer-synthetic");
+const namedCustomer: DotyposCustomer = {
   id: customerId,
+  _cloudId: DotyposCloudIdSchema.make("cloud-synthetic"),
   firstName: "Synthetic",
   lastName: "Customer",
+  points: null,
+  flags: "0",
+  display: true,
   deleted: false,
-} as DotyposCustomer;
+};
 let customerReads = 0;
 let readCustomer: () => Effect.Effect<
   Option.Option<DotyposCustomer>,

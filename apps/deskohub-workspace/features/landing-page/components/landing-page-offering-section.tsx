@@ -11,9 +11,11 @@ import { isMeetingRoomPageEnabled } from "@/features/meeting-room/backend/meetin
 import { isOfficePageEnabled } from "@/features/office/backend/office-release-gate.server";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { PassProductMarks } from "@/features/passes/components/pass-product-marks";
+import { isTeamTablePageEnabled } from "@/features/public-pages/backend/team-table-public-release.server";
 import {
   getCoworkReservationPath,
   getMeetingRoomReservationPath,
+  getReservationStartPath,
 } from "@/features/reservation/routes";
 import { Container } from "@/shared/components/container";
 import { Button } from "@/shared/components/ui/button";
@@ -28,16 +30,18 @@ export async function LandingPageOfferingSection({
 }: {
   locale: Locale;
 }) {
-  const [meetingRoomPageEnabled, officePageEnabled] = await Promise.all([
-    isMeetingRoomPageEnabled(),
-    isOfficePageEnabled(),
-  ]);
+  const [meetingRoomPageEnabled, officePageEnabled, teamTablePageEnabled] =
+    await Promise.all([
+      isMeetingRoomPageEnabled(),
+      isOfficePageEnabled(),
+      isTeamTablePageEnabled(),
+    ]);
   const localePath = `/${locale}`;
 
   return (
     <section
       aria-labelledby="landing-offering-heading"
-      className="bg-[#f4f1ea] text-navy-blue"
+      className="bg-page-warm text-navy-blue"
     >
       <Container className="grid gap-12 py-20 sm:py-28 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-20">
         <div>
@@ -82,7 +86,7 @@ export async function LandingPageOfferingSection({
                     {m.coworkReservationLink({}, { locale })}
                   </Link>
                 </Button>
-                <div className="flex grow flex-col items-start gap-x-3 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:has-[>a+a]:text-[0.9375rem]">
+                <div className="flex grow flex-col items-start gap-x-3 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:has-[>a+a]:text-callout">
                   <Link href={`${localePath}/coworking`} className={textLink()}>
                     {m.landingOfferingCoworkPageLink({}, { locale })}
                   </Link>
@@ -105,6 +109,21 @@ export async function LandingPageOfferingSection({
                 </div>
               </OfferingActions>
             </OfferingRow>
+
+            {teamTablePageEnabled && (
+              <OfferingRow
+                title={m.reservationTableProductTitle({}, { locale })}
+              >
+                <p>{m.landingOfferingTeamTableText({}, { locale })}</p>
+                <OfferingActions>
+                  <Button asChild size="lg" caps>
+                    <Link href={getReservationStartPath(locale, "table")}>
+                      {m.landingOfferingTeamTableBookingLink({}, { locale })}
+                    </Link>
+                  </Button>
+                </OfferingActions>
+              </OfferingRow>
+            )}
 
             <OfferingRow title={getWorkspaceMeetingRoomProductTitle(locale)}>
               <p>{m.landingOfferingMeetingRoomText({}, { locale })}</p>

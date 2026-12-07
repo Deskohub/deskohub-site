@@ -1,0 +1,229 @@
+import { AresLookupService } from "@deskohub/ares";
+import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
+import {
+  CustomerAccountAccessError,
+  CustomerAccountFailureCause,
+} from "@deskohub/workspace-domain/features/account/customer-account";
+import {
+  AccountAccessRefused,
+  AccountRpcs,
+  Caller,
+} from "@deskohub/workspace-rpc";
+import { Effect, Layer, Ref, Schema } from "effect";
+import { collectCacheInvalidation } from "../../shared/cache-invalidation";
+import { ContainerDotypos } from "../../shared/container-dotypos";
+import {
+  checkoutAccountAuthentication,
+  checkoutReferralService,
+} from "../checkout/checkout-discount-runtime";
+import { ReferralRelease } from "../referrals/referral.service";
+import { ReferralReleaseGate } from "../referrals/referral-release-gate";
+import {
+  makeRememberedReferral,
+  RememberedReferral,
+} from "../referrals/remembered-referral.service";
+import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
+import { ContainerAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
+import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
+import { accountCustomerLinkFor } from "./backend/account-customer-link";
+import { CompanyLookupService } from "./backend/company-lookup.service";
+import {
+  type CustomerAccountDeletionOutcome,
+  requestAccountDeletion,
+} from "./backend/current-account-deletion";
+import { CurrentCustomerAccount } from "./backend/current-customer-account";
+import { CustomerAccountLinkRepository } from "./backend/customer-account-link.repository";
+import { CustomerAccountSections } from "./backend/customer-account-sections";
+import { CustomerDotyposAdapter } from "./backend/customer-dotypos-adapter.service";
+import { CustomerProfileService } from "./backend/customer-profile.service";
+import {
+  completeCurrentCustomerProfile,
+  updateCurrentCustomerProfile,
+} from "./backend/customer-profile-saving";
+import { rpcCurrentCustomerAccount } from "./backend/rpc-current-customer-account";
+import { requireVerifiedSession } from "./backend/verified-customer-session";
+
+/**
+ * The account refusal as the website's account sections classify it. Any
+ * other failure, such as an unconfigured provider, is unavailable.
+ */
+export const accountAccessRefused = (error: { readonly _tag: string }) =>
+  error instanceof CustomerAccountAccessError
+    ? new AccountAccessRefused({
+        reason: error.reason,
+        linkReason: error.linkReason,
+        code:
+          error.cause instanceof CustomerAccountFailureCause
+            ? error.cause.code
+            : undefined,
+      })
+    : new AccountAccessRefused({ reason: "unavailable" });
+
+const invalidProfile = Effect.mapError(
+  () => new AccountAccessRefused({ reason: "unavailable" })
+);
+
+const releaseLayer = (released: boolean) => {
+  const decision = Effect.succeed(released);
+  return Layer.mergeAll(
+    Layer.succeed(ReferralReleaseGate, { isOpen: decision, decision }),
+    Layer.succeed(ReferralRelease, decision)
+  );
+};
+
+const profileLayer = (released: boolean) =>
+  Layer.mergeAll(
+    rpcCurrentCustomerAccount,
+    CustomerProfileService.Default.pipe(
+      Layer.provide(CustomerAccountSections.Default),
+      Layer.provide(CustomerAccountLinkRepository.Default),
+      Layer.provide(checkoutAccountAuthentication),
+      Layer.provide(CustomerDotyposAdapter.Default),
+      Layer.provide(ContainerDotypos)
+    ),
+    checkoutReferralService.pipe(Layer.provide(ContainerDotypos)),
+    ReferralSignupIntentRepository.Default
+  ).pipe(Layer.provideMerge(releaseLayer(released)));
+
+/**
+ * The website keeps the remembered referral cookie: the code arrives in the
+ * payload, and a forget is recorded so the website clears the cookie.
+ */
+const forwardedRememberedReferral = (
+  code: string | undefined,
+  forgotten: Ref.Ref<boolean>
+) =>
+  Layer.effect(
+    RememberedReferral,
+    makeRememberedReferral({
+      read: Effect.succeed(code),
+      write: () => Effect.void,
+      clear: Ref.set(forgotten, true),
+    })
+  );
+
+/** The caller's forwarded cookies, which carry the session to delete. */
+const callerCookieHeaders = Effect.map(
+  Caller,
+  ({ cookie }) => new Headers(cookie === undefined ? {} : { cookie })
+);
+
+/**
+ * The deletion as the website applies it: the Set-Cookie headers that clear
+ * the session, and the PostHog person anonymisation the website runs after
+ * its response, which only a deletion carries. The container sends none
+ * itself: it can't run work after its response.
+ */
+const accountDeletion = (outcome: CustomerAccountDeletionOutcome) =>
+  outcome.status === "deleted"
+    ? {
+        deletion: { status: outcome.status },
+        setCookies: outcome.setCookies,
+        personAnonymisation: {
+          reason: "deleted-account" as const,
+          accountId: outcome.accountId,
+        },
+      }
+    : {
+        deletion: { status: outcome.status },
+        setCookies: [],
+        personAnonymisation: null,
+      };
+
+export const AccountRpcHandlers = AccountRpcs.toLayer(
+  AccountRpcs.of({
+    "Account.updateProfile": ({ released, phoneRegion, profile }) =>
+      Schema.decodeUnknownEffect(customerProfileSchemas(phoneRegion).save)(
+        profile
+      ).pipe(
+        invalidProfile,
+        Effect.flatMap((save) =>
+          collectCacheInvalidation(
+            updateCurrentCustomerProfile(save).pipe(
+              Effect.provide(profileLayer(released))
+            )
+          ).pipe(Effect.mapError(accountAccessRefused))
+        )
+      ),
+    "Account.completeProfile": Effect.fnUntraced(function* ({
+      released,
+      phoneRegion,
+      profile,
+      rememberedReferralCode,
+    }) {
+      const save = yield* Schema.decodeUnknownEffect(
+        customerProfileSchemas(phoneRegion).completionSave
+      )(profile).pipe(invalidProfile);
+      const forgotten = yield* Ref.make(false);
+      const { result, invalidated } = yield* collectCacheInvalidation(
+        completeCurrentCustomerProfile(save).pipe(
+          Effect.provide(
+            forwardedRememberedReferral(rememberedReferralCode, forgotten).pipe(
+              Layer.provideMerge(profileLayer(released))
+            )
+          )
+        )
+      ).pipe(Effect.mapError(accountAccessRefused));
+      return {
+        result: {
+          completion: result,
+          forgetRememberedReferral: yield* Ref.get(forgotten),
+        },
+        invalidated,
+      };
+    }),
+    // The verified session, not an active account: the section's recheck
+    // refuses a pending deletion under the lock, as the website's save does.
+    "Account.updateLocalePreference": ({ locale }) =>
+      collectCacheInvalidation(
+        Effect.flatMap(requireVerifiedSession, (user) =>
+          saveAccountLocalePreference(user.accountId, locale)
+        ).pipe(
+          Effect.as({ status: "saved" } as const),
+          Effect.provide(
+            Layer.mergeAll(
+              checkoutAccountAuthentication,
+              CustomerAccountSections.Default.pipe(
+                Layer.provide(CustomerAccountLinkRepository.Default),
+                Layer.provide(checkoutAccountAuthentication)
+              )
+            )
+          )
+        )
+      ).pipe(Effect.mapError(accountAccessRefused)),
+    "Account.lookupAresBusiness": ({ ico }) =>
+      Effect.flatMap(CompanyLookupService, (companies) =>
+        companies.lookup(ico)
+      ).pipe(
+        Effect.provide(
+          CompanyLookupService.Default.pipe(
+            Layer.provide(
+              Layer.merge(rpcCurrentCustomerAccount, AresLookupService.Live)
+            )
+          )
+        ),
+        Effect.mapError(accountAccessRefused)
+      ),
+    // The verified session, not an active account: a pending deletion must
+    // be able to retry. Every outcome is a result.
+    "Account.deleteAccount": () =>
+      collectCacheInvalidation(
+        requestAccountDeletion(callerCookieHeaders).pipe(
+          Effect.map(accountDeletion),
+          Effect.provide(
+            Layer.merge(
+              checkoutAccountAuthentication,
+              ContainerAccountDeletionEndpoint
+            )
+          )
+        )
+      ),
+    "Account.customerLink": () =>
+      CurrentCustomerAccount.pipe(
+        Effect.flatMap((current) => current.peek),
+        Effect.flatMap(accountCustomerLinkFor),
+        Effect.provide(rpcCurrentCustomerAccount),
+        Effect.mapError(accountAccessRefused)
+      ),
+  })
+);

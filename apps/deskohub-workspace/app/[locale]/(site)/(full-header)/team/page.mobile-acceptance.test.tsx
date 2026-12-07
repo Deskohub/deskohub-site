@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { type Browser, chromium } from "@playwright/test";
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToReadableStream } from "react-dom/server";
 import { type Locale, m } from "@/features/i18n";
 import { MeetingRoomReleaseGate } from "@/features/meeting-room/backend/meeting-room-release-gate";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { playwrightChromiumAvailable } from "@/shared/testing/playwright-browser";
 import { compileWorkspaceAppStyles } from "@/shared/testing/workspace-app-styles.test-utils";
 import {
@@ -55,6 +56,13 @@ mock.module("@/features/office/backend/office-release-gate.server", () => ({
   isOfficePageEnabled: async () => false,
   OfficeReleaseGateRequest: OfficeReleaseGate.fromDecision(false),
 }));
+mock.module(
+  "@/features/public-pages/backend/team-table-public-release.server",
+  () => ({
+    isTeamTablePageEnabled: async () => false,
+    TeamTableReleaseGateRequest: TeamTableReleaseGate.fromDecision(false),
+  })
+);
 // The page module also loads server code that imports more of these modules.
 const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
@@ -102,7 +110,7 @@ beforeAll(async () => {
 
   const teamPage = await LocalizedTeamPage();
   const layout = await FullHeaderLayout({ children: teamPage });
-  const stream = await renderToReadableStream(layout as ReactElement);
+  const stream = await renderToReadableStream(layout);
   pageMarkup = await new Response(stream).text();
 
   appStyles = await compileWorkspaceAppStyles();

@@ -511,6 +511,19 @@ const clientGraph = await runtimeImportGraph(
   { isReference: (sourceText) => hasDirective("use server", sourceText) }
 );
 const clientModules = new Set(clientGraph.modules);
+
+test("Workspace client bundles never load the backend package", () => {
+  expect(
+    clientGraph.modules.filter((path) =>
+      path.startsWith("../../packages/workspace-backend/")
+    )
+  ).toEqual([]);
+  expect(
+    clientGraph.packages.filter((specifier) =>
+      /^@deskohub\/workspace-backend(?:\/|$)/.test(specifier)
+    )
+  ).toEqual([]);
+});
 /** Workspace package modules the browser bundles, which `sources` lacks. */
 const clientPackageSources = new Map(
   await Promise.all(
@@ -567,6 +580,32 @@ describe("Workspace Temporal runtime", () => {
     }
 
     expect(sources.size).toBeGreaterThan(0);
+    expect(findings).toEqual([]);
+  });
+
+  test("backend and domain package modules never read Temporal while loading", async () => {
+    const findings: string[] = [];
+    for (const packageSources of ["workspace-backend", "workspace-domain"]) {
+      const packageListing = await commandOutput(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        { cwd: resolve(appRoot, "../../packages", packageSources, "src") }
+      );
+      const packagePaths = packageListing
+        .split("\0")
+        .filter((path) => scannedModule.test(path) && !testModule.test(path))
+        .map((path) => `../../packages/${packageSources}/src/${path}`);
+      expect(packagePaths.length).toBeGreaterThan(0);
+      for (const path of packagePaths) {
+        const sourceText = await Bun.file(resolve(appRoot, path)).text();
+        // Packages can't import the app installer, so treat every read as
+        // unguarded, as for client modules.
+        const reads = findLoadTimeTemporalReads(path, sourceText, {
+          loadedByClient: true,
+        });
+        for (const position of reads) findings.push(`${path}:${position}`);
+      }
+    }
+
     expect(findings).toEqual([]);
   });
 });

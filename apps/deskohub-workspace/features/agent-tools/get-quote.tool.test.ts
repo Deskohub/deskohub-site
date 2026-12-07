@@ -1,32 +1,38 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { supportedLocales } from "@deskohub/i18n/locale-registry";
-import { Effect, type Schema } from "effect";
-import type { AdvertisedPriceRequest } from "@/features/checkout/advertised-price";
+import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import { Effect, Schema } from "effect";
 import { m } from "@/features/i18n";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
-import type { GetQuoteResult } from "./get-quote.schema";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
+import { getQuoteResultSchema } from "./get-quote.schema";
 
 const {
+  agentToolResultOf,
   makeAgentToolTestServices,
+  unreadCustomerAgentToolServices,
   workspaceDateFromToday,
   workspaceInstantToday,
 } = await import("./agent-tools.test-utils");
-const { getQuoteTool } = await import("./get-quote.tool");
+const { getQuoteTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/get-quote.tool"
+);
 const { buildAdvertisedPrice } = await import(
   "@/features/checkout/backend/checkout/advertised-price.server"
 );
 const { getCoworkAdvertisedPriceReservation } = await import(
-  "@/features/reservation/cowork-reservation"
+  "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n"
 );
 const { getMeetingRoomDurationAdvertisedPriceRequests } = await import(
-  "@/features/reservation/meeting-room-advertised-price"
+  "@deskohub/workspace-domain/features/reservation/meeting-room-advertised-price"
 );
 const { getOfficeAdvertisedPriceRequest } = await import(
-  "@/features/reservation/office-advertised-price"
+  "@deskohub/workspace-domain/features/reservation/office-advertised-price"
 );
 
 const quote = (
@@ -38,9 +44,11 @@ const quote = (
     .call(args)
     .pipe(
       Effect.provide(services.layer),
+      Effect.provide(unreadCustomerAgentToolServices),
       now === undefined ? (effect) => effect : atInstant(now),
       Effect.runPromise
-    ) as Promise<GetQuoteResult>;
+    )
+    .then(agentToolResultOf(getQuoteResultSchema));
 
 const quoteFailure = (
   args: Schema.Json,
@@ -48,7 +56,12 @@ const quoteFailure = (
 ) =>
   getQuoteTool
     .call(args)
-    .pipe(Effect.flip, Effect.provide(services.layer), Effect.runPromise);
+    .pipe(
+      Effect.flip,
+      Effect.provide(services.layer),
+      Effect.provide(unreadCustomerAgentToolServices),
+      Effect.runPromise
+    );
 
 /** The total the reservation page would advertise for the same request. */
 const advertisedTotal = (
@@ -62,6 +75,89 @@ const advertisedTotal = (
   );
 
 describe("get_quote", () => {
+  test("quotes the exact Team Table duration with separate base and usage charges", async () => {
+    const date = workspaceDateFromToday(1);
+    const selection = {
+      family: "table",
+      date,
+      seats: 4,
+      start_time: "09:15",
+      end_time: "10:45",
+    };
+    const result = await quote(
+      selection,
+      makeAgentToolTestServices({
+        teamTableEnabled: true,
+        teamTableSizes: [4],
+        liveReservations: [],
+      })
+    );
+
+    expect(result).toMatchObject({
+      family: "table",
+      total: { amount: 400, currency: "CZK" },
+      lines: [
+        {
+          type: "table-base",
+          seats: 4,
+          amount: { amount: 400, currency: "CZK" },
+        },
+        {
+          type: "table-usage",
+          duration_minutes: 90,
+          amount: { amount: 0, currency: "CZK" },
+        },
+      ],
+    });
+    const link = new URL(result.reservation_url);
+    expect(link.pathname).toBe("/reservation/table");
+    expect(Object.fromEntries(link.searchParams)).toMatchObject({
+      date,
+      seats: "4",
+      startTime: "09:15",
+      endTime: "10:45",
+    });
+    await expect(quote(selection)).rejects.toMatchObject({
+      details: { code: "unsupported_family" },
+    });
+  });
+
+  test("declines a Team Table quote when the live interval is occupied", async () => {
+    const date = workspaceDateFromToday(1);
+    const services = makeAgentToolTestServices({
+      teamTableEnabled: true,
+      teamTableSizes: [4],
+      liveReservations: [
+        {
+          id: "occupied-table-reservation",
+          _cloudId: "synthetic-cloud",
+          _branchId: "synthetic-branch",
+          _tableId: "table-0",
+          startDate: `${date}T00:00:00Z`,
+          endDate: `${date}T16:00:00Z`,
+          status: "CONFIRMED",
+          seats: "1",
+        },
+      ],
+    });
+
+    const failure = await quoteFailure(
+      {
+        family: "table",
+        date,
+        seats: 4,
+        start_time: "09:15",
+        end_time: "10:45",
+      },
+      services
+    );
+
+    expect(failure.details).toEqual({ code: "selection_unavailable" });
+    expect(services.dotyposRequests).toContain(
+      "listActiveReservationsOverlapping"
+    );
+  });
+
   test("quotes a cowork day exactly as the advertised price, sale included", async () => {
     const date = workspaceDateFromToday(3);
     const services = makeAgentToolTestServices({ saleBasisPoints: 5000 });
@@ -173,7 +269,8 @@ describe("get_quote", () => {
       total: { amount: 980 },
       note: m.agentToolQuoteNote({}, { locale: "cs-CZ" }),
     });
-    expect(result.total.amount).toBe(await advertisedTotal(request!, services));
+    assert(request);
+    expect(result.total.amount).toBe(await advertisedTotal(request, services));
   });
 
   test("links meeting-room and office selections over the customer's remembered options", async () => {
@@ -250,7 +347,8 @@ describe("get_quote", () => {
       startDateTime: `${today}T00:00`,
     }).find(({ reservation }) => reservation.details.duration.unit === "day");
 
-    expect(result.total.amount).toBe(await advertisedTotal(request!, services));
+    assert(request);
+    expect(result.total.amount).toBe(await advertisedTotal(request, services));
     expect(result.reservation_url).toBe(
       `http://deskohub.test/reservation/meeting-room?startDateTime=${today}T00%3A00&duration=day%3A1`
     );
@@ -319,8 +417,8 @@ describe("get_quote", () => {
     expect(result.total.amount).toBe(
       await advertisedTotal(
         getOfficeAdvertisedPriceRequest({
-          startsOn: startsOn as never,
-          endsOn: endsOn as never,
+          startsOn: Schema.decodeUnknownSync(plainDateStringSchema)(startsOn),
+          endsOn: Schema.decodeUnknownSync(plainDateStringSchema)(endsOn),
           seats: 2,
           locale: "en-US",
         }),

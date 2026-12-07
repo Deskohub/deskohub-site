@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/components/ui/dialog";
+import { DialogDisplayTitle } from "@/shared/components/ui/dialog-display-title";
 import { cn, maskEmailAddress } from "@/shared/utils";
 
 /** The sensitive change a stale session must confirm before it proceeds. */
@@ -301,15 +302,15 @@ function ReauthenticationOptionsHeader({
   }
   // The title says it all; the reason stays for screen readers.
   return (
-    <DialogHeader className="justify-items-center pt-2 text-center">
-      <span className="flex size-16 items-center justify-center rounded-2xl bg-[radial-gradient(circle_at_30%_20%,rgba(236,164,35,0.28),transparent_60%),radial-gradient(circle_at_80%_90%,rgba(0,223,153,0.2),transparent_55%)] bg-[#f4f3ef] text-burned-orange">
+    <div className="grid justify-items-center gap-2 pt-2 text-center">
+      <span className="flex size-16 items-center justify-center rounded-2xl bg-(image:--gradient-reauthentication-glow) bg-surface-sand text-burned-orange">
         <ShieldCheck aria-hidden className="size-8" strokeWidth={1.75} />
       </span>
-      <DialogTitle className="mt-2 pr-0 text-2xl">{copy.title}</DialogTitle>
+      <DialogDisplayTitle className="mt-2">{copy.title}</DialogDisplayTitle>
       <DialogDescription className="sr-only" id={copy.descriptionId}>
         {copy.body}
       </DialogDescription>
-    </DialogHeader>
+    </div>
   );
 }
 
@@ -413,12 +414,14 @@ function ReauthenticationOptions({
 }
 
 function ReauthenticationPasskeyButton({
+  loading,
   disabled,
   id,
   locale,
   onClick,
   pending,
 }: {
+  readonly loading?: boolean;
   readonly disabled: boolean;
   readonly id: string;
   readonly locale: Locale;
@@ -426,7 +429,14 @@ function ReauthenticationPasskeyButton({
   readonly pending: boolean;
 }) {
   return (
-    <Button id={id} wrap type="button" disabled={disabled} onClick={onClick}>
+    <Button
+      loading={loading}
+      id={id}
+      wrap
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+    >
       {pending ? (
         <Loader2 aria-hidden className="size-4 animate-spin" />
       ) : (

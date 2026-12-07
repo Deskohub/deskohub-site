@@ -7,13 +7,13 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { act, cleanup, renderHook } from "@testing-library/react";
-import { useForm } from "react-hook-form";
 import {
   type OfficeReservationInput,
   officeReservationDefaultValues,
-} from "@/features/reservation/office-reservation";
-import { officeSelectionLink } from "@/features/reservation/office-selection-link";
+} from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { officeSelectionLink } from "@deskohub/workspace-domain/features/reservation/office-selection-link";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { useForm } from "react-hook-form";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,

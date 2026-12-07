@@ -8,19 +8,18 @@ const dateRow = (
 ) => getCoworkReservationSelectionSummary(selection, "en-US").rows[0]?.value;
 
 describe("getCoworkReservationSelectionSummary", () => {
-  test("shows an overnight Reserved Desk stay's exact start and end", () => {
-    expect(
-      dateRow({
-        entryTier: "reserved-desk",
-        date: "2099-07-30",
-        stay: "overnight",
-      })
-    ).toBe(formatCoworkOvernightStay("2099-07-30", "en-US"));
-  });
+  test.each(["reserved-desk", "open-space"] as const)(
+    "shows an overnight %s stay's exact start and end",
+    (entryTier) => {
+      expect(
+        dateRow({ entryTier, date: "2099-07-30", stay: "overnight" })
+      ).toBe(formatCoworkOvernightStay("2099-07-30", "en-US"));
+    }
+  );
 
   test.each([
     ["a day Reserved Desk stay", "reserved-desk", undefined],
-    ["an Open Space day", "open-space", "overnight"],
+    ["a day Open Space stay", "open-space", "day"],
   ] as const)("shows %s as its date", (_, entryTier, stay) => {
     expect(dateRow({ entryTier, date: "2099-07-30", stay })).toBe(
       formatReservationDisplayPlainDate(

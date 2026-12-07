@@ -4,6 +4,7 @@ import type {
   DotyposCustomerId,
   DotyposReservationId,
 } from "@deskohub/dotypos";
+import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { Effect, Layer } from "effect";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
@@ -11,7 +12,6 @@ import {
   readSharedSnapshot,
 } from "@/shared/backend/shared-snapshot";
 import { reservationRecordTags } from "@/shared/utils/cache-tags";
-import type { ReservationRecord } from "./reservation-record";
 import {
   type ReservationRecordReads,
   ReservationRecords,

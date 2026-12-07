@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 
 /**
  * Response fields a newer `dhw` must still decode from an older server, which
@@ -20,6 +20,34 @@ export const nullableField = <S extends Schema.Top>(schema: S) =>
 export const listField = <S extends Schema.Top>(schema: S) =>
   Schema.Array(schema).pipe(
     Schema.withDecodingDefaultTypeKey(
-      Effect.succeed([] as ReadonlyArray<S["Type"]>)
+      Effect.succeed<ReadonlyArray<S["Type"]>>([])
     )
   );
+
+/**
+ * A count per key of a vocabulary. Each of `addedKeys` is a key an older
+ * server doesn't send yet, so its count decodes as 0 when absent; every
+ * other key is required, and a map that leaves one out is refused.
+ */
+export const countsField = <
+  const Key extends string,
+  const AddedKey extends Key,
+  S extends Schema.Top & { readonly Type: number },
+>(
+  keys: ReadonlyArray<Key>,
+  addedKeys: ReadonlyArray<AddedKey>,
+  count: S
+) => {
+  const added: ReadonlySet<string> = new Set(addedKeys);
+  // The count schema decodes 0 itself, so a branded count keeps its brand.
+  const defaulted = count.pipe(
+    Schema.withDecodingDefaultTypeKey(Schema.decodeUnknownEffect(count)(0))
+  );
+  const requiredKeys = keys.filter(
+    (key): key is Exclude<Key, AddedKey> => !added.has(key)
+  );
+  return Schema.Struct({
+    ...Struct.Record(requiredKeys, count),
+    ...Struct.Record(addedKeys, defaulted),
+  });
+};

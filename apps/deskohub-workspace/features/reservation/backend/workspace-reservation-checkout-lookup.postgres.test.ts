@@ -3,6 +3,12 @@ import "@/shared/testing/workspace-test-env";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  type CreateWorkspaceReservationDraftInput,
+  type IWorkspaceReservationRepository,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { reservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { Effect, Layer, Schema } from "effect";
 import { type ReservationState, workspaceReservations } from "@/db/schema";
@@ -28,7 +34,6 @@ import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
-import { reservationOrderSchema } from "@/features/reservation/reservation-order";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import {
   fixtureReservationAuthorId,
@@ -37,21 +42,16 @@ import {
 import {
   connectWorkspacePostgresTestDatabase,
   holdDatabaseConnection,
-  type WorkspacePostgresTestDatabase,
+  requireTestDatabase,
   withHeldTransaction,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import {
-  type CreateWorkspaceReservationDraftInput,
-  type IWorkspaceReservationRepository,
-  WorkspaceReservationRepository,
-} from "./workspace-reservation.repository";
 
 const postgresDatabase = await connectWorkspacePostgresTestDatabase();
 
 describe.skipIf(!postgresDatabase)(
   "WorkspaceReservationRepository checkout lookup across key rotation on Postgres",
   () => {
-    const postgres = postgresDatabase as WorkspacePostgresTestDatabase;
+    const postgres = requireTestDatabase(postgresDatabase);
     let reservations: IWorkspaceReservationRepository;
     const fixtureReservationIds: WorkspaceReservationId[] = [];
 
@@ -388,8 +388,10 @@ describe.skipIf(!postgresDatabase)(
             })
           )
         );
-        const { rows } = await writer.query<{ readonly pid: number }>(
-          "select pg_backend_pid()::int as pid"
+        const { rows } = await writer.query(
+          "select pg_backend_pid()::int as pid",
+          [],
+          Schema.Struct({ pid: Schema.Number })
         );
         const writerPid = rows[0]?.pid;
 

@@ -24,18 +24,25 @@ import { mockAdministratorAccess } from "@/features/administrators/server/admini
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   connectWorkspacePostgresTestDatabase,
-  type WorkspacePostgresTestDatabase,
+  requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 
 const access = mockAdministratorAccess(`cli-page-${crypto.randomUUID()}`);
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
   headers: async () => new Headers(),
 }));
+const nextServer = await import("next/server");
 mock.module("next/server", () => ({
+  ...nextServer,
   after: () => undefined,
   connection: () => Promise.resolve(),
+}));
+mock.module("next/root-params", () => ({
+  locale: () => Promise.resolve("en-US"),
 }));
 
 const postgresDatabase = await connectWorkspacePostgresTestDatabase();
@@ -47,7 +54,8 @@ const digestSecret = (secret: string) =>
   digestCliAuthenticationSecret(secret).pipe(Effect.provide(NodeCrypto.layer));
 
 describe.skipIf(!postgresDatabase)("admin CLI page-data projections", () => {
-  const postgres = postgresDatabase as WorkspacePostgresTestDatabase;
+  if (!postgresDatabase) return;
+  const postgres = requireTestDatabase(postgresDatabase);
   const fixtureSessionIds: CliSessionId[] = [];
   const fixtureRequestIds: CliAuthenticationRequestId[] = [];
   let admin: AdministratorAccountActor;

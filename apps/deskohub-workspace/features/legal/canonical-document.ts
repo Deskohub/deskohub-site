@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { legalDocumentHashAlgorithm } from "@deskohub/workspace-domain/features/legal/legal-document-versions";
 import { Predicate } from "effect";
 import { Children, isValidElement, type ReactNode } from "react";
 import type { LegalDocumentContent } from "./content";
@@ -35,4 +37,11 @@ export function getCanonicalLegalDocument(
       body: section.body.map(reactNodeToCanonicalText),
     })),
   });
+}
+
+/** Hashes the text and metadata that identify the accepted legal document. */
+export function hashLegalDocument(document: LegalDocumentContent): string {
+  return createHash(legalDocumentHashAlgorithm)
+    .update(getCanonicalLegalDocument(document))
+    .digest("hex");
 }

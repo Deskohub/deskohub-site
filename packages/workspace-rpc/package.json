@@ -1,0 +1,33 @@
+{
+  "name": "@deskohub/workspace-rpc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./mobile": "./src/mobile.ts",
+    "./gallery": "./src/gallery.ts",
+    "./web-mcp": "./src/web-mcp.ts",
+    "./analytics-warehouse": "./src/analytics-warehouse.ts",
+    ".": "./src/index.ts",
+    "./cache-tags": "./src/cache-tags.ts",
+    "./cli-session-lifetime": "./src/admin-access/cli-session-lifetime.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "test": "bun test",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "dependencies": {
+    "@deskohub/cache-tag-hash": "workspace:*",
+    "@deskohub/i18n": "workspace:*",
+    "@deskohub/workspace-admin-api": "workspace:*",
+    "@deskohub/workspace-customer-api": "workspace:*",
+    "@js-temporal/polyfill": "^0.5.1",
+    "effect": "4.1.4"
+  },
+  "devDependencies": {
+    "effect-rpc-baseline": "npm:effect@4.1.4",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}

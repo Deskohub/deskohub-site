@@ -1,9 +1,25 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import {
+  type AdvertisedPriceRequest,
+  getAdvertisedProductItem,
+  type PreloadedAdvertisedPrice,
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import {
+  getCoworkBookingPasses,
+  noCoworkBookingPasses,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
+  type NormalizedCoworkReservationOrder,
+  normalizedBasicCoworkReservationOrderSchema,
+  normalizedOpenSpaceCoworkReservationOrderSchema,
+  normalizedReservedDeskCoworkReservationOrderSchema,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import type { CustomerLastReservationForKind } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import { Effect, Schema } from "effect";
 import { isValidElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import { getAdvertisedProductItem } from "@/features/checkout/advertised-price";
 import {
   buildCoworkCheckoutSummary,
   buildCoworkReservationQuote,
@@ -14,25 +30,15 @@ import { discountIdSchema } from "@/features/discounts/contracts";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import type { HeldEntryPack } from "@/features/passes/backend/held-entry-packs";
+import { advertiseCowork } from "@/features/reservation/advertised-price.test-utils";
 import { recordReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service.mock";
-import {
-  type NormalizedCoworkReservationOrder,
-  normalizedBasicCoworkReservationOrderSchema,
-  normalizedOpenSpaceCoworkReservationOrderSchema,
-  normalizedReservedDeskCoworkReservationOrderSchema,
-} from "@/features/reservation/cowork-reservation";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
-import type { CustomerLastReservationForKind } from "@/features/reservation/reservation-existing-customer";
+import { coworkReservationKind } from "@/features/reservation/reservation-kind";
 import { getCoworkAvailabilityQueries } from "@/features/reservation/workspace-availability";
 import { Button } from "@/shared/components/ui/button";
 import { currencyCZK } from "@/shared/money/currencies";
 import { moneyMajorAmount } from "@/shared/money/money";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import {
-  getCoworkBookingPasses,
-  noCoworkBookingPasses,
-} from "../cowork-entry-packs";
 
 const janEmail = testEmailAddress("jan");
 
@@ -62,14 +68,21 @@ const { CoworkOfferReplaced, coworkReservationPage } = await import(
   "./cowork-reservation-page"
 );
 
-// Each request preloads, without a price the structured data could use.
-const loadAdvertisedPrices = mock((requests: ReadonlyArray<unknown>) =>
-  Effect.succeed(requests.map((request) => ({ request })))
+// Each request preloads at the price the server advertises for it.
+const loadAdvertisedPrices = mock(
+  (
+    requests: ReadonlyArray<AdvertisedPriceRequest>
+  ): Effect.Effect<ReadonlyArray<PreloadedAdvertisedPrice>> =>
+    Effect.succeed(
+      requests.flatMap(({ reservation, ...request }) =>
+        reservation.kind === coworkReservationKind
+          ? [advertiseCowork({ ...request, reservation })]
+          : []
+      )
+    )
 );
 const recordEveryPricePreload = () =>
-  recordReservationPagePreloads({
-    advertisedPrices: (requests) => loadAdvertisedPrices(requests) as never,
-  });
+  recordReservationPagePreloads({ advertisedPrices: loadAdvertisedPrices });
 let preloads = recordEveryPricePreload();
 
 type CoworkPageRequest = Parameters<
@@ -83,6 +96,7 @@ const loadCoworkReservationContent = ({
   pageData = {
     entryPackOffered: false,
     bookingPasses: noCoworkBookingPasses,
+    passPurchaseOffered: true,
     overnightStayOffered: false,
   },
   replacementToken = "signed-replacement-token",
@@ -426,6 +440,7 @@ describe("a linked Entry pack", () => {
   const pageData = {
     entryPackOffered: true,
     bookingPasses: getCoworkBookingPasses([pack], "2099-07-30"),
+    passPurchaseOffered: true,
     overnightStayOffered: false,
   };
 
@@ -600,6 +615,7 @@ describe("a linked overnight stay", () => {
       pageData: {
         entryPackOffered: false,
         bookingPasses: noCoworkBookingPasses,
+        passPurchaseOffered: true,
         overnightStayOffered: true,
       },
       searchParams: overnightLink,
@@ -622,6 +638,7 @@ describe("a linked overnight stay", () => {
       pageData: {
         entryPackOffered: false,
         bookingPasses: noCoworkBookingPasses,
+        passPurchaseOffered: true,
         overnightStayOffered: false,
       },
       searchParams: overnightLink,
@@ -644,7 +661,7 @@ test("offers the restart state for a legacy basic reservation in en-US", async (
     entryTier: "basic",
     coffee: false,
     date: "2099-08-01",
-  }) as NormalizedCoworkReservationOrder;
+  });
 
   const content = await loadCoworkReservationContent({
     locale: "en-US",
@@ -677,7 +694,7 @@ test("restores a signed current-tier open-space reservation into the form", asyn
     entryTier: "open-space",
     coffee: true,
     date: "2099-08-01",
-  }) as NormalizedCoworkReservationOrder;
+  });
 
   const form = await renderCoworkReservationForm({
     locale: "en-US",
@@ -710,7 +727,7 @@ test("reopens the cowork selection edited after returning from Pay with the rest
     coffee: true,
     monitorOption: "2x27-qhd",
     date: "2099-08-01",
-  }) as NormalizedCoworkReservationOrder;
+  });
 
   const form = await renderCoworkReservationForm({
     locale: "en-US",
@@ -751,7 +768,7 @@ test("restores a signed current-tier reserved-desk reservation into the form", a
     coffee: true,
     monitorOption: "2x27-qhd",
     date: "2099-08-01",
-  }) as NormalizedCoworkReservationOrder;
+  });
 
   const form = await renderCoworkReservationForm({
     locale: "en-US",

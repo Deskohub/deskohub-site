@@ -12,13 +12,18 @@
       "**/*.jsx",
       "**/*.ts",
       "**/*.tsx",
+      "packages/**/*.mts",
+      "packages/**/*.cts",
+      "apps/deskohub-workspace/**/*.mts",
+      "apps/deskohub-workspace/**/*.cts",
       "**/*.json",
       "!**/.vercel",
       "!**/.turbo",
       "!.taskmaster",
       "!**/generated",
       "!**/features/i18n/paraglide",
-      "!**/features/administration/i18n/paraglide",
+      "!packages/i18n/src/paraglide",
+      "!packages/i18n/src/administration/paraglide",
       "!**/db/migrations/**/snapshot.json",
       "!**/administration-wire-contract.golden.json",
       "!**/loading-die-*.lottie.json"
@@ -71,7 +76,31 @@
     "./lint/workspace-transaction-concurrency.grit",
     "./lint/workspace-transaction-entry.grit",
     "./lint/workspace-lock-statements.grit",
-    "./lint/workspace-transaction-executors.grit"
+    "./lint/workspace-transaction-executors.grit",
+    "./lint/design-system-classname-passthrough.grit",
+    "./lint/design-system-closed-variants.grit",
+    "./lint/design-system-icon-button-label.grit",
+    "./lint/design-system-layout-only-classname.grit",
+    "./lint/design-system-no-boolean-variants.grit",
+    "./lint/design-system-no-important.grit",
+    "./lint/design-system-no-inline-style.grit",
+    "./lint/design-system-no-raw-values.grit",
+    "./lint/design-system-no-reach-in-selectors.grit",
+    "./lint/design-system-no-rebuilt-primitives.grit",
+    "./lint/design-system-no-template-classname.grit",
+    "./lint/design-system-one-way-imports.grit",
+    "./lint/design-system-prefer-shorthand.grit",
+    "./lint/design-system-semantic-tokens-only.grit",
+    "./lint/design-system-wrapped-libraries.grit",
+    "./lint/mobile-design-system-closed-variants.grit",
+    "./lint/mobile-design-system-icon-button-label.grit",
+    "./lint/mobile-design-system-no-boolean-variants.grit",
+    "./lint/mobile-design-system-no-inline-style.grit",
+    "./lint/mobile-design-system-no-raw-colors.grit",
+    "./lint/mobile-design-system-no-rebuilt-primitives.grit",
+    "./lint/mobile-design-system-one-way-imports.grit",
+    "./lint/mobile-design-system-semantic-tokens-only.grit",
+    "./lint/mobile-design-system-wrapped-libraries.grit"
   ],
   "linter": {
     "rules": {
@@ -98,6 +127,32 @@
     }
   },
   "overrides": [
+    {
+      "includes": ["packages/**", "!packages/**/generated/**"],
+      "plugins": ["./lint/no-type-assertions.grit"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "apps/deskohub-workspace/**",
+        "!**/generated/**",
+        "!**/paraglide/**"
+      ],
+      "plugins": ["./lint/no-type-assertions.grit"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "error"
+          }
+        }
+      }
+    },
     {
       "includes": ["apps/deskohub-workspace/**"],
       "linter": {

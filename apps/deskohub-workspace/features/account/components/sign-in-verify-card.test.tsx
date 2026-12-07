@@ -42,7 +42,9 @@ const routerBack = mock(() => undefined);
 mock.module("@/features/account/auth.client", () => ({
   authClient: { getSession },
 }));
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useRouter: () => ({ back: routerBack, replace: routerReplace }),
 }));
 
@@ -53,9 +55,9 @@ const originalReplace = window.location.replace;
 
 describe("sign-in verify card", () => {
   beforeEach(() => {
-    window.location.replace = ((href: string) => {
-      navigations.push(href);
-    }) as typeof window.location.replace;
+    window.location.replace = (href) => {
+      navigations.push(String(href));
+    };
   });
 
   afterEach(() => {

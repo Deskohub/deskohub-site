@@ -1,7 +1,7 @@
 import "server-only";
 
-import type { DotyposCustomer, DotyposCustomerId } from "@deskohub/dotypos";
-import { DateTime, Effect, Layer, Match, Option, Schema } from "effect";
+import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { Effect, Layer, Match, Option, Schema } from "effect";
 import { cache } from "react";
 import type { CurrentAdministrator } from "@/features/administrators/backend/current-administrator";
 import {
@@ -9,6 +9,7 @@ import {
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
 import type { Locale } from "@/features/i18n";
+import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { isAdminPassViewsOpen } from "@/features/passes/admin/pass-admin-access.server";
 import {
   getSearchParamsDecoder,
@@ -17,19 +18,42 @@ import {
 import {
   type AdministrationReservationListInput,
   AdministrationService,
-  getAdministrationReservationOverview,
 } from "./administration.service";
 import { bookingListQuery } from "./booking-list-query";
-import { AdministrationCustomerDirectory } from "./customer-directory.service";
-import { nameAdministrationCustomer } from "./customer-identity";
+import type { AdminDotyposCustomer } from "./customer-identity";
 import { customerListQuery } from "./customer-list-query";
 import { getAdministrationCustomerName } from "./customer-presentation";
+import {
+  findAdministrationCustomer,
+  listAdministrationCustomerReservations,
+  listAdministrationCustomers,
+  readAdministrationCustomerActivity,
+  readAdministrationCustomerReservationActivity,
+} from "./customer-transport.server";
 import { formatAdministrationDateTime } from "./formatters";
 import { listPageParam } from "./list-query";
 import { operationListQuery } from "./operation-list-query";
 import { orderListQuery } from "./order-list-query";
+import {
+  listPaymentOperations,
+  listPaymentOrders,
+  loadPaymentOperation,
+  loadPaymentOrder,
+} from "./payment-administration-transport.server";
 import { reservationListQuery } from "./reservation-list-query";
 import { getAdministrationReservationProductTitle } from "./reservation-product";
+import {
+  countAdministrationReservationsNeedingRefund,
+  listAdministrationBookings,
+  listAdministrationReservations,
+  loadAdministrationBookingBreadcrumb,
+  loadAdministrationBookingDetail,
+  loadAdministrationReservationDetail,
+  loadAdministrationReservationProduct,
+  readAdministrationOverview,
+  readAdministrationReservationActivity,
+  readAdministrationReservationOverview,
+} from "./reservation-reads-transport.server";
 import {
   decodeDotyposCustomerRouteId,
   decodeDotyposReservationRouteId,
@@ -44,62 +68,68 @@ const decodeCustomerReservationsPage = getSearchParamsDecoder(
   Schema.Struct({ reservationsPage: listPageParam })
 );
 
-/** Runs an administration page query against the administration service. */
+/** Runs an administration page read where the transport places it. */
 const runAdministration = <A, E>(
   operation: string,
-  query: Effect.Effect<
+  read: (
+    locale: Locale
+  ) => Effect.Effect<A, E | AdministrationRecordNotFound, CurrentAdministrator>
+) =>
+  getRequestLocale().then((locale) =>
+    runAdministrationPage(operation, read(locale), Layer.empty)
+  );
+
+/** Runs a read whose local side needs the administration service provided. */
+const runAdministrationService = <A, E>(
+  operation: string,
+  read: Effect.Effect<
     A,
     E | AdministrationRecordNotFound,
     AdministrationService | CurrentAdministrator
   >
-) => runAdministrationPage(operation, query, AdministrationService.Live);
+) => runAdministrationPage(operation, read, AdministrationService.Live);
 
+/** Fails as not found where a read answers null. */
+const found = <A>(value: A | null) =>
+  value === null
+    ? Effect.fail(new AdministrationRecordNotFound())
+    : Effect.succeed(value);
+
+/** The Overview's local source, read once per request. */
 const loadAdministrationOverviewSource = cache(() =>
-  runAdministration(
+  runAdministrationService(
     "administration.overview-source",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOverviewSource();
-    })
+    Effect.flatMap(AdministrationService, (administration) =>
+      administration.loadOverviewSource()
+    )
   )
 );
 
-export const loadAdministrationOverview = async () => {
-  const source = await loadAdministrationOverviewSource();
-  return runAdministration(
-    "administration.overview",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOverview(source);
-    })
+const overviewSource = Effect.promise(() => loadAdministrationOverviewSource());
+
+export const loadAdministrationOverview = () =>
+  runAdministration("administration.overview", (locale) =>
+    readAdministrationOverview(locale, overviewSource)
   );
-};
 
 export const loadAdministrationRefundAttention = cache(() =>
   runAdministration(
     "administration.refund-attention",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.countReservationsNeedingRefund();
-    })
+    countAdministrationReservationsNeedingRefund
   )
 );
 
 export const loadAdministrationReservationActivity = cache(() =>
   runAdministration(
     "administration.reservation-activity",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.loadReservationActivity();
-    })
+    readAdministrationReservationActivity
   )
 );
 
-export const loadAdministrationReservationOverview = async () => {
-  return getAdministrationReservationOverview(
-    await loadAdministrationOverviewSource()
+export const loadAdministrationReservationOverview = () =>
+  runAdministration("administration.reservation-overview", (locale) =>
+    readAdministrationReservationOverview(locale, overviewSource)
   );
-};
 
 const getAdministrationReservationListInput = (
   searchParams: AdministrationSearchParams
@@ -119,14 +149,10 @@ const loadAdministrationReservationList = async (
     input,
     isAdminPassViewsOpen(),
   ]);
-  return runAdministration(
-    "administration.reservations",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listReservations({
-        ...resolvedInput,
-        ...(includePassDays && { includePassDays: true }),
-      });
+  return runAdministration("administration.reservations", (locale) =>
+    listAdministrationReservations(locale, {
+      ...resolvedInput,
+      ...(includePassDays && { includePassDays: true }),
     })
   );
 };
@@ -141,12 +167,11 @@ export const loadAdministrationReservationsPage = (
 export const loadAdministrationReservation = cache((id: string) =>
   runAdministration(
     "administration.reservation",
-    Effect.gen(function* () {
+    Effect.fn(function* (locale) {
       const reservationId = yield* decodeWorkspaceReservationRouteId(id);
-      const administration = yield* AdministrationService;
-      const detail = yield* administration.loadReservation(reservationId);
-      if (!detail) return yield* new AdministrationRecordNotFound();
-      return detail;
+      return yield* found(
+        yield* loadAdministrationReservationDetail(locale, reservationId)
+      );
     })
   )
 );
@@ -155,11 +180,10 @@ export const loadAdministrationReservationBreadcrumbLabel = cache(
   async (id: string, locale: Locale) => {
     const product = await runAdministration(
       "administration.reservation-breadcrumb",
-      Effect.gen(function* () {
-        const reservationId = yield* decodeWorkspaceReservationRouteId(id);
-        const administration = yield* AdministrationService;
-        return yield* administration.loadReservationProduct(reservationId);
-      })
+      (requestLocale) =>
+        Effect.flatMap(decodeWorkspaceReservationRouteId(id), (reservationId) =>
+          loadAdministrationReservationProduct(requestLocale, reservationId)
+        )
     );
     return product && getAdministrationReservationProductTitle(product, locale);
   }
@@ -173,12 +197,8 @@ const loadAdministrationBookingList = async (
   input: ReturnType<typeof getAdministrationBookingListInput>
 ) => {
   const resolvedInput = await input;
-  return runAdministration(
-    "administration.bookings",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listBookings(resolvedInput);
-    })
+  return runAdministration("administration.bookings", (locale) =>
+    listAdministrationBookings(locale, resolvedInput)
   );
 };
 
@@ -192,12 +212,11 @@ export const loadAdministrationBookingsPage = (
 export const loadAdministrationBooking = cache((id: string) =>
   runAdministration(
     "administration.booking",
-    Effect.gen(function* () {
+    Effect.fn(function* (locale) {
       const bookingId = yield* decodeDotyposReservationRouteId(id);
-      const administration = yield* AdministrationService;
-      const detail = yield* administration.loadBooking(bookingId);
-      if (!detail) return yield* new AdministrationRecordNotFound();
-      return detail;
+      return yield* found(
+        yield* loadAdministrationBookingDetail(locale, bookingId)
+      );
     })
   )
 );
@@ -206,11 +225,10 @@ export const loadAdministrationBookingBreadcrumbLabel = cache(
   async (id: string, locale: Locale) => {
     const breadcrumb = await runAdministration(
       "administration.booking-breadcrumb",
-      Effect.gen(function* () {
-        const bookingId = yield* decodeDotyposReservationRouteId(id);
-        const administration = yield* AdministrationService;
-        return yield* administration.loadBookingBreadcrumb(bookingId);
-      })
+      (requestLocale) =>
+        Effect.flatMap(decodeDotyposReservationRouteId(id), (bookingId) =>
+          loadAdministrationBookingBreadcrumb(requestLocale, bookingId)
+        )
     );
     return breadcrumb
       ? (breadcrumb.tableName ??
@@ -233,13 +251,14 @@ const getAdministrationCustomerListInput = (
 const loadAdministrationCustomerList = async (
   input: ReturnType<typeof getAdministrationCustomerListInput>
 ) => {
-  const resolvedInput = await input;
-  return runAdministration(
+  const [resolvedInput, locale] = await Promise.all([
+    input,
+    getRequestLocale(),
+  ]);
+  return runAdministrationPage(
     "administration.customers",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listCustomers(resolvedInput);
-    })
+    listAdministrationCustomers(locale, resolvedInput),
+    Layer.empty
   );
 };
 
@@ -250,56 +269,55 @@ export const loadAdministrationCustomersPage = (
   return { input, result: loadAdministrationCustomerList(input) };
 };
 
-export const loadAdministrationCustomerReservations = (
+export const loadAdministrationCustomerReservations = async (
   customerId: string,
   searchParams: AdministrationSearchParams
-) =>
-  runAdministration(
+) => {
+  const locale = await getRequestLocale();
+  return runAdministrationPage(
     "administration.customer-reservations",
     Effect.gen(function* () {
       const decodedCustomerId = yield* decodeDotyposCustomerRouteId(customerId);
       const params = yield* Effect.promise(() => searchParams);
-      const administration = yield* AdministrationService;
-      return yield* administration.loadCustomerReservations({
+      return yield* listAdministrationCustomerReservations(locale, {
         customerId: decodedCustomerId,
         // The page falls back to the first, so decoding never fails.
         page: Option.getOrThrow(decodeCustomerReservationsPage(params))
           .reservationsPage,
       });
-    })
+    }),
+    Layer.empty
   );
+};
 
 export const loadAdministrationCustomerActivity = cache(
-  (customerId: DotyposCustomerId) =>
-    runAdministration(
+  async (customerId: DotyposCustomerId) => {
+    const locale = await getRequestLocale();
+    return runAdministrationPage(
       "administration.customer-activity",
-      Effect.gen(function* () {
-        const administration = yield* AdministrationService;
-        return yield* administration.loadCustomerActivity(customerId);
-      })
-    )
+      readAdministrationCustomerActivity(locale, customerId),
+      Layer.empty
+    );
+  }
 );
 
 export const loadAdministrationCustomerReservationActivity = cache(
-  (customerId: DotyposCustomerId) =>
-    runAdministration(
+  async (customerId: DotyposCustomerId) => {
+    const locale = await getRequestLocale();
+    return runAdministrationPage(
       "administration.customer-reservation-activity",
-      Effect.gen(function* () {
-        const administration = yield* AdministrationService;
-        return yield* administration.loadCustomerReservationActivity(
-          customerId
-        );
-      })
-    )
+      readAdministrationCustomerReservationActivity(locale, customerId),
+      Layer.empty
+    );
+  }
 );
 
 /** What the customer detail page and its breadcrumb know of one Dotypos customer. */
 export type AdministrationCustomerLookup =
   | {
       readonly kind: "found";
-      readonly customer: DotyposCustomer;
-      /** When the customer was read, for naming it. */
-      readonly readAt: Date;
+      /** The customer, named when it was read. */
+      readonly customer: AdminDotyposCustomer;
     }
   /** Dotypos has no such customer, or it is deleted or expired. */
   | { readonly kind: "absent" }
@@ -316,24 +334,21 @@ const unavailableCustomer: AdministrationCustomerLookup = {
  * rather than rejecting, so neither caller sees the other's failure.
  */
 export const loadAdministrationCustomer = cache(
-  (customerId: DotyposCustomerId) =>
-    runAdministrationPage(
+  async (customerId: DotyposCustomerId) => {
+    const locale = await getRequestLocale();
+    return runAdministrationPage(
       "administration.customer",
-      Effect.gen(function* () {
-        const directory = yield* AdministrationCustomerDirectory;
-        const found = yield* directory.find(customerId);
-        const readAt = yield* DateTime.nowAsDate;
-        return Option.match(found, {
-          onNone: (): AdministrationCustomerLookup => ({ kind: "absent" }),
-          onSome: (customer): AdministrationCustomerLookup => ({
-            kind: "found",
-            customer,
-            readAt,
-          }),
-        });
-      }).pipe(
+      findAdministrationCustomer(locale, customerId).pipe(
+        Effect.map(
+          Option.match({
+            onNone: (): AdministrationCustomerLookup => ({ kind: "absent" }),
+            onSome: (customer): AdministrationCustomerLookup => ({
+              kind: "found",
+              customer,
+            }),
+          })
+        ),
         // The lookup is unavailable even when the directory itself can't start.
-        Effect.provide(AdministrationCustomerDirectory.Live),
         Effect.catch((cause) =>
           Effect.logWarning("Customer administration details unavailable", {
             cause,
@@ -342,7 +357,8 @@ export const loadAdministrationCustomer = cache(
         )
       ),
       Layer.empty
-    )
+    );
+  }
 );
 
 /** The customer's name for the breadcrumb, or none when the lookup found no customer. */
@@ -351,11 +367,8 @@ export const loadAdministrationCustomerBreadcrumbLabel = cache(
     const lookup = await loadAdministrationCustomer(customerId);
     return Match.value(lookup).pipe(
       Match.discriminatorsExhaustive("kind")({
-        found: ({ customer, readAt }) =>
-          getAdministrationCustomerName(
-            nameAdministrationCustomer(customer, readAt),
-            locale
-          ),
+        found: ({ customer }) =>
+          getAdministrationCustomerName(customer, locale),
         absent: () => undefined,
         unavailable: () => undefined,
       })
@@ -371,15 +384,13 @@ const loadAdministrationOrderList = async (
   range: ReturnType<typeof getAdministrationOrderRange>
 ) => {
   const resolvedRange = await range;
-  return runAdministration(
+  const locale = await getRequestLocale();
+  return runAdministrationService(
     "administration.orders",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listOrders({
-        fromTime: resolvedRange.fromTime,
-        toTime: resolvedRange.toTime,
-        maxRecords: 50,
-      });
+    listPaymentOrders(locale, {
+      fromTime: resolvedRange.fromTime,
+      toTime: resolvedRange.toTime,
+      maxRecords: 50,
     })
   );
 };
@@ -391,16 +402,15 @@ export const loadAdministrationOrdersPage = (
   return { range, result: loadAdministrationOrderList(range) };
 };
 
-export const loadAdministrationOrder = cache((orderId: string) =>
-  runAdministration(
+export const loadAdministrationOrder = cache(async (orderId: string) => {
+  const locale = await getRequestLocale();
+  return runAdministrationService(
     "administration.order",
-    Effect.gen(function* () {
-      const decodedOrderId = yield* decodeNexiOrderRouteId(orderId);
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOrder(decodedOrderId);
-    })
-  )
-);
+    Effect.flatMap(decodeNexiOrderRouteId(orderId), (decodedOrderId) =>
+      loadPaymentOrder(locale, decodedOrderId)
+    )
+  );
+});
 
 const getAdministrationOperationListInput = async (
   searchParams: AdministrationSearchParams
@@ -410,17 +420,15 @@ const loadAdministrationOperationList = async (
   criteria: ReturnType<typeof getAdministrationOperationListInput>
 ) => {
   const query = await criteria;
-  return runAdministration(
+  const locale = await getRequestLocale();
+  return runAdministrationService(
     "administration.operations",
-    Effect.gen(function* () {
-      const administration = yield* AdministrationService;
-      return yield* administration.listOperations({
-        fromTime: query.fromTime,
-        toTime: query.toTime,
-        maxRecords: 100,
-        channel: query.channel,
-        operationType: query.operationType,
-      });
+    listPaymentOperations(locale, {
+      fromTime: query.fromTime,
+      toTime: query.toTime,
+      maxRecords: 100,
+      channel: query.channel,
+      operationType: query.operationType,
     })
   );
 };
@@ -432,13 +440,15 @@ export const loadAdministrationOperationsPage = (
   return { criteria, result: loadAdministrationOperationList(criteria) };
 };
 
-export const loadAdministrationOperation = cache((operationId: string) =>
-  runAdministration(
-    "administration.operation",
-    Effect.gen(function* () {
-      const decodedOperationId = yield* decodeNexiOperationRouteId(operationId);
-      const administration = yield* AdministrationService;
-      return yield* administration.loadOperation(decodedOperationId);
-    })
-  )
+export const loadAdministrationOperation = cache(
+  async (operationId: string) => {
+    const locale = await getRequestLocale();
+    return runAdministrationService(
+      "administration.operation",
+      Effect.flatMap(
+        decodeNexiOperationRouteId(operationId),
+        (decodedOperationId) => loadPaymentOperation(locale, decodedOperationId)
+      )
+    );
+  }
 );

@@ -1,19 +1,13 @@
-import type { PostHogFeatureFlagOverrides } from "@deskohub/analytics-posthog/feature-flags";
-import { Context, Layer } from "effect";
+import { resolveFeatureFlagOverrides } from "@deskohub/workspace-backend/features/feature-flags/backend/feature-flag-overrides";
+import type { PostHogRuntimeConfig } from "@deskohub/workspace-backend/shared/backend/config/posthog.config";
 import { env } from "@/env";
-import { resolveFeatureFlagOverrides } from "@/features/feature-flags/feature-flag-overrides";
-import type { PostHogFeatureFlagDefinitions } from "@/features/feature-flags/generated/contract";
 
-export interface PostHogRuntimeConfigObj {
-  readonly environment: string;
-  readonly featureFlagOverrides?: PostHogFeatureFlagOverrides<PostHogFeatureFlagDefinitions>;
-  readonly ingestHost: string;
-  readonly projectToken?: string;
-  readonly serviceName: string;
-  readonly serviceNamespace: string;
-}
-
-export const postHogRuntimeConfig: PostHogRuntimeConfigObj = {
+/**
+ * The Next.js server's PostHog settings from its validated environment, for
+ * code that needs them synchronously, such as the root layout. Backend
+ * layers read the same variables through `Config` when built.
+ */
+export const postHogRuntimeConfig: PostHogRuntimeConfig = {
   environment: env.VERCEL_ENV,
   featureFlagOverrides: resolveFeatureFlagOverrides(
     env.POSTHOG_FEATURE_FLAG_OVERRIDES
@@ -23,10 +17,3 @@ export const postHogRuntimeConfig: PostHogRuntimeConfigObj = {
   serviceName: env.POSTHOG_SERVICE_NAME,
   serviceNamespace: env.POSTHOG_SERVICE_NAMESPACE,
 };
-
-export class PostHogRuntimeConfig extends Context.Service<
-  PostHogRuntimeConfig,
-  PostHogRuntimeConfigObj
->()("@deskohub-workspace/analytics/PostHogRuntimeConfig") {
-  static Default = Layer.succeed(this, postHogRuntimeConfig);
-}

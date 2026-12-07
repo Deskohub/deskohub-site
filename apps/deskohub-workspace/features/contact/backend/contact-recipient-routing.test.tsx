@@ -1,11 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 
-import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { resendSimulatorAddress, testEmailAddress } from "@deskohub/test-email";
-import { ConfigProvider, Effect, Layer, Logger } from "effect";
-import * as envModule from "@/env";
+import { ConfigProvider, Effect, Layer, Logger, Schema } from "effect";
 import { m } from "@/features/i18n";
-import { WorkspaceEmailLayer } from "@/shared/backend/config/email.config";
 import { workspaceSiteConstants } from "@/shared/utils";
 
 type ResendPayload = {
@@ -27,33 +25,26 @@ mock.module("resend", () => ({
   },
 }));
 
-// The workspace env object is read once at import; route VERCEL_ENV through a
-// switchable override so one file covers Preview and Production.
-let vercelEnv: string | undefined;
-mock.module("@/env", () => ({
-  ...envModule,
-  env: new Proxy(envModule.env, {
-    get: (target, key) =>
-      key === "VERCEL_ENV" && vercelEnv !== undefined
-        ? vercelEnv
-        : Reflect.get(target, key),
-  }),
-}));
+// Staff copies read the deployment stage from Effect config at send time.
+let vercelEnv = "development";
 
 const { ContactService } = await import("./contact.service");
-
-afterAll(() => {
-  vercelEnv = undefined;
-});
+const { WorkspaceEmailLayer } = await import(
+  "@/shared/backend/config/email.config"
+);
 
 beforeEach(() => {
   resendPayloads.length = 0;
 });
 
+const decodeConsoleEmailFacts = Schema.decodeUnknownSync(
+  Schema.Struct({ to: Schema.Array(Schema.String) })
+);
+
 const consoleRecipients = (records: unknown[][]) =>
   records
     .filter(([message]) => message === "Console Email Provider - Sending Email")
-    .map(([, facts]) => (facts as { readonly to: readonly string[] }).to);
+    .map(([, facts]) => decodeConsoleEmailFacts(facts).to);
 
 const submit = (email: string) => {
   const consoleLogs: unknown[][] = [];
@@ -81,7 +72,10 @@ const submit = (email: string) => {
     ),
     Effect.provideService(
       ConfigProvider.ConfigProvider,
-      ConfigProvider.fromUnknown({ EMAIL_API_KEY: "re_test" })
+      ConfigProvider.fromUnknown({
+        EMAIL_API_KEY: "re_test",
+        VERCEL_ENV: vercelEnv,
+      })
     ),
     Effect.runPromise,
     (promise) => promise.then(() => consoleRecipients(consoleLogs))

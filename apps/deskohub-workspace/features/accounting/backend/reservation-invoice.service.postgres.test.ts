@@ -11,30 +11,35 @@ import {
 } from "@deskohub/dotypos";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { toDotyposCustomerBillingDetails } from "@deskohub/workspace-backend/features/accounting/billing-identity";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { InvoiceBuyerAddress } from "@deskohub/workspace-domain/features/accounting/billing-identity";
+import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { asc, eq } from "drizzle-orm";
-import { Deferred, Effect, Layer, Ref } from "effect";
+import { Deferred, Effect, Layer, Ref, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { invoiceNumberCounters, invoices, paymentAttempts } from "@/db/schema";
 import {
   accountingSnapshotKeyIdSchema,
   makeAccountingDocumentSnapshot,
 } from "@/features/accounting/accounting-document-snapshot";
-import {
-  type InvoiceBuyerAddress,
-  toDotyposCustomerBillingDetails,
-} from "@/features/accounting/billing-identity";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import {
   buildCoworkReservationQuote,
   type CoworkReservationQuoteOrder,
 } from "@/features/checkout/checkout-quote.test-utils";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
+import {
+  createReservationAccessCookieCapability,
+  sealReservationAccessCookie,
+} from "@/features/reservation/backend/reservation-access-cookie";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
-import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import {
+  createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
+} from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { temporalInstantToIsoString } from "@/shared/utils/temporal";
 import { recordAccountingDocumentSnapshot } from "./accounting-document-snapshots.test-utils";
 import { AccountingSnapshotKeyService } from "./accounting-snapshot-key.service";
@@ -108,9 +113,11 @@ const createFulfilledReservation = async (
   const dotyposReservationId = DotyposReservationIdSchema.make(
     `synthetic-reservation-${randomUUID()}`
   );
-  const prepared = {
+  const prepared: PreparedCustomerQuote = {
     kind: "cowork",
-    reservation: {
+    reservation: Schema.decodeUnknownSync(
+      normalizedCoworkReservationOrderSchema
+    )({
       kind: "cowork",
       ...coworkOrder,
       date: "2099-01-01",
@@ -118,9 +125,9 @@ const createFulfilledReservation = async (
       email: testEmailAddress("reservation-invoice-service"),
       phone: "+420 700 000 000",
       billing,
-    },
+    }),
     quote: buildCoworkReservationQuote(coworkOrder),
-  } as PreparedCustomerQuote;
+  };
   const at = Temporal.Instant.from(
     temporalInstantToIsoString(Temporal.Now.instant())
   );
@@ -167,13 +174,16 @@ const createFulfilledReservation = async (
             snapshot,
           }).pipe(
             Effect.provide(
-              testAccountingStorage(testDatabase!.layer, keysLayer)
+              testAccountingStorage(
+                requireTestDatabase(testDatabase).layer,
+                keysLayer
+              )
             )
           );
           return reservation.id;
         })
       )
-    ).pipe(Effect.provide(testDatabase!.layer))
+    ).pipe(Effect.provide(requireTestDatabase(testDatabase).layer))
   );
 
   return { reservationId, paymentAttemptId, dotyposCustomerId };
@@ -215,9 +225,12 @@ const runService = <A, E>(
         ReservationInvoiceService.Default.pipe(
           Layer.provide(
             Layer.mergeAll(
-              testAccountingStorage(testDatabase!.layer, keysLayer),
+              testAccountingStorage(
+                requireTestDatabase(testDatabase).layer,
+                keysLayer
+              ),
               WorkspaceReservationRepository.Default.pipe(
-                Layer.provide(testDatabase!.layer)
+                Layer.provide(requireTestDatabase(testDatabase).layer)
               ),
               Layer.mock(DotyposService, {
                 updateCustomerBillingDetails:
@@ -242,16 +255,16 @@ const makeDelivery = () => ({
 
 const readInvoices = (reservationId: WorkspaceReservationId) =>
   Effect.runPromise(
-    testDatabase!.db
-      .select({ invoiceNumber: invoices.invoiceNumber })
+    requireTestDatabase(testDatabase)
+      .db.select({ invoiceNumber: invoices.invoiceNumber })
       .from(invoices)
       .where(eq(invoices.workspaceReservationId, reservationId))
   );
 
 const readCounters = () =>
   Effect.runPromise(
-    testDatabase!.db
-      .select()
+    requireTestDatabase(testDatabase)
+      .db.select()
       .from(invoiceNumberCounters)
       .orderBy(asc(invoiceNumberCounters.numberingYear))
   ).then((rows) => rows.reduce((total, row) => total + row.lastSequence, 0));
@@ -263,7 +276,12 @@ const readIssuedBuyer = (paymentAttemptId: string) =>
         repository.findLiveByPaymentAttemptId(paymentAttemptId)
       ),
       Effect.map((invoice) => invoice?.document.buyer),
-      Effect.provide(testAccountingStorage(testDatabase!.layer, keysLayer))
+      Effect.provide(
+        testAccountingStorage(
+          requireTestDatabase(testDatabase).layer,
+          keysLayer
+        )
+      )
     )
   );
 
@@ -315,8 +333,8 @@ describe.skipIf(!testDatabase)(
         purpose: "personal",
         invoice: "none",
       });
-      const accessToken = await Effect.runPromise(
-        createReservationAccessToken({
+      const accessCookie = await Effect.runPromise(
+        makeInvoiceAccessCookie({
           orderId: fixture.reservationId,
           locale: "en-US",
         })
@@ -326,7 +344,7 @@ describe.skipIf(!testDatabase)(
       const access = {
         orderId: fixture.reservationId,
         locale: "en-US" as const,
-        accessToken,
+        accessCookie,
       };
 
       const before = await runService(
@@ -370,8 +388,8 @@ describe.skipIf(!testDatabase)(
         purpose: "personal",
         invoice: "none",
       });
-      const accessToken = await Effect.runPromise(
-        createReservationAccessToken({
+      const accessCookie = await Effect.runPromise(
+        makeInvoiceAccessCookie({
           orderId: fixture.reservationId,
           locale: "en-US",
         })
@@ -402,7 +420,7 @@ describe.skipIf(!testDatabase)(
               service.createPostOrderInvoice({
                 orderId: fixture.reservationId,
                 locale: "en-US",
-                accessToken,
+                accessCookie,
                 address,
               })
             ),
@@ -429,3 +447,12 @@ describe.skipIf(!testDatabase)(
     });
   }
 );
+
+const makeInvoiceAccessCookie = (
+  input: Parameters<typeof createReservationAccessCookieCapability>[0]
+) =>
+  createReservationAccessCookieCapability(input).pipe(
+    Effect.flatMap((capability) =>
+      sealReservationAccessCookie({ orderId: input.orderId, capability })
+    )
+  );

@@ -1,9 +1,13 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
+import { shareAcrossRequests } from "@deskohub/workspace-backend/shared/share-across-requests";
+import { savedConsentCookieValue } from "@deskohub/workspace-domain/shared/utils/consent-cookie.test-utils";
 import { Cause, Clock, Context, Deferred, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { redirect } from "next/navigation";
 import * as nextServer from "next/server";
-import { savedConsentCookieValue } from "@/shared/testing/consent-cookie.test-utils";
+import { installRuntimeShutdown } from "@/shared/deployment/runtime-lifecycle";
+import { registerVercelRuntimeHost } from "@/shared/deployment/vercel-runtime-host";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 import { CENSORED_LOG_VALUE } from "@/shared/utils/log-classification";
 import {
@@ -11,7 +15,10 @@ import {
   POSTHOG_SESSION_ID_COOKIE,
 } from "@/shared/utils/posthog-session-cookies";
 import * as serverAnalyticsDelivery from "./analytics/analytics-event-delivery.service";
-import { shareAcrossRequests } from "./share-across-requests";
+
+// Instrumentation registers the Vercel host at boot; these runs need it to
+// hand post-response work to `waitUntil`.
+registerVercelRuntimeHost();
 
 const workspaceLogs = captureWorkspaceLogs();
 const logFlushes = spyOn(workspaceLogs.loggerProvider, "forceFlush");
@@ -26,7 +33,11 @@ const ambientHeaders = mock(async () => {
     cookie: `cc_cookie=${consent}; ${POSTHOG_DISTINCT_ID_COOKIE}=ambient-visitor; ${POSTHOG_SESSION_ID_COOKIE}=ambient-session`,
   });
 });
-mock.module("next/headers", () => ({ headers: ambientHeaders }));
+const nextHeaders = await import("next/headers");
+mock.module("next/headers", () => ({
+  ...nextHeaders,
+  headers: ambientHeaders,
+}));
 
 // Callbacks Next.js would run after the response. Outside a request scope,
 // Next's `after` throws instead.
@@ -58,9 +69,9 @@ mock.module("./analytics/analytics-event-delivery.service", () => ({
 }));
 
 const {
-  catchRecoverableCause,
   defineWorkspaceTask,
   findNextControlFlow,
+  NextControlFlowPassthroughLive,
   runWorkspaceEffect,
   runWorkspaceEffectAfterResponse,
   runWorkspaceEffectOrElse,
@@ -590,7 +601,11 @@ describe("catchRecoverableCause", () => {
       Effect.try({ try: () => redirect("/target"), catch: (thrown) => thrown })
     )
   );
-  const recover = catchRecoverableCause(() => Effect.succeed("fallback"));
+  const recover = <A, E>(effect: Effect.Effect<A, E>) =>
+    effect.pipe(
+      catchRecoverableCause(() => Effect.succeed("fallback")),
+      Effect.provide(NextControlFlowPassthroughLive)
+    );
 
   test("answers typed failures and defects", async () => {
     for (const cause of [
@@ -670,6 +685,53 @@ describe("toWorkspaceWebHandler", () => {
 
     expect(logFlushes).toHaveBeenCalledTimes(1);
     expect(serverAnalyticsFlushes).toHaveBeenCalledTimes(1);
+  });
+
+  test("makes a container's shutdown wait for the route's work and the flush after its response", async () => {
+    afterResponse.length = 0;
+    const lifecycleKey = Symbol.for("@deskohub-workspace/runtime-lifecycle");
+    const exits: number[] = [];
+    const shutdown = installRuntimeShutdown({
+      run: (effect) => Effect.runPromise(effect),
+      exit: (code) => {
+        exits.push(code);
+      },
+      signals: [],
+    });
+    const routeReleased = Promise.withResolvers<void>();
+    const flushReleased = Promise.withResolvers<void>();
+    logFlushes.mockImplementationOnce(() => flushReleased.promise);
+    const handler = toWorkspaceWebHandler(
+      HttpRouter.add(
+        "GET",
+        "/draining",
+        Effect.promise(() => routeReleased.promise).pipe(
+          Effect.as(HttpServerResponse.text("served"))
+        )
+      )
+    );
+
+    try {
+      const response = handler(request("/draining", "ada"));
+      const stopped = shutdown();
+      await Bun.sleep(20);
+      expect(exits).toEqual([]);
+
+      routeReleased.resolve();
+      expect(await (await response).text()).toBe("served");
+      const sent = sendResponse();
+      await Bun.sleep(20);
+      expect(exits).toEqual([]);
+
+      flushReleased.resolve();
+      await sent;
+      await stopped;
+      expect(exits).toEqual([0]);
+    } finally {
+      routeReleased.resolve();
+      flushReleased.resolve();
+      Reflect.deleteProperty(globalThis, lifecycleKey);
+    }
   });
 
   test("keeps each of several concurrent requests' services its own over one shared build", async () => {

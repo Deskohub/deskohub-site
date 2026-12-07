@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { parsePhoneNumber } from "@deskohub/phone-number";
 import { testEmailAddress } from "@deskohub/test-email";
+import { getPaymentCustomer } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-customer";
 import { Option } from "effect";
-import { getPaymentCustomer } from "./payment-customer";
 
 const testEmailAddressForAda = testEmailAddress("ada");
 

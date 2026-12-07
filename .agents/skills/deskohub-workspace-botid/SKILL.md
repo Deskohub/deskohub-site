@@ -10,7 +10,8 @@ BotID is a production-only application control. Every Workspace preview sits beh
 ## Where it lives
 
 - `apps/deskohub-workspace/shared/bot-protection/bot-protection.policy.js`: the shared enforcement policy, `VERCEL_ENV === "production"`. Client, build, and server code all go through it.
-- `instrumentation-client.ts`: `initBotId` with the `protect` path list, gated on `NEXT_PUBLIC_VERCEL_ENV`.
+- `instrumentation-client.ts`: `initBotId`, gated on `NEXT_PUBLIC_VERCEL_ENV`.
+- `shared/bot-protection/protected-routes.ts`: the `protect` path list. A Server Action posts to the page that invokes it, so a new page that reuses a protected action, such as a new booking form, needs its own entry; without one BotID rejects every submission from that page as an unverified bot.
 - `next.config.mjs`: `withBotId` rewrites, gated on `VERCEL_ENV`.
 - `shared/backend/bot-protection/bot-protection.service.ts`: `BotProtectionService` and its `verifyHuman`, which calls `checkBotId()`.
 - `shared/bot-protection/customer-agents.ts`: `customerAgentNames`, the Vercel verified-bot names of agents acting for a customer.

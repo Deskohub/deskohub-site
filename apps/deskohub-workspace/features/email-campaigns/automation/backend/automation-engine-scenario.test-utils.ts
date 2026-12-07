@@ -1,4 +1,5 @@
 import {
+  DotyposBranchIdSchema,
   DotyposCloudIdSchema,
   type DotyposCustomer,
   type DotyposCustomerId,
@@ -15,7 +16,16 @@ import { makeEmailProviderFake } from "@deskohub/email/testing";
 import { testEmailAddress } from "@deskohub/test-email";
 import { emailAutomationTickMinutes } from "@deskohub/workspace-admin-api";
 import { eq, sql } from "drizzle-orm";
-import { Deferred, Effect, Fiber, Layer, Option, Result, Struct } from "effect";
+import {
+  Array as Arr,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Result,
+  Struct,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase, WorkspaceTransaction } from "@/db/database.service";
 import {
@@ -23,7 +33,10 @@ import {
   customerMarketingConsents,
   workspaceReservations,
 } from "@/db/schema";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import {
+  type CustomerAccountId,
+  customerAccountIdSchema,
+} from "@/features/account/customer-account";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
 import { PassReminderReads } from "@/features/passes/backend/pass-reminder-reads.service";
 import { ReservationActivitySweep } from "@/features/reservation/backend/reservation-activity-sweep.service";
@@ -40,6 +53,7 @@ import {
   type CancellationEventRetraction,
   retractCancellationEvent,
 } from "@/shared/backend/customer-events/customer-event-retraction";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import type {
   WorkspacePostgresSuiteDatabase,
@@ -95,13 +109,16 @@ import { makeSweepPageHandler } from "./sweep-page";
 // ---------------------------------------------------------------------------
 // Dotypos
 
+const engineDotyposMethods = [
+  "getCustomersByIds",
+  "getReservationsByIds",
+  "listReservationsPage",
+  "listReservations",
+  "listActiveReservationsPage",
+] as const satisfies readonly DotyposOperation[];
+
 /** The Dotypos read operations the engine uses. */
-export type EngineDotyposMethod =
-  | "getCustomersByIds"
-  | "getReservationsByIds"
-  | "listReservationsPage"
-  | "listReservations"
-  | "listActiveReservationsPage";
+export type EngineDotyposMethod = (typeof engineDotyposMethods)[number];
 
 /** A failure a Dotypos read can return: a network error or an HTTP status. */
 export type EngineDotyposFailure = DotyposReadFailure;
@@ -115,18 +132,10 @@ export type EngineDotyposRequestHook = (request: {
   readonly ids?: readonly string[];
 }) => Effect.Effect<void, EngineDotyposFailure>;
 
-const engineDotyposMethods = [
-  "getCustomersByIds",
-  "getReservationsByIds",
-  "listReservationsPage",
-  "listReservations",
-  "listActiveReservationsPage",
-] as const satisfies readonly EngineDotyposMethod[];
-
 const isEngineDotyposMethod = (
   operation: DotyposOperation
 ): operation is EngineDotyposMethod =>
-  (engineDotyposMethods as readonly DotyposOperation[]).includes(operation);
+  engineDotyposMethods.some((method) => method === operation);
 
 /**
  * A Dotypos fake whose customers and visits tests change between
@@ -135,9 +144,13 @@ const isEngineDotyposMethod = (
  * test can gate, delay or fail requests.
  */
 export const makeEngineDotypos = () => {
-  const calls = Object.fromEntries(
-    engineDotyposMethods.map((method) => [method, 0])
-  ) as Record<EngineDotyposMethod, number>;
+  const calls = {
+    getCustomersByIds: 0,
+    getReservationsByIds: 0,
+    listReservationsPage: 0,
+    listReservations: 0,
+    listActiveReservationsPage: 0,
+  } satisfies Record<EngineDotyposMethod, number>;
   let hook: EngineDotyposRequestHook | undefined;
   const gates: Array<{
     readonly method: EngineDotyposMethod | "any";
@@ -255,19 +268,18 @@ export type EngineDotypos = ReturnType<typeof makeEngineDotypos>;
 export const engineProfile = (
   id: DotyposCustomerId,
   overrides: Partial<DotyposCustomer> = {}
-) =>
-  ({
-    id,
-    _cloudId: DotyposCloudIdSchema.make("automation-engine-cloud"),
-    firstName: "Test",
-    email: testEmailAddress(id.slice(-48)),
-    points: "0",
-    flags: "0",
-    display: true,
-    deleted: false,
-    tags: [],
-    ...overrides,
-  }) as DotyposCustomer;
+): DotyposCustomer => ({
+  id,
+  _cloudId: DotyposCloudIdSchema.make("automation-engine-cloud"),
+  firstName: "Test",
+  email: testEmailAddress(id.slice(-48)),
+  points: "0",
+  flags: "0",
+  display: true,
+  deleted: false,
+  tags: [],
+  ...overrides,
+});
 
 // ---------------------------------------------------------------------------
 // Resend
@@ -511,10 +523,12 @@ export const makeEngineFixtures = (
 ) => {
   const { db } = database;
   const created = {
-    reservations: [] as WorkspaceReservationId[],
-    events: [] as CustomerEventId[],
-    consents: [] as DotyposCustomerId[],
-    accounts: [] as CustomerAccountId[],
+    reservations: Arr.empty<WorkspaceReservationId>(),
+    events: Arr.empty<CustomerEventId>(),
+    consents: Arr.empty<DotyposCustomerId>(),
+    accounts: Arr.empty<CustomerAccountId>(),
+    campaigns: Arr.empty<string>(),
+    passes: Arr.empty<string>(),
   };
   const dotyposReservationId = (id: WorkspaceReservationId) =>
     DotyposReservationIdSchema.make(`${id}-dotypos`);
@@ -599,17 +613,24 @@ export const makeEngineFixtures = (
       readonly status?: "CONFIRMED" | "CANCELLED";
     }
   ) => {
-    const existing = dotypos.reservations.get(dotyposReservationId(id));
-    dotypos.reservations.set(dotyposReservationId(id), {
-      id: dotyposReservationId(id),
-      _branchId: "automation-entry-branch",
-      _cloudId: "automation-entry-cloud",
-      _customerId: visit.customer ?? existing?._customerId ?? "",
+    const reservationId = dotyposReservationId(id);
+    const existing = dotypos.reservations.get(reservationId);
+    const customer = visit.customer ?? existing?._customerId;
+    const reservation = {
+      id: reservationId,
+      _branchId: DotyposBranchIdSchema.make("automation-entry-branch"),
+      _cloudId: DotyposCloudIdSchema.make("automation-entry-cloud"),
       startDate: visit.startsAt.toString(),
       endDate: visit.endsAt.toString(),
       seats: "1",
       status: visit.status ?? "CONFIRMED",
-    } as DotyposReservation);
+    } satisfies DotyposReservation;
+    dotypos.reservations.set(
+      reservationId,
+      customer === undefined
+        ? reservation
+        : { ...reservation, _customerId: customer }
+    );
   };
 
   /** Cancels a visit in Dotypos only, keeping its times. */
@@ -730,8 +751,9 @@ export const makeEngineFixtures = (
   }) => {
     let customerAccountId: CustomerAccountId | null = null;
     if (input.kind === "account-created") {
-      customerAccountId =
-        `${prefix}-account-${created.accounts.length}` as CustomerAccountId;
+      customerAccountId = customerAccountIdSchema.make(
+        `${prefix}-account-${created.accounts.length}`
+      );
       created.accounts.push(customerAccountId);
       await Effect.runPromise(
         workspaceFixtures(db).customerAccount({
@@ -753,12 +775,215 @@ export const makeEngineFixtures = (
         })
         .returning({ id: customerEvents.id })
     );
-    created.events.push(event!.id);
-    return event!.id;
+    const { id } = requireValue(event, "inserted customer event");
+    created.events.push(id);
+    return id;
+  };
+
+  /**
+   * A one-off campaign email to `customer`, dispatched at `at`: `sent` (by
+   * default) in a batch requested then, or still `pending`, in a requested
+   * batch unless `batched` is false. The campaign is Sent once its email
+   * was, Sending while it's pending.
+   */
+  const deliverOneOffCampaign = async (input: {
+    readonly customer: DotyposCustomerId;
+    readonly at: Temporal.Instant;
+    readonly purpose?: "marketing" | "operational";
+    readonly status?: "sent" | "pending" | "failed";
+    readonly batched?: boolean;
+    readonly campaignStatus?: "sent" | "sending" | "failed";
+  }) => {
+    const { pool } = database;
+    const id = `${prefix}-one-off-${created.campaigns.length}`;
+    created.campaigns.push(id);
+    const status = input.status ?? "sent";
+    await pool.query(
+      `insert into email_campaigns (id, title, purpose, template_key, status)
+       values ($1, 'One-off', $2, 'workspace', $3)`,
+      [
+        id,
+        input.purpose ?? "marketing",
+        input.campaignStatus ?? (status === "pending" ? "sending" : "sent"),
+      ]
+    );
+    await pool.query(
+      `insert into email_campaign_sends (id, campaign_id, audience_filter, content_hash, created_at)
+       values ($1, $1, '{"_tag":"Group","operator":"and","filters":[]}', 'hash', $2)`,
+      [id, input.at.toString()]
+    );
+    await pool.query(
+      `insert into email_campaign_recipients (send_id, dotypos_customer_id, locale, status, status_updated_at)
+       values ($1, $2, 'cs-CZ', $3, $4)`,
+      [id, input.customer, status, input.at.toString()]
+    );
+    if (input.batched ?? true) {
+      await pool.query(
+        `insert into email_campaign_delivery_batches (send_id, delivery_attempt, batch_index, dotypos_customer_ids, payload_hash, status, requested_at, settled_at)
+         values ($1, 1, 0, $2, 'hash', $3, $4, case when $3 = 'requested' then null else $4::timestamptz end)`,
+        [
+          id,
+          [input.customer],
+          status === "pending" ? "requested" : "accepted",
+          input.at.toString(),
+        ]
+      );
+    }
+    return id;
+  };
+
+  /**
+   * A complimentary pass held by `customer`'s account, linked to them (and
+   * created) on first use, valid from `validFrom` until `validUntil`
+   * (Prague dates). An Entry pack has 5 entries, all of them used when
+   * `depleted`.
+   */
+  const holdPass = async (input: {
+    readonly customer: DotyposCustomerId;
+    readonly kind: "entry-pack" | "unlimited";
+    readonly validFrom: string;
+    readonly validUntil: string;
+    readonly depleted?: boolean;
+  }) => {
+    const { pool } = database;
+    const linked = await pool.query<{ id: CustomerAccountId }>(
+      "select id from customer_accounts where dotypos_customer_id = $1",
+      [input.customer]
+    );
+    const holder =
+      linked.rows[0]?.id ??
+      (await Effect.runPromise(
+        workspaceFixtures(db).customerAccount({
+          linkedCustomer: input.customer,
+        })
+      ));
+    if (linked.rows.length === 0) created.accounts.push(holder);
+    const passId = crypto.randomUUID();
+    created.passes.push(passId);
+    await pool.query(
+      `insert into orders (id, kind, dotypos_customer_id, payment_state, fulfillment_state, fulfilled_at)
+       values ($1, 'pass-purchase', $2, 'complimentary', 'fulfilled', now())`,
+      [passId, input.customer]
+    );
+    await pool.query(
+      `insert into pass_purchases (id, buyer_account_id, holder_account_id, product, tier,
+         entry_count, unlimited_coffee, status, valid_from, valid_until, quote, locale, created_at)
+       values ($1, $2, $2, $3, 'open-space',
+         case when $3 = 'entry-pack' then 5 end,
+         case when $3 = 'unlimited' then false end, 'active',
+         $4, $5, '{}', 'en-US', now())`,
+      [passId, holder, input.kind, input.validFrom, input.validUntil]
+    );
+    for (const day of input.depleted ? [0, 1, 2, 3, 4] : []) {
+      const date = Temporal.PlainDate.from(input.validFrom).add({ days: day });
+      const reservation = await Effect.runPromise(
+        workspaceFixtures(db).reservation({
+          customer: input.customer,
+          stage: {
+            reservation: "confirmed",
+            payment: "paid",
+            fulfillment: "fulfilled",
+          },
+          at: Temporal.Instant.from(`${date}T08:00:00Z`),
+        })
+      );
+      created.reservations.push(reservation.id);
+      await pool.query(
+        "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1, $2, $3, 'consumed')",
+        [reservation.id, passId, date.toString()]
+      );
+    }
+    return passId;
+  };
+
+  /** Makes `reservationId`'s active payment attempt `attempt`. */
+  const settleReservation = async (
+    reservationId: WorkspaceReservationId,
+    attempt: {
+      readonly id: string;
+      readonly provider: "nexi" | "internal";
+      readonly amountValue: number;
+    }
+  ) => {
+    const { pool } = database;
+    await pool.query(
+      `insert into payment_attempts (id, order_id, workspace_reservation_id, provider,
+         provider_order_id, state, amount_value, amount_exponent, currency)
+       values ($1, $2, $2, $3, $4, 'paid', $5, 2, 'CZK')`,
+      [
+        attempt.id,
+        reservationId,
+        attempt.provider,
+        attempt.provider === "nexi" ? `order-${attempt.id}` : null,
+        attempt.amountValue,
+      ]
+    );
+    await pool.query(
+      "update workspace_reservations set active_payment_attempt_id = $2 where id = $1",
+      [reservationId, attempt.id]
+    );
+  };
+
+  /** Pays `reservationId` by its own order: a paid card attempt it keeps. */
+  const payIndividually = (reservationId: WorkspaceReservationId) =>
+    settleReservation(reservationId, {
+      id: `${reservationId}-card`,
+      provider: "nexi",
+      amountValue: 29000,
+    });
+
+  /**
+   * Funds `reservationId` from an Entry pack `customer` holds for its visit
+   * date only: a consumed entry claim and the zero-amount internal attempt
+   * that marks it paid.
+   */
+  const payFromEntryPack = async (input: {
+    readonly reservationId: WorkspaceReservationId;
+    readonly customer: DotyposCustomerId;
+    readonly date: string;
+  }) => {
+    const passId = await holdPass({
+      customer: input.customer,
+      kind: "entry-pack",
+      validFrom: input.date,
+      validUntil: Temporal.PlainDate.from(input.date)
+        .add({ days: 1 })
+        .toString(),
+    });
+    await database.pool.query(
+      "insert into pass_entry_claims (reservation_id, pass_id, date, status) values ($1, $2, $3, 'consumed')",
+      [input.reservationId, passId, input.date]
+    );
+    await settleReservation(input.reservationId, {
+      id: `${input.reservationId}-entry`,
+      provider: "internal",
+      amountValue: 0,
+    });
   };
 
   const cleanup = async () => {
     const { pool } = database;
+    await pool.query("delete from pass_entry_claims where pass_id = any($1)", [
+      created.passes,
+    ]);
+    await pool.query("delete from pass_purchases where id = any($1)", [
+      created.passes,
+    ]);
+    await pool.query("delete from orders where id = any($1)", [created.passes]);
+    await pool.query(
+      "delete from email_campaign_delivery_batches where send_id = any($1)",
+      [created.campaigns]
+    );
+    await pool.query(
+      "delete from email_campaign_recipients where send_id = any($1)",
+      [created.campaigns]
+    );
+    await pool.query("delete from email_campaign_sends where id = any($1)", [
+      created.campaigns,
+    ]);
+    await pool.query("delete from email_campaigns where id = any($1)", [
+      created.campaigns,
+    ]);
     // Events the sweep recorded for this prefix's reservations.
     const { rows } = await pool.query<{ id: CustomerEventId }>(
       "select id from customer_events where workspace_reservation_id = any($1) or dotypos_customer_id like $2",
@@ -803,6 +1028,10 @@ export const makeEngineFixtures = (
     restoreInWorkspace,
     holdRestoreInWorkspace,
     recordEvent,
+    deliverOneOffCampaign,
+    holdPass,
+    payIndividually,
+    payFromEntryPack,
     cleanup,
     created,
   };
@@ -927,7 +1156,7 @@ export const makeAutomationEngineScenario = async (input: {
     /** Moves failed deliveries whose retry delay has passed back onto the queue. */
     const release = (at: Temporal.Instant) => {
       for (let index = 0; index < delayed.length; ) {
-        const entry = delayed[index]!;
+        const entry = requireValue(delayed[index], "delayed queue message");
         if (Temporal.Instant.compare(entry.availableAt, at) <= 0) {
           queue.redeliver(entry.message);
           delayed.splice(index, 1);
@@ -1177,7 +1406,10 @@ export const makeAutomationEngineScenario = async (input: {
            as pending`,
       [at.toString(), automationTickAtOrBefore(at).toString()]
     );
-    return rows[0]!.pending || queue.pending().length > 0;
+    return (
+      requireValue(rows[0], "pending-work query row").pending ||
+      queue.pending().length > 0
+    );
   };
 
   /**
@@ -1324,6 +1556,13 @@ export const makeAutomationEngineScenario = async (input: {
           [campaignId]
         )
       ).rows,
+    claims: async (campaignId: CampaignId) =>
+      (
+        await pool.query(
+          "select * from email_campaign_automation_customer_claims where campaign_id = $1 order by dotypos_customer_id",
+          [campaignId]
+        )
+      ).rows,
     events: async (ids: readonly string[]) =>
       (
         await pool.query(
@@ -1335,6 +1574,11 @@ export const makeAutomationEngineScenario = async (input: {
 
   const cleanup = async () => {
     await resetUnits();
+    // Claims outlive their runs' endings, so they go before the campaigns.
+    await pool.query(
+      "delete from email_campaign_automation_customer_claims where campaign_id = any($1)",
+      [kit.campaignIds]
+    );
     await kit.cleanup();
     await fixtures.cleanup();
   };

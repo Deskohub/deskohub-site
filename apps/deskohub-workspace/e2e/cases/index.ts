@@ -58,13 +58,55 @@ import { makeReservationLinkE2ECases } from "./reservation-links";
 import { assertReservationReplacement } from "./reservation-reuse";
 import { makeReservationUrlStateE2ECases } from "./reservation-url-state";
 import { planSignedOutVerificationCase } from "./signed-out-verification";
+import { makeTableE2ECases, type TableE2EPreparation } from "./table";
 
 export type WorkspaceE2EPreparation = {
   readonly customerDiscountGroup: E2EDotyposDiscountGroup;
   readonly discounts: DiscountAvailabilityE2EPreparation;
   readonly meetingRoom: MeetingRoomE2EPreparation;
   readonly office: OfficeE2EPreparation | undefined;
+  readonly table: TableE2EPreparation | undefined;
 };
+
+export const makePublicSiteWorkspaceE2ECases = (
+  config: WorkspaceE2EConfig
+): readonly WorkspaceE2ECase[] => [
+  {
+    checkoutStates: [],
+    execute: ({ openSession, runStep }) =>
+      assertLocaleSwitcher({ config, openSession, runStep }).pipe(
+        Effect.mapError((cause) =>
+          toWorkspaceE2EError("run locale switch e2e case", cause)
+        )
+      ),
+    id: "locale-switch",
+    timeoutMs: config.timeouts.localeCase,
+  },
+  ...localeSmokeLocales.map(
+    (locale): WorkspaceE2ECase => ({
+      checkoutStates: [],
+      execute: ({ openSession, runStep }) =>
+        assertLocaleSmoke({ config, locale, openSession, runStep }).pipe(
+          Effect.mapError((cause) =>
+            toWorkspaceE2EError(`run ${locale} locale smoke e2e case`, cause)
+          )
+        ),
+      id: localeSmokeCaseId(locale),
+      timeoutMs: config.timeouts.localeCase,
+    })
+  ),
+  {
+    checkoutStates: [],
+    execute: ({ openSession, runStep }) =>
+      assertContactForm({ config, openSession, runStep }).pipe(
+        Effect.mapError((cause) =>
+          toWorkspaceE2EError("run contact form e2e case", cause)
+        )
+      ),
+    id: "contact-form",
+    timeoutMs: config.timeouts.contactCase,
+  },
+];
 
 export const makeWorkspaceE2ECases = ({
   allocation,
@@ -110,44 +152,7 @@ export const makeWorkspaceE2ECases = ({
         }
       );
       const cases: WorkspaceE2ECase[] = [
-        {
-          checkoutStates: [],
-          execute: ({ openSession, runStep }) =>
-            assertLocaleSwitcher({ config, openSession, runStep }).pipe(
-              Effect.mapError((cause) =>
-                toWorkspaceE2EError("run locale switch e2e case", cause)
-              )
-            ),
-          id: "locale-switch",
-          timeoutMs: config.timeouts.localeCase,
-        },
-        ...localeSmokeLocales.map(
-          (locale): WorkspaceE2ECase => ({
-            checkoutStates: [],
-            execute: ({ openSession, runStep }) =>
-              assertLocaleSmoke({ config, locale, openSession, runStep }).pipe(
-                Effect.mapError((cause) =>
-                  toWorkspaceE2EError(
-                    `run ${locale} locale smoke e2e case`,
-                    cause
-                  )
-                )
-              ),
-            id: localeSmokeCaseId(locale),
-            timeoutMs: config.timeouts.localeCase,
-          })
-        ),
-        {
-          checkoutStates: [],
-          execute: ({ openSession, runStep }) =>
-            assertContactForm({ config, openSession, runStep }).pipe(
-              Effect.mapError((cause) =>
-                toWorkspaceE2EError("run contact form e2e case", cause)
-              )
-            ),
-          id: "contact-form",
-          timeoutMs: config.timeouts.contactCase,
-        },
+        ...makePublicSiteWorkspaceE2ECases(config),
       ];
       let nextDateIndex = 0;
 
@@ -407,6 +412,7 @@ export const makeWorkspaceE2ECases = ({
             discounts: discountPreparation,
             meetingRoom: preparation.meetingRoom,
             office: preparation.office,
+            table: preparation.table,
           },
         }))
       );
@@ -417,6 +423,15 @@ export const makeWorkspaceE2ECases = ({
           datasourceConfig,
           flowStates,
           preparation: preparation.office,
+        }))
+      );
+
+      cases.push(
+        ...(yield* makeTableE2ECases({
+          config,
+          datasourceConfig,
+          flowStates,
+          preparation: preparation.table,
         }))
       );
 

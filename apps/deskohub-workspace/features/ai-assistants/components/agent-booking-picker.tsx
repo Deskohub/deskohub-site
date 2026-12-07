@@ -2,8 +2,12 @@
 
 import { type MouseEvent, type ReactNode, useId, useState } from "react";
 import type { Locale } from "@/features/i18n";
-import { Dialog, DialogContent } from "@/shared/components/ui/dialog";
-import { Sheet, SheetContent } from "@/shared/components/ui/sheet";
+import { Dialog } from "@/shared/components/ui/dialog";
+import {
+  PaperDialogContent,
+  PaperSheetContent,
+} from "@/shared/components/ui/paper-surfaces";
+import { Sheet } from "@/shared/components/ui/sheet";
 import { AgentBookingPickerContent } from "./agent-booking-picker-content";
 
 /** Below Tailwind's `sm` breakpoint the picker opens as a bottom sheet. */
@@ -69,24 +73,20 @@ export function AgentBookingPicker({
         {
           dialog: (
             <Dialog onOpenChange={setOpen} open={open}>
-              <DialogContent
-                {...contentProps}
-                className="max-w-xl rounded-[1.375rem] border-white/20 bg-[#fbf8f3] p-7"
-              >
+              <PaperDialogContent {...contentProps} className="max-w-xl">
                 <AgentBookingPickerContent locale={locale} />
-              </DialogContent>
+              </PaperDialogContent>
             </Dialog>
           ),
           sheet: (
             <Sheet onOpenChange={setOpen} open={open}>
-              <SheetContent
+              <PaperSheetContent
                 {...contentProps}
-                className="rounded-t-3xl border-0 bg-[#fbf8f3] px-4.5 pb-[max(1.625rem,env(safe-area-inset-bottom))]"
                 onSwipeDismiss={() => setOpen(false)}
                 side="bottom"
               >
                 <AgentBookingPickerContent locale={locale} />
-              </SheetContent>
+              </PaperSheetContent>
             </Sheet>
           ),
         }[layout]

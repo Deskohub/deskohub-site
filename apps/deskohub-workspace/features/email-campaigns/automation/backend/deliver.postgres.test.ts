@@ -15,10 +15,15 @@ import {
   getUnlimitedRenewalPath,
 } from "@/features/passes/routes";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { getWorkspaceCanonicalUrl } from "@/shared/utils/site-constants";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
-import { deleteAutomatedCampaigns } from "../../backend/email-campaigns.test-utils";
+import {
+  deleteAutomatedCampaigns,
+  passReminderEmailDocumentFixture,
+  seedPublishedEmail,
+} from "../../backend/email-campaigns.test-utils";
 import type { CampaignId } from "../../campaign-identifiers";
 import type { AutomationWorkUnitId } from "../automation-identifiers";
 import {
@@ -99,7 +104,8 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
   const seedPassReminder = async (
     kind: "entry-pack" | "unlimited" = "entry-pack",
     count = 1,
-    deskLabel?: string
+    deskLabel?: string,
+    policies: Parameters<typeof sendOnlyFlow>[1] = {}
   ) => {
     const customer = customerId(crypto.randomUUID());
     const account = customerAccountIdSchema.make(crypto.randomUUID());
@@ -119,14 +125,22 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
        values ($1, 'hash', 'en-US', '2026-01-01T00:00:00Z')`,
       [customer]
     );
+    const published = await seedPublishedEmail(db, {
+      title: `Synthetic ${kind} reminder`,
+      document: passReminderEmailDocumentFixture(
+        kind === "entry-pack" ? "entry-pack-expiring" : "unlimited-ending"
+      ),
+    });
     const seeded = await seedAutomation({
       purpose: "marketing",
       flow: sendOnlyFlow(
         kind === "entry-pack"
           ? { _tag: "EntryPackExpiring" }
-          : { _tag: "UnlimitedEnding" }
+          : { _tag: "UnlimitedEnding" },
+        policies
       ),
-      text: "Generic automation copy must never be sent",
+      emailId: published.emailId,
+      frozenEmailVersionId: published.versionId,
     });
     const passIds = Array.from({ length: count }, () =>
       orderIdSchema.make(crypto.randomUUID())
@@ -264,7 +278,9 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       expect(request?.payload).toContain("Synthetic Holder");
       expect(request?.payload).toContain("List-Unsubscribe");
       expect(request?.payload).not.toContain("Generic automation copy");
-      const passId = passIds.find((id) => id === row.trigger_pass_id)!;
+      const passId = requireValue(
+        passIds.find((id) => id === row.trigger_pass_id)
+      );
       expect(request?.payload).toContain(
         getWorkspaceCanonicalUrl(getEntryPackBookingPath("en-US", passId))
       );
@@ -289,9 +305,30 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     await engine.drain(startedAt);
     const [request] = engine.resend.requests();
     expect(request?.payload).toContain(
-      getWorkspaceCanonicalUrl(getUnlimitedRenewalPath("en-US", passId!))
+      getWorkspaceCanonicalUrl(
+        getUnlimitedRenewalPath("en-US", requireValue(passId))
+      )
     );
     expect(request?.payload).not.toContain(deskLabel);
+  });
+
+  test("Unlimited reminders render the conditional desk block for a Reserved Desk holder", async () => {
+    const {
+      engine,
+      passIds: [passId],
+    } = await seedPassReminder("unlimited", 1, "Desk 14");
+    await pool.query(
+      "update pass_purchases set tier = 'reserved-desk', unlimited_coffee = null where id = $1",
+      [passId]
+    );
+    await engine.tick(startedAt);
+    const [request] = engine.resend.requests();
+    expect(request?.payload).toContain("Desk 14");
+    expect(request?.payload).toContain(
+      getWorkspaceCanonicalUrl(
+        getUnlimitedRenewalPath("en-US", requireValue(passId))
+      )
+    );
   });
 
   test.each(["sent", "skipped"] as const)(
@@ -352,6 +389,31 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     expect(outcomesOf(await runsOf(campaignId))).toEqual({
       [customer]: ["ended", "withdrawn", null],
     });
+  });
+
+  test("a reminder withdrawn on its first request releases its once-per-customer claim", async () => {
+    const { campaignId, customer, engine } = await seedPassReminder(
+      "entry-pack",
+      1,
+      undefined,
+      { oncePerCustomer: true }
+    );
+    engine.dotypos.onRequest(({ method }) =>
+      method === "getCustomersByIds" &&
+      engine.dotypos.calls.getCustomersByIds === 2
+        ? TestClock.adjust("2 seconds")
+        : Effect.void
+    );
+    await engine.tick(Temporal.Instant.from("2026-10-26T22:59:59Z"));
+    expect(engine.resend.requests()).toEqual([]);
+    expect(outcomesOf(await runsOf(campaignId))).toEqual({
+      [customer]: ["ended", "withdrawn", null],
+    });
+    const { rows } = await pool.query(
+      "select 1 from email_campaign_automation_customer_claims where campaign_id = $1",
+      [campaignId]
+    );
+    expect(rows).toEqual([]);
   });
 
   test("withdraws an Entry Pack that expires while its first request is being checked", async () => {
@@ -604,17 +666,25 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       [account]: ["ended", "sent", null],
       [outside]: ["ended", "skipped", "outside-test-domain"],
     });
-    expect(runs.get(booked)!.events).toEqual(["send-queued", "sent"]);
-    expect(runs.get(outside)!.events).toEqual(["send-queued", "skipped"]);
-    expect(runs.get(dotyposCancelled)!.events).toEqual(["withdrawn"]);
-    const deferred = runs.get(extended)!;
+    expect(requireValue(runs.get(booked)).events).toEqual([
+      "send-queued",
+      "sent",
+    ]);
+    expect(requireValue(runs.get(outside)).events).toEqual([
+      "send-queued",
+      "skipped",
+    ]);
+    expect(requireValue(runs.get(dotyposCancelled)).events).toEqual([
+      "withdrawn",
+    ]);
+    const deferred = requireValue(runs.get(extended));
     expect(deferred).toMatchObject({
       phase: "waiting",
       work_unit_id: null,
       send_id: null,
       events: ["deferred"],
     });
-    expect(new Date(deferred.due_at!).toISOString()).toBe(
+    expect(new Date(requireValue(deferred.due_at)).toISOString()).toBe(
       new Date(startedAt.add({ minutes: 15 }).epochMilliseconds).toISOString()
     );
     const {
@@ -634,7 +704,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
     expect(unit).toMatchObject({ status: "done" });
     expect(engine.resend.requests()).toMatchObject([
       {
-        key: `email-campaign:${unit!.send_id}:attempt-1:batch-0`,
+        key: `email-campaign:${requireValue(unit).send_id}:attempt-1:batch-0`,
         to: expect.arrayContaining([
           testEmailAddress(booked),
           testEmailAddress(account),
@@ -646,7 +716,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       rows: [send],
     } = await pool.query(
       "select s.completed_at, s.automation_version_id, c.status from email_campaign_sends s join email_campaigns c on c.id = s.campaign_id where s.id = $1",
-      [unit!.send_id]
+      [requireValue(unit).send_id]
     );
     expect(send.completed_at).not.toBeNull();
     expect(send.automation_version_id).toBe(seeded.versionId);
@@ -763,7 +833,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       [restored]: ["ended", "withdrawn", null],
       [cancelledAgain]: ["ended", "withdrawn", null],
     });
-    expect(runs.get(startedLater)!.events).toEqual(["deferred"]);
+    expect(requireValue(runs.get(startedLater)).events).toEqual(["deferred"]);
   });
 
   test("a refused first request ends the runs failed / delivery-refused", async () => {
@@ -923,7 +993,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       engine.resend.respondWith(() => "accept");
       const [killed] = await unitsOf(seeded.campaignId);
       expect(killed).toMatchObject({ status: "claimed" });
-      expect(killed!.send_id).not.toBeNull();
+      expect(requireValue(killed).send_id).not.toBeNull();
       const verified = engine.dotypos.calls.getReservationsByIds;
       expect(verified).toBe(1);
 
@@ -973,7 +1043,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
         rows: [settled],
       } = await pool.query(
         "select c.status, s.completed_at from email_campaign_sends s join email_campaigns c on c.id = s.campaign_id where s.id = $1",
-        [killed!.send_id]
+        [requireValue(killed).send_id]
       );
       expect(settled.status).toBe(
         {
@@ -985,7 +1055,7 @@ describe.skipIf(!database)("deliver units on disposable Postgres", () => {
       );
       expect(settled.completed_at).not.toBeNull();
       const keys = engine.resend.requests().map(({ key }) => key);
-      const killedKey = `email-campaign:${killed!.send_id}:attempt-1:batch-0`;
+      const killedKey = `email-campaign:${requireValue(killed).send_id}:attempt-1:batch-0`;
       expect(keys.filter((key) => key === killedKey)).toHaveLength(2);
       // One email per recipient, even when the provider had accepted it.
       expect(engine.resend.mailed().sort()).toEqual(

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
+import assert from "node:assert/strict";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect } from "effect";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
@@ -14,7 +16,6 @@ import { unlimitedAccessTokenQueryParam } from "@/features/passes/unlimited-acce
 import { indexNowKeyPathname } from "@/features/public-pages";
 import { referralCodeCookieName } from "@/features/referrals/referral-code-cookie";
 import { getReservationAccessCookieName } from "@/features/reservation/backend/reservation-access-cookie";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import { reservationAccessTokenQueryParam } from "@/features/reservation/reservation-access-token";
 import { runCommand } from "@/scripts/shared/command";
@@ -73,8 +74,17 @@ const inspectedResponses = (result: { readonly stdout: string }) =>
     )
   );
 
-const inspectCheckoutEntry = (
-  deploymentEnvironment: "preview" | "production" | "development"
+type InspectedRequest = readonly [
+  url: string,
+  init: {
+    readonly method?: string;
+    readonly headers?: Readonly<Record<string, string>>;
+  },
+];
+
+const inspectProxyResponses = (
+  requests: readonly InspectedRequest[],
+  env: Readonly<Record<string, string | undefined>>
 ) =>
   runCommand(
     [
@@ -85,26 +95,8 @@ const inspectCheckoutEntry = (
       `
         const { NextRequest } = await import("next/server");
         const { proxy } = await import("./proxy.ts");
-        const requests = [
-          ["https://branch-preview.vercel.app/en-US/checkout/pay?state=synthetic%2Bsummary", {}],
-          ["https://branch-preview.vercel.app/cs-CZ/checkout/pay?state=synthetic-summary", { method: "HEAD" }],
-          ["https://branch-preview.vercel.app/checkout/pay?state=synthetic-summary", {}],
-          ["https://immutable-preview.vercel.app/en-US/checkout/pay", {}],
-          ["https://branch-preview.vercel.app/en-US/cowork", {}],
-          ["https://branch-preview.vercel.app/en-US/checkout/pay/return/synthetic-order", {}],
-          ["https://branch-preview.vercel.app/en-US/checkout/pay", { method: "POST", headers: { "next-action": "synthetic-action" } }],
-          ["https://branch-preview.vercel.app/en-US/checkout/pay?state=synthetic-summary", { headers: { rsc: "1" } }],
-          ["https://branch-preview.vercel.app/en-US/account", {}],
-          ["https://immutable-preview.vercel.app/en-US/account", { headers: { cookie: "better-auth.session_token=synthetic-session" } }],
-          ["https://branch-preview.vercel.app/en-US", {}],
-          ["https://branch-preview.vercel.app/en-US/reservation/cowork", {}],
-          ["https://workspace.deskohub.cz/en-US/checkout/pay?state=synthetic-summary", {}],
-          ["https://immutable-preview.vercel.app/en/faq?utm_source=synthetic", {}],
-          ["https://branch-preview.vercel.app/en-US/admin", { method: "HEAD" }],
-          ["https://branch-preview.vercel.app/cs-CZ/reservation/access/synthetic-order?accessToken=synthetic-token", {}],
-        ];
         const results = [];
-        for (const [url, options] of requests) {
+        for (const [url, options] of ${JSON.stringify(requests)}) {
           const response = await proxy(new NextRequest(url, options));
           results.push({
             status: response.status,
@@ -116,19 +108,72 @@ const inspectCheckoutEntry = (
         process.stdout.write("\\n${inspectionMarker}" + JSON.stringify(results));
       `,
     ],
-    {
-      cwd: import.meta.dir,
-      env: {
-        ...process.env,
-        VERCEL_ENV: deploymentEnvironment,
-        // Deployed environments require a Resend key; the test env omits it.
-        EMAIL_API_KEY: "re_test",
-        VERCEL_URL: "immutable-preview.vercel.app",
-        VERCEL_PROJECT_PRODUCTION_URL: "workspace.example",
-        VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-bypass",
-      },
-    }
+    { cwd: import.meta.dir, env }
   );
+
+const checkoutEntryRequests: readonly InspectedRequest[] = [
+  [
+    "https://branch-preview.vercel.app/en-US/checkout/pay?state=synthetic%2Bsummary",
+    {},
+  ],
+  [
+    "https://branch-preview.vercel.app/cs-CZ/checkout/pay?state=synthetic-summary",
+    { method: "HEAD" },
+  ],
+  [
+    "https://branch-preview.vercel.app/checkout/pay?state=synthetic-summary",
+    {},
+  ],
+  ["https://immutable-preview.vercel.app/en-US/checkout/pay", {}],
+  ["https://branch-preview.vercel.app/en-US/cowork", {}],
+  [
+    "https://branch-preview.vercel.app/en-US/checkout/pay/return/synthetic-order",
+    {},
+  ],
+  [
+    "https://branch-preview.vercel.app/en-US/checkout/pay",
+    { method: "POST", headers: { "next-action": "synthetic-action" } },
+  ],
+  [
+    "https://branch-preview.vercel.app/en-US/checkout/pay?state=synthetic-summary",
+    { headers: { rsc: "1" } },
+  ],
+  ["https://branch-preview.vercel.app/en-US/account", {}],
+  [
+    "https://immutable-preview.vercel.app/en-US/account",
+    { headers: { cookie: "better-auth.session_token=synthetic-session" } },
+  ],
+  ["https://branch-preview.vercel.app/en-US", {}],
+  ["https://branch-preview.vercel.app/en-US/reservation/cowork", {}],
+  [
+    "https://workspace.deskohub.cz/en-US/checkout/pay?state=synthetic-summary",
+    {},
+  ],
+  ["https://immutable-preview.vercel.app/en/faq?utm_source=synthetic", {}],
+  ["https://branch-preview.vercel.app/en-US/admin", { method: "HEAD" }],
+  [
+    "https://branch-preview.vercel.app/cs-CZ/reservation/access/synthetic-order?accessToken=synthetic-token",
+    {},
+  ],
+  // On Vercel the request URL names the visited host; Host doesn't override it.
+  [
+    "https://workspace-alias.vercel.app/en-US/faq",
+    { headers: { host: "workspace.deskohub.cz" } },
+  ],
+];
+
+const inspectCheckoutEntry = (
+  deploymentEnvironment: "preview" | "production" | "development"
+) =>
+  inspectProxyResponses(checkoutEntryRequests, {
+    ...process.env,
+    VERCEL_ENV: deploymentEnvironment,
+    // Deployed environments require a Resend key; the test env omits it.
+    EMAIL_API_KEY: "re_test",
+    VERCEL_URL: "immutable-preview.vercel.app",
+    VERCEL_PROJECT_PRODUCTION_URL: "workspace.example",
+    VERCEL_AUTOMATION_BYPASS_SECRET: "synthetic-preview-bypass",
+  });
 
 // Each environment needs its own process because `env` captures VERCEL_ENV at
 // load; tests share one inspection per environment.
@@ -230,6 +275,7 @@ test("moves Production alias page loads to the canonical origin with their path 
       15,
       "https://workspace.deskohub.cz/cs-CZ/reservation/access/synthetic-order?accessToken=synthetic-token",
     ],
+    [16, "https://workspace.deskohub.cz/en-US/faq"],
   ]);
   for (const [index, canonicalUrl] of canonicalUrls) {
     expect(responses[index].status).toBe(308);
@@ -255,6 +301,145 @@ test("lets Preview deployments serve a bare language on their own host", async (
   expect(response.status).toBe(308);
   expect(response.location).toBe(
     "https://immutable-preview.vercel.app/en-US/faq?utm_source=synthetic"
+  );
+});
+
+// Behind TLS termination a container's server sees its listen address in the
+// request URL, and the protocol Next derives from X-Forwarded-Proto.
+const containerRequests: readonly InspectedRequest[] = [
+  [
+    "https://0.0.0.0:8080/en-US/faq",
+    { headers: { host: "workspace-public.example" } },
+  ],
+  [
+    "https://0.0.0.0:8080/en-US/faq?utm_source=synthetic",
+    { headers: { host: "workspace-service.run.example" } },
+  ],
+  // A client can set X-Forwarded-Host; only Host names the addressed host.
+  [
+    "https://0.0.0.0:8080/en-US/faq",
+    {
+      headers: {
+        host: "workspace-service.run.example",
+        "x-forwarded-host": "workspace-public.example",
+      },
+    },
+  ],
+  // Plain HTTP that reached the server without TLS.
+  [
+    "http://0.0.0.0:8080/en-US/faq",
+    { headers: { host: "workspace-public.example" } },
+  ],
+  // The configured public origin is canonical, even over the site's.
+  [
+    "https://0.0.0.0:8080/en-US/faq",
+    { headers: { host: "workspace.deskohub.cz" } },
+  ],
+];
+
+const inspectContainer = (deploymentStage: "preview" | "production") =>
+  inspectProxyResponses(containerRequests, {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !name.startsWith("VERCEL"))
+    ),
+    EMAIL_API_KEY: "re_test",
+    WORKSPACE_DEPLOYMENT_STAGE: deploymentStage,
+    WORKSPACE_PUBLIC_ORIGIN: "https://workspace-public.example",
+    WORKSPACE_RUNTIME_HOST: "container",
+    WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER: "x-client-address",
+  });
+
+test.each([
+  ["Preview", "preview", 307],
+  ["Production", "production", 308],
+] as const)(
+  "serves a TLS-terminated container %s on its public origin and moves other hosts there",
+  async (_name, deploymentStage, redirectStatus) => {
+    const result = await inspectContainer(deploymentStage);
+    expect(result.exitCode).toBe(0);
+    const responses = inspectedResponses(result);
+    expect(responses[0]).toMatchObject({ status: 200, location: null });
+    expect(responses[1]).toMatchObject({
+      status: redirectStatus,
+      location:
+        "https://workspace-public.example/en-US/faq?utm_source=synthetic",
+    });
+    for (const index of [2, 4]) {
+      expect(responses[index]).toMatchObject({
+        status: redirectStatus,
+        location: "https://workspace-public.example/en-US/faq",
+      });
+    }
+  }
+);
+
+test("keeps Vercel Production's canonical origin when a public origin is configured", async () => {
+  const result = await inspectProxyResponses(
+    [["https://workspace-alias.vercel.app/en-US/faq?utm_source=synthetic", {}]],
+    {
+      ...process.env,
+      EMAIL_API_KEY: "re_test",
+      VERCEL_ENV: "production",
+      WORKSPACE_PUBLIC_ORIGIN: "https://workspace-public.example",
+    }
+  );
+  expect(result.exitCode).toBe(0);
+  expect(inspectedResponses(result)[0]).toMatchObject({
+    status: 308,
+    location: "https://workspace.deskohub.cz/en-US/faq?utm_source=synthetic",
+  });
+});
+
+test("moves a container Preview's plain HTTP page loads to its HTTPS origin", async () => {
+  const response = inspectedResponses(await inspectContainer("preview"))[3];
+  expect(response.location).toBe("https://workspace-public.example/en-US/faq");
+});
+
+// Every redirect the proxy answers a container with names its public origin:
+// its listen address, in the request URL, is unreachable for the client.
+test("keeps a container's redirects on its public origin", async () => {
+  const publicHost = { headers: { host: "workspace-public.example" } };
+  const result = await inspectProxyResponses(
+    [
+      ["http://0.0.0.0:3000/faq?utm_source=synthetic", publicHost],
+      ["http://0.0.0.0:3000/en-us/faq", publicHost],
+      ["http://0.0.0.0:3000/app", publicHost],
+      ["http://0.0.0.0:3000/admin/bookings", publicHost],
+      ["http://0.0.0.0:3000/en-US/account?section=profile", publicHost],
+      ["http://127.0.0.1:3000/en-US/faq", publicHost],
+      // A path that spells another host stays a path on the public origin.
+      [
+        "http://0.0.0.0:3000//attacker.example/x",
+        { headers: { host: "workspace-service.run.example" } },
+      ],
+    ],
+    {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([name]) => !name.startsWith("VERCEL")
+        )
+      ),
+      EMAIL_API_KEY: "re_test",
+      WORKSPACE_DEPLOYMENT_STAGE: "production",
+      WORKSPACE_PUBLIC_ORIGIN: "https://workspace-public.example",
+      WORKSPACE_RUNTIME_HOST: "container",
+      WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER: "x-client-address",
+    }
+  );
+  expect(result.exitCode).toBe(0);
+  const locations = inspectedResponses(result).map(
+    (response: { readonly location: string | null }) => response.location
+  );
+  expect(locations[0]).toMatch(
+    /^https:\/\/workspace-public\.example\/[a-z]{2}-[A-Z]{2}\/faq\?utm_source=synthetic$/
+  );
+  expect(locations[1]).toBe("https://workspace-public.example/en-US/faq");
+  expect(locations[2]).toBe("https://workspace-public.example/app/");
+  expect(locations[3]).toStartWith("https://workspace-public.example/");
+  expect(locations[4]).toStartWith("https://workspace-public.example/en-US/");
+  expect(locations[5]).toBeNull();
+  expect(locations[6]).toBe(
+    "https://workspace-public.example//attacker.example/x"
   );
 });
 
@@ -336,9 +521,9 @@ describe("administration route boundary", () => {
       );
 
       expect(response.status).toBe(307);
-      expect(new URL(response.headers.get("location")!).pathname).toMatch(
-        localizedSignInPathname
-      );
+      const location = response.headers.get("location");
+      assert(location);
+      expect(new URL(location).pathname).toMatch(localizedSignInPathname);
       expectPrivateAdministrationResponse(response);
     }
     expect(administrationRequestHeaders).toHaveLength(0);
@@ -357,9 +542,9 @@ describe("administration route boundary", () => {
       );
 
       expect(response.status).toBe(307);
-      expect(new URL(response.headers.get("location")!).pathname).toMatch(
-        localizedSignInPathname
-      );
+      const location = response.headers.get("location");
+      assert(location);
+      expect(new URL(location).pathname).toMatch(localizedSignInPathname);
       expectPrivateAdministrationResponse(response);
     }
   });
@@ -938,27 +1123,30 @@ test("prevents private reservation responses from being cached", async () => {
   }
 });
 
-test("exchanges a valid reservation capability for a private cookie", async () => {
-  const orderId = workspaceReservationIdSchema.make("reservation-id");
-  const accessToken = Effect.runSync(
-    createReservationAccessToken({ orderId, locale: "en-US" })
-  );
-  const response = await proxy(
-    new NextRequest(
-      `https://workspace.example/en-US/reservation/access/${orderId}?${reservationAccessTokenQueryParam}=${encodeURIComponent(accessToken)}`
-    )
-  );
+test.each(["access", "invoice"])(
+  "exchanges a valid reservation capability on %s for a private cookie",
+  async (route) => {
+    const orderId = workspaceReservationIdSchema.make("reservation-id");
+    const accessToken = Effect.runSync(
+      createReservationAccessToken({ orderId, locale: "en-US" })
+    );
+    const response = await proxy(
+      new NextRequest(
+        `https://workspace.example/en-US/reservation/${route}/${orderId}?${reservationAccessTokenQueryParam}=${encodeURIComponent(accessToken)}`
+      )
+    );
 
-  expect(response.status).toBe(307);
-  expect(response.headers.get("location")).toBe(
-    `https://workspace.example/en-US/reservation/access/${orderId}`
-  );
-  expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-  expect(
-    response.cookies.get(getReservationAccessCookieName(orderId))?.value
-  ).toEqual(expect.any(String));
-});
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      `https://workspace.example/en-US/reservation/${route}/${orderId}`
+    );
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(
+      response.cookies.get(getReservationAccessCookieName(orderId))?.value
+    ).toEqual(expect.any(String));
+  }
+);
 
 test("exchanges a pass holder's link only on its own access page", async () => {
   const orderId = orderIdSchema.make("01900000-0000-7000-8000-000000000014");
@@ -984,8 +1172,9 @@ test("exchanges a pass holder's link only on its own access page", async () => {
     path: "/",
     maxAge: 86400,
   });
+  assert(cookie);
   expect(
-    Effect.runSync(openUnlimitedAccessCookie(orderId, cookie!.value))(
+    Effect.runSync(openUnlimitedAccessCookie(orderId, cookie.value))(
       holderAccountId
     )
   ).toBe(true);
@@ -1000,8 +1189,10 @@ test("exchanges a pass holder's link only on its own access page", async () => {
       locale,
     })
   );
-  const passToken = original.searchParams.get(unlimitedAccessTokenQueryParam)!;
-  const wrongLocale = locales.find((candidate) => candidate !== locale)!;
+  const passToken = original.searchParams.get(unlimitedAccessTokenQueryParam);
+  assert(passToken);
+  const wrongLocale = locales.find((candidate) => candidate !== locale);
+  assert(wrongLocale);
   const rejected = [
     [
       original.pathname.replace("/access/", "/status/"),
@@ -1314,13 +1505,14 @@ describe("AI assistant sign-in step", () => {
     );
 
     expect(response.status).toBe(307);
-    const location = new URL(response.headers.get("location")!);
+    const locationHeader = response.headers.get("location");
+    assert(locationHeader);
+    const location = new URL(locationHeader);
     expect(location.pathname).toBe("/en-US/auth/sign-in");
     expect(location.searchParams.get("for")).toBe("assistant");
-    const returnTo = new URL(
-      location.searchParams.get("returnTo")!,
-      "https://workspace.example"
-    );
+    const returnToParam = location.searchParams.get("returnTo");
+    assert(returnToParam);
+    const returnTo = new URL(returnToParam, "https://workspace.example");
     expect(returnTo.pathname).toBe("/en-US/auth/connect");
     expect(returnTo.searchParams.get("client_id")).toBe(
       "https://assistant.invalid/client.json"
@@ -1718,8 +1910,8 @@ describe("page Markdown negotiation", () => {
     "/en-US/reservation/status/019edbcf-5026-7ecc-821b-eda46998eaaa",
     "/en-US/logo",
     "/en-US/cookie-settings",
-    "/en-US/testing",
-    "/en-US/unknown-page",
+    "/en-US/account/data-export",
+    "/en-US/marketing-preferences/access",
   ])("never rewrites %s, which is not a public page", async (path) => {
     const response = await proxy(
       new NextRequest(`https://workspace.example${path}`, {
@@ -1730,6 +1922,104 @@ describe("page Markdown negotiation", () => {
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
     expect(varyOf(response)).not.toContain("accept");
   });
+
+  test.each([
+    ["/en-US/unknown-page", "/page-markdown/en-US/unknown-page"],
+    ["/cs-CZ/faq/extra", "/page-markdown/cs-CZ/faq/extra"],
+  ])(
+    "rewrites %s, which no page serves, to its Markdown 404 at %s",
+    async (path, rewrite) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/markdown", "accept-language": "cs" },
+        })
+      );
+
+      expect(response.headers.get("x-middleware-rewrite")).toBe(
+        `https://workspace.example${rewrite}`
+      );
+    }
+  );
+
+  test.each([
+    ["a dotted path", "/en-US/no-such-page.html"],
+    ["an unknown in-app document", "/en-US/in-app/no-such-document"],
+  ])("rewrites %s no page serves to its Markdown 404", async (_case, path) => {
+    const response = await proxy(
+      new NextRequest(`https://workspace.example${path}`, {
+        headers: { accept: "text/markdown" },
+      })
+    );
+
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      `https://workspace.example/page-markdown${path}`
+    );
+  });
+
+  test.each(["/en-US/in-app/privacy-policy", "/en-US/in-app/%70rivacy-policy"])(
+    "keeps the known in-app document %s as its page",
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/markdown" },
+        })
+      );
+
+      expect(response.headers.get("x-middleware-rewrite") ?? "").not.toContain(
+        "/page-markdown"
+      );
+    }
+  );
+
+  test.each(["/en-US/unknown-page", "/en-US/no-such-page.html"])(
+    "varies the HTML 404 of %s on Accept",
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/html" },
+        })
+      );
+
+      expect(response.headers.get("x-middleware-rewrite")).toBeNull();
+      expect(varyOf(response)).toContain("accept");
+    }
+  );
+
+  test("keeps the Markdown 404 of a private path private", async () => {
+    const path = "/en-US/auth/missing/path";
+    const [html, markdown] = await Promise.all(
+      ["text/html", "text/markdown"].map((accept) =>
+        proxy(
+          new NextRequest(`https://workspace.example${path}`, {
+            headers: { accept },
+          })
+        )
+      )
+    );
+
+    expect(markdown?.headers.get("x-middleware-rewrite")).toBe(
+      `https://workspace.example/page-markdown${path}`
+    );
+    expect(markdown?.headers.get("cache-control")).toBe(
+      html?.headers.get("cache-control")
+    );
+    expect(markdown?.headers.get("cache-control")).toContain("no-store");
+  });
+
+  test.each(["/en-US/admin", "/en-US/admin/bookings"])(
+    "passes a signed-in administration page %s through when Markdown is preferred",
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`https://workspace.example${path}`, {
+          headers: { accept: "text/markdown", cookie: sessionCookie },
+        })
+      );
+
+      expect(response.headers.get("x-middleware-rewrite") ?? "").not.toContain(
+        "/page-markdown"
+      );
+    }
+  );
 
   test("never rewrites the administration", async () => {
     const response = await proxy(

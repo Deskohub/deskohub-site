@@ -1,0 +1,519 @@
+import { expect, test } from "bun:test";
+import {
+  previewBackendBranchTag,
+  taggedCloudRunOrigin,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+import * as Schema from "effect/Schema";
+import {
+  canResumePreviewSeed,
+  legacySeedRolesFrom,
+  PreviewServiceReadback,
+  previewSnapshotFence,
+  requireOwnedServices,
+  resolvePreviewServiceOrigin,
+  verifyPreviewRouting,
+  versionFromAppliedCandidate,
+} from "./preview-deployment";
+import {
+  legacyPreviewSeedRevision,
+  PreviewCandidate,
+  type PreviewRole,
+  type PreviewTarget,
+  previewImageRepository,
+  previewRevision,
+  previewRoles,
+  previewSeedRevision,
+  previewServiceProps,
+  previewServices,
+  previewStateBucket,
+  previewTrafficTag,
+  previewWorkerTag,
+} from "./preview-services";
+
+const originFor = (role: PreviewRole) =>
+  `https://${previewServices[role]}-759037106024.europe-west1.run.app`;
+
+const a: PreviewTarget = {
+  pr: "8",
+  binding: {
+    commitSha: "a".repeat(40),
+    deploymentId: "dpl_previewA",
+    branchTag: previewBackendBranchTag("feature/preview"),
+    databaseEndpoint: "d".repeat(64),
+  },
+  neonBranch: "br-synthetic-preview",
+  image: `${previewImageRepository}@sha256:${"e".repeat(64)}`,
+  signingVersion: "3",
+  publicOrigin: "https://workspace-immutable-a.vercel.app",
+  emailApiKeyVersion: "8",
+  databaseVersion: "5",
+  workerBaseOrigin: originFor("tasks-worker"),
+};
+
+const b: PreviewTarget = {
+  ...a,
+  binding: {
+    ...a.binding,
+    commitSha: "b".repeat(40),
+    deploymentId: "dpl_previewB",
+  },
+  databaseVersion: "6",
+  publicOrigin: "https://workspace-immutable-b.vercel.app",
+};
+
+const readback = (
+  role: PreviewRole,
+  target: PreviewTarget
+): PreviewServiceReadback => {
+  const desired = previewServiceProps(role, target);
+  const uri = originFor(role);
+  return {
+    uri,
+    template: desired.template,
+    labels: desired.labels,
+    terminalCondition: { state: "CONDITION_SUCCEEDED" },
+    latestReadyRevision: previewRevision(role, target),
+    trafficStatuses: desired.traffic.map(({ revision, tag, percent }) => ({
+      revision,
+      tag,
+      percent,
+      uri: tag && taggedCloudRunOrigin(uri, tag),
+    })),
+  };
+};
+
+const snapshot = (target: PreviewTarget) =>
+  new Map(previewRoles.map((role) => [role, readback(role, target)]));
+
+test("pins email webhook secrets to the API preview revision", () => {
+  const target = {
+    ...a,
+    resendWebhookSecretVersion: "13",
+    posthogEmailWebhookSigningSecretVersion: "14",
+  };
+  const names = [
+    "RESEND_WEBHOOK_SECRET",
+    "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+  ];
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      names.includes(name)
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? [
+            {
+              name: "RESEND_WEBHOOK_SECRET",
+              valueSource: {
+                secretKeyRef: {
+                  secret: "workspace-backend-preview-resend-webhook-secret",
+                  version: "13",
+                },
+              },
+            },
+            {
+              name: "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+              valueSource: {
+                secretKeyRef: {
+                  secret:
+                    "workspace-backend-preview-posthog-email-webhook-signing-secret",
+                  version: "14",
+                },
+              },
+            },
+          ]
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(previewRevision("api", target)).not.toBe(previewRevision("api", a));
+  expect(() =>
+    versionFromAppliedCandidate(snapshot(target), {
+      ...target,
+      resendWebhookSecretVersion: "15",
+    })
+  ).toThrow("different backend candidate");
+});
+
+const dotyposVersions = {
+  DOTYPOS_API_URL: "13",
+  DOTYPOS_BRANCH_ID: "14",
+  DOTYPOS_CLIENT_ID: "15",
+  DOTYPOS_CLIENT_SECRET: "16",
+  DOTYPOS_CLOUD_ID: "17",
+  DOTYPOS_EMPLOYEE_ID: "18",
+  DOTYPOS_REFRESH_TOKEN: "19",
+};
+
+test("requires all preview Dotypos versions when configured", () => {
+  const valid = Schema.is(PreviewCandidate);
+  expect(valid(a)).toBe(true);
+  expect(valid({ ...a, dotyposVersions })).toBe(true);
+  expect(valid({ ...a, dotyposVersions: { DOTYPOS_API_URL: "13" } })).toBe(
+    false
+  );
+  expect(
+    valid({
+      ...a,
+      dotyposVersions: { ...dotyposVersions, DOTYPOS_REFRESH_TOKEN: "latest" },
+    })
+  ).toBe(false);
+});
+
+test("pins Dotypos secrets only on the API and rejects a different version on retry", () => {
+  const target = { ...a, dotyposVersions };
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      name.startsWith("DOTYPOS_")
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? Object.entries(dotyposVersions).map(([name, version]) => ({
+            name,
+            valueSource: {
+              secretKeyRef: {
+                secret: `workspace-backend-preview-${name.toLowerCase().replaceAll("_", "-")}`,
+                version,
+              },
+            },
+          }))
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(versionFromAppliedCandidate(snapshot(target), target)).toBe(
+    target.databaseVersion
+  );
+  const rotated = {
+    ...target,
+    dotyposVersions: { ...dotyposVersions, DOTYPOS_REFRESH_TOKEN: "20" },
+  };
+  expect(previewRevision("api", rotated)).not.toBe(
+    previewRevision("api", target)
+  );
+  expect(() => versionFromAppliedCandidate(snapshot(target), rotated)).toThrow(
+    "different backend candidate"
+  );
+});
+
+test("binds the complete account deletion configuration only to the preview API", () => {
+  const cloudinaryVersions = {
+    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "21",
+    CLOUDINARY_API_KEY: "22",
+    CLOUDINARY_API_SECRET: "23",
+  };
+  const target = { ...a, cloudinaryVersions, sealedStateKeysVersion: "24" };
+  const expectedVersions = {
+    CHECKOUT_PAY_STATE_KEYS: "24",
+    ...cloudinaryVersions,
+  };
+  const valid = Schema.is(PreviewCandidate);
+  expect(valid(target)).toBe(true);
+  expect(
+    valid({ ...a, cloudinaryVersions: { CLOUDINARY_API_KEY: "22" } })
+  ).toBe(false);
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      Object.hasOwn(expectedVersions, name)
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? Object.entries(expectedVersions).map(([name, version]) => ({
+            name,
+            valueSource: {
+              secretKeyRef: {
+                secret: `workspace-backend-preview-${name.toLowerCase().replaceAll("_", "-")}`,
+                version,
+              },
+            },
+          }))
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(() => versionFromAppliedCandidate(snapshot(a), target)).toThrow(
+    "different backend candidate"
+  );
+});
+
+test("pins the preview accounting key on the API and changes revision on rotation", () => {
+  const target = {
+    ...a,
+    accountingSnapshotKey: { keyId: "PASS_TEST", version: "23" },
+  };
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const bindings = service.template?.containers[0]?.env?.filter(({ name }) =>
+      name.startsWith("ACCOUNTING_DOCUMENT_SNAPSHOT_")
+    );
+    expect(bindings).toEqual(
+      role === "api"
+        ? [
+            {
+              name: "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST",
+              valueSource: {
+                secretKeyRef: {
+                  secret:
+                    "workspace-backend-preview-accounting-snapshot-key-pass-test",
+                  version: "23",
+                },
+              },
+            },
+            {
+              name: "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+              value: "PASS_TEST",
+            },
+          ]
+        : []
+    );
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(versionFromAppliedCandidate(snapshot(target), target)).toBe(
+    target.databaseVersion
+  );
+  expect(
+    previewRevision("api", {
+      ...target,
+      accountingSnapshotKey: { keyId: "PASS_TEST", version: "24" },
+    })
+  ).not.toBe(previewRevision("api", target));
+});
+
+test("allows preview API revisions to scale while keeping workers and seed revisions capped", () => {
+  for (const role of previewRoles) {
+    const maxInstanceCount = role === "api" ? 3 : 1;
+    const service = previewServiceProps(role, b);
+    expect(service.scaling.maxInstanceCount).toBe(maxInstanceCount);
+    expect(service.template.scaling.maxInstanceCount).toBe(maxInstanceCount);
+    expect(previewServiceProps(role).template.scaling.maxInstanceCount).toBe(1);
+  }
+});
+
+test("updates the branch tag from A to B without moving untagged traffic", () => {
+  expect(previewTrafficTag("api", a)).toBe(previewTrafficTag("api", b));
+  expect(previewWorkerTag(a)).not.toBe(previewWorkerTag(b));
+  for (const role of previewRoles) {
+    const service = previewServiceProps(role, b);
+    expect(service.invokerIamDisabled).toBe(false);
+    expect(service.traffic).toEqual([
+      expect.objectContaining({
+        revision: previewSeedRevision(role),
+        percent: 100,
+      }),
+      expect.objectContaining({
+        revision: previewRevision(role, b),
+        percent: 0,
+      }),
+    ]);
+    expect(() => verifyPreviewRouting(role, readback(role, a), b)).toThrow();
+    expect(() =>
+      verifyPreviewRouting(role, readback(role, b), b)
+    ).not.toThrow();
+    expect(service.template.containers[0]?.resources).toEqual({
+      limits: { memory: "1Gi" },
+      cpuIdle: true,
+      startupCpuBoost: true,
+    });
+    const [runtimeAccount] = service.template.serviceAccount.split("@");
+    expect(runtimeAccount?.length).toBeLessThanOrEqual(30);
+  }
+  expect(
+    previewServiceProps("api", b).template.containers[0]?.env
+  ).toContainEqual({
+    name: "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
+    value: "fixture-ek1",
+  });
+  const worker = previewServiceProps("api", b).template.containers[0]?.env.find(
+    (item) => item.name === "WORKSPACE_PREVIEW_WORKER_ORIGIN"
+  );
+  expect(worker).toMatchObject({
+    value: `https://${previewWorkerTag(b)}---workspace-tasks-preview-759037106024.europe-west1.run.app`,
+  });
+});
+
+test("recovers an interrupted seed without replacing an active generation", () => {
+  const seed = previewServiceProps("api");
+  const services = new Map<PreviewRole, PreviewServiceReadback>([
+    [
+      "api",
+      {
+        template: seed.template,
+      },
+    ],
+  ]);
+  expect(canResumePreviewSeed(services)).toBe(true);
+  services.set("api", readback("api", a));
+  expect(canResumePreviewSeed(services)).toBe(false);
+});
+
+test("upgrades an interrupted legacy seed under a fresh revision", () => {
+  for (const role of previewRoles) {
+    const seed = previewServiceProps(role);
+    const legacy = legacyPreviewSeedRevision(role);
+    const services = new Map([
+      [role, { template: { ...seed.template, revision: legacy } }],
+    ]);
+    expect(canResumePreviewSeed(services)).toBe(true);
+    expect(() =>
+      requireOwnedServices(services, b.pr, b.neonBranch)
+    ).not.toThrow();
+    expect(seed.template.revision).not.toBe(legacy);
+    expect(seed.traffic[0]).toMatchObject({
+      revision: seed.template.revision,
+      percent: 100,
+    });
+  }
+});
+
+test("retries a legacy target under fresh revisions and keeps the existing seed routes", () => {
+  // The generation produced for b before resource settings entered the hash.
+  const oldWorkerTag = "g-49eb3ca436ec18b9";
+  const prior = new Map(
+    previewRoles.map((role) => {
+      const service = readback(role, b);
+      const oldRevision = `${previewServices[role]}-${oldWorkerTag}`;
+      const seedRevision =
+        role === "api"
+          ? legacyPreviewSeedRevision(role)
+          : previewSeedRevision(role);
+      return [
+        role,
+        {
+          ...service,
+          template: {
+            ...previewServiceProps(role, b).template,
+            revision: oldRevision,
+          },
+          latestReadyRevision: oldRevision,
+          trafficStatuses: service.trafficStatuses?.map((entry) => ({
+            ...entry,
+            revision: entry.tag ? oldRevision : seedRevision,
+            tag: role !== "api" && entry.tag ? oldWorkerTag : entry.tag,
+          })),
+        },
+      ] as const;
+    })
+  );
+  expect(versionFromAppliedCandidate(prior, b)).toBe(b.databaseVersion);
+  const target = { ...b, legacySeedRoles: legacySeedRolesFrom(prior) };
+  expect(target.legacySeedRoles).toEqual(["api"]);
+  for (const role of previewRoles) {
+    const earlier = prior.get(role);
+    const updated = readback(role, target);
+    expect(updated.template?.revision).not.toBe(earlier?.template.revision);
+    expect(updated.trafficStatuses?.[0]).toEqual(earlier?.trafficStatuses?.[0]);
+    expect(updated.trafficStatuses?.[1]?.tag).toBe(previewTrafficTag(role, b));
+    expect(updated.template?.revision).toMatch(
+      new RegExp(`^${previewServices[role]}-g-[0-9a-f]{16}$`)
+    );
+    expect(() => verifyPreviewRouting(role, updated, target)).not.toThrow();
+  }
+});
+
+test("rejects a missing tag or a worker destination from a different generation", () => {
+  const api = readback("api", b);
+  const trafficStatuses = api.trafficStatuses?.filter((entry) => !entry.tag);
+  expect(() =>
+    verifyPreviewRouting("api", { ...api, trafficStatuses }, b)
+  ).toThrow();
+  const wrongDestination = {
+    ...b,
+    workerBaseOrigin: "https://other-123.europe-west1.run.app",
+  };
+  const workerEnv = previewServiceProps("api", wrongDestination).template
+    .containers[0]?.env;
+  expect(() =>
+    verifyPreviewRouting(
+      "api",
+      {
+        ...api,
+        template: {
+          revision: api.template?.revision,
+          containers: [{ image: b.image, env: workerEnv }],
+        },
+      },
+      b
+    )
+  ).toThrow("destination");
+});
+
+test("requires the deterministic worker URL even when Cloud Run reports a hashed primary URI", () => {
+  const role = "tasks-worker";
+  const uri = "https://workspace-tasks-preview-abc123-ew.a.run.app";
+  const service = readback(role, b);
+  const hashedReadback = Schema.decodeSync(PreviewServiceReadback)({
+    ...service,
+    uri,
+    urls: [uri, originFor(role)],
+    trafficStatuses: service.trafficStatuses?.map((entry) =>
+      entry.tag
+        ? { ...entry, uri: taggedCloudRunOrigin(uri, entry.tag) }
+        : entry
+    ),
+  });
+  expect(resolvePreviewServiceOrigin(role, hashedReadback)).toBe(
+    originFor(role)
+  );
+  expect(() => verifyPreviewRouting(role, hashedReadback, b)).not.toThrow();
+
+  const otherProject = {
+    ...hashedReadback,
+    urls: [uri, "https://workspace-tasks-preview-123.europe-west1.run.app"],
+  };
+  expect(resolvePreviewServiceOrigin(role, otherProject)).toBeUndefined();
+  expect(() => verifyPreviewRouting(role, otherProject, b)).toThrow();
+});
+
+test("refuses cleanup or deploy across owners and detects a changed cleanup snapshot", () => {
+  const services = snapshot(a);
+  requireOwnedServices(services, a.pr, a.neonBranch);
+  expect(() => requireOwnedServices(services, "99", a.neonBranch)).toThrow(
+    "different pilot"
+  );
+  expect(() => requireOwnedServices(services, a.pr, "br-other")).toThrow(
+    "different pilot"
+  );
+  expect(previewSnapshotFence(services)).not.toBe(
+    previewSnapshotFence(snapshot(b))
+  );
+  expect(previewStateBucket).not.toBe(
+    "deskohub-workspace-sandbox-workspace-state"
+  );
+});
+
+test("recovers the pinned database version only for an equivalent exact-preview retry", () => {
+  const partial = snapshot(a);
+  partial.set("tasks-worker", readback("tasks-worker", b));
+  expect(versionFromAppliedCandidate(partial, b)).toBe(b.databaseVersion);
+  expect(versionFromAppliedCandidate(snapshot(a), b)).toBeUndefined();
+  expect(() =>
+    versionFromAppliedCandidate(partial, {
+      ...b,
+      image: `${previewImageRepository}@sha256:${"f".repeat(64)}`,
+    })
+  ).toThrow("different backend candidate");
+});
+
+test("binds preview auth to the API revision and refuses drift on retry", () => {
+  const services = snapshot(b);
+  expect(versionFromAppliedCandidate(services, b)).toBe(b.databaseVersion);
+  for (const change of [
+    { publicOrigin: a.publicOrigin },
+    { emailApiKeyVersion: "9" },
+  ]) {
+    const changed = { ...b, ...change };
+    expect(previewRevision("api", changed)).not.toBe(previewRevision("api", b));
+    expect(() => versionFromAppliedCandidate(services, changed)).toThrow(
+      "different backend candidate"
+    );
+  }
+  expect(
+    readback("tasks-worker", b).template?.containers[0]?.env?.some(
+      ({ name }) =>
+        name === "WORKSPACE_PUBLIC_ORIGIN" || name === "EMAIL_API_KEY"
+    )
+  ).toBe(false);
+});

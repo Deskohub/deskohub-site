@@ -7,6 +7,7 @@ import {
   mock,
   test,
 } from "bun:test";
+import assert from "node:assert/strict";
 import {
   AdministrationCampaignDetail,
   AdministrationCampaignId,
@@ -14,7 +15,7 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { workspaceUseAction } from "@/shared/testing/workspace-component-module-mocks";
 import {
   registerWorkspaceComponentTestEnv,
@@ -84,15 +85,21 @@ const laterWait: FlowStepValue = {
 };
 const send: FlowStepValue = { _tag: "Send", id: "send" };
 
+const readSavedSteps = Schema.decodeUnknownSync(
+  Schema.Struct({ flow: Schema.Struct({ steps: Schema.Unknown }) })
+);
 const savedSteps = () =>
   campaignOperationInputs("updateAutomationFlow").map(
-    (input) => (input as { flow: { steps: unknown } }).flow.steps
+    (input) => readSavedSteps(input).flow.steps
   );
 
-const renderBuilder = (steps: readonly FlowStepValue[]) => {
+const renderBuilder = (
+  steps: readonly FlowStepValue[],
+  status: "draft" | "archived" = "draft"
+) => {
   const automation = Schema.decodeUnknownSync(AutomationDetail)({
     campaignId,
-    status: "draft",
+    status,
     flow: { trigger: { _tag: "ReservationFinished" }, steps },
     trigger: {
       kind: "reservation-finished",
@@ -171,8 +178,10 @@ describe("insert points", () => {
     expect(items).toHaveLength(2);
     for (const index of [0, 1]) {
       if (index > 0) await openMenu(trigger);
+      const item = view.getAllByRole("menuitem")[index];
+      assert(item, `Expected menu item ${index}`);
       act(() => {
-        fireEvent.click(view.getAllByRole("menuitem")[index] as HTMLElement);
+        fireEvent.click(item);
       });
     }
 
@@ -188,7 +197,7 @@ describe("insert points", () => {
       send,
     ]);
 
-    await openMenu(insertPoint(1) as HTMLElement);
+    await openMenu(insertPoint(1));
     select(menuItem(m.emailAutomationFlowInsertCondition({}, { locale })));
 
     expect(stepMenu(condition, 1)).not.toBeNull();
@@ -209,7 +218,7 @@ describe("step menus", () => {
   test("can't move the first step up", async () => {
     const { stepMenu, menuItem } = renderBuilder([condition, wait, send]);
 
-    await openMenu(stepMenu(condition, 1) as HTMLElement);
+    await openMenu(stepMenu(condition, 1));
 
     expect(
       isDisabled(menuItem(m.emailAutomationFlowStepMoveUp({}, { locale })))
@@ -225,7 +234,7 @@ describe("step menus", () => {
   test("can't move the step before the send past it", async () => {
     const { stepMenu, menuItem } = renderBuilder([condition, wait, send]);
 
-    await openMenu(stepMenu(wait, 2) as HTMLElement);
+    await openMenu(stepMenu(wait, 2));
 
     expect(
       isDisabled(menuItem(m.emailAutomationFlowStepMoveUp({}, { locale })))
@@ -238,7 +247,7 @@ describe("step menus", () => {
   test("can't move a lone step either way", async () => {
     const { stepMenu, menuItem } = renderBuilder([wait, send]);
 
-    await openMenu(stepMenu(wait, 1) as HTMLElement);
+    await openMenu(stepMenu(wait, 1));
 
     expect(
       isDisabled(menuItem(m.emailAutomationFlowStepMoveUp({}, { locale })))
@@ -255,7 +264,7 @@ describe("step menus", () => {
       send,
     ]);
 
-    await openMenu(stepMenu(condition, 1) as HTMLElement);
+    await openMenu(stepMenu(condition, 1));
     select(menuItem(m.emailAutomationFlowStepMoveDown({}, { locale })));
 
     expect(stepMenu(wait, 1)).not.toBeNull();
@@ -269,7 +278,7 @@ describe("step menus", () => {
       send,
     ]);
 
-    await openMenu(stepMenu(condition, 1) as HTMLElement);
+    await openMenu(stepMenu(condition, 1));
     select(menuItem(m.emailAutomationFlowStepDelete({}, { locale })));
 
     expect(stepMenu(wait, 1)).not.toBeNull();
@@ -284,7 +293,7 @@ describe("step menus", () => {
       send,
     ]);
 
-    await openMenu(stepMenu(laterWait, 2) as HTMLElement);
+    await openMenu(stepMenu(laterWait, 2));
     select(menuItem(m.emailAutomationFlowStepMoveUp({}, { locale })));
     await save();
 
@@ -298,7 +307,7 @@ describe("step menus", () => {
       send,
     ]);
 
-    await openMenu(stepMenu(laterWait, 2) as HTMLElement);
+    await openMenu(stepMenu(laterWait, 2));
     select(menuItem(m.emailAutomationFlowStepDelete({}, { locale })));
     await save();
 
@@ -310,14 +319,12 @@ test("switching the trigger saves the steps unchanged", async () => {
   const steps = [wait, send];
   const { view, save } = renderBuilder(steps);
 
+  const schedule = view
+    .getAllByRole("radio")
+    .find((radio) => radio.getAttribute("value") === "schedule");
+  assert(schedule, "Expected the schedule trigger");
   act(() => {
-    fireEvent.click(
-      view
-        .getAllByRole("radio")
-        .find(
-          (radio) => radio.getAttribute("value") === "schedule"
-        ) as HTMLElement
-    );
+    fireEvent.click(schedule);
   });
   await save();
 
@@ -333,9 +340,10 @@ test("switching the trigger saves the steps unchanged", async () => {
 });
 
 test("lock the flow while a save is in flight", () => {
-  workspaceUseAction.mockImplementation(
-    () => ({ execute: mock(), isExecuting: true }) as never
-  );
+  workspaceUseAction.mockImplementation(() => ({
+    execute: mock(),
+    isExecuting: true,
+  }));
   const { view } = renderBuilder([wait, send]);
 
   expect(view.container.querySelector("fieldset")?.disabled).toBe(true);
@@ -345,4 +353,77 @@ test("leave the flow editable when no save is in flight", () => {
   const { view } = renderBuilder([wait, send]);
 
   expect(view.container.querySelector("fieldset")?.disabled).toBe(false);
+});
+
+describe("Send delivery rules", () => {
+  const ruleLabels = () => [
+    m.emailAutomationFlowSendOncePerCustomerLabel({}, { locale }),
+    m.emailAutomationFlowSendGapLabel({}, { locale }),
+    m.emailAutomationFlowSendSkipPassHoldersLabel({}, { locale }),
+  ];
+  const ruledSend: FlowStepValue = {
+    ...send,
+    oncePerCustomer: true,
+    oneOffCampaignGap: { days: 14 },
+    skipPassHolders: true,
+  };
+
+  test("turning the rules on saves them on the Send step", async () => {
+    const { view, save } = renderBuilder([wait, send]);
+
+    for (const label of ruleLabels()) {
+      act(() => {
+        fireEvent.click(view.getByRole("checkbox", { name: label }));
+      });
+    }
+    await save();
+
+    expect(savedSteps()).toStrictEqual([[wait, ruledSend]]);
+  });
+
+  test("turning the rules off saves the Send step without their keys", async () => {
+    const { view, save } = renderBuilder([wait, ruledSend]);
+
+    for (const label of ruleLabels()) {
+      act(() => {
+        fireEvent.click(view.getByRole("checkbox", { name: label }));
+      });
+    }
+    await save();
+
+    expect(savedSteps()).toStrictEqual([[wait, send]]);
+  });
+
+  test("a gap outside 1 to 90 days isn't saved", async () => {
+    const { view, save } = renderBuilder([
+      wait,
+      { ...send, oneOffCampaignGap: { days: 14 } },
+    ]);
+    const days = view.getByRole("spinbutton", {
+      name: m.emailAutomationFlowSendGapDaysLabel({}, { locale }),
+    });
+
+    act(() => {
+      fireEvent.change(days, { target: { value: "91" } });
+    });
+    await save();
+
+    expect(savedSteps()).toEqual([]);
+    expect(days.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  test("an archived flow shows the Send step's rules without controls", () => {
+    const { view } = renderBuilder([wait, ruledSend], "archived");
+
+    expect(
+      ruleLabels().map((label) => view.queryByRole("checkbox", { name: label }))
+    ).toEqual([null, null, null]);
+    expect(
+      within(
+        view.getByRole("region", {
+          name: m.emailAutomationFlowSendPoliciesTitle({}, { locale }),
+        })
+      ).getAllByRole("listitem")
+    ).toHaveLength(3);
+  });
 });

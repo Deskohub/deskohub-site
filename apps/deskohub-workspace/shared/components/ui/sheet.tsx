@@ -1,17 +1,19 @@
 "use client";
 
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { baseLocale, type Locale } from "@deskohub/i18n/paraglide/runtime";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { bindDrag } from "@ui-sdk/core";
 import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "lucide-react";
 import * as React from "react";
-import { baseLocale, type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { cn } from "@/shared/utils";
+import { withButtonLoading } from "./slotted-button-loading";
 
 const Sheet = SheetPrimitive.Root;
-const SheetTrigger = SheetPrimitive.Trigger;
-const SheetClose = SheetPrimitive.Close;
+const SheetTrigger = withButtonLoading(SheetPrimitive.Trigger);
+const SheetClose = withButtonLoading(SheetPrimitive.Close);
 const SheetPortal = SheetPrimitive.Portal;
 
 interface SheetOverlayProps

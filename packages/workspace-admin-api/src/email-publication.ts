@@ -1,5 +1,12 @@
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
-import { Data, Option, Schema, SchemaGetter } from "effect";
+import {
+  Data,
+  Option,
+  Predicate,
+  Schema,
+  SchemaGetter,
+  SchemaParser,
+} from "effect";
 import { parseCoworkBookingLink } from "./cowork-booking-link";
 import {
   type EmailCustomerField,
@@ -11,6 +18,14 @@ import {
   selectedEmailCustomerShape,
 } from "./email-customer-selection";
 import type { EmailValueName } from "./email-identifiers";
+import {
+  documentEmailTriggerEvents,
+  type EmailTriggerEvent,
+  emailTriggerFieldAt,
+  isEmailTriggerEvent,
+  isEmailTriggerInlineField,
+  isEmailTriggerUrlField,
+} from "./email-trigger-selection";
 import {
   EmailBodyComponent,
   EmailDocument,
@@ -194,10 +209,7 @@ const listTexts = (items: DraftTextList | undefined): EmailComponentText[] =>
 const fieldLabels = (component: DraftComponent): EmailComponentText[] =>
   (component.fields ?? []).flatMap((field) => plain(field.labelKey));
 
-const componentTexts: Record<
-  DraftComponent["_tag"],
-  (component: DraftComponent) => EmailComponentText[]
-> = {
+const componentTexts = {
   Paragraph: (component) => rich(component.textKey),
   Heading: (component) => rich(component.textKey),
   TextList: (component) => listTexts(component.items),
@@ -211,7 +223,10 @@ const componentTexts: Record<
   List: fieldLabels,
   Divider: () => [],
   Spacer: () => [],
-};
+} satisfies Record<
+  DraftComponent["_tag"],
+  (component: DraftComponent) => EmailComponentText[]
+>;
 
 /** The translated texts of one component, in render order. */
 export const emailComponentTexts = (
@@ -241,8 +256,11 @@ export const referencedEmailValueNames = (
 ): ReadonlySet<string> => {
   const structure = draft.structure ?? [];
   const names = new Set<string>();
-  for (const component of structure)
+  for (const component of structure) {
     if (component.value) names.add(component.value);
+    if (component.hrefValue?.name) names.add(component.hrefValue.name);
+    if (component.when?.name) names.add(component.when.name);
+  }
   for (const translation of Object.values(draft.translations ?? {}))
     for (const part of translatedParts(structure, translation))
       if (part._tag === "Value" && part.name) names.add(part.name);
@@ -257,6 +275,23 @@ export const requiredEmailValueNames = (
   return document.values
     .filter((definition) => referenced.has(definition.name))
     .map((definition) => definition.name);
+};
+
+/** Trigger events required by the document's referenced values. */
+export const emailDocumentRequiredTriggers = (
+  document: EmailDocument
+): readonly EmailTriggerEvent[] =>
+  documentEmailTriggerEvents(document, referencedEmailValueNames(document));
+
+/** Whether the document's referenced values issue recipient discount codes. */
+export const emailDocumentUsesDiscounts = (
+  document: EmailDocument
+): boolean => {
+  const referenced = referencedEmailValueNames(document);
+  return document.values.some(
+    (definition) =>
+      referenced.has(definition.name) && definition.source.kind === "discount"
+  );
 };
 
 // Like publication, settings of another component or source kind are dropped.
@@ -347,8 +382,6 @@ const retainedDefinitions = (
 
 const valueNamePattern = /^[a-z][a-z0-9_]{0,63}$/;
 
-const P = EmailDocumentProblem;
-
 const samePath = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length &&
   left.every((part, index) => part === right[index]);
@@ -382,9 +415,26 @@ function validScalarReference(
   definition: EmailValueDefinition,
   field: readonly string[] | undefined
 ): boolean {
-  return definition.source.kind === "discount"
-    ? validDiscountReference(field)
-    : validCustomerReference(definition.source, field);
+  if (definition.source.kind === "discount")
+    return validDiscountReference(field);
+  if (definition.source.kind === "trigger")
+    return isEmailTriggerInlineField(
+      emailTriggerFieldAt(definition.source.trigger, field)
+    );
+  return validCustomerReference(definition.source, field);
+}
+
+/** A dynamic button link references a URL-bearing trigger field. */
+function validUrlReference(
+  definition: EmailValueDefinition,
+  field: readonly string[] | undefined
+): boolean {
+  return (
+    definition.source.kind === "trigger" &&
+    isEmailTriggerUrlField(
+      emailTriggerFieldAt(definition.source.trigger, field)
+    )
+  );
 }
 
 /** A discount exposes only its generated code and expiry. */
@@ -437,10 +487,7 @@ const hasLabelledFields = (fields: DraftComponent["fields"]): boolean =>
   );
 
 /** The settings each component kind needs before it can publish. */
-const componentRequirements: Record<
-  DraftComponent["_tag"],
-  (component: DraftComponent) => string[]
-> = {
+const componentRequirements = {
   Paragraph: (component) => missing("textKey", Boolean(component.textKey)),
   Heading: (component) => [
     ...missing("textKey", Boolean(component.textKey)),
@@ -456,7 +503,10 @@ const componentRequirements: Record<
   ],
   Button: (component) => [
     ...missing("labelKey", Boolean(component.labelKey)),
-    ...missing("href", Boolean(component.href)),
+    ...missing(
+      "href",
+      Boolean(component.href) !== Boolean(component.hrefValue)
+    ),
   ],
   Offer: (component) => [
     ...missing("value", Boolean(component.value)),
@@ -477,7 +527,10 @@ const componentRequirements: Record<
   ],
   Divider: () => [],
   Spacer: () => [],
-};
+} satisfies Record<
+  DraftComponent["_tag"],
+  (component: DraftComponent) => string[]
+>;
 
 type DraftSource = NonNullable<DraftDefinition["source"]>;
 
@@ -487,10 +540,13 @@ const isPositiveOrUnset = (count: number | undefined): boolean =>
 const definitionRequirements = (definition: DraftDefinition): string[] => {
   const source = definition.source;
   if (!source) return ["source"];
-  return source.kind === "customer"
-    ? customerSourceRequirements(source)
-    : discountSourceRequirements(source);
+  if (source.kind === "customer") return customerSourceRequirements(source);
+  if (source.kind === "trigger") return triggerSourceRequirements(source);
+  return discountSourceRequirements(source);
 };
+
+const triggerSourceRequirements = (source: DraftSource): string[] =>
+  missing("trigger", isEmailTriggerEvent(source.trigger));
 
 const customerSourceRequirements = (source: DraftSource): string[] => [
   ...missing("path", Boolean(source.path?.length)),
@@ -563,7 +619,9 @@ function draftContentProblems(draft: EmailDraft): EmailDocumentProblem[] {
     ),
     ...(Object.hasOwn(translations, requiredEmailLocale)
       ? []
-      : [P.LanguageMissing({ locale: requiredEmailLocale })]),
+      : [
+          EmailDocumentProblem.LanguageMissing({ locale: requiredEmailLocale }),
+        ]),
     ...Object.entries(translations).flatMap(([locale, translation]) =>
       translationProblems(structure, { locale, translation, values })
     ),
@@ -587,10 +645,12 @@ const documentProblems = (
   draft: EmailDraft,
   repeatedIds: readonly string[]
 ): EmailDocumentProblem[] => [
-  ...(draft.purpose ? [] : [P.PurposeMissing()]),
-  ...(draft.templateKey ? [] : [P.TemplateMissing()]),
-  ...(draft.structure?.length ? [] : [P.BodyEmpty()]),
-  ...repeatedIds.map((componentId) => P.ComponentIdDuplicate({ componentId })),
+  ...(draft.purpose ? [] : [EmailDocumentProblem.PurposeMissing()]),
+  ...(draft.templateKey ? [] : [EmailDocumentProblem.TemplateMissing()]),
+  ...(draft.structure?.length ? [] : [EmailDocumentProblem.BodyEmpty()]),
+  ...repeatedIds.map((componentId) =>
+    EmailDocumentProblem.ComponentIdDuplicate({ componentId })
+  ),
 ];
 
 /** The first configured definition of each kept name is the one content uses. */
@@ -609,7 +669,7 @@ const keptDefinitionProblems = ({
   publishable,
   repeated,
 }: KeptDefinition): EmailDocumentProblem[] => [
-  ...(repeated ? [P.ValueNameDuplicate({ name })] : []),
+  ...(repeated ? [EmailDocumentProblem.ValueNameDuplicate({ name })] : []),
   ...definitionProblems(index, name, definition, publishable),
 ];
 
@@ -620,16 +680,18 @@ function definitionProblems(
   publishable: Option.Option<EmailValueDefinition>
 ): EmailDocumentProblem[] {
   if (!valueNamePattern.test(name))
-    return [P.ValueNameInvalid({ index, name })];
+    return [EmailDocumentProblem.ValueNameInvalid({ index, name })];
   const absent = definitionRequirements(definition);
   if (absent.length > 0)
-    return absent.map((field) => P.ValueIncomplete({ index, name, field }));
+    return absent.map((field) =>
+      EmailDocumentProblem.ValueIncomplete({ index, name, field })
+    );
   if (Option.isSome(publishable)) return [];
   const reason = invalidSelectionReason({ ...definition, name });
   return [
     reason
-      ? P.CustomerSelectionInvalid({ name, reason })
-      : P.ValueIncomplete({ index, name, field: "source" }),
+      ? EmailDocumentProblem.CustomerSelectionInvalid({ name, reason })
+      : EmailDocumentProblem.ValueIncomplete({ index, name, field: "source" }),
   ];
 }
 
@@ -653,22 +715,40 @@ function componentProblems(
   values: ValueScope
 ): EmailDocumentProblem[] {
   const componentId = component.id;
-  if (!componentId) return [P.ComponentIncomplete({ index, field: "id" })];
+  if (!componentId)
+    return [EmailDocumentProblem.ComponentIncomplete({ index, field: "id" })];
   const absent = componentRequirements[component._tag](component);
   const destinations = destinationProblems(component, componentId);
+  const hrefValue = buttonHrefValueProblems(component, componentId, values);
+  const condition = componentConditionProblems(
+    component,
+    index,
+    componentId,
+    values
+  );
   // Unreadable settings are reported only when nothing more specific names the component.
   const unreadable =
     absent.length === 0 &&
     destinations.length === 0 &&
+    hrefValue.length === 0 &&
+    condition.length === 0 &&
     !duplicateIds.has(componentId) &&
     Option.isNone(decodeComponent(component));
   return [
     ...absent.map((field) =>
-      P.ComponentIncomplete({ index, componentId, field })
+      EmailDocumentProblem.ComponentIncomplete({ index, componentId, field })
     ),
     ...destinations,
+    ...hrefValue,
+    ...condition,
     ...(unreadable
-      ? [P.ComponentIncomplete({ index, componentId, field: "settings" })]
+      ? [
+          EmailDocumentProblem.ComponentIncomplete({
+            index,
+            componentId,
+            field: "settings",
+          }),
+        ]
       : []),
     ...(component.value
       ? valuedComponentProblems(component, {
@@ -681,6 +761,63 @@ function componentProblems(
   ];
 }
 
+function buttonHrefValueProblems(
+  component: DraftComponent,
+  componentId: string,
+  values: ValueScope
+): EmailDocumentProblem[] {
+  if (component._tag !== "Button" || !component.hrefValue) return [];
+  const at: EmailContentLocation = { field: "component", componentId };
+  const { name, field } = component.hrefValue;
+  if (!name) return [EmailDocumentProblem.ValueReferenceIncomplete({ at })];
+  if (!values.kept.has(name))
+    return [EmailDocumentProblem.ValueUnknown({ name, at })];
+  const definition = values.definitions.get(name);
+  const invalid =
+    isMalformedField(field) ||
+    (definition !== undefined && !validUrlReference(definition, field));
+  return invalid
+    ? [EmailDocumentProblem.ValueReferenceInvalid({ name, at })]
+    : [];
+}
+
+function componentConditionProblems(
+  component: DraftComponent,
+  index: number,
+  componentId: string,
+  values: ValueScope
+): EmailDocumentProblem[] {
+  const condition = component.when;
+  if (!condition) return [];
+  const at: EmailContentLocation = { field: "component", componentId };
+  const problems: EmailDocumentProblem[] = [];
+  if (!Predicate.isBoolean(condition.present)) {
+    problems.push(
+      EmailDocumentProblem.ComponentIncomplete({
+        index,
+        componentId,
+        field: "when",
+      })
+    );
+  }
+  const { name, field } = condition;
+  if (!name) {
+    problems.push(EmailDocumentProblem.ValueReferenceIncomplete({ at }));
+    return problems;
+  }
+  if (!values.kept.has(name)) {
+    problems.push(EmailDocumentProblem.ValueUnknown({ name, at }));
+    return problems;
+  }
+  const definition = values.definitions.get(name);
+  const invalid =
+    isMalformedField(field) ||
+    (definition !== undefined && !validScalarReference(definition, field));
+  if (invalid)
+    problems.push(EmailDocumentProblem.ValueReferenceInvalid({ name, at }));
+  return problems;
+}
+
 const destinationProblems = (
   component: DraftComponent,
   componentId: string
@@ -689,7 +826,10 @@ const destinationProblems = (
   ...Object.entries(component.links ?? {})
     .filter(([, href]) => !isDestination(href))
     .map(([link]) =>
-      P.DestinationInvalid({ componentId, field: `links.${link}` })
+      EmailDocumentProblem.DestinationInvalid({
+        componentId,
+        field: `links.${link}`,
+      })
     ),
   ...imageSourceProblems(component, componentId),
 ];
@@ -702,10 +842,10 @@ const componentDestinationProblems = (
   if (_tag === "Offer" && prefillDiscountCode)
     return parseCoworkBookingLink(href)
       ? []
-      : [P.OfferBookingLinkInvalid({ componentId })];
+      : [EmailDocumentProblem.OfferBookingLinkInvalid({ componentId })];
   return isDestination(href)
     ? []
-    : [P.DestinationInvalid({ componentId, field: "href" })];
+    : [EmailDocumentProblem.DestinationInvalid({ componentId, field: "href" })];
 };
 
 const imageSourceProblems = (
@@ -715,7 +855,7 @@ const imageSourceProblems = (
   component._tag === "Image" &&
   component.src &&
   URL.parse(component.src)?.protocol !== "https:"
-    ? [P.ImageSourceInvalid({ componentId })]
+    ? [EmailDocumentProblem.ImageSourceInvalid({ componentId })]
     : [];
 
 /** A component that shows a value, and the value it names. */
@@ -733,16 +873,31 @@ function valuedComponentProblems(
 ): EmailDocumentProblem[] {
   const { componentId, name, values } = valued;
   if (!values.kept.has(name))
-    return [P.ValueUnknown({ name, at: { field: "component", componentId } })];
+    return [
+      EmailDocumentProblem.ValueUnknown({
+        name,
+        at: { field: "component", componentId },
+      }),
+    ];
   const definition = values.definitions.get(name);
   if (!definition) return [];
   if (component._tag === "Offer")
     return definition.source.kind === "discount"
       ? []
-      : [P.ComponentValueMismatch({ componentId, name, expected: "discount" })];
+      : [
+          EmailDocumentProblem.ComponentValueMismatch({
+            componentId,
+            name,
+            expected: "discount",
+          }),
+        ];
   if (definition.source.kind !== "customer")
     return [
-      P.ComponentValueMismatch({ componentId, name, expected: "customer" }),
+      EmailDocumentProblem.ComponentValueMismatch({
+        componentId,
+        name,
+        expected: "customer",
+      }),
     ];
   return customerComponentProblems(component, valued, definition.source);
 }
@@ -764,7 +919,13 @@ function customerComponentProblems(
   );
   const expected = componentShapes[component._tag];
   if (expected && selected?.kind !== expected)
-    return [P.ComponentValueMismatch({ componentId, name, expected })];
+    return [
+      EmailDocumentProblem.ComponentValueMismatch({
+        componentId,
+        name,
+        expected,
+      }),
+    ];
   if (!selected) return [];
   const item = selected.kind === "list" ? selected.element : selected;
   return [
@@ -785,13 +946,19 @@ function listBoundProblems(
   const limit = component.limit;
   return [
     ...(sort !== undefined && !selectedSortField(sort, source, item)
-      ? [P.ListSortInvalid({ componentId, name })]
+      ? [EmailDocumentProblem.ListSortInvalid({ componentId, name })]
       : []),
     ...(exceedsSourceLimit(limit, source)
-      ? [P.ListLimitExceeded({ componentId, name })]
+      ? [EmailDocumentProblem.ListLimitExceeded({ componentId, name })]
       : []),
     ...(limit !== undefined && limit <= 0
-      ? [P.ComponentIncomplete({ index, componentId, field: "limit" })]
+      ? [
+          EmailDocumentProblem.ComponentIncomplete({
+            index,
+            componentId,
+            field: "limit",
+          }),
+        ]
       : []),
   ];
 }
@@ -822,14 +989,14 @@ function componentFieldProblems(
   );
   return [
     ...(item.kind === "record" && fields.length === 0
-      ? [P.ComponentFieldsRequired({ componentId, name })]
+      ? [EmailDocumentProblem.ComponentFieldsRequired({ componentId, name })]
       : []),
     ...(fields.some(
       (field) =>
         !isEmailCustomerScalar(emailCustomerFieldAtPath(item, field)) ||
         !selectedSourceField(source, field)
     )
-      ? [P.ComponentFieldInvalid({ componentId, name })]
+      ? [EmailDocumentProblem.ComponentFieldInvalid({ componentId, name })]
       : []),
   ];
 }
@@ -856,7 +1023,9 @@ function translationProblems(
   const { locale, translation } = scope;
   const subject = translation.subject ?? [];
   return [
-    ...(isBlank(subject) ? [P.SubjectEmpty({ locale })] : []),
+    ...(isBlank(subject)
+      ? [EmailDocumentProblem.SubjectEmpty({ locale })]
+      : []),
     ...partsProblems(subject, { locale, field: "subject" }, plainText, scope),
     ...partsProblems(
       translation.preheader ?? [],
@@ -888,9 +1057,11 @@ function componentTextProblems(
     const { textKey } = text;
     const place = { locale, componentId, textKey };
     const parts = scope.translation.texts?.[text.textKey];
-    if (!parts) return [P.TextMissing(place)];
+    if (!parts) return [EmailDocumentProblem.TextMissing(place)];
     return [
-      ...(!text.decorative && isBlank(parts) ? [P.TextEmpty(place)] : []),
+      ...(!text.decorative && isBlank(parts)
+        ? [EmailDocumentProblem.TextEmpty(place)]
+        : []),
       ...partsProblems(
         parts,
         { locale, field: "text", componentId, textKey },
@@ -919,9 +1090,9 @@ function markProblems(
   rules: TextRules
 ): EmailDocumentProblem[] {
   if (!rules.rich && hasFormatting(part))
-    return [P.FormattingNotAllowed({ at })];
+    return [EmailDocumentProblem.FormattingNotAllowed({ at })];
   if (part.link !== undefined && !Object.hasOwn(rules.links, part.link))
-    return [P.LinkUnknown({ link: part.link, at })];
+    return [EmailDocumentProblem.LinkUnknown({ link: part.link, at })];
   return [];
 }
 
@@ -931,13 +1102,16 @@ function valueReferenceProblems(
   values: ValueScope
 ): EmailDocumentProblem[] {
   const name = part.name;
-  if (!name) return [P.ValueReferenceIncomplete({ at })];
-  if (!values.kept.has(name)) return [P.ValueUnknown({ name, at })];
+  if (!name) return [EmailDocumentProblem.ValueReferenceIncomplete({ at })];
+  if (!values.kept.has(name))
+    return [EmailDocumentProblem.ValueUnknown({ name, at })];
   const definition = values.definitions.get(name);
   const invalid =
     isMalformedField(part.field) ||
     (definition !== undefined && !validScalarReference(definition, part.field));
-  return invalid ? [P.ValueReferenceInvalid({ name, at })] : [];
+  return invalid
+    ? [EmailDocumentProblem.ValueReferenceInvalid({ name, at })]
+    : [];
 }
 
 /** A given field path that is empty or has an empty segment. */
@@ -956,16 +1130,17 @@ export const emailPublicationProblems = (
  * explicit publication. Unused unfinished definitions are dropped first;
  * every remaining problem from `emailDraftProblems` blocks.
  */
+const encodedEmailDocument = SchemaParser.decodeUnknownEffect(
+  Schema.toEncoded(EmailDocument)
+);
+
 export const EmailDocumentForPublication = EmailDraft.pipe(
   Schema.decodeTo(EmailDocument, {
-    // The strict document schema validates the pruned draft's shape next.
-    decode: SchemaGetter.transform(
-      (draft) =>
-        publicationCandidate(draft) as unknown as typeof EmailDocument.Encoded
+    // The pruned draft must already have the strict document's shape.
+    decode: SchemaGetter.transformEffect((draft: EmailDraft, options) =>
+      encodedEmailDocument(publicationCandidate(draft), options)
     ),
-    encode: SchemaGetter.transform(
-      (document) => document as unknown as EmailDraft
-    ),
+    encode: SchemaGetter.transform((document) => document),
   })
 )
   .check(
@@ -993,13 +1168,11 @@ export const EmailDocumentForPublication = EmailDraft.pipe(
                   definition.source.sort.path
                 )
               : undefined;
-          return shape
-            ? {
-                ...definition,
-                customerShape: shape,
-                ...(sortShape ? { customerSortShape: sortShape } : {}),
-              }
-            : definition;
+          if (!shape) return definition;
+          const shaped = { ...definition, customerShape: shape };
+          return sortShape
+            ? { ...shaped, customerSortShape: sortShape }
+            : shaped;
         }),
       })),
       encode: SchemaGetter.transform((document) => document),

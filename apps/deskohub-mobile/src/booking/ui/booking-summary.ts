@@ -1,15 +1,14 @@
-import type {
-  CustomerBookingQuote,
-  CustomerBookingSelection,
-} from "@deskohub/workspace-customer-api";
+import type { CustomerBookingQuote } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { bookingOverviewOf } from "../checkout-screen/booking-overview";
 import { productLabel } from "../checkout-screen/checkout-copy";
+import type { BookingSelection } from "../selection/booking-selection";
 import {
+  type CoworkDayHours,
   type CoworkOvernightStay,
-  openSpaceClosingTime,
+  coworkDayEndTime,
 } from "../selection/cowork-selection";
 import type { BookingBarSummary } from "./booking-bar";
 import { formatPragueTime, formatShortPragueDate } from "./prague-date-format";
@@ -20,14 +19,16 @@ import { describePriceLine, monitorOptionName } from "./price-line-description";
 export interface BookingSummaryProduct {
   /** The catalog's name for the product. */
   readonly name?: string;
-  /** A Reserved Desk's overnight stay times, for an overnight selection. */
+  /** Structured cowork day hours from the catalog. */
+  readonly dayHours?: CoworkDayHours;
+  /** A cowork tier's overnight stay times, for an overnight selection. */
   readonly overnightStay?: CoworkOvernightStay;
 }
 
 /** What the booking bar says about a selection: when, and what. */
 export interface BookingSummaryText {
   /**
-   * When: "Thu 26 Nov, until 17:00", "Mon 23 Nov – Wed 25 Nov",
+   * When: "Thu 26 Nov, until 17:00", "Tue 1 Dec, 24/7", "Mon 23 Nov – Wed 25 Nov",
    * "Mon 17 Nov 12:00 → Tue 18 Nov 12:00".
    */
   readonly title: string;
@@ -41,17 +42,19 @@ export interface BookingSummaryText {
  * comes with. One composer for every booking step that shows the bar.
  */
 export const bookingSummaryOf = (
-  selection: CustomerBookingSelection,
+  selection: BookingSelection,
   locale: AppLocale,
   {
     name: product = productLabel(selection, locale),
+    dayHours,
     overnightStay,
   }: BookingSummaryProduct = {}
 ): BookingSummaryText => {
   const { title, extras } = bookingSummaryParts(
     selection,
     locale,
-    overnightStay
+    overnightStay,
+    dayHours
   );
   return { title, detail: [product, ...extras].join(" · ") };
 };
@@ -67,10 +70,12 @@ export interface BookingSummaryParts {
 }
 
 export const bookingSummaryParts = (
-  selection: CustomerBookingSelection,
+  selection: BookingSelection,
   locale: AppLocale,
-  /** A Reserved Desk's overnight stay times, for an overnight selection. */
-  overnightStay?: CoworkOvernightStay
+  /** A cowork tier's overnight stay times, for an overnight selection. */
+  overnightStay?: CoworkOvernightStay,
+  /** Structured cowork day hours from the catalog. */
+  dayHours?: CoworkDayHours
 ): BookingSummaryParts => {
   const extrasOf = (...extras: ReadonlyArray<string | undefined>) =>
     extras.filter((extra): extra is string => extra !== undefined);
@@ -78,22 +83,32 @@ export const bookingSummaryParts = (
   switch (overview._tag) {
     case "Cowork": {
       const date = formatShortPragueDate(overview.date, locale);
-      if (selection.tier === "reserved-desk") {
+      const dayTitle = () =>
+        Option.match(coworkDayEndTime(dayHours, overview.date), {
+          onNone: () =>
+            m.booking_summary_reserved_desk_day({ date }, { locale }),
+          onSome: (endsAt) =>
+            m.booking_summary_open_space_day(
+              { date, time: formatPragueTime(endsAt, locale) },
+              { locale }
+            ),
+        });
+      const title = Option.match(overview.overnight, {
+        onNone: dayTitle,
+        onSome: ({ start, end, endDate }) =>
+          m.booking_summary_overnight_span(
+            {
+              arrivalDate: date,
+              arrivalTime: formatPragueTime(start, locale),
+              departureDate: formatShortPragueDate(endDate, locale),
+              departureTime: formatPragueTime(end, locale),
+            },
+            { locale }
+          ),
+      });
+      if (selection.family === "cowork" && selection.tier === "reserved-desk") {
         return {
-          title: Option.match(overview.overnight, {
-            onNone: () =>
-              m.booking_summary_reserved_desk_day({ date }, { locale }),
-            onSome: ({ start, end, endDate }) =>
-              m.booking_summary_reserved_desk_overnight(
-                {
-                  arrivalDate: date,
-                  arrivalTime: formatPragueTime(start, locale),
-                  departureDate: formatShortPragueDate(endDate, locale),
-                  departureTime: formatPragueTime(end, locale),
-                },
-                { locale }
-              ),
-          }),
+          title,
           extras: extrasOf(
             selection.monitorOption === undefined
               ? undefined
@@ -102,12 +117,9 @@ export const bookingSummaryParts = (
         };
       }
       return {
-        title: m.booking_summary_open_space_day(
-          { date, time: formatPragueTime(openSpaceClosingTime, locale) },
-          { locale }
-        ),
+        title,
         extras: extrasOf(
-          selection.coffee === true
+          selection.family === "cowork" && selection.coffee === true
             ? m.booking_summary_coffee({}, { locale })
             : undefined
         ),
@@ -134,7 +146,8 @@ export const bookingSummaryParts = (
               { locale }
             ),
             extras: extrasOf(
-              selection.duration === "hour:4"
+              selection.family === "meeting-room" &&
+                selection.duration === "hour:4"
                 ? m.booking_summary_four_hours({}, { locale })
                 : m.booking_summary_one_hour({}, { locale })
             ),
@@ -160,6 +173,31 @@ export const bookingSummaryParts = (
         ),
       };
     }
+    case "TeamTable": {
+      const date = formatShortPragueDate(overview.date, locale);
+      const start = formatPragueTime(overview.start, locale);
+      const end = formatPragueTime(overview.end, locale);
+      return {
+        title:
+          overview.endDate === overview.date
+            ? m.booking_summary_hours({ date, start, end }, { locale })
+            : m.booking_summary_overnight_span(
+                {
+                  arrivalDate: date,
+                  arrivalTime: start,
+                  departureDate: formatShortPragueDate(
+                    overview.endDate,
+                    locale
+                  ),
+                  departureTime: end,
+                },
+                { locale }
+              ),
+        extras: [
+          m.booking_team_table_for_seats({ seats: overview.seats }, { locale }),
+        ],
+      };
+    }
   }
 };
 
@@ -169,7 +207,7 @@ export const bookingSummaryParts = (
  * discount lowers it.
  */
 export const quotedBarSummary = (
-  selection: CustomerBookingSelection,
+  selection: BookingSelection,
   {
     summary,
     regularPrice,

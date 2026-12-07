@@ -7,10 +7,11 @@ import {
   liveAccountPageLayers,
 } from "@/features/account/account-page-capabilities.server";
 import {
+  accountStateLoaders,
   type CustomerAccountStateWithHistory,
-  loadAccountStateWithHistory,
 } from "@/features/account/backend/account-state";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import { referralOverviewWithTransport } from "./backend/referrals-transport.server";
 
 // The account page state is the account state with the reservation history
 // each state shows. Loading it never fails, and keeps the account state's
@@ -26,9 +27,11 @@ export {
  * account page is the signed-in customer's site locale, so it reads no
  * separate language preference.
  */
+const pageLoaders = accountStateLoaders(referralOverviewWithTransport);
+
 export const loadCustomerAccountPage = cache(
-  (includeFunding = false): Promise<CustomerAccountStateWithHistory> =>
-    loadAccountStateWithHistory(includeFunding).pipe(
+  (): Promise<CustomerAccountStateWithHistory> =>
+    pageLoaders.loadAccountStateWithHistory.pipe(
       Effect.provide(accountPageCapabilities(liveAccountPageLayers)),
       runWorkspaceEffect("account.page", { boundary: "page" })
     )

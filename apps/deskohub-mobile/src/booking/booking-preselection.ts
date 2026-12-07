@@ -1,9 +1,12 @@
 import {
   type CustomerBookedSelection,
   CustomerBookingSelectionQuery,
+  CustomerPlainDate,
   type CustomerReservationFamily,
+  CustomerTeamTableSelection,
 } from "@deskohub/workspace-customer-api";
 import { Option, Schema } from "effect";
+import type { PragueDate } from "./selection/prague-date";
 
 type RouteParams = Readonly<
   Record<string, string | ReadonlyArray<string> | undefined>
@@ -17,9 +20,24 @@ type RouteParams = Readonly<
 export const bookAgainHref = ({
   selection: { family, ...fields },
   earlySetup,
-}: CustomerBookedSelection) => {
+}: CustomerBookedSelection) => selectionHref(family, { ...fields, earlySetup });
+
+export const teamTableBookAgainHref = ({
+  family,
+  ...selection
+}: CustomerTeamTableSelection) => selectionHref(family, selection);
+
+export const teamTableBookingHref = (date?: PragueDate) =>
+  date === undefined
+    ? ("/book/table" as const)
+    : selectionHref("table", { date });
+
+const selectionHref = (
+  family: CustomerReservationFamily | "table",
+  fields: Readonly<Record<string, unknown>>
+) => {
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries({ ...fields, earlySetup })) {
+  for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) query.set(key, String(value));
   }
   return `/book/${family}?${query.toString()}` as const;
@@ -29,6 +47,27 @@ const decodeQuery = Schema.decodeUnknownOption(CustomerBookingSelectionQuery);
 
 const single = (value: string | ReadonlyArray<string> | undefined) =>
   typeof value === "string" ? value : undefined;
+
+const decodeTeamTableSelection = Schema.decodeUnknownOption(
+  CustomerTeamTableSelection
+);
+const decodePragueDate = Schema.decodeUnknownOption(CustomerPlainDate);
+
+export const teamTablePreselectionOf = (params: RouteParams) => {
+  const seats = single(params.seats);
+  return decodeTeamTableSelection({
+    family: "table",
+    date: single(params.date),
+    seats:
+      seats !== undefined && /^\d+$/.test(seats) ? Number(seats) : undefined,
+    startTime: single(params.startTime),
+    endTime: single(params.endTime),
+  });
+};
+
+export const teamTableDatePreselectionOf = (
+  params: RouteParams
+): Option.Option<PragueDate> => decodePragueDate(single(params.date));
 
 /**
  * The selection a family screen was opened with; none without one, or when

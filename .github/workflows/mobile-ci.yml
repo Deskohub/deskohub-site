@@ -8,10 +8,14 @@ on:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
     paths:
       - .github/workflows/mobile-ci.yml
+      - .github/workflows/mobile-ota.yml
       - apps/deskohub-mobile/**
       - packages/brand-tokens/**
       - packages/brand-motion/**
       - packages/i18n/**
+      - "!packages/i18n/messages/workspace/**"
+      - "!packages/i18n/project.inlang/**"
+      - "!packages/i18n/administration/**"
       - packages/reservation/**
       - packages/standard-schema/**
       - bun.lock
@@ -25,10 +29,14 @@ on:
     branches: [main]
     paths:
       - .github/workflows/mobile-ci.yml
+      - .github/workflows/mobile-ota.yml
       - apps/deskohub-mobile/**
       - packages/brand-tokens/**
       - packages/brand-motion/**
       - packages/i18n/**
+      - "!packages/i18n/messages/workspace/**"
+      - "!packages/i18n/project.inlang/**"
+      - "!packages/i18n/administration/**"
       - packages/reservation/**
       - packages/standard-schema/**
       - bun.lock

@@ -2,6 +2,7 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { expect, spyOn, test } from "bun:test";
+import assert from "node:assert/strict";
 import {
   DotyposCustomerIdSchema,
   type DotyposReservation,
@@ -10,20 +11,20 @@ import {
   type DotyposTable,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
+import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import { toReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import {
+  type PendingPassDayCapacity,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { Effect, Layer, Schema } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
 import { WorkspaceTableAssignmentService } from "@/features/checkout/backend/reservation/workspace-table-assignment.service";
 import { workspaceProductMonitorOptionTableTags } from "@/features/checkout/product-catalog";
 import { orderIdSchema } from "@/features/order";
 import { AdvisoryAvailabilityInventory } from "@/features/reservation/backend/availability-inventory";
-import { GoogleCalendarWorkspaceLimitationsService } from "@/features/reservation/backend/google-calendar-workspace-limitations.service";
-import { toReservationRecord } from "@/features/reservation/backend/reservation-record";
 import { WorkspaceAvailabilityService } from "@/features/reservation/backend/workspace-availability.service";
-import {
-  type PendingPassDayCapacity,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
-import { getCoworkReservationInterval } from "@/features/reservation/cowork-reservation";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { getBookingsWithPassDayIntents } from "./pass-day-capacity-bookings";
 import {
@@ -89,18 +90,19 @@ const capacityLayer = (input: {
 }) => {
   const lock = makeRecordingAdvisoryLock();
   const services = Layer.mergeAll(
-    Layer.succeed(DotyposService, {
+    Layer.mock(DotyposService, {
       getTables: () => Effect.succeed(input.tables),
       listActiveReservationsOverlapping: () =>
         Effect.sync(() => {
           input.onInventoryRead?.();
           return input.providerBookings ?? [];
         }),
-    } as DotyposService["Service"]),
-    Layer.succeed(WorkspaceReservationRepository, {
+    }),
+    Layer.mock(WorkspaceReservationRepository, {
       selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
+      selectLocalTableCapacity: () => Effect.succeed([]),
       selectPendingPassDayCapacity: () => Effect.succeed(input.intents ?? []),
-    } as WorkspaceReservationRepository["Service"]),
+    }),
     Layer.succeed(GoogleCalendarWorkspaceLimitationsService, {
       listLimitations: () => Effect.succeed([]),
     }),
@@ -166,14 +168,44 @@ test("Open Space changes tables by date and keeps the local DST interval", async
     otherOpenTable.id,
     openTable.id,
   ]);
-  const { startsAt, endsAt } = plan.days[0]!.interval;
-  expect(Temporal.Instant.from(endsAt).since(startsAt).total("hours")).toBe(16);
+  const [firstDay] = plan.days;
+  assert(firstDay);
+  const { startsAt, endsAt } = firstDay.interval;
+  expect(Temporal.Instant.from(endsAt).since(startsAt).total("hours")).toBe(23);
   expect(entered).toEqual(
     plan.days.map(({ serviceDate }) => [
       "reservation-capacity",
       serviceDate.toString(),
     ])
   );
+});
+
+test("Open Space pass days preserve empty Team Tables for exclusive bookings", async () => {
+  const occupiedTeamTable = makeTable(
+    "8",
+    ["cowork:open-space", "reservation:table"],
+    "2"
+  );
+  const emptyTeamTable = makeTable("7", [
+    "cowork:open-space",
+    "reservation:table",
+  ]);
+  const { services } = capacityLayer({
+    tables: [openTable, occupiedTeamTable, emptyTeamTable],
+    providerBookings: [
+      providerBooking("10", openTable, startDate),
+      { ...providerBooking("11", occupiedTeamTable, startDate), seats: "1" },
+    ],
+  });
+  const plan = await withUnlimitedPassCapacity(
+    { startDate, selection: { tier: "open-space" } },
+    Effect.succeed
+  ).pipe(Effect.provide(services), Effect.runPromise);
+
+  expect(plan.days.slice(0, 2).map(({ tableId }) => tableId)).toEqual([
+    occupiedTeamTable.id,
+    openTable.id,
+  ]);
 });
 
 test("Reserved Desk excludes a window with free seats every day but no common desk", async () => {
@@ -241,7 +273,7 @@ test.each([
   );
 });
 
-test("the selected tier determines availability after the Open Space cutoff on a renewal date", async () => {
+test("keeps Open Space bookable through the evening of a renewal date", async () => {
   const clock = spyOn(Temporal.Now, "instant").mockReturnValue(
     Temporal.Instant.from("2027-03-28T15:00:00Z")
   );
@@ -252,7 +284,7 @@ test("the selected tier determines availability after the Open Space cutoff on a
       startsOn: startDate,
       endsBefore: startDate.add({ days: 1 }),
     }).pipe(Effect.provide(services), Effect.runPromise);
-    expect(matrix["open-space"]).toEqual([]);
+    expect(matrix["open-space"].map(String)).toEqual([startDate.toString()]);
     expect(matrix["reserved-desk"].map(String)).toEqual([startDate.toString()]);
   } finally {
     clock.mockRestore();
@@ -280,7 +312,9 @@ test("the workstation pins an exact monitor setup", async () => {
   ).pipe(Effect.provide(services), Effect.runPromise);
   expect(plan.pinnedDesk).toEqual({ id: exact.id, name: exact.name });
   expect(plan.days.every(({ tableId }) => tableId === exact.id)).toBe(true);
-  const { startsAt, endsAt } = plan.days[0]!.interval;
+  const [firstDay] = plan.days;
+  assert(firstDay);
+  const { startsAt, endsAt } = firstDay.interval;
   expect(Temporal.Instant.from(endsAt).since(startsAt).total("hours")).toBe(23);
 });
 
@@ -306,17 +340,19 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
     day,
     generation,
   }).pipe(
-    Effect.provideService(DotyposService, {
-      createReservation: ({ note }) =>
-        Effect.succeed({
-          ...providerBooking("15", openTable, startDate),
-          startDate: interval.startsAt,
-          endDate: interval.endsAt,
-          seats: "1",
-          status: "NEW",
-          note,
-        }),
-    } as DotyposService["Service"]),
+    Effect.provide(
+      Layer.mock(DotyposService, {
+        createReservation: ({ note }) =>
+          Effect.succeed({
+            ...providerBooking("15", openTable, startDate),
+            startDate: interval.startsAt,
+            endDate: interval.endsAt,
+            seats: "1",
+            status: "NEW",
+            note,
+          }),
+      })
+    ),
     Effect.runPromise
   );
   expect(hasUnlimitedPassDayMarker(record, passId, startDate, generation)).toBe(
@@ -451,10 +487,12 @@ test("ordinary assignment counts a durable intent and deduplicates its visible p
     customerId,
     startDate,
   }).pipe(
-    Effect.provideService(DotyposService, {
-      listReservations: () =>
-        Effect.succeed([record, cancelled, { ...other, note: "unrelated" }]),
-    } as DotyposService["Service"]),
+    Effect.provide(
+      Layer.mock(DotyposService, {
+        listReservations: () =>
+          Effect.succeed([record, cancelled, { ...other, note: "unrelated" }]),
+      })
+    ),
     Effect.runPromise
   );
   expect(listed).toEqual([record, cancelled]);

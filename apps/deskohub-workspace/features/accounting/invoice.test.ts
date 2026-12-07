@@ -2,6 +2,10 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { makePassPurchaseInvoiceDocument } from "@deskohub/workspace-backend/features/accounting/pass-purchase-invoice-document";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import { tableReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { Effect, Schema } from "effect";
 import type { PreparedCustomerQuote } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import {
@@ -9,34 +13,41 @@ import {
   type CoworkReservationQuoteOrder,
 } from "@/features/checkout/checkout-quote.test-utils";
 import { buildOfficeReservationQuote } from "@/features/checkout/reservation-quote-office";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
+import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
+import { orderIdSchema } from "@/features/order";
+import { currencyCZK } from "@/shared/money/currencies";
+import { plainDateStringSchema } from "@/shared/utils/temporal";
 import { makeAccountingDocumentSnapshot } from "./accounting-document-snapshot";
 import {
   decodeInvoiceDocument,
   formatInvoiceNumber,
   getInvoiceNumberingYear,
   invoiceDocumentSchema,
+  isLineItemInvoiceDocument,
   makeInvoiceDocument,
 } from "./invoice";
 import { makeTestManualInvoiceDocument } from "./invoice.test-utils";
+import { getInvoiceStatedLines } from "./invoice-presentation";
 
 const coworkOrder = {
   entryTier: "basic",
   coffee: true,
 } satisfies CoworkReservationQuoteOrder;
 
-const prepared = {
+const prepared: PreparedCustomerQuote = {
   kind: "cowork",
-  reservation: {
-    kind: "cowork",
-    ...coworkOrder,
-    date: "2099-01-01",
-    name: "Original Buyer",
-    email: testEmailAddress("synthetic"),
-    phone: "+420 700 000 000",
-  },
+  reservation: Schema.decodeUnknownSync(normalizedCoworkReservationOrderSchema)(
+    {
+      kind: "cowork",
+      ...coworkOrder,
+      date: "2099-01-01",
+      name: "Original Buyer",
+      email: testEmailAddress("synthetic"),
+      phone: "+420 700 000 000",
+    }
+  ),
   quote: buildCoworkReservationQuote(coworkOrder),
-} as PreparedCustomerQuote;
+};
 
 const source = makeAccountingDocumentSnapshot({
   workspaceReservationId: "reservation-id",
@@ -62,6 +73,121 @@ const personalInvoiceBuyer = {
 };
 
 describe("invoice", () => {
+  test.each([false, true])(
+    "preserves Team Table invoice lines and the booked interval (historical: %s)",
+    async (historical) => {
+      const reservation = Schema.decodeUnknownSync(
+        tableReservationOrderSchema("CZ")
+      )({
+        kind: "table",
+        startsAt: "2026-08-11T09:15:00Z",
+        endsAt: "2026-08-11T10:00:00Z",
+        seats: 4,
+        name: "Table Buyer",
+        email: testEmailAddress("table-buyer"),
+        phone: "+420 700 000 000",
+      });
+      const currentQuote = Effect.runSync(
+        buildTableReservationQuote(reservation)
+      );
+      const historicalTotal = currencyCZK(30_000);
+      const quote = historical
+        ? {
+            ...currentQuote,
+            items: [
+              { ...currentQuote.items[0], amount: currencyCZK(24_000) },
+              { ...currentQuote.items[1], amount: currencyCZK(6_000) },
+            ] as const,
+            payment: {
+              ...currentQuote.payment,
+              undiscountedPrice: historicalTotal,
+              expectedPrice: historicalTotal,
+            },
+          }
+        : currentQuote;
+      const tableSource = makeAccountingDocumentSnapshot({
+        workspaceReservationId: "table-reservation-id",
+        dotyposReservationId: "dotypos-table-reservation-id",
+        dotyposCustomerId: "dotypos-customer-id",
+        locale: "en-US",
+        prepared: {
+          kind: "table",
+          reservation,
+          quote,
+        },
+      });
+      const document = makeInvoiceDocument({
+        source: tableSource,
+        buyer: personalInvoiceBuyer,
+        paymentAttemptId: "table-payment-attempt-id",
+        invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 2 }),
+        issuedAt,
+        fulfilledAt,
+        paidAt,
+      });
+
+      expect(document.reservation).toEqual(tableSource.reservation);
+      expect(getInvoiceStatedLines(document)).toEqual(
+        historical
+          ? [
+              {
+                description: "Team Table base charge · 4 seats",
+                amount: "240.00",
+              },
+              {
+                description: "Team Table time charge · 45 min",
+                amount: "60.00",
+              },
+            ]
+          : [
+              {
+                description: "Team Table base charge · 4 seats",
+                amount: "400.00",
+              },
+            ]
+      );
+      await expect(
+        Effect.runPromise(decodeInvoiceDocument(document))
+      ).resolves.toEqual(document);
+    }
+  );
+
+  test("uses the paid coffee price for a pass bought before catalog repricing", () => {
+    const product = { kind: "unlimited", tier: "open-space" } as const;
+    const document = makePassPurchaseInvoiceDocument({
+      source: {
+        orderId: orderIdSchema.make("019ac0e6-f461-77de-9492-26af32cc74a3"),
+        dotyposCustomerId: source.dotyposCustomerId,
+        locale: source.locale,
+        supplier: source.supplier,
+        buyer: personalInvoiceBuyer,
+        billing: { purpose: "personal", invoice: "none" },
+        delivery: { email: testEmailAddress("pass-buyer") },
+        serviceDate: plainDateStringSchema.make("2026-08-10"),
+        product,
+        coffeeAmountMinor: 53_000,
+        quote: {
+          product,
+          discountableSubtotal: currencyCZK(350_000),
+          discountedSubtotal: currencyCZK(350_000),
+          totalDiscount: currencyCZK(0),
+          discounts: [],
+        },
+      },
+      buyer: personalInvoiceBuyer,
+      paymentAttemptId: "payment-attempt-id",
+      invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 42 }),
+      issuedAt,
+      paidAt,
+    });
+
+    expect(document.lines.map(({ price }) => price)).toEqual([
+      "3500.00",
+      "530.00",
+    ]);
+    expect(document.total).toBe("4030.00");
+  });
+
   test("formats positive annual sequences without arbitrary upper bounds", () => {
     expect(formatInvoiceNumber({ year: 2026, sequence: 1 })).toBe(
       "WS-FV-2026-000001"
@@ -144,6 +270,9 @@ describe("invoice", () => {
       fulfilledAt,
       paidAt,
     });
+    if (isLineItemInvoiceDocument(document)) {
+      throw new Error("Expected a reservation invoice");
+    }
     const {
       fulfilledAt: _fulfilledAt,
       paidAt: _paidAt,
@@ -229,17 +358,6 @@ describe("invoice", () => {
         decodeInvoiceDocument({ ...document, buyer: nameOnlyBuyer })
       )
     ).rejects.toBeDefined();
-    expect(() =>
-      makeInvoiceDocument({
-        source,
-        buyer: nameOnlyBuyer as never,
-        paymentAttemptId: "payment-attempt-id",
-        invoiceNumber: formatInvoiceNumber({ year: 2026, sequence: 1 }),
-        issuedAt,
-        fulfilledAt,
-        paidAt,
-      })
-    ).toThrow();
     await expect(
       Effect.runPromise(
         decodeInvoiceDocument({

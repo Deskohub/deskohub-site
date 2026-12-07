@@ -1,0 +1,59 @@
+{
+  "kid": "test",
+  "iat": 1795939200,
+  "exp": 1795939800,
+  "locale": "cs-CZ",
+  "orderId": "0198c1a2-61c4-7e64-83f3-b3b69dc0dac5",
+  "bookedAt": "2099-07-01T09:58:00.000Z",
+  "holdExpiresAt": "2099-07-01T10:08:00.000Z",
+  "checkoutSessionId": "checkout-session-id",
+  "acceptedTotal": {
+    "value": 35000,
+    "exponent": 2,
+    "currency": "CZK"
+  },
+  "changedKeys": {
+    "sectionKeys": ["order"],
+    "itemKeys": ["product:cowork:basic"]
+  },
+  "reservation": {
+    "kind": "cowork",
+    "name": "Ada Lovelace",
+    "email": "ada@deskohub.test",
+    "phone": "+420777000111",
+    "billing": {
+      "purpose": "personal",
+      "invoice": "none"
+    },
+    "entryTier": "basic",
+    "coffee": false,
+    "date": "2099-08-04"
+  },
+  "quote": {
+    "items": [
+      {
+        "type": "cowork",
+        "tier": "basic",
+        "amount": {
+          "value": 35000,
+          "exponent": 2,
+          "currency": "CZK"
+        }
+      }
+    ],
+    "fingerprint": "b96f1bc1",
+    "payment": {
+      "expectedPrice": {
+        "value": 35000,
+        "exponent": 2,
+        "currency": "CZK"
+      },
+      "undiscountedPrice": {
+        "value": 35000,
+        "exponent": 2,
+        "currency": "CZK"
+      },
+      "discounts": []
+    }
+  }
+}

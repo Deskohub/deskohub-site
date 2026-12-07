@@ -1,17 +1,14 @@
 import "server-only";
 
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
-import { Effect, Layer, Option } from "effect";
+import { readAuthorPaymentWindow as readPaymentWindow } from "@deskohub/workspace-backend/features/checkout/backend/checkout/public-reservation-payment-window";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
-import { CustomerAccountReservationOwnership } from "@/features/account/backend/customer-account-reservation-ownership";
 import type { CheckoutQrPayment } from "@/features/checkout/components/checkout-qr-payment-details";
 import { createReservationPaymentQrPayload } from "@/features/checkout/reservation-payment-qr";
 import type { Locale } from "@/features/i18n";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
-import {
-  reservationOrderId,
-  type WorkspaceReservationId,
-} from "@/features/reservation/persistence-contracts";
+import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
 import { formatMoney } from "@/shared/money/money";
 import { formatInstantDateTime } from "@/shared/utils/date-time-format";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
@@ -28,35 +25,8 @@ export const publicReservationPaymentStatusServices = Layer.mergeAll(
   FioAccounts.Default
 );
 
-/** Only the active author can pay using the commitment already recorded. */
-export const readAuthorPaymentWindow = Effect.fn(
-  "checkout.readAuthorPaymentWindow"
-)(function* (orderId: WorkspaceReservationId) {
-  if (!(yield* getPublicReservationPaymentAccount())) return undefined;
-  const ownership = yield* CustomerAccountReservationOwnership;
-  const author = yield* ownership.activeAccountId.pipe(Effect.option);
-  if (Option.isNone(author)) return undefined;
-
-  const reservations = yield* WorkspaceReservationRepository;
-  const reservation = yield* reservations.findById(orderId);
-  if (
-    !reservation ||
-    reservation.authorAccountId !== author.value ||
-    reservation.agentClientId ||
-    reservation.reservationState !== "held" ||
-    reservation.paymentState !== "pending" ||
-    !reservation.activePaymentAttemptId
-  )
-    return undefined;
-
-  const payments = yield* QrPaymentRepository;
-  const window = yield* payments.findPaymentWindow(reservationOrderId(orderId));
-  const now = yield* currentPreciseInstant;
-  if (!window || Temporal.Instant.compare(window.expiresAt, now) <= 0)
-    return undefined;
-  const account = yield* getPublicReservationPaymentAccount(window.accountKey);
-  return account ? { window, account } : undefined;
-});
+export const readAuthorPaymentWindow = (orderId: WorkspaceReservationId) =>
+  readPaymentWindow(orderId, getPublicReservationPaymentAccount);
 
 /** This read can only follow the status route's existing access check. */
 export const readAuthorPaymentStatus = Effect.fn(

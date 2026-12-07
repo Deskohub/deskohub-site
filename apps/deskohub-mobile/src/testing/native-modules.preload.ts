@@ -1,5 +1,6 @@
 import { mock } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { dirname } from "node:path";
 import { Component, createContext, useContext } from "react";
 import { postHogStandIn } from "./posthog-stand-in";
 import { TestWindowDimensions } from "./window-dimensions";
@@ -194,10 +195,21 @@ mock.module("expo-constants", () => ({
   default: { expoConfig: { scheme: "deskohub" } },
 }));
 
-mock.module("expo-linking", () => ({
+const linkingStandIn = () => ({
   createURL: (path: string, options?: { readonly scheme?: string }) =>
     `${options?.scheme ?? "deskohub"}://${path.replace(/^\//, "")}`,
-}));
+});
+
+mock.module("expo-linking", linkingStandIn);
+
+// Bun's isolated install can give Better Auth its own copy of expo-linking.
+const betterAuthExpoDirectory = dirname(
+  Bun.resolveSync("@better-auth/expo/client", import.meta.dir)
+);
+mock.module(
+  Bun.resolveSync("expo-linking", betterAuthExpoDirectory),
+  linkingStandIn
+);
 
 mock.module("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },

@@ -25,7 +25,7 @@ import {
 import type { ReferralAccountOverview } from "@/features/referrals/contracts";
 import { ForgetRememberedReferralCode } from "@/features/referrals/forget-remembered-referral-code";
 import { ReviewAccountCard } from "@/features/review-accounts/components/review-account-card";
-import { Card, CardContent } from "@/shared/components/ui/card";
+import { Card } from "@/shared/components/ui/card";
 
 type RenderedReservations = {
   /** The current reservations the navigation counts; unknown while unavailable. */
@@ -358,8 +358,23 @@ const referralNavigationBadge = (
   };
 };
 
-const cardClassName =
-  "rounded-3xl border-white/70 bg-white/92 shadow-[0_26px_80px_-48px_rgba(0,2,79,0.55)]";
+/** The raised card that frames the account forms and support notices. */
+function AccountNoticeCard({
+  children,
+  id,
+}: {
+  readonly children: ReactNode;
+  readonly id?: string;
+}) {
+  return (
+    <div
+      className="mx-auto max-w-2xl rounded-3xl border border-white/70 bg-white/92 shadow-account-card"
+      id={id}
+    >
+      {children}
+    </div>
+  );
+}
 
 /** The card explaining why the profile isn't shown; none while deletion is pending. */
 function ProfileNotice({
@@ -397,16 +412,15 @@ export function AccountUnavailableCard({
   readonly locale: Locale;
 }) {
   return (
-    <Card
-      className="mx-auto max-w-xl p-8 text-center"
-      id="account-profile-unavailable"
-    >
-      <h2 className="text-3xl text-navy-blue">
-        {m.accountUnavailableTitle({}, { locale })}
-      </h2>
-      <p className="mt-4 leading-7 text-navy-blue/68">
-        {m.accountUnavailableDescription({}, { locale })}
-      </p>
+    <Card className="mx-auto max-w-xl" id="account-profile-unavailable">
+      <div className="p-8 text-center">
+        <h2 className="text-3xl text-navy-blue">
+          {m.accountUnavailableTitle({}, { locale })}
+        </h2>
+        <p className="mt-4 leading-7 text-navy-blue/68">
+          {m.accountUnavailableDescription({}, { locale })}
+        </p>
+      </div>
     </Card>
   );
 }
@@ -421,11 +435,8 @@ function CompletionCard({
   "email" | "referralCode" | "referralsEnabled"
 > & { readonly locale: Locale }) {
   return (
-    <Card
-      className={`mx-auto max-w-2xl ${cardClassName}`}
-      id="account-completion-required"
-    >
-      <CardContent className="p-6 @xl:p-10">
+    <AccountNoticeCard id="account-completion-required">
+      <div className="p-6 @xl:p-10">
         <h2 className="text-3xl text-navy-blue @xl:text-4xl">
           {m.accountCompletionTitle({}, { locale })}
         </h2>
@@ -441,15 +452,15 @@ function CompletionCard({
             referralsEnabled={referralsEnabled}
           />
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </AccountNoticeCard>
   );
 }
 
 function SupportRequiredCard({ locale }: { readonly locale: Locale }) {
   return (
-    <Card className={`mx-auto max-w-2xl ${cardClassName}`}>
-      <CardContent className="p-6 text-center @xl:p-10">
+    <AccountNoticeCard>
+      <div className="p-6 text-center @xl:p-10">
         <h2 className="text-3xl text-navy-blue @xl:text-4xl">
           {m.accountSupportTitle({}, { locale })}
         </h2>
@@ -468,7 +479,7 @@ function SupportRequiredCard({ locale }: { readonly locale: Locale }) {
             }}
           />
         </p>
-      </CardContent>
-    </Card>
+      </div>
+    </AccountNoticeCard>
   );
 }

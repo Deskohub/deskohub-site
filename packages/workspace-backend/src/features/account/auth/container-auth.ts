@@ -1,0 +1,267 @@
+import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import {
+  authGatewayPasskeyGateHeader,
+  authGatewayScreeningHeader,
+  authGatewaySignInCodeGateHeader,
+} from "@deskohub/workspace-rpc";
+import {
+  Config,
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+import { makeAuthDatabase } from "../../../db/auth-database-client";
+import { WorkspaceDatabase } from "../../../db/database.service";
+import { makeDatabasePool } from "../../../db/database-client";
+import { databasePoolTimeouts } from "../../../db/database-pool-timeouts";
+import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
+import { drizzleAuthTables } from "../../../db/schema/auth";
+import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
+import { CustomerAgentTokenAuthority } from "../backend/auth/customer-agent-authorization.service";
+import { CustomerAgentClientDirectory } from "../backend/auth/customer-agent-client-directory.service";
+import { containerAccountDeletion } from "../backend/container-account-deletion";
+import { CustomerAccountDeletionService } from "../backend/customer-account-deletion";
+import {
+  type BetterAuthHostEnvironment,
+  resolveBetterAuthAllowedHosts,
+  resolveCustomerMcpResource,
+  resolvePasskeyRelyingParty,
+} from "./auth-hosts";
+import { parseBetterAuthSecrets } from "./auth-secrets";
+import { makeWorkspaceAuth } from "./auth-server";
+import { containerSendMagicLink } from "./container-magic-link";
+import { AccountDeletionAuthority } from "./delete-account-endpoint";
+import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
+import { reviewAccountCredentialsSchema } from "./review-account-credentials";
+import { WorkspaceSessionAuthority } from "./rpc-session";
+import type { RunAuthEffect, RunAuthEffectOrElse } from "./run-auth-effect";
+
+interface WorkspaceAuthGateway {
+  readonly publicOrigin: string;
+  readonly handler: (request: Request) => Promise<Response>;
+  /** Whether Better Auth trusts `origin` for its own endpoints. */
+  readonly isTrustedOrigin: (origin: string) => Promise<boolean>;
+}
+
+export class ContainerAuthGateway extends Context.Service<
+  ContainerAuthGateway,
+  WorkspaceAuthGateway | null
+>()("@deskohub/workspace-backend/ContainerAuthGateway") {}
+
+const httpsOrigin = Schema.String.check(
+  Schema.makeFilter(
+    (origin) =>
+      origin.startsWith("https://") &&
+      URL.canParse(origin) &&
+      new URL(origin).origin === origin
+  )
+);
+
+const allowedGatewayScreening = new Set([
+  "pass",
+  "verification-unavailable",
+  "unenforced",
+]);
+
+const runEffect: RunAuthEffect = (operation) => (effect) =>
+  Effect.runPromise(effect.pipe(Effect.withSpan(operation)));
+
+const runEffectOrElse: RunAuthEffectOrElse =
+  (operation, { failureCode, orElse }) =>
+  (effect) =>
+    Effect.runPromise(
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Workspace authentication hook failed", {
+            code: failureCode,
+          }).pipe(Effect.map(() => orElse(cause)))
+        ),
+        Effect.withSpan(operation)
+      )
+    );
+
+class ContainerAuthConfigurationInvalid extends Data.TaggedError(
+  "ContainerAuthConfigurationInvalid"
+) {}
+
+class AuthScreeningRefused extends Data.TaggedError("AuthScreeningRefused") {}
+
+const authConfigurationInvalid = () => new ContainerAuthConfigurationInvalid();
+
+export const ContainerAuthLive = Layer.effectContext(
+  Effect.gen(function* () {
+    const configuredOrigin = yield* Config.option(
+      Config.schema(httpsOrigin, "WORKSPACE_PUBLIC_ORIGIN")
+    );
+    if (Option.isNone(configuredOrigin)) {
+      return Context.make(ContainerAuthGateway, null);
+    }
+    const publicOrigin = configuredOrigin.value;
+    const stage = yield* Config.schema(
+      Schema.Literals(["preview", "production"]),
+      "WORKSPACE_DEPLOYMENT_STAGE"
+    );
+    const customerFacingHost = workspaceSiteConstants.brand.domain;
+    const hosts: BetterAuthHostEnvironment = {
+      vercelEnv: stage,
+      customerFacingHost,
+      projectProductionUrl: undefined,
+      deploymentUrl: stage === "preview" ? publicOrigin : undefined,
+      branchUrl: undefined,
+    };
+    const allowed = resolveBetterAuthAllowedHosts(hosts);
+    const passkey = resolvePasskeyRelyingParty(hosts);
+    const mcp = resolveCustomerMcpResource(hosts, "/api/mcp");
+    const config = yield* Config.all({
+      authSecrets: Config.Redacted("BETTER_AUTH_SECRETS"),
+      databaseUrl: Config.Redacted("DATABASE_URL"),
+      reviewAccounts: Config.option(
+        Config.Redacted("REVIEW_ACCOUNT_CREDENTIALS")
+      ),
+    });
+    const secrets = parseBetterAuthSecrets(Redacted.value(config.authSecrets));
+    const reviewAccounts = yield* Option.match(config.reviewAccounts, {
+      onNone: () => Effect.succeed([]),
+      onSome: (raw) =>
+        Schema.decodeUnknownEffect(reviewAccountCredentialsSchema)(
+          Redacted.value(raw)
+        ).pipe(Effect.mapError(authConfigurationInvalid)),
+    });
+    if (
+      allowed.kind !== "valid" ||
+      passkey.kind !== "valid" ||
+      mcp.kind !== "valid" ||
+      secrets.kind !== "valid" ||
+      !allowed.hosts.includes(new URL(publicOrigin).host)
+    ) {
+      return yield* Effect.fail(authConfigurationInvalid());
+    }
+
+    const database = yield* WorkspaceDatabase;
+    const lock = yield* WorkspaceDatabaseAdvisoryLock;
+    const pool = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        makeDatabasePool({
+          connectionString: Redacted.value(config.databaseUrl),
+          ...databasePoolTimeouts,
+          application_name: "deskohub-workspace-api-auth",
+          max: 2,
+        })
+      ),
+      (pool) => Effect.promise(() => pool.end())
+    );
+
+    const auth = makeWorkspaceAuth({
+      database: drizzleAdapter(makeAuthDatabase(pool), {
+        provider: "pg",
+        schema: drizzleAuthTables,
+        schemaName: "auth",
+      }),
+      secrets: secrets.secrets,
+      allowedHosts:
+        stage === "preview" ? [new URL(publicOrigin).host] : allowed.hosts,
+      publicOrigin,
+      nativeAppLinkOrigin: `https://${customerFacingHost}`,
+      passkeyRelyingParty: passkey.relyingParty,
+      customerMcpResource: mcp.resource,
+      httpsOnly: true,
+      reviewAccountCredentials: reviewAccounts ?? [],
+      sendMagicLink: containerSendMagicLink(database, runEffect, stage),
+      runEffect,
+      runEffectOrElse,
+      verifySignIn: (headers) =>
+        allowedGatewayScreening.has(
+          headers?.get(authGatewayScreeningHeader) ?? ""
+        )
+          ? Effect.void
+          : Effect.fail(new AuthScreeningRefused()),
+      passkeysEnabled: (headers) =>
+        Effect.succeed(headers?.get(authGatewayPasskeyGateHeader) === "open"),
+      signInCodeEnabled: (headers) =>
+        Effect.succeed(
+          headers?.get(authGatewaySignInCodeGateHeader) === "open"
+        ),
+      services: Layer.mergeAll(
+        AccountRoleGrants.Default,
+        LoginLifecycleRecords.Default,
+        ReviewAccounts.Default
+      ).pipe(
+        Layer.provide(Layer.succeed(WorkspaceDatabase, database)),
+        Layer.provideMerge(Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock))
+      ),
+      mirrorAnalyticsConsent: () => Effect.void,
+      deleteAccount: (accountId) =>
+        Effect.flatMap(CustomerAccountDeletionService, (deletion) =>
+          deletion.requestDeletion(accountId)
+        ).pipe(
+          Effect.provide(
+            containerAccountDeletion.pipe(
+              Layer.provide(
+                Layer.merge(
+                  Layer.succeed(WorkspaceDatabase, database),
+                  Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock)
+                )
+              )
+            )
+          ),
+          Effect.tapCause(() =>
+            Effect.logWarning("Workspace account deletion hook failed", {
+              code: "account.deletion.provider-expiration",
+            })
+          )
+        ),
+    });
+
+    const clientDirectory = yield* CustomerAgentClientDirectory.pipe(
+      Effect.provide(
+        CustomerAgentClientDirectory.fromAuthority({
+          findPublicClient: (clientId) =>
+            auth.api.findCustomerAgentClient({
+              body: { clientId },
+              headers: new Headers({ host: new URL(mcp.resource).host }),
+            }),
+        })
+      )
+    );
+
+    return Context.make(ContainerAuthGateway, {
+      publicOrigin,
+      handler: auth.handler,
+      isTrustedOrigin: async (origin) =>
+        (await auth.$context).isTrustedOrigin(origin),
+    }).pipe(
+      Context.add(CustomerAgentTokenAuthority, {
+        resource: mcp.resource,
+        validateAccessToken: (token) =>
+          auth.api.verifyCustomerAgentAccessToken({
+            body: { token },
+            // Direct calls resolve the dynamic base URL from a host; the MCP
+            // resource's host is trusted and needs no request store.
+            headers: new Headers({ host: new URL(mcp.resource).host }),
+          }),
+        findUser: async (accountId) =>
+          (await auth.$context).internalAdapter.findUserById(accountId),
+      }),
+      Context.add(CustomerAgentClientDirectory, clientDirectory),
+      Context.add(WorkspaceSessionAuthority, {
+        getSession: (input) => auth.api.getSession(input),
+      }),
+      Context.add(AccountDeletionAuthority, {
+        deleteUser: async (headers) => {
+          const deleted = await auth.api.deleteUser({
+            body: {},
+            headers,
+            returnHeaders: true,
+          });
+          return deleted.headers;
+        },
+      })
+    );
+  })
+);

@@ -146,14 +146,20 @@ describe("renderEmailContent", () => {
             : component
         ),
       });
-    const buttonUrl = async (prefill: boolean) => {
+    const buttonUrls = async (prefill: boolean) => {
       const html = await renderHtml(
         renderedContent("en-US", emailFixtureValues, document(prefill)).body
       );
-      const link = html.match(
-        /href="(https:\/\/workspace\.deskohub\.cz\/[^"]+)"/
-      );
-      return new URL(link?.[1]?.replaceAll("&amp;", "&") ?? "");
+      return [
+        ...html.matchAll(/href="(https:\/\/workspace\.deskohub\.cz\/[^"]+)"/g),
+      ].map((link) => new URL(link[1]?.replaceAll("&amp;", "&") ?? ""));
+    };
+    const buttonUrl = async (prefill: boolean) => {
+      const urls = await buttonUrls(prefill);
+      // The voucher and its cue both book with the same link.
+      expect(urls).toHaveLength(2);
+      expect(urls[1]?.href).toBe(urls[0]?.href);
+      return urls[0] ?? new URL("about:blank");
     };
     const prefilled = await buttonUrl(true);
     expect(prefilled.searchParams.getAll("discountCode")).toEqual([
@@ -171,6 +177,30 @@ describe("renderEmailContent", () => {
         )
       )
     ).toBe(true);
+  });
+
+  test("keeps the offer's code, validity and booking link readable as plain text", async () => {
+    const locale = "en-US";
+    const html = await renderHtml(renderedContent(locale).body);
+    const text = await render(renderedContent(locale).body, {
+      plainText: true,
+    });
+    const expiry = formatInstantDate({
+      instant: Temporal.Instant.from(fixtureOfferExpiry),
+      locale,
+      timeZone: WORKSPACE_SITE_TIME_ZONE,
+    });
+    const validity = `${m.emailContentOfferValidUntil({ date: expiry }, { locale })} · ${m.emailContentOfferUses({ count: 1 }, { locale })}`;
+
+    expect(text).toContain("SAMPLE CODE");
+    expect(text).toContain(validity);
+    expect(text).toContain(emailFixtureWords[locale].offer);
+    // The arrow badge is decoration, left out of plain text.
+    expect(text).not.toContain("\u2192");
+    // The hand-drawn arrow is a hosted decorative image.
+    expect(html).toMatch(
+      /<img[^>]*alt=""[^>]*src="https:\/\/[^"]+\/email\/offer-cue-arrow\.png"/
+    );
   });
 
   test("shows a fallback in place of the value or the whole component", async () => {
@@ -310,8 +340,150 @@ describe("rich text parity with campaign bodies", () => {
       await renderHtml(
         <CampaignBodyContent
           body={{ formatVersion: 1, doc: legacyRichTextBody }}
+          locale="en-US"
         />
       )
     );
+  });
+});
+
+describe("trigger values, conditional blocks, and dynamic button links", () => {
+  const triggerDocument = Schema.decodeUnknownSync(EmailDocument)({
+    purpose: "marketing",
+    templateKey: "workspace",
+    values: [
+      {
+        name: "pass",
+        source: { kind: "trigger", trigger: "unlimited-ending" },
+      },
+    ],
+    structure: [
+      {
+        _tag: "Paragraph",
+        id: "greeting_named",
+        textKey: "greeting_named",
+        when: { name: "pass", field: ["firstName"], present: true },
+      },
+      {
+        _tag: "Paragraph",
+        id: "greeting_unnamed",
+        textKey: "greeting_unnamed",
+        when: { name: "pass", field: ["firstName"], present: false },
+      },
+      {
+        _tag: "Paragraph",
+        id: "desk_note",
+        textKey: "desk_note",
+        when: { name: "pass", field: ["deskLabel"], present: true },
+      },
+      {
+        _tag: "Button",
+        id: "renew",
+        labelKey: "renew_label",
+        hrefValue: { name: "pass", field: ["actionUrl"] },
+      },
+    ],
+    translations: {
+      "en-US": {
+        subject: [
+          { _tag: "Text", text: "Ends on " },
+          { _tag: "Value", name: "pass", field: ["endsOn"] },
+        ],
+        preheader: [{ _tag: "Value", name: "pass", field: ["tier"] }],
+        texts: {
+          greeting_named: [
+            { _tag: "Text", text: "Hi " },
+            { _tag: "Value", name: "pass", field: ["firstName"] },
+            { _tag: "Text", text: "," },
+          ],
+          greeting_unnamed: [{ _tag: "Text", text: "Hello," }],
+          desk_note: [
+            { _tag: "Text", text: "Keep " },
+            { _tag: "Value", name: "pass", field: ["deskLabel"], bold: true },
+            { _tag: "Text", text: " starting " },
+            { _tag: "Value", name: "pass", field: ["renewalStartsOn"] },
+          ],
+          renew_label: [{ _tag: "Text", text: "Extend membership" }],
+        },
+      },
+    },
+  });
+
+  test("renders conditional blocks and dynamic button hrefs when optional fields are present or missing", async () => {
+    const withFields = renderedContent(
+      "en-US",
+      {
+        pass: {
+          _tag: "Resolved",
+          value: {
+            firstName: "Jana",
+            tier: "Reserved Desk",
+            endsOn: "Mon 26 Oct",
+            renewalStartsOn: "Tue 27 Oct",
+            deskLabel: "Desk 14",
+            actionUrl: "https://workspace.deskohub.cz/en-US/passes/renew",
+          },
+        },
+      },
+      triggerDocument
+    );
+    expect(withFields.subject).toBe("Ends on Mon 26 Oct");
+    expect(withFields.preheader).toBe("Reserved Desk");
+    const htmlWith = await renderHtml(withFields.body);
+    expect(htmlWith).toContain("Hi Jana,");
+    expect(htmlWith).not.toContain("Hello,");
+    expect(htmlWith).toContain("<strong>Desk 14</strong>");
+    expect(htmlWith).toContain(
+      'href="https://workspace.deskohub.cz/en-US/passes/renew"'
+    );
+
+    const withoutOptional = renderedContent(
+      "en-US",
+      {
+        pass: {
+          _tag: "Resolved",
+          value: {
+            firstName: null,
+            tier: "Open Space",
+            endsOn: "Mon 26 Oct",
+            renewalStartsOn: "Tue 27 Oct",
+            deskLabel: null,
+            actionUrl: "https://workspace.deskohub.cz/en-US/passes/renew",
+          },
+        },
+      },
+      triggerDocument
+    );
+    const htmlWithout = await renderHtml(withoutOptional.body);
+    expect(htmlWithout).toContain("Hello,");
+    expect(htmlWithout).not.toContain("Hi ");
+    expect(htmlWithout).not.toContain("Keep ");
+    expect(htmlWithout).toContain(
+      'href="https://workspace.deskohub.cz/en-US/passes/renew"'
+    );
+  });
+
+  test("rejects unsafe protocols in dynamic button href values", () => {
+    expect(
+      failureOf(
+        rendered(
+          "en-US",
+          {
+            pass: {
+              _tag: "Resolved",
+              value: {
+                firstName: null,
+                tier: "Open Space",
+                endsOn: "Mon 26 Oct",
+                renewalStartsOn: "Tue 27 Oct",
+                deskLabel: null,
+                actionUrl: "javascript:alert(1)",
+              },
+            },
+          },
+          triggerDocument
+        )
+      )
+    ).toMatchObject({ _tag: "EmailValueMismatch", name: "pass" });
   });
 });

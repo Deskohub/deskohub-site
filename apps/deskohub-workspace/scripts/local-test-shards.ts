@@ -126,14 +126,13 @@ export const abandonedContainers = (
   dockerPsOutput
     .split("\n")
     .map((line) => line.trim().split(/\s+/))
-    .filter(([container, owner]) => {
+    .flatMap(([container, owner]) => {
+      if (!container) return [];
       const pid = Number(owner);
-      return (
-        Boolean(container) &&
-        !(Number.isInteger(pid) && pid > 0 && isRunning(pid))
-      );
-    })
-    .map(([container]) => container as string);
+      return Number.isInteger(pid) && pid > 0 && isRunning(pid)
+        ? []
+        : [container];
+    });
 
 const isRunning = (pid: number): boolean => {
   try {
@@ -198,9 +197,13 @@ const waitUntilReady = async (
   }
 };
 
+export const removeContainersCommand = (
+  containers: ReadonlyArray<string>
+): readonly string[] => ["docker", "rm", "--force", "--volumes", ...containers];
+
 const removeContainers = async (containers: ReadonlyArray<string>) => {
   if (containers.length === 0) return;
-  await runCommand(["docker", "rm", "--force", ...containers], {
+  await runCommand(removeContainersCommand(containers), {
     timeoutMs: 60_000,
   });
 };

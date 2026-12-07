@@ -8,12 +8,9 @@ import {
 } from "@/features/account/components/profile-form-model";
 import { type Locale, m } from "@/features/i18n";
 import { formatReferralInvitationDiscount } from "@/features/referrals/client";
-import {
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-} from "@/shared/components/ui/form";
+import { CodeInput } from "@/shared/components/ui/code-input";
+import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
+import { FormControl, FormField, FormItem } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 
@@ -80,10 +77,7 @@ export function ProfileTextField({
                 type={options.type}
               />
             </FormControl>
-            <FormMessage
-              className="text-sm font-normal text-red-700"
-              id={`${options.id}-error`}
-            />
+            <DangerFormMessage id={`${options.id}-error`} />
           </FormItem>
         );
       }}
@@ -142,7 +136,7 @@ export function ProfileReferralCodeField({
             {m.accountProfileReferralCodeLabel({}, { locale })}
           </Label>
           <FormControl>
-            <Input
+            <CodeInput
               {...field}
               aria-describedby={[
                 "profile-referral-code-hint",
@@ -154,7 +148,6 @@ export function ProfileReferralCodeField({
               aria-labelledby="profile-referral-code-label"
               autoCapitalize="characters"
               autoComplete="off"
-              className="uppercase"
               data-ph-mask
               id="profile-referral-code"
               maxLength={64}
@@ -171,10 +164,7 @@ export function ProfileReferralCodeField({
               { locale }
             )}
           </p>
-          <FormMessage
-            className="text-sm font-normal text-red-700"
-            id="profile-referral-code-error"
-          />
+          <DangerFormMessage id="profile-referral-code-error" />
         </FormItem>
       )}
     />

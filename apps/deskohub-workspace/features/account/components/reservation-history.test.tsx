@@ -15,6 +15,7 @@ import type { AccountUnlimitedPass } from "@/features/account/account-unlimited-
 import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { Button } from "@/shared/components/ui/button";
 import {
   UnsavedChangesProvider,
   useUnsavedChanges,
@@ -63,9 +64,9 @@ mock.module(
   "@/features/withdrawal/components/reservation-withdrawal-link",
   () => ({
     ReservationWithdrawalLink: ({ orderId }: { readonly orderId: string }) => (
-      <button data-withdrawal-order={orderId} type="button">
+      <Button data-withdrawal-order={orderId} type="button">
         {m.reservationWithdrawalAction({}, { locale: "en-US" })}
-      </button>
+      </Button>
     ),
   })
 );
@@ -194,7 +195,7 @@ describe("ReservationHistory", () => {
     );
 
     const row = view.getByText("Day 8 of 30").closest("li");
-    expect(row?.textContent).toContain("Unlimited pass");
+    expect(row?.textContent).toContain("Unlimited membership");
     expect(row?.textContent).toContain(pass.period);
     expect(row?.querySelectorAll("[aria-hidden=true] > span")).toHaveLength(30);
     expect(
@@ -214,20 +215,50 @@ describe("ReservationHistory", () => {
     });
     expect(cardDoorCodeLink.getAttribute("href")).toBe(pass.accessPath);
     expect(cardDoorCodeLink.hasAttribute("data-client-navigation")).toBe(false);
-    expect(view.queryByRole("link", { name: "Renew pass" })).toBeNull();
+    expect(
+      view.queryByRole("link", {
+        name: m.unlimitedPassRenew({}, { locale: "en-US" }),
+      })
+    ).toBeNull();
 
     const renewalPath = `/en-US/passes/unlimited?renew=${pass.orderId}`;
+    const statusPath = `/en-US/reservation/status/${pass.orderId}`;
+    expect(view.queryByRole("link", { name: "View order status" })).toBeNull();
     view.rerender(
       <UnsavedChangesProvider>
         <AccountUnlimitedPassCard
           locale="en-US"
-          pass={{ ...pass, renewalPath }}
+          pass={{ ...pass, renewalPath, statusPath }}
         />
       </UnsavedChangesProvider>
     );
     expect(
-      view.getByRole("link", { name: "Renew pass" }).getAttribute("href")
+      view
+        .getByRole("link", {
+          name: m.unlimitedPassRenew({}, { locale: "en-US" }),
+        })
+        .getAttribute("href")
     ).toBe(renewalPath);
+    const statusLink = view.getByRole("link", { name: "View order status" });
+    expect(statusLink.getAttribute("href")).toBe(statusPath);
+    expect(statusLink.getAttribute("data-client-navigation")).toBe("true");
+
+    view.rerender(
+      <UnsavedChangesProvider>
+        <ReservationHistory
+          history={availableHistory}
+          locale="en-US"
+          unlimitedPasses={[{ ...pass, statusPath }, futurePass]}
+        />
+      </UnsavedChangesProvider>
+    );
+    const historyStatusLink = view.getByRole("link", {
+      name: "View order status",
+    });
+    expect(historyStatusLink.getAttribute("href")).toBe(statusPath);
+    expect(historyStatusLink.getAttribute("data-client-navigation")).toBe(
+      "true"
+    );
   });
 
   test("keeps ordinary history visible when the Unlimited lookup fails", () => {
@@ -239,7 +270,7 @@ describe("ReservationHistory", () => {
       />
     );
     expect(
-      view.getByText("Your Unlimited passes are temporarily unavailable.")
+      view.getByText("Your Unlimited memberships couldn’t be loaded right now.")
     ).toBeDefined();
     expect(
       view.getByText(m.accountReservationsCurrentTitle({}, { locale: "en-US" }))
@@ -253,7 +284,7 @@ describe("ReservationHistory", () => {
     const packDay = (id: string) =>
       reservation({
         id,
-        paidWithEntryPack: true,
+        settlement: "entry-pack",
         product: { kind: "cowork", tier: "open-space" },
       });
     const view = renderHistory("en-US", {
@@ -306,8 +337,13 @@ describe("ReservationHistory", () => {
       })
     ).toBeTruthy();
 
-    const group = (id: string) =>
-      view.container.querySelector(`[data-account-reservation-group="${id}"]`)!;
+    const group = (id: string) => {
+      const element = view.container.querySelector(
+        `[data-account-reservation-group="${id}"]`
+      );
+      if (!element) throw new Error(`Missing the ${id} reservation group`);
+      return element;
+    };
 
     expect(group("current").textContent).toContain("1");
     expect(group("past").textContent).toContain("2");
@@ -860,7 +896,8 @@ describe("ReservationHistory", () => {
       });
       const current = view.container.querySelector(
         '[data-account-reservation-group="current"]'
-      )!;
+      );
+      if (!current) throw new Error("Missing the current reservation group");
       const pastRows = view.container.querySelectorAll(
         '[data-account-reservation-group="past"] tbody tr'
       );
@@ -966,7 +1003,7 @@ describe("ReservationHistory", () => {
       product: { kind: "cowork", tier: "open-space" },
       startsAt: "2026-08-21T08:00:00Z",
       endsAt: "2026-08-21T16:00:00Z",
-      paidIndividually: true,
+      settlement: "paid",
     });
     const historyOf = (
       past: readonly CustomerReservationSummary[]

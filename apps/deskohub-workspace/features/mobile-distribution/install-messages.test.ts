@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { baseLocale, locales } from "@/features/i18n";
 
 // Catalogs are flat message maps; a missing message is undefined.
 const readCatalog = (locale: string): Partial<Record<string, string>> =>
   JSON.parse(
     readFileSync(
-      join(import.meta.dir, "..", "i18n", "messages", `${locale}.json`),
+      new URL(
+        import.meta.resolve(`@deskohub/i18n/messages/workspace/${locale}.json`)
+      ),
       "utf8"
     )
   );

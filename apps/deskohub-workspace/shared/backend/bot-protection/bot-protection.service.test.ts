@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
+import type { AgentTrafficEvent } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
 import { Effect, Logger } from "effect";
 import type { AgentTraffic } from "@/shared/agent-traffic/agent-traffic";
-import type { AgentTrafficEvent } from "@/shared/backend/agent-traffic/agent-traffic-events";
 import type { VerifiedBotPolicy } from "./bot-protection.service";
 
 mock.module("server-only", () => ({}));

@@ -1,8 +1,32 @@
 "use client";
 
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
+import type { PreloadedAdvertisedPrice } from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import {
+  type CoworkEntryPacks,
+  entryPackIsAvailableOn,
+  getEntryPackCoworkTier,
+  getOfferedEntryPack,
+  type InitialCoworkEntryPack,
+} from "@deskohub/workspace-domain/features/cowork/cowork-entry-packs";
+import {
+  getCoworkAddOnAmount,
+  getCoworkTierOptionPrice,
+} from "@deskohub/workspace-domain/features/reservation/cowork-advertised-price";
+import {
+  type CoworkReservationData,
+  type CoworkReservationInput,
+  coworkReservationSchema,
+  getAllowedMonitorOptionsForCoworkTier,
+  getCoworkCurrentReservationOrder,
+  getCoworkReservationDefaultValues,
+  type NormalizedCoworkReservationOrder,
+} from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { coworkSelectionLink } from "@deskohub/workspace-domain/features/reservation/cowork-selection-link";
+import type { ReservationCheckoutCustomerForm } from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
 import {
   AlertTriangle,
+  Armchair,
   Clock3,
   Coffee,
   Monitor,
@@ -14,7 +38,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useId, useState } from "react";
 import { preload } from "react-dom";
 import { type Control, useForm } from "react-hook-form";
-import type { PreloadedAdvertisedPrice } from "@/features/checkout/advertised-price";
 import type { CheckoutSessionId } from "@/features/checkout/checkout-identifiers";
 import {
   getWorkspaceProductCoffeeLinePriceForTier,
@@ -46,6 +69,7 @@ import { getEntryPackLastUsableDate } from "@/features/passes/pass-offer";
 import { getCoworkPassPurchaseDraft } from "@/features/passes/pass-purchase-draft";
 import { ReservationAdvertisedPrice } from "@/features/reservation/components/reservation-advertised-price";
 import { ReservationCheckoutForm } from "@/features/reservation/components/reservation-checkout-form";
+import type { ReservationEmailConfirmationValues } from "@/features/reservation/components/reservation-customer-fields";
 import { ReservationFormDateInput } from "@/features/reservation/components/reservation-date-input";
 import {
   ReservationCustomerFieldsFallback,
@@ -65,26 +89,11 @@ import {
   useReservationSelectionUrl,
   useWatchedSelection,
 } from "@/features/reservation/components/use-reservation-selection-url";
-import {
-  getCoworkAddOnAmount,
-  getCoworkTierOptionPrice,
-} from "@/features/reservation/cowork-advertised-price";
-import {
-  type CoworkReservationData,
-  type CoworkReservationInput,
-  coworkReservationSchema,
-  getAllowedMonitorOptionsForCoworkTier,
-  getCoworkCurrentReservationOrder,
-  getCoworkReservationDefaultValues,
-  type NormalizedCoworkReservationOrder,
-} from "@/features/reservation/cowork-reservation";
-import { coworkSelectionLink } from "@/features/reservation/cowork-selection-link";
-import { overnightCoworkStayTier } from "@/features/reservation/cowork-stay";
+import { canCoworkTierHaveOvernightStay } from "@/features/reservation/cowork-stay";
 import {
   formatReservationInputDate,
   getCurrentWorkspaceDate,
 } from "@/features/reservation/reservation-date";
-import type { ReservationCheckoutCustomerForm } from "@/features/reservation/reservation-existing-customer";
 import type { PreloadedWorkspaceAvailability } from "@/features/reservation/workspace-availability";
 import {
   FormControl,
@@ -92,18 +101,11 @@ import {
   FormItem,
   FormMessage,
 } from "@/shared/components/ui/form";
-import { Label } from "@/shared/components/ui/label";
 import { Switch } from "@/shared/components/ui/switch";
+import { UnboxedFormItem } from "@/shared/components/ui/unboxed-form-item";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney, type Money } from "@/shared/money/money";
 import { cn } from "@/shared/utils";
-import {
-  type CoworkEntryPacks,
-  entryPackIsAvailableOn,
-  getEntryPackCoworkTier,
-  getOfferedEntryPack,
-  type InitialCoworkEntryPack,
-} from "../cowork-entry-packs";
 import {
   CoworkEntryPackBanner,
   CoworkEntryPackCardDialog,
@@ -112,6 +114,10 @@ import {
 import { CoworkOptionalAddonToggle } from "./cowork-optional-addon-toggle";
 import { getCoworkReservationSelectionSummary } from "./cowork-reservation-selection-summary";
 import { formatCoworkOvernightStay } from "./cowork-stay-display";
+import {
+  CoworkTeamTableCta,
+  type CoworkTeamTableOffer,
+} from "./cowork-team-table-cta";
 import { useCoworkAddonNormalization } from "./use-cowork-addon-normalization";
 import { useCoworkAdvertisedPrices } from "./use-cowork-advertised-prices";
 import { useCoworkSelectionAvailability } from "./use-cowork-selection-availability";
@@ -129,11 +135,18 @@ type CoworkReservationFormProps = {
    * booked as an overnight stay.
    */
   overnightStayOffered?: boolean;
+  /**
+   * Whether the customer may be offered passes to buy while the pass release
+   * is open; the page withholds them from a customer a pass may cover.
+   */
+  passPurchaseOffered?: boolean;
   checkoutSessionId?: CheckoutSessionId;
   checkoutCustomer: ReservationCheckoutCustomerForm;
   initialAvailability?: ReadonlyArray<PreloadedWorkspaceAvailability>;
   replacementToken?: string;
   submittedCode?: CanonicalPromotionCode;
+  /** Configured Team Table offer when enabled; shown only under Open Space. */
+  teamTableOffer?: CoworkTeamTableOffer;
   /** The workspace date the server rendered, which anchors the calendar range. */
   today: string;
 };
@@ -186,11 +199,13 @@ export function CoworkReservationForm({
   initialValues,
   locale,
   overnightStayOffered = false,
+  passPurchaseOffered = true,
   checkoutSessionId,
   checkoutCustomer,
   initialAvailability,
   replacementToken,
   submittedCode,
+  teamTableOffer,
   today,
 }: CoworkReservationFormProps) {
   const searchParams = useSearchParams();
@@ -201,7 +216,11 @@ export function CoworkReservationForm({
     (initialReservation
       ? getCoworkReservationDefaultValues(initialReservation)
       : coworkSelectionLink.read(searchParams, { locale }));
-  const form = useForm<CoworkReservationInput, unknown, CoworkReservationData>({
+  const form = useForm<
+    CoworkReservationInput & ReservationEmailConfirmationValues,
+    unknown,
+    CoworkReservationData
+  >({
     resolver: effectSchemaResolver(
       coworkReservationSchema(defaultPhoneRegion(locale))
     ),
@@ -224,7 +243,7 @@ export function CoworkReservationForm({
     stay: selectedStay,
   } = selection;
   const offersStayChoice =
-    overnightStayOffered && selectedTier === overnightCoworkStayTier;
+    overnightStayOffered && canCoworkTierHaveOvernightStay(selectedTier);
   const isOvernightStay = offersStayChoice && selectedStay === "overnight";
   useReservationSelectionUrl(coworkSelectionLink, selection);
   const allowedMonitorOptions =
@@ -287,6 +306,7 @@ export function CoworkReservationForm({
   // the day stays a pass covers, and only while choosing the reservation.
   const passPurchaseDraft =
     entryPackOffered &&
+    passPurchaseOffered &&
     !pack &&
     packSelection?.kind !== "unavailable" &&
     !isOvernightStay &&
@@ -381,10 +401,21 @@ export function CoworkReservationForm({
         router.refresh();
       }}
       selectionSummary={getCoworkReservationSelectionSummary(selection, locale)}
+      fields={{
+        selection: coworkSelectionLink.params,
+        emailConfirmation: "emailConfirmation",
+        marketingConsent: { name: "marketingConsent", value: true },
+      }}
       selection={{
         kind: coworkSelectionLink.kind,
-        fromSearchParams: (searchParams) =>
-          coworkSelectionLink.readSelection(searchParams, { locale }),
+        fromSearchParams: (searchParams, visit) => {
+          for (const { name, value } of coworkSelectionLink.readFieldValues(
+            searchParams,
+            { locale }
+          )) {
+            visit(name, value);
+          }
+        },
       }}
     >
       <div aria-live="polite" className="empty:absolute">
@@ -433,8 +464,8 @@ export function CoworkReservationForm({
                 onChange={(tier) => {
                   const change = () => {
                     field.onChange(tier);
-                    // Only a Reserved Desk offers an overnight stay.
-                    if (tier !== overnightCoworkStayTier) {
+                    // Only Open Space and Reserved Desk offer an overnight stay.
+                    if (!canCoworkTierHaveOvernightStay(tier)) {
                       form.setValue("stay", undefined);
                     }
                     onTierChange(tier);
@@ -450,6 +481,7 @@ export function CoworkReservationForm({
                 }}
                 presentation="illustrated"
                 value={field.value}
+                values={tierOptions.map((option) => option.value)}
               >
                 {tierOptions.map((option) => {
                   const artworkSource = {
@@ -500,7 +532,7 @@ export function CoworkReservationForm({
                           aria-hidden="true"
                           alt=""
                           className={cn(
-                            "absolute top-0 right-0 h-auto w-[280%] max-w-[440px] -translate-y-[25%] object-contain object-right-top @min-[400px]/card:translate-x-0",
+                            "absolute top-0 right-0 h-auto w-[280%] max-w-110 -translate-y-[25%] object-contain object-right-top @min-compact-card/card:translate-x-0",
                             {
                               "open-space": "translate-x-[10%]",
                               "reserved-desk": "translate-x-[20%]",
@@ -542,6 +574,13 @@ export function CoworkReservationForm({
           </FormItem>
         )}
       />
+      {selectedTier === "open-space" && teamTableOffer && (
+        <CoworkTeamTableCta
+          locale={locale}
+          offer={teamTableOffer}
+          selectedDate={selection.date}
+        />
+      )}
 
       <div data-cowork-date-addon-row className="grid gap-5 md:grid-cols-2">
         <div data-cowork-date-column className="space-y-5">
@@ -574,7 +613,7 @@ export function CoworkReservationForm({
                   aria-live="polite"
                   className="flex items-start gap-2 rounded-2xl border border-dashed border-sunset-yellow/45 bg-sunset-yellow/14 px-4 py-3 text-sm leading-6 text-navy-blue/50"
                 >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-chilean-fire" />
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-chilean-fire" />
                   <span>
                     {m.reservationAvailabilityPartialNotice(
                       {
@@ -718,7 +757,7 @@ function CoworkTierDescription({
 }) {
   return (
     <div
-      className="relative z-10 col-start-1 row-start-3 mb-3 min-h-[5.625rem] max-w-full break-words pt-1 text-sm leading-5 text-navy-blue/70"
+      className="relative z-10 col-start-1 row-start-3 mb-3 min-h-22.5 max-w-full break-words pt-1 text-sm leading-5 text-navy-blue/70"
       {...(!placeholder && {
         "data-cowork-tier-showcase": tier,
         "data-reservation-type-description": tier,
@@ -750,8 +789,8 @@ function CoworkTierPerks({
   const content: WorkspaceProductTierCardMessages =
     workspaceProductTierCardMessages[tier];
   const perkIcons = {
-    "open-space": [Wifi],
-    "reserved-desk": [Clock3, Coffee, Monitor],
+    "open-space": [Clock3, Wifi],
+    "reserved-desk": [Armchair, Coffee, Monitor],
   }[tier];
   const perksLabelId = `cowork-tier-perks-label-${tier}`;
 
@@ -787,9 +826,9 @@ function CoworkTierPerks({
             >
               <span
                 aria-hidden="true"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-blue/7 text-navy-blue"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-navy-blue/7 text-navy-blue"
               >
-                {PerkIcon && <PerkIcon className="h-4 w-4" focusable="false" />}
+                {PerkIcon && <PerkIcon className="size-4" focusable="false" />}
               </span>
               <span className="min-w-0 break-words">{text}</span>
             </li>
@@ -818,7 +857,7 @@ function CoworkCoffeeAddonField({
       control={control}
       name="coffee"
       render={({ field }) => (
-        <FormItem className="contents" data-cowork-addon-column>
+        <UnboxedFormItem data-cowork-addon-column>
           <CoworkOptionalAddonToggle
             addon="coffee"
             checked={field.value}
@@ -830,7 +869,7 @@ function CoworkCoffeeAddonField({
           >
             <FormMessage />
           </CoworkOptionalAddonToggle>
-        </FormItem>
+        </UnboxedFormItem>
       )}
     />
   );
@@ -889,7 +928,7 @@ function CoworkWorkstationAddonField({
       control={control}
       name="monitorOption"
       render={({ field }) => (
-        <FormItem className="contents" data-cowork-addon-column>
+        <UnboxedFormItem data-cowork-addon-column>
           <CoworkOptionalAddonToggle
             addon="workstation"
             checked={
@@ -932,12 +971,12 @@ function CoworkWorkstationAddonField({
               data-cowork-monitor-options
               className="rounded-3xl border border-aquamarine-green/25 bg-aquamarine-green/8 p-4 md:col-span-2"
             >
-              <Label
+              <span
                 id={monitorSetupLabelId}
-                className="block pt-1 text-sm text-navy-blue/60"
+                className="block pt-1 text-sm font-medium leading-none text-navy-blue/60"
               >
                 {m.reservationMonitorLabel({}, { locale })}
-              </Label>
+              </span>
               <FormControl>
                 <div
                   id={monitorSetupId}
@@ -953,7 +992,7 @@ function CoworkWorkstationAddonField({
                       <label
                         key={option.value}
                         className={cn(
-                          "cursor-pointer rounded-[1.1rem] border p-3 transition hover:-translate-y-0.5 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy-blue",
+                          "cursor-pointer rounded-field border p-3 transition hover:-translate-y-0.5 focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy-blue",
                           isDisabled &&
                             "cursor-not-allowed opacity-45 hover:translate-y-0",
                           isSelected
@@ -1001,7 +1040,7 @@ function CoworkWorkstationAddonField({
             </div>
           )}
           <FormMessage className="md:col-span-2" />
-        </FormItem>
+        </UnboxedFormItem>
       )}
     />
   );
@@ -1032,9 +1071,9 @@ function CoworkOvernightStaySwitch({
       name="stay"
       render={({ field }) => (
         <div className="flex shrink-0 items-center gap-2">
-          <Label
+          <label
             className={cn(
-              "sr-only cursor-pointer @md:not-sr-only",
+              "sr-only cursor-pointer text-sm font-medium leading-none @md:not-sr-only",
               field.value === "overnight"
                 ? "text-burned-orange"
                 : "text-navy-blue/72"
@@ -1042,7 +1081,7 @@ function CoworkOvernightStaySwitch({
             htmlFor={switchId}
           >
             {m.coworkReservationStayOvernight({}, { locale })}
-          </Label>
+          </label>
           <Switch
             checked={field.value === "overnight"}
             icon={<Moon />}
@@ -1104,7 +1143,7 @@ function CoworkReservationDateField({
                   data-cowork-overnight-stay-times
                   className="flex items-start gap-1.5"
                 >
-                  <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-burned-orange" />
+                  <Clock3 className="mt-0.5 size-4 shrink-0 text-burned-orange" />
                   {formatCoworkOvernightStay(field.value, locale)}
                 </span>
               ) : (
@@ -1151,12 +1190,12 @@ export function CoworkReservationFormFallback({
                 key={tier}
               >
                 <div className="col-start-1 col-end-3 row-start-1 mb-2 flex items-start justify-between gap-2">
-                  <p className="min-w-0 flex-1 break-words text-[1.375rem] font-semibold leading-7 lg:text-2xl lg:leading-8">
+                  <p className="min-w-0 flex-1 break-words text-title-sm font-semibold leading-7 lg:text-2xl lg:leading-8">
                     {getWorkspaceProductTierTitle(tier, locale)}
                   </p>
                   <span
                     aria-hidden="true"
-                    className="mt-1 h-6 w-6 shrink-0 rounded-full border-2 border-navy-blue/25 sm:h-7 sm:w-7"
+                    className="mt-1 size-6 shrink-0 rounded-full border-2 border-navy-blue/25 sm:size-7"
                   />
                 </div>
                 {/* Prices load with the form; the copy around them is static. */}
@@ -1225,7 +1264,7 @@ function SkeletonMonitorOptionField() {
         <div className="grid gap-3 sm:grid-cols-3">
           {monitorOptions.map((option) => (
             <div
-              className="rounded-[1.1rem] border border-navy-blue/10 bg-white/75 p-3"
+              className="rounded-field border border-navy-blue/10 bg-white/75 p-3"
               key={option.value}
             >
               <ReservationSkeletonBlock className="h-5 w-16" />

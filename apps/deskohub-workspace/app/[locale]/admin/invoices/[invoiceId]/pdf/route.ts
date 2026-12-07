@@ -2,10 +2,17 @@ import { loadInvoiceAdministrationPdf } from "@/features/accounting/admin/page-d
 
 export async function GET(
   _request: Request,
-  { params }: { readonly params: Promise<{ readonly invoiceId: string }> }
+  {
+    params,
+  }: {
+    readonly params: Promise<{
+      readonly locale: string;
+      readonly invoiceId: string;
+    }>;
+  }
 ) {
-  const { invoiceId } = await params;
-  const pdf = await loadInvoiceAdministrationPdf(invoiceId);
+  const { locale, invoiceId } = await params;
+  const pdf = await loadInvoiceAdministrationPdf(locale, invoiceId);
   return new Response(Uint8Array.from(pdf.bytes), {
     headers: {
       "Content-Disposition": `inline; filename="${pdf.fileName}"`,

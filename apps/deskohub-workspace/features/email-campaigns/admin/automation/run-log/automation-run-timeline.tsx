@@ -103,7 +103,10 @@ const knownEntryCopy = {
     plainCopy(m.emailAutomationRunsEventWoke({}, { locale })),
   deferred: (entry, { locale }) =>
     plainCopy(
-      m.emailAutomationRunsEventDeferred(
+      {
+        "trigger-not-reached": m.emailAutomationRunsEventDeferred,
+        "one-off-campaign-gap": m.emailAutomationRunsEventDeferredOneOffGap,
+      }[entry.detail.cause](
         { date: formatAdministrationDateTime(entry.detail.recheckAt, locale) },
         { locale }
       )
@@ -204,7 +207,7 @@ export function AutomationRunTimeline({
             key={entry.sequence}
           >
             {index < entries.length - 1 && (
-              <span className="absolute left-[0.59rem] top-5 h-[calc(100%-0.25rem)] w-px bg-navy-blue/12" />
+              <span className="absolute left-timeline-rail top-5 -bottom-4 w-px bg-navy-blue/12" />
             )}
             <span
               className={cn(

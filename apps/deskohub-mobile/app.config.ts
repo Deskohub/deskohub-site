@@ -205,9 +205,14 @@ export default (
     ],
   },
   // Updates apply only in release builds; debug and dev-client builds load
-  // JS from Metro. The app checks on launch and foreground itself
-  // (src/updates), so the native launch check runs only to recover from a
-  // crashing update, and launch never waits for the network.
+  // JS from Metro. Cold start boots the cached bundle immediately so JS
+  // (`src/updates/launch-update.ts`) can check for a new update or rollback
+  // while keeping the splash up, show the animated logo and "Updating…" only
+  // while downloading, and reload straight into it. `ON_ERROR_RECOVERY` keeps
+  // native recovery active if a broken update crashes before JS boots.
+  // `src/updates` also offers updates published while the app runs. A change
+  // here changes the native runtime, so it reaches installed apps only with a
+  // new APK.
   updates: {
     enabled: true,
     url: updatesManifestUrl(env.EXPO_PUBLIC_API_ORIGIN),

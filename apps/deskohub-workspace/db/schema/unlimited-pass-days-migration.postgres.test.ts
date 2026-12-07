@@ -5,7 +5,10 @@ import { rm } from "node:fs/promises";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { makeDatabasePool } from "@/db/database-client";
-import { createScratchPostgresDatabase } from "@/shared/testing/postgres-scratch-database.test-utils";
+import {
+  createScratchPostgresDatabase,
+  endPoolConnections,
+} from "@/shared/testing/postgres-scratch-database.test-utils";
 import {
   linkMigrationsBefore,
   workspaceMigrationsFolder,
@@ -17,9 +20,11 @@ const testDatabaseUrl = process.env.WORKSPACE_TEST_DATABASE_URL;
 test.skipIf(!testDatabaseUrl)(
   "Unlimited pass days share one order and ordinary reservation writers still get a mirror",
   async () => {
+    if (!testDatabaseUrl) return;
+
     const earlierMigrations = await linkMigrationsBefore(migration);
     const scratch = await createScratchPostgresDatabase(
-      testDatabaseUrl!,
+      testDatabaseUrl,
       "unlimited_pass_days"
     );
     const pool = makeDatabasePool({ connectionString: scratch.url, max: 1 });
@@ -89,7 +94,7 @@ test.skipIf(!testDatabaseUrl)(
         ])
       );
     } finally {
-      await pool.end();
+      await endPoolConnections(pool);
       await scratch.drop();
       await rm(earlierMigrations, { recursive: true, force: true });
     }

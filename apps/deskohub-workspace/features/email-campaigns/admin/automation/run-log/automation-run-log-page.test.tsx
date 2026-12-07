@@ -7,16 +7,17 @@ import {
   mock,
   test,
 } from "bun:test";
-import { AdministrationCampaignRecipientSkipReason } from "@deskohub/workspace-admin-api";
+import { automationRunSkipReasons } from "@deskohub/workspace-admin-api";
 import { cleanup, render } from "@testing-library/react";
 import { Result } from "effect";
 import { m } from "@/features/administration/i18n";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import {
+  automatedCampaignFixture,
   automationDetailFixture,
   automationFlowFixture,
   fixtureCampaignId,
@@ -48,7 +49,7 @@ registerWorkspaceComponentTestEnv();
 const { AutomationRunLogPage } = await import("./automation-run-log-page");
 
 const automated: AutomatedCampaign = {
-  campaign: { id: fixtureCampaignId } as AutomatedCampaign["campaign"],
+  campaign: automatedCampaignFixture(),
   automation: automationDetailFixture(),
 };
 const firstPageLabel = m.emailAutomationRunsFirstPage({}, { locale });
@@ -169,7 +170,7 @@ describe("AutomationRunLogPage", () => {
 
     expect(optionValues("automation-run-skip-reason")).toEqual([
       "",
-      ...AdministrationCampaignRecipientSkipReason.literals,
+      ...automationRunSkipReasons,
     ]);
     expect(optionValues("automation-run-step")).toEqual([
       "",

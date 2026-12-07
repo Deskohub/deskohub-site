@@ -2,22 +2,24 @@ import "server-only";
 
 import { DotyposService, type DotyposTable } from "@deskohub/dotypos";
 import type { GoogleCalendarEventQuery } from "@deskohub/google-calendar";
-import { Effect, Layer } from "effect";
+import {
+  GoogleCalendarWorkspaceLimitationsService,
+  type WorkspaceCalendarLimitation,
+} from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
+import {
+  type ReservationRecord,
+  toReservationRecord,
+} from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
+import { Effect, Layer, Option } from "effect";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import {
   fromSharedSnapshot,
   readSharedSnapshot,
 } from "@/shared/backend/shared-snapshot";
+import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
+import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
 import { availabilityTags } from "@/shared/utils/cache-tags";
 import { AdvisoryAvailabilityInventory } from "./availability-inventory";
-import {
-  GoogleCalendarWorkspaceLimitationsService,
-  type WorkspaceCalendarLimitation,
-} from "./google-calendar-workspace-limitations.service";
-import {
-  type ReservationRecord,
-  toReservationRecord,
-} from "./reservation-record";
 
 /**
  * Serves advisory availability from cross-request snapshots. Each snapshot is
@@ -50,9 +52,13 @@ export async function loadSharedTables(): Promise<readonly DotyposTable[]> {
 
   return await readSharedSnapshot(
     "reservation.availability.tables.load",
-    Effect.flatMap(DotyposService, (dotypos) => dotypos.getTables()).pipe(
-      Effect.provide(WorkspaceDotyposLayer)
-    ),
+    Effect.gen(function* () {
+      const remote = yield* remoteReservationReads;
+      if (Option.isSome(remote)) return yield* remote.value.tables;
+      return yield* Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.getTables()
+      ).pipe(Effect.provide(WorkspaceDotyposLayer));
+    }).pipe(Effect.provide(ReservationReadsBackendLive)),
     {
       complete: {
         lifetime: "availabilityTables",
@@ -74,15 +80,21 @@ export async function loadSharedActiveReservations(interval: {
 
   return await readSharedSnapshot(
     "reservation.availability.reservations.load",
-    Effect.flatMap(DotyposService, (dotypos) =>
-      dotypos.listActiveReservationsOverlapping({
-        startDate: new Date(interval.startsAt),
-        endDate: new Date(interval.endsAt),
-      })
-    ).pipe(
-      Effect.map((reservations) => reservations.map(toReservationRecord)),
-      Effect.provide(WorkspaceDotyposLayer)
-    ),
+    Effect.gen(function* () {
+      const remote = yield* remoteReservationReads;
+      if (Option.isSome(remote)) {
+        return yield* remote.value.activeReservations(interval);
+      }
+      return yield* Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.listActiveReservationsOverlapping({
+          startDate: new Date(interval.startsAt),
+          endDate: new Date(interval.endsAt),
+        })
+      ).pipe(
+        Effect.map((reservations) => reservations.map(toReservationRecord)),
+        Effect.provide(WorkspaceDotyposLayer)
+      );
+    }).pipe(Effect.provide(ReservationReadsBackendLive)),
     {
       complete: {
         lifetime: "availabilityReservations",
@@ -99,9 +111,16 @@ export async function loadSharedLimitations(
 
   return await readSharedSnapshot(
     "reservation.availability.limitations.load",
-    Effect.flatMap(GoogleCalendarWorkspaceLimitationsService, (calendar) =>
-      calendar.listLimitations(query)
-    ).pipe(Effect.provide(GoogleCalendarWorkspaceLimitationsService.Live)),
+    Effect.gen(function* () {
+      const remote = yield* remoteReservationReads;
+      if (Option.isSome(remote)) {
+        return yield* remote.value.calendarLimitations(query);
+      }
+      return yield* Effect.flatMap(
+        GoogleCalendarWorkspaceLimitationsService,
+        (calendar) => calendar.listLimitations(query)
+      ).pipe(Effect.provide(GoogleCalendarWorkspaceLimitationsService.Live));
+    }).pipe(Effect.provide(ReservationReadsBackendLive)),
     {
       complete: {
         lifetime: "availabilityCalendar",

@@ -9,14 +9,14 @@ import {
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { defaultReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedMeetingRoomReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
+import { normalizedOfficeReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useAction } from "next-safe-action/hooks";
 import type { PreparedOfficeCheckout } from "@/features/checkout/prepared-office-checkout";
 import { m } from "@/features/i18n";
 import type { PreparePayStateInput } from "@/features/reservation/actions/prepare-pay-state.schema";
-import { normalizedMeetingRoomReservationOrderSchema } from "@/features/reservation/meeting-room-reservation";
-import { normalizedOfficeReservationOrderSchema } from "@/features/reservation/office-reservation";
-import { defaultReservationBillingSelection } from "@/features/reservation/reservation-billing";
 import {
   workspaceRouterPush as push,
   workspaceUseAction,
@@ -37,21 +37,12 @@ type PreparePayStateData =
     }
   | { readonly status: "error"; readonly message: string };
 
-type PreparePayStateOptions = {
-  readonly onSuccess: (result: {
-    readonly data: PreparePayStateData;
-    readonly input: Pick<PreparePayStateInput, "reservation">;
-  }) => void;
-  readonly onError: (result: {
-    readonly error: { readonly serverError?: string };
-  }) => void;
-  readonly onTransportError: () => void;
-};
-
 const executeAsync = mock((_input: PreparePayStateInput) =>
   Promise.resolve({})
 );
-let preparePayStateOptions: PreparePayStateOptions | undefined;
+let preparePayStateOptions:
+  | Parameters<typeof workspaceUseAction>[1]
+  | undefined;
 
 let analyticsAccepted = false;
 const cookieConsent = await import("@/features/cookie-consent");
@@ -89,7 +80,7 @@ const reservationFor = (startHour: number) =>
   });
 
 const completePreparation = (data: PreparePayStateData) =>
-  preparePayStateOptions?.onSuccess({
+  preparePayStateOptions?.onSuccess?.({
     data,
     input: { reservation: reservationFor(7) },
   });
@@ -110,7 +101,7 @@ describe("useReservationCheckout", () => {
 
   beforeEach(() => {
     workspaceUseAction.mockImplementation((_action, options) => {
-      preparePayStateOptions = options as PreparePayStateOptions;
+      preparePayStateOptions = options;
       return { executeAsync, isExecuting: false, result: {} };
     });
   });
@@ -155,7 +146,9 @@ describe("useReservationCheckout", () => {
   });
 
   test("never exposes a rejected office checkout while a matching retry is pending", async () => {
-    workspaceUseAction.mockImplementation(useAction as never);
+    workspaceUseAction.mockImplementation((action, options) =>
+      useAction(action, options)
+    );
     const { result } = renderCheckout();
     const startsOn = plainDateStringSchema.make("2099-07-30");
     const endsOn = plainDateStringSchema.make("2099-07-31");
@@ -295,12 +288,15 @@ describe("useReservationCheckout", () => {
     const serverError = m.reservationAvailabilityError({}, { locale: "en-US" });
 
     act(() => {
-      preparePayStateOptions?.onError({ error: { serverError } });
+      preparePayStateOptions?.onError?.({
+        error: { serverError },
+        input: undefined,
+      });
     });
     expect(result.current.submissionError).toBe(serverError);
 
     act(() => {
-      preparePayStateOptions?.onError({ error: {} });
+      preparePayStateOptions?.onError?.({ error: {}, input: undefined });
     });
     expect(result.current.submissionError).toBe(genericError);
   });
@@ -309,7 +305,10 @@ describe("useReservationCheckout", () => {
     const { result } = renderCheckout();
 
     act(() => {
-      preparePayStateOptions?.onTransportError();
+      preparePayStateOptions?.onTransportError?.({
+        error: new Error("network"),
+        input: undefined,
+      });
     });
 
     expect(result.current.submissionError).toBe(genericError);

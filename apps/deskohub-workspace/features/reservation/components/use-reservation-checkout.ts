@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReservationOrderIssuanceData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { track } from "@vercel/analytics/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -15,12 +16,13 @@ import { captureAnalyticsEvent } from "@/features/cookie-consent/analytics-event
 import { type Locale, m } from "@/features/i18n";
 import type { OfficePeople } from "@/features/office/office-people";
 import type { OrderId } from "@/features/order";
+import { parseReferralCode } from "@/features/referrals/client";
+import { forgetSettledReferralCode } from "@/features/referrals/referral-code-cookie";
 import { preparePayState } from "@/features/reservation/actions/prepare-pay-state";
 import {
   getReservationAnalyticsProperties,
   type ReservationPrePaymentOutcome,
 } from "@/features/reservation/reservation-analytics";
-import type { ReservationOrderIssuanceData } from "@/features/reservation/reservation-order";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 
 type ReservationCheckoutDetails = {
@@ -90,6 +92,10 @@ export function useReservationCheckout({
     result,
   } = useWorkspaceAction(preparePayState, {
     onSuccess: ({ data, input }) => {
+      if (data && "settledReferralCode" in data) {
+        const settledCode = parseReferralCode(data.settledReferralCode);
+        if (settledCode !== undefined) forgetSettledReferralCode(settledCode);
+      }
       if (data?.status === "error") {
         if (
           onEntryPackUnavailable &&

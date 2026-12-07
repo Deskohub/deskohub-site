@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
 import { Effect } from "effect";
 import { sealSyntheticCoworkPayState } from "@/features/checkout/backend/checkout/pay-state.test-utils";
 import type { OrderId } from "@/features/order";
-import { createReservationAccessToken } from "@/features/reservation/backend/reservation-access-token";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 
 const requestHeaders = new AsyncLocalStorage<Headers>();
 const currentHeaders = () => requestHeaders.getStore() ?? new Headers();
 
+const nextHeaders = await import("next/headers");
 mock.module("next/headers", () => ({
+  ...nextHeaders,
   headers: async () => currentHeaders(),
   cookies: async () => ({
     get: (name: string) => {
@@ -74,7 +76,7 @@ async function createLocaleReader(
     logUnexpectedFailure: async () => {},
     unexpectedFailure: m.actionFailedUnexpectedly,
   });
-  const { getLocale } = await import("@/features/i18n/paraglide/runtime.js");
+  const { getLocale } = await import("@deskohub/i18n/paraglide/runtime");
 
   return actionClient.action(async ({ ctx }) => {
     await beforeRead();

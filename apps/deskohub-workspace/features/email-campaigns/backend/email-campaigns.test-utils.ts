@@ -1,16 +1,27 @@
+import assert from "node:assert/strict";
 import type { DotyposCustomerId } from "@deskohub/dotypos";
+import { mapSupportedLocales } from "@deskohub/i18n/locale-registry";
 import type {
   AutomationFlowType as AutomationFlow,
   AutomationTriggerType as AutomationTrigger,
+  EmailDocument,
+  EmailId,
+  EmailTriggerEvent,
+  EmailVersionId,
+} from "@deskohub/workspace-admin-api";
+import {
+  EmailDocumentForPublication,
+  requiredEmailValueNames,
 } from "@deskohub/workspace-admin-api";
 import { inArray, sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import {
   WorkspaceDatabase,
   type WorkspaceDatabaseClient,
 } from "@/db/database.service";
 import type { RootDatabaseClient } from "@/db/database-client";
 import {
+  emailCampaignAutomationCustomerClaims,
   emailCampaignAutomationRuns,
   emailCampaignAutomationScheduleFires,
   emailCampaignAutomations,
@@ -20,15 +31,21 @@ import {
   emailCampaignRecipients,
   emailCampaignSends,
   emailCampaigns,
+  emails,
+  emailVersions,
 } from "@/db/schema";
 import type { Locale } from "@/features/i18n";
 import type { AudienceFilter } from "../audience-filter";
 import type { AutomationVersionId } from "../automation/automation-identifiers";
 import type {
+  CampaignLocaleContent,
   CampaignLocalizedContent,
   CampaignPurpose,
 } from "../body/campaign-content";
-import { hashCampaignContent } from "../body/campaign-content-hash";
+import {
+  hashCampaignContent,
+  hashCampaignEmailVersion,
+} from "../body/campaign-content-hash";
 import type {
   CampaignAudienceId,
   CampaignId,
@@ -49,7 +66,7 @@ export const everyoneFilter: AudienceFilter = {
 /** Czech-only campaign content whose body is one paragraph of `text`. */
 export const campaignContentFixture = (
   text = "Ahoj"
-): CampaignLocalizedContent => ({
+): CampaignLocalizedContent & { readonly "cs-CZ": CampaignLocaleContent } => ({
   "cs-CZ": {
     subject: "Novinky",
     preheader: "Co je nového",
@@ -96,7 +113,7 @@ type SeededRecipient = {
 };
 
 /** Inserts a send of `campaignId` with its frozen recipients. */
-const insertSend = async (
+const insertSend = Effect.fn("insertCampaignFixtureSend")(function* (
   db: WorkspaceDatabaseClient,
   input: {
     /** A fixed send ID; generated when absent. */
@@ -108,58 +125,56 @@ const insertSend = async (
     readonly deliveryAttempt?: number;
     readonly recipients: readonly SeededRecipient[];
   }
-): Promise<CampaignSendId> => {
-  const [send] = await Effect.runPromise(
-    db
-      .insert(emailCampaignSends)
-      .values({
-        id: input.sendId,
-        campaignId: input.campaignId,
-        automationVersionId: input.automationVersionId,
-        audienceFilter: everyoneFilter,
-        contentHash: hashCampaignContent({
-          purpose: input.purpose,
-          templateKey: "workspace",
-          locales: input.content,
-        }),
-        deliveryAttempt: input.deliveryAttempt ?? 1,
-      })
-      .returning()
-  );
+) {
+  const [send] = yield* db
+    .insert(emailCampaignSends)
+    .values({
+      id: input.sendId,
+      campaignId: input.campaignId,
+      automationVersionId: input.automationVersionId,
+      audienceFilter: everyoneFilter,
+      contentHash: hashCampaignContent({
+        purpose: input.purpose,
+        templateKey: "workspace",
+        locales: input.content,
+      }),
+      deliveryAttempt: input.deliveryAttempt ?? 1,
+    })
+    .returning();
+  if (!send)
+    return yield* Effect.die("Campaign fixture send insert returned no row");
   if (input.recipients.length > 0) {
-    await Effect.runPromise(
-      db.insert(emailCampaignRecipients).values(
-        input.recipients.map((recipient) => ({
-          ...recipient,
-          skipReason:
-            recipient.status === "skipped" ? ("missing-email" as const) : null,
-          sendId: send!.id,
-          locale: recipient.locale ?? "cs-CZ",
-        }))
-      )
+    yield* db.insert(emailCampaignRecipients).values(
+      input.recipients.map((recipient) => ({
+        ...recipient,
+        skipReason:
+          recipient.status === "skipped" ? ("missing-email" as const) : null,
+        sendId: send.id,
+        locale: recipient.locale ?? "cs-CZ",
+      }))
     );
   }
-  return send!.id;
-};
+  return send.id;
+});
 
 /**
  * Inserts a campaign in `status` with its frozen send and recipients, as a
  * confirmed send leaves them, and returns their IDs.
  */
-export const seedCampaignSend = async (
-  db: WorkspaceDatabaseClient,
-  input: {
-    readonly sendId?: CampaignSendId;
-    readonly purpose: CampaignPurpose;
-    readonly status?: CampaignStatus;
-    readonly deliveryAttempt?: number;
-    readonly content?: CampaignLocalizedContent;
-    readonly recipients: readonly SeededRecipient[];
-  }
-) => {
-  const content = input.content ?? campaignContentFixture();
-  const [campaign] = await Effect.runPromise(
-    db
+export const insertCampaignSendFixture = Effect.fn("insertCampaignSendFixture")(
+  function* (
+    db: WorkspaceDatabaseClient,
+    input: {
+      readonly sendId?: CampaignSendId;
+      readonly purpose: CampaignPurpose;
+      readonly status?: CampaignStatus;
+      readonly deliveryAttempt?: number;
+      readonly content?: CampaignLocalizedContent;
+      readonly recipients: readonly SeededRecipient[];
+    }
+  ) {
+    const content = input.content ?? campaignContentFixture();
+    const [campaign] = yield* db
       .insert(emailCampaigns)
       .values({
         title: "Autumn news",
@@ -168,14 +183,182 @@ export const seedCampaignSend = async (
         content,
         status: input.status ?? "sending",
       })
-      .returning()
+      .returning();
+    if (!campaign)
+      return yield* Effect.die("Campaign fixture insert returned no row");
+    const sendId = yield* insertSend(db, {
+      ...input,
+      campaignId: campaign.id,
+      content,
+    });
+    return { campaignId: campaign.id, sendId };
+  }
+);
+
+export const seedCampaignSend = (
+  ...args: Parameters<typeof insertCampaignSendFixture>
+) => Effect.runPromise(insertCampaignSendFixture(...args));
+
+/** Reusable 7-locale pass reminder Email Library document for tests. */
+export const passReminderEmailDocumentFixture = (
+  trigger: EmailTriggerEvent
+): typeof EmailDocument.Encoded => ({
+  purpose: "marketing",
+  templateKey: "workspace",
+  values: [{ name: "pass", source: { kind: "trigger", trigger } }],
+  structure: [
+    {
+      _tag: "Paragraph",
+      id: "greeting_named",
+      textKey: "greeting_named",
+      when: { name: "pass", field: ["firstName"], present: true },
+    },
+    {
+      _tag: "Paragraph",
+      id: "greeting_unnamed",
+      textKey: "greeting_unnamed",
+      when: { name: "pass", field: ["firstName"], present: false },
+    },
+    {
+      _tag: "Paragraph",
+      id: "body",
+      textKey: "body",
+    },
+    ...(trigger === "unlimited-ending"
+      ? [
+          {
+            _tag: "Paragraph" as const,
+            id: "desk_note",
+            textKey: "desk_note",
+            when: { name: "pass", field: ["deskLabel"], present: true },
+          },
+        ]
+      : []),
+    {
+      _tag: "Button",
+      id: "cta",
+      labelKey: "cta_label",
+      hrefValue: { name: "pass", field: ["actionUrl"] },
+    },
+  ],
+  translations: mapSupportedLocales((locale) => ({
+    subject:
+      trigger === "entry-pack-expiring"
+        ? [
+            { _tag: "Text" as const, text: `[${locale}] Entries left: ` },
+            {
+              _tag: "Value" as const,
+              name: "pass",
+              field: ["remainingEntries"],
+            },
+            { _tag: "Text" as const, text: " until " },
+            { _tag: "Value" as const, name: "pass", field: ["endsOn"] },
+          ]
+        : [
+            { _tag: "Text" as const, text: `[${locale}] Membership ends ` },
+            { _tag: "Value" as const, name: "pass", field: ["endsOn"] },
+          ],
+    preheader: [
+      { _tag: "Value" as const, name: "pass", field: ["tier"] },
+      { _tag: "Text" as const, text: " · " },
+      { _tag: "Value" as const, name: "pass", field: ["endsOn"] },
+    ],
+    texts: {
+      greeting_named: [
+        { _tag: "Text" as const, text: "Hi " },
+        { _tag: "Value" as const, name: "pass", field: ["firstName"] },
+        { _tag: "Text" as const, text: "," },
+      ],
+      greeting_unnamed: [{ _tag: "Text" as const, text: "Hello," }],
+      body:
+        trigger === "entry-pack-expiring"
+          ? [
+              { _tag: "Text" as const, text: "Remaining: " },
+              {
+                _tag: "Value" as const,
+                name: "pass",
+                field: ["remainingEntries"],
+                bold: true,
+              },
+              { _tag: "Text" as const, text: "/" },
+              { _tag: "Value" as const, name: "pass", field: ["totalEntries"] },
+              { _tag: "Text" as const, text: " (" },
+              { _tag: "Value" as const, name: "pass", field: ["tier"] },
+              { _tag: "Text" as const, text: ")" },
+            ]
+          : [
+              { _tag: "Text" as const, text: "Extend your membership from " },
+              {
+                _tag: "Value" as const,
+                name: "pass",
+                field: ["renewalStartsOn"],
+                bold: true,
+              },
+              { _tag: "Text" as const, text: " (" },
+              { _tag: "Value" as const, name: "pass", field: ["tier"] },
+              { _tag: "Text" as const, text: ")" },
+            ],
+      ...(trigger === "unlimited-ending" && {
+        desk_note: [
+          { _tag: "Text" as const, text: "Reserved desk: " },
+          {
+            _tag: "Value" as const,
+            name: "pass",
+            field: ["deskLabel"],
+            bold: true,
+          },
+        ],
+      }),
+      cta_label: [
+        {
+          _tag: "Text" as const,
+          text:
+            trigger === "entry-pack-expiring"
+              ? "Book a day"
+              : "Extend membership",
+        },
+      ],
+    },
+  })),
+});
+
+/** Publishes a reusable Email Library document and returns its IDs. */
+export const seedPublishedEmail = async (
+  db: WorkspaceDatabaseClient,
+  input: {
+    readonly title?: string;
+    readonly document: typeof EmailDocument.Encoded;
+  }
+): Promise<{
+  readonly emailId: EmailId;
+  readonly versionId: EmailVersionId;
+}> => {
+  const published = Schema.decodeUnknownSync(EmailDocumentForPublication)(
+    input.document
   );
-  const sendId = await insertSend(db, {
-    ...input,
-    campaignId: campaign!.id,
-    content,
-  });
-  return { campaignId: campaign!.id, sendId };
+  const [email] = await Effect.runPromise(
+    db
+      .insert(emails)
+      .values({
+        title: input.title ?? "Synthetic published email",
+        draft: input.document,
+      })
+      .returning({ id: emails.id })
+  );
+  assert(email, "Expected an inserted email");
+  const [version] = await Effect.runPromise(
+    db
+      .insert(emailVersions)
+      .values({
+        emailId: email.id,
+        versionNumber: 1,
+        document: published,
+        requiredValueNames: [...requiredEmailValueNames(published)],
+      })
+      .returning({ id: emailVersions.id })
+  );
+  assert(version, "Expected an inserted email version");
+  return { emailId: email.id, versionId: version.id };
 };
 
 /**
@@ -187,6 +370,7 @@ export const seedAutomatedCampaign = async (
   input: {
     readonly purpose: CampaignPurpose;
     readonly status?: (typeof automatedCampaignStatuses)[number];
+    readonly emailId?: EmailId;
   }
 ) => {
   const [campaign] = await Effect.runPromise(
@@ -196,13 +380,17 @@ export const seedAutomatedCampaign = async (
         title: "Come back soon",
         purpose: input.purpose,
         templateKey: "workspace",
-        content: campaignContentFixture("Rozpracovaný koncept"),
+        content: input.emailId
+          ? {}
+          : campaignContentFixture("Rozpracovaný koncept"),
+        emailId: input.emailId ?? null,
         delivery: "automated",
         status: input.status ?? "active",
       })
       .returning({ id: emailCampaigns.id })
   );
-  return campaign!.id;
+  assert(campaign, "Expected an inserted automated campaign");
+  return campaign.id;
 };
 
 /**
@@ -222,14 +410,17 @@ export const seedAutomationVersion = async (
     readonly text?: string;
     /** Replaces the content `text` builds. */
     readonly content?: CampaignLocalizedContent;
+    readonly emailId?: EmailId;
+    readonly frozenEmailVersionId?: EmailVersionId;
     readonly trigger?: AutomationTrigger;
     readonly audienceFilter?: AudienceFilter;
     readonly activatedAt?: Temporal.Instant;
     readonly flow?: unknown;
   }
 ) => {
-  const content =
-    input.content ?? campaignContentFixture(input.text ?? "Verze");
+  const content = input.emailId
+    ? {}
+    : (input.content ?? campaignContentFixture(input.text ?? "Verze"));
   const [version] = await Effect.runPromise(
     db
       .insert(emailCampaignAutomationVersions)
@@ -243,11 +434,15 @@ export const seedAutomationVersion = async (
         purpose: input.purpose,
         templateKey: "workspace",
         content,
-        contentHash: hashCampaignContent({
-          purpose: input.purpose,
-          templateKey: "workspace",
-          locales: content,
-        }),
+        emailId: input.emailId ?? null,
+        frozenEmailVersionId: input.frozenEmailVersionId ?? null,
+        contentHash: input.frozenEmailVersionId
+          ? hashCampaignEmailVersion(input.frozenEmailVersionId)
+          : hashCampaignContent({
+              purpose: input.purpose,
+              templateKey: "workspace",
+              locales: content,
+            }),
         audienceFilter: input.audienceFilter ?? everyoneFilter,
         draftHash: `draft-${input.versionNumber ?? 1}`,
         activatedAt:
@@ -256,7 +451,8 @@ export const seedAutomationVersion = async (
       })
       .returning({ id: emailCampaignAutomationVersions.id })
   );
-  return version!.id;
+  assert(version, "Expected an inserted automation version");
+  return version.id;
 };
 
 /**
@@ -306,14 +502,16 @@ export const seedAutomatedSend = (
     readonly recipients: readonly SeededRecipient[];
   }
 ) =>
-  insertSend(db, {
-    ...input,
-    automationVersionId: input.versionId,
-    content: campaignContentFixture(input.text ?? "Verze"),
-  });
+  Effect.runPromise(
+    insertSend(db, {
+      ...input,
+      automationVersionId: input.versionId,
+      content: campaignContentFixture(input.text ?? "Verze"),
+    })
+  );
 
 /**
- * Deletes campaigns with their automation rows, receipts, runs, units,
+ * Deletes campaigns with their automation rows, receipts, claims, runs, units,
  * fires, sends, recipients and versions. Versions are immutable, so
  * removing them takes the same exclusive lock and trigger toggle an
  * operator would need.
@@ -331,6 +529,15 @@ export const deleteAutomatedCampaigns = (
             .where(
               inArray(
                 emailCampaignAutomationTriggerReceipts.campaignId,
+                campaignIds
+              )
+            );
+          // Claims reference their runs.
+          yield* db
+            .delete(emailCampaignAutomationCustomerClaims)
+            .where(
+              inArray(
+                emailCampaignAutomationCustomerClaims.campaignId,
                 campaignIds
               )
             );

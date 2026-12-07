@@ -41,6 +41,7 @@ import {
 } from "@/shared/components/ui/table";
 import { Tooltip } from "@/shared/components/ui/tooltip";
 import { formatCount } from "@/shared/utils/number";
+import { upperCaseFirst } from "@/shared/utils/text-case";
 import { isPassReminderTrigger } from "../../../automation/automation-triggers";
 import type {
   AutomationDryRunCustomerWithLifecycle,
@@ -48,6 +49,7 @@ import type {
 } from "../../../automation/backend/automation-dry-run.service";
 import { SentCampaignEmailPreview } from "../../sending/sent-campaign-email-preview";
 import { AutomationFrequencyBanner } from "../automation-frequency-banner";
+import { automationRunSkipReasonLabel } from "../run-log/automation-run-status";
 import { automationStepLabelOrId } from "../run-log/automation-step-label";
 
 const outcomeCopy = {
@@ -70,6 +72,10 @@ const outcomeCopy = {
   withdrawn: {
     tone: "neutral",
     label: m.emailAutomationActivationOutcomeWithdrawn,
+  },
+  skipped: {
+    tone: "neutral",
+    label: m.emailAutomationActivationOutcomeSkipped,
   },
   unavailable: {
     tone: "attention",
@@ -523,8 +529,8 @@ function DryRunRows({
             {rows.map(({ key, row, name, detail, triggeredAt, sendAt }) => (
               <TableRow key={key}>
                 {replay && (
-                  <TableCell className="whitespace-nowrap">
-                    {triggeredAt}
+                  <TableCell>
+                    <span className="whitespace-nowrap">{triggeredAt}</span>
                   </TableCell>
                 )}
                 <TableCell>
@@ -533,8 +539,10 @@ function DryRunRows({
                 <TableCell>
                   <OutcomeCell flow={flow} locale={locale} row={row} />
                 </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {sendAt ?? <span className="text-navy-blue/40">—</span>}
+                <TableCell>
+                  <span className="whitespace-nowrap">
+                    {sendAt ?? <span className="text-navy-blue/40">—</span>}
+                  </span>
                 </TableCell>
               </TableRow>
             ))}
@@ -579,6 +587,14 @@ function OutcomeCell({
           {automationStepLabelOrId({ flow, stepId: row.stepId, locale })}
         </span>
       )}
+      {row.outcome === "skipped" && row.skipReason && (
+        <span className="text-navy-blue/60 text-xs">
+          {upperCaseFirst(
+            automationRunSkipReasonLabel(row.skipReason, locale),
+            locale
+          )}
+        </span>
+      )}
       {row.projected && (
         <RowFlag
           description={m.emailAutomationActivationFlagProjectedHint(
@@ -612,9 +628,11 @@ function RowFlag({
     <Tooltip
       contentClassName="max-w-xs"
       trigger={
-        <Badge className="cursor-help" tabIndex={0} variant="subtle">
-          {label}
-        </Badge>
+        <span className="cursor-help">
+          <Badge tabIndex={0} variant="subtle">
+            {label}
+          </Badge>
+        </span>
       }
     >
       {description}

@@ -8,7 +8,7 @@ import type {
 import Interpolate from "@doist/react-interpolate";
 import { StyleSheet, View } from "react-native";
 import { tierArtwork } from "../../../booking/family/cowork-tier-cards";
-import { openSpaceClosingTime } from "../../../booking/selection/cowork-selection";
+import type { CoworkDayHours } from "../../../booking/selection/cowork-selection";
 import { BookingSectionHeading } from "../../../booking/ui/booking-section-heading";
 import { formatPragueTime } from "../../../booking/ui/prague-date-format";
 import type { AppLocale } from "../../../i18n/app-locale";
@@ -33,6 +33,7 @@ type PassChooseProps = {
   readonly catalog: CustomerPassCatalog;
   readonly dates?: CustomerUnlimitedStartDates;
   readonly datesFailed?: boolean;
+  readonly openSpaceDayHours?: CoworkDayHours;
   readonly selection: PassChooseSelection;
   readonly onChange: (patch: Partial<PassChooseSelection>) => void;
   readonly locale: AppLocale;
@@ -56,11 +57,23 @@ const tiers: readonly CustomerPassTier[] = [
 const bookingTier = (tier: CustomerPassTier) =>
   tier === "open-space" ? "open-space" : "reserved-desk";
 
+const openSpacePassDescription = (
+  dayHours: CoworkDayHours | undefined,
+  locale: AppLocale
+) => {
+  if (dayHours?.endsAt === undefined) {
+    return m.pass_choose_open_space_description_all_day({}, { locale });
+  }
+  const until = formatPragueTime(dayHours.endsAt, locale);
+  return m.pass_choose_open_space_description({ until }, { locale });
+};
+
 export function PassChoose({
   kind,
   catalog,
   dates,
   datesFailed = false,
+  openSpaceDayHours,
   selection,
   onChange,
   locale,
@@ -84,10 +97,7 @@ export function PassChoose({
     if (price === undefined) return [];
 
     const description = {
-      "open-space": m.pass_choose_open_space_description(
-        { until: formatPragueTime(openSpaceClosingTime, locale) },
-        { locale }
-      ),
+      "open-space": openSpacePassDescription(openSpaceDayHours, locale),
       "reserved-desk": m.pass_choose_reserved_desk_description({}, { locale }),
       "reserved-desk-workstation": m.pass_choose_workstation_description(
         {},

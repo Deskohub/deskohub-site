@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import { customerAgentCatalog } from "@deskohub/workspace-backend/features/agent-tools/customer-agent-catalog";
+import { getPublicOpeningHours } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { agentInterfacesHeading } from "@/features/agent-tools/agent-interfaces-markdown";
-import { customerAgentCatalog } from "@/features/agent-tools/customer-agent-catalog";
-import { getPublicOpeningHours } from "@/features/checkout/public-offerings";
 import { advertisedCatalogOfferings } from "@/features/checkout/public-offerings.test-utils";
+import { openApiDocumentPath } from "@/features/customer-api/api-catalog";
 import { locales, m } from "@/features/i18n";
+import type { TeamTablePrice } from "@/features/pricing/team-table-price";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
 import {
   markdownLinkUrls,
   markdownPlainText,
 } from "@/shared/markdown/markdown.test-utils";
+import { currencyCZK } from "@/shared/money/currencies";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 import { llmsTxtMarkdown } from "./llms-txt";
 import { publicPageDefinitions } from "./public-page-definitions";
@@ -20,7 +23,8 @@ const locale = "en-US";
 
 const renderLlmsTxt = (
   pages: ReadonlyArray<PublicPagePathname> = allPages,
-  officeOpen = true
+  officeOpen = true,
+  teamTablePrices: ReadonlyArray<TeamTablePrice> = []
 ) =>
   serializeMarkdown(
     llmsTxtMarkdown({
@@ -29,6 +33,7 @@ const renderLlmsTxt = (
         locale,
         ...(officeOpen && { office: {} }),
       }),
+      teamTablePrices,
       agentInterfaces: {
         ...customerAgentCatalog.published,
         siteToolsRelease: "on",
@@ -41,7 +46,12 @@ const sitePagePaths = (urls: ReadonlyArray<string>) =>
   urls
     .filter((url) => url.startsWith("https://"))
     .map((url) => new URL(url).pathname)
-    .filter((path) => !path.startsWith("/api/") && !path.startsWith("/."));
+    .filter(
+      (path) =>
+        !path.startsWith("/api/") &&
+        !path.startsWith("/.") &&
+        path !== openApiDocumentPath
+    );
 
 const headings = (markdown: string, depth: number) =>
   markdown
@@ -50,6 +60,22 @@ const headings = (markdown: string, depth: number) =>
     .map((line) => line.slice(depth + 1));
 
 describe("llmsTxtMarkdown", () => {
+  test("lists the Team Table booking page once and publishes its configured size prices", () => {
+    const markdown = renderLlmsTxt(allPages, true, [
+      { seats: 4, base: currencyCZK(40_000) },
+    ]);
+    const teamTable = "/reservation/table";
+    const teamTableLinks = sitePagePaths(markdownLinkUrls(markdown)).filter(
+      (path) => path === teamTable
+    );
+
+    expect(teamTableLinks).toEqual([teamTable]);
+    const text = markdownPlainText(markdown);
+    expect(text).toContain(
+      m.reservationTableBookingPrice({ price: "CZK 400" }, { locale: "en-US" })
+    );
+  });
+
   test("opens with the business name, a summary and the opening hours", () => {
     const markdown = renderLlmsTxt();
     const [title, summary, openingHours] = markdown.split("\n\n");
@@ -171,13 +197,5 @@ describe("llms.txt facts", () => {
       }
     }
     expect(productNames(false).size).toBeLessThan(allNames.size);
-  });
-
-  test("states the Open Space cut-off from the site constants", () => {
-    const { openingHours } = summaryAndOpeningHours(true);
-
-    expect(openingHours).toContain(
-      workspaceSiteConstants.openingHours.openSpaceUsableUntil
-    );
   });
 });

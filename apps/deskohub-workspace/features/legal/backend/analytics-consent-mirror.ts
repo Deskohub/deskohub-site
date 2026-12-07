@@ -1,10 +1,20 @@
 import "server-only";
 
+import {
+  isSupportedLocale as isLocale,
+  type SupportedLocale as Locale,
+  supportedLocales as locales,
+} from "@deskohub/i18n/locale-registry";
+import {
+  type DeviceAnalyticsChoice,
+  mirrorDeviceChoice,
+  recordBannerChoice,
+  recordSignedInDeviceChoice,
+  resolveSignedInSilentGrant,
+} from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
+import { publishedPrivacyNoticeVersion } from "@deskohub/workspace-backend/features/legal/backend/app-analytics-consent";
 import { Effect, Option } from "effect";
-import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import type { CustomerAccountId } from "@/features/account/customer-account";
-import { isLocale, type Locale } from "@/features/i18n";
 import type {
   AnalyticsConsentDecision,
   AnalyticsConsentMirrorSource,
@@ -17,7 +27,9 @@ import {
   getConsentCookieValuesFromCookie,
   readConsentCookieChoice,
 } from "@/shared/utils/consent-cookie";
-import { AnalyticsConsentLedger } from "./analytics-consent-ledger";
+
+export type { DeviceAnalyticsChoice } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
+export { syncAppAnalyticsConsent } from "@deskohub/workspace-backend/features/legal/backend/app-analytics-consent";
 
 /** A signed-in account's request and the device consent cookie it carries. */
 export type DeviceAnalyticsConsent = {
@@ -29,28 +41,6 @@ export type DeviceAnalyticsConsent = {
    * site locale.
    */
   readonly locale: Locale;
-};
-
-/**
- * A device's own analytics choice, whatever holds it: the web's consent
- * cookie or the native app's stored consent.
- */
-export type DeviceAnalyticsChoice = {
-  readonly decision: AnalyticsConsentDecision;
-  /** The locale of the privacy notice the choice was made under. */
-  readonly locale: Locale;
-  /** When the device made it; none when the device holds no valid date. */
-  readonly decidedAt: Option.Option<Temporal.Instant>;
-};
-
-/**
- * The account's decision a device takes over its own choice, at the
- * instant the account made it, so the device's copy never outranks a later
- * decision.
- */
-export type AccountAnalyticsDecisionForDevice = {
-  readonly decision: AnalyticsConsentDecision;
-  readonly decidedAt: Temporal.Instant;
 };
 
 /**
@@ -79,34 +69,14 @@ const noticeLocaleOf = (choice: ConsentCookieChoice, fallback: Locale) =>
   );
 
 /** The analytics choice the request's consent cookie holds, dated at its last save. */
-const cookieAnalyticsChoiceOf = (
-  device: DeviceAnalyticsConsent
+export const cookieAnalyticsChoiceOf = (
+  device: Pick<DeviceAnalyticsConsent, "cookieHeader" | "locale">
 ): Option.Option<DeviceAnalyticsChoice> =>
   Option.map(deviceChoiceOf(device.cookieHeader), (choice) => ({
     decision: decisionOf(choice),
     locale: noticeLocaleOf(choice, device.locale),
     decidedAt: choice.lastConsentAt,
   }));
-
-/**
- * Copies the device's choice into the account's ledger, dated when the
- * device made it, unless the account made a decision at that moment or
- * later. Reports whether the ledger took the choice.
- */
-const mirrorDeviceChoice = Effect.fn("AnalyticsConsent.mirrorDeviceChoice")(
-  function* ({
-    accountId,
-    choice,
-    source,
-  }: {
-    readonly accountId: CustomerAccountId;
-    readonly choice: DeviceAnalyticsChoice;
-    readonly source: AnalyticsConsentMirrorSource;
-  }) {
-    const ledger = yield* AnalyticsConsentLedger;
-    return yield* ledger.mirror({ accountId, ...choice, source });
-  }
-);
 
 /**
  * Copies the device's banner choice into the account's ledger, dated at the
@@ -137,55 +107,31 @@ export const mirrorDeviceAnalyticsConsent = Effect.fn(
  * recorded one.
  */
 export const recordBannerAnalyticsConsent = Effect.fn(
-  "AnalyticsConsent.recordBannerSave"
+  "AnalyticsConsent.recordBanner"
 )(function* (input: DeviceAnalyticsConsent) {
   const choice = cookieAnalyticsChoiceOf(input);
   if (Option.isNone(choice)) return false;
 
-  const ledger = yield* AnalyticsConsentLedger;
-  yield* ledger.record({
-    accountId: input.accountId,
-    decision: choice.value.decision,
-    locale: choice.value.locale,
-    source: "banner",
-  });
+  yield* recordBannerChoice(input.accountId, choice.value);
   return true;
 });
 
-/**
- * The decision's instant when it is a grant for the privacy notice now
- * published in its locale. None for a grant for an earlier notice, a
- * withdrawal, or no decision.
- */
-const currentNoticeGrantInstant = (
-  decision: Option.Option<{
-    readonly decision: AnalyticsConsentDecision;
-    readonly documentHash: string;
-    readonly locale: Locale;
-    readonly decidedAt: Temporal.Instant;
-  }>
-) =>
-  Option.map(
-    Option.filter(
-      decision,
-      (current) =>
-        current.decision === "grant" &&
-        current.documentHash ===
-          getLegalDocumentVersion(current.locale, "privacy-policy")
-    ),
-    (grant) => grant.decidedAt
+/** The version of the privacy notice now published in each site locale. */
+export const publishedPrivacyNoticeVersions = () =>
+  Object.fromEntries(
+    locales.map((locale) => [
+      locale,
+      getLegalDocumentVersion(locale, "privacy-policy"),
+    ])
   );
 
-/**
- * The account's grant a device holding no choice at all takes without asking
- * (a silent grant), as the instant the account gave it: when the account's
- * current decision is a grant for the current privacy notice.
- */
-const silentGrantInstant = Effect.fn("AnalyticsConsent.silentGrantInstant")(
-  function* (accountId: CustomerAccountId) {
-    const ledger = yield* AnalyticsConsentLedger;
-    return currentNoticeGrantInstant(yield* ledger.currentDecision(accountId));
-  }
+/** Whether the request's device holds any consent cookie, of any revision. */
+export const deviceHoldsConsentCookie = (cookieHeader: string) =>
+  getConsentCookieValuesFromCookie(cookieHeader).length > 0;
+
+const requestCookieHeader = Effect.map(
+  currentRequestHeaders,
+  (headers) => headers.get("cookie") ?? ""
 );
 
 /**
@@ -198,48 +144,12 @@ const silentGrantInstant = Effect.fn("AnalyticsConsent.silentGrantInstant")(
  * one. None for a signed-out request or an account being deleted. Records
  * nothing: the grant is already the account's decision.
  */
-export const resolveSilentAnalyticsGrant = Effect.fn(
-  "AnalyticsConsent.resolveSilentGrant"
-)(function* () {
-  const authentication = yield* CustomerAuthentication;
-  const session = yield* authentication.currentUser;
-  if (!session || session.deletionRequested) return Option.none();
-
-  const headers = yield* currentRequestHeaders;
-  const cookieHeader = headers.get("cookie") ?? "";
-  if (getConsentCookieValuesFromCookie(cookieHeader).length > 0) {
-    return Option.none();
-  }
-
-  return yield* silentGrantInstant(session.accountId);
-});
-
-/**
- * The account's withdrawal the device must take: when the device's choice
- * accepts analytics and the account's current decision is a withdrawal the
- * choice didn't outrank, as the ledger's ordering rule decided when it
- * mirrored the choice. A grant is never propagated to a device that holds a
- * choice.
- */
-const withdrawalToPropagate = Effect.fn(
-  "AnalyticsConsent.withdrawalToPropagate"
-)(function* (
-  accountId: CustomerAccountId,
-  choice: Option.Option<DeviceAnalyticsChoice>,
-  mirrored: boolean
-) {
-  if (mirrored || Option.isNone(choice) || choice.value.decision !== "grant") {
-    return Option.none();
-  }
-
-  const ledger = yield* AnalyticsConsentLedger;
-  return Option.map(
-    Option.filter(
-      yield* ledger.currentDecision(accountId),
-      (current) => current.decision === "withdraw"
-    ),
-    (withdrawal) => withdrawal.decidedAt
-  );
+export const resolveSilentAnalyticsGrant = Effect.fnUntraced(function* () {
+  const cookieHeader = yield* requestCookieHeader;
+  return yield* resolveSignedInSilentGrant({
+    deviceHoldsConsentCookie: deviceHoldsConsentCookie(cookieHeader),
+    privacyNoticeVersion: publishedPrivacyNoticeVersion,
+  });
 });
 
 /**
@@ -251,85 +161,18 @@ const withdrawalToPropagate = Effect.fn(
  * too; else none. A signed-out request, or one whose account is being
  * deleted, records nothing.
  */
-export const recordSignedInDeviceAnalyticsConsent = Effect.fn(
-  "AnalyticsConsent.recordSignedInDevice"
-)(function* ({
-  occasion,
-  locale,
-}: {
-  readonly occasion: "hydration" | "banner_save";
-  readonly locale: Locale;
-}) {
-  const authentication = yield* CustomerAuthentication;
-  const session = yield* authentication.currentUser;
-  if (!session || session.deletionRequested) {
-    return Option.none<Temporal.Instant>();
-  }
-
-  const headers = yield* currentRequestHeaders;
-  const device = {
-    accountId: session.accountId,
-    cookieHeader: headers.get("cookie") ?? "",
-    locale,
-  };
-  if (occasion === "banner_save") {
-    yield* recordBannerAnalyticsConsent(device);
-    return Option.none<Temporal.Instant>();
-  }
-
-  const mirrored = yield* mirrorDeviceAnalyticsConsent({
-    ...device,
-    source: "hydration_mirror",
-  });
-  return yield* withdrawalToPropagate(
-    device.accountId,
-    cookieAnalyticsChoiceOf(device),
-    mirrored
-  );
-});
-
-/**
- * Syncs the native app's own analytics choice with the signed-in account,
- * under the web's rules. A choice is mirrored into the ledger with source
- * `app_mirror`, dated when the app made it, so the most recent decision
- * wins. Returns the account's decision the app takes over its own: its
- * withdrawal when the app's choice accepts analytics and didn't outrank it,
- * as on the web's hydration; its grant for the current privacy notice when
- * the app holds no choice yet, as a web device without a consent cookie
- * takes it silently; else none. A grant is never returned to an app that
- * holds a choice. Fails as an account access failure when no one is signed
- * in or the account is being deleted, which records nothing.
- */
-export const syncAppAnalyticsConsent = Effect.fn("AnalyticsConsent.syncApp")(
+export const recordSignedInDeviceAnalyticsConsent = Effect.fnUntraced(
   function* ({
-    choice,
+    occasion,
+    locale,
   }: {
-    readonly choice: Option.Option<DeviceAnalyticsChoice>;
+    readonly occasion: "hydration" | "banner_save";
+    readonly locale: Locale;
   }) {
-    const current = yield* CurrentCustomerAccount;
-    const { accountId } = yield* current.requireActive;
-
-    if (Option.isNone(choice)) {
-      return Option.map(
-        yield* silentGrantInstant(accountId),
-        (decidedAt): AccountAnalyticsDecisionForDevice => ({
-          decision: "grant",
-          decidedAt,
-        })
-      );
-    }
-
-    const mirrored = yield* mirrorDeviceChoice({
-      accountId,
-      choice: choice.value,
-      source: "app_mirror",
+    const cookieHeader = yield* requestCookieHeader;
+    return yield* recordSignedInDeviceChoice({
+      occasion,
+      choice: cookieAnalyticsChoiceOf({ cookieHeader, locale }),
     });
-    return Option.map(
-      yield* withdrawalToPropagate(accountId, choice, mirrored),
-      (decidedAt): AccountAnalyticsDecisionForDevice => ({
-        decision: "withdraw",
-        decidedAt,
-      })
-    );
   }
 );

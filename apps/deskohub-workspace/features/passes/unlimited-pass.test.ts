@@ -14,12 +14,25 @@ import {
 const date = plainDateStringSchema.make;
 
 describe("Unlimited pass terms", () => {
-  test("asks for early-start consent only inside the 14-day window", () => {
+  test("asks consumers for early-start consent only inside the 14-day window", () => {
     const agreedOn = Temporal.PlainDate.from("2027-03-16");
     expect(unlimitedPassRequiresEarlyStart(date("2027-03-30"), agreedOn)).toBe(
       true
     );
     expect(unlimitedPassRequiresEarlyStart(date("2027-03-31"), agreedOn)).toBe(
+      false
+    );
+    expect(
+      unlimitedPassRequiresEarlyStart(date("2027-03-16"), agreedOn, "business")
+    ).toBe(false);
+  });
+
+  test("asks for early-start consent through the extended withdrawal date", () => {
+    const agreedOn = Temporal.PlainDate.from("2026-03-20");
+    expect(unlimitedPassRequiresEarlyStart(date("2026-04-07"), agreedOn)).toBe(
+      true
+    );
+    expect(unlimitedPassRequiresEarlyStart(date("2026-04-08"), agreedOn)).toBe(
       false
     );
   });
@@ -44,9 +57,9 @@ describe("Unlimited pass terms", () => {
     expect(getUnlimitedPassEndDate(date("2027-10-16"))).toBe("2027-11-15");
   });
 
-  test("keeps the renewal's fixed start eligible until Prague midnight", () => {
+  test("keeps the renewal's fixed start eligible until Prague midnight and excludes withdrawn or cancelled passes", () => {
     const pass = {
-      status: "withdrawn",
+      status: "active",
       validUntil: date("2027-03-28"),
     } as const;
     expect(
@@ -59,6 +72,18 @@ describe("Unlimited pass terms", () => {
       isUnlimitedPassRenewalEligible(
         pass,
         Temporal.Instant.from("2027-03-28T22:00:00Z")
+      )
+    ).toBe(false);
+    expect(
+      isUnlimitedPassRenewalEligible(
+        { ...pass, status: "withdrawn" },
+        Temporal.Instant.from("2027-03-28T10:00:00Z")
+      )
+    ).toBe(false);
+    expect(
+      isUnlimitedPassRenewalEligible(
+        { ...pass, status: "cancelled" },
+        Temporal.Instant.from("2027-03-28T10:00:00Z")
       )
     ).toBe(false);
     expect(

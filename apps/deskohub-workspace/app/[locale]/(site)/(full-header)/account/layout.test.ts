@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { CustomerAuthentication as CustomerAuthenticationCapability } from "@deskohub/workspace-backend/features/account/backend/customer-authentication.service";
 import { Context, Effect, Layer } from "effect";
 import {
   Children,
@@ -9,6 +10,10 @@ import {
   type ReactNode,
 } from "react";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
+import {
+  renderComponentElement,
+  requireElement,
+} from "@/shared/testing/route-element.test-utils";
 
 const adaEmail = testEmailAddress("ada");
 
@@ -43,7 +48,7 @@ let currentUserEffect: Effect.Effect<TestSession | null, unknown> =
 const Authentication = Context.Service<
   Authentication,
   { readonly currentUser: typeof currentUserEffect }
->()("@test/AccountLayoutAuthentication");
+>()(CustomerAuthenticationCapability.key);
 
 const AuthenticationLayer = Layer.effect(
   Authentication,
@@ -58,13 +63,17 @@ Object.assign(Authentication, { Default: AuthenticationLayer });
 const connection = mock(() => Promise.resolve());
 const arePasskeysEnabled = mock(() => Promise.resolve(true));
 const isCoworkPassesPageOpenAfterConnection = mock(() => Promise.resolve(true));
+const loadAccountPassSection = mock(() =>
+  Promise.resolve({ unlimitedPasses: [] })
+);
 let referralsEnabled = true;
 const areReferralsEnabled = mock(() => Promise.resolve(referralsEnabled));
 const runWithRequestLocale = mock(
   (callback: (locale: "en-US") => unknown): unknown => callback("en-US")
 );
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module("@/features/account/server/account-release-gates.server", () => ({
   arePasskeysEnabled,
 }));
@@ -87,13 +96,18 @@ mock.module(
 mock.module("@/features/account/components/account-loading", () => ({
   AccountLoading,
 }));
+mock.module("@/features/account/account-pass-section.server", () => ({
+  loadAccountPassSection,
+}));
 mock.module("@/features/account/components/account-layout-shell", () => ({
   AccountLayoutShell,
 }));
 mock.module("@/features/i18n/server/request-locale", () => ({
   runWithRequestLocale,
 }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect: () => (effect: Effect.Effect<unknown, unknown, never>) =>
     Effect.runPromise(effect),
 }));
@@ -107,6 +121,7 @@ describe("account route layout", () => {
     areReferralsEnabled.mockClear();
     arePasskeysEnabled.mockClear();
     isCoworkPassesPageOpenAfterConnection.mockClear();
+    loadAccountPassSection.mockClear();
     runWithRequestLocale.mockClear();
     referralsEnabled = true;
     currentUserEffect = Effect.succeed(null);
@@ -131,24 +146,21 @@ describe("account route layout", () => {
       const { default: AccountLayout } = await import("./layout");
       const page = createElement("page");
       const modal = createElement("modal");
-      const route = AccountLayout({ children: page, modal }) as ReactElement<{
+      const route = requireElement<{
         readonly children: ReactElement<{
           readonly locale: "en-US";
           readonly children: ReactNode;
           readonly modal: ReactNode;
         }>;
         readonly fallback: ReactElement;
-      }>;
+      }>(AccountLayout({ children: page, modal }));
 
       expect(connection).not.toHaveBeenCalled();
 
       const content = route.props.children;
-      const Content = content.type as (props: {
-        readonly locale: "en-US";
-        readonly children: ReactNode;
-        readonly modal: ReactNode;
-      }) => Promise<ReactElement<{ readonly children: ReactNode }>>;
-      const output = await Content(content.props);
+      const output = requireElement<{ readonly children: ReactNode }>(
+        await renderComponentElement(content)
+      );
       const rendered = Children.toArray(output.props.children).filter(
         isValidElement
       );
@@ -163,6 +175,7 @@ describe("account route layout", () => {
       expect(areReferralsEnabled).toHaveBeenCalledTimes(1);
       expect(arePasskeysEnabled).toHaveBeenCalledTimes(1);
       expect(isCoworkPassesPageOpenAfterConnection).toHaveBeenCalledTimes(1);
+      expect(loadAccountPassSection).not.toHaveBeenCalled();
       expect(rendered.map((element) => element.type)).toEqual([
         AccountLayoutShell,
         InstallLaunchRedirect,

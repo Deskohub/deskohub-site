@@ -3,27 +3,59 @@ import { ReservationInvitees } from "@/features/reservation-invitees/backend/res
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
-import { DotyposService } from "@deskohub/dotypos";
+import {
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+  DotyposService,
+  DotyposUnavailable,
+} from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer, Option } from "effect";
+import {
+  type WorkspaceReservation,
+  WorkspaceReservationRepository,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import {
+  type ReservationBillingSelection,
+  reservationBillingSelectionSchema,
+} from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { Effect, Layer, Schema } from "effect";
 import { CustomerAccountLinkRepository } from "@/features/account/backend/customer-account-link.repository";
-import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
+import {
+  coworkAccountingDocumentSnapshotSchema,
+  makeAccountingDocumentSnapshot,
+} from "@/features/accounting/accounting-document-snapshot";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { buildCoworkReservationQuote } from "@/features/checkout/checkout-quote.test-utils";
+import { getWorkspaceProductByTier } from "@/features/checkout/product-catalog";
+import { getReservationQuoteFingerprint } from "@/features/checkout/reservation-quote-fingerprint";
+import { calculateDiscounts } from "@/features/discounts/calculator";
+import { CalendarDiscountProviderMock } from "@/features/discounts/calendar-discount-provider.service.mock";
+import { makeDiscountCommitment } from "@/features/discounts/commitment";
 import {
   canonicalPromotionCodeSchema,
   discountIdSchema,
 } from "@/features/discounts/contracts";
+import { CustomerDiscountProviderMock } from "@/features/discounts/customer-discount-provider.service.mock";
+import { DiscountService } from "@/features/discounts/discount.service";
+import { DiscountReleaseGateServiceMock } from "@/features/discounts/discount-release-gate.service.mock";
+import { voucherIdSchema } from "@/features/discounts/persistence-contracts";
+import { PromotionCodeProviderMock } from "@/features/discounts/promotion-code-provider.service.mock";
+import type { DiscountCandidate } from "@/features/discounts/provider";
+import { ReferralServiceMock } from "@/features/referrals/referral.service.mock";
+import { getReferralBenefitIds } from "@/features/referrals/referral-benefits";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import {
-  type WorkspaceReservation,
-  WorkspaceReservationRepository,
-} from "@/features/reservation/backend/workspace-reservation.repository";
+  dotyposHoldFixture,
+  payableReservationFixture,
+} from "@/features/reservation/backend/workspace-reservation.test-utils";
+import { withCoworkProductFields } from "@/features/reservation/cowork-reservation-product";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
-import type { ReservationBillingSelection } from "@/features/reservation/reservation-billing";
+import { dotyposCustomerFixture } from "@/shared/testing/dotypos-customer.test-utils";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import { PaymentRetryHoldService } from "../holds/payment-retry-hold.service";
+import { pendingNexiAttemptFixture } from "../holds/reservation-hold-cleanup.test-utils";
 import { AttemptPromotionCodesRepository } from "../repositories/attempt-promotion-codes.repository";
 import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
 import {
@@ -47,28 +79,46 @@ import {
 } from "./payment-retry-provider-check";
 import { PaymentRetryUnavailableError } from "./payment-retry-unavailable";
 
-const orderId = workspaceReservationIdSchema.make("retry-order-id");
+import { latePaymentRecoveryFixture } from "./testing/checkout-payment-fixture";
+
+const orderId = workspaceReservationIdSchema.make(
+  "0198c1a2-61c4-7e64-83f3-b3b69dc0dac5"
+);
+const dotyposReservationId = DotyposReservationIdSchema.make(
+  "dotypos-reservation-id"
+);
+const dotyposCustomerId = DotyposCustomerIdSchema.make("dotypos-customer-id");
 const retriedAttemptId = paymentAttemptIdSchema.make("retried-attempt-id");
+const submittedCode = canonicalPromotionCodeSchema.make("SPRING");
+const referralCode = canonicalPromotionCodeSchema.make("INVITE");
+const submittedCodeDiscountId = discountIdSchema.make("code-discount");
 const customerEmail = testEmailAddress("retry-customer");
 const accountEmail = testEmailAddress("retry-account");
-const holdExpiresAt = Temporal.Now.instant().add({ minutes: 10 });
+const now = Temporal.Now.instant();
+const holdExpiresAt = now.add({ minutes: 10 });
 
 const order = { entryTier: "open-space", coffee: true } as const;
 const quote = buildCoworkReservationQuote(order);
+const commitment = makeDiscountCommitment({
+  product: { kind: "cowork", tier: order.entryTier },
+  firstServiceDate: "2099-01-01",
+  applications: [],
+});
 
 const snapshotFor = (input: {
   readonly date?: string;
   readonly deliveryEmail?: string;
   readonly billing?: ReservationBillingSelection;
-}) =>
-  makeAccountingDocumentSnapshot({
+  readonly quote?: typeof quote;
+}) => {
+  const snapshot = makeAccountingDocumentSnapshot({
     workspaceReservationId: orderId,
-    dotyposReservationId: "dotypos-reservation-id" as never,
-    dotyposCustomerId: "dotypos-customer-id" as never,
+    dotyposReservationId,
+    dotyposCustomerId,
     locale: "en-US",
     prepared: {
       kind: "cowork",
-      reservation: {
+      reservation: Schema.decodeSync(normalizedCoworkReservationOrderSchema)({
         kind: "cowork",
         ...order,
         date: input.date ?? "2099-01-01",
@@ -76,35 +126,49 @@ const snapshotFor = (input: {
         email: input.deliveryEmail ?? customerEmail,
         phone: "+420700000000",
         billing: input.billing ?? { purpose: "personal", invoice: "none" },
-      },
-      quote,
-    } as never,
+      }),
+      quote: input.quote ?? quote,
+    },
   });
 
-const row = (overrides: Partial<WorkspaceReservation> = {}) =>
-  ({
-    id: orderId,
-    correlationId: "correlation-id",
-    checkoutSessionKey: "checkout-session-key",
-    authorAccountId: "author-account-id",
-    dotyposCustomerId: "dotypos-customer-id",
-    reservationDetails: { kind: "cowork", ...order },
-    officeContactAttends: null,
-    reservationState: "held",
-    paymentState: "failed",
-    activePaymentAttemptId: retriedAttemptId,
-    reservationHoldExpiresAt: holdExpiresAt,
-    ...overrides,
-  }) as WorkspaceReservation;
+  if (!Schema.is(coworkAccountingDocumentSnapshotSchema)(snapshot)) {
+    throw new Error("Expected a cowork retry snapshot.");
+  }
+  return snapshot;
+};
 
-const attempt = (overrides: Partial<PaymentAttempt> = {}) =>
-  ({
-    id: retriedAttemptId,
-    workspaceReservationId: orderId,
-    state: "failed",
-    providerOrderId: "provider-order-id",
+const row = (
+  overrides: Partial<WorkspaceReservation> = {}
+): WorkspaceReservation =>
+  withCoworkProductFields({
+    ...payableReservationFixture({
+      id: orderId,
+      dotyposReservationId,
+      dotyposCustomerId,
+      reservationDetails: { kind: "cowork", ...order },
+      paymentState: "failed",
+      activePaymentAttemptId: retriedAttemptId,
+      reservationHoldExpiresAt: holdExpiresAt,
+      locale: "en-US",
+    }),
     ...overrides,
-  }) as PaymentAttempt;
+  });
+
+const attempt = (overrides: Partial<PaymentAttempt> = {}): PaymentAttempt => ({
+  ...pendingNexiAttemptFixture(orderId, retriedAttemptId, now),
+  state: "failed",
+  failureCode: "nexi_declined",
+  amount: quote.payment.expectedPrice,
+  ...overrides,
+});
+
+const pendingRecovery = latePaymentRecoveryFixture({
+  paymentAttemptId: retriedAttemptId,
+  workspaceReservationId: orderId,
+  state: "pending",
+  originalDotyposReservationId: dotyposReservationId,
+  verifiedPaidAt: now,
+});
 
 type Harness = {
   readonly authorized?: boolean;
@@ -123,10 +187,13 @@ type Harness = {
   readonly hold?: Effect.Success<
     ReturnType<PaymentRetryHoldService["Service"]["secure"]>
   >;
-  readonly enteredCode?: string;
+  readonly enteredCode?: true;
+  readonly withReferral?: boolean;
+  readonly pricingLayer?: Layer.Layer<CheckoutPricingService>;
   readonly reprice?: (quote: RepricedPayment["quote"]) => RepricedPayment;
-  readonly codeUnavailable?: boolean;
-  /** The bounds of the order's Dotypos reservation; undefined fails the read. */
+  /** The order's Dotypos reservation can't be read. */
+  readonly dotyposUnreadable?: true;
+  /** The bounds of the order's Dotypos reservation, over the hold fixture's. */
   readonly dotyposBounds?: {
     readonly startDate: string;
     readonly endDate: string;
@@ -143,22 +210,13 @@ const runPrepare = (harness: Harness = {}) => {
       }
     )
   );
-  const applyDiscountCode = mock((input: { readonly quote: unknown }) =>
-    harness.codeUnavailable
-      ? Effect.fail({ _tag: "PromotionCodeUnavailableError" } as never)
-      : Effect.succeed({
-          status: "affirmed",
-          priced: {
-            ...(input as object),
-            submittedCodeDiscountId: discountIdSchema.make("code-discount"),
-          },
-        } as never)
-  );
   const pricing = paymentPricingFrom((input) =>
-    Effect.succeed({
-      quote: harness.reprice?.(input.quote as never).quote ?? input.quote,
-      commitment: {},
-    } as never)
+    Effect.succeed(
+      harness.reprice?.(input.quote) ?? {
+        quote: input.quote,
+        commitment,
+      }
+    )
   );
   const layer = CheckoutPaymentRetryService.Default.pipe(
     Layer.provide(
@@ -167,7 +225,7 @@ const runPrepare = (harness: Harness = {}) => {
           authorize: () => Effect.succeed(harness.authorized ?? true),
         }),
         Layer.mock(ReservationInvitees, {
-          findBookedPeople: () => Effect.succeed(Option.none()),
+          findBookedPeople: () => Effect.succeedNone,
         }),
         Layer.mock(WorkspaceReservationRepository, {
           findById: () => Effect.succeed(stored),
@@ -184,7 +242,7 @@ const runPrepare = (harness: Harness = {}) => {
         }),
         Layer.mock(LatePaymentRecoveryRepository, {
           findLatestByWorkspaceReservationId: () =>
-            Effect.succeed(harness.recovery ? ({} as never) : null),
+            Effect.succeed(harness.recovery ? pendingRecovery : null),
         }),
         Layer.mock(AccountingDocumentSnapshots, {
           find: () =>
@@ -196,15 +254,15 @@ const runPrepare = (harness: Harness = {}) => {
         }),
         Layer.mock(AttemptPromotionCodesRepository, {
           find: () =>
-            Effect.succeed(
-              harness.enteredCode
-                ? {
-                    enteredCode: canonicalPromotionCodeSchema.make(
-                      harness.enteredCode
-                    ),
-                  }
-                : {}
-            ),
+            Effect.succeed({
+              ...(harness.enteredCode && {
+                enteredCode: {
+                  code: submittedCode,
+                  discountId: submittedCodeDiscountId,
+                },
+              }),
+              ...(harness.withReferral && { referralCode }),
+            }),
         }),
         Layer.mock(CustomerAccountLinkRepository, {
           find: () =>
@@ -219,9 +277,9 @@ const runPrepare = (harness: Harness = {}) => {
             } as const),
         }),
         Layer.mock(DotyposService, {
-          getCustomer: () =>
-            Effect.succeed(
-              Option.some({
+          getCustomer: (id) =>
+            Effect.succeedSome(
+              dotyposCustomerFixture(id, {
                 firstName: "Ada",
                 lastName: "Lovelace",
                 email: harness.customer?.email ?? customerEmail,
@@ -229,24 +287,27 @@ const runPrepare = (harness: Harness = {}) => {
                   harness.customer?.phone === undefined
                     ? "+420700000000"
                     : harness.customer.phone,
-              } as never)
+              })
             ),
-          getReservationWithoutCustomer: () =>
-            harness.dotyposBounds
+          getReservationWithoutCustomer: (id) =>
+            !harness.dotyposUnreadable
               ? Effect.succeed({
+                  ...dotyposHoldFixture(id),
                   ...harness.dotyposBounds,
-                  seats: "1",
-                } as never)
-              : Effect.fail({ _tag: "DotyposError" } as never),
+                })
+              : Effect.fail(
+                  new DotyposUnavailable({
+                    operation: "getReservationWithoutCustomer",
+                    request: "reservation.get",
+                    reason: "transport",
+                  })
+                ),
         }),
         Layer.mock(PaymentRetryProviderCheck, {
           check: () => Effect.succeed(harness.provider ?? "ended_unpaid"),
         }),
         Layer.mock(PaymentRetryHoldService, { secure }),
-        Layer.mock(CheckoutPricingService, {
-          ...pricing,
-          applyDiscountCode: applyDiscountCode as never,
-        }),
+        harness.pricingLayer ?? Layer.mock(CheckoutPricingService, pricing),
         TestSealedStateKeys
       )
     )
@@ -256,7 +317,7 @@ const runPrepare = (harness: Harness = {}) => {
     Effect.provide(layer),
     Effect.runPromise
   );
-  return { result, secure, applyDiscountCode };
+  return { result, secure };
 };
 
 const openReady = async (preparation: PaymentRetryPreparation) => {
@@ -271,6 +332,8 @@ const openReady = async (preparation: PaymentRetryPreparation) => {
     ),
   };
 };
+
+const quoteWithRetiredField = { ...quote, retiredField: true };
 
 describe("CheckoutPaymentRetryService.prepare", () => {
   test("issues an order-bound Pay state on the secured hold, asking for the terms again", async () => {
@@ -292,7 +355,10 @@ describe("CheckoutPaymentRetryService.prepare", () => {
       email: customerEmail,
       billing: { purpose: "personal", invoice: "none" },
     });
-    expect(Temporal.Instant.from(state.holdExpiresAt!).epochMilliseconds).toBe(
+    if (state.holdExpiresAt === undefined) {
+      throw new Error("The retry Pay state must have a hold deadline.");
+    }
+    expect(Temporal.Instant.from(state.holdExpiresAt).epochMilliseconds).toBe(
       holdExpiresAt.epochMilliseconds
     );
     expect(preparation.checkout.changedKeys).toBeUndefined();
@@ -312,8 +378,8 @@ describe("CheckoutPaymentRetryService.prepare", () => {
               value: signed.payment.expectedPrice.value + 1000,
             },
           },
-        } as never,
-        commitment: {} as never,
+        },
+        commitment,
       }),
     });
     const { preparation, state } = await openReady(await result);
@@ -323,23 +389,159 @@ describe("CheckoutPaymentRetryService.prepare", () => {
     expect(getPayStateBinding(state)?.kind).toBe("order");
   });
 
-  test("applies again the code the ended payment was priced with", async () => {
-    const { result, applyDiscountCode } = runPrepare({ enteredCode: "SPRING" });
-    const { state } = await openReady(await result);
-
-    expect(applyDiscountCode).toHaveBeenCalledTimes(1);
-    expect(state.submittedCode).toBe("SPRING");
-    expect(state.changedKeys).toBeUndefined();
-  });
-
-  test("leaves out a code that no longer applies, through the ordinary affirmation", async () => {
-    const { result } = runPrepare({
-      enteredCode: "SPRING",
-      codeUnavailable: true,
+  test.each([
+    {
+      name: "keeps a valid entered code",
+      unavailable: false,
+      withReferral: false,
+      baseChanged: false,
+    },
+    {
+      name: "keeps a voucher stacked with a referral",
+      unavailable: false,
+      withReferral: true,
+      baseChanged: false,
+    },
+    {
+      name: "drops an unavailable code and asks for price review",
+      unavailable: true,
+      withReferral: false,
+      baseChanged: false,
+    },
+    {
+      name: "keeps a valid code and asks for review after a base price change",
+      unavailable: false,
+      withReferral: false,
+      baseChanged: true,
+    },
+  ])("$name", async ({ unavailable, withReferral, baseChanged }) => {
+    const { price } = getWorkspaceProductByTier(order.entryTier);
+    const voucherAmount = { ...price, value: 1000 };
+    const promotion: DiscountCandidate = {
+      discount: {
+        id: submittedCodeDiscountId,
+        label: "Spring",
+        adjustment: withReferral
+          ? { kind: "fixed", amount: voucherAmount }
+          : { kind: "percentage", basisPoints: 1000 },
+      },
+      provenance: { providerNamespace: "code", providerReference: "spring" },
+      ...(withReferral && {
+        claim: {
+          kind: "voucher" as const,
+          voucherId: voucherIdSchema.make("spring-voucher"),
+          availableAmount: voucherAmount,
+          dotyposCustomerId,
+        },
+      }),
+    };
+    const invitation: DiscountCandidate = {
+      discount: {
+        id: getReferralBenefitIds(dotyposCustomerId).invitation,
+        label: "Invitation",
+        adjustment: { kind: "percentage", basisPoints: 1000 },
+      },
+      provenance: {
+        providerNamespace: "referral-invitation",
+        providerReference: "invite",
+      },
+    };
+    const originalBasePrice = baseChanged
+      ? { ...price, value: price.value + 1000 }
+      : price;
+    const originalPricing = await Effect.runPromise(
+      calculateDiscounts({
+        product: { kind: "cowork", tier: order.entryTier },
+        discountableSubtotal: originalBasePrice,
+        candidates: withReferral ? [invitation, promotion] : [promotion],
+      })
+    );
+    const priced = buildCoworkReservationQuote(order, {
+      discountQuote: originalPricing.quote,
     });
-    const { state } = await openReady(await result);
+    const [desk, ...addons] = priced.items;
+    const previousQuote = {
+      ...priced,
+      items: [{ ...desk, amount: originalBasePrice }, ...addons] as const,
+      payment: {
+        ...priced.payment,
+        undiscountedPrice: {
+          ...priced.payment.undiscountedPrice,
+          value:
+            priced.payment.undiscountedPrice.value -
+            price.value +
+            originalBasePrice.value,
+        },
+      },
+    };
+    const failedQuote = {
+      ...previousQuote,
+      fingerprint: getReservationQuoteFingerprint(
+        { kind: "cowork", ...order },
+        previousQuote
+      ),
+    };
+    const pricingLayer = CheckoutPricingService.Default.pipe(
+      Layer.provide(DiscountService.Default),
+      Layer.provide(
+        Layer.mergeAll(
+          CalendarDiscountProviderMock(),
+          CustomerDiscountProviderMock(),
+          DiscountReleaseGateServiceMock({
+            evaluate: () =>
+              Effect.succeed({
+                calendarSales: false,
+                customerDiscounts: false,
+                discountCodes: true,
+              }),
+          }),
+          PromotionCodeProviderMock({
+            revalidate: (input) =>
+              Effect.succeed(
+                !unavailable && input.submittedCode === submittedCode
+                  ? [promotion]
+                  : []
+              ),
+          }),
+          ReferralServiceMock({
+            resolveInvitationCandidate: (input) =>
+              Effect.succeed(
+                input.referralCode === referralCode ? invitation : undefined
+              ),
+          })
+        )
+      )
+    );
 
-    expect(state.submittedCode).toBeUndefined();
+    const { result } = runPrepare({
+      enteredCode: true,
+      withReferral,
+      snapshot: snapshotFor({ quote: failedQuote }),
+      pricingLayer,
+    });
+    const { state, preparation } = await openReady(await result);
+
+    expect(state.submittedCode).toBe(unavailable ? undefined : submittedCode);
+    expect(state.submittedCodeDiscountId).toBe(
+      unavailable ? undefined : submittedCodeDiscountId
+    );
+    expect(state.referralCode).toBe(withReferral ? referralCode : undefined);
+    expect(
+      state.quote.payment.discounts.map(({ discount }) => discount.id)
+    ).toEqual([
+      ...(withReferral ? [invitation.discount.id] : []),
+      ...(unavailable ? [] : [submittedCodeDiscountId]),
+    ]);
+    expect(preparation.checkout.changedKeys).toEqual(state.changedKeys);
+    if (unavailable || baseChanged) {
+      expect(state.changedKeys?.itemKeys.length).toBeGreaterThan(0);
+      expect(state.acceptedTotal).not.toEqual(
+        failedQuote.payment.expectedPrice
+      );
+    } else {
+      expect(state.changedKeys).toBeUndefined();
+      expect(state.acceptedTotal).toEqual(failedQuote.payment.expectedPrice);
+    }
   });
 
   test("books an account's own order with the account's login email", async () => {
@@ -359,7 +561,7 @@ describe("CheckoutPaymentRetryService.prepare", () => {
   });
 
   test("keeps the details of an order booked for someone else, invoiced to a company", async () => {
-    const billing = {
+    const billing = Schema.decodeSync(reservationBillingSelectionSchema)({
       purpose: "business",
       invoice: "required",
       buyer: {
@@ -374,7 +576,7 @@ describe("CheckoutPaymentRetryService.prepare", () => {
           country: "CZ",
         },
       },
-    } as const satisfies ReservationBillingSelection;
+    });
     const { result } = runPrepare({ snapshot: snapshotFor({ billing }) });
     const { preparation, state } = await openReady(await result);
 
@@ -394,7 +596,7 @@ describe("CheckoutPaymentRetryService.prepare", () => {
     ],
     [
       "a paid order",
-      { stored: row({ paymentState: "paid" }) },
+      { stored: row({ paymentState: "paid", paidAt: now }) },
       { state: "not_retryable", reason: "paid" },
     ],
     [
@@ -406,7 +608,7 @@ describe("CheckoutPaymentRetryService.prepare", () => {
       "an order whose payment is still under way",
       {
         stored: row({ paymentState: "pending" }),
-        newest: attempt({ state: "pending" }),
+        newest: attempt({ state: "pending", failureCode: null }),
       },
       { state: "not_retryable", reason: "payment_in_progress" },
     ],
@@ -423,6 +625,16 @@ describe("CheckoutPaymentRetryService.prepare", () => {
     [
       "an order without the accepted snapshot",
       { snapshot: null },
+      { state: "not_retryable", reason: "details_unavailable" },
+    ],
+    [
+      "an order whose stored quote no longer decodes as a Pay state's",
+      {
+        snapshot: {
+          ...snapshotFor({}),
+          quote: quoteWithRetiredField,
+        },
+      },
       { state: "not_retryable", reason: "details_unavailable" },
     ],
     [
@@ -488,7 +700,6 @@ describe("CheckoutPaymentRetryService.prepare", () => {
           entryTier: "reserved-desk",
           coffee: true,
         },
-        dotyposReservationId: "dotypos-reservation-id" as never,
       }),
       // Prague winter time (UTC+1): noon on 2099-01-01 to noon on 2099-01-02.
       dotyposBounds: {
@@ -519,8 +730,8 @@ describe("CheckoutPaymentRetryService.prepare", () => {
           entryTier: "reserved-desk",
           coffee: true,
         },
-        dotyposReservationId: "dotypos-reservation-id" as never,
       }),
+      dotyposUnreadable: true,
     });
 
     await expect(result).rejects.toBeInstanceOf(PaymentRetryUnavailableError);

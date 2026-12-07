@@ -1,7 +1,8 @@
-import { Slot } from "@radix-ui/react-slot";
 import { cva } from "class-variance-authority";
 import type * as React from "react";
 import { cn } from "@/shared/utils";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
+import { LoadingSlot } from "./slotted-button-loading";
 
 /**
  * Colours each variant accepts. A primary tone sets the fill, its hover and
@@ -56,7 +57,7 @@ const defaultTones = {
 } as const satisfies { [Variant in ButtonVariant]: ButtonTones[Variant] };
 
 const buttonClasses = cva(
-  "cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange focus-visible:ring-offset-2 disabled:pointer-events-none disabled:bg-none disabled:opacity-50 disabled:shadow-none",
+  "cursor-pointer inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange focus-visible:ring-offset-2 disabled:pointer-events-none button-disabled:bg-none button-disabled:opacity-50 button-disabled:shadow-none",
   {
     variants: {
       variant: {
@@ -66,7 +67,7 @@ const buttonClasses = cva(
           "border bg-white bg-linear-to-b from-transparent to-navy-blue/4 px-6 py-3 shadow-button-raised-subtle active:translate-y-px active:shadow-button-pressed-subtle",
         ghost: "px-3 py-2",
         link: "underline underline-offset-4",
-        tile: "flex-col gap-3 border border-dashed bg-[#fbfcfd] text-center",
+        tile: "flex-col gap-3 border border-dashed bg-surface-subtle text-center",
       },
       tone: {
         "burned-orange": "",
@@ -138,7 +139,7 @@ const buttonClasses = cva(
         variant: "primary",
         tone: "nexi",
         class:
-          "bg-[#2D32AA] bg-none text-white [--button-tint:#2D32AA] hover:bg-[#212861]",
+          "bg-nexi bg-none text-white [--button-tint:var(--color-nexi)] hover:bg-nexi-deep",
       },
       {
         variant: "primary",
@@ -239,7 +240,8 @@ const buttonClasses = cva(
       {
         variant: "tile",
         tone: "muted",
-        class: "border-[#cbd7e5] text-[#53657f] hover:border-[#a9b8cb]",
+        class:
+          "border-outline-neutral text-ink-tertiary hover:border-outline-neutral-strong",
       },
       { size: ["xl", "xl-compact"], caps: true, class: "tracking-[0.18em]" },
       {
@@ -298,11 +300,22 @@ type ButtonStyleOptions = ButtonAppearance & {
  * Class names for an element that must look like a Button but can't render
  * one, such as react-day-picker's navigation. Prefer `<Button asChild>`.
  */
-function buttonVariants({
+function buttonVariants(options: ButtonStyleOptions = {}) {
+  return buttonClassNames(options);
+}
+
+/**
+ * `Button` destructures its props, which separates `variant` from its
+ * `tone`; the caller's props already paired them through `ButtonAppearance`.
+ */
+function buttonClassNames({
   variant = "primary",
   tone,
   ...options
-}: ButtonStyleOptions = {}) {
+}: Omit<ButtonStyleOptions, keyof ButtonAppearance> & {
+  readonly variant?: ButtonVariant;
+  readonly tone?: ButtonTones[ButtonVariant];
+}) {
   return cn(
     buttonClasses({ variant, tone: tone ?? defaultTones[variant], ...options })
   );
@@ -310,14 +323,14 @@ function buttonVariants({
 
 /**
  * `AsChild` is `true` when the Button styles its child element (usually a
- * link). `pending` relies on the native `disabled` state, which links don't
- * have, so only a rendered `<button>` can be pending.
+ * link). Pending relies on the native button’s disabled state.
  */
 type ButtonProps<AsChild extends boolean = false> = Omit<
   React.ButtonHTMLAttributes<HTMLButtonElement>,
   "className"
 > &
-  ButtonStyleOptions & {
+  ButtonStyleOptions &
+  ButtonLoadingProps & {
     /** Renders the child element (usually a link) with the Button's styling. */
     readonly asChild?: AsChild;
     /**
@@ -348,9 +361,11 @@ type ButtonProps<AsChild extends boolean = false> = Omit<
 function Button<AsChild extends boolean = false>({
   asChild,
   caps,
+  children,
   className,
   disabled,
   fullWidth,
+  loading,
   pending,
   ref,
   shape,
@@ -358,28 +373,45 @@ function Button<AsChild extends boolean = false>({
   tone,
   variant,
   wrap,
+  "aria-busy": ariaBusy,
   ...props
 }: ButtonProps<AsChild>) {
-  const Comp = asChild ? Slot : "button";
+  const styles = buttonClassNames({
+    caps,
+    fullWidth,
+    shape,
+    size,
+    tone,
+    variant,
+    wrap,
+  });
+
+  if (asChild) {
+    return (
+      <LoadingSlot
+        loading={loading}
+        aria-busy={ariaBusy}
+        className={cn(styles, className)}
+        ref={ref}
+        {...{ disabled }}
+        {...props}
+      >
+        {children}
+      </LoadingSlot>
+    );
+  }
 
   return (
-    <Comp
-      aria-busy={pending || undefined}
-      className={cn(
-        buttonVariants({
-          caps,
-          fullWidth,
-          shape,
-          size,
-          wrap,
-          ...({ variant, tone } as ButtonAppearance),
-        }),
-        className
-      )}
-      disabled={disabled || pending}
-      ref={ref}
+    <NativeButton
       {...props}
-    />
+      aria-busy={pending || ariaBusy}
+      className={cn(styles, className)}
+      disabled={disabled || pending}
+      loading={loading}
+      ref={ref}
+    >
+      {children}
+    </NativeButton>
   );
 }
 

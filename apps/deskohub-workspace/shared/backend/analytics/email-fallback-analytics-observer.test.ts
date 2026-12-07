@@ -2,8 +2,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
 import type { EmailFallbackEvent } from "@deskohub/email";
+import { makeEmailFallbackAnalyticsObserver } from "@deskohub/workspace-backend/shared/backend/analytics/email-fallback-analytics-observer";
 import { Effect, Logger } from "effect";
-import { makeEmailFallbackAnalyticsObserver } from "./email-fallback-analytics-observer";
 import { recordServerAnalytics } from "./server-analytics.service.mock";
 
 const fallback: EmailFallbackEvent = {
@@ -20,7 +20,7 @@ const observeFallbacks = async (
   events: readonly Partial<EmailFallbackEvent>[]
 ) => {
   const recorder = recordServerAnalytics();
-  const warnings: unknown[][] = [];
+  const warnings: unknown[] = [];
   await Effect.runPromise(
     makeEmailFallbackAnalyticsObserver.pipe(
       Effect.flatMap((observer) =>
@@ -32,7 +32,7 @@ const observeFallbacks = async (
       Effect.provide(
         Logger.layer([
           Logger.make(({ logLevel, message }) => {
-            if (logLevel === "Warn") warnings.push(message as unknown[]);
+            if (logLevel === "Warn") warnings.push(message);
           }),
         ])
       )

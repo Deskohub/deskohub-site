@@ -3,7 +3,6 @@
 import {
   type AdministrationCampaignDetail,
   type AudienceFilterGroupOf,
-  type AutomationConditionLeaf,
   type AutomationDurationUnitType as AutomationDurationUnit,
   automationDurationUnits,
 } from "@deskohub/workspace-admin-api";
@@ -14,24 +13,24 @@ import { AdministrationLink } from "@/features/administration/admin-link";
 import { administrationHref } from "@/features/administration/administration-href";
 import { m } from "@/features/administration/i18n";
 import { type Locale, locales } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
-import { Input } from "@/shared/components/ui/input";
+import {
+  CompactInput,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
 import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import type {
   AudienceValueLookups,
   AudienceValueOption,
 } from "../../audience-filter-summary";
 import {
-  compactInputClassName,
-  compactSelectClassName,
   FieldError,
   type FieldErrorLookup,
   fieldErrorAttributes,
@@ -39,7 +38,10 @@ import {
   numberInputValue,
 } from "../../audiences/audience-control-primitives";
 import { AudienceFilterBuilder } from "../../audiences/audience-filter-builder";
-import { asRootGroup } from "../../audiences/audience-filter-editing";
+import {
+  type AudienceFilterLeaf,
+  asRootGroup,
+} from "../../audiences/audience-filter-editing";
 import { campaignLocaleName } from "../../sending/campaign-locale-names";
 import { defaultWaitCalendar } from "./automation-flow-editing";
 import type { FlowStepValue } from "./automation-flow-form";
@@ -47,11 +49,16 @@ import { CalendarExpressionEditor } from "./calendar-expression-editor";
 import type { CalendarPreviewView } from "./calendar-preview";
 import { CalendarPreviewText } from "./calendar-preview-text";
 import { FlowCard } from "./flow-step-frame";
+import {
+  SendPolicyControls,
+  SendPolicySummary,
+  type SendStep,
+} from "./send-step-policies";
 import { useCalendarPreview } from "./use-calendar-preview";
 
 type ConditionStep = Extract<FlowStepValue, { _tag: "Condition" }>;
 type WaitStep = Extract<FlowStepValue, { _tag: "Wait" }>;
-type ConditionGroup = AudienceFilterGroupOf<AutomationConditionLeaf>;
+type ConditionGroup = AudienceFilterGroupOf<AudienceFilterLeaf>;
 
 /** "Step 2 · Condition", the eyebrow and accessible name of a step. */
 export const stepLabel = (
@@ -101,9 +108,7 @@ export function ConditionStepCard({
       </p>
       <AudienceFilterBuilder
         holder="automation-condition"
-        // The form holds the encoded filter; the builder edits its decoded
-        // shape, which differs only in branded ids.
-        value={asRootGroup(step.filter as ConditionGroup)}
+        value={asRootGroup(step.filter)}
         onChange={(filter: ConditionGroup) => onChange({ ...step, filter })}
         path={`${path}.filter`}
         errorAt={errorAt}
@@ -199,7 +204,7 @@ export function WaitStepCard({
             <span className="text-sm">
               {m.emailAutomationFlowWaitFor({}, { locale })}
             </span>
-            <Input
+            <CompactInput
               type="number"
               inputMode="numeric"
               min={1}
@@ -215,7 +220,7 @@ export function WaitStepCard({
               aria-label={m.emailAutomationFlowWaitCountLabel({}, { locale })}
               {...fieldErrorAttributes(countErrorId, countError !== undefined)}
               variant={countError ? "error" : "default"}
-              className={cn(compactInputClassName, "w-24")}
+              className="w-24"
             />
             <Select
               value={wait.unit}
@@ -225,12 +230,11 @@ export function WaitStepCard({
                 }
               }}
             >
-              <SelectTrigger
+              <CompactSelectTrigger
                 aria-label={m.emailAutomationFlowWaitUnitLabel({}, { locale })}
-                className={compactSelectClassName}
               >
                 <SelectValue />
-              </SelectTrigger>
+              </CompactSelectTrigger>
               <SelectContent>
                 {automationDurationUnits.map((unit) => (
                   <SelectItem key={unit} value={unit}>
@@ -272,14 +276,25 @@ export function WaitStepCard({
 
 /**
  * The fixed last step (D14): sends the campaign's email and ends the run.
- * Its content is edited on the Email tab.
+ * Its content is edited on the Email tab; its delivery rules here. Without
+ * `onChange` the card shows the rules read-only.
  */
 export function SendStepCard({
   campaign,
+  step,
   number,
+  skipPassHoldersAvailable,
+  onChange,
+  errorAt,
 }: {
   readonly campaign: AdministrationCampaignDetail;
+  readonly step: SendStep;
   readonly number: number;
+  /** False under a pass reminder trigger, whose recipients all hold a pass. */
+  readonly skipPassHoldersAvailable?: boolean;
+  readonly onChange?: (step: SendStep) => void;
+  /** Errors at paths below the step. */
+  readonly errorAt: FieldErrorLookup;
 }) {
   const locale = useRouteLocale();
   return (
@@ -302,7 +317,7 @@ export function SendStepCard({
               key={contentLocale}
               className="rounded-lg bg-navy-blue/[0.035] px-3 py-2"
             >
-              <dt className="font-semibold text-[0.7rem] text-navy-blue/55 uppercase tracking-[0.12em]">
+              <dt className="font-semibold text-eyebrow text-navy-blue/55 uppercase tracking-eyebrow">
                 {m.emailAutomationFlowSendSubjectLabel(
                   { language: campaignLocaleName(contentLocale) },
                   { locale }
@@ -329,8 +344,17 @@ export function SendStepCard({
         className="inline-flex items-center gap-1.5 font-semibold text-burned-orange text-sm hover:underline"
       >
         {m.emailAutomationFlowSendEditEmail({}, { locale })}
-        <ArrowRight className="h-4 w-4" aria-hidden />
+        <ArrowRight className="size-4" aria-hidden />
       </AdministrationLink>
+      <SendPolicySummary step={step} />
+      {onChange && (
+        <SendPolicyControls
+          step={step}
+          skipPassHoldersAvailable={skipPassHoldersAvailable}
+          onChange={onChange}
+          errorAt={errorAt}
+        />
+      )}
     </FlowCard>
   );
 }

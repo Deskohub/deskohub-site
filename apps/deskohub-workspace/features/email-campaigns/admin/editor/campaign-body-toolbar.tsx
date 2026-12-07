@@ -2,7 +2,7 @@
 
 import { NodeSelection } from "@tiptap/pm/state";
 import { type Editor, useEditorState } from "@tiptap/react";
-import { Effect, Option, Result } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import {
   AlignHorizontalJustifyCenter,
   AlignHorizontalJustifyEnd,
@@ -17,6 +17,7 @@ import {
   Minus,
   MousePointerClick,
   Redo2,
+  Ticket,
   Undo2,
 } from "lucide-react";
 import {
@@ -33,10 +34,13 @@ import {
   uploadEmailImage,
 } from "@/features/emails/admin/editor/email-image-upload";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { runWorkspaceBrowserEffectUntilAbort } from "@/shared/browser/workspace-browser-effect";
 import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
+import {
+  CompactInput,
+  CompactSelectTrigger,
+} from "@/shared/components/ui/compact-fields";
 import { Input } from "@/shared/components/ui/input";
 import { Label } from "@/shared/components/ui/label";
 import {
@@ -48,11 +52,11 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
 import { Toggle } from "@/shared/components/ui/toggle";
 import { Tooltip } from "@/shared/components/ui/tooltip";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
 import type { CampaignBodyAttributeValue } from "../../body/campaign-body-document";
 import {
@@ -64,22 +68,33 @@ import {
 } from "../../body/campaign-image";
 import { normalizeCampaignLinkHref } from "./campaign-link-href";
 import { CtaButtonDialog, type CtaButtonValues } from "./cta-button-dialog";
+import {
+  type PassOfferAttributes,
+  PassOfferDialog,
+  type PassOfferValues,
+} from "./pass-offer-dialog";
 
-type BlockType = "paragraph" | "h1" | "h2" | "h3";
+const BlockType = Schema.Literals(["paragraph", "h1", "h2", "h3"]);
+type BlockType = typeof BlockType.Type;
+const isBlockType = Schema.is(BlockType);
 
 const headingLevels = { h1: 1, h2: 2, h3: 3 } as const;
 
-const selectedImage = (editor: Editor) => {
+/** The node of `type` the selection is exactly, not one it spans with others. */
+const selectedNode = (editor: Editor, type: string) => {
   const { selection } = editor.state;
-  return selection instanceof NodeSelection &&
-    selection.node.type.name === "image"
+  return selection instanceof NodeSelection && selection.node.type.name === type
     ? selection.node
     : undefined;
 };
 
+const selectedImage = (editor: Editor) => selectedNode(editor, "image");
+
 const selectToolbarState = ({ editor }: { editor: Editor | null }) => {
   if (!editor) return null;
   const image = selectedImage(editor);
+  // Editing applies to one selected card, never to every card a range spans.
+  const passOffer = selectedNode(editor, "passOffer");
   return {
     blockType: (["h1", "h2", "h3"] as const).find((block) =>
       editor.isActive("heading", { level: headingLevels[block] })
@@ -93,6 +108,10 @@ const selectToolbarState = ({ editor }: { editor: Editor | null }) => {
     ctaButton: editor.isActive("ctaButton"),
     ctaLabel: String(editor.getAttributes("ctaButton").label ?? ""),
     ctaHref: String(editor.getAttributes("ctaButton").href ?? ""),
+    passOffer: passOffer !== undefined,
+    passOfferAttributes: {
+      ...passOffer?.attrs,
+    } satisfies PassOfferAttributes,
     image: editor.isActive("image"),
     imageAlign: selectedImageAlignment(editor),
     imageWidth: editor.getAttributes("image").width,
@@ -117,6 +136,8 @@ const idleToolbarState: ToolbarState = {
   ctaButton: false,
   ctaLabel: "",
   ctaHref: "",
+  passOffer: false,
+  passOfferAttributes: {},
   image: false,
   imageAlign: defaultCampaignImageAlignment,
   imageWidth: undefined,
@@ -142,6 +163,7 @@ export function CampaignBodyToolbar({
     useEditorState({ editor, selector: selectToolbarState }) ??
     selectToolbarState({ editor });
   const [ctaDialogOpen, setCtaDialogOpen] = useState(false);
+  const [passOfferDialogOpen, setPassOfferDialogOpen] = useState(false);
   const imageRoundedCornersId = useId();
   const disabled = !editor || !state;
   const toolbar = state ?? idleToolbarState;
@@ -242,8 +264,10 @@ export function CampaignBodyToolbar({
                   }
                 }}
               />
-              <Label className="text-xs" htmlFor={imageRoundedCornersId}>
-                {m.emailCampaignsImageRoundCorners({}, { locale })}
+              <Label htmlFor={imageRoundedCornersId}>
+                <span className="text-xs">
+                  {m.emailCampaignsImageRoundCorners({}, { locale })}
+                </span>
               </Label>
             </div>
           )}
@@ -257,6 +281,17 @@ export function CampaignBodyToolbar({
             onClick={() => setCtaDialogOpen(true)}
           >
             <MousePointerClick aria-hidden className="size-4" />
+          </ToolbarButton>
+          <ToolbarButton
+            disabled={disabled}
+            label={
+              toolbar.passOffer
+                ? m.emailCampaignsPassOfferEdit({}, { locale })
+                : m.emailCampaignsPassOfferInsert({}, { locale })
+            }
+            onClick={() => setPassOfferDialogOpen(true)}
+          >
+            <Ticket aria-hidden className="size-4" />
           </ToolbarButton>
           <ToolbarButton
             disabled={disabled}
@@ -289,6 +324,12 @@ export function CampaignBodyToolbar({
         open={ctaDialogOpen}
         toolbar={toolbar}
       />
+      <PassOfferToolbarDialog
+        editor={editor}
+        onOpenChange={setPassOfferDialogOpen}
+        open={passOfferDialogOpen}
+        toolbar={toolbar}
+      />
     </>
   );
 }
@@ -317,16 +358,17 @@ function BlockTypeSelect({
       // the value changes before the menu ever opened; applying that
       // would steal focus into the editor.
       onValueChange={(value) => {
-        if (value) setBlockType(value as BlockType);
+        if (isBlockType(value)) setBlockType(value);
       }}
       value={blockType}
     >
-      <SelectTrigger
+      <CompactSelectTrigger
         aria-label={m.emailCampaignsEditorTextStyle({}, { locale })}
-        className="h-8 min-h-8 w-[8.5rem] rounded-md px-2.5 py-1 text-sm"
+        className="w-34"
+        tone="toolbar"
       >
         <SelectValue />
-      </SelectTrigger>
+      </CompactSelectTrigger>
       <SelectContent>
         <SelectItem value="paragraph">
           {m.emailCampaignsEditorParagraph({}, { locale })}
@@ -389,6 +431,48 @@ function CtaButtonToolbarDialog({
   );
 }
 
+/** Inserts a pass offer card, or edits or removes the selected one. */
+function PassOfferToolbarDialog({
+  editor,
+  onOpenChange,
+  open,
+  toolbar,
+}: {
+  readonly editor: Editor | null;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
+  readonly toolbar: ToolbarState;
+}) {
+  const submitPassOffer = (values: PassOfferValues) => {
+    if (toolbar.passOffer) {
+      focusedChain(editor)?.updateAttributes("passOffer", values).run();
+    } else {
+      focusedChain(editor)
+        ?.insertContent({ type: "passOffer", attrs: values })
+        .run();
+    }
+  };
+
+  return (
+    <PassOfferDialog
+      initialAttributes={
+        toolbar.passOffer ? toolbar.passOfferAttributes : undefined
+      }
+      onOpenChange={onOpenChange}
+      onRemove={
+        toolbar.passOffer
+          ? () => {
+              onOpenChange(false);
+              focusedChain(editor)?.deleteSelection().run();
+            }
+          : undefined
+      }
+      onSubmit={submitPassOffer}
+      open={open}
+    />
+  );
+}
+
 function ToolbarSeparator() {
   return <div aria-hidden className="mx-1 h-5 w-px bg-navy-blue/15" />;
 }
@@ -407,12 +491,14 @@ function ToolbarToggle({
   children,
   disabled,
   label,
+  loading,
   onPressedChange,
   pressed,
 }: {
   readonly children: ReactNode;
   readonly disabled: boolean;
   readonly label: string;
+  readonly loading?: boolean;
   readonly onPressedChange: () => void;
   readonly pressed: boolean;
 }) {
@@ -421,6 +507,7 @@ function ToolbarToggle({
       <Toggle
         aria-label={label}
         disabled={disabled}
+        loading={loading}
         onPressedChange={onPressedChange}
         pressed={pressed}
       >
@@ -431,11 +518,13 @@ function ToolbarToggle({
 }
 
 function ToolbarButton({
+  loading,
   children,
   disabled,
   label,
   onClick,
 }: {
+  readonly loading?: boolean;
   readonly children: ReactNode;
   readonly disabled: boolean;
   readonly label: string;
@@ -444,6 +533,7 @@ function ToolbarButton({
   return (
     <ToolbarHint label={label}>
       <Button
+        loading={loading}
         aria-label={label}
         disabled={disabled}
         onClick={onClick}
@@ -698,12 +788,15 @@ function ImageWidthControl({
 
   return (
     <div className="flex items-center gap-1.5 px-1">
-      <Label className="text-xs" htmlFor={id}>
-        {m.emailCampaignsImageWidth({}, { locale })}
+      <Label htmlFor={id}>
+        <span className="text-xs">
+          {m.emailCampaignsImageWidth({}, { locale })}
+        </span>
       </Label>
-      <Input
+      <CompactInput
         aria-invalid={!valid}
-        className="h-8 min-h-8 w-20 rounded-md px-2 py-1 text-sm"
+        className="w-20"
+        tone="toolbar"
         disabled={!editor}
         id={id}
         max={campaignBodyColumnWidth}

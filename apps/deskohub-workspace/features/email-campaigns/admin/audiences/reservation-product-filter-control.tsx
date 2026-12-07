@@ -1,21 +1,21 @@
 "use client";
 
-import type {
-  ReservationProductFilterType,
-  ReservationProductPropertyCondition,
+import {
+  CampaignReservationFamily,
+  type ReservationProductFilterType,
+  type ReservationProductPropertyCondition,
 } from "@deskohub/workspace-admin-api";
-import { Match } from "effect";
+import { Match, Schema } from "effect";
 import { ChevronDown, Plus, X } from "lucide-react";
 import { useId } from "react";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
-import type { WorkspaceReservationKind } from "@/features/reservation/reservation-kind";
 import {
   type ReservationProductProperty,
   reservationProductFamilies,
   reservationProductProperty,
 } from "@/features/reservation/reservation-product-descriptor";
 import { Button } from "@/shared/components/ui/button";
+import { CompactSelectTrigger } from "@/shared/components/ui/compact-fields";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -28,16 +28,15 @@ import {
   Select,
   SelectContent,
   SelectItem,
-  SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { nounInSentence } from "@/shared/utils/text-case";
 import {
   ConditionLine,
   ConditionText,
   type ControlProps,
   CountComparisonControl,
-  compactSelectClassName,
   countComparisonError,
   FieldError,
   SetOperatorSelect,
@@ -69,10 +68,7 @@ const countComparison = (condition: ReservationProductPropertyCondition) =>
     Match.exhaustive
   );
 
-const isReservationFamily = (
-  value: string
-): value is WorkspaceReservationKind =>
-  Object.hasOwn(reservationProductFamilies, value);
+const isReservationFamily = Schema.is(CampaignReservationFamily);
 
 /** What a property condition starts as when the operator adds it. */
 const newPropertyCondition = (
@@ -139,22 +135,21 @@ export function ProductFilterControl({
             )
           }
         >
-          <SelectTrigger
+          <CompactSelectTrigger
             aria-label={m.emailCampaignsAudienceProductSelectLabel(
               {},
               { locale }
             )}
-            className={compactSelectClassName}
           >
             <SelectValue />
-          </SelectTrigger>
+          </CompactSelectTrigger>
           <SelectContent>
             <SelectItem value={anyProduct}>
               {m.emailCampaignsAudienceProductAny({}, { locale })}
             </SelectItem>
-            {Object.values(reservationProductFamilies).map(({ id }) => (
-              <SelectItem key={id} value={id}>
-                {reservationProductFamilyLabel(id, locale)}
+            {CampaignReservationFamily.literals.map((family) => (
+              <SelectItem key={family} value={family}>
+                {reservationProductFamilyLabel(family, locale)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -163,9 +158,9 @@ export function ProductFilterControl({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" size="sm">
-                <Plus className="h-4 w-4" aria-hidden />
+                <Plus className="size-4" aria-hidden />
                 {m.emailCampaignsAudienceProductAddCondition({}, { locale })}
-                <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                <ChevronDown className="size-3.5" aria-hidden />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
@@ -226,7 +221,7 @@ export function ProductFilterControl({
                 { locale }
               )}
             >
-              <X className="h-4 w-4" aria-hidden />
+              <X className="size-4" aria-hidden />
             </Button>
             <FieldError
               id={conditionErrorId}
@@ -332,7 +327,7 @@ function ProductPropertyControl({
                   }
                 >
                   {m.emailCampaignsAudienceProductChoose({}, { locale })}
-                  <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+                  <ChevronDown className="size-3.5" aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start">

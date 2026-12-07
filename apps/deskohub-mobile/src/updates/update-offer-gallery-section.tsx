@@ -3,6 +3,7 @@ import {
   GallerySection,
   useSample,
 } from "../ui/gallery/gallery-kit";
+import { LaunchUpdateStatus } from "./launch-update-screen";
 import { UpdateBannerCard } from "./update-banner";
 import { UpdateOfferCard } from "./update-offer-card";
 
@@ -40,6 +41,9 @@ export function UpdateOfferSection() {
       </GalleryCase>
       <GalleryCase label="Prominent banner (tab screens and the rest)">
         <UpdateBannerCard {...release} />
+      </GalleryCase>
+      <GalleryCase label="Launch update (on splash navy)" surface="navy">
+        <LaunchUpdateStatus message={sample("Updating…")} />
       </GalleryCase>
     </GallerySection>
   );

@@ -1,4 +1,3 @@
-import { brandFontVariation } from "@deskohub/brand-tokens";
 import type {
   CustomerMeetingRoomDuration,
   Money,
@@ -10,7 +9,7 @@ import { formatMoney } from "../../i18n/money-format";
 import { choiceIndexForKey, tabStopIndex } from "../../ui/choice-group-keys";
 import { RadioMark } from "../../ui/radio-card";
 import { Text } from "../../ui/text";
-import { color, radius, space } from "../../ui/tokens";
+import { color, fontVariation, radius, space } from "../../ui/tokens";
 
 /** One meeting-room length as the list shows it. */
 export interface MeetingRoomLength {
@@ -191,12 +190,12 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1 },
   price: { alignItems: "flex-end", marginLeft: "auto" },
   was: {
-    fontVariationSettings: brandFontVariation(400),
+    fontVariationSettings: fontVariation(400),
     fontWeight: "400",
     textDecorationLine: "line-through",
   },
   amount: {
-    fontVariationSettings: brandFontVariation(700),
+    fontVariationSettings: fontVariation(700),
     fontWeight: "700",
   },
 });

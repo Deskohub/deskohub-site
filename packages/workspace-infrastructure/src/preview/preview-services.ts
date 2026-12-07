@@ -1,0 +1,410 @@
+import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
+import {
+  PreviewNeonBranchId,
+  PreviewRuntimeBinding,
+  previewRuntimeGeneration,
+  taggedCloudRunOrigin,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
+import { Option } from "effect";
+import * as Schema from "effect/Schema";
+
+export const previewProject = "deskohub-workspace-sandbox";
+export const previewProjectNumber = "759037106024";
+export const previewRegion = "europe-west1";
+export const previewStateBucket = `${previewProject}-backend-preview-state`;
+export const previewStage = "preview";
+export const previewDatabaseSecret = "workspace-backend-preview-database";
+export const previewSigningSecret = "workspace-backend-preview-signing";
+const previewCacheBypassSecret = "workspace-backend-preview-vercel-bypass";
+export const previewEmailSecret = "workspace-backend-preview-email-api-key";
+const previewCapabilitySecret = "workspace-backend-preview-reservation-access";
+export const previewPilotLabel = "workspace-preview-pilot";
+export const previewGenerationLabel = "workspace-preview-generation";
+export const previewCommitLabel = "workspace-preview-commit";
+export const previewNeonBranchLabel = "workspace-preview-neon-branch";
+export const previewImageRepository = `${previewRegion}-docker.pkg.dev/${previewProject}/workspace-backend-preview/backend`;
+
+export const previewServices = {
+  api: "workspace-api-preview",
+  "tasks-worker": "workspace-tasks-preview",
+  "scheduler-worker": "workspace-scheduler-preview",
+} as const;
+
+export type PreviewRole = keyof typeof previewServices;
+export const previewServiceOrigin = (role: PreviewRole) =>
+  `https://${previewServices[role]}-${previewProjectNumber}.${previewRegion}.run.app`;
+
+export const previewRoles = [
+  "tasks-worker",
+  "scheduler-worker",
+  "api",
+] as const;
+
+const seedImage =
+  "gcr.io/cloudrun/hello@sha256:9654ebfdd31387ad4c1b79ca025ce55ed157d55abb29bdd6ec2231f754d8da0e";
+
+const PreviewNumber = Schema.String.check(
+  Schema.isPattern(/^[1-9][0-9]{0,9}$/)
+);
+const PreviewDotyposVariable = Schema.Literals([
+  "DOTYPOS_API_URL",
+  "DOTYPOS_BRANCH_ID",
+  "DOTYPOS_CLIENT_ID",
+  "DOTYPOS_CLIENT_SECRET",
+  "DOTYPOS_CLOUD_ID",
+  "DOTYPOS_EMPLOYEE_ID",
+  "DOTYPOS_REFRESH_TOKEN",
+]);
+const PreviewDotyposVersions = Schema.Record(
+  PreviewDotyposVariable,
+  PreviewNumber
+);
+const PreviewCloudinaryVariable = Schema.Literals([
+  "NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME",
+  "CLOUDINARY_API_KEY",
+  "CLOUDINARY_API_SECRET",
+]);
+const PreviewCloudinaryVersions = Schema.Record(
+  PreviewCloudinaryVariable,
+  PreviewNumber
+);
+const PreviewImage = Schema.String.check(
+  Schema.makeFilter((value) => {
+    const [repository, digest, extra] = value.split("@");
+    return (
+      repository === previewImageRepository &&
+      digest !== undefined &&
+      /^sha256:[0-9a-f]{64}$/.test(digest) &&
+      extra === undefined
+    );
+  })
+);
+const PreviewAccountingSnapshotKey = Schema.Struct({
+  keyId: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{2,31}$/)),
+  version: PreviewNumber,
+});
+export const PreviewCandidate = Schema.Struct({
+  pr: PreviewNumber,
+  binding: PreviewRuntimeBinding,
+  neonBranch: PreviewNeonBranchId,
+  image: PreviewImage,
+  signingVersion: PreviewNumber,
+  publicOrigin: Schema.String.check(
+    Schema.isPattern(
+      /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/
+    ),
+    Schema.makeFilter((origin) => !origin.includes("-git-"))
+  ),
+  emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
+  posthogEmailWebhookSigningSecretVersion: Schema.optionalKey(PreviewNumber),
+  resendWebhookSecretVersion: Schema.optionalKey(PreviewNumber),
+  sealedStateKeysVersion: Schema.optionalKey(PreviewNumber),
+  cloudinaryVersions: Schema.optionalKey(PreviewCloudinaryVersions),
+  dotyposVersions: Schema.optionalKey(PreviewDotyposVersions),
+  accountingSnapshotKey: Schema.optionalKey(PreviewAccountingSnapshotKey),
+  workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
+  cacheInvalidation: Schema.optionalKey(
+    Schema.Struct({
+      frontendOrigin: Schema.String.check(
+        Schema.isPattern(/^https:\/\/[a-z0-9.-]+$/)
+      ),
+      bypassVersion: PreviewNumber,
+      invokerEmail: Schema.String.check(
+        Schema.isPattern(
+          /^[a-z0-9-]+@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/
+        )
+      ),
+    })
+  ),
+  capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
+});
+export const PreviewTarget = Schema.Struct({
+  ...PreviewCandidate.fields,
+  databaseVersion: PreviewNumber,
+  legacySeedRoles: Schema.optionalKey(
+    Schema.Array(Schema.Literals(previewRoles))
+  ),
+});
+export type PreviewTarget = typeof PreviewTarget.Type;
+
+export const previewPilot = (pr: string) => `p${pr}`;
+
+const previewApiMaxInstances = 3;
+const previewContainerResources = {
+  limits: { memory: "1Gi" },
+  cpuIdle: true,
+  startupCpuBoost: true,
+};
+
+export const previewTargetGeneration = (target: PreviewTarget) =>
+  sha256Hex(
+    JSON.stringify([
+      target.pr,
+      previewRuntimeGeneration(target.binding),
+      target.neonBranch,
+      target.image,
+      target.databaseVersion,
+      target.signingVersion,
+      target.workerBaseOrigin,
+      target.publicOrigin,
+      target.emailApiKeyVersion,
+      previewApiMaxInstances,
+      previewContainerResources,
+      ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
+      ...(target.capabilitySigningVersion
+        ? [target.capabilitySigningVersion]
+        : []),
+      ...previewApiSecretEnvironment(target),
+      ...previewAccountingKeyEnvironment(target),
+    ])
+  ).slice(0, 32);
+
+export const legacyPreviewSeedRevision = (role: PreviewRole) =>
+  `${previewServices[role]}-seed`;
+
+export const previewSeedRevision = (
+  role: PreviewRole,
+  target?: PreviewTarget
+) =>
+  target?.legacySeedRoles?.includes(role)
+    ? legacyPreviewSeedRevision(role)
+    : `${previewServices[role]}-seed-v2`;
+
+export const previewRevision = (role: PreviewRole, target: PreviewTarget) =>
+  `${previewServices[role]}-${previewWorkerTag(target)}`;
+
+export const previewWorkerTag = (target: PreviewTarget) =>
+  `g-${previewTargetGeneration(target).slice(0, 16)}`;
+
+export const previewTrafficTag = (role: PreviewRole, target: PreviewTarget) =>
+  role === "api" ? target.binding.branchTag : previewWorkerTag(target);
+
+const secretEnvironment = (name: string, secret: string, version: string) => ({
+  name,
+  valueSource: { secretKeyRef: { secret, version } },
+});
+
+const previewWebhookSecrets = (
+  target: Pick<
+    PreviewTarget,
+    "resendWebhookSecretVersion" | "posthogEmailWebhookSigningSecretVersion"
+  >
+) =>
+  [
+    [
+      "RESEND_WEBHOOK_SECRET",
+      "workspace-backend-preview-resend-webhook-secret",
+      target.resendWebhookSecretVersion,
+    ],
+    [
+      "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
+      "workspace-backend-preview-posthog-email-webhook-signing-secret",
+      target.posthogEmailWebhookSigningSecretVersion,
+    ],
+  ] as const;
+
+const previewAccountingKeySecret = (
+  key: typeof PreviewAccountingSnapshotKey.Type
+) =>
+  [
+    `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${key.keyId}`,
+    `workspace-backend-preview-accounting-snapshot-key-${key.keyId.toLowerCase().replaceAll("_", "-")}`,
+    key.version,
+  ] as const;
+
+const previewAccountingKeyEnvironment = (
+  target: Pick<PreviewTarget, "accountingSnapshotKey">
+) =>
+  target.accountingSnapshotKey
+    ? [
+        {
+          name: "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+          value: target.accountingSnapshotKey.keyId,
+        },
+      ]
+    : [];
+
+export const previewApiSecrets = (
+  target: Omit<PreviewTarget, "databaseVersion">
+) => [
+  ...previewWebhookSecrets(target),
+  ...Option.match(Option.fromUndefinedOr(target.accountingSnapshotKey), {
+    onNone: () => [],
+    onSome: (key) => [previewAccountingKeySecret(key)],
+  }),
+  [
+    "CHECKOUT_PAY_STATE_KEYS",
+    "workspace-backend-preview-checkout-pay-state-keys",
+    target.sealedStateKeysVersion,
+  ] as const,
+  ...PreviewCloudinaryVariable.literals.map((key) => {
+    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+    return [key, secret, target.cloudinaryVersions?.[key]] as const;
+  }),
+  ...PreviewDotyposVariable.literals.map((key) => {
+    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+    return [key, secret, target.dotyposVersions?.[key]] as const;
+  }),
+];
+
+const previewApiSecretEnvironment = (target: PreviewTarget) =>
+  previewApiSecrets(target).flatMap(([name, secret, version]) =>
+    version ? [secretEnvironment(name, secret, version)] : []
+  );
+
+const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
+  { name: "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID", value: "fixture-ek1" },
+  { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "preview" },
+  { name: "WORKSPACE_SERVICE_ROLE", value: role },
+  { name: "WORKSPACE_PREVIEW_COMMIT_SHA", value: target.binding.commitSha },
+  {
+    name: "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
+    value: target.binding.deploymentId,
+  },
+  { name: "WORKSPACE_PREVIEW_BRANCH_TAG", value: target.binding.branchTag },
+  { name: "WORKSPACE_PREVIEW_NEON_BRANCH_ID", value: target.neonBranch },
+  {
+    name: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
+    value: target.binding.databaseEndpoint,
+  },
+  {
+    name: "WORKSPACE_PREVIEW_DATABASE_VERSION",
+    value: target.databaseVersion,
+  },
+  {
+    name: "WORKSPACE_PREVIEW_SIGNING_VERSION",
+    value: target.signingVersion,
+  },
+  {
+    name: "WORKSPACE_PREVIEW_WORKER_ORIGIN",
+    value: taggedCloudRunOrigin(
+      target.workerBaseOrigin,
+      previewWorkerTag(target)
+    ),
+  },
+  ...(target.cacheInvalidation
+    ? [
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },
+        { name: "WORKSPACE_TASKS_LOCATION", value: previewRegion },
+        { name: "WORKSPACE_TASKS_AUDIENCE", value: target.workerBaseOrigin },
+        {
+          name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+          value: target.cacheInvalidation.invokerEmail,
+        },
+      ]
+    : []),
+  ...(role === "tasks-worker" && target.cacheInvalidation
+    ? [
+        {
+          name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+          value: target.cacheInvalidation.frontendOrigin,
+        },
+        secretEnvironment(
+          "VERCEL_AUTOMATION_BYPASS_SECRET",
+          previewCacheBypassSecret,
+          target.cacheInvalidation.bypassVersion
+        ),
+      ]
+    : []),
+  ...(role === "api" && target.capabilitySigningVersion
+    ? [
+        secretEnvironment(
+          "RESERVATION_ACCESS_TOKEN_SECRET",
+          previewCapabilitySecret,
+          target.capabilitySigningVersion
+        ),
+      ]
+    : []),
+  ...(role === "api"
+    ? [
+        { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
+        ...previewApiSecretEnvironment(target),
+        ...previewAccountingKeyEnvironment(target),
+        ...(target.emailApiKeyVersion
+          ? [
+              secretEnvironment(
+                "EMAIL_API_KEY",
+                previewEmailSecret,
+                target.emailApiKeyVersion
+              ),
+            ]
+          : []),
+        secretEnvironment(
+          "DATABASE_URL",
+          previewDatabaseSecret,
+          target.databaseVersion
+        ),
+        secretEnvironment(
+          "BETTER_AUTH_SECRETS",
+          previewSigningSecret,
+          target.signingVersion
+        ),
+      ]
+    : []),
+];
+
+const trafficFor = (revision: string, percent: number, tag?: string) => ({
+  type: "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+  revision,
+  percent,
+  tag,
+});
+
+export const previewServiceProps = (
+  role: PreviewRole,
+  target?: PreviewTarget
+) => {
+  const serviceId = previewServices[role];
+  const maxInstanceCount = role === "api" ? previewApiMaxInstances : 1;
+  const seed = previewSeedRevision(role, target);
+  const labels: Record<string, string> = target
+    ? {
+        [previewPilotLabel]: previewPilot(target.pr),
+        [previewGenerationLabel]: previewTargetGeneration(target),
+        [previewCommitLabel]: target.binding.commitSha,
+        [previewNeonBranchLabel]: target.neonBranch,
+      }
+    : {};
+  return {
+    serviceId,
+    location: previewRegion,
+    ingress: "INGRESS_TRAFFIC_ALL",
+    invokerIamDisabled: false,
+    labels,
+    scaling: { minInstanceCount: 0, maxInstanceCount },
+    template: {
+      revision: target ? previewRevision(role, target) : seed,
+      labels,
+      serviceAccount: `${role === "api" ? "workspace-preview-api-runtime" : "workspace-preview-worker"}@${previewProject}.iam.gserviceaccount.com`,
+      scaling: {
+        minInstanceCount: 0,
+        maxInstanceCount: target ? maxInstanceCount : 1,
+      },
+      timeout: "60s",
+      containers: [
+        {
+          image: target?.image ?? seedImage,
+          env: target ? targetEnvironment(role, target) : [],
+          ports: [{ containerPort: 8080 }],
+          resources: previewContainerResources,
+          startupProbe: target
+            ? { httpGet: { path: "/healthz", port: 8080 } }
+            : undefined,
+        },
+      ],
+    },
+    traffic: [
+      trafficFor(seed, 100),
+      ...(target
+        ? [
+            trafficFor(
+              previewRevision(role, target),
+              0,
+              previewTrafficTag(role, target)
+            ),
+          ]
+        : []),
+    ],
+  } satisfies ServiceProps;
+};

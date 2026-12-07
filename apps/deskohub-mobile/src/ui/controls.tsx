@@ -363,7 +363,7 @@ const buttonDisabledStyle = (variant: ButtonVariant) =>
     ? buttonStyles.secondaryDisabled
     : buttonStyles.disabled;
 
-const textPressed = { backgroundColor: "rgba(0, 2, 79, 0.06)" } as const;
+const textPressed = { backgroundColor: color.textPressed } as const;
 
 const buttonPressedStyles = StyleSheet.create({
   primary: {

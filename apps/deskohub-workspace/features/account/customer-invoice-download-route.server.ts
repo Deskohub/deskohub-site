@@ -1,13 +1,14 @@
 import "server-only";
 
+import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Data, Effect, Layer } from "effect";
 import { isLocale, type Locale } from "@/features/i18n";
-import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import { createCsvDownloadResponse } from "@/shared/utils/csv";
 import { createDownloadResponse } from "@/shared/utils/download-response";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 import { CustomerInvoiceService } from "./backend/customer-invoice.service";
+import { CustomerInvoiceServiceWithTransport } from "./backend/customer-invoice-transport.server";
 
 /** The service the routes read, live unless a test provides a fake. */
 type CustomerInvoiceServiceLayer = Layer.Layer<CustomerInvoiceService, unknown>;
@@ -28,7 +29,7 @@ type CustomerInvoiceExportParams = {
  * customer's invoices as a PDF attachment.
  */
 export const makeCustomerInvoicePdfGet = (
-  service: CustomerInvoiceServiceLayer = CustomerInvoiceService.Live
+  service: CustomerInvoiceServiceLayer = CustomerInvoiceServiceWithTransport
 ) =>
   makeCustomerDocumentPdfGet("account.invoice-pdf", service, (invoices, id) =>
     invoices.pdf(id)
@@ -40,7 +41,7 @@ export const makeCustomerInvoicePdfGet = (
  * invoices, as a PDF attachment.
  */
 export const makeCustomerCorrectiveDocumentPdfGet = (
-  service: CustomerInvoiceServiceLayer = CustomerInvoiceService.Live
+  service: CustomerInvoiceServiceLayer = CustomerInvoiceServiceWithTransport
 ) =>
   makeCustomerDocumentPdfGet(
     "account.corrective-document-pdf",
@@ -92,7 +93,7 @@ const makeCustomerDocumentPdfGet = (
  * as a CSV attachment with headers in the route locale.
  */
 export const makeCustomerInvoiceExportGet = (
-  service: CustomerInvoiceServiceLayer = CustomerInvoiceService.Live
+  service: CustomerInvoiceServiceLayer = CustomerInvoiceServiceWithTransport
 ) =>
   defineWorkspaceRoute(
     {

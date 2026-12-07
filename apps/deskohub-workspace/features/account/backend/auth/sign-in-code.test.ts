@@ -2,11 +2,15 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  digestVerificationKey,
+  signInEmailLimit,
+} from "@deskohub/workspace-backend/features/account/auth/auth-options";
+import { reserveSignInEmail } from "@deskohub/workspace-backend/features/account/auth/sign-in-code";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { DateTime, Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { digestVerificationKey, signInEmailLimit } from "./auth-options";
-import { reserveSignInEmail } from "./sign-in-code";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
 
 const windowMs = signInEmailLimit.window * 1000;
 const startedAt = Date.UTC(2026, 10, 15, 12);
@@ -116,7 +120,7 @@ describe("reserveSignInEmail", () => {
 
     expect(refused).toEqual({
       admitted: false,
-      nextSignInEmailAt: expiries.at(-signInEmailLimit.max)!,
+      nextSignInEmailAt: requireValue(expiries.at(-signInEmailLimit.max)),
     });
   });
 

@@ -2,6 +2,7 @@ import { Duration, Effect } from "effect";
 import {
   PaymentRefundService,
   paymentLookupWorstCaseDuration,
+  paymentRefundServiceLive,
   refundBatchOverrunWorstCase,
 } from "@/features/checkout/backend/payment";
 import { defineWorkspaceCron } from "@/shared/backend/service-route";
@@ -56,5 +57,5 @@ export const GET = defineWorkspaceCron({
   run: (input) =>
     Effect.flatMap(PaymentRefundService, (refunds) =>
       refunds.reconcileRefunds(input)
-    ).pipe(Effect.provide(PaymentRefundService.Live)),
+    ).pipe(Effect.provide(paymentRefundServiceLive)),
 });

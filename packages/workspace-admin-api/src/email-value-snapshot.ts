@@ -1,9 +1,10 @@
-import { Array as Arr, Schema } from "effect";
+import { Array as Arr, Predicate, Schema } from "effect";
 import {
   EmailCustomerField,
   selectedEmailCustomerShape,
 } from "./email-customer-selection";
 import { matchesEmailCustomerField } from "./email-customer-value-match";
+import { matchesEmailTriggerValue } from "./email-trigger-selection";
 import type { EmailValueDefinition } from "./emails";
 
 const sameCustomerShape = Schema.toEquivalence(EmailCustomerField);
@@ -64,6 +65,8 @@ const matchesSourceValue = (
   value: JsonValue
 ): boolean => {
   if (definition.source.kind === "discount") return isDiscountValue(value);
+  if (definition.source.kind === "trigger")
+    return matchesEmailTriggerValue(definition.source.trigger, value);
   const selected = definition.customerShape ?? current;
   if (!selected) return false;
   if (exceedsSelectionLimit(selected, definition.source, value)) return false;
@@ -72,12 +75,12 @@ const matchesSourceValue = (
 
 /** A discount is exactly a non-empty code and a parseable expiry. */
 const isDiscountValue = (value: JsonValue) =>
-  typeof value === "object" &&
+  Predicate.isObjectKeyword(value) &&
   !Arr.isArray<Schema.Json>(value) &&
   Object.keys(value).length === 2 &&
-  typeof value.code === "string" &&
+  Predicate.isString(value.code) &&
   value.code.length > 0 &&
-  typeof value.expiresAt === "string" &&
+  Predicate.isString(value.expiresAt) &&
   Number.isFinite(Date.parse(value.expiresAt));
 
 const exceedsSelectionLimit = (

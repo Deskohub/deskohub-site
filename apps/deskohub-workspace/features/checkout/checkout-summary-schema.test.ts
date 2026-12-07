@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { checkoutSummaryOrderItemSchema } from "@deskohub/workspace-domain/features/checkout/checkout-summary";
 import { Schema } from "effect";
 import { discountIdSchema } from "@/features/discounts/contracts";
-import { checkoutSummaryOrderItemSchema } from "./checkout-summary";
 
 const money = (value: number) => ({ value, exponent: 2, currency: "CZK" });
 const discountId = Schema.decodeUnknownSync(discountIdSchema);

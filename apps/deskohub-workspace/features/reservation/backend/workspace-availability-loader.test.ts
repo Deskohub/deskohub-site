@@ -2,7 +2,9 @@ import "@/shared/testing/workspace-test-env";
 import { describe, expect, mock, test } from "bun:test";
 import { DotyposUnavailable } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect, Layer, Schema } from "effect";
+import { normalizedCoworkReservationOrderSchema } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
+import { ReservationAvailabilityQueryRejected } from "@deskohub/workspace-rpc";
+import { ConfigProvider, Effect, Layer, Schema } from "effect";
 import { CheckoutUnavailableError } from "@/features/checkout/backend/checkout/checkout-unavailable";
 import {
   buildSignedPayState,
@@ -16,7 +18,7 @@ import type {
 } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import { PayableCheckoutMock } from "@/features/checkout/backend/checkout/payable-checkout.service.mock";
 import { buildCoworkReservationQuote } from "@/features/checkout/reservation-quote-cowork";
-import { normalizedCoworkReservationOrderSchema } from "@/features/reservation/cowork-reservation";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import type {
   WorkspaceAvailability,
   WorkspaceAvailabilityQuery,
@@ -31,6 +33,7 @@ import {
   loadAvailability,
   preloadAvailability,
 } from "./workspace-availability-loader";
+import { payableReservationFixture } from "./workspace-reservation.test-utils";
 
 const coworkQuery = {
   kind: "cowork",
@@ -85,14 +88,10 @@ const getAvailability = mock<IWorkspaceAvailabilityService["getAvailability"]>(
 const currentHold = (
   overrides: Partial<PayableReservation> = {}
 ): PayableReservation =>
-  ({
-    id: "reservation-id",
-    reservationState: "held",
-    paymentState: "not_started",
-    dotyposReservationId: "dotypos-reservation-1",
-    reservationHoldExpiresAt: Temporal.Instant.from("2099-06-01T10:10:00Z"),
+  payableReservationFixture({
+    id: workspaceReservationIdSchema.make("reservation-id"),
     ...overrides,
-  }) as PayableReservation;
+  });
 
 const confirm = mock(
   (
@@ -119,6 +118,59 @@ const run = <A, E>(
   confirm.mockClear();
   return Effect.runPromise(effect.pipe(Effect.provide(testLayer)));
 };
+
+const remoteAvailability = mock(
+  (input: {
+    readonly query: WorkspaceAvailabilityQuery;
+    readonly requireReplacementLookup?: true;
+    readonly replacementToken?: string;
+  }): Effect.Effect<
+    WorkspaceAvailability,
+    ReservationAvailabilityQueryRejected
+  > => Effect.succeed(availabilityFor(input.query))
+);
+
+const rpcClient = await import("@/shared/rpc/workspace-rpc-client.server");
+const withWorkspaceRpcClient = mock(
+  (
+    _caller: Parameters<typeof rpcClient.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcClient.withWorkspaceRpcClient>[1],
+    call: (client: {
+      readonly reservationAvailability: typeof remoteAvailability;
+    }) => unknown,
+    _policy: Parameters<typeof rpcClient.withWorkspaceRpcClient>[3]
+  ) => call({ reservationAvailability: remoteAvailability })
+);
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcClient,
+  withWorkspaceRpcClient,
+}));
+
+const passGates = await import(
+  "@/features/passes/backend/cowork-passes-release-gate"
+);
+const teamGate = await import(
+  "@/features/team-table/backend/team-table-release-gate"
+);
+mock.module("@/features/passes/backend/cowork-passes-release-gate", () => ({
+  ...passGates,
+  CoworkPassesReleaseGateForRun:
+    passGates.CoworkPassesReleaseGate.fromDecision(true),
+}));
+mock.module(
+  "@/features/team-table/backend/team-table-release-gate-run",
+  () => ({
+    TeamTableReleaseGateForRun:
+      teamGate.TeamTableReleaseGate.fromDecision(true),
+  })
+);
+
+const rpcProduction = ConfigProvider.layer(
+  ConfigProvider.fromEnvRecord({
+    WORKSPACE_RESERVATION_READS_TRANSPORT: "rpc",
+    VERCEL_ENV: "production",
+  })
+);
 
 const replacementToken = await Effect.runPromise(
   Effect.gen(function* () {
@@ -263,6 +315,39 @@ describe("loadAvailability", () => {
 });
 
 describe("preloadAvailability", () => {
+  test("uses the RPC backend and omits a result when its replacement lookup fails", async () => {
+    remoteAvailability.mockClear();
+    remoteAvailability.mockImplementationOnce(() =>
+      Effect.fail(
+        new ReservationAvailabilityQueryRejected({
+          reason: "replacement-lookup-unavailable",
+        })
+      )
+    );
+    const result = await run(
+      preloadAvailability({
+        queries: [coworkQuery, failingQuery],
+        replacementToken,
+      }).pipe(Effect.provide(rpcProduction))
+    );
+    expect(result).toEqual([]);
+    expect(withWorkspaceRpcClient).toHaveBeenCalledWith(
+      expect.anything(),
+      undefined,
+      expect.any(Function),
+      "availability"
+    );
+    expect(remoteAvailability).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: coworkQuery,
+        replacementToken,
+        requireReplacementLookup: true,
+      })
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(getAvailability).not.toHaveBeenCalled();
+  });
+
   test("verifies the replacement once and omits queries that fail", async () => {
     const before = Date.now();
     const preloaded = await run(

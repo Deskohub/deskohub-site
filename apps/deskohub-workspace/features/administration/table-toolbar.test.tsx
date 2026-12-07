@@ -14,7 +14,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
+import { Input } from "@/shared/components/ui/input";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
+import { elementOf } from "@/shared/testing/dom-element.test-utils";
+import { stubFetch } from "@/shared/testing/fetch-stub.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -25,11 +28,12 @@ beforeAll(() => {
   registerWorkspaceComponentTestEnv();
 });
 
-const originalFetch = globalThis.fetch;
+let fetchSpy: ReturnType<typeof stubFetch> | undefined;
 
 afterEach(() => {
   cleanup();
-  globalThis.fetch = originalFetch;
+  fetchSpy?.mockRestore();
+  fetchSpy = undefined;
 });
 
 afterAll(async () => {
@@ -126,9 +130,12 @@ describe("AdministrationTableToolbar", () => {
           />
         </RouteLocaleProvider>
       );
-      const rowElement = view.getByRole("region", {
-        name: "Table controls",
-      }).firstElementChild as HTMLElement;
+      const rowElement = elementOf(
+        view.getByRole("region", {
+          name: "Table controls",
+        }).firstElementChild,
+        HTMLElement
+      );
       const [countGroup, controlsGroup] = rowElement.children;
       const expectClasses = (
         element: Element | undefined,
@@ -185,7 +192,7 @@ describe("AdministrationTableToolbar", () => {
       <RouteLocaleProvider locale="en-US">
         <AdministrationTableToolbar
           count={null}
-          filters={<input aria-label="Filter" />}
+          filters={<Input aria-label="Filter" />}
           label="Table controls"
         />
       </RouteLocaleProvider>
@@ -206,7 +213,7 @@ describe("AdministrationTableToolbar", () => {
         { code: "administration_list_source_unavailable", error: "x" },
         { status: 503 }
       );
-    globalThis.fetch = (async () => unavailable()) as typeof fetch;
+    fetchSpy = stubFetch(async () => unavailable());
     const { AdministrationTableToolbar } = await import("./table-toolbar");
     const view = await act(async () =>
       render(
@@ -216,7 +223,7 @@ describe("AdministrationTableToolbar", () => {
             exportHref={Promise.resolve("/admin/customers/export")}
             filters={<div>Filters</div>}
             label="Customer table controls"
-            search={<input aria-label="Search" />}
+            search={<Input aria-label="Search" />}
           />
         </RouteLocaleProvider>
       )
@@ -239,10 +246,12 @@ describe("AdministrationTableToolbar", () => {
     expect(region.lastElementChild).toBe(alert);
 
     let finish!: () => void;
-    globalThis.fetch = (() =>
-      new Promise<Response>((resolve) => {
-        finish = () => resolve(unavailable());
-      })) as typeof fetch;
+    fetchSpy = stubFetch(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = () => resolve(unavailable());
+        })
+    );
     fireEvent.click(link);
 
     await waitFor(() =>

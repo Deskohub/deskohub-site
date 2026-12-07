@@ -1,7 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../shared/styles/brand-theme.css";
+@import "../shared/styles/tokens-admin.css";
 @import "../shared/styles/glow-border.css";
+@import "../shared/styles/site-surface-theme.css";
+@import "../shared/styles/site-surface-theme-landing.css";
+@import "../shared/styles/site-surface-theme-booking.css";
+@import "../shared/styles/interface-theme.css";
+@import "../shared/styles/button-loading.css";
 
 @theme inline {
   --animate-accordion-down: accordion-down 0.2s ease-out;
@@ -9,6 +15,7 @@
   --animate-skeleton-glimmer: skeleton-glimmer 1.5s ease-out infinite;
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
   --container-8xl: 100rem;
+  --container-9xl: 120rem;
 
   @keyframes accordion-down {
     from {

@@ -3,7 +3,10 @@ import { useProfileContentWidth } from "../../../src/account/profile/profile-lay
 import { renderChooseHeader } from "../../../src/booking/ui/choose-header";
 import { useAppLocale } from "../../../src/i18n/locale-context";
 import { m } from "../../../src/i18n/messages";
-import { StackHeader, stackScreenOptions } from "../../../src/ui/navigation";
+import {
+  StackHeader,
+  stackScreenOptions,
+} from "../../../src/navigation/navigation";
 import { useUpdateOfferHost } from "../../../src/updates/update-offer";
 
 /**
@@ -37,6 +40,13 @@ export default function BookLayout() {
         options={{
           header: renderChooseHeader,
           title: m.booking_family_office_title({}, { locale }),
+        }}
+      />
+      <Stack.Screen
+        name="table"
+        options={{
+          header: renderChooseHeader,
+          title: m.booking_checkout_line_team_table({}, { locale }),
         }}
       />
       <Stack.Screen

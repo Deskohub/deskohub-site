@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Effect } from "effect";
-import { env } from "@/env";
+import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@deskohub/workspace-backend/features/legal/backend/marketing-preferences-access-url";
+import { ConfigProvider, Effect } from "effect";
 import { m } from "@/features/i18n";
-import { getRuntimeMarketingPreferencesPlaceholderUrl } from "@/features/legal/marketing-preferences-access-url";
+import { getWorkspacePageUrl } from "@/features/i18n/page-url";
 import type { CampaignBodyNode } from "./body/campaign-body-document";
 import type {
   CampaignLocaleContent,
@@ -17,9 +17,9 @@ import {
   renderCampaignEmailPreview,
 } from "./campaign-email";
 import { campaignEmailKind } from "./campaign-email-kind";
-import type {
-  CampaignConfirmationCode,
-  CampaignSendId,
+import {
+  campaignConfirmationCodeSchema,
+  campaignSendIdSchema,
 } from "./campaign-identifiers";
 
 const cloudinaryImage =
@@ -95,31 +95,32 @@ const content: CampaignLocaleContent = {
   },
 };
 
-const render = (
+const renderPreview = (
   purpose: CampaignPurpose = "operational",
   locale = "cs-CZ" as const,
   localeContent: CampaignLocaleContent = content
 ) =>
-  Effect.runPromise(
-    renderCampaignEmailPreview({
-      templateKey: "workspace",
-      purpose,
-      locale,
-      content: localeContent,
-    })
-  );
+  renderCampaignEmailPreview({
+    templateKey: "workspace",
+    purpose,
+    locale,
+    content: localeContent,
+  });
+
+const render = (...args: Parameters<typeof renderPreview>) =>
+  Effect.runPromise(renderPreview(...args));
 
 const sender = {
   from: { email: testEmailAddress("campaigns"), name: "Deskohub Workspace" },
   replyTo: { email: testEmailAddress("hello") },
 };
 const recipient = {
-  sendId: "send-1" as CampaignSendId,
+  sendId: campaignSendIdSchema.make("send-1"),
   dotyposCustomerId: DotyposCustomerIdSchema.make("42"),
 };
-const code = "ABCD-EFGH" as CampaignConfirmationCode;
+const code = campaignConfirmationCodeSchema.make("ABCD-EFGH");
 
-const message = (
+const buildMessage = (
   occasion: CampaignEmailOccasion,
   options: {
     readonly locale?: "cs-CZ" | "en-US";
@@ -127,16 +128,17 @@ const message = (
     readonly deploymentEnvironment?: string;
   } = {}
 ) =>
-  Effect.runPromise(
-    campaignEmailMessage({
-      templateKey: "workspace",
-      locale: options.locale ?? "cs-CZ",
-      content: options.localeContent ?? content,
-      occasion,
-      sender,
-      deploymentEnvironment: options.deploymentEnvironment ?? "preview",
-    })
-  );
+  campaignEmailMessage({
+    templateKey: "workspace",
+    locale: options.locale ?? "cs-CZ",
+    content: options.localeContent ?? content,
+    occasion,
+    sender,
+    deploymentEnvironment: options.deploymentEnvironment ?? "preview",
+  });
+
+const message = (...args: Parameters<typeof buildMessage>) =>
+  Effect.runPromise(buildMessage(...args));
 
 const delivery = (audience: CampaignDeliveryAudience) =>
   CampaignEmailOccasion.Delivery({
@@ -152,21 +154,26 @@ const placeholderPreferencesUrl = () =>
 
 const syntheticBypassSecret = "synthetic-campaign-bypass-secret";
 
-/** Runs `run` on a preview deployment that has an automation bypass secret. */
-const withPreviewBypassSecret = async <A,>(run: () => Promise<A>) => {
-  const previous = {
-    VERCEL_ENV: env.VERCEL_ENV,
-    VERCEL_AUTOMATION_BYPASS_SECRET: env.VERCEL_AUTOMATION_BYPASS_SECRET,
-  };
-  Object.assign(env, {
+/**
+ * Runs `effect` on a preview deployment that has an automation bypass secret
+ * in the configuration backend modules read.
+ */
+const withPreviewBypassSecret = <A, E>(effect: Effect.Effect<A, E>) => {
+  const preview = {
     VERCEL_ENV: "preview",
     VERCEL_AUTOMATION_BYPASS_SECRET: syntheticBypassSecret,
-  });
-  try {
-    return await run();
-  } finally {
-    Object.assign(env, previous);
-  }
+  } as const;
+  const { WORKSPACE_DEPLOYMENT_STAGE: _hostStage, ...processEnvironment } =
+    process.env;
+  return Effect.runPromise(
+    effect.pipe(
+      Effect.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({ ...processEnvironment, ...preview })
+        )
+      )
+    )
+  );
 };
 
 const operationalReason = "Píšeme vám kvůli změně provozní doby.";
@@ -235,7 +242,7 @@ describe("campaign email preview", () => {
   });
 
   test("keeps the preview protection bypass out of a marketing preview", async () => {
-    const email = await withPreviewBypassSecret(() => render("marketing"));
+    const email = await withPreviewBypassSecret(renderPreview("marketing"));
 
     for (const body of [email.html, email.text]) {
       expect(body).not.toContain(syntheticBypassSecret);
@@ -330,8 +337,8 @@ describe("campaign test email", () => {
   });
 
   test("keeps the preview protection bypass out of a marketing test email whose body providers log", async () => {
-    const email = await withPreviewBypassSecret(() =>
-      message(testOccasion("marketing"))
+    const email = await withPreviewBypassSecret(
+      buildMessage(testOccasion("marketing"))
     );
 
     expect(email.sensitiveContent).toBe(false);
@@ -522,5 +529,96 @@ describe("campaign body images", () => {
     for (const align of ["left", "center", "right"]) {
       expect(await renderImage({ align, width: null })).toEqual(legacy);
     }
+  });
+});
+
+describe("campaign pass offer cards", () => {
+  const passOfferContent = (
+    ...offers: ReadonlyArray<CampaignBodyNode["attrs"]>
+  ): CampaignLocaleContent => ({
+    ...content,
+    body: {
+      formatVersion: 1,
+      doc: {
+        type: "doc",
+        content: offers.map((attrs) => ({ type: "passOffer", attrs })),
+      },
+    },
+  });
+  const entryPackUrl = getWorkspacePageUrl("/passes/entry-pack", { size: "5" });
+  const unlimitedUrl = getWorkspacePageUrl("/passes/unlimited");
+  const offers = passOfferContent(
+    {
+      product: "entry-pack",
+      size: 5,
+      headline: "Save CZK 460",
+      detail: "on 5 Reserved Desk visits",
+    },
+    {
+      product: "unlimited",
+      headline: "Save CZK 2,210",
+      detail: "across 20 Reserved Desk visits in 30 days",
+    }
+  );
+  const hrefsOf = (html: string) =>
+    [...html.matchAll(/href="([^"]+)"/g)].map((match) =>
+      (match[1] ?? "").replaceAll("&amp;", "&")
+    );
+
+  test("links each card, every part of it, to its product's page", async () => {
+    const email = await render("marketing", "en-US", offers);
+    const hrefs = hrefsOf(email.html);
+
+    expect(entryPackUrl).not.toMatch(/\/en-US\//);
+    expect(hrefs.filter((href) => href === entryPackUrl)).toHaveLength(3);
+    expect(hrefs.filter((href) => href === unlimitedUrl)).toHaveLength(4);
+    // Solid colours stand in where gradients don't render.
+    expect(email.html).toContain('bgcolor="#f9cb70"');
+    expect(email.html).toContain('bgcolor="#761730"');
+    // The portrait is decoration.
+    expect(email.html).toMatch(
+      /<img[^>]*alt=""[^>]*src="[^"]*\/email\/unlimited-pass-credential\.png"/
+    );
+  });
+
+  test("keeps each card's product, lines and one link in plain text", async () => {
+    const email = await render("marketing", "en-US", offers);
+    const locale = "en-US";
+
+    for (const line of [
+      m.passEntryPack({}, { locale }),
+      "Save CZK 460",
+      "on 5 Reserved Desk visits",
+      m.passUnlimited({}, { locale }),
+      "Save CZK 2,210",
+      "across 20 Reserved Desk visits in 30 days",
+    ]) {
+      expect(email.text).toContain(line);
+    }
+    // Each line of a card stays its own line.
+    expect(email.text).toContain("Save CZK 460\non 5 Reserved Desk visits");
+    expect(email.text.split(entryPackUrl)).toHaveLength(2);
+    expect(email.text.split(unlimitedUrl)).toHaveLength(2);
+    expect(email.text).not.toContain("→");
+  });
+
+  test("leads a card without a headline with its product's benefit in the email's language", async () => {
+    const locale = "cs-CZ";
+    const email = await render(
+      "marketing",
+      locale,
+      passOfferContent({ product: "entry-pack" }, { product: "unlimited" })
+    );
+
+    expect(email.text).toContain(m.passEntryPack({}, { locale }));
+    expect(email.text).toContain(
+      m.emailPassOfferEntryPackBenefit({}, { locale })
+    );
+    expect(email.text).toContain(
+      m.emailPassOfferUnlimitedBenefit({ count: 30 }, { locale })
+    );
+    expect(hrefsOf(email.html)).toContain(
+      getWorkspacePageUrl("/passes/entry-pack")
+    );
   });
 });

@@ -1,14 +1,15 @@
 import type { DotyposCustomerLifecycle } from "@deskohub/dotypos";
 import {
-  AdministrationCampaignRecipientSkipReason,
   AutomationEngineHealth,
   AutomationRunDetail,
   type AutomationRunOutcome,
+  type AutomationRunSkipReason,
   type AutomationRunState,
   AutomationRunStats,
   AutomationRunSummary,
   AutomationRunTimelineEntry,
   automationRunOutcomes,
+  automationRunSkipReasons,
   automationRunStates,
 } from "@deskohub/workspace-admin-api";
 import { Schema } from "effect";
@@ -101,8 +102,8 @@ export const automationRunDetailFixture = ({
     customerLifecycle
   );
 
-const zeroCounts = <K extends string>(keys: readonly K[]) =>
-  Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>;
+const zeroCounts = (keys: readonly string[]) =>
+  Object.fromEntries<number>(keys.map((key) => [key, 0]));
 
 type Counts<K extends string> = Partial<Record<K, number>>;
 
@@ -118,7 +119,7 @@ export const automationRunStatsFixture = ({
 > & {
   readonly byState?: Counts<AutomationRunState>;
   readonly byOutcome?: Counts<AutomationRunOutcome>;
-  readonly bySkipReason?: Counts<AdministrationCampaignRecipientSkipReason>;
+  readonly bySkipReason?: Counts<AutomationRunSkipReason>;
 } = {}): AutomationRunStats =>
   Schema.decodeUnknownSync(AutomationRunStats)({
     campaignId: fixtureCampaignId,
@@ -126,7 +127,7 @@ export const automationRunStatsFixture = ({
     byState: { ...zeroCounts(automationRunStates), ...byState },
     byOutcome: { ...zeroCounts(automationRunOutcomes), ...byOutcome },
     bySkipReason: {
-      ...zeroCounts(AdministrationCampaignRecipientSkipReason.literals),
+      ...zeroCounts(automationRunSkipReasons),
       ...bySkipReason,
     },
     ...overrides,

@@ -10,7 +10,7 @@ import {
 } from "@/shared/browser/use-clipboard-copy";
 import Sparkle from "@/shared/components/icons/sparkle";
 import { Button } from "@/shared/components/ui/button";
-import { DialogTitle } from "@/shared/components/ui/dialog";
+import { EyebrowDialogTitle } from "@/shared/components/ui/paper-surfaces";
 import { cn } from "@/shared/utils";
 import {
   agentBookingAssistants,
@@ -31,9 +31,9 @@ export function AgentBookingPickerContent({ locale }: { locale: Locale }) {
     <>
       <div className="flex items-center gap-2 pr-10">
         <Sparkle className="size-4.5 shrink-0 text-sunset-yellow" />
-        <DialogTitle className="pr-0 text-xs uppercase tracking-[0.14em] text-burned-orange">
+        <EyebrowDialogTitle>
           {m.agentBookingPickerTitle({}, { locale })}
-        </DialogTitle>
+        </EyebrowDialogTitle>
       </div>
       <ul className="mt-6 grid grid-cols-3 gap-2 sm:gap-2.5">
         {agentBookingAssistants.map((assistant) => {
@@ -45,12 +45,12 @@ export function AgentBookingPickerContent({ locale }: { locale: Locale }) {
                   { assistant: name },
                   { locale }
                 )}
-                className="flex h-full flex-col items-center gap-2 rounded-[0.875rem] bg-white px-0.5 pt-3.5 pb-3 text-[0.8125rem] text-navy-blue ring-1 ring-navy-blue/7 transition-shadow hover:ring-burned-orange/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange sm:text-sm"
+                className="flex h-full flex-col items-center gap-2 rounded-agent-tile bg-white px-0.5 pt-3.5 pb-3 text-agent-tile text-navy-blue ring-1 ring-navy-blue/7 transition-shadow hover:ring-burned-orange/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange sm:text-sm"
                 href={getAssistantChatUrl(assistant, instruction)}
                 rel="noopener"
                 target="_blank"
               >
-                <span className="grid size-10 place-items-center rounded-xl bg-[#f3f1ec] sm:size-11">
+                <span className="grid size-10 place-items-center rounded-xl bg-paper-tile sm:size-11">
                   <AssistantMark assistant={assistant} className="size-6" />
                 </span>
                 {name}
@@ -77,7 +77,7 @@ export function AgentBookingPickerContent({ locale }: { locale: Locale }) {
           text={customerMcpServerUrl}
         />
         <Link
-          className="text-sm text-navy-blue/75 underline underline-offset-[3px] transition-colors hover:text-burned-orange focus-visible:text-burned-orange sm:ml-auto"
+          className="text-sm text-navy-blue/75 underline underline-offset-3 transition-colors hover:text-burned-orange focus-visible:text-burned-orange sm:ml-auto"
           href={getLocalizedPagePath(locale, "/[locale]/ai-assistants")}
         >
           {m.agentBookingHowItWorks({}, { locale })}

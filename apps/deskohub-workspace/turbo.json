@@ -37,48 +37,55 @@
         "mobile-web-app:build",
         "feature-flags:snapshot"
       ],
-      "passThroughEnv": ["BETTER_AUTH_SECRETS", "REVIEW_ACCOUNT_CREDENTIALS"]
+      "passThroughEnv": [
+        "BETTER_AUTH_SECRETS",
+        "REVIEW_ACCOUNT_CREDENTIALS",
+        "WORKSPACE_BUILD_TARGET",
+        "WORKSPACE_DEPLOYMENT_ID",
+        "WORKSPACE_DEPLOYMENT_STAGE",
+        "WORKSPACE_LOG_FORMAT",
+        "WORKSPACE_PUBLIC_ORIGIN",
+        "WORKSPACE_REVISION_SHA",
+        "WORKSPACE_RUNTIME_HOST",
+        "WORKSPACE_SERVICE_ROLE",
+        "WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER"
+      ]
     },
     "build:source-maps": {
       "cache": false,
-      "dependsOn": ["build:compile"]
+      "dependsOn": ["build:compile"],
+      "passThroughEnv": ["WORKSPACE_DEPLOYMENT_STAGE", "WORKSPACE_REVISION_SHA"]
     },
     "build:generate": {
       "cache": false,
       "dependsOn": ["build:source-maps"],
-      "passThroughEnv": ["BETTER_AUTH_SECRETS", "REVIEW_ACCOUNT_CREDENTIALS"]
+      "passThroughEnv": [
+        "BETTER_AUTH_SECRETS",
+        "REVIEW_ACCOUNT_CREDENTIALS",
+        "WORKSPACE_BUILD_TARGET",
+        "WORKSPACE_DEPLOYMENT_ID",
+        "WORKSPACE_DEPLOYMENT_STAGE",
+        "WORKSPACE_LOG_FORMAT",
+        "WORKSPACE_PUBLIC_ORIGIN",
+        "WORKSPACE_REVISION_SHA",
+        "WORKSPACE_RUNTIME_HOST",
+        "WORKSPACE_SERVICE_ROLE",
+        "WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER"
+      ]
     },
     "build": {
       "cache": false,
       "dependsOn": ["build:generate"]
     },
     "i18n:compile": {
-      "dependsOn": ["i18n:compile:administration"],
-      "env": ["!NEXT_PUBLIC_VERCEL_*"],
-      "inputs": [
-        "features/i18n/messages/*.json",
-        "$TURBO_ROOT$/packages/i18n/messages/reservations/*.json",
-        "project.inlang/settings.json",
-        "project.inlang/project_id",
-        "package.json"
-      ],
-      "outputs": ["features/i18n/paraglide/**"]
-    },
-    "i18n:compile:administration": {
-      "env": ["!NEXT_PUBLIC_VERCEL_*"],
-      "inputs": [
-        "features/administration/i18n/messages/**/*.json",
-        "features/administration/i18n/project.inlang/settings.json",
-        "package.json"
-      ],
-      "outputs": ["features/administration/i18n/paraglide/**"]
+      "dependsOn": ["@deskohub/i18n#i18n:compile"],
+      "outputs": []
     },
     "feature-flags:sync": {
       "cache": false,
       "env": ["POSTHOG_API_HOST", "POSTHOG_API_KEY", "POSTHOG_PROJECT_ID"],
       "outputs": [
-        "features/feature-flags/generated/contract.ts",
-        "features/feature-flags/generated/flag-snapshot.ts"
+        "$TURBO_ROOT$/packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts"
       ]
     },
     "feature-flags:snapshot": {
@@ -89,7 +96,9 @@
         "POSTHOG_PROJECT_ID",
         "VERCEL"
       ],
-      "outputs": ["features/feature-flags/generated/flag-snapshot.ts"]
+      "outputs": [
+        "$TURBO_ROOT$/packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts"
+      ]
     },
     "db:generate": {
       "cache": false,
@@ -128,6 +137,7 @@
         "@deskohub/agent-skills#test",
         "@deskohub/analytics-posthog#test",
         "@deskohub/ares#test",
+        "@deskohub/brand-motion#test",
         "@deskohub/brand-tokens#test",
         "@deskohub/cloudinary#test",
         "@deskohub/cloudinary-image#test",
@@ -137,6 +147,7 @@
         "@deskohub/email-posthog#test",
         "@deskohub/email-resend#test",
         "@deskohub/google-calendar#test",
+        "@deskohub/google-oidc#test",
         "@deskohub/i18n#test",
         "@deskohub/igloohome#test",
         "@deskohub/nexi#test",
@@ -148,7 +159,13 @@
         "@deskohub/test-email#test",
         "@deskohub/tooltip#test",
         "@deskohub/workspace-admin-api#test",
+        "@deskohub/workspace-backend#test",
+        "@deskohub/workspace-cloud-run#test",
         "@deskohub/workspace-customer-api#test",
+        "@deskohub/workspace-domain#test",
+        "@deskohub/workspace-email-body#test",
+        "@deskohub/workspace-rpc#test",
+        "@deskohub/workspace-telemetry#test",
         "osm#test"
       ],
       "inputs": []
@@ -167,6 +184,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!test-timings.shard-*.json",
+        "$TURBO_ROOT$/.github/actions/**",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/biome.json",
         "$TURBO_ROOT$/lint/*.grit",
@@ -201,6 +219,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!test-timings.shard-*.json",
+        "$TURBO_ROOT$/.github/actions/**",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/biome.json",
         "$TURBO_ROOT$/lint/*.grit",
@@ -235,6 +254,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!test-timings.shard-*.json",
+        "$TURBO_ROOT$/.github/actions/**",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/biome.json",
         "$TURBO_ROOT$/lint/*.grit",
@@ -269,6 +289,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "!test-timings.shard-*.json",
+        "$TURBO_ROOT$/.github/actions/**",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/biome.json",
         "$TURBO_ROOT$/lint/*.grit",

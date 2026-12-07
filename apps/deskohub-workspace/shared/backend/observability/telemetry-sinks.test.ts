@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import http from "node:http";
 import https from "node:https";
+import { CloudinarySignatureRedactor } from "@deskohub/cloudinary/telemetry";
 import { testEmailAddress } from "@deskohub/test-email";
 import { context } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
@@ -12,6 +13,7 @@ import {
 } from "@opentelemetry/sdk-logs";
 import {
   BasicTracerProvider,
+  BatchSpanProcessor,
   InMemorySpanExporter,
   SimpleSpanProcessor,
   type SpanProcessor,
@@ -21,14 +23,16 @@ import { Effect, Logger } from "effect";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
 import { CENSORED_LOG_VALUE } from "@/shared/utils/log-classification";
 import { createCensoredOtelLogger } from "../logging/censorship";
+import { SpanAllowlistProcessor } from "./span-allowlist";
 import {
   createIdentifiedTracingLive,
   createPostHogLoggerProvider,
   createPostHogTracerProvider,
   createWorkspaceLoggerProvider,
+  createWorkspaceOTelRegistration,
   createWorkspaceTracerProvider,
+  exportsPostHogTraces,
   flushLoggerProvider,
-  workspaceOTelRegistration,
 } from "./telemetry-sinks";
 
 /** Stand-in for a Cloudinary URL signature; never a real signature. */
@@ -103,12 +107,133 @@ const expectSignatureRedacted = (exporter: InMemorySpanExporter) => {
   ).not.toContain(syntheticSignature);
 };
 
+const postHogTraceExport = {
+  posthogHost: "https://posthog.invalid",
+  posthogProjectToken: "synthetic-project-token",
+};
+
+describe("createWorkspaceOTelRegistration", () => {
+  test("keeps Vercel's registration when spans don't go to PostHog: the identity, the redactor and the automatic exporters", () => {
+    const registration = createWorkspaceOTelRegistration({
+      ...postHogTraceExport,
+      deploymentEnvironment: "preview",
+      serviceVersion: "synthetic-sha",
+      deploymentId: "synthetic-deployment",
+    });
+
+    expect(Object.keys(registration).sort()).toEqual([
+      "attributes",
+      "serviceName",
+      "spanProcessors",
+    ]);
+    expect(registration.serviceName).toBe("deskohub-workspace");
+    expect(registration.attributes).toEqual({
+      "service.namespace": "deskohub",
+    });
+    expect(registration.spanProcessors).toHaveLength(2);
+    expect(registration.spanProcessors[0]).toBeInstanceOf(
+      CloudinarySignatureRedactor
+    );
+    expect(registration.spanProcessors[1]).toBe("auto");
+  });
+
+  test("exports nothing when spans don't go to PostHog and automatic export is off", () => {
+    const registration = createWorkspaceOTelRegistration({
+      deploymentEnvironment: "production",
+      serviceVersion: "synthetic-sha",
+      automaticExport: false,
+    });
+
+    const [redactor, allowlist, ...rest] = registration.spanProcessors;
+    expect(redactor).toBeInstanceOf(CloudinarySignatureRedactor);
+    expect(allowlist).toBeInstanceOf(SpanAllowlistProcessor);
+    expect(rest).toEqual([]);
+  });
+
+  test("exports production spans only through the allowlist and one bounded PostHog export by default", () => {
+    for (const automaticExport of [true, false]) {
+      const registration = createWorkspaceOTelRegistration({
+        ...postHogTraceExport,
+        deploymentEnvironment: "production",
+        serviceVersion: "synthetic-sha",
+        deploymentId: "synthetic-deployment",
+        automaticExport,
+      });
+
+      expect(Object.keys(registration).sort()).toEqual([
+        "attributes",
+        "serviceName",
+        "spanProcessors",
+      ]);
+      expect(registration.attributes).toEqual({
+        "service.namespace": "deskohub",
+        "deployment.environment.name": "production",
+        "service.version": "synthetic-sha",
+        "deployment.id": "synthetic-deployment",
+      });
+      const [redactor, allowlist, exporting, ...rest] =
+        registration.spanProcessors;
+      expect(redactor).toBeInstanceOf(CloudinarySignatureRedactor);
+      expect(allowlist).toBeInstanceOf(SpanAllowlistProcessor);
+      expect(exporting).toBeInstanceOf(BatchSpanProcessor);
+      expect(rest).toEqual([]);
+    }
+  });
+
+  test("exports spans from any deployment that opts in", () => {
+    const registration = createWorkspaceOTelRegistration({
+      ...postHogTraceExport,
+      deploymentEnvironment: "preview",
+      tracesExport: "always",
+    });
+
+    expect(registration.spanProcessors.at(-1)).toBeInstanceOf(
+      BatchSpanProcessor
+    );
+  });
+
+  test("requires the ingest host and stage once export is on", () => {
+    expect(() =>
+      createWorkspaceOTelRegistration({
+        posthogProjectToken: postHogTraceExport.posthogProjectToken,
+        deploymentEnvironment: "production",
+      })
+    ).toThrow("POSTHOG_INGEST_HOST");
+    expect(() =>
+      createWorkspaceOTelRegistration({
+        ...postHogTraceExport,
+        tracesExport: "always",
+      })
+    ).toThrow("deployment stage");
+  });
+});
+
+describe("exportsPostHogTraces", () => {
+  test("needs a project token and a deployment the policy includes", () => {
+    expect(
+      exportsPostHogTraces({
+        deploymentEnvironment: "production",
+        posthogProjectToken: postHogTraceExport.posthogProjectToken,
+      })
+    ).toBe(true);
+    expect(exportsPostHogTraces({ deploymentEnvironment: "production" })).toBe(
+      false
+    );
+    expect(
+      exportsPostHogTraces({
+        deploymentEnvironment: "preview",
+        posthogProjectToken: postHogTraceExport.posthogProjectToken,
+      })
+    ).toBe(false);
+  });
+});
+
 describe("Workspace span redaction", () => {
   test("the registration's redactors scrub signed Cloudinary URLs before its exporters see a span", async () => {
     const exporter = new InMemorySpanExporter();
     // The SDK's in-memory exporter stands in for the automatic exporters.
     const provider = new BasicTracerProvider({
-      spanProcessors: workspaceOTelRegistration().spanProcessors.map(
+      spanProcessors: createWorkspaceOTelRegistration().spanProcessors.map(
         (processor): SpanProcessor =>
           processor === "auto" ? new SimpleSpanProcessor(exporter) : processor
       ),
@@ -258,9 +383,9 @@ describe("flushLoggerProvider", () => {
   });
 
   test("bounds a flush by its deadline when the provider does not settle", async () => {
-    const provider = {
+    const provider: Pick<LoggerProvider, "forceFlush"> = {
       forceFlush: () => new Promise<void>(() => undefined),
-    } as Pick<LoggerProvider, "forceFlush">;
+    };
 
     expect(await runFlush(flushLoggerProvider(provider))).toEqual([
       "PostHog log flush exceeded its post-response deadline.",
@@ -268,9 +393,9 @@ describe("flushLoggerProvider", () => {
   });
 
   test("warns without failing when the provider rejects", async () => {
-    const provider = {
+    const provider: Pick<LoggerProvider, "forceFlush"> = {
       forceFlush: () => Promise.reject(new Error("export failed")),
-    } as Pick<LoggerProvider, "forceFlush">;
+    };
 
     expect(await runFlush(flushLoggerProvider(provider, 1_000))).toEqual([
       "PostHog log flush failed.",

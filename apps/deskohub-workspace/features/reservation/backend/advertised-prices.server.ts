@@ -1,15 +1,16 @@
 import "server-only";
 
-import { Effect, Exit, Layer } from "effect";
 import {
   type AdvertisedPriceRequest,
   advertisedPriceRequestEquals,
   type PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import { Effect, Exit, Layer } from "effect";
 import { buildAdvertisedPrice } from "@/features/checkout/backend/checkout/advertised-price.server";
 import { CheckoutPricingService } from "@/features/checkout/backend/checkout/checkout-pricing.service";
 import { OfficeReleaseGateRequest } from "@/features/office/backend/office-release-gate.server";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { pagePreload } from "./page-preload";
 
@@ -25,7 +26,9 @@ export const loadAdvertisedPrices = Effect.fn(
   const results = yield* Effect.all(
     uniqueRequests.map((request) =>
       buildAdvertisedPrice(request).pipe(
-        Effect.provide(OfficeReleaseGateRequest),
+        Effect.provide(
+          Layer.mergeAll(OfficeReleaseGateRequest, TeamTableReleaseGate.Live)
+        ),
         Effect.exit,
         Effect.flatMap(
           Exit.match({

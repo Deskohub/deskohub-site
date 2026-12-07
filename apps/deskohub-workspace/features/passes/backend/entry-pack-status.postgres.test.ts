@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes/backend/entry-pack-status";
 import { Effect, Layer } from "effect";
 import {
   CurrentCustomerAccount,
@@ -15,11 +16,11 @@ import { ProviderPaymentFinalizationService } from "@/features/checkout/backend/
 import { type OrderId, orderIdSchema } from "@/features/order";
 import {
   createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
   type WorkspacePostgresSuiteDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import { maskEmailAddress } from "@/shared/utils";
-import { loadEntryPackStatus } from "./entry-pack-status";
 
 describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Entry pack status",
@@ -32,9 +33,9 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
     let database: WorkspacePostgresSuiteDatabase;
 
     beforeAll(async () => {
-      database = (await createWorkspacePostgresSuiteDatabase(
-        "entry_pack_status"
-      ))!;
+      database = requireTestDatabase(
+        await createWorkspacePostgresSuiteDatabase("entry_pack_status")
+      );
       await database.pool.query(
         "insert into customer_accounts (id) values ($1), ($2)",
         [buyer, holder]

@@ -1,27 +1,45 @@
 import "@/shared/testing/workspace-test-env";
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { AgentTrafficEvent } from "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events";
 import {
-  type CallToolResult,
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { Effect, Layer, Schema } from "effect";
-import type { AgentTrafficEvent } from "@/shared/backend/agent-traffic/agent-traffic-events";
+import { ConfigProvider, Effect, Layer, Predicate, Schema } from "effect";
+import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { CurrentAgentTraffic } from "@/shared/backend/workspace-request-context";
+import {
+  containerDeploymentHost,
+  mockDeploymentHost,
+} from "@/shared/testing/deployment-host.test-utils";
 
 const agentTrafficEvents = await import(
   "@/shared/backend/agent-traffic/agent-traffic-events"
 );
 
 const scheduledEvents: AgentTrafficEvent[] = [];
+const recordScheduledEvent = (event: AgentTrafficEvent) =>
+  Effect.sync(() => {
+    scheduledEvents.push(event);
+  });
 mock.module("@/shared/backend/agent-traffic/agent-traffic-events", () => ({
   ...agentTrafficEvents,
-  scheduleAgentTrafficEvent: (event: AgentTrafficEvent) =>
-    Effect.sync(() => {
-      scheduledEvents.push(event);
-    }),
+  scheduleAgentTrafficEvent: recordScheduledEvent,
 }));
+const { AgentTrafficEvents } = await import(
+  "@deskohub/workspace-backend/shared/backend/agent-traffic/agent-traffic-events"
+);
+const { AgentToolViewDocuments } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-view"
+);
+/** What the MCP route's host provides beside the tools' own services. */
+const hostServices = Layer.mergeAll(
+  Layer.succeed(AgentTrafficEvents, { record: recordScheduledEvent }),
+  Layer.succeed(AgentToolViewDocuments, new Map())
+);
+
+const setDeploymentHost = await mockDeploymentHost();
 
 const {
   AgentToolReply,
@@ -29,10 +47,15 @@ const {
   CallableAgentTools,
   defineAgentTool,
   defineSignedInAgentTool,
-} = await import("./agent-tool");
-const { CustomerAgentAuthorization } = await import("@/features/account");
-const { AgentToolAdmission } = await import("./agent-tool-admission.service");
-const { answerAgentToolMcpRequest } = await import("./agent-tool-mcp-handler");
+} = await import("@deskohub/workspace-backend/features/agent-tools/agent-tool");
+const { CustomerAgentAuthorization, customerAgentClientIdSchema } =
+  await import("@/features/account");
+const { AgentToolAdmission } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-admission.service"
+);
+const { AgentToolLegacyRequests, answerAgentToolMcpRequest } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/agent-tool-mcp-handler"
+);
 const { readMcpRequest } = await import("./agent-tool-mcp-messages");
 
 const endpoint = "http://deskohub.test/api/mcp";
@@ -98,7 +121,11 @@ const documentTool = {
     ),
 };
 
-const answer = (request: Request, admitted = true) =>
+const answer = (
+  request: Request,
+  admitted = true,
+  legacy: "serve" | "reject" = "serve"
+) =>
   Effect.runPromise(
     readMcpRequest(request).pipe(
       Effect.flatMap((mcpRequest) =>
@@ -110,14 +137,20 @@ const answer = (request: Request, admitted = true) =>
         })
       ),
       Effect.provide(
-        Layer.succeed(AgentToolAdmission, {
-          isCallAllowed: () => Effect.succeed(admitted),
-        })
+        Layer.merge(
+          Layer.succeed(AgentToolAdmission, {
+            isCallAllowed: () => Effect.succeed(admitted),
+          }),
+          hostServices
+        )
       ),
       Effect.provideService(CurrentAgentTraffic, {
         category: "ai_user_agent",
         name: "claude",
-      })
+      }),
+      Effect.provideService(AgentToolLegacyRequests, legacy),
+      // Read the host settings each test sets, not the first test's.
+      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv()))
     )
   );
 
@@ -127,7 +160,13 @@ const callLegacy = (
     url = endpoint,
     origin,
     admitted,
-  }: { url?: string; origin?: string; admitted?: boolean } = {}
+    legacy,
+  }: {
+    url?: string;
+    origin?: string;
+    admitted?: boolean;
+    legacy?: "serve" | "reject";
+  } = {}
 ) =>
   answer(
     new Request(url, {
@@ -145,7 +184,8 @@ const callLegacy = (
         params: { name: "slow_echo", arguments: args },
       }),
     }),
-    admitted
+    admitted,
+    legacy
   );
 
 const readEventStreamResult = async (response: Response) => {
@@ -154,7 +194,8 @@ const readEventStreamResult = async (response: Response) => {
     .filter((line) => line.startsWith("data:"))
     .at(-1)
     ?.slice("data:".length);
-  return JSON.parse(data ?? "null")?.result as CallToolResult | undefined;
+  const message: unknown = JSON.parse(data ?? "null");
+  return Predicate.hasProperty(message, "result") ? message.result : undefined;
 };
 
 /** Connects a 2026-era client that sends `origin`, as a browser page would. */
@@ -193,6 +234,16 @@ describe("answerAgentToolMcpRequest", () => {
     expect(await readEventStreamResult(response)).toMatchObject({
       structuredContent: { seats: 3 },
     });
+    expect(interruptions).toBe(0);
+  });
+
+  test("rejects a 2025-era call where the host relays only JSON", async () => {
+    const response = await callLegacy({ seats: 3 }, { legacy: "reject" });
+
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.headers.get("content-type")).not.toContain(
+      "text/event-stream"
+    );
     expect(interruptions).toBe(0);
   });
 
@@ -289,6 +340,64 @@ describe("answerAgentToolMcpRequest", () => {
       }
     });
   }
+
+  describe("on a container", () => {
+    // The container's server sees its listen address in the request URL.
+    const listenUrl = "http://0.0.0.0:3000/api/mcp";
+    const publicOrigin = containerDeploymentHost.WORKSPACE_PUBLIC_ORIGIN;
+
+    // The MCP server reads the host settings from configuration.
+    beforeEach(() => {
+      setDeploymentHost(containerDeploymentHost);
+      Object.assign(process.env, containerDeploymentHost);
+    });
+    afterEach(() => {
+      setDeploymentHost({});
+      for (const name of Object.keys(containerDeploymentHost)) {
+        delete process.env[name];
+      }
+    });
+
+    test("serves a browser on its public origin", async () => {
+      const response = await callLegacy(
+        { seats: 2 },
+        { url: listenUrl, origin: publicOrigin }
+      );
+
+      expect(response.status).toBe(200);
+      expect(await readEventStreamResult(response)).toMatchObject({
+        structuredContent: { seats: 2 },
+      });
+    });
+
+    test("serves a client that sends no Origin", async () => {
+      const response = await callLegacy({ seats: 3 }, { url: listenUrl });
+
+      expect(response.status).toBe(200);
+      expect(await readEventStreamResult(response)).toMatchObject({
+        structuredContent: { seats: 3 },
+      });
+    });
+
+    test("rejects its listen origin and other origins", async () => {
+      for (const origin of [
+        "http://0.0.0.0:3000",
+        "https://attacker.example",
+        "null",
+        // Its public host on another scheme or port is another origin.
+        "http://workspace-public.example",
+        "https://workspace-public.example:8443",
+        "",
+      ]) {
+        const response = await callLegacy(
+          { seats: 1 },
+          { url: listenUrl, origin }
+        );
+
+        expect(response.status).toBe(403);
+      }
+    });
+  });
 
   test("rejects a browser on another of the deployment's hosts", async () => {
     const response = await callLegacy(
@@ -407,17 +516,20 @@ describe("tools a call's caller may call", () => {
         ),
         Effect.provide(
           Layer.mergeAll(
+            hostServices,
             Layer.succeed(AgentToolAdmission, {
               isCallAllowed: () => Effect.succeed(true),
             }),
-            Layer.succeed(CustomerAgentAuthorization, {
+            Layer.mock(CustomerAgentAuthorization, {
               authorize: () =>
                 Effect.succeed({
-                  accountId: "synthetic-account",
-                  clientId: "https://agent.example/client.json",
+                  accountId: customerAccountIdSchema.make("synthetic-account"),
+                  clientId: customerAgentClientIdSchema.make(
+                    "https://agent.example/client.json"
+                  ),
                   scopes: new Set(scopes),
                 }),
-            } as never)
+            })
           )
         ),
         Effect.provideService(CurrentAgentTraffic, {
@@ -426,7 +538,10 @@ describe("tools a call's caller may call", () => {
         })
       )
     );
-    return (await readEventStreamResult(response))?.structuredContent;
+    const result = await readEventStreamResult(response);
+    return Predicate.hasProperty(result, "structuredContent")
+      ? result.structuredContent
+      : undefined;
   };
 
   test("holds only the public tools without a token", async () => {

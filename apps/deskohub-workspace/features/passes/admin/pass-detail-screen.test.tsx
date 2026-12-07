@@ -1,7 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { RouteLocaleProvider } from "@/features/i18n/route-locale";
 import { orderIdSchema } from "@/features/order";
+import { RouteLocaleProvider } from "@/shared/i18n/route-locale";
 import { plainDateStringSchema } from "@/shared/utils/temporal";
 import type { AdminPassDetail } from "./pass-reads";
 
@@ -41,7 +41,7 @@ const detail: AdminPassDetail & {
   paymentState: "not_started",
   fulfillmentState: "not_started",
   activePaymentAttemptId: null,
-  createdAt: Temporal.Instant.from("2026-10-01T12:00:00Z"),
+  createdAt: "2026-10-01T12:00:00Z",
   paidAt: null,
   coffee: false,
   monitor: null,

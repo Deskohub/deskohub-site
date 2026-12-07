@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import {
   type AudienceAttribute,
   audienceAttributeCatalogue,
@@ -16,7 +17,10 @@ import {
   appendFilter,
   asRootGroup,
   type DatePeriodKind,
+  editedCountCondition,
+  editedDateCondition,
   newCondition,
+  newConditionFrom,
   newNestedGroup,
   removeFilterAt,
   replaceFilterAt,
@@ -26,9 +30,9 @@ import {
 
 const decodeFilter = Schema.decodeUnknownSync(audienceFilterSchema);
 
-const attributes = Object.keys(
-  audienceAttributeCatalogue
-) as AudienceAttribute[];
+const attributes = Object.values(audienceAttributeCatalogue).map(
+  ({ attribute }) => attribute
+);
 
 const emptyRoot: AudienceFilterGroup = {
   _tag: "Group",
@@ -71,7 +75,8 @@ describe("nested groups", () => {
       appendFilter(emptyRoot, newCondition("locale")),
       newNestedGroup(emptyRoot)
     );
-    const nested = withGroup.filters[1] as AudienceFilterGroup;
+    const nested = withGroup.filters[1];
+    assert(nested?._tag === "Group");
     const filledNested = appendFilter(
       appendFilter(nested, tagged("coworker")),
       tagged("rpg")
@@ -85,9 +90,9 @@ describe("nested groups", () => {
     });
 
     const trimmed = replaceFilterAt(root, 1, removeFilterAt(filledNested, 0));
-    expect((trimmed.filters[1] as AudienceFilterGroup).filters).toEqual([
-      tagged("rpg"),
-    ]);
+    const trimmedNested = trimmed.filters[1];
+    assert(trimmedNested?._tag === "Group");
+    expect(trimmedNested.filters).toEqual([tagged("rpg")]);
     expect(removeFilterAt(trimmed, 1).filters).toEqual([
       newCondition("locale"),
     ]);
@@ -195,5 +200,101 @@ describe("the attribute catalogue in the builder", () => {
       if (placeholders.has(attribute)) expect(decode).toThrow();
       else expect(decode()).toEqual(newCondition(attribute));
     }
+  });
+});
+
+describe("newCondition", () => {
+  test("starts every attribute from its own entry's defaults", () => {
+    for (const attribute of attributes) {
+      expect(newCondition(attribute)).toEqual(
+        newConditionFrom(audienceAttributeCatalogue[attribute])
+      );
+    }
+  });
+
+  test("keeps the empty placeholder values the operator fills", () => {
+    expect(newCondition("dotyposTags")).toMatchObject({ value: [] });
+    expect(newCondition("discountGroup")).toMatchObject({ value: [] });
+  });
+});
+
+describe("editedCountCondition", () => {
+  const reservations = newConditionFrom(
+    audienceAttributeCatalogue.reservationCount
+  );
+  const emails = newConditionFrom(
+    audienceAttributeCatalogue.campaignEmailCount
+  );
+
+  test("keeps an edit of the attribute's own params, in the order emitted", () => {
+    const edited = {
+      ...reservations,
+      params: { ...reservations.params, status: "complete", stay: "day" },
+    };
+    const kept = editedCountCondition("reservationCount", edited);
+    expect(kept).toEqual(edited);
+    expect(Object.keys(kept ?? {})).toEqual(Object.keys(edited));
+  });
+
+  test("keeps an unfinished comparison the form reports later", () => {
+    const edited = { ...reservations, operator: "lt" as const, value: -1 };
+    expect(editedCountCondition("reservationCount", edited)).toEqual(edited);
+  });
+
+  test("refuses another attribute's condition", () => {
+    expect(editedCountCondition("reservationCount", emails)).toBeUndefined();
+  });
+
+  test("refuses a choice the attribute doesn't offer", () => {
+    expect(
+      editedCountCondition("reservationCount", {
+        ...reservations,
+        params: { ...reservations.params, dateBasis: "purchase" },
+      })
+    ).toBeUndefined();
+    expect(
+      editedCountCondition("campaignEmailCount", {
+        ...emails,
+        params: { ...emails.params, purpose: "visit" },
+      })
+    ).toBeUndefined();
+  });
+
+  test("refuses a product filter on an attribute without one", () => {
+    expect(
+      editedCountCondition("campaignEmailCount", {
+        ...emails,
+        params: {
+          ...emails.params,
+          product: { family: "cowork", properties: [] },
+        },
+      })
+    ).toBeUndefined();
+  });
+});
+
+describe("editedDateCondition", () => {
+  const lastVisit = newConditionFrom(audienceAttributeCatalogue.lastVisit);
+  const accountCreated = newConditionFrom(
+    audienceAttributeCatalogue.accountCreated
+  );
+  const product = { family: "cowork" as const, properties: [] };
+
+  test("keeps an edit of the attribute's own condition", () => {
+    const edited = { ...lastVisit, params: { product } };
+    expect(editedDateCondition("lastVisit", edited)).toEqual(edited);
+  });
+
+  test("refuses another attribute's condition", () => {
+    expect(editedDateCondition("lastVisit", accountCreated)).toBeUndefined();
+  });
+
+  test("refuses a product filter on an attribute without one", () => {
+    expect(
+      editedDateCondition("accountCreated", {
+        ...accountCreated,
+        params: { product },
+      })
+    ).toBeUndefined();
   });
 });

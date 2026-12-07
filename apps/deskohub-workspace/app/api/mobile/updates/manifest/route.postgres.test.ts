@@ -2,11 +2,12 @@ import "@/shared/testing/workspace-test-env";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { createVerify, randomUUID } from "node:crypto";
-import { parseDictionary } from "structured-headers";
 import type {
   MobileUpdatePlatform,
   MobileUpdatePublication,
-} from "@/features/mobile-updates/mobile-update-publication";
+} from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import { parseMultipartMixed } from "@deskohub/workspace-domain/shared/utils/multipart-mixed";
+import { parseDictionary } from "structured-headers";
 import {
   publishRequest,
   resetMobileUpdatesSecrets,
@@ -16,7 +17,6 @@ import {
   unsetMobileUpdatesSecret,
 } from "@/features/mobile-updates/mobile-update-routes.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { parseMultipartMixed } from "@/shared/utils/multipart-mixed";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 const { POST } = await import("../route");

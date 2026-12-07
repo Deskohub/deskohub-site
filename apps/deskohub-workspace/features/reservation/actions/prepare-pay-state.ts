@@ -20,13 +20,43 @@ import {
   prepareWorkspacePayState,
   ReservationBooking,
 } from "@/features/reservation/backend/reservation-booking.service";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
+import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
-import { preparePayStateSchema } from "./prepare-pay-state.schema";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
+import {
+  type PreparePayStateInput,
+  preparePayStateSchema,
+} from "./prepare-pay-state.schema";
 import { getPreparePayStateDeadline } from "./prepare-pay-state-deadline";
 import {
   toReservationFormError,
   verifyReservationFormHuman,
 } from "./prepare-pay-state-form";
+import { preparePayStateRemotely } from "./prepare-pay-state-transport.server";
+
+const releaseGates = Layer.mergeAll(
+  ReferralReleaseGateRequest,
+  CoworkPassesReleaseGate.Live,
+  OfficeReleaseGate.Live,
+  TeamTableReleaseGate.Live,
+  OvernightStayReleaseGate.Live
+);
+const localBooking = RememberedReferral.Cookies.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      ReservationBooking.Live,
+      ReferralService.Live,
+      CustomerAccountSections.Live,
+      CurrentCustomerAccount.Live,
+      CustomerAccountContactService.Live
+    )
+  ),
+  Layer.provideMerge(releaseGates),
+  Layer.provide(WorkspaceDatabase.Default),
+  Layer.provide(VercelQueuePublisher)
+);
 
 const preparePayStateAction = defineWorkspaceAction(
   {
@@ -35,55 +65,59 @@ const preparePayStateAction = defineWorkspaceAction(
     deadline: getPreparePayStateDeadline(env.VERCEL_ENV),
     schema: preparePayStateSchema,
   },
-  (input) =>
-    verifyReservationFormHuman(input.locale).pipe(
-      Effect.andThen(
-        Effect.gen(function* () {
-          const { siteToolEntryPackQuote, ...submission } = input;
-          if (
-            (siteToolEntryPackQuote && !submission.entryPackId) ||
-            (submission.entryPackId && !(yield* CoworkPassesReleaseGate.isOpen))
-          ) {
-            return yield* new EntryPackUnavailableError({});
-          }
-          return yield* prepareWorkspacePayState({
-            ...submission,
-            ...(siteToolEntryPackQuote && { requireEntryPackQuote: true }),
-          });
-        }).pipe(
-          Effect.catchTag("EntryPackUnavailableError", () =>
-            Effect.succeed({
-              status: "error" as const,
-              reason: "entry_pack_unavailable" as const,
+  Effect.fnUntraced(
+    function* (input: PreparePayStateInput) {
+      yield* verifyReservationFormHuman(input.locale);
+      const { siteToolEntryPackQuote, ...submission } = input;
+      if (siteToolEntryPackQuote && !submission.entryPackId) {
+        return yield* new EntryPackUnavailableError({});
+      }
+      const booking = {
+        ...submission,
+        ...(siteToolEntryPackQuote && { requireEntryPackQuote: true as const }),
+      };
+      const backend = yield* checkoutBackend.pipe(
+        Effect.mapError(
+          (cause) =>
+            new PublicSafeActionError({
               message: m.reservationErrorMessage({}, { locale: input.locale }),
+              cause,
             })
-          ),
-          Effect.mapError(toReservationFormError(input))
         )
-      ),
-      Effect.provide(
-        RememberedReferral.Cookies.pipe(
-          Layer.provideMerge(
-            Layer.mergeAll(
-              ReservationBooking.Live,
-              ReferralService.Live,
-              CustomerAccountSections.Live,
-              CurrentCustomerAccount.Live,
-              CustomerAccountContactService.Live
-            )
-          ),
-          Layer.provideMerge(
-            Layer.mergeAll(
-              ReferralReleaseGateRequest,
-              CoworkPassesReleaseGate.Live,
-              OfficeReleaseGate.Live,
-              OvernightStayReleaseGate.Live
-            )
-          ),
-          Layer.provide(WorkspaceDatabase.Default)
+      );
+      if (backend.transport !== "local") {
+        return yield* preparePayStateRemotely(booking, backend.preview).pipe(
+          Effect.provide(releaseGates)
+        );
+      }
+      return yield* Effect.gen(function* () {
+        if (
+          submission.entryPackId &&
+          !(yield* CoworkPassesReleaseGate.isOpen)
+        ) {
+          return yield* new EntryPackUnavailableError({});
+        }
+        return yield* prepareWorkspacePayState(booking);
+      }).pipe(
+        Effect.provide(localBooking),
+        Effect.mapError((error) =>
+          error instanceof EntryPackUnavailableError
+            ? error
+            : toReservationFormError(input)(error)
+        )
+      );
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.catchTag("EntryPackUnavailableError", () =>
+          Effect.succeed({
+            status: "error" as const,
+            reason: "entry_pack_unavailable" as const,
+            message: m.reservationErrorMessage({}, { locale: input.locale }),
+          })
         )
       )
-    )
+  )
 );
 
 export const preparePayState: typeof preparePayStateAction = async (

@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import { nativeApp } from "@/features/account/backend/auth/native-app";
+import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
 import {
   createInstallEnvironment,
   type InstallBrowser,
@@ -23,9 +23,10 @@ const fakeBrowser = ({
 }) =>
   Object.assign(new EventTarget(), {
     navigator,
-    document: Object.assign(new EventTarget(), {
-      visibilityState: "visible" as DocumentVisibilityState,
-    }),
+    document: Object.assign<
+      EventTarget,
+      { visibilityState: DocumentVisibilityState }
+    >(new EventTarget(), { visibilityState: "visible" }),
     matchMedia: (query: string) => ({
       matches: query === "(display-mode: standalone)" && displayModeStandalone,
     }),

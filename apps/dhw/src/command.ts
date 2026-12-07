@@ -23,6 +23,7 @@ import {
   type AdministrationReservationAccessMutationType,
   AdministrationReservationAuditQuery,
   type AdministrationReservationAuthorType,
+  AdministrationReservationFamily,
   AdministrationReservationListStatusFilter,
   type AdministrationReservationProductDetailsBackfillBatchType,
   AdministrationReservationQuery,
@@ -229,7 +230,7 @@ const reservationsListCommand = Command.make(
         "Reservation status. Use needs_attention for refunds owed or failing withdrawal settlements."
       )
     ),
-    type: Flag.Literals("type", ["cowork", "meeting-room", "office"]).pipe(
+    type: Flag.Literals("type", AdministrationReservationFamily.literals).pipe(
       Flag.optional,
       Flag.withDescription("Reservation type")
     ),
@@ -627,6 +628,27 @@ const reservationsRetryAccessCommand = Command.make(
     })
 ).pipe(Command.withDescription("Retry definitively failed access issuance"));
 
+const reservationsRefreshAccessCommand = Command.make(
+  "refresh-access",
+  {
+    reservationId: Argument.String("reservation-id").pipe(
+      Argument.withSchema(AdministrationWorkspaceReservationId)
+    ),
+    yes: confirmationFlag,
+  },
+  ({ reservationId, yes }) =>
+    runConfirmedReservationAccessMutation({
+      confirmation: `Refresh issued access for ${reservationId} using the current booking times?`,
+      mutation: { kind: "reissue" },
+      reservationId,
+      yes,
+    })
+).pipe(
+  Command.withDescription(
+    "Refresh issued access using the current booking times"
+  )
+);
+
 const reservationsReconcileAccessCommand = Command.make(
   "reconcile-access",
   {
@@ -744,6 +766,7 @@ const reservationsCommand = Command.make("reservations").pipe(
     reservationsRetryWithdrawalCommand,
     reservationsBackfillProductDetailsCommand,
     reservationsRetryAccessCommand,
+    reservationsRefreshAccessCommand,
     reservationsReconcileAccessCommand,
   ])
 );
@@ -1653,6 +1676,7 @@ const discountDefinitionFlags = {
     ["cowork:reserved-desk", { kind: "cowork", tier: "reserved-desk" }],
     ["meeting-room", { kind: "meeting-room" }],
     ["office", { kind: "office" }],
+    ["table", { kind: "table" }],
   ] as const).pipe(
     Flag.atLeast(1),
     Flag.withDescription(

@@ -1,12 +1,14 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { formatCurrencyAmount } from "@deskohub/i18n/currency";
+import type { AgentToolErrorResult } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
+import { withMeetingRoomEarlySetup } from "@deskohub/workspace-domain/features/reservation/meeting-room-early-setup-link";
 import { Cause, Match, Option } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { type Locale, m } from "@/features/i18n";
-import { withMeetingRoomEarlySetup } from "@/features/reservation/meeting-room-early-setup-link";
 import { Button } from "@/shared/components/ui/button";
+import { Checkbox } from "@/shared/components/ui/checkbox";
 import { ChoiceCard } from "@/shared/components/ui/choice-card";
 import {
   Form,
@@ -14,11 +16,12 @@ import {
   FormField,
   FormItem,
   FormLabel,
-  FormMessage,
 } from "@/shared/components/ui/form";
-import { Input } from "@/shared/components/ui/input";
 import { SegmentedControl } from "@/shared/components/ui/segmented-control";
-import type { AgentToolErrorResult } from "../agent-tool-error";
+import {
+  ThemedFormMessage,
+  ThemedInput,
+} from "@/shared/components/ui/themed-view-controls";
 import type { AgentToolMoney } from "../agent-tool-money";
 import type { CheckAvailabilityResult } from "../check-availability.schema";
 import type { GetQuoteResult } from "../get-quote.schema";
@@ -28,9 +31,11 @@ import {
   type BookingDraftSchema,
   type BookingSelection,
   type BookingStart,
+  type BookingTableSlotSelection,
   getBookingFamilies,
   getFamilyOfferings,
   getInitialDraft,
+  getTeamTableOfferings,
   makeBookingDraftSchema,
 } from "./booking-draft";
 import type { BookingRequestFailed, BookingToolFailed } from "./booking-host";
@@ -48,6 +53,10 @@ type BookingFailure = BookingToolFailed | BookingRequestFailed;
 type BookingFormProps = {
   readonly start: BookingStart;
   readonly check: AsyncResult.AsyncResult<BookingCheck, BookingFailure>;
+  readonly tableSlots: AsyncResult.AsyncResult<
+    CheckAvailabilityResult,
+    BookingFailure
+  >;
   readonly reservation: AsyncResult.AsyncResult<
     StartReservationResult,
     BookingFailure
@@ -58,6 +67,8 @@ type BookingFormProps = {
   readonly onSelectionChange: () => void;
   /** Called with the tool arguments when the selection is valid. */
   readonly onCheck: (selection: BookingSelection) => void;
+  readonly onFindTableTimes: (selection: BookingTableSlotSelection) => void;
+  readonly onTableDateOrSizeChange: () => void;
   /** Called with the quoted selection and the customer's early-setup choice. */
   readonly onReserve: (
     selection: BookingSelection,
@@ -142,8 +153,11 @@ export function BookingForm({
   linkFailed,
   onSelectionChange,
   onCheck,
+  onFindTableTimes,
+  onTableDateOrSizeChange,
   onReserve,
   onOpenLink,
+  tableSlots,
 }: BookingFormProps) {
   const { locale } = start;
   const draft = useBookingDraftForm(start, onSelectionChange);
@@ -160,8 +174,11 @@ export function BookingForm({
         check={check}
         draft={draft}
         onCheck={onCheck}
+        onFindTableTimes={onFindTableTimes}
         onSelectionChange={onSelectionChange}
+        onTableDateOrSizeChange={onTableDateOrSizeChange}
         start={start}
+        tableSlots={tableSlots}
       />
       <BookingCheckStatus
         check={check}
@@ -173,6 +190,7 @@ export function BookingForm({
       />
       <BookingAlerts
         check={check}
+        tableSlots={draft.family === "table" ? tableSlots : undefined}
         linkFailed={linkFailed}
         locale={locale}
         reservation={reservation}
@@ -253,17 +271,65 @@ function BookingSelectionFields({
   check,
   draft,
   onCheck,
+  onFindTableTimes,
   onSelectionChange,
+  onTableDateOrSizeChange,
   start,
+  tableSlots,
 }: {
   readonly check: BookingCheckResult;
   readonly draft: BookingDraftForm;
   readonly onCheck: BookingFormProps["onCheck"];
+  readonly onFindTableTimes: BookingFormProps["onFindTableTimes"];
   readonly onSelectionChange: () => void;
+  readonly onTableDateOrSizeChange: () => void;
   readonly start: BookingStart;
+  readonly tableSlots: BookingFormProps["tableSlots"];
 }) {
   const { locale } = start;
   const { form, family } = draft;
+  const [date, tableSeats] = useWatch({
+    control: form.control,
+    name: ["date", "tableSeats"],
+  });
+  const slotResponse =
+    AsyncResult.isSuccess(tableSlots) && !AsyncResult.isWaiting(tableSlots)
+      ? tableSlots.value.table
+      : undefined;
+  const slots =
+    slotResponse?.date === date && String(slotResponse.seats) === tableSeats
+      ? slotResponse
+      : undefined;
+  const changeDateOrSize = () => {
+    form.setValue("tableStartTime", "");
+    form.setValue("tableEndTime", "");
+    onTableDateOrSizeChange();
+    onSelectionChange();
+  };
+  const checkSelection = (selection: BookingSelection) => {
+    if (selection.family === "table") {
+      const start = slots?.availableEndsByStart.find(
+        ({ startTime }) => startTime === selection.start_time
+      );
+      if (!start) {
+        form.setError(
+          "tableStartTime",
+          { message: m.bookingWidgetStartTimeRequired({}, { locale }) },
+          { shouldFocus: true }
+        );
+        return;
+      }
+      if (!start.endTimes.includes(selection.end_time)) {
+        form.setError(
+          "tableEndTime",
+          { message: m.bookingWidgetEndTimeRequired({}, { locale }) },
+          { shouldFocus: true }
+        );
+        return;
+      }
+    }
+    onCheck(selection);
+  };
   return (
     // Not a form element: hosts sandbox the view without `allow-forms`, so
     // the browser blocks a submission before its submit event.
@@ -291,19 +357,31 @@ function BookingSelectionFields({
         )}
         <ScheduleFields
           draft={draft}
+          onDateChange={changeDateOrSize}
           onSelectionChange={onSelectionChange}
           start={start}
         />
-        <Button
-          onClick={form.handleSubmit(
-            (selection) => onCheck(selection),
-            () => onSelectionChange()
-          )}
-          pending={AsyncResult.isWaiting(check)}
-          type="button"
-        >
-          {m.bookingWidgetCheck({}, { locale })}
-        </Button>
+        {family === "table" && (
+          <TeamTableSchedule
+            draft={draft}
+            onChangeTime={onSelectionChange}
+            onChangeSize={changeDateOrSize}
+            onFindTimes={onFindTableTimes}
+            slots={slots}
+            slotsPending={AsyncResult.isWaiting(tableSlots)}
+            start={start}
+          />
+        )}
+        {(family !== "table" ||
+          (slots && slots.availableStarts.length > 0)) && (
+          <Button
+            onClick={form.handleSubmit(checkSelection, onSelectionChange)}
+            pending={AsyncResult.isWaiting(check)}
+            type="button"
+          >
+            {m.bookingWidgetCheck({}, { locale })}
+          </Button>
+        )}
       </div>
     </Form>
   );
@@ -335,11 +413,14 @@ function FamilyField({ draft, locale, offerings }: DraftFieldProps) {
             }}
             options={getBookingFamilies(offerings).map((value) => ({
               value,
-              label: {
-                cowork: m.bookingWidgetFamilyCowork,
-                "meeting-room": m.bookingWidgetFamilyMeetingRoom,
-                office: m.bookingWidgetFamilyOffice,
-              }[value]({}, { locale }),
+              label:
+                value === "table"
+                  ? (getFamilyOfferings(offerings, value)[0]?.name ?? value)
+                  : {
+                      cowork: m.bookingWidgetFamilyCowork,
+                      "meeting-room": m.bookingWidgetFamilyMeetingRoom,
+                      office: m.bookingWidgetFamilyOffice,
+                    }[value]({}, { locale }),
             }))}
             value={field.value}
           />
@@ -403,10 +484,12 @@ function DurationField({ draft, locale, offerings }: DraftFieldProps) {
 /** The date and the family's time, length or seat fields. */
 function ScheduleFields({
   draft: { duration, family, form },
+  onDateChange,
   onSelectionChange,
   start,
 }: {
   readonly draft: BookingDraftForm;
+  readonly onDateChange: () => void;
   readonly onSelectionChange: () => void;
   readonly start: BookingStart;
 }) {
@@ -424,14 +507,13 @@ function ScheduleFields({
                 : m.bookingWidgetDateLabel({}, { locale })}
             </FormLabel>
             <FormControl>
-              <Input
+              <ThemedInput
                 {...field}
                 min={start.today}
                 onChange={(event) => {
                   field.onChange(event);
-                  onSelectionChange();
+                  onDateChange();
                 }}
-                className="bg-surface"
                 type="date"
                 variant={fieldState.invalid ? "error" : "default"}
               />
@@ -450,13 +532,12 @@ function ScheduleFields({
                 {m.bookingWidgetStartTimeLabel({}, { locale })}
               </FormLabel>
               <FormControl>
-                <Input
+                <ThemedInput
                   {...field}
                   onChange={(event) => {
                     field.onChange(event);
                     onSelectionChange();
                   }}
-                  className="bg-surface"
                   step={3600}
                   type="time"
                   variant={fieldState.invalid ? "error" : "default"}
@@ -482,9 +563,8 @@ function ScheduleFields({
               <FormItem>
                 <FormLabel>{label({}, { locale })}</FormLabel>
                 <FormControl>
-                  <Input
+                  <ThemedInput
                     {...field}
-                    className="bg-surface"
                     inputMode="numeric"
                     min={1}
                     onChange={(event) => {
@@ -501,6 +581,175 @@ function ScheduleFields({
           />
         ))}
     </div>
+  );
+}
+
+function TeamTableSchedule({
+  draft: { form },
+  start: { locale, offerings },
+  onChangeSize,
+  onChangeTime,
+  onFindTimes,
+  slots,
+  slotsPending,
+}: {
+  readonly draft: BookingDraftForm;
+  readonly start: BookingStart;
+  readonly onChangeSize: () => void;
+  readonly onChangeTime: () => void;
+  readonly onFindTimes: BookingFormProps["onFindTableTimes"];
+  readonly slots: CheckAvailabilityResult["table"];
+  readonly slotsPending: boolean;
+}) {
+  const starts = slots?.availableStarts ?? [];
+  const startTime = useWatch({ control: form.control, name: "tableStartTime" });
+  const ends =
+    slots?.availableEndsByStart.find((entry) => entry.startTime === startTime)
+      ?.endTimes ?? [];
+  const findTimes = async () => {
+    if (!(await form.trigger(["date", "tableSeats"], { shouldFocus: true })))
+      return;
+    onChangeTime();
+    onFindTimes({
+      family: "table",
+      date: form.getValues("date"),
+      seats: Number(form.getValues("tableSeats")),
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <FormField
+        control={form.control}
+        name="tableSeats"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>
+              {m.bookingWidgetTableSizeLabel({}, { locale })}
+            </FormLabel>
+            <FormControl>
+              <select
+                {...field}
+                className="h-10 w-full rounded-md border border-input bg-surface px-3"
+                onChange={(event) => {
+                  field.onChange(event);
+                  onChangeSize();
+                }}
+              >
+                <option disabled value="">
+                  {m.bookingWidgetTableSizeRequired({}, { locale })}
+                </option>
+                {getTeamTableOfferings(offerings).map(
+                  ({ seats, advertised_price }) => (
+                    <option key={seats} value={seats}>
+                      {seats} ·{" "}
+                      {m.bookingWidgetPriceForOneHour(
+                        { price: formatMoney(advertised_price, locale) },
+                        { locale }
+                      )}
+                    </option>
+                  )
+                )}
+              </select>
+            </FormControl>
+            <FieldMessage />
+          </FormItem>
+        )}
+      />
+      <Button
+        onClick={() => void findTimes()}
+        pending={slotsPending}
+        type="button"
+        variant="secondary"
+      >
+        {m.bookingWidgetFindTimes({}, { locale })}
+      </Button>
+      <div className="text-sm" role="status">
+        {slotsPending && m.bookingWidgetChecking({}, { locale })}
+        {slots &&
+          !slotsPending &&
+          starts.length === 0 &&
+          m.bookingWidgetNotAvailable({}, { locale })}
+      </div>
+      {starts.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TableTimeField
+            draft={form}
+            label={m.bookingWidgetStartTimeLabel({}, { locale })}
+            name="tableStartTime"
+            onChange={() => {
+              form.setValue("tableEndTime", "");
+              onChangeTime();
+            }}
+            placeholder={m.bookingWidgetStartTimeRequired({}, { locale })}
+            times={starts}
+          />
+          <TableTimeField
+            draft={form}
+            label={m.bookingWidgetEndTimeLabel({}, { locale })}
+            name="tableEndTime"
+            onChange={onChangeTime}
+            placeholder={m.bookingWidgetEndTimeRequired({}, { locale })}
+            timeLabel={(time) =>
+              time <= startTime
+                ? m.bookingWidgetNextDayTime({ time }, { locale })
+                : time
+            }
+            times={ends}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TableTimeField({
+  draft,
+  label,
+  name,
+  onChange,
+  placeholder,
+  timeLabel,
+  times,
+}: {
+  readonly draft: BookingDraftForm["form"];
+  readonly label: string;
+  readonly name: "tableStartTime" | "tableEndTime";
+  readonly onChange: () => void;
+  readonly placeholder: string;
+  readonly timeLabel?: (time: string) => string;
+  readonly times: readonly string[];
+}) {
+  return (
+    <FormField
+      control={draft.control}
+      name={name}
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{label}</FormLabel>
+          <FormControl>
+            <select
+              {...field}
+              className="h-10 w-full rounded-md border border-input bg-surface px-3"
+              disabled={times.length === 0}
+              onChange={(event) => {
+                field.onChange(event);
+                onChange();
+              }}
+              value={times.includes(field.value) ? field.value : ""}
+            >
+              <option value="">{placeholder}</option>
+              {times.map((time) => (
+                <option key={time} value={time}>
+                  {timeLabel?.(time) ?? time}
+                </option>
+              ))}
+            </select>
+          </FormControl>
+          <FieldMessage />
+        </FormItem>
+      )}
+    />
   );
 }
 
@@ -572,16 +821,21 @@ function BookingAlerts({
   linkFailed,
   locale,
   reservation,
+  tableSlots,
 }: {
   readonly check: BookingCheckResult;
   readonly linkFailed: boolean;
   readonly locale: Locale;
   readonly reservation: BookingReservationResult;
+  readonly tableSlots: BookingFormProps["tableSlots"] | undefined;
 }) {
   return (
     <div className="space-y-2 text-sm text-burned-orange-ink" role="alert">
       {AsyncResult.isFailure(check) && (
         <p>{getFailureMessage(check.cause, locale)}</p>
+      )}
+      {tableSlots && AsyncResult.isFailure(tableSlots) && (
+        <p>{getFailureMessage(tableSlots.cause, locale)}</p>
       )}
       {AsyncResult.isFailure(reservation) && (
         <>
@@ -796,16 +1050,17 @@ function EarlySetupChoice({
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
   const reasonId = useId();
+  const checkboxId = useId();
 
   return (
     <div className="space-y-1">
-      <ChoiceCard align="center" tone="neutral">
-        <input
+      <ChoiceCard align="center" htmlFor={checkboxId} tone="neutral">
+        <Checkbox
           aria-describedby={available ? undefined : reasonId}
           checked={checked}
           disabled={disabled || !available}
-          onChange={(event) => onCheckedChange(event.target.checked)}
-          type="checkbox"
+          id={checkboxId}
+          onCheckedChange={(value) => onCheckedChange(value === true)}
         />
         <span className="text-sm font-medium">
           {m.reservationMeetingRoomEarlySetupLabel({}, { locale })}
@@ -878,7 +1133,7 @@ function OfferingChoices({
 
 /** A field's validation message, in the view's small alert style. */
 function FieldMessage() {
-  return <FormMessage className="text-xs text-burned-orange-ink" />;
+  return <ThemedFormMessage />;
 }
 
 /**

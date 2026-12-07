@@ -1,11 +1,17 @@
 "use client";
 
+import {
+  customerAvatarMaxUploadBytes,
+  customerAvatarMediaTypes,
+} from "@deskohub/workspace-customer-api";
 import { Camera, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type ChangeEvent, useRef, useState, useTransition } from "react";
 import {
   type CustomerAvatarMutationResult,
   type CustomerAvatarView,
+  commitCustomerAvatarUpload,
+  prepareCustomerAvatarUpload,
   removeCustomerAvatar,
   uploadCustomerAvatar,
 } from "@/features/account/avatar-actions";
@@ -19,6 +25,32 @@ type AvatarStatus =
   | { readonly kind: "succeeded"; readonly message: string }
   | { readonly kind: "failed"; readonly message: string };
 
+type AvatarUploadTicket = {
+  readonly token: string;
+  readonly url: string;
+  readonly fields: Readonly<Record<string, string>>;
+};
+
+const acceptedMediaTypes: ReadonlySet<string> = new Set(
+  customerAvatarMediaTypes
+);
+
+/**
+ * The input policy the browser can check before uploading directly; the
+ * provider's conversion and the commit check enforce the rest.
+ */
+const directUploadRejection = (
+  file: File
+): CustomerAvatarMutationResult | undefined => {
+  if (!acceptedMediaTypes.has(file.type)) {
+    return { status: "rejected", reason: "unsupported-format" };
+  }
+  if (file.size > customerAvatarMaxUploadBytes) {
+    return { status: "rejected", reason: "file-too-large" };
+  }
+  return undefined;
+};
+
 /*
  * Owns the profile avatar media and its independent mutations. Upload and
  * remove run as their own Server Action calls with their own FormData, so
@@ -27,11 +59,17 @@ type AvatarStatus =
  */
 export function AvatarControl({
   avatar,
+  directUpload = false,
   firstName,
   lastName,
   locale,
 }: {
   readonly avatar: CustomerAvatarView | null;
+  /**
+   * The image goes straight to the media provider with signed parameters,
+   * then a commit action makes it the avatar.
+   */
+  readonly directUpload?: boolean;
   readonly firstName: string;
   readonly lastName: string | null;
   readonly locale: Locale;
@@ -121,6 +159,56 @@ export function AvatarControl({
     onTransportError: () =>
       reportFailure(m.accountProfileAvatarErrorGeneric({}, { locale })),
   });
+  const commit = useWorkspaceAction(commitCustomerAvatarUpload, {
+    onSuccess: ({ data }) => {
+      if (data) handleOutcome(data);
+    },
+    onError: () =>
+      reportFailure(m.accountProfileAvatarErrorGeneric({}, { locale })),
+    onTransportError: () =>
+      reportFailure(m.accountProfileAvatarErrorGeneric({}, { locale })),
+  });
+  const pendingFile = useRef<File | null>(null);
+  const [sendingDirect, setSendingDirect] = useState(false);
+
+  // The provider rejects an image it can't convert with a client error; any
+  // other failure may succeed on retry.
+  const sendDirect = async (ticket: AvatarUploadTicket, file: File) => {
+    setSendingDirect(true);
+    const body = new FormData();
+    for (const [name, value] of Object.entries(ticket.fields)) {
+      body.set(name, value);
+    }
+    body.set("file", file);
+    try {
+      const response = await fetch(ticket.url, { method: "POST", body });
+      if (response.ok) {
+        commit.execute({ token: ticket.token });
+      } else {
+        handleOutcome(
+          response.status >= 400 && response.status < 500
+            ? { status: "rejected", reason: "undecodable-image" }
+            : { status: "retryable" }
+        );
+      }
+    } catch {
+      handleOutcome({ status: "retryable" });
+    } finally {
+      setSendingDirect(false);
+    }
+  };
+
+  const prepare = useWorkspaceAction(prepareCustomerAvatarUpload, {
+    onSuccess: ({ data }) => {
+      const file = pendingFile.current;
+      pendingFile.current = null;
+      if (data && file) void sendDirect(data, file);
+    },
+    onError: () =>
+      reportFailure(m.accountProfileAvatarErrorGeneric({}, { locale })),
+    onTransportError: () =>
+      reportFailure(m.accountProfileAvatarErrorGeneric({}, { locale })),
+  });
   const remove = useWorkspaceAction(removeCustomerAvatar, {
     onSuccess: ({ data }) => {
       if (data) handleOutcome(data);
@@ -131,9 +219,18 @@ export function AvatarControl({
       reportFailure(m.accountProfileAvatarErrorGeneric({}, { locale })),
   });
 
-  const isPending = upload.isExecuting || remove.isExecuting;
+  const isPending =
+    upload.isExecuting ||
+    remove.isExecuting ||
+    prepare.isExecuting ||
+    commit.isExecuting ||
+    sendingDirect;
 
-  const serverError = upload.result.serverError ?? remove.result.serverError;
+  const serverError =
+    upload.result.serverError ??
+    remove.result.serverError ??
+    prepare.result.serverError ??
+    commit.result.serverError;
 
   // Beginning any new mutation clears both stored action results so a
   // previous action's serverError can never mask a later action's outcome,
@@ -141,6 +238,8 @@ export function AvatarControl({
   const beginMutation = () => {
     upload.reset();
     remove.reset();
+    prepare.reset();
+    commit.reset();
     setStatus({ kind: "idle" });
   };
 
@@ -155,6 +254,16 @@ export function AvatarControl({
     event.target.value = "";
     if (!file) return;
     beginMutation();
+    if (directUpload) {
+      const rejection = directUploadRejection(file);
+      if (rejection) {
+        handleOutcome(rejection);
+        return;
+      }
+      pendingFile.current = file;
+      prepare.execute(undefined);
+      return;
+    }
     const formData = new FormData();
     formData.set("file", file);
     upload.execute(formData);
@@ -213,7 +322,7 @@ export function AvatarControl({
             : m.accountProfileAvatarRemove({}, { locale })}
         </Button>
       )}
-      <p className="max-w-48 text-xs leading-4 text-[#52647c]">
+      <p className="max-w-48 text-xs leading-4 text-ink-quiet">
         {m.accountProfileAvatarHint({}, { locale })}
       </p>
       <AvatarStatusRegion
@@ -308,7 +417,7 @@ function AvatarStatusRegion({
   return (
     <div aria-live="polite" className="min-h-5 text-sm" role="status">
       {message && (
-        <p className={failed ? "text-red-700" : "text-emerald-800"}>
+        <p className={failed ? "text-account-danger" : "text-success-ink"}>
           {message}
         </p>
       )}

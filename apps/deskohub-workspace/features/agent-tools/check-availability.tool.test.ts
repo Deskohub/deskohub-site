@@ -1,19 +1,26 @@
 import "@/shared/testing/workspace-test-env";
 import { describe, expect, test } from "bun:test";
-import { Effect, type Schema } from "effect";
+import { meetingRoomSelectionLink } from "@deskohub/workspace-domain/features/reservation/meeting-room-selection-link";
+import { Effect, Layer, type Schema } from "effect";
 import { m } from "@/features/i18n";
-import { meetingRoomSelectionLink } from "@/features/reservation/meeting-room-selection-link";
+import {
+  TeamTableAvailabilityClosed,
+  WorkspaceAvailabilityService,
+} from "@/features/reservation/backend/workspace-availability.service";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
-import type { CheckAvailabilityResult } from "./check-availability.schema";
+import { checkAvailabilityResultSchema } from "./check-availability.schema";
 
 const {
+  agentToolResultOf,
   agentToolTestOfficeSeats,
   makeAgentToolTestServices,
   makeTestOccupancy,
   workspaceDateFromToday,
   workspaceInstantToday,
 } = await import("./agent-tools.test-utils");
-const { checkAvailabilityTool } = await import("./check-availability.tool");
+const { checkAvailabilityTool } = await import(
+  "@deskohub/workspace-backend/features/agent-tools/check-availability.tool"
+);
 
 const checkAvailability = (
   args: Schema.Json,
@@ -26,7 +33,8 @@ const checkAvailability = (
       Effect.provide(services.layer),
       now === undefined ? (effect) => effect : atInstant(now),
       Effect.runPromise
-    ) as Promise<CheckAvailabilityResult>;
+    )
+    .then(agentToolResultOf(checkAvailabilityResultSchema));
 
 const checkAvailabilityFailure = (
   args: Schema.Json,
@@ -37,12 +45,75 @@ const checkAvailabilityFailure = (
     .pipe(Effect.flip, Effect.provide(services.layer), Effect.runPromise);
 
 describe("check_availability", () => {
+  test("rejects Team Table availability while the release gate is closed", async () => {
+    const services = makeAgentToolTestServices();
+
+    const failure = await checkAvailabilityFailure(
+      { family: "table", date: workspaceDateFromToday(1), seats: 4 },
+      services
+    );
+
+    expect(failure.details).toEqual({ code: "unsupported_family" });
+    expect(services.snapshotReads).toEqual([]);
+    expect(services.dotyposRequests).toEqual([]);
+  });
+
+  test("reports Team Table as unsupported when the availability gate closes", async () => {
+    const services = makeAgentToolTestServices({ teamTableEnabled: true });
+    const failure = await checkAvailabilityTool
+      .call({ family: "table", date: workspaceDateFromToday(1), seats: 4 })
+      .pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.mock(WorkspaceAvailabilityService, {
+            getTableSlots: () => Effect.fail(new TeamTableAvailabilityClosed()),
+          })
+        ),
+        Effect.provide(services.layer),
+        Effect.runPromise
+      );
+
+    expect(failure.details).toEqual({ code: "unsupported_family" });
+  });
+
+  test("lists Team Table start and end choices and checks an exact quarter-hour interval", async () => {
+    const date = workspaceDateFromToday(1);
+    const services = makeAgentToolTestServices({
+      teamTableEnabled: true,
+      teamTableSizes: [4, 8],
+    });
+    const table = { family: "table", date, seats: 4 };
+    const slots = await checkAvailability(table, services);
+
+    expect(slots).toMatchObject({
+      family: "table",
+      available: true,
+      table: { date, seats: 4, slotMinutes: 15 },
+    });
+    expect(slots.table?.availableStarts).toContain("09:15");
+    expect(
+      slots.table?.availableEndsByStart.find(
+        ({ startTime }) => startTime === "09:15"
+      )?.endTimes
+    ).toContain("10:45");
+
+    const result = await checkAvailability(
+      { ...table, start_time: "09:15", end_time: "10:45" },
+      services
+    );
+    expect(result.available).toBe(true);
+    expect(new URL(result.reservation_url).pathname).toBe("/reservation/table");
+    expect(services.dotyposRequests).toEqual([]);
+  });
+
   test("answers cowork days from the advisory snapshot without calling Dotypos", async () => {
-    const [first, busy, last] = [1, 2, 3].map(workspaceDateFromToday);
+    const first = workspaceDateFromToday(1);
+    const busy = workspaceDateFromToday(2);
+    const last = workspaceDateFromToday(3);
     const services = makeAgentToolTestServices({
       occupancy: [
-        makeTestOccupancy({ tableId: "open-1", date: busy! }),
-        makeTestOccupancy({ tableId: "desk-1", date: busy! }),
+        makeTestOccupancy({ tableId: "open-1", date: busy }),
+        makeTestOccupancy({ tableId: "desk-1", date: busy }),
       ],
     });
 
@@ -131,19 +202,20 @@ describe("check_availability", () => {
   });
 
   test("reports the setup time before a free start as taken when the room is booked until the start", async () => {
-    const [booked, next] = [5, 6].map(workspaceDateFromToday);
+    const booked = workspaceDateFromToday(5);
+    const next = workspaceDateFromToday(6);
     const services = makeAgentToolTestServices({
-      occupancy: [makeTestOccupancy({ tableId: "room-1", date: booked! })],
+      occupancy: [makeTestOccupancy({ tableId: "room-1", date: booked })],
     });
 
     const midnight = await checkAvailability(
-      { family: "meeting-room", date: next!, duration: "day:1" },
+      { family: "meeting-room", date: next, duration: "day:1" },
       services
     );
     const morning = await checkAvailability(
       {
         family: "meeting-room",
-        date: next!,
+        date: next,
         start_time: "09:00",
         duration: "hour:4",
       },
@@ -166,10 +238,11 @@ describe("check_availability", () => {
 
   test("checks today's whole meeting-room day in the afternoon and links the same selection", async () => {
     const now = workspaceInstantToday("15:20");
-    const [today, tomorrow] = [0, 1].map(workspaceDateFromToday);
+    const today = workspaceDateFromToday(0);
+    const tomorrow = workspaceDateFromToday(1);
 
     const result = await checkAvailability(
-      { family: "meeting-room", date: today!, duration: "day:1" },
+      { family: "meeting-room", date: today, duration: "day:1" },
       makeAgentToolTestServices(),
       now
     );
@@ -192,9 +265,11 @@ describe("check_availability", () => {
   });
 
   test("checks every office date and the seat capacity", async () => {
-    const [first, busy, last] = [1, 2, 3].map(workspaceDateFromToday);
+    const first = workspaceDateFromToday(1);
+    const busy = workspaceDateFromToday(2);
+    const last = workspaceDateFromToday(3);
     const services = makeAgentToolTestServices({
-      occupancy: [makeTestOccupancy({ tableId: "office-1", date: busy! })],
+      occupancy: [makeTestOccupancy({ tableId: "office-1", date: busy })],
     });
 
     const busyRange = await checkAvailability(

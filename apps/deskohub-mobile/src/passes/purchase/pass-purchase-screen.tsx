@@ -35,7 +35,9 @@ import {
   detailsAccess,
   initialDetailsDraft,
 } from "../../booking/checkout-screen/details-form";
+import { bookingOfferingsAtom } from "../../booking/data/booking-queries";
 import { usePaymentBrowserWarmUp } from "../../booking/payment-browser";
+import { coworkDayHours } from "../../booking/selection/cowork-selection";
 import { addDays } from "../../booking/selection/prague-date";
 import {
   BookingBar,
@@ -244,6 +246,10 @@ function PassPurchaseFlow({
   const attempt = useRef<Attempt>(undefined);
   const ownsView = () => focused.current;
   const isFocused = useIsFocused();
+  const offeringsResult = useAtomValue(bookingOfferingsAtom(locale));
+  const openSpaceDayHours = AsyncResult.isSuccess(offeringsResult)
+    ? coworkDayHours(offeringsResult.value.offerings, "open-space")
+    : undefined;
   const datesAtom = unlimitedStartDatesAtom(
     kind === "unlimited" && isFocused ? previousOrderId : false
   );
@@ -642,6 +648,7 @@ function PassPurchaseFlow({
                 catalog={catalog}
                 selection={choice}
                 datesFailed={AsyncResult.isFailure(datesResult)}
+                {...(openSpaceDayHours && { openSpaceDayHours })}
                 {...(dates && { dates })}
                 locale={locale}
                 onChange={updateSelection}
@@ -675,6 +682,7 @@ function PassPurchaseFlow({
           )}
           {step === "pay" && purchase !== undefined && (
             <PassPurchaseReview
+              showEarlyStart={purchase.billing.purpose === "personal"}
               quote={purchase.quote}
               recipient={details.gift ? details.holderEmail.trim() : undefined}
               buyer={

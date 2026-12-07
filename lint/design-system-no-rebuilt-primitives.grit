@@ -1,0 +1,68 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Port of outtrue `design-system/no-rebuilt-primitives`: outside the primitives, a
+// raw element rebuilds one that `shared/components/ui` has (`button`, `input`,
+// checkbox, `textarea`), and a `fixed inset-0` layer rebuilds `Dialog`. outtrue
+// derives the element list from the files in the primitives folder; Grit can't
+// list a folder, so the list below names the primitives that exist today.
+file($name, $body) where {
+  $name <: r".*apps/deskohub-workspace/.*\.[cm]?[jt]sx?$",
+  not $name <: r".*apps/deskohub-workspace/shared/components/ui/.*",
+  $body <: r"(?s).*<(?:button|input|textarea|[a-z]+[\s\S]*fixed).*",
+  $body <: contains bubble or {
+    JsxSelfClosingElement(name = $tag, attributes = $attributes),
+    JsxOpeningElement(name = $tag, attributes = $attributes)
+  } as $opening where {
+    $tag <: r"^[a-z][a-z0-9]*$",
+    or {
+      and {
+        $tag <: r"^(?:button|textarea)$",
+        register_diagnostic(
+          span = $opening,
+          message = "This element rebuilds a primitive the design system already has. Use Button or Textarea from shared/components/ui.",
+          severity = "error"
+        )
+      },
+      and {
+        $tag <: r"^input$",
+        not $attributes <: some JsxAttribute(name = r"^hidden$"),
+        or {
+          $attributes <: some JsxAttribute(
+            name = r"^type$",
+            initializer = JsxAttributeInitializerClause(value = r"^[\"']checkbox[\"']$")
+          ),
+          not $attributes <: some JsxAttribute(
+            name = r"^type$",
+            initializer = JsxAttributeInitializerClause(value = JsxString())
+          ),
+          $attributes <: some JsxAttribute(
+            name = r"^type$",
+            initializer = JsxAttributeInitializerClause(
+              value = r"^[\"'](?:date|datetime-local|email|month|number|password|search|tel|text|time|url|week)[\"']$"
+            )
+          )
+        },
+        register_diagnostic(
+          span = $opening,
+          message = "This element rebuilds a primitive the design system already has. Use Input or Checkbox from shared/components/ui.",
+          severity = "error"
+        )
+      },
+      and {
+        not $tag <: r"^output$",
+        $attributes <: some JsxAttribute(name = r"^className$") as $attribute where {
+          $attribute <: contains r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?fixed(?:[\s\"'`]|$).*",
+          $attribute <: contains r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?inset-0(?:[\s\"'`]|$).*",
+          not $attribute <: contains r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?pointer-events-none(?:[\s\"'`]|$).*"
+        },
+        not $attributes <: some JsxAttribute(name = r"^aria-hidden$"),
+        register_diagnostic(
+          span = $attribute,
+          message = "fixed inset-0 builds an overlay by hand. Use Dialog.",
+          severity = "error"
+        )
+      }
+    }
+  }
+}

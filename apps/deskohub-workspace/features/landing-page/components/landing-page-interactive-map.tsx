@@ -52,7 +52,8 @@ export function LandingPageInteractiveMap({
   const handleTilesLoad = useEffectEvent(() => onTilesLoad?.());
 
   useEffect(() => {
-    const container = mapContainerRef.current!;
+    const container = mapContainerRef.current;
+    if (!container) return;
     const map = L.map(container, {
       dragging: false,
       // Tiles pop in over the static map, which shows the same pixels.
@@ -127,11 +128,5 @@ export function LandingPageInteractiveMap({
   }, []);
 
   // Transparent, so the static map shows through until the tiles cover it.
-  return (
-    <div
-      ref={mapContainerRef}
-      className="h-full w-full"
-      style={{ background: "transparent" }}
-    />
-  );
+  return <div ref={mapContainerRef} className="size-full bg-transparent" />;
 }

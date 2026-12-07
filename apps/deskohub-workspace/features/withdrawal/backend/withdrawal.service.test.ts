@@ -1,14 +1,20 @@
+import { EmailServiceError } from "@deskohub/email/backend/service";
 import { testEmailAddress } from "@deskohub/test-email";
 import "@/shared/polyfills/temporal";
 
 import { describe, expect, spyOn, test } from "bun:test";
+import { WithdrawableContractFamilies } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-families";
+import { WithdrawableContractReaders } from "@deskohub/workspace-backend/features/withdrawal/backend/withdrawable-contract-readers";
 import { Effect, Layer, Option } from "effect";
 import {
   CustomerAccountContactService,
   CustomerAccountSections,
   HeldCustomerAccount,
 } from "@/features/account";
-import type { CustomerAccountId } from "@/features/account/customer-account";
+import {
+  CustomerAccountAccessError,
+  customerAccountIdSchema,
+} from "@/features/account/customer-account";
 import { assessReservationWithdrawal } from "@/features/reservation/reservation-withdrawal";
 import type { Money } from "@/shared/money/money";
 import {
@@ -17,8 +23,11 @@ import {
   type WithdrawableContractFamily,
 } from "../withdrawable-contract";
 import type { WithdrawalAssessment } from "../withdrawal-assessment";
-import type { WithdrawalId } from "../withdrawal-identifiers";
-import { WithdrawableContractFamilies } from "./withdrawable-contract-families";
+import {
+  type WithdrawalId,
+  withdrawalIdSchema,
+} from "../withdrawal-identifiers";
+import { contractWithdrawalFixture } from "./contract-withdrawal.test-utils";
 import {
   type ContractWithdrawal,
   WithdrawalRepository,
@@ -26,9 +35,10 @@ import {
 } from "./withdrawal.repository";
 import { WithdrawalService } from "./withdrawal.service";
 import { WithdrawalEmails } from "./withdrawal-emails.service";
+import { WithdrawalRecording } from "./withdrawal-recording";
 import { getWithdrawalSettlementStatus } from "./withdrawal-settlement-status";
 
-const accountId = "account-1" as CustomerAccountId;
+const accountId = customerAccountIdSchema.make("account-1");
 const receiptEmail = testEmailAddress("customer");
 const paid: Money = { value: 100_000, exponent: 2, currency: "CZK" };
 const contract = { kind: "reservation", id: "reservation-1" } as const;
@@ -96,7 +106,7 @@ const makeHarness = (options: {
     record: (withdrawal) =>
       Effect.sync(() => {
         log.push("record");
-        const id = `withdrawal-${++sequence}` as WithdrawalId;
+        const id = withdrawalIdSchema.make(`withdrawal-${++sequence}`);
         const row: ContractWithdrawal = {
           ...withdrawal,
           id,
@@ -206,7 +216,7 @@ const makeHarness = (options: {
         if (receiptFailures > 0) {
           receiptFailures -= 1;
           log.push("receipt failed");
-          return Effect.fail(new Error("Resend unavailable") as never);
+          return Effect.fail(new EmailServiceError("Resend unavailable"));
         }
         log.push(`receipt to ${message.receiptEmail}`);
         emailNames.push(message.withdrawal.statementName);
@@ -217,7 +227,7 @@ const makeHarness = (options: {
         if (operatorNoticeFailures > 0) {
           operatorNoticeFailures -= 1;
           log.push("operator notice failed");
-          return Effect.fail(new Error("Resend unavailable") as never);
+          return Effect.fail(new EmailServiceError("Resend unavailable"));
         }
         log.push("operator notice");
         emailNames.push(message.withdrawal.statementName);
@@ -260,7 +270,9 @@ const makeHarness = (options: {
               email: receiptEmail,
             })
           )
-        : (Effect.fail(new Error("Account section unavailable")) as never),
+        : Effect.fail(
+            new CustomerAccountAccessError({ reason: "unavailable" })
+          ),
   });
 
   const contacts = Layer.mock(CustomerAccountContactService, {
@@ -278,12 +290,19 @@ const makeHarness = (options: {
   const layer = WithdrawalService.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        repository,
         emails,
         Layer.succeed(WithdrawableContractFamilies, { get: () => family }),
-        sections,
-        contacts
-      )
+        WithdrawalRecording.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(WithdrawableContractReaders, {
+                get: () => family,
+              }),
+              contacts
+            )
+          )
+        )
+      ).pipe(Layer.provideMerge(Layer.mergeAll(repository, sections)))
     )
   );
 
@@ -797,6 +816,69 @@ describe("WithdrawalService.settleDue", () => {
   });
 });
 
+describe("WithdrawalService.settleRecorded", () => {
+  const recordedRow = (claimedAt: Temporal.Instant | null) => {
+    const submittedAt = Temporal.Instant.from("2027-01-10T08:00:00Z");
+    return {
+      submittedAt,
+      row: contractWithdrawalFixture({
+        contract,
+        accountId,
+        submittedAt,
+        settlementClaimedAt: claimedAt,
+      }),
+    };
+  };
+
+  test("settles the recording's withdrawal under the claim it took", async () => {
+    const harness = makeHarness({});
+    const { row, submittedAt } = recordedRow(
+      Temporal.Instant.from("2027-01-10T08:00:00Z")
+    );
+    harness.rows.set(row.id, row);
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt,
+      })
+    );
+    expect(onlyRow(harness).settledAt).not.toBeNull();
+    expect(
+      harness.log.filter((entry) => entry.startsWith("receipt"))
+    ).toHaveLength(1);
+  });
+
+  test("leaves a withdrawal another run claimed to that run", async () => {
+    const harness = makeHarness({});
+    const { row, submittedAt } = recordedRow(
+      Temporal.Instant.from("2027-01-10T08:20:00Z")
+    );
+    harness.rows.set(row.id, row);
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt,
+      })
+    );
+    expect(onlyRow(harness).settledAt).toBeNull();
+    expect(harness.log).toEqual([]);
+  });
+
+  test("does nothing when no withdrawal was recorded", async () => {
+    const harness = makeHarness({});
+    await harness.run((service) =>
+      service.settleRecorded({
+        contract,
+        receiptEmail,
+        submittedAt: Temporal.Instant.from("2027-01-10T08:00:00Z"),
+      })
+    );
+    expect(harness.log).toEqual([]);
+  });
+});
+
 describe("WithdrawalService.quote", () => {
   test("quotes the refund, the statement details and the receipt address", async () => {
     const harness = makeHarness({});
@@ -888,7 +970,7 @@ describe("WithdrawalService.settleNow", () => {
     });
     await harness.submitQuoted();
     const own = onlyRow(harness);
-    const otherId = "withdrawal-other" as WithdrawalId;
+    const otherId = withdrawalIdSchema.make("withdrawal-other");
     const other: ContractWithdrawal = {
       ...own,
       id: otherId,

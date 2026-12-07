@@ -1,15 +1,7 @@
-import { ReleaseGate } from "@/features/feature-flags/backend/release-gate";
-import { releaseGateForRun } from "@/features/feature-flags/backend/release-gate-run";
+// Registers the Next.js flag sources that the gate's `Live` decides over.
+import "@/features/feature-flags/backend/workspace-feature-flag.service";
 
-export class CoworkPassesReleaseGate extends ReleaseGate<CoworkPassesReleaseGate>()(
-  "@deskohub-workspace/passes/CoworkPassesReleaseGate",
-  "cowork_passes"
-) {}
-
-export const CoworkPassesReleaseGateForRun = releaseGateForRun(
+export {
   CoworkPassesReleaseGate,
-  {
-    whenRunFails: "close",
-    failureCode: "passes.cowork-passes-release-gate",
-  }
-);
+  CoworkPassesReleaseGateForRun,
+} from "@deskohub/workspace-backend/features/passes/backend/cowork-passes-release-gate";

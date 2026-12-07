@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import type { Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { createElement, useState } from "react";
 import { AccountShell } from "@/features/account/components/shell/account-shell";
@@ -18,8 +18,11 @@ import {
   runAccountLayoutNavigationPhase,
   verifyAccountLayoutNavigation,
 } from "./account-layout-navigation";
+import { requireHydratedAccountLink } from "./account-link.test-utils";
 
+const nextNavigation = await import("next/navigation");
 mock.module("next/navigation", () => ({
+  ...nextNavigation,
   useRouter: () => ({ refresh: () => undefined }),
 }));
 
@@ -126,7 +129,7 @@ function AccountShellHarness({
   hiddenSections = [],
 }: {
   readonly hiddenSections?: readonly AccountSection[];
-} = {}) {
+}) {
   const [activeSection, setActiveSection] =
     useState<AccountSection>("reservations");
   const selectSection = (section: AccountSection) => {
@@ -165,18 +168,6 @@ function AccountShellHarness({
   );
 }
 
-type FakeLocator = {
-  readonly click: () => Promise<void>;
-  readonly elementHandle: () => Promise<FakeElementHandle>;
-  readonly isVisible: () => Promise<boolean>;
-  readonly waitFor: (options?: { readonly state?: string }) => Promise<void>;
-};
-
-type FakeElementHandle = {
-  readonly dispose: () => Promise<void>;
-  readonly element: Element;
-};
-
 type FakePageOptions = {
   readonly onSetViewport?: (viewport: {
     readonly height: number;
@@ -208,55 +199,40 @@ const elementIsVisible = (element: Element): boolean => {
   return true;
 };
 
-const fakeLocator = (element: Element): FakeLocator => ({
+const fakeLocator = (element: Element) => ({
   click: async () => {
     if (!elementIsVisible(element)) throw new Error("fake target is hidden");
     fireEvent.click(element);
   },
-  elementHandle: async () => ({
-    dispose: async () => {},
-    element,
-  }),
-  isVisible: async () => elementIsVisible(element),
-  waitFor: async (waitOptions = {}) => {
-    if (waitOptions.state === "visible" && !elementIsVisible(element))
+  waitForHandler: async () => requireHydratedAccountLink(element),
+  waitFor: async (waitOptions?: Parameters<Locator["waitFor"]>[0]) => {
+    if (waitOptions?.state === "visible" && !elementIsVisible(element))
       throw new Error("fake target did not become visible");
   },
 });
 
-const makeFakePage = (options: FakePageOptions = {}): Page => {
+const makeFakePage = (
+  options: FakePageOptions = {}
+): Parameters<typeof verifyAccountLayoutNavigation>[0] => {
   let viewport = { height: 900, width: 1024 };
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: viewport.width,
   });
 
-  const getByRole = (
-    role: "link",
-    roleOptions: { readonly exact?: boolean; readonly name?: string } = {}
-  ) => {
-    const candidates = Array.from(
-      document.querySelectorAll<HTMLAnchorElement>("a")
-    );
-    const name = roleOptions.name ?? "";
-    const exact = roleOptions.exact !== false;
-    const element = candidates.find((candidate) => {
-      if (!elementIsVisible(candidate)) return false;
-      const accessibleName =
-        candidate.textContent?.replaceAll(/\s+/g, " ").trim() ?? "";
-      return exact ? accessibleName === name : accessibleName.includes(name);
-    });
-    if (!element) throw new Error(`fake ${role} target was not found`);
-    return fakeLocator(element);
-  };
-
-  const page = Object.assign({} as Page, {
-    evaluate: async (pageFunction: unknown, arg: unknown) => {
-      if (typeof pageFunction !== "function")
-        throw new Error("fake evaluate target was not a function");
-      return (pageFunction as (value: unknown) => unknown)(arg);
+  return {
+    evaluate: async (pageFunction, arg) => pageFunction(arg),
+    getSectionLink: (label) => {
+      const candidates = Array.from(document.querySelectorAll("a"));
+      const element = candidates.find((candidate) => {
+        if (!elementIsVisible(candidate)) return false;
+        const accessibleName =
+          candidate.textContent?.replaceAll(/\s+/g, " ").trim() ?? "";
+        return accessibleName.includes(label);
+      });
+      if (!element) throw new Error("fake link target was not found");
+      return fakeLocator(element);
     },
-    getByRole,
     locator: (selector: string) => {
       const elements = Array.from(document.querySelectorAll(selector));
       if (elements.length > 1) {
@@ -280,22 +256,11 @@ const makeFakePage = (options: FakePageOptions = {}): Page => {
       });
     },
     viewportSize: () => viewport,
-    waitForFunction: async (pageFunction: unknown, arg: unknown) => {
-      if (typeof pageFunction !== "function")
-        throw new Error("fake wait predicate was not a function");
-      const predicateArgument =
-        typeof arg === "object" && arg !== null && "element" in arg
-          ? arg.element
-          : arg;
-      const result = (pageFunction as (value: unknown) => unknown)(
-        predicateArgument
-      );
-      if (!result) throw new Error("fake account section did not settle");
-      return { dispose: async () => {}, jsonValue: async () => result };
+    waitForFunction: async <A>(predicate: (arg: A) => boolean, arg: A) => {
+      if (!predicate(arg))
+        throw new Error("fake account section did not settle");
     },
-  });
-
-  return page;
+  };
 };
 
 beforeAll(registerWorkspaceComponentTestEnv);
@@ -313,7 +278,7 @@ const reservationsPanelIsVisible = () => {
 test("switches one section per layout and restores the viewport", async () => {
   const viewports: { readonly height: number; readonly width: number }[] = [];
   let capturedSections: readonly AccountSection[] = [];
-  render(createElement(AccountShellHarness));
+  render(createElement(AccountShellHarness, {}));
 
   await verifyAccountLayoutNavigation(
     makeFakePage({ onSetViewport: (viewport) => viewports.push(viewport) }),
@@ -335,7 +300,7 @@ test("switches one section per layout and restores the viewport", async () => {
 
 test("visits and captures every desktop section in review runs", async () => {
   let capturedSections: readonly AccountSection[] = [];
-  render(createElement(AccountShellHarness));
+  render(createElement(AccountShellHarness, {}));
 
   await verifyAccountLayoutNavigation(
     makeFakePage(),
@@ -429,7 +394,7 @@ test("codes every account navigation phase and section with a closed diagnostic"
       if (!(failure instanceof WorkspaceE2EError))
         throw new Error("expected a Workspace E2E error");
 
-      const expectedCode = `account_layout_${phase}_${section}_failed`;
+      const expectedCode = `account_layout_${phase}_${section}_failed` as const;
       expect(failure.diagnosticCode).toBe(expectedCode);
       expect(isWorkspaceE2EDiagnosticCode(failure.diagnosticCode)).toBe(true);
       expect(failure.diagnosticCode).not.toContain(accountLayoutFailureMarker);
@@ -447,7 +412,7 @@ const runLayoutVerificationFailure = async (
   captureSection?: (section: AccountSection) => Promise<void>
 ) => {
   try {
-    render(createElement(AccountShellHarness));
+    render(createElement(AccountShellHarness, {}));
     return await verifyAccountLayoutNavigation(
       makeFakePage(options),
       captureSection,

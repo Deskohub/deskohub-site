@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { Data, Effect, Schema } from "effect";
 import type {
   MobileUpdateAsset,
   MobileUpdatePlatform,
   MobileUpdatePublication,
-} from "../mobile-update-publication";
+} from "@deskohub/workspace-domain/features/mobile/mobile-update-publication";
+import { Data, Effect, Schema } from "effect";
 
 /**
  * One file of an exported update: where the update store keeps it, its bytes,

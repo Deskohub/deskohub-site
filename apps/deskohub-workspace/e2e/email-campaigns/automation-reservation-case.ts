@@ -68,7 +68,7 @@ import {
 } from "./automation-journey-plan";
 import {
   pollAutomationEngine,
-  resolveWorkspaceE2ECronSecret,
+  resolveAutomationPlanner,
   tickAutomationPlanner,
 } from "./automation-planner";
 import { releaseEmailCampaignFixture } from "./email-campaign-case";
@@ -99,7 +99,7 @@ export const bindAutomationReservationCase: WorkspaceE2ECaseBinder = async (
   }
   const { environment } = input;
   const config = getConfig(environment);
-  const cronSecret = resolveWorkspaceE2ECronSecret(environment);
+  const planner = resolveAutomationPlanner(environment);
   const bypassSecret = environment.VERCEL_AUTOMATION_BYPASS_SECRET;
   addRedaction(bypassSecret);
   const journey = {
@@ -116,9 +116,7 @@ export const bindAutomationReservationCase: WorkspaceE2ECaseBinder = async (
     origin: config.baseUrl,
     plan: planAutomationJourney(input.runId),
     tickPlanner: tickAutomationPlanner({
-      bypassSecret,
-      cronSecret,
-      origin: config.baseUrl,
+      target: planner,
       timeoutMs: workspaceE2ETimeouts.providerTransition,
     }),
   };

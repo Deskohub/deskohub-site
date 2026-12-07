@@ -5,7 +5,8 @@ import { getLocalizedPagePath, locales } from "@/features/i18n/routing";
 
 const connection = mock(() => Promise.resolve());
 
-mock.module("next/server", () => ({ connection }));
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 mock.module(
   "@/features/account/backend/customer-authentication.service",
   () => ({
@@ -28,7 +29,9 @@ mock.module("@/features/i18n/server/request-locale", () => ({
   runWithRequestLocale: (callback: (locale: "en-US") => unknown) =>
     callback("en-US"),
 }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect:
     () =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>

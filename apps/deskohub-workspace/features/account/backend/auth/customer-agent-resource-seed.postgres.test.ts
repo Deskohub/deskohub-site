@@ -1,6 +1,8 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
+import { requireTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   type CapturedMagicLink,
   callHandler,
@@ -24,10 +26,9 @@ const signIn = async (auth: TestAuth, sentLinks: CapturedMagicLink[]) => {
   const before = sentLinks.length;
   await signInForMagicLink(auth, uniqueEmail("resource-seed"));
   const setCookie = getSessionCookie(
-    await verifyMagicLink(auth, sentLinks[before]!)
+    await verifyMagicLink(auth, requireValue(sentLinks[before], "magic link"))
   );
-  expect(setCookie).toBeDefined();
-  return cookieJar(setCookie!);
+  return cookieJar(requireValue(setCookie, "session cookie"));
 };
 
 /**
@@ -52,13 +53,13 @@ const registerClient = (auth: TestAuth, cookie: string) =>
     );
 
 const withResourceTableMissing = async (run: () => Promise<void>) => {
-  await testDatabase!.pool.query(
+  await requireTestDatabase(testDatabase).pool.query(
     "alter table auth.oauth_resource rename to oauth_resource_pending"
   );
   try {
     await run();
   } finally {
-    await testDatabase!.pool.query(
+    await requireTestDatabase(testDatabase).pool.query(
       "alter table auth.oauth_resource_pending rename to oauth_resource"
     );
   }
@@ -92,7 +93,7 @@ describe.skipIf(!testDatabase)(
         expect(await registerClient(auth, cookie)).not.toBe("registered");
       });
       // Only the seed can bring the row back.
-      await testDatabase!.pool.query(
+      await requireTestDatabase(testDatabase).pool.query(
         "delete from auth.oauth_resource where identifier = $1",
         [RESOURCE]
       );
@@ -105,13 +106,14 @@ describe.skipIf(!testDatabase)(
     // every later request. The first resource lookup seeds instead, and a
     // failed seed is retried on the next lookup.
     test("starts without reading the resource and recovers from a seed that timed out", async () => {
-      const database = observedPool(testDatabase!.pool);
+      const postgres = requireTestDatabase(testDatabase);
+      const database = observedPool(postgres.pool);
       database.observed.failing = isResourceQuery;
       const resourceReads = () =>
         database.observed.queries.filter(isResourceQuery).length;
       const sentLinks: CapturedMagicLink[] = [];
       const auth = makeTestAuth({
-        postgres: { ...testDatabase!, pool: database.pool },
+        postgres: { ...postgres, pool: database.pool },
         sentLinks,
       });
 

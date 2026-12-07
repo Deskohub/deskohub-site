@@ -5,6 +5,11 @@ on:
     types: [vercel.deployment.failed, vercel.deployment.skipped, vercel.deployment.success]
   workflow_dispatch:
     inputs:
+      allow_draft_preview:
+        description: Allow an internal draft PR Preview for manual evidence without publishing commit statuses
+        required: false
+        default: false
+        type: boolean
       cleanup_stale_e2e_reservations:
         description: Cancel strictly identified stale E2E reservations before validation
         required: false
@@ -15,8 +20,18 @@ on:
         required: false
         default: false
         type: boolean
+      flows:
+        description: Comma-separated E2E flows to run, all, or none (empty defaults to all on manual/nightly dispatches)
+        required: false
+        default: ""
+        type: string
       include_nightly_cases:
         description: Also run the nightly-only cases, such as the automation journey (nightly target only)
+        required: false
+        default: false
+        type: boolean
+      include_unlimited_pass_auto_renewal:
+        description: Also test Unlimited auto-renewal on a preview with its draft gate enabled (requires flows=payments and payment_provider=nexi)
         required: false
         default: false
         type: boolean
@@ -34,6 +49,18 @@ on:
         required: false
         default: false
         type: boolean
+      unlimited_review_locale:
+        description: Unlimited review evidence (English with Nexi, Czech Workspace checkout only on a draft PR)
+        type: choice
+        default: en-US
+        options:
+          - en-US
+          - cs-CZ
+      recover_unlimited_run:
+        description: Existing cancelled synthetic Unlimited run to reconcile (45856799102 only)
+        type: string
+        required: false
+        default: ""
       sha:
         description: Exact commit SHA to test
         required: true
@@ -66,26 +93,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      backend_preview: ${{ steps.target.outputs.backend_preview }}
       deployment: ${{ steps.target.outputs.deployment }}
+      draft_preview: ${{ steps.target.outputs.draft_preview }}
       eligible: ${{ steps.target.outputs.eligible }}
+      flows: ${{ steps.target.outputs.flows }}
       head_ref: ${{ steps.target.outputs.head_ref }}
+      install_webkit: ${{ steps.target.outputs.install_webkit }}
       nightly: ${{ steps.target.outputs.nightly }}
       nightly_cases: ${{ steps.target.outputs.nightly_cases }}
       pr_number: ${{ steps.target.outputs.pr_number }}
+      recover_unlimited_run: ${{ steps.target.outputs.recover_unlimited_run }}
+      run_e2e: ${{ steps.target.outputs.run_e2e }}
       sha: ${{ steps.target.outputs.sha }}
       status_description: ${{ steps.status-without-run.outputs.description }}
+      status_reason: ${{ steps.status-without-run.outputs.reason }}
       status_state: ${{ steps.status-without-run.outputs.state }}
       url: ${{ steps.target.outputs.url }}
+      url_digest: ${{ steps.target.outputs.url_digest }}
     steps:
+      # Only the workflow commit's flow parser is checked out, never PR code.
+      - name: Checkout E2E flow parser
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workspace-e2e-flows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/workspace-e2e-flows
+            .github/actions/workspace-backend-preview
+
       - name: Resolve eligible PR and immutable preview
         id: target
         env:
+          ALLOW_DRAFT_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_draft_preview || 'false' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           EVENT_NAME: ${{ github.event_name }}
+          FLOWS_CLI: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/cli.mjs
           GH_TOKEN: ${{ github.token }}
           INCLUDE_NIGHTLY_CASES: ${{ github.event_name == 'workflow_dispatch' && inputs.include_nightly_cases && 'true' || 'false' }}
+          INCLUDE_UNLIMITED_PASS_AUTO_RENEWAL: ${{ github.event_name == 'workflow_dispatch' && inputs.include_unlimited_pass_auto_renewal && 'true' || 'false' }}
+          INPUT_FLOWS: ${{ github.event_name == 'workflow_dispatch' && inputs.flows || '' }}
+          INPUT_PAYMENT_PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.payment_provider || '' }}
+          RECOVER_UNLIMITED_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_unlimited_run || '' }}
+          INPUT_UNLIMITED_REVIEW_LOCALE: ${{ github.event_name == 'workflow_dispatch' && inputs.review_screenshots && inputs.include_unlimited_pass_auto_renewal && inputs.unlimited_review_locale || '' }}
           # Only workspace-e2e-nightly.yml moves this branch, to a commit of
           # main whose Workspace preview it waits for.
           NIGHTLY_BRANCH: e2e/nightly
+          PILOT_PR_NUMBER: ${{ vars.WORKSPACE_BACKEND_PREVIEW_PR }}
           TARGET_DEPLOYMENT: ${{ github.event_name == 'workflow_dispatch' && 'success' || github.event.client_payload.state.type }}
           TARGET_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.client_payload.git.ref }}
           TARGET_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || github.event.client_payload.git.sha }}
@@ -108,6 +163,41 @@ jobs:
             echo "Target ref is not a valid branch name" >&2
             exit 1
           fi
+          allow_draft_preview=false
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "${ALLOW_DRAFT_PREVIEW:-false}" == "true" ]]; then
+            if [[ "$TARGET_REF" == "$NIGHTLY_BRANCH" ]]; then
+              echo 'Draft Preview evidence requires an internal PR target' >&2
+              exit 1
+            fi
+            # If the dispatch uses a branch workflow, bind its definition
+            # and local actions to the same reviewed commit as the Preview.
+            if [[ "${GITHUB_REF:-}" != "refs/heads/${DEFAULT_BRANCH:-}" &&
+              ("${GITHUB_REF:-}" != "refs/heads/$TARGET_REF" || "${GITHUB_WORKFLOW_SHA:-}" != "$TARGET_SHA") ]]; then
+              echo 'Draft Preview evidence requires the default-branch workflow or the exact target branch workflow' >&2
+              exit 1
+            fi
+            allow_draft_preview=true
+          fi
+          require_draft_preview=false
+          if [[ -n "${INPUT_UNLIMITED_REVIEW_LOCALE:-}" || -n "${RECOVER_UNLIMITED_RUN:-}" ]]; then
+            if [[ "$allow_draft_preview" != "true" ]]; then
+              echo 'Unlimited review or recovery requires allow_draft_preview' >&2
+              exit 1
+            fi
+            require_draft_preview=true
+          fi
+          if [[ -n "${RECOVER_UNLIMITED_RUN:-}" ]]; then
+            if [[ "$RECOVER_UNLIMITED_RUN" != "45856799102" ||
+                "$TARGET_REF" != "feat/unlimited-membership-checkout" ||
+                "${GITHUB_REF:-}" != "refs/heads/$TARGET_REF" ||
+                "${GITHUB_WORKFLOW_SHA:-}" != "$TARGET_SHA" ||
+                "$INPUT_FLOWS" != "payments" || "$INPUT_PAYMENT_PROVIDER" != "nexi" ||
+                "${INCLUDE_UNLIMITED_PASS_AUTO_RENEWAL:-false}" == "true" ||
+                "$INCLUDE_NIGHTLY_CASES" == "true" ]]; then
+              echo 'Recovery is limited to the original cancelled Unlimited run on its exact draft branch' >&2
+              exit 1
+            fi
+          fi
           # Nightly cases test main only (D38). A dispatch that asks for them
           # against any other target fails before it resolves a PR, so it
           # leaves that PR's required status alone.
@@ -116,27 +206,44 @@ jobs:
             echo "Nightly cases run only against the $NIGHTLY_BRANCH target, never a PR; dispatch without include_nightly_cases" >&2
             exit 1
           fi
+          if [[ "${INCLUDE_UNLIMITED_PASS_AUTO_RENEWAL:-false}" == "true" &&
+            ("$TARGET_REF" == "$NIGHTLY_BRANCH" || "$INPUT_FLOWS" != "payments" || "$INPUT_PAYMENT_PROVIDER" != "nexi") ]]; then
+            echo 'Unlimited auto-renewal requires a PR preview, flows=payments, and payment_provider=nexi' >&2
+            exit 1
+          fi
 
-          pulls="$(gh api \
-            -H "Accept: application/vnd.github+json" \
+          pulls_result="$(node "$FLOWS_CLI" fetch-paginated-json \
             "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/pulls")"
-          eligible_pulls="$(jq \
-            --arg repo "$GITHUB_REPOSITORY" \
-            --arg ref "$TARGET_REF" \
-            --arg sha "$TARGET_SHA" \
-            '[.[] | select(
-              .state == "open" and
-              .draft == false and
-              .head.repo.full_name == $repo and
-              .head.ref == $ref and
-              .head.sha == $sha and
-              .user.login != "dependabot[bot]" and
-              (.head.ref | startswith("dependabot/") | not)
-            )]' <<<"$pulls")"
+          pulls_lookup_ok="$(jq -r '.ok' <<<"$pulls_result")"
+          pulls="$(jq -c '.items' <<<"$pulls_result")"
+          filter_eligible_pulls() {
+            jq \
+              --argjson allow_draft "$allow_draft_preview" \
+              --argjson require_draft "$require_draft_preview" \
+              --arg repo "$GITHUB_REPOSITORY" \
+              --arg ref "$TARGET_REF" \
+              --arg sha "$TARGET_SHA" \
+              '[.[] | select(
+                .state == "open" and
+                ((($require_draft | not) and .draft == false) or ($allow_draft and .draft == true)) and
+                .head.repo.full_name == $repo and
+                .head.ref == $ref and
+                .head.sha == $sha and
+                .user.login != "dependabot[bot]" and
+                (.head.ref | startswith("dependabot/") | not)
+              )]'
+          }
+          eligible_pulls="$(filter_eligible_pulls <<<"$pulls")"
           eligible_count="$(jq 'length' <<<"$eligible_pulls")"
+          # A run admitted while draft stays evidence-only if the PR is
+          # marked ready before it finishes.
+          if jq -e 'any(.[]; .draft == true)' <<<"$eligible_pulls" >/dev/null; then
+            echo 'draft_preview=true' >> "$GITHUB_OUTPUT"
+          fi
           fail() {
             echo "$1" >&2
             echo "resolution_error=$2" >> "$GITHUB_OUTPUT"
+            echo "resolution_error_kind=${3:-other}" >> "$GITHUB_OUTPUT"
             exit 1
           }
 
@@ -165,8 +272,15 @@ jobs:
               fail 'Nightly target SHA is not a commit of main' \
                 'The nightly branch points outside main; start workspace-e2e-nightly.yml again'
             fi
+            if [[ -n "$INPUT_FLOWS" && "$INPUT_FLOWS" != "all" ]]; then
+              fail 'Nightly runs must execute all E2E flows' \
+                'Nightly runs always execute all E2E flows; dispatch without a subset flows input'
+            fi
             {
+              echo "flows=all"
               echo "head_ref=$TARGET_REF"
+              echo "install_webkit=true"
+              echo "run_e2e=true"
               if [[ "$INCLUDE_NIGHTLY_CASES" == "true" ]]; then
                 echo "nightly_cases=true"
               fi
@@ -178,6 +292,49 @@ jobs:
               echo "Only workspace-e2e-nightly.yml starts E2E for the nightly branch"
               echo "eligible=false" >> "$GITHUB_OUTPUT"
               exit 0
+            fi
+            if [[ "$pulls_lookup_ok" != "true" ]]; then
+              # If a paginated commit-to-PR lookup failed partway through,
+              # require affirmative evidence tying BOTH $TARGET_REF and
+              # $TARGET_SHA to an eligible open internal PR before marking the
+              # head eligible. Honor a successful empty branch lookup so an
+              # unrelated branch sharing the same SHA never overwrites another
+              # PR's passing status.
+              verified_head=false
+              if [[ "$eligible_count" != "0" ]]; then
+                verified_head=true
+              elif [[ "$TARGET_REF" != dependabot/* ]]; then
+                owner="${GITHUB_REPOSITORY%%/*}"
+                fallback_result="$(node "$FLOWS_CLI" fetch-paginated-json \
+                  "repos/$GITHUB_REPOSITORY/pulls" \
+                  -f state=open \
+                  -f head="$owner:$TARGET_REF")"
+                fallback_ok="$(jq -r '.ok' <<<"$fallback_result")"
+                fallback_pulls="$(jq -c '.items' <<<"$fallback_result")"
+                fallback_eligible_pulls="$(filter_eligible_pulls <<<"$fallback_pulls" 2>/dev/null || echo '[]')"
+                if jq -e 'length > 0' <<<"$fallback_eligible_pulls" >/dev/null; then
+                  verified_head=true
+                  if jq -e 'any(.[]; .draft == true)' <<<"$fallback_eligible_pulls" >/dev/null; then
+                    echo 'draft_preview=true' >> "$GITHUB_OUTPUT"
+                  fi
+                elif [[ "$fallback_ok" == "true" ]]; then
+                  echo "No eligible open internal PR matches the exact deployment SHA"
+                  echo "eligible=false" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              fi
+              if [[ "$verified_head" == "true" ]]; then
+                {
+                  echo "deployment=$TARGET_DEPLOYMENT"
+                  echo "eligible=true"
+                  echo "sha=$TARGET_SHA"
+                } >> "$GITHUB_OUTPUT"
+                fail 'Could not read all pull requests associated with this commit' \
+                  'Workspace E2E could not verify PR state; re-run the failed jobs' \
+                  pr-lookup-failed
+              fi
+              echo "Could not read pull requests associated with this commit" >&2
+              exit 1
             fi
             if [[ "$eligible_count" == "0" ]]; then
               echo "No eligible open internal PR matches the exact deployment SHA"
@@ -196,12 +353,80 @@ jobs:
 
             if [[ "$eligible_count" != "1" ]]; then
               fail 'More than one eligible PR matches the exact deployment SHA' \
-                'More than one open PR has this head; E2E needs exactly one'
+                'More than one open PR has this head; E2E needs exactly one' \
+                ambiguous-pr
             fi
             pr_number="$(jq -r '.[0].number' <<<"$eligible_pulls")"
+            if [[ -n "${RECOVER_UNLIMITED_RUN:-}" ]]; then
+              if [[ "$pr_number" != "1527" ]]; then
+                echo 'The original Unlimited recovery is limited to PR 1527' >&2
+                exit 1
+              fi
+              echo "recover_unlimited_run=$RECOVER_UNLIMITED_RUN" >> "$GITHUB_OUTPUT"
+            fi
+            pr_body="$(jq -r '.[0].body // ""' <<<"$eligible_pulls")"
             {
               echo "head_ref=$TARGET_REF"
               echo "pr_number=$pr_number"
+            } >> "$GITHUB_OUTPUT"
+
+            if ! parsed_pr_flows="$(PR_BODY="$pr_body" node "$FLOWS_CLI" parse-pr-body)"; then
+              parse_error="$(jq -r '.error // "Invalid ## E2E flows section"' <<<"$parsed_pr_flows" 2>/dev/null || echo "Invalid ## E2E flows section")"
+              fail "PR #$pr_number has invalid or missing ## E2E flows: $parse_error" \
+                'Invalid or missing ## E2E flows in PR description; list valid flows, all, or none' \
+                invalid-pr-flows
+            fi
+
+            pr_requested_flows="$(jq -r '.flows' <<<"$parsed_pr_flows")"
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              if [[ -z "$INPUT_FLOWS" ]]; then
+                parsed_flows='{"ok":true,"flows":"all","runE2E":true,"installWebkit":true}'
+              elif ! parsed_flows="$(FLOWS_INPUT="$INPUT_FLOWS" node "$FLOWS_CLI" parse-flows)"; then
+                parse_error="$(jq -r '.error // "Invalid flows input"' <<<"$parsed_flows" 2>/dev/null || echo "Invalid flows input")"
+                fail "Invalid flows input for PR #$pr_number: $parse_error" \
+                  'Invalid flows input; pass valid E2E flow IDs, all, or none' \
+                  invalid-flows-input
+              fi
+              dispatch_flows="$(jq -r '.flows' <<<"$parsed_flows")"
+              if [[ "$dispatch_flows" == "none" && "$pr_requested_flows" != "none" ]]; then
+                fail "Manual dispatch asked for flows=none while PR #$pr_number requests $pr_requested_flows" \
+                  'Manual flows=none dispatch conflicts with ## E2E flows in PR description' \
+                  manual-none-conflict
+              fi
+            else
+              parsed_flows="$parsed_pr_flows"
+            fi
+
+            resolved_flows="$(jq -r '.flows' <<<"$parsed_flows")"
+            if [[ "$pr_number" == "${PILOT_PR_NUMBER:-}" ]]; then
+              backend_preview="$(PR_NUMBER="$pr_number" node \
+                .workspace-e2e-flows/.github/actions/workspace-backend-preview/e2e-target.mjs classify)" || \
+                fail 'Could not classify the pilot PR paths' 'Workspace E2E could not verify backend preview eligibility' backend-preview-paths
+              echo "backend_preview=$backend_preview" >> "$GITHUB_OUTPUT"
+              if [[ "$backend_preview" == true ]]; then
+                if [[ "$TARGET_DEPLOYMENT" == skipped ]]; then
+                  fail 'The backend pilot needs an exact frontend deployment' \
+                    'Deploy the exact protected Vercel preview before running the backend pilot' backend-preview-skipped
+                fi
+                for selection in "$pr_requested_flows" "$resolved_flows"; do
+                  case ",$selection," in
+                    ',all,' | *,email-campaigns,*) ;;
+                    *) fail 'The backend pilot needs the email-campaigns E2E flow' \
+                         'Add email-campaigns to the pilot E2E flows before dispatch' backend-preview-flow ;;
+                  esac
+                done
+                if [[ "$pr_requested_flows" != "$resolved_flows" ]]; then
+                  fail 'The backend pilot run must match the current PR flow selection' \
+                    'Dispatch the backend pilot with the exact flows listed in the PR' backend-preview-flow-mismatch
+                fi
+              fi
+            fi
+            resolved_run_e2e="$(jq -r '.runE2E' <<<"$parsed_flows")"
+            resolved_install_webkit="$(jq -r '.installWebkit' <<<"$parsed_flows")"
+            {
+              echo "flows=$resolved_flows"
+              echo "install_webkit=$resolved_install_webkit"
+              echo "run_e2e=$resolved_run_e2e"
             } >> "$GITHUB_OUTPUT"
           fi
 
@@ -225,7 +450,8 @@ jobs:
           NODE
           } 2>/dev/null)" ||
             fail 'Target must be an immutable HTTPS Vercel deployment origin' \
-              'The event named no immutable Vercel preview URL; redeploy the Workspace preview to run E2E'
+              'The event named no immutable Vercel preview URL; redeploy the Workspace preview to run E2E' \
+              invalid-url
 
           deployments="$(gh api \
             --method GET \
@@ -262,18 +488,27 @@ jobs:
             fi
           done < <(jq -r '.[] | select(.creator.login == "vercel[bot]") | .id' <<<"$deployments")
           if [[ "$deployment_matches_target" != "true" ]]; then
+            preview_tag="$(printf '%s' "$normalized_url" | sha256sum | cut -c1-8)"
             fail "No $TARGET_DEPLOYMENT exact-SHA Workspace deployment matches the target URL" \
-              'No Vercel deployment record matches this preview yet; re-run the failed jobs of this Workspace E2E run'
+              "No Vercel deployment record matches this preview yet; re-run the failed jobs [preview: $TARGET_DEPLOYMENT:$preview_tag]" \
+              preview-record-mismatch
           fi
 
           echo "url=$normalized_url" >> "$GITHUB_OUTPUT"
+          if [[ "${backend_preview:-}" == true ]]; then
+            url_digest="$(printf '%s' "$normalized_url" | sha256sum | cut -d ' ' -f 1)"
+            echo "url_digest=$url_digest" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Decide status without an E2E run
         id: status-without-run
         if: >-
           !cancelled() && steps.target.outputs.eligible == 'true' &&
+          steps.target.outputs.draft_preview != 'true' &&
           steps.target.outputs.nightly != 'true' &&
-          (steps.target.outcome != 'success' || steps.target.outputs.deployment != 'success')
+          (steps.target.outcome != 'success' ||
+           steps.target.outputs.deployment != 'success' ||
+           steps.target.outputs.run_e2e != 'true')
         env:
           DEPLOYMENT: ${{ steps.target.outputs.deployment }}
           # Descriptions only a run that tested its own commit publishes, as
@@ -285,9 +520,12 @@ jobs:
           # A run a newer head superseded publishes this over its own
           # "running" status. It tested nothing, so its commit is passed over.
           E2E_SUPERSEDED_DESCRIPTION: Superseded by a newer PR head before E2E finished
+          FLOWS: ${{ steps.target.outputs.flows }}
+          FLOWS_CLI: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/cli.mjs
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.target.outputs.pr_number }}
           RESOLUTION_ERROR: ${{ steps.target.outputs.resolution_error }}
+          RESOLUTION_ERROR_KIND: ${{ steps.target.outputs.resolution_error_kind }}
           TARGET_OUTCOME: ${{ steps.target.outcome }}
           TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
@@ -297,6 +535,7 @@ jobs:
             {
               echo "state=$1"
               echo "description=$2"
+              echo "reason=${3:-other}"
             } >> "$GITHUB_OUTPUT"
             echo "Workspace E2E for \`$TARGET_SHA\`: **$1**. $2" >> "$GITHUB_STEP_SUMMARY"
           }
@@ -305,13 +544,19 @@ jobs:
           # a generic one.
           if [[ "$TARGET_OUTCOME" != "success" ]]; then
             if [[ -n "$RESOLUTION_ERROR" ]]; then
-              decide failure "$RESOLUTION_ERROR"
+              decide failure "$RESOLUTION_ERROR" "${RESOLUTION_ERROR_KIND:-other}"
             fi
             exit 0
           fi
 
           if [[ "$DEPLOYMENT" == "failed" ]]; then
-            decide failure 'Vercel preview deployment failed; fix or redeploy it to run E2E'
+            decide failure 'Vercel preview deployment failed; fix or redeploy it to run E2E' deployment-failed
+            exit 0
+          fi
+
+          if [[ "${FLOWS:-}" == "none" ]]; then
+            skip_description="$(STATUS_KIND=skipped-none node "$FLOWS_CLI" format-status)"
+            decide success "$skip_description" skipped-none
             exit 0
           fi
 
@@ -337,34 +582,38 @@ jobs:
             '[.[] | select(.sha != $sha and .commit.tree.sha == $tree) | .sha] | reverse | .[]' \
             <<<"$pr_commits")
 
+          requested_flows="${FLOWS:-all}"
           for sha in "${same_tree_shas[@]}"; do
-            run_state="$(gh api --paginate --slurp \
+            commit_statuses="$(gh api --paginate --slurp \
               "repos/$GITHUB_REPOSITORY/commits/$sha/statuses?per_page=100" | \
-              jq -r \
-                --argjson descriptions "$E2E_RUN_DESCRIPTIONS" \
-                --arg superseded "$E2E_SUPERSEDED_DESCRIPTION" \
-                'add | first(.[] | select(
-                  .context == "Workspace E2E" and
-                  .creator.login == "github-actions[bot]" and
-                  (.description | IN($descriptions[], $superseded))
-                )) | if .description == $superseded then "superseded" else .state end')"
-            case "$run_state" in
-              success)
-                decide success "Same tree as ${sha:0:7}, which passed E2E"
-                exit 0
-                ;;
-              failure | error)
-                decide failure "Same tree as ${sha:0:7}, which failed E2E"
-                exit 0
-                ;;
-              pending)
-                decide failure "Same tree as ${sha:0:7}, whose E2E is still running; rerun this check after it ends"
-                exit 0
-                ;;
-            esac
+              jq 'add')"
+            summary="$(REQUESTED_FLOWS="$requested_flows" node "$FLOWS_CLI" summarize-statuses <<<"$commit_statuses")"
+            run_kind="$(jq -r '.latestRunKind' <<<"$summary")"
+            real_covers="$(jq -r '.realCoversRequested' <<<"$summary")"
+            requested_failed="$(jq -r '.requestedHasFailed' <<<"$summary")"
+            requested_running="$(jq -r '.requestedHasRunning' <<<"$summary")"
+            passed_flows_csv="$(jq -r '.realPassedFlowsCsv' <<<"$summary")"
+            if [[ -z "$run_kind" || "$run_kind" == "superseded" ]]; then
+              continue
+            fi
+            if [[ "$real_covers" == "true" ]]; then
+              same_tree_description="$(STATUS_KIND=same-tree-passed FLOWS="$passed_flows_csv" SOURCE_SHA="$sha" node "$FLOWS_CLI" format-status)"
+              decide success "$same_tree_description" deployment-skipped
+              exit 0
+            fi
+            if [[ "$requested_failed" == "true" || "$run_kind" == "failed" ]]; then
+              decide failure "Same tree as ${sha:0:7}, which failed E2E" deployment-skipped
+              exit 0
+            fi
+            if [[ "$requested_running" == "true" || "$run_kind" == "running" ]]; then
+              decide failure "Same tree as ${sha:0:7}, whose E2E is still running; rerun this check after it ends" deployment-skipped
+              exit 0
+            fi
+            decide failure "Same tree as ${sha:0:7} lacks required E2E flows; deploy its Workspace preview" deployment-skipped
+            exit 0
           done
 
-          decide failure 'Vercel skipped this SHA and no E2E-tested commit has its tree; deploy its Workspace preview'
+          decide failure 'Vercel skipped this SHA and no E2E-tested commit has its tree; deploy its Workspace preview' deployment-skipped
 
   # The only job here that can save a cache. It reads the exact SHA's
   # lockfile, manifests and patches as data and runs no exact-SHA code, so
@@ -375,7 +624,7 @@ jobs:
   # without restore-keys.
   fill-bun-package-cache:
     needs: resolve-target
-    if: needs.resolve-target.outputs.eligible == 'true' && needs.resolve-target.outputs.deployment == 'success'
+    if: needs.resolve-target.outputs.eligible == 'true' && needs.resolve-target.outputs.deployment == 'success' && needs.resolve-target.outputs.run_e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     cache-mode: write
@@ -460,9 +709,64 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
 
+  resolve-backend-preview:
+    needs: resolve-target
+    if: >-
+      github.repository_id == '1015951989' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      needs.resolve-target.outputs.backend_preview == 'true' && needs.resolve-target.outputs.deployment == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    environment: workspace-backend-preview-e2e
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      deployment_id: ${{ steps.deployment.outputs.deployment_id }}
+      revision: ${{ steps.gate.outputs.revision }}
+      generation: ${{ steps.gate.outputs.generation }}
+      proof: ${{ steps.gate.outputs.proof }}
+    env:
+      TARGET_URL_DIGEST: ${{ needs.resolve-target.outputs.url_digest }}
+      PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
+      TARGET_SHA: ${{ needs.resolve-target.outputs.sha }}
+      TARGET_REF: ${{ needs.resolve-target.outputs.head_ref }}
+    steps:
+      - name: Check out the reviewed backend gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/workspace-backend-preview
+            packages/workspace-cloud-run/src
+      - name: Verify the exact protected Vercel deployment
+        id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_CLIENT_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_ID }}
+          VERCEL_CLIENT_SECRET: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_CLIENT_SECRET }}
+          VERCEL_INSTALLATION_ID: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_VERCEL_INSTALLATION_ID }}
+        run: node .github/actions/workspace-backend-preview/e2e-target.mjs deployment
+      # Deployment also takes the preview database lease. Wait before E2E
+      # acquires it, then recheck under the lease before touching the database.
+      - name: Wait for the expected backend revision
+        id: gate
+        env:
+          FLOWS: ${{ needs.resolve-target.outputs.flows }}
+          VERCEL_DEPLOYMENT_ID: ${{ steps.deployment.outputs.deployment_id }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: node .github/actions/workspace-backend-preview/e2e-gate.mjs wait
+
   test-e2e:
-    needs: [resolve-target, fill-bun-package-cache]
-    if: needs.resolve-target.outputs.eligible == 'true' && needs.resolve-target.outputs.deployment == 'success'
+    needs: [resolve-target, fill-bun-package-cache, resolve-backend-preview]
+    if: >-
+      !cancelled() && needs.resolve-target.result == 'success' &&
+      needs.fill-bun-package-cache.result == 'success' &&
+      needs.resolve-target.outputs.eligible == 'true' &&
+      needs.resolve-target.outputs.deployment == 'success' &&
+      needs.resolve-target.outputs.run_e2e == 'true' &&
+      needs.resolve-target.outputs.nightly != 'true' &&
+      (needs.resolve-target.outputs.backend_preview != 'true' || needs.resolve-backend-preview.result == 'success')
     # Keyed by PR and SHA, so only a duplicate run for the same SHA cancels
     # this one. Runs for different SHAs never cancel each other: a run can
     # resolve its head as current, stall, and reach this job after a newer
@@ -474,7 +778,7 @@ jobs:
     # migration until the release step. A newer head's run waits for the
     # older run to release it, or for its attempt to complete.
     concurrency:
-      group: workspace-e2e-pr-${{ needs.resolve-target.outputs.pr_number }}-${{ needs.resolve-target.outputs.sha }}
+      group: workspace-e2e-pr-${{ needs.resolve-target.outputs.pr_number }}-${{ needs.resolve-target.outputs.sha }}${{ needs.resolve-target.outputs.draft_preview == 'true' && '-draft-preview' || '' }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -487,7 +791,7 @@ jobs:
     outputs:
       release_outcome: ${{ steps.release.outcome }}
       shard: ${{ steps.lease.outputs.shard }}
-    env:
+    env: &workspace-e2e-env
       NEXI_API_ORIGIN: https://xpaysandbox.nexigroup.com/api/phoenix-0.0/psp
       NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
       TARGET_SHA: ${{ needs.resolve-target.outputs.sha }}
@@ -497,7 +801,7 @@ jobs:
       WORKSPACE_E2E_PAYMENT_PROVIDER: ${{ github.event_name == 'workflow_dispatch' && inputs.payment_provider != 'repository-default' && inputs.payment_provider || vars.WORKSPACE_E2E_PAYMENT_PROVIDER || 'nexi' }}
       WORKSPACE_E2E_PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
 
-    steps:
+    steps: &workspace-e2e-steps
       # Runs for every SHA of a PR share its Neon preview branch, so a run
       # whose head was superseded before this job started must not lease a
       # shard or migrate. cancel-superseded-run cancels it; this step holds
@@ -538,6 +842,18 @@ jobs:
           fi
           echo "Checked out exact deployment SHA $actual_sha"
 
+      # Pre-rollout PR heads ignore WORKSPACE_E2E_FLOWS and always run WebKit.
+      # Check as data so WebKit is still restored and installed on those heads.
+      - name: Check exact-SHA flow-selection support
+        id: flow-support
+        run: |
+          set -euo pipefail
+          if [[ -f apps/deskohub-workspace/e2e/flows.ts ]]; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # The job's local actions come from the workflow commit, never from the
       # exact-SHA checkout.
       - name: Checkout workflow actions
@@ -548,8 +864,28 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github/actions/workspace-e2e-allocation
+            .github/actions/workspace-e2e-flows
+            .github/actions/workspace-backend-preview
             .github/actions/setup-bun
             .github/actions/restore-playwright-webkit
+            packages/workspace-cloud-run/src
+            packages/workspace-domain/src/shared/credentials
+
+      - name: Validate the backend preview signer
+        if: needs.resolve-target.outputs.backend_preview == 'true'
+        working-directory: .workspace-e2e-coordinator
+        env:
+          BETTER_AUTH_SECRETS: ${{ secrets.WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { parseBetterAuthSecrets } from './packages/workspace-domain/src/shared/credentials/versioned-secrets.ts';
+
+          const result = parseBetterAuthSecrets(process.env.BETTER_AUTH_SECRETS);
+          if (result.kind === 'invalid') {
+            console.error('Workspace backend preview signer is invalid.', result.message);
+            process.exitCode = 1;
+          }
+          NODE
 
       - name: Select preferred date shard
         id: preferred-shard
@@ -590,7 +926,7 @@ jobs:
           exit 1
 
       - name: Publish allocation status
-        if: needs.resolve-target.outputs.nightly != 'true'
+        if: needs.resolve-target.outputs.nightly != 'true' && needs.resolve-target.outputs.draft_preview != 'true'
         env:
           ALLOCATION_SHARD: ${{ steps.lease.outputs.shard }}
           GH_TOKEN: ${{ github.token }}
@@ -608,17 +944,24 @@ jobs:
             >/dev/null
 
       - name: Publish pending commit status
-        if: needs.resolve-target.outputs.nightly != 'true'
+        if: needs.resolve-target.outputs.nightly != 'true' && needs.resolve-target.outputs.draft_preview != 'true'
         env:
+          FLOWS: ${{ needs.resolve-target.outputs.flows }}
+          FLOWS_CLI: .workspace-e2e-coordinator/.github/actions/workspace-e2e-flows/cli.mjs
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ -z "${FLOWS:-}" || "$FLOWS" == "all" ]]; then
+            description='Protected preview E2E is running'
+          else
+            description="$(STATUS_KIND=running FLOWS="$FLOWS" node "$FLOWS_CLI" format-status)"
+          fi
           gh api \
             --method POST \
             -H "Accept: application/vnd.github+json" \
             "repos/$GITHUB_REPOSITORY/statuses/$TARGET_SHA" \
             -f state=pending \
             -f context='Workspace E2E' \
-            -f description='Protected preview E2E is running' \
+            -f description="$description" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             >/dev/null
 
@@ -654,13 +997,53 @@ jobs:
       # Workspace's exact Playwright pin as data, so it runs before any
       # exact-SHA code. On a miss, the install step below downloads WebKit.
       - name: Restore Workspace Playwright WebKit
+        if: needs.resolve-target.outputs.install_webkit == 'true' || steps.flow-support.outputs.supported != 'true'
         uses: ./.workspace-e2e-coordinator/.github/actions/restore-playwright-webkit
 
-      - name: Install repository dependencies
-        run: bun install --frozen-lockfile
+      - name: Verify the immutable nightly preview
+        if: needs.resolve-target.outputs.nightly == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKSPACE_E2E_VERCEL_TOKEN: ${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}
+          WORKSPACE_E2E_VERCEL_PROJECT: ${{ vars.WORKSPACE_E2E_VERCEL_PROJECT }}
+          PREVIEW_BRANCH: ${{ needs.resolve-target.outputs.head_ref }}
+        run: |
+          set -euo pipefail
+          # A queued or retried run can resolve its target before the nightly
+          # branch moves. Recheck under the database lease before migrating.
+          branch_sha="$(gh api \
+            -H "Accept: application/vnd.github+json" \
+            "repos/$GITHUB_REPOSITORY/git/ref/heads/$PREVIEW_BRANCH" \
+            --jq '.object.sha')"
+          if [[ "$branch_sha" != "$TARGET_SHA" ]]; then
+            echo "The nightly branch moved while this run waited for the preview database lease" >&2
+            exit 1
+          fi
+
+          # The preview database is chosen by branch name, and a commit of
+          # main could be built on another branch too. Before any browser
+          # action, a nightly run proves Vercel built its target from the
+          # nightly branch. It reads the deployment here, where the token is.
+          deployment="$(curl --fail --silent --max-time 30 \
+            -H "Authorization: Bearer $WORKSPACE_E2E_VERCEL_TOKEN" \
+            "https://api.vercel.com/v13/deployments/${WORKSPACE_E2E_BASE_URL#https://}")" || {
+            echo "Could not read the nightly preview deployment from Vercel" >&2
+            exit 1
+          }
+          if ! jq -e \
+            --arg project "$WORKSPACE_E2E_VERCEL_PROJECT" \
+            --arg ref "$PREVIEW_BRANCH" \
+            --arg sha "$TARGET_SHA" \
+            '.projectId == $project and .target != "production" and
+              .meta.githubCommitRef == $ref and .meta.githubCommitSha == $sha' \
+            <<<"$deployment" >/dev/null; then
+            echo "The nightly preview was not built from the nightly branch at the target SHA" >&2
+            exit 1
+          fi
 
       - name: Resolve Neon branch backing the preview
         id: preview-database
+        working-directory: .workspace-e2e-coordinator
         env:
           HEAD_REF: ${{ needs.resolve-target.outputs.head_ref }}
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
@@ -706,7 +1089,7 @@ jobs:
             echo "The integration-created Neon preview branch was not found" >&2
             exit 1
           fi
-          echo "Matched immutable preview to Neon branch $branch_name ($branch_id)"
+          echo "Matched the immutable preview to its integration-created Neon branch"
 
           direct_url="$("$neonctl" connection-string "$branch_id" \
             --project-id "$NEON_PROJECT_ID" \
@@ -729,7 +1112,54 @@ jobs:
             echo "pooled_url=$pooled_url"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Verify the backend generation under the preview lease
+        if: needs.resolve-target.outputs.backend_preview == 'true'
+        env:
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          TARGET_REF: ${{ needs.resolve-target.outputs.head_ref }}
+          VERCEL_DEPLOYMENT_ID: ${{ needs.resolve-backend-preview.outputs.deployment_id }}
+          BACKEND_PREVIEW_REVISION: ${{ needs.resolve-backend-preview.outputs.revision }}
+          BACKEND_PREVIEW_GENERATION: ${{ needs.resolve-backend-preview.outputs.generation }}
+          BACKEND_PREVIEW_DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
+          APPROVED_NEON_BRANCH_ID: ${{ vars.WORKSPACE_BACKEND_PREVIEW_NEON_BRANCH_ID }}
+          RESOLVED_NEON_BRANCH_ID: ${{ steps.preview-database.outputs.branch_id }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APPROVED_NEON_BRANCH_ID" || "$APPROVED_NEON_BRANCH_ID" != "$RESOLVED_NEON_BRANCH_ID" ]]; then
+            echo 'The pilot Neon branch changed before E2E' >&2
+            exit 1
+          fi
+          node .workspace-e2e-coordinator/.github/actions/workspace-backend-preview/e2e-gate.mjs verify
+
+      - name: Install repository dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Authenticate the nightly worker deployer
+        id: nightly-deployer-auth
+        if: needs.resolve-target.outputs.nightly == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: deskohub-workspace-sandbox
+          workload_identity_provider: ${{ vars.WORKSPACE_NIGHTLY_WIF_PROVIDER }}
+          service_account: workspace-nightly-deployer@deskohub-workspace-sandbox.iam.gserviceaccount.com
+
+      - name: Set up gcloud for the nightly workers
+        if: needs.resolve-target.outputs.nightly == 'true'
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Fence previous nightly workers before migration
+        if: needs.resolve-target.outputs.nightly == 'true'
+        env:
+          NIGHTLY_DATABASE_LEASE_HELD: ${{ steps.lease.outputs.shard != '' && 'true' || '' }}
+          NIGHTLY_DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
+        run: |
+          set -euo pipefail
+          [[ "$NIGHTLY_DATABASE_LEASE_HELD" == true ]]
+          printf '%s' "$NIGHTLY_DATABASE_URL" | bun apps/deskohub-workspace/scripts/workspace-nightly-worker-database.ts fence
+          bun packages/workspace-infrastructure/scripts/nightly-workers.ts check-queue
+
       - name: Migrate preview database
+        if: needs.resolve-target.outputs.recover_unlimited_run == ''
         working-directory: apps/deskohub-workspace
         env:
           DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
@@ -737,7 +1167,7 @@ jobs:
         run: bun run db:migrate
 
       - name: Reconcile stale Workspace E2E reservations
-        if: github.event_name == 'workflow_dispatch' && inputs.cleanup_stale_e2e_reservations
+        if: github.event_name == 'workflow_dispatch' && inputs.cleanup_stale_e2e_reservations && needs.resolve-target.outputs.recover_unlimited_run == ''
         env:
           DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
           WORKSPACE_E2E_DATABASE_URL_UNPOOLED: ${{ steps.preview-database.outputs.direct_url }}
@@ -752,6 +1182,7 @@ jobs:
         run: bun --cwd apps/deskohub-workspace e2e:cleanup-stale --apply
 
       - name: Validate aggregate Dotypos capacity
+        if: needs.resolve-target.outputs.recover_unlimited_run == ''
         env:
           DATABASE_URL: ${{ steps.preview-database.outputs.pooled_url }}
           WORKSPACE_E2E_DATABASE_URL_UNPOOLED: ${{ steps.preview-database.outputs.direct_url }}
@@ -766,6 +1197,7 @@ jobs:
         run: bun --cwd apps/deskohub-workspace e2e:capacity
 
       - name: Verify hosted browser runtime
+        if: needs.resolve-target.outputs.recover_unlimited_run == ''
         run: |
           set -euo pipefail
           browser_path="$(command -v google-chrome || command -v chromium || true)"
@@ -781,19 +1213,84 @@ jobs:
       # downloads the browser only when "Restore Workspace Playwright WebKit"
       # found no entry.
       - name: Install Workspace Playwright WebKit
+        if: needs.resolve-target.outputs.install_webkit == 'true' || steps.flow-support.outputs.supported != 'true'
         working-directory: apps/deskohub-workspace
         run: bun ./node_modules/@playwright/test/cli.js install --with-deps webkit
+
+      - name: Deploy exact-SHA nightly workers under the database lease
+        id: deploy-nightly-workers
+        if: needs.resolve-target.outputs.nightly_cases == 'true'
+        env:
+          NIGHTLY_DATABASE_LEASE_HELD: ${{ steps.lease.outputs.shard != '' && 'true' || '' }}
+          NIGHTLY_DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
+          NIGHTLY_COMMIT_SHA: ${{ needs.resolve-target.outputs.sha }}
+          NIGHTLY_PUBLIC_ORIGIN: ${{ needs.resolve-target.outputs.url }}
+          NIGHTLY_SIGNING_VERSION: ${{ vars.NIGHTLY_SIGNING_VERSION }}
+          PREVIEW_DOTYPOS_API_URL_VERSION: ${{ vars.PREVIEW_DOTYPOS_API_URL_VERSION }}
+          PREVIEW_DOTYPOS_BRANCH_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_BRANCH_ID_VERSION }}
+          PREVIEW_DOTYPOS_CLIENT_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_CLIENT_ID_VERSION }}
+          PREVIEW_DOTYPOS_CLIENT_SECRET_VERSION: ${{ vars.PREVIEW_DOTYPOS_CLIENT_SECRET_VERSION }}
+          PREVIEW_DOTYPOS_CLOUD_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_CLOUD_ID_VERSION }}
+          PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION: ${{ vars.PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION }}
+          PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION: ${{ vars.PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_SALES_ID_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_SALES_ID_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION }}
+          NIGHTLY_GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID_VERSION: ${{ vars.NIGHTLY_GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID_VERSION }}
+        run: |
+          set -euo pipefail
+          [[ "$NIGHTLY_DATABASE_LEASE_HELD" == true ]]
+          [[ "$(git rev-parse HEAD)" == "$NIGHTLY_COMMIT_SHA" ]]
+          registry=europe-west1-docker.pkg.dev
+          image="$registry/deskohub-workspace-sandbox/workspace-backend-preview/backend-nightly"
+          gcloud auth configure-docker "$registry" --quiet
+          git archive "$NIGHTLY_COMMIT_SHA" | docker buildx build \
+            --platform linux/amd64 --target production \
+            --provenance=false --sbom=false \
+            --file apps/deskohub-workspace-api/Dockerfile \
+            --metadata-file "$RUNNER_TEMP/workspace-nightly-image.json" \
+            --tag "$image:$NIGHTLY_COMMIT_SHA" --push -
+          NIGHTLY_IMAGE_DIGEST="$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/workspace-nightly-image.json")"
+          version="$(printf '%s' "$NIGHTLY_DATABASE_URL" |
+            bun apps/deskohub-workspace/scripts/workspace-nightly-worker-database.ts open |
+            gcloud secrets versions add workspace-nightly-database \
+            --project=deskohub-workspace-sandbox --data-file=- --format='value(name)')"
+          NIGHTLY_DATABASE_VERSION="${version##*/}"
+          echo "database_version=$NIGHTLY_DATABASE_VERSION" >> "$GITHUB_OUTPUT"
+          export NIGHTLY_IMAGE_DIGEST NIGHTLY_DATABASE_VERSION
+          unset NIGHTLY_DATABASE_URL
+          deployment="$(bun packages/workspace-infrastructure/scripts/nightly-workers.ts deploy)"
+          {
+            echo "scheduler_origin=$(jq -er .schedulerTaggedOrigin <<<"$deployment")"
+            echo "scheduler_invoker=$(jq -er .schedulerInvokerEmail <<<"$deployment")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate the nightly E2E runner
+        id: nightly-runner-auth
+        if: needs.resolve-target.outputs.nightly_cases == 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          project_id: deskohub-workspace-sandbox
+          workload_identity_provider: ${{ vars.WORKSPACE_NIGHTLY_WIF_PROVIDER }}
+          service_account: workspace-nightly-e2e@deskohub-workspace-sandbox.iam.gserviceaccount.com
+          export_environment_variables: false
 
       - name: Run checkout E2E
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-          WORKSPACE_E2E_BETTER_AUTH_SECRETS: ${{ secrets.WORKSPACE_E2E_BETTER_AUTH_SECRETS }}
-          WORKSPACE_E2E_CRON_SECRET: ${{ secrets.WORKSPACE_E2E_CRON_SECRET }}
+          WORKSPACE_E2E_BETTER_AUTH_SECRETS: ${{ secrets[needs.resolve-target.outputs.backend_preview == 'true' && 'WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS' || 'WORKSPACE_E2E_BETTER_AUTH_SECRETS'] }}
+          WORKSPACE_E2E_BACKEND_PREVIEW_REVISION: ${{ needs.resolve-backend-preview.outputs.revision }}
+          WORKSPACE_E2E_AUTOMATION_SCHEDULER_ORIGIN: ${{ steps.deploy-nightly-workers.outputs.scheduler_origin }}
+          WORKSPACE_E2E_AUTOMATION_INVOKER: ${{ steps.deploy-nightly-workers.outputs.scheduler_invoker }}
+          CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: ${{ steps.nightly-runner-auth.outputs.credentials_file_path }}
+          WORKSPACE_E2E_FLOWS: ${{ needs.resolve-target.outputs.flows }}
           # Set only for a validated nightly target that asked for them.
           WORKSPACE_E2E_NIGHTLY_CASES: ${{ needs.resolve-target.outputs.nightly == 'true' && needs.resolve-target.outputs.nightly_cases == 'true' && 'true' || '' }}
+          WORKSPACE_E2E_UNLIMITED_PASS_AUTO_RENEWAL: ${{ github.event_name == 'workflow_dispatch' && inputs.include_unlimited_pass_auto_renewal && 'true' || '' }}
           # Set only for a manual dispatch that asked for review screenshots.
           WORKSPACE_E2E_REVIEW_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.review_screenshots && 'true' || '' }}
+          WORKSPACE_E2E_UNLIMITED_REVIEW_LOCALE: ${{ github.event_name == 'workflow_dispatch' && inputs.review_screenshots && inputs.include_unlimited_pass_auto_renewal && inputs.unlimited_review_locale || '' }}
           DATABASE_URL: ${{ steps.preview-database.outputs.pooled_url }}
           WORKSPACE_E2E_DATABASE_URL_UNPOOLED: ${{ steps.preview-database.outputs.direct_url }}
           WORKSPACE_E2E_DATABASE_ALLOWLIST: ${{ steps.preview-database.outputs.direct_url }}
@@ -811,34 +1308,17 @@ jobs:
           WORKSPACE_E2E_POSTHOG_HOST: ${{ vars.WORKSPACE_E2E_POSTHOG_HOST }}
           WORKSPACE_E2E_POSTHOG_PROJECT_TOKEN: ${{ vars.WORKSPACE_E2E_POSTHOG_PROJECT_TOKEN }}
           WORKSPACE_E2E_ALLOCATION_SHARD: ${{ steps.lease.outputs.shard }}
+          WORKSPACE_E2E_RECOVER_UNLIMITED_RUN: ${{ needs.resolve-target.outputs.recover_unlimited_run }}
+          WORKSPACE_E2E_RECOVERY_GITHUB_TOKEN: ${{ needs.resolve-target.outputs.recover_unlimited_run != '' && github.token || '' }}
           WORKSPACE_E2E_CAMPAIGN_REVIEW_SCREENSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.campaign_screenshots && 'true' || '' }}
-          NIGHTLY_TARGET: ${{ needs.resolve-target.outputs.nightly }}
-          PREVIEW_BRANCH: ${{ needs.resolve-target.outputs.head_ref }}
         run: |
           set -euo pipefail
-          # The preview database is chosen by branch name, and a commit of
-          # main could be built on another branch too. Before any browser
-          # action, a nightly run proves Vercel built its target from the
-          # nightly branch. It reads the deployment here, where the token is.
-          if [[ "$NIGHTLY_TARGET" == "true" ]]; then
-            deployment="$(curl --fail --silent --max-time 30 \
-              -H "Authorization: Bearer $WORKSPACE_E2E_VERCEL_TOKEN" \
-              "https://api.vercel.com/v13/deployments/${WORKSPACE_E2E_BASE_URL#https://}")" || {
-              echo "Could not read the nightly preview deployment from Vercel" >&2
-              exit 1
-            }
-            if ! jq -e \
-              --arg project "$WORKSPACE_E2E_VERCEL_PROJECT" \
-              --arg ref "$PREVIEW_BRANCH" \
-              --arg sha "$TARGET_SHA" \
-              '.projectId == $project and .target != "production" and
-                .meta.githubCommitRef == $ref and .meta.githubCommitSha == $sha' \
-              <<<"$deployment" >/dev/null; then
-              echo "The nightly preview was not built from the nightly branch at the target SHA" >&2
-              exit 1
-            fi
+          if [[ -n "${WORKSPACE_E2E_RECOVER_UNLIMITED_RUN:-}" ]]; then
+            bun turbo i18n:compile --filter=deskohub-workspace
+            bun --cwd apps/deskohub-workspace --no-orphans --no-env-file --conditions=react-server e2e/playwright-checkout/unlimited-pass-cleanup.ts
+          else
+            bun turbo test:e2e --filter=deskohub-workspace
           fi
-          bun turbo test:e2e --filter=deskohub-workspace
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -848,10 +1328,14 @@ jobs:
           # The trace reporter replaces each with sanitized-trace.zip; a raw
           # trace a killed run left behind, and the worker's trace working
           # files that an early stop can leave, never leave the runner.
+          # The Unlimited case's ownership journals and interrupted atomic
+          # writes stay on the runner for teardown.
           path: |
             apps/deskohub-workspace/e2e-artifacts/**
             !apps/deskohub-workspace/e2e-artifacts/**/trace*.zip
             !apps/deskohub-workspace/e2e-artifacts/**/.playwright-artifacts-*/**
+            !apps/deskohub-workspace/e2e-artifacts/checkout/account-journals/unlimited-pass-auto-renewal.json*
+            !apps/deskohub-workspace/e2e-artifacts/checkout/cleanup-journals/unlimited-pass-auto-renewal.json*
           if-no-files-found: ignore
           retention-days: 7
 
@@ -883,7 +1367,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Classify synthetic main account state
-        if: failure()
+        if: failure() && needs.resolve-target.outputs.recover_unlimited_run == ''
         continue-on-error: true
         env:
           DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
@@ -897,17 +1381,63 @@ jobs:
           DOTYPOS_BRANCH_ID: ${{ secrets.WORKSPACE_E2E_DOTYPOS_BRANCH_ID }}
           DOTYPOS_EMPLOYEE_ID: ${{ secrets.WORKSPACE_E2E_DOTYPOS_EMPLOYEE_ID }}
         run: bun --cwd apps/deskohub-workspace e2e:account-state
+      - name: Fence nightly workers before releasing the database
+        id: fence-nightly-workers
+        if: always() && needs.resolve-target.outputs.nightly == 'true' && steps.lease.outputs.shard != '' && steps.preview-database.outputs.direct_url != ''
+        env:
+          NIGHTLY_DATABASE_URL: ${{ steps.preview-database.outputs.direct_url }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$NIGHTLY_DATABASE_URL" | bun apps/deskohub-workspace/scripts/workspace-nightly-worker-database.ts fence
+
+      - name: Retire fenced nightly work
+        if: always() && steps.fence-nightly-workers.outcome == 'success' && steps.nightly-deployer-auth.outcome == 'success'
+        env:
+          NIGHTLY_DATABASE_LEASE_HELD: ${{ steps.lease.outputs.shard != '' && 'true' || '' }}
+          NIGHTLY_DATABASE_VERSION: ${{ steps.deploy-nightly-workers.outputs.database_version }}
+        run: |
+          set -euo pipefail
+          if [[ "$NIGHTLY_DATABASE_VERSION" =~ ^[1-9][0-9]*$ ]]; then
+            gcloud secrets versions disable "$NIGHTLY_DATABASE_VERSION" --secret=workspace-nightly-database --project=deskohub-workspace-sandbox --quiet
+          fi
+          bun packages/workspace-infrastructure/scripts/nightly-workers.ts purge-queue
+
       # Also frees the branch's preview database. It runs after a
       # cancellation too; if it can't, the next acquisition reclaims the
       # lease once GitHub reports this attempt completed.
       - name: Release date shard
         id: release
-        if: always() && steps.lease.outputs.shard != ''
+        if: always() && steps.lease.outputs.shard != '' && (needs.resolve-target.outputs.nightly != 'true' || steps.preview-database.outputs.direct_url == '' || steps.fence-nightly-workers.outcome == 'success')
         uses: ./.workspace-e2e-coordinator/.github/actions/workspace-e2e-allocation
         with:
           mode: release
           token: ${{ github.token }}
           database-url: ${{ secrets.WORKSPACE_E2E_COORDINATOR_DATABASE_URL }}
+
+  test-nightly-e2e:
+    needs: [resolve-target, fill-bun-package-cache, resolve-backend-preview]
+    if: >-
+      !cancelled() && needs.resolve-target.result == 'success' &&
+      needs.fill-bun-package-cache.result == 'success' &&
+      needs.resolve-target.outputs.eligible == 'true' &&
+      needs.resolve-target.outputs.deployment == 'success' &&
+      needs.resolve-target.outputs.run_e2e == 'true' &&
+      needs.resolve-target.outputs.nightly == 'true' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (needs.resolve-target.outputs.backend_preview != 'true' || needs.resolve-backend-preview.result == 'success')
+    concurrency:
+      group: workspace-e2e-nightly-workers
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    environment: workspace-nightly-e2e
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    env: *workspace-e2e-env
+    steps: *workspace-e2e-steps
 
   # Cancels this run once a newer head of its PR is pushed, so the run stops
   # itself instead of a newer run cancelling it. Cancellation is not
@@ -919,6 +1449,7 @@ jobs:
     if: >-
       needs.resolve-target.outputs.eligible == 'true' &&
       needs.resolve-target.outputs.deployment == 'success' &&
+      needs.resolve-target.outputs.run_e2e == 'true' &&
       needs.resolve-target.outputs.nightly != 'true'
     runs-on: ubuntu-latest
     # Covers fill-bun-package-cache and test-e2e, which run in sequence
@@ -963,62 +1494,85 @@ jobs:
             sleep "$POLL_SECONDS"
           done
 
+  confirm-backend-preview:
+    # GitHub records this name using only resolved, trusted job outputs. A
+    # runner with commit-status write access cannot create or rename the job.
+    name: Confirm Workspace preview ${{ needs.resolve-backend-preview.outputs.proof }}
+    needs: [resolve-target, resolve-backend-preview, test-e2e]
+    if: >-
+      github.repository_id == '1015951989' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      needs.resolve-target.outputs.backend_preview == 'true' && needs.resolve-target.outputs.draft_preview != 'true' &&
+      needs.resolve-backend-preview.result == 'success' &&
+      needs.test-e2e.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: workspace-backend-preview-e2e
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the reviewed backend gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/workspace-backend-preview
+            packages/workspace-cloud-run/src
+      - name: Recheck the tested backend generation
+        env:
+          TARGET_URL_DIGEST: ${{ needs.resolve-target.outputs.url_digest }}
+          TARGET_SHA: ${{ needs.resolve-target.outputs.sha }}
+          BACKEND_PREVIEW_REVISION: ${{ needs.resolve-backend-preview.outputs.revision }}
+          BACKEND_PREVIEW_GENERATION: ${{ needs.resolve-backend-preview.outputs.generation }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: node .github/actions/workspace-backend-preview/e2e-gate.mjs confirm
+
   publish-final-status:
-    needs: [resolve-target, fill-bun-package-cache, test-e2e]
-    if: always() && needs.resolve-target.result == 'success' && needs.resolve-target.outputs.eligible == 'true' && needs.resolve-target.outputs.deployment == 'success' && needs.resolve-target.outputs.nightly != 'true'
+    needs: [resolve-target, fill-bun-package-cache, test-e2e, confirm-backend-preview]
+    if: always() && needs.resolve-target.result == 'success' && needs.resolve-target.outputs.eligible == 'true' && needs.resolve-target.outputs.deployment == 'success' && needs.resolve-target.outputs.run_e2e == 'true' && needs.resolve-target.outputs.nightly != 'true' && needs.resolve-target.outputs.draft_preview != 'true'
+    concurrency:
+      group: workspace-e2e-status-${{ needs.resolve-target.outputs.pr_number }}-${{ needs.resolve-target.outputs.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
+      deployments: read
       pull-requests: read
       statuses: write
     steps:
+      - name: Checkout E2E flow parser for final status
+        if: always()
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workspace-e2e-flows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/workspace-e2e-flows
+            .github/actions/workspace-backend-preview
+
       - name: Publish final commit status
         if: always()
         env:
           ALLOCATION_SHARD: ${{ needs.test-e2e.outputs.shard }}
+          BACKEND_PREVIEW_REQUIRED: ${{ needs.resolve-target.outputs.backend_preview }}
           ALLOCATION_DESCRIPTION: ${{ needs.fill-bun-package-cache.result != 'success' && 'Workspace E2E Bun package cache fill failed' || needs.test-e2e.outputs.shard == '' && 'Workspace E2E shard allocation failed' || needs.test-e2e.outputs.release_outcome == 'success' && 'Workspace E2E shard released' || 'Workspace E2E shard release failed' }}
+          FLOWS: ${{ needs.resolve-target.outputs.flows }}
+          FLOWS_PUBLISH: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/publish-status.mjs
           GH_TOKEN: ${{ github.token }}
+          PILOT_PR_NUMBER: ${{ vars.WORKSPACE_BACKEND_PREVIEW_PR }}
           PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
-          STATUS_STATE: ${{ needs.test-e2e.result == 'success' && 'success' || 'failure' }}
+          PREVIEW_ENVIRONMENT: 'Preview – deskohub-workspace-site'
+          STATUS_STATE: ${{ needs.test-e2e.result == 'success' && (needs.resolve-target.outputs.backend_preview != 'true' || needs.confirm-backend-preview.result == 'success') && 'success' || 'failure' }}
           SUPERSEDED_DESCRIPTION: Superseded by a newer PR head before E2E finished
           TARGET_SHA: ${{ needs.resolve-target.outputs.sha }}
         run: |
           set -euo pipefail
-          if [[ "$STATUS_STATE" == "success" ]]; then
-            description='Protected preview E2E passed'
-          else
-            description='Protected preview E2E failed'
-            # A superseded run stopped itself, so its failure says nothing
-            # about this code. Statuses are per SHA, so this never touches
-            # the newer head's status.
-            head_sha="$(gh api \
-              -H "Accept: application/vnd.github+json" \
-              "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | \
-              jq -r '.head.sha')" || head_sha=""
-            if [[ "$head_sha" =~ ^[0-9a-f]{40}$ && "$head_sha" != "$TARGET_SHA" ]]; then
-              description="$SUPERSEDED_DESCRIPTION"
-              ALLOCATION_DESCRIPTION="$SUPERSEDED_DESCRIPTION"
-            fi
-          fi
-          gh api \
-            --method POST \
-            -H "Accept: application/vnd.github+json" \
-            "repos/$GITHUB_REPOSITORY/statuses/$TARGET_SHA" \
-            -f state="$STATUS_STATE" \
-            -f context='Workspace E2E' \
-            -f description="$description" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            >/dev/null
-          gh api \
-            --method POST \
-            -H "Accept: application/vnd.github+json" \
-            "repos/$GITHUB_REPOSITORY/statuses/$TARGET_SHA" \
-            -f state="$STATUS_STATE" \
-            -f context='Workspace E2E allocation' \
-            -f description="$ALLOCATION_DESCRIPTION" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            >/dev/null
+          # Publishes 'Protected preview E2E passed' / 'Protected preview E2E failed'
+          # (with [flows: ...] for subsets) and reconciles live PR, deployment, and
+          # commit-status state with post-write verification.
+          node "$FLOWS_PUBLISH" publish-final-status
 
   # Publishes for every eligible head E2E doesn't run against, including one
   # whose resolution failed, so its required status never stays absent.
@@ -1026,28 +1580,43 @@ jobs:
     needs: resolve-target
     if: >-
       !cancelled() && needs.resolve-target.outputs.eligible == 'true' &&
+      needs.resolve-target.outputs.draft_preview != 'true' &&
       needs.resolve-target.outputs.nightly != 'true' &&
-      (needs.resolve-target.result != 'success' || needs.resolve-target.outputs.deployment != 'success')
+      (needs.resolve-target.result != 'success' ||
+       needs.resolve-target.outputs.deployment != 'success' ||
+       needs.resolve-target.outputs.run_e2e != 'true')
+    concurrency:
+      group: workspace-e2e-status-${{ needs.resolve-target.outputs.pr_number }}-${{ needs.resolve-target.outputs.sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
+      deployments: read
+      pull-requests: read
       statuses: write
     steps:
+      - name: Checkout E2E flow parser for status without run
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workspace-e2e-flows
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/workspace-e2e-flows
+            .github/actions/workspace-backend-preview
+
       - name: Publish status without an E2E run
         env:
+          FLOWS_PUBLISH: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/publish-status.mjs
           GH_TOKEN: ${{ github.token }}
+          PILOT_PR_NUMBER: ${{ vars.WORKSPACE_BACKEND_PREVIEW_PR }}
+          PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number }}
+          PREVIEW_ENVIRONMENT: 'Preview – deskohub-workspace-site'
           STATUS_DESCRIPTION: ${{ needs.resolve-target.outputs.status_description || 'Workspace E2E could not resolve this preview; re-run the failed jobs of this Workspace E2E run' }}
+          STATUS_REASON: ${{ needs.resolve-target.outputs.status_reason }}
           STATUS_STATE: ${{ needs.resolve-target.outputs.status_state || 'failure' }}
           TARGET_SHA: ${{ needs.resolve-target.outputs.sha }}
         run: |
           set -euo pipefail
-          gh api \
-            --method POST \
-            -H "Accept: application/vnd.github+json" \
-            "repos/$GITHUB_REPOSITORY/statuses/$TARGET_SHA" \
-            -f state="$STATUS_STATE" \
-            -f context='Workspace E2E' \
-            -f description="$STATUS_DESCRIPTION" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            >/dev/null
+          node "$FLOWS_PUBLISH" publish-status-without-run

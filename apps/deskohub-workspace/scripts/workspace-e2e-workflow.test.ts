@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { Schema } from "effect";
+import { readJsonFile } from "@/shared/testing/json-file.test-utils";
 import { reviewScreenshotsEnabled } from "../e2e/e2e-env";
 import { makeTestE2EEnvironment } from "../e2e/e2e-env.test-fixture";
-import { workspaceE2ENonPaymentCaseIds } from "../e2e/playwright-checkout/case-catalog";
+import {
+  unlimitedPassAutoRenewalCaseId,
+  workspaceE2ENonPaymentCaseIds,
+} from "../e2e/playwright-checkout/case-catalog";
 import { runCommand } from "./shared/command";
 import {
   evaluateWorkflowValue,
@@ -17,19 +21,38 @@ import {
   workflowStepNames,
 } from "./shared/workflow-contract";
 
-type PlaywrightCheckoutConfig =
-  typeof import("../playwright.e2e.config")["default"];
+const StringList = Schema.Array(Schema.String);
 
-type PlaywrightInstantNavigationConfig =
-  typeof import("../playwright.instant-navigation.config")["default"];
+/** The parts of the serialized checkout Playwright config these cases assert on. */
+const PlaywrightCheckoutConfig = Schema.Struct({
+  outputDir: Schema.optionalKey(Schema.String),
+  projects: Schema.Array(
+    Schema.Struct({
+      name: Schema.optionalKey(Schema.String),
+      dependencies: Schema.optionalKey(StringList),
+      teardown: Schema.optionalKey(Schema.String),
+      testDir: Schema.optionalKey(Schema.String),
+      workers: Schema.optionalKey(Schema.Unknown),
+    })
+  ),
+  workers: Schema.Number,
+});
+type PlaywrightCheckoutConfig = typeof PlaywrightCheckoutConfig.Type;
+
+/** The parts of the serialized instant-navigation Playwright config these cases assert on. */
+const PlaywrightInstantNavigationConfig = Schema.Struct({
+  outputDir: Schema.optionalKey(Schema.String),
+  testDir: Schema.optionalKey(Schema.String),
+});
 
 // The real Playwright configs are executed (not text-scanned) and their
 // resolved structure is asserted on. They run in a child process because the
 // configs resolve their browser executable with a top-level await, which
 // bun's test runner does not settle reliably across multiple entry files.
-const loadPlaywrightConfigStructure = async <Config>(
-  configModule: string
-): Promise<Config> => {
+const loadPlaywrightConfigStructure = async <S extends Schema.Decoder<unknown>>(
+  configModule: string,
+  structure: S
+): Promise<S["Type"]> => {
   const result = await runCommand(
     [
       process.execPath,
@@ -49,17 +72,20 @@ const loadPlaywrightConfigStructure = async <Config>(
       `actual Playwright config loader exited with status ${result.exitCode}`
     );
   }
+  let serialized: unknown;
   try {
-    return JSON.parse(result.stdout) as Config;
+    serialized = JSON.parse(result.stdout);
   } catch {
     throw new Error("actual Playwright config loader emitted invalid JSON");
   }
+  return Schema.decodeUnknownSync(structure)(serialized);
 };
 
 let cachedConfigStructure: Promise<PlaywrightCheckoutConfig> | undefined;
 const playwrightConfigStructure = (): Promise<PlaywrightCheckoutConfig> => {
   cachedConfigStructure ??= loadPlaywrightConfigStructure(
-    "./playwright.e2e.config"
+    "./playwright.e2e.config",
+    PlaywrightCheckoutConfig
   );
   return cachedConfigStructure;
 };
@@ -107,8 +133,8 @@ const cacheMode = (job: string) =>
 
 const stepByName = (name: string): WorkflowStep => {
   const step = findStepByName(doc, name);
-  expect(step).toBeDefined();
-  return step as WorkflowStep;
+  if (step === undefined) throw new Error(`workflow has no step "${name}"`);
+  return step;
 };
 
 const stepsBetweenNames = (
@@ -124,22 +150,26 @@ const stepsBetweenNames = (
   return allSteps.slice(from, to);
 };
 
-const readTrackedJson = <T>(path: string): T =>
-  JSON.parse(readFileSync(resolve(import.meta.dir, path), "utf8")) as T;
+const TurboConfig = Schema.Struct({
+  globalEnv: Schema.optionalKey(StringList),
+  globalPassThroughEnv: Schema.optionalKey(StringList),
+  tasks: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        env: Schema.optionalKey(StringList),
+        passThroughEnv: Schema.optionalKey(StringList),
+      })
+    )
+  ),
+});
+type TurboConfig = typeof TurboConfig.Type;
 
-type TurboConfig = {
-  readonly globalEnv?: readonly string[];
-  readonly globalPassThroughEnv?: readonly string[];
-  readonly tasks?: Readonly<
-    Record<
-      string,
-      {
-        readonly env?: readonly string[];
-        readonly passThroughEnv?: readonly string[];
-      }
-    >
-  >;
-};
+const E2ETaskTurboConfig = Schema.Struct({
+  tasks: Schema.Struct({
+    "test:e2e": Schema.Struct({ passThroughEnv: StringList }),
+  }),
+});
 
 const turboEnvEntryMatches = (entry: string, name: string) =>
   entry.endsWith("*") ? name.startsWith(entry.slice(0, -1)) : entry === name;
@@ -173,8 +203,11 @@ const turboSecretExposures = (
 const trackedTurboExposures = (name: string) =>
   turboSecretExposures(
     {
-      app: readTrackedJson<TurboConfig>("../turbo.json"),
-      root: readTrackedJson<TurboConfig>("../../../turbo.json"),
+      app: readJsonFile(TurboConfig, resolve(import.meta.dir, "../turbo.json")),
+      root: readJsonFile(
+        TurboConfig,
+        resolve(import.meta.dir, "../../../turbo.json")
+      ),
     },
     name
   );
@@ -221,6 +254,90 @@ const workflowDispatchContext = (
 };
 
 describe("workspace E2E workflow", () => {
+  test("considers only the typed manual draft Preview input", () => {
+    expect(workflowDispatchInputs?.allow_draft_preview).toMatchObject({
+      default: false,
+      type: "boolean",
+    });
+    const expression = String(
+      stepByName("Resolve eligible PR and immutable preview").env
+        ?.ALLOW_DRAFT_PREVIEW ?? ""
+    );
+    const manual = workflowDispatchContext({ allow_draft_preview: true });
+    const stringFalse = new Map(manual.values);
+    stringFalse.set(
+      "inputs.allow_draft_preview",
+      workflowExpressionString("false")
+    );
+    const automation = repositoryDispatchContext();
+    const automationValues = new Map(automation.values);
+    automationValues.set(
+      "inputs.allow_draft_preview",
+      workflowExpressionBoolean(true)
+    );
+
+    expect(evaluateWorkflowValue(expression, manual)).toBe("true");
+    for (const context of [
+      workflowDispatchContext({}),
+      workflowDispatchContext({ allow_draft_preview: false }),
+      { ...manual, values: stringFalse },
+      { ...automation, values: automationValues },
+    ]) {
+      expect(evaluateWorkflowValue(expression, context)).toBe("false");
+    }
+  });
+
+  test("runs draft Preview evidence without writing merge-gate statuses", () => {
+    const draftEvidence =
+      "needs.resolve-target.outputs.draft_preview != 'true'";
+    expect(testJob?.if).not.toContain("draft_preview");
+    expect(testJob?.concurrency?.group).toContain(
+      "outputs.draft_preview == 'true' && '-draft-preview'"
+    );
+    for (const name of [
+      "Publish allocation status",
+      "Publish pending commit status",
+    ]) {
+      expect(stepByName(name).if).toContain(draftEvidence);
+    }
+    for (const job of ["publish-final-status", "publish-status-without-run"]) {
+      expect(doc.jobs[job]?.if).toContain(draftEvidence);
+    }
+  });
+
+  test.each([
+    ["true", "false"],
+    ["", "true"],
+  ])(
+    "confirms backend preview proof for draft admission %s only when ready",
+    (draftPreview, expected) => {
+      const condition = doc.jobs["confirm-backend-preview"]?.if;
+      expect(
+        evaluateWorkflowValue(`\${{ ${condition} }}`, {
+          contexts: ["github", "needs"],
+          values: new Map([
+            ["github.repository_id", workflowExpressionString("1015951989")],
+            ["github.ref", workflowExpressionString("refs/heads/main")],
+            ["github.ref_protected", workflowExpressionBoolean(true)],
+            [
+              "needs.resolve-target.outputs.backend_preview",
+              workflowExpressionString("true"),
+            ],
+            [
+              "needs.resolve-target.outputs.draft_preview",
+              workflowExpressionString(draftPreview),
+            ],
+            [
+              "needs.resolve-backend-preview.result",
+              workflowExpressionString("success"),
+            ],
+            ["needs.test-e2e.result", workflowExpressionString("success")],
+          ]),
+        })
+      ).toBe(expected);
+    }
+  );
+
   test.each([
     ["repository_dispatch", undefined, undefined, "nexi"],
     ["repository_dispatch", undefined, "mock", "mock"],
@@ -329,6 +446,7 @@ describe("workspace E2E workflow", () => {
       )
     ).toEqual({
       "resolve-target": undefined,
+      "resolve-backend-preview": { contents: "read", deployments: "read" },
       // Reads the exact-SHA checkout and saves the Bun package cache.
       "fill-bun-package-cache": { contents: "read" },
       "test-e2e": {
@@ -337,14 +455,27 @@ describe("workspace E2E workflow", () => {
         "pull-requests": "read",
         statuses: "write",
       },
+      "test-nightly-e2e": {
+        actions: "read",
+        contents: "read",
+        "pull-requests": "read",
+        "id-token": "write",
+      },
       // Cancels only its own run, and runs no exact-SHA code.
       "cancel-superseded-run": { actions: "write", "pull-requests": "read" },
+      "confirm-backend-preview": { contents: "read" },
       "publish-final-status": {
         contents: "read",
+        deployments: "read",
         "pull-requests": "read",
         statuses: "write",
       },
-      "publish-status-without-run": { contents: "read", statuses: "write" },
+      "publish-status-without-run": {
+        contents: "read",
+        deployments: "read",
+        "pull-requests": "read",
+        statuses: "write",
+      },
     });
   });
 
@@ -370,7 +501,11 @@ describe("workspace E2E workflow", () => {
       (step) => step.name === "Run checkout E2E"
     );
 
-    expect(testJob.needs).toEqual(["resolve-target", "fill-bun-package-cache"]);
+    expect(testJob.needs).toEqual([
+      "resolve-target",
+      "fill-bun-package-cache",
+      "resolve-backend-preview",
+    ]);
     expect(resolveIndex).toBeGreaterThanOrEqual(0);
     expect(migrateIndex).toBeGreaterThan(resolveIndex);
     expect(staleCleanupIndex).toBeGreaterThan(migrateIndex);
@@ -378,8 +513,82 @@ describe("workspace E2E workflow", () => {
     expect(browserIndex).toBeGreaterThan(migrateIndex);
     expect(runIndex).toBeGreaterThan(migrateIndex);
     // A failed migration must stop the run instead of testing a stale schema.
-    expect(migration.if).toBeUndefined();
+    expect(migration.if).toBe(
+      "needs.resolve-target.outputs.recover_unlimited_run == ''"
+    );
     expect(migration["continue-on-error"]).toBeUndefined();
+  });
+
+  test("validates the backend generation in trusted code before the pilot migrates", () => {
+    const gate = doc.jobs["resolve-backend-preview"];
+    expect(gate?.needs).toBe("resolve-target");
+    expect(gate?.if).toContain("github.ref_protected");
+    expect(gate?.environment).toBe("workspace-backend-preview-e2e");
+    expect(gate?.env?.PR_NUMBER).toBe(
+      `\${{ needs.resolve-target.outputs.pr_number }}`
+    );
+    const steps = gate?.steps ?? [];
+    expect(steps[0]?.with?.ref).toBe(`\${{ github.workflow_sha }}`);
+    for (const key of [
+      "VERCEL_CLIENT_ID",
+      "VERCEL_CLIENT_SECRET",
+      "VERCEL_INSTALLATION_ID",
+    ]) {
+      const secret = `WORKSPACE_BACKEND_PREVIEW_${key}`;
+      expect(steps[1]?.env?.[key]).toBe(`\${{ secrets.${secret} }}`);
+      for (const [name, job] of Object.entries(doc.jobs)) {
+        if (name !== "resolve-backend-preview") {
+          expect(JSON.stringify(job)).not.toContain(secret);
+        }
+      }
+    }
+    expect(JSON.stringify(doc)).not.toContain(
+      "WORKSPACE_BACKEND_PREVIEW_VERCEL_TOKEN"
+    );
+    expect(JSON.stringify(gate)).not.toContain("WORKSPACE_E2E_BASE_URL");
+    const testSteps = testJob?.steps ?? [];
+    const binding = testSteps.indexOf(
+      stepByName("Verify the backend generation under the preview lease")
+    );
+    expect(binding).toBeGreaterThan(
+      testSteps.indexOf(stepByName("Resolve Neon branch backing the preview"))
+    );
+    expect(binding).toBeLessThan(
+      testSteps.indexOf(stepByName("Migrate preview database"))
+    );
+  });
+
+  test("passes pilot proof only to the trusted status publishers", () => {
+    const confirmation = doc.jobs["confirm-backend-preview"];
+    expect(confirmation?.needs).toEqual([
+      "resolve-target",
+      "resolve-backend-preview",
+      "test-e2e",
+    ]);
+    expect(confirmation?.if).toContain("github.ref_protected");
+    expect(confirmation?.if).toContain("needs.test-e2e.result == 'success'");
+    expect(confirmation?.name).toContain(
+      "needs.resolve-backend-preview.outputs.proof"
+    );
+    expect(confirmation?.steps?.[0]?.with?.ref).toBe(
+      `\${{ github.workflow_sha }}`
+    );
+    const final = stepByName("Publish final commit status");
+    const withoutRun = stepByName("Publish status without an E2E run");
+    for (const publisher of [final, withoutRun]) {
+      expect(publisher.env?.PILOT_PR_NUMBER).toBe(
+        `\${{ vars.WORKSPACE_BACKEND_PREVIEW_PR }}`
+      );
+    }
+    expect(final.env?.BACKEND_PREVIEW_REQUIRED).toBe(
+      `\${{ needs.resolve-target.outputs.backend_preview }}`
+    );
+    expect(final.env?.STATUS_STATE).toContain(
+      "needs.confirm-backend-preview.result == 'success'"
+    );
+    expect(final.env?.TARGET_URL_DIGEST).toBeUndefined();
+    expect(withoutRun.env?.BACKEND_PREVIEW_REQUIRED).toBeUndefined();
+    expect(JSON.stringify(testJob)).not.toContain("TARGET_URL_DIGEST");
   });
 
   test("classifies the synthetic main account only after a failed E2E run", () => {
@@ -397,13 +606,33 @@ describe("workspace E2E workflow", () => {
 
     const diagnostic = stepByName("Classify synthetic main account state");
     const diagnosticEnv = JSON.stringify(diagnostic.env);
-    expect(diagnostic.if).toBe("failure()");
+    expect(diagnostic.if).toBe(
+      "failure() && needs.resolve-target.outputs.recover_unlimited_run == ''"
+    );
     expect(diagnostic["continue-on-error"]).toBe(true);
     expect(diagnosticEnv.includes("WORKSPACE_E2E_RESEND_API_KEY")).toBe(false);
     expect(diagnosticEnv.includes("WORKSPACE_E2E_PROVIDER_PERMIT")).toBe(false);
     expect(
       diagnosticEnv.includes("WORKSPACE_E2E_COORDINATOR_DATABASE_URL")
     ).toBe(false);
+  });
+
+  test("keeps Unlimited pass ownership journals out of failure artifacts", () => {
+    const failureUpload = allSteps.find(
+      (step) =>
+        step.if === "failure()" &&
+        step.uses?.startsWith("actions/upload-artifact@")
+    );
+    const exclusions = String(failureUpload?.with?.path)
+      .split("\n")
+      .filter((path) => path.startsWith("!"))
+      .map((path) => new Bun.Glob(path.slice(1)));
+    for (const directory of ["account-journals", "cleanup-journals"]) {
+      const journal = `apps/deskohub-workspace/e2e-artifacts/checkout/${directory}/${unlimitedPassAutoRenewalCaseId}.json`;
+      for (const path of [journal, `${journal}.123.synthetic-id.tmp`]) {
+        expect(exclusions.some((glob) => glob.match(path))).toBe(true);
+      }
+    }
   });
 
   test("places cancellation only on the job for an eligible preview", () => {
@@ -418,7 +647,27 @@ describe("workspace E2E workflow", () => {
       "needs.resolve-target.outputs.deployment == 'success'"
     );
     for (const [name, job] of Object.entries(doc.jobs)) {
-      if (name !== "test-e2e") {
+      if (name === "test-e2e") continue;
+      if (name === "test-nightly-e2e") {
+        expect(job.concurrency).toEqual({
+          group: "workspace-e2e-nightly-workers",
+          "cancel-in-progress": false,
+        });
+        expect(job.if).toContain("github.ref_protected");
+        expect(job.if).toContain("outputs.nightly == 'true'");
+        expect(job.steps).toEqual(testJob.steps);
+        expect(job.environment).toBe("workspace-nightly-e2e");
+        continue;
+      }
+      if (
+        name === "publish-final-status" ||
+        name === "publish-status-without-run"
+      ) {
+        expect(job.concurrency?.["cancel-in-progress"]).toBe(false);
+        expect(job.concurrency?.group).toBe(
+          `workspace-e2e-status-\${{ needs.resolve-target.outputs.pr_number }}-\${{ needs.resolve-target.outputs.sha }}`
+        );
+      } else {
         expect(job.concurrency).toBeUndefined();
       }
     }
@@ -439,12 +688,61 @@ describe("workspace E2E workflow", () => {
     expect(runIndex).toBeLessThan(releaseIndex);
   });
 
+  test("fences nightly workers and checks pending work under the preview lease", () => {
+    const verifyName = "Verify the immutable nightly preview";
+    const preflightName = "Fence previous nightly workers before migration";
+    const fenceName = "Fence nightly workers before releasing the database";
+    expect(stepNames.indexOf("Lease an available date shard")).toBeLessThan(
+      stepNames.indexOf(verifyName)
+    );
+    expect(stepNames.indexOf(verifyName)).toBeLessThan(
+      stepNames.indexOf("Resolve Neon branch backing the preview")
+    );
+    expect(stepByName(verifyName).run).toContain(
+      'git/ref/heads/$PREVIEW_BRANCH"'
+    );
+    expect(stepByName(verifyName).run).toContain(
+      '[[ "$branch_sha" != "$TARGET_SHA" ]]'
+    );
+    expect(stepNames.indexOf("Lease an available date shard")).toBeLessThan(
+      stepNames.indexOf(preflightName)
+    );
+    expect(stepNames.indexOf(preflightName)).toBeLessThan(
+      stepNames.indexOf("Migrate preview database")
+    );
+    expect(stepByName(preflightName).run).toContain(
+      "nightly-workers.ts check-queue"
+    );
+    expect(stepNames.indexOf("Run checkout E2E")).toBeLessThan(
+      stepNames.indexOf(fenceName)
+    );
+    expect(stepNames.indexOf(fenceName)).toBeLessThan(
+      stepNames.indexOf("Release date shard")
+    );
+    expect(stepByName(fenceName).if).toContain("always()");
+    expect(stepByName("Release date shard").if).toContain(
+      "steps.fence-nightly-workers.outcome == 'success'"
+    );
+  });
+
+  test("builds the nightly worker image without attestations", () => {
+    const deploy = stepByName(
+      "Deploy exact-SHA nightly workers under the database lease"
+    );
+
+    expect(deploy.run).toMatch(
+      /docker buildx build(?:[^\n]*\\\n)*[^\n]*--provenance=false\b/
+    );
+    expect(deploy.run).toMatch(
+      /docker buildx build(?:[^\n]*\\\n)*[^\n]*--sbom=false\b/
+    );
+  });
+
   test("passes allocated shard and provider coordination through Turborepo", () => {
-    const turbo = readTrackedJson("../../../turbo.json") as {
-      readonly tasks: {
-        readonly "test:e2e": { readonly passThroughEnv: string[] };
-      };
-    };
+    const turbo = readJsonFile(
+      E2ETaskTurboConfig,
+      resolve(import.meta.dir, "../../../turbo.json")
+    );
     const environment = turbo.tasks["test:e2e"].passThroughEnv;
 
     expect(environment).toContain("WORKSPACE_E2E_ALLOCATION_SHARD");
@@ -455,7 +753,9 @@ describe("workspace E2E workflow", () => {
     expect(environment).toContain("WORKSPACE_E2E_VERCEL_TOKEN");
     expect(environment).toContain("WORKSPACE_E2E_VERCEL_PROJECT");
     expect(environment).toContain("WORKSPACE_E2E_BETTER_AUTH_SECRETS");
+    expect(environment).toContain("WORKSPACE_E2E_FLOWS");
     expect(environment).toContain("WORKSPACE_E2E_REVIEW_SCREENSHOTS");
+    expect(environment).toContain("WORKSPACE_E2E_UNLIMITED_REVIEW_LOCALE");
     expect(environment).toContain("WORKSPACE_E2E_CAMPAIGN_REVIEW_SCREENSHOTS");
     expect(environment).not.toContain("WORKSPACE_E2E_RESEND_API_KEY");
   });
@@ -467,6 +767,39 @@ describe("workspace E2E workflow", () => {
         default: false,
         type: "boolean",
       });
+    }
+  });
+
+  test("sends the locale only for a manual Unlimited screenshot run", () => {
+    expect(workflowDispatchInputs?.unlimited_review_locale).toMatchObject({
+      default: "en-US",
+      options: ["en-US", "cs-CZ"],
+      type: "choice",
+    });
+    const expression = String(
+      stepByName("Run checkout E2E").env
+        ?.WORKSPACE_E2E_UNLIMITED_REVIEW_LOCALE ?? ""
+    );
+    const optIn = workflowDispatchContext({
+      include_unlimited_pass_auto_renewal: true,
+      review_screenshots: true,
+    });
+    expect(evaluateWorkflowValue(expression, optIn)).toBe("en-US");
+    const czech = new Map(optIn.values);
+    czech.set(
+      "inputs.unlimited_review_locale",
+      workflowExpressionString("cs-CZ")
+    );
+    expect(evaluateWorkflowValue(expression, { ...optIn, values: czech })).toBe(
+      "cs-CZ"
+    );
+    for (const context of [
+      repositoryDispatchContext(),
+      workflowDispatchContext({}),
+      workflowDispatchContext({ review_screenshots: true }),
+      workflowDispatchContext({ include_unlimited_pass_auto_renewal: true }),
+    ]) {
+      expect(evaluateWorkflowValue(expression, context)).toBe("");
     }
   });
 
@@ -515,8 +848,10 @@ describe("workspace E2E workflow", () => {
             "WORKSPACE_E2E_CAMPAIGN_REVIEW_SCREENSHOTS",
           ].map((name) => {
             const value = stepEnvironment[name];
-            expect(value).toBeDefined();
-            return [name, evaluateWorkflowValue(value as string, context)];
+            if (value === undefined) {
+              throw new Error(`Run checkout E2E sets no ${name} expression`);
+            }
+            return [name, evaluateWorkflowValue(String(value), context)];
           })
         )
       );
@@ -548,21 +883,26 @@ describe("workspace E2E workflow", () => {
     const output = result.stdout;
     const jsonStart = output.indexOf("{");
     expect(jsonStart).toBeGreaterThanOrEqual(0);
-    const graph = JSON.parse(output.slice(jsonStart)) as {
-      readonly tasks: readonly {
-        readonly dependencies: readonly string[];
-        readonly resolvedTaskDefinition: {
-          readonly dependsOn: readonly string[];
-          readonly passThroughEnv: readonly string[];
-        };
-        readonly taskId: string;
-      }[];
-    };
-    const rootTurbo = readTrackedJson("../../../turbo.json") as {
-      readonly tasks: {
-        readonly "test:e2e": { readonly passThroughEnv: readonly string[] };
-      };
-    };
+    const graph = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          tasks: Schema.Array(
+            Schema.Struct({
+              dependencies: StringList,
+              resolvedTaskDefinition: Schema.Struct({
+                dependsOn: Schema.NullOr(StringList),
+                passThroughEnv: Schema.NullOr(StringList),
+              }),
+              taskId: Schema.String,
+            })
+          ),
+        })
+      )
+    )(output.slice(jsonStart));
+    const rootTurbo = readJsonFile(
+      E2ETaskTurboConfig,
+      resolve(import.meta.dir, "../../../turbo.json")
+    );
     const e2eTask = graph.tasks.find(
       (task) => task.taskId === "deskohub-workspace#test:e2e"
     );
@@ -582,17 +922,23 @@ describe("workspace E2E workflow", () => {
     ).toEqual([...rootTurbo.tasks["test:e2e"].passThroughEnv].sort());
   });
 
-  test("keeps the Vercel log-read secret inside the account Playwright execution only", () => {
+  test("scopes the Vercel read secret to deployment verification and checkout", () => {
     expect(stepByName("Run checkout E2E").env?.WORKSPACE_E2E_VERCEL_TOKEN).toBe(
       `\${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}`
     );
 
-    // Only the Playwright checkout step holds it, in its env and its own
-    // script's nightly preview check.
+    expect(
+      stepByName("Verify the immutable nightly preview").env
+        ?.WORKSPACE_E2E_VERCEL_TOKEN
+    ).toBe(`\${{ secrets.WORKSPACE_E2E_VERCEL_TOKEN }}`);
     const withoutCheckoutStep = JSON.stringify(
       Object.values(doc.jobs).map((job) => ({
         ...job,
-        steps: job.steps?.filter((step) => step.name !== "Run checkout E2E"),
+        steps: job.steps?.filter(
+          (step) =>
+            step.name !== "Run checkout E2E" &&
+            step.name !== "Verify the immutable nightly preview"
+        ),
       }))
     );
     expect(withoutCheckoutStep).not.toContain("WORKSPACE_E2E_VERCEL_TOKEN");
@@ -617,13 +963,51 @@ describe("workspace E2E workflow", () => {
     expect(trackedTurboExposures("WORKSPACE_E2E_RESEND_API_KEY")).toEqual([]);
   });
 
-  test("keeps the preview session-signing secret inside the checkout Playwright execution only", () => {
+  test("scopes the preview signing secrets to validation and checkout", () => {
+    const checkout = stepByName("Run checkout E2E");
+    const validation = stepByName("Validate the backend preview signer");
+    const stepsGrantingSignerAccess = Object.entries(doc.jobs).flatMap(
+      ([job, config]) =>
+        (config.steps ?? []).flatMap((step) =>
+          /WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/.test(
+            JSON.stringify(step)
+          )
+            ? [[job, step.name]]
+            : []
+        )
+    );
+    expect(stepsGrantingSignerAccess).toEqual([
+      ["test-e2e", validation.name],
+      ["test-e2e", checkout.name],
+      ["test-nightly-e2e", validation.name],
+      ["test-nightly-e2e", checkout.name],
+    ]);
+    const approvedKeys = new Map([
+      [validation.name, "BETTER_AUTH_SECRETS"],
+      [checkout.name, "WORKSPACE_E2E_BETTER_AUTH_SECRETS"],
+    ]);
+    const jobsWithoutApprovedSignerBindings = Object.fromEntries(
+      Object.entries(doc.jobs).map(([job, config]) => [
+        job,
+        {
+          ...config,
+          steps: config.steps?.map((step) => {
+            if (job !== "test-e2e" && job !== "test-nightly-e2e") return step;
+            const approvedKey = approvedKeys.get(step.name);
+            if (!approvedKey) return step;
+            const env = { ...step.env };
+            delete env[approvedKey];
+            return { ...step, env };
+          }),
+        },
+      ])
+    );
     expect(
-      stepByName("Run checkout E2E").env?.WORKSPACE_E2E_BETTER_AUTH_SECRETS
-    ).toBe(`\${{ secrets.WORKSPACE_E2E_BETTER_AUTH_SECRETS }}`);
-    expect(
-      serializedWorkflow.split("WORKSPACE_E2E_BETTER_AUTH_SECRETS").length - 1
-    ).toBe(2);
+      JSON.stringify({ ...doc, jobs: jobsWithoutApprovedSignerBindings })
+    ).not.toMatch(/WORKSPACE_(?:E2E|BACKEND_PREVIEW)_BETTER_AUTH_SECRETS/);
+    expect(testJob?.steps).toContain(checkout);
+    expect(testJob?.steps).toContain(validation);
+    expect(testJob).toHaveProperty("environment", "workspace-checkout-e2e");
     expect(serializedProductionWorkflow.includes("BETTER_AUTH")).toBe(false);
 
     expect(trackedTurboExposures("WORKSPACE_E2E_BETTER_AUTH_SECRETS")).toEqual([
@@ -631,8 +1015,103 @@ describe("workspace E2E workflow", () => {
     ]);
   });
 
+  test("validates the pilot signer with reviewed code before acquiring the preview lease", () => {
+    const steps = testJob?.steps ?? [];
+    const checkout = stepByName("Checkout workflow actions");
+    const validation = stepByName("Validate the backend preview signer");
+    expect(checkout.with?.ref).toBe(`\${{ github.workflow_sha }}`);
+    expect(checkout.with?.["sparse-checkout"]).toContain(
+      "packages/workspace-domain/src/shared/credentials"
+    );
+    expect(checkout.with?.path).toBe(validation["working-directory"]);
+    expect(steps.indexOf(validation)).toBeGreaterThan(steps.indexOf(checkout));
+    expect(steps.indexOf(validation)).toBeLessThan(
+      steps.indexOf(stepByName("Lease an available date shard"))
+    );
+    expect(validation["continue-on-error"]).toBeUndefined();
+    expect(testJob?.if).toContain(
+      "needs.resolve-target.outputs.backend_preview != 'true' || needs.resolve-backend-preview.result == 'success'"
+    );
+  });
+
+  const sharedTestSigner = "shared-test-signer";
+  const validPilotTestSigner = "1:V7m2QqX9arc6tBK51Tz7LWpH3dM8FW2N";
+  test.each([
+    ["ordinary", "false", validPilotTestSigner, sharedTestSigner, ""],
+    ["nightly", "", validPilotTestSigner, sharedTestSigner, ""],
+    ["pilot", "true", validPilotTestSigner, validPilotTestSigner, ""],
+    [
+      "pilot with no signer",
+      "true",
+      undefined,
+      "",
+      "BETTER_AUTH_SECRETS is not configured.",
+    ],
+    [
+      "pilot with a weak signer",
+      "true",
+      "1:weak",
+      "1:weak",
+      "BETTER_AUTH_SECRETS has a weak secret value.",
+    ],
+  ])(
+    "selects the checkout signer for %s",
+    async (_target, pilot, pilotSigner, expected, error) => {
+      const pilotKey = "WORKSPACE_BACKEND_PREVIEW_BETTER_AUTH_SECRETS";
+      const secrets = new Map([
+        ["WORKSPACE_E2E_BETTER_AUTH_SECRETS", sharedTestSigner],
+      ]);
+      if (pilotSigner !== undefined) secrets.set(pilotKey, pilotSigner);
+
+      const checkout = stepByName("Run checkout E2E");
+      const validation = stepByName("Validate the backend preview signer");
+      const selector = /^\$\{\{\s*secrets\[(.+)\]\s*\}\}$/.exec(
+        String(checkout.env?.WORKSPACE_E2E_BETTER_AUTH_SECRETS)
+      )?.[1];
+      if (selector === undefined)
+        throw new Error("Checkout must look up one selected signing secret");
+      const context: WorkflowExpressionContext = {
+        contexts: ["needs"],
+        values: new Map([
+          [
+            "needs.resolve-target.outputs.backend_preview",
+            workflowExpressionString(pilot),
+          ],
+        ]),
+      };
+      const selected = evaluateWorkflowValue(`\${{ ${selector} }}`, context);
+      const signer = secrets.get(selected) ?? "";
+      expect(signer).toBe(expected);
+
+      const condition = `\${{ ${validation.if} }}`;
+      expect(evaluateWorkflowValue(condition, context)).toBe(
+        String(pilot === "true")
+      );
+      if (pilot !== "true") return;
+
+      expect(validation.env?.BETTER_AUTH_SECRETS).toBe(
+        `\${{ secrets.${pilotKey} }}`
+      );
+      const result = await runCommand(
+        ["bash", "-e", "-o", "pipefail", "-c", validation.run ?? ""],
+        {
+          cwd: resolve(import.meta.dir, "../../.."),
+          env: { PATH: process.env.PATH, BETTER_AUTH_SECRETS: signer },
+        }
+      );
+      expect(result.exitCode).toBe(error ? 1 : 0);
+      expect(result.stdout).toBe("");
+      expect(result.stderr.trim()).toBe(
+        error ? `Workspace backend preview signer is invalid. ${error}` : ""
+      );
+    }
+  );
+
   test("the Turborepo secret guard finds global and wildcard exposures", () => {
-    const root = readTrackedJson<TurboConfig>("../../../turbo.json");
+    const root = readJsonFile(
+      TurboConfig,
+      resolve(import.meta.dir, "../../../turbo.json")
+    );
     const secret = "WORKSPACE_E2E_BETTER_AUTH_SECRETS";
     const injected = (mutate: (turbo: TurboConfig) => TurboConfig) =>
       turboSecretExposures({ root: mutate(structuredClone(root)) }, secret);
@@ -698,7 +1177,7 @@ describe("workspace E2E workflow", () => {
         project.name?.startsWith("checkout-payment")
       )
     ).toEqual([]);
-    expect(casePool?.workers).toBe((playwrightConfig.workers as number) - 1);
+    expect(casePool?.workers).toBe(playwrightConfig.workers - 1);
     expect(
       projectByName(playwrightConfig, "account-auth")?.dependencies
     ).toEqual(casePool?.dependencies);
@@ -719,14 +1198,15 @@ describe("workspace E2E workflow", () => {
 
   test("runs read-only navigation beside the checkout graph without gating it", async () => {
     const playwrightConfig = await playwrightConfigStructure();
-    const instantNavigationConfig =
-      await loadPlaywrightConfigStructure<PlaywrightInstantNavigationConfig>(
-        "./playwright.instant-navigation.config"
-      );
+    const instantNavigationConfig = await loadPlaywrightConfigStructure(
+      "./playwright.instant-navigation.config",
+      PlaywrightInstantNavigationConfig
+    );
     expect(doc.jobs["publish-final-status"].needs).toEqual([
       "resolve-target",
       "fill-bun-package-cache",
       "test-e2e",
+      "confirm-backend-preview",
     ]);
     // A target E2E never ran against gets no final status.
     expect(doc.jobs["publish-final-status"].if).toContain(
@@ -859,7 +1339,10 @@ describe("workspace E2E workflow", () => {
     // The fill job finishes before test-e2e starts.
     expect(testJob?.needs).toContain("fill-bun-package-cache");
     expect(fillJob?.needs).toBe("resolve-target");
-    expect(fillJob?.if).toBe(testJob?.if);
+    expect(testJob?.if).toContain(fillJob?.if ?? "");
+    expect(testJob?.if).toContain(
+      "needs.resolve-backend-preview.result == 'success'"
+    );
     expect(steps.indexOf(install)).toBeGreaterThan(steps.indexOf(restore));
     // The fill installs outside the checkout, so this install always starts
     // from an empty tree and runs every lifecycle script.
@@ -963,9 +1446,12 @@ describe("workspace E2E workflow", () => {
       )
     ).toEqual({
       "resolve-target": "read",
+      "resolve-backend-preview": "read",
       "fill-bun-package-cache": "write",
       "test-e2e": "read",
+      "test-nightly-e2e": "read",
       "cancel-superseded-run": "read",
+      "confirm-backend-preview": "read",
       "publish-final-status": "read",
       "publish-status-without-run": "read",
     });
@@ -1006,11 +1492,22 @@ describe("workspace E2E workflow", () => {
     expect(restoreIndex).toBeLessThan(
       steps.indexOf(stepByName("Install repository dependencies"))
     );
-    // A hit or a miss, the install step still runs: it installs WebKit's
-    // system packages and downloads the browser only when it is missing.
+    // When webkit is selected, or when the checked-out commit predates flow
+    // selection (no apps/deskohub-workspace/e2e/flows.ts), restore runs first
+    // and install installs WebKit's system packages and downloads the browser
+    // only on a cache miss.
+    const flowSupport = stepByName("Check exact-SHA flow-selection support");
+    expect(steps.indexOf(flowSupport)).toBeGreaterThan(
+      steps.indexOf(stepByName("Confirm checked-out commit"))
+    );
+    expect(steps.indexOf(flowSupport)).toBeLessThan(restoreIndex);
+    expect(flowSupport.run).not.toMatch(/\bbunx?\b|\bnode\b|\bnpx\b/);
     const install = stepByName("Install Workspace Playwright WebKit");
     expect(steps.indexOf(install)).toBeGreaterThan(restoreIndex);
-    expect(install.if).toBeUndefined();
+    const expectedCondition =
+      "needs.resolve-target.outputs.install_webkit == 'true' || steps.flow-support.outputs.supported != 'true'";
+    expect(restore.if).toBe(expectedCondition);
+    expect(install.if).toBe(expectedCondition);
     expect(install.run).toContain("install --with-deps webkit");
   });
 

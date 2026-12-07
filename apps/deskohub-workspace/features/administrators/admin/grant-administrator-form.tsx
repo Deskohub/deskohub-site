@@ -3,7 +3,6 @@
 import { effectSchemaResolver } from "@deskohub/effect-schema-resolver";
 import { useForm } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   Form,
@@ -14,6 +13,7 @@ import {
   FormMessage,
 } from "@/shared/components/ui/form";
 import { Input } from "@/shared/components/ui/input";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { useWorkspaceAction } from "@/shared/utils/use-workspace-action";
 import { grantAdministrator } from "./actions";
 import { makeGrantAdministratorSchema } from "./contracts";

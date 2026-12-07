@@ -2,56 +2,76 @@ import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
+import {
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+  type DotyposService as DotyposServiceTag,
+} from "@deskohub/dotypos";
+import { decodeStandardSchema } from "@deskohub/standard-schema";
+import type {
+  IWorkspaceReservationRepository,
+  WorkspaceReservation,
+} from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Logger } from "effect";
 import { makeRecordingAdvisoryLock } from "@/db/postgres-advisory-lock.test-utils";
-import type { WorkspaceReservationRow } from "@/db/schema";
-import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import type { ReservationHoldCleanupService as ReservationHoldCleanupServiceType } from "./reservation-hold-cleanup.service";
+import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
+import { instantStringSchema } from "@/shared/utils/temporal";
+import type { IReservationHoldCleanupService } from "./reservation-hold-cleanup.service";
+import {
+  type ReservationHoldCleanupSchedulePayload,
+  reservationHoldCleanupTopic,
+} from "./reservation-hold-cleanup-topic";
 
 const now = Temporal.Instant.from("2026-06-01T10:00:00.000Z");
 const expiresAt = Temporal.Instant.from("2026-06-01T10:10:00.000Z");
 const dueNow = Temporal.Instant.from("2026-06-01T10:10:00.000Z");
 
+const orderId = workspaceReservationIdSchema.make("order-id");
+const createdAt = Temporal.Instant.from("2026-06-01T09:55:00.000Z");
+const dotyposReservationId = DotyposReservationIdSchema.make(
+  "dotypos-reservation-id"
+);
+
 const makeReservation = (
-  overrides: Partial<WorkspaceReservationRow> = {}
-): WorkspaceReservationRow =>
-  ({
-    id: "order-id",
-    checkoutSessionKey: "session-key",
-    checkoutAttemptKey: "attempt-key",
-    correlationId: "correlation-id",
-    dotyposCustomerId: "customer-id",
-    dotyposReservationId: "dotypos-reservation-id",
+  overrides: Partial<WorkspaceReservation> = {}
+): WorkspaceReservation =>
+  workspaceReservationFixture({
+    id: orderId,
+    dotyposCustomerId: DotyposCustomerIdSchema.make("customer-id"),
+    dotyposReservationId,
     reservationState: "held",
     paymentState: "not_started",
     fulfillmentState: "not_started",
-    activePaymentAttemptId: null,
+    reservationDetails: { kind: "cowork", entryTier: "basic", coffee: false },
     productTier: "basic",
-    productCoffee: false,
-    productMonitorOption: null,
     locale: "en-US",
     reservationHoldExpiresAt: expiresAt,
-    reservationHoldExpiredAt: null,
-    reservationCreatedAt: Temporal.Instant.from("2026-06-01T09:55:00.000Z"),
+    reservationCreatedAt: createdAt,
     reservationConfirmedAt: null,
-    reservationCancelledAt: null,
     paidAt: null,
     fulfilledAt: null,
-    fulfillmentFailedAt: null,
-    failureCode: null,
-    fulfillmentFailureCode: null,
-    createdAt: Temporal.Instant.from("2026-06-01T09:55:00.000Z"),
-    updatedAt: Temporal.Instant.from("2026-06-01T09:55:00.000Z"),
+    createdAt,
+    updatedAt: createdAt,
     ...overrides,
-  }) as WorkspaceReservationRow;
+  });
+
+const decodePublishedCleanup = (
+  message: ReturnType<typeof reservationHoldCleanupTopic.publication>["message"]
+) =>
+  requireValue(
+    decodeStandardSchema(reservationHoldCleanupTopic.message, message),
+    "valid published cleanup message"
+  );
 
 const runProcessMessage = async (
   message: Parameters<
-    typeof import("./reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
+    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
   >[0],
   input: {
-    readonly findById?: ReturnType<typeof mock>;
-    readonly cancelOrderHold?: ReturnType<typeof mock>;
+    readonly findById?: IWorkspaceReservationRepository["findById"];
+    readonly cancelOrderHold?: IReservationHoldCleanupService["cancelOrderHold"];
     readonly now?: Temporal.Instant;
   } = {}
 ) => {
@@ -59,15 +79,22 @@ const runProcessMessage = async (
     "./reservation-hold-cleanup.service"
   );
   const { processReservationHoldCleanupScheduleMessage } = await import(
-    "./reservation-hold-cleanup-queue.service"
+    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const findById =
     input.findById ?? mock(() => Effect.succeed(makeReservation()));
   const cancelOrderHold =
     input.cancelOrderHold ?? mock(() => Effect.succeed("cancelled" as const));
+  const logs: Array<{ level: string; message: unknown }> = [];
+  const captureLogs = Logger.layer([
+    Logger.make(({ logLevel, message }) => {
+      const [text] = Array.isArray(message) ? message : [message];
+      logs.push({ level: logLevel, message: text });
+    }),
+  ]);
 
   const result = await processReservationHoldCleanupScheduleMessage(
     message,
@@ -83,13 +110,14 @@ const runProcessMessage = async (
           sweepExpiredHolds: mock(() =>
             Effect.succeed({ cancelled: 0, skipped: 0, failed: 0 })
           ),
-        } satisfies ReservationHoldCleanupServiceType)
+        } satisfies IReservationHoldCleanupService),
+        captureLogs
       )
     ),
     Effect.runPromise
   );
 
-  return { result, findById, cancelOrderHold };
+  return { result, findById, cancelOrderHold, logs };
 };
 
 /**
@@ -98,9 +126,9 @@ const runProcessMessage = async (
  */
 const deliverToCleanup = async (
   payload: Parameters<
-    typeof import("./reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
+    typeof import("@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service").processReservationHoldCleanupScheduleMessage
   >[0],
-  reservation: WorkspaceReservationRow,
+  reservation: WorkspaceReservation,
   deliveredAt: Temporal.Instant
 ) => {
   const { ReservationHoldCleanupService } = await import(
@@ -114,10 +142,10 @@ const deliverToCleanup = async (
     "../repositories/payment-lifecycle.repository"
   );
   const { processReservationHoldCleanupScheduleMessage } = await import(
-    "./reservation-hold-cleanup-queue.service"
+    "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
   );
   const { WorkspaceReservationRepository } = await import(
-    "@/features/reservation/backend/workspace-reservation.repository"
+    "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
   );
   const { silentCheckoutAnalytics } = await import(
     "../analytics/checkout-analytics.service.mock"
@@ -126,9 +154,9 @@ const deliverToCleanup = async (
     "../analytics/checkout-analytics.service"
   );
   const { DotyposService } = await import("@deskohub/dotypos");
-  const claimCancellation = mock(() =>
-    Effect.succeed({ ...reservation, reservationState: "cancelling" })
-  );
+  const claimCancellation = mock<
+    IWorkspaceReservationRepository["claimCancellation"]
+  >(() => Effect.succeed({ ...reservation, reservationState: "cancelling" }));
   const lock = makeRecordingAdvisoryLock();
   const result = await processReservationHoldCleanupScheduleMessage(
     payload,
@@ -144,14 +172,14 @@ const deliverToCleanup = async (
               findById: mock(() => Effect.succeed(reservation)),
               claimCancellation,
               markCancelled: mock(() => Effect.void),
-            } as never),
+            }),
             Layer.mock(ProviderPaymentFinalizationService, {}),
             Layer.mock(PaymentLifecycleRepository, {}),
             Layer.mock(CheckoutAnalytics, silentCheckoutAnalytics),
             Layer.mock(DotyposService, {
-              getReservationStatus: mock(() => Effect.succeed("NEW")),
+              getReservationStatus: mock(() => Effect.succeed("NEW" as const)),
               cancelReservation: mock(() => Effect.void),
-            } as never)
+            })
           )
         )
       )
@@ -161,10 +189,16 @@ const deliverToCleanup = async (
   return { result, claimCancellation, lockKeys: lock.entered };
 };
 
-const duePayload = {
+const duePayload: ReservationHoldCleanupSchedulePayload = {
   schemaVersion: 1,
-  orderId: "order-id",
-  reservationHoldExpiresAtIso: expiresAt.toString(),
+  orderId,
+  reservationHoldExpiresAtIso: instantStringSchema.make(expiresAt.toString()),
+};
+// Enqueued at `now`: the hold's ten minutes plus the hour of retries.
+const cleanupDeadline = Temporal.Instant.from("2026-06-01T11:10:00.000Z");
+const scheduledPayload = {
+  ...duePayload,
+  cleanupDeadlineIso: instantStringSchema.make(cleanupDeadline.toString()),
 };
 
 describe("ReservationHoldCleanupScheduleService", () => {
@@ -175,13 +209,13 @@ describe("ReservationHoldCleanupScheduleService", () => {
     } = await import("./reservation-hold-cleanup-topic");
 
     const message = reservationHoldCleanupTopic.publication({
-      orderId: "order-id" as WorkspaceReservationId,
+      orderId,
       reservationHoldExpiresAt: expiresAt,
       now,
     });
     expect(message).toEqual({
       topic: "workspace-reservation-hold-cleanup",
-      message: duePayload,
+      message: scheduledPayload,
       options: {
         delaySeconds: 600,
         retentionSeconds: 4200,
@@ -190,11 +224,11 @@ describe("ReservationHoldCleanupScheduleService", () => {
       },
     });
     expect(JSON.stringify(message.message)).toBe(
-      '{"schemaVersion":1,"orderId":"order-id","reservationHoldExpiresAtIso":"2026-06-01T10:10:00Z"}'
+      '{"schemaVersion":1,"orderId":"order-id","reservationHoldExpiresAtIso":"2026-06-01T10:10:00Z","cleanupDeadlineIso":"2026-06-01T11:10:00Z"}'
     );
 
     const clamped = reservationHoldCleanupTopic.publication({
-      orderId: "order-id" as WorkspaceReservationId,
+      orderId,
       reservationHoldExpiresAt: Temporal.Instant.from(
         "2026-06-09T10:00:01.000Z"
       ),
@@ -206,11 +240,30 @@ describe("ReservationHoldCleanupScheduleService", () => {
     expect(clamped.options.retentionSeconds).toBe(
       reservationHoldCleanupScheduleMaxDelaySeconds
     );
+    // At the cap the deadline is the end of retention, leaving no retries.
+    expect(clamped.message.cleanupDeadlineIso).toBe(
+      now
+        .add({ seconds: reservationHoldCleanupScheduleMaxDelaySeconds })
+        .toString()
+    );
+
+    const overdue = reservationHoldCleanupTopic.publication({
+      orderId,
+      reservationHoldExpiresAt: now.subtract({ minutes: 5 }),
+      now,
+    });
+    expect(overdue.options).toMatchObject({
+      delaySeconds: 0,
+      retentionSeconds: 3600,
+    });
+    expect(overdue.message.cleanupDeadlineIso).toBe(
+      now.add({ hours: 1 }).toString()
+    );
   });
 
   test("treats duplicate queue messages as already enqueued", async () => {
     const { ReservationHoldCleanupScheduleService } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { makeMemoryQueue } = await import(
       "@/shared/backend/queue/memory-queue.test-utils"
@@ -226,7 +279,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
     const enqueue = () =>
       Effect.flatMap(ReservationHoldCleanupScheduleService, (service) =>
         service.enqueueCleanup({
-          orderId: "order-id" as WorkspaceReservationId,
+          orderId,
           reservationHoldExpiresAt: expiresAt,
         })
       ).pipe(
@@ -255,23 +308,19 @@ describe("ReservationHoldCleanupScheduleService", () => {
     expect(logs[0]?.fields).toEqual({
       message: {
         topic: "workspace-reservation-hold-cleanup",
-        payload: duePayload,
+        payload: queue.published()[0]?.message,
         options: queue.published()[0]?.options,
       },
     });
   });
 
   test("decodes only well-formed messages", async () => {
-    const { reservationHoldCleanupTopic } = await import(
-      "./reservation-hold-cleanup-topic"
-    );
-    const { decodeStandardSchema } = await import("@deskohub/standard-schema");
-
     for (const message of [
       { ...duePayload, schemaVersion: 2 },
       { ...duePayload, orderId: "" },
       { ...duePayload, reservationHoldExpiresAtIso: "tomorrow" },
       { schemaVersion: 1, orderId: "order-id" },
+      { ...duePayload, cleanupDeadlineIso: "tomorrow" },
     ]) {
       expect(
         decodeStandardSchema(reservationHoldCleanupTopic.message, message)
@@ -280,6 +329,236 @@ describe("ReservationHoldCleanupScheduleService", () => {
     expect(
       decodeStandardSchema(reservationHoldCleanupTopic.message, duePayload)
     ).toEqual(duePayload);
+    expect(
+      decodeStandardSchema(
+        reservationHoldCleanupTopic.message,
+        scheduledPayload
+      )
+    ).toEqual(scheduledPayload);
+    // Rollback safety: the deadline rides under version 1 because unknown keys
+    // decode instead of failing, as a later field does for this decoder.
+    expect(
+      decodeStandardSchema(reservationHoldCleanupTopic.message, {
+        ...scheduledPayload,
+        laterField: "ignored",
+      })
+    ).toEqual(scheduledPayload);
+  });
+
+  test("cleans up a scheduled hold on or before its cleanup deadline", async () => {
+    for (const deliveredAt of [dueNow, cleanupDeadline]) {
+      const delivery = await runProcessMessage(scheduledPayload, {
+        now: deliveredAt,
+      });
+
+      expect(delivery.result).toBe("cancelled");
+      expect(delivery.cancelOrderHold).toHaveBeenCalledWith({
+        orderId,
+        holdExpiresAt: expiresAt,
+        checkedAt: deliveredAt,
+      });
+    }
+  });
+
+  test("acknowledges without cleanup after the cleanup deadline", async () => {
+    const delivery = await runProcessMessage(scheduledPayload, {
+      now: cleanupDeadline.add({ microseconds: 1 }),
+    });
+
+    expect(delivery.result).toBe("past_deadline");
+    expect(delivery.cancelOrderHold).not.toHaveBeenCalled();
+    expect(delivery.findById).not.toHaveBeenCalled();
+    expect(delivery.logs).toEqual([
+      {
+        level: "Warn",
+        message:
+          "Reservation hold cleanup queue message acknowledged: past its cleanup deadline",
+      },
+    ]);
+  });
+
+  test("acknowledges a late delivery before building its cleanup dependencies", async () => {
+    const { reservationHoldCleanupConsumer } = await import(
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
+    );
+    const { ReservationHoldCleanupService } = await import(
+      "./reservation-hold-cleanup.service"
+    );
+    const builds = mock(() => undefined);
+    const consume = reservationHoldCleanupConsumer(
+      Layer.effect(
+        ReservationHoldCleanupService,
+        Effect.sync(builds).pipe(
+          Effect.andThen(Effect.fail(new Error("database unavailable")))
+        )
+      )
+    );
+    const deliver = (payload: typeof scheduledPayload) =>
+      consume(
+        {
+          messageId: "message-id",
+          deliveryCount: 1,
+          topic: "workspace-reservation-hold-cleanup",
+          payload,
+        },
+        "durable"
+      ).pipe(Effect.runPromise);
+
+    // The deadline is long past on the real clock.
+    expect(await deliver(scheduledPayload)).toEqual({ _tag: "Handled" });
+    expect(builds).not.toHaveBeenCalled();
+
+    const onTime = await deliver({
+      ...scheduledPayload,
+      cleanupDeadlineIso: instantStringSchema.make(
+        Temporal.Now.instant().add({ hours: 1 }).toString()
+      ),
+    });
+    expect(onTime._tag).not.toBe("Handled");
+    expect(builds).toHaveBeenCalledTimes(1);
+  });
+
+  test("checks a delivered hold once its cleanup dependencies are built", async () => {
+    const { reservationHoldCleanupConsumer } = await import(
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
+    );
+    const { ReservationHoldCleanupService } = await import(
+      "./reservation-hold-cleanup.service"
+    );
+    let builtAt: Temporal.Instant | undefined;
+    let checkedAt: Temporal.Instant | undefined;
+    const cancelOrderHold = mock<
+      IReservationHoldCleanupService["cancelOrderHold"]
+    >((input) => {
+      checkedAt = input.checkedAt;
+      return Effect.succeed("cancelled" as const);
+    });
+    const consume = reservationHoldCleanupConsumer(
+      Layer.effect(
+        ReservationHoldCleanupService,
+        Effect.sleep("20 millis").pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              builtAt = Temporal.Now.instant();
+              return {
+                cancelOrderHold,
+                sweepExpiredHolds: mock(() =>
+                  Effect.succeed({ cancelled: 0, skipped: 0, failed: 0 })
+                ),
+              } satisfies IReservationHoldCleanupService;
+            })
+          )
+        )
+      )
+    );
+
+    const outcome = await consume(
+      {
+        messageId: "message-id",
+        deliveryCount: 1,
+        topic: "workspace-reservation-hold-cleanup",
+        payload: duePayload,
+      },
+      "durable"
+    ).pipe(Effect.runPromise);
+
+    expect(outcome).toEqual({ _tag: "Handled" });
+    // A provider cutoff crossed while dependencies build counts as passed.
+    expect(
+      checkedAt && builtAt && Temporal.Instant.compare(checkedAt, builtAt)
+    ).toBeGreaterThanOrEqual(0);
+  });
+
+  test("cleans up a delivery received by its deadline even when dependencies build past it", async () => {
+    const { reservationHoldCleanupConsumer } = await import(
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
+    );
+    const { ReservationHoldCleanupService } = await import(
+      "./reservation-hold-cleanup.service"
+    );
+    const cancelOrderHold = mock(() => Effect.succeed("cancelled" as const));
+    const consume = reservationHoldCleanupConsumer(
+      Layer.effect(
+        ReservationHoldCleanupService,
+        Effect.sleep("150 millis").pipe(
+          Effect.as({
+            cancelOrderHold,
+            sweepExpiredHolds: mock(() =>
+              Effect.succeed({ cancelled: 0, skipped: 0, failed: 0 })
+            ),
+          } satisfies IReservationHoldCleanupService)
+        )
+      )
+    );
+    const deadline = Temporal.Now.instant().add({ milliseconds: 50 });
+
+    const outcome = await consume(
+      {
+        messageId: "message-id",
+        deliveryCount: 1,
+        topic: "workspace-reservation-hold-cleanup",
+        payload: {
+          ...duePayload,
+          cleanupDeadlineIso: instantStringSchema.make(deadline.toString()),
+        },
+      },
+      "durable"
+    ).pipe(Effect.runPromise);
+
+    expect(outcome).toEqual({ _tag: "Handled" });
+    expect(cancelOrderHold).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps the enqueue clock's full precision in the cleanup deadline", async () => {
+    const enqueuedAt = Temporal.Instant.from("2026-06-01T10:00:00.123456789Z");
+    const { message, options } = reservationHoldCleanupTopic.publication({
+      orderId,
+      reservationHoldExpiresAt: expiresAt,
+      now: enqueuedAt,
+    });
+    const retentionEnd = enqueuedAt.add({ seconds: options.retentionSeconds });
+
+    const onTime = await runProcessMessage(decodePublishedCleanup(message), {
+      now: retentionEnd,
+    });
+    expect(onTime.result).toBe("cancelled");
+
+    const late = await runProcessMessage(decodePublishedCleanup(message), {
+      now: retentionEnd.add({ nanoseconds: 1 }),
+    });
+    expect(late.result).toBe("past_deadline");
+  });
+
+  test("gives a hold scheduled at the delay cap no late retries", async () => {
+    const capExpiresAt = now.add({ hours: 7 * 24 });
+    const { message } = reservationHoldCleanupTopic.publication({
+      orderId,
+      reservationHoldExpiresAt: capExpiresAt,
+      now,
+    });
+    expect(message.cleanupDeadlineIso).toBe(
+      message.reservationHoldExpiresAtIso
+    );
+
+    const onTime = await runProcessMessage(decodePublishedCleanup(message), {
+      now: capExpiresAt,
+    });
+    expect(onTime.result).toBe("cancelled");
+
+    const retry = await runProcessMessage(decodePublishedCleanup(message), {
+      now: capExpiresAt.add({ seconds: 1 }),
+    });
+    expect(retry.result).toBe("past_deadline");
+    expect(retry.cancelOrderHold).not.toHaveBeenCalled();
+  });
+
+  test("runs cleanup for a message without a deadline whenever it arrives", async () => {
+    const delivery = await runProcessMessage(duePayload, {
+      now: dueNow.add({ hours: 30 * 24 }),
+    });
+
+    expect(delivery.result).toBe("cancelled");
+    expect(delivery.cancelOrderHold).toHaveBeenCalledTimes(1);
   });
 
   test("acknowledges a cleanup its order is no longer due for", async () => {
@@ -327,9 +606,9 @@ describe("ReservationHoldCleanupScheduleService", () => {
       );
       expect(delivery.result).toBe("cancelled");
       expect(delivery.claimCancellation).toHaveBeenCalledWith({
-        id: "order-id",
+        id: orderId,
         expectedHold: {
-          dotyposReservationId: "dotypos-reservation-id",
+          dotyposReservationId,
           reservationHoldExpiresAt: expiresAt,
         },
         cause: "hold_expired",
@@ -346,16 +625,13 @@ describe("ReservationHoldCleanupScheduleService", () => {
 
     expect(result.result).toBe("cancelled");
     expect(cancelOrderHold).toHaveBeenCalledWith({
-      orderId: "order-id",
+      orderId,
       holdExpiresAt: expiresAt,
       checkedAt: dueNow,
     });
   });
 
   test("cancels a due hold whose deadline came from the nanosecond clock", async () => {
-    const { reservationHoldCleanupTopic } = await import(
-      "./reservation-hold-cleanup-topic"
-    );
     const { toStoredInstant } = await import("@/db/instant");
     // Temporal.Now has nanoseconds; the reservation row keeps microseconds.
     const clockExpiresAt = Temporal.Instant.from(
@@ -365,7 +641,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       reservationHoldExpiresAt: toStoredInstant(clockExpiresAt),
     });
     const { message } = reservationHoldCleanupTopic.publication({
-      orderId: "order-id" as WorkspaceReservationId,
+      orderId,
       reservationHoldExpiresAt: clockExpiresAt,
       now,
     });
@@ -374,9 +650,14 @@ describe("ReservationHoldCleanupScheduleService", () => {
     );
 
     for (const payload of [
-      message,
+      decodePublishedCleanup(message),
       // Messages enqueued before the payload was stored-precision.
-      { ...duePayload, reservationHoldExpiresAtIso: clockExpiresAt.toString() },
+      {
+        ...duePayload,
+        reservationHoldExpiresAtIso: instantStringSchema.make(
+          clockExpiresAt.toString()
+        ),
+      },
     ]) {
       const delivery = await deliverToCleanup(
         payload,
@@ -394,7 +675,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       "../payment/provider-payment-finalization.service"
     );
     const { reservationHoldCleanupRedelivery } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { QueueRedelivery } = await import(
       "@/shared/backend/queue/queue-consumer"
@@ -421,7 +702,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       QueueRedelivery.At({ instant: abandonmentCutoff })
     );
     expect(cancelOrderHold).toHaveBeenCalledWith({
-      orderId: "order-id",
+      orderId,
       holdExpiresAt: expiresAt,
       checkedAt: retryNow,
     });
@@ -432,7 +713,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
       "./unpaid-hold-release.service"
     );
     const { reservationHoldCleanupRedelivery } = await import(
-      "./reservation-hold-cleanup-queue.service"
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
     );
     const { QueueRedelivery } = await import(
       "@/shared/backend/queue/queue-consumer"
@@ -468,9 +749,11 @@ describe("ReservationHoldCleanupScheduleService", () => {
     const {
       processReservationHoldCleanupScheduleMessage,
       reservationHoldCleanupRedelivery,
-    } = await import("./reservation-hold-cleanup-queue.service");
+    } = await import(
+      "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service"
+    );
     const { WorkspaceReservationRepository } = await import(
-      "@/features/reservation/backend/workspace-reservation.repository"
+      "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository"
     );
     const { silentCheckoutAnalytics } = await import(
       "../analytics/checkout-analytics.service.mock"
@@ -486,7 +769,7 @@ describe("ReservationHoldCleanupScheduleService", () => {
     );
 
     const deliver = (
-      getReservationStatus: () => Effect.Effect<unknown, unknown>
+      getReservationStatus: typeof DotyposServiceTag.Service.getReservationStatus
     ) => {
       const cancelReservation = mock(() => Effect.void);
       const markCancellationFailed = mock(() => Effect.void);
@@ -508,14 +791,14 @@ describe("ReservationHoldCleanupScheduleService", () => {
                     )
                   ),
                   markCancellationFailed,
-                } as never),
+                }),
                 Layer.mock(ProviderPaymentFinalizationService, {}),
                 Layer.mock(PaymentLifecycleRepository, {}),
                 Layer.mock(CheckoutAnalytics, silentCheckoutAnalytics),
                 Layer.mock(DotyposService, {
                   getReservationStatus: mock(getReservationStatus),
                   cancelReservation,
-                } as never)
+                })
               )
             )
           )

@@ -24,11 +24,12 @@ export type GhFixtures = Readonly<Record<string, Schema.Json>>;
 // A fixture keyed by a request field, such as `deployments@sha=<sha>`, wins
 // over the path's own. Every call is logged for assertions on what the step
 // published.
-const fakeGh = `#!/usr/bin/env bash
+export const fakeGh = `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\\n' "$*" >> "$GH_FIXTURES/calls.log"
 path=""
 previous=""
+filter=""
 fields=()
 for arg in "$@"; do
   case "$arg" in
@@ -36,6 +37,9 @@ for arg in "$@"; do
   esac
   if [[ "$previous" == "-f" || "$previous" == "-F" ]]; then
     fields+=("$arg")
+  fi
+  if [[ "$previous" == "--jq" ]]; then
+    filter="$arg"
   fi
   previous="$arg"
 done
@@ -55,6 +59,8 @@ if [[ " $* " == *" --slurp "* ]]; then
   printf '['
   cat "$file"
   printf ']'
+elif [[ -n "$filter" ]]; then
+  jq -r "$filter" "$file"
 else
   cat "$file"
 fi
@@ -84,7 +90,7 @@ export const createWorkflowStepRunner = (prefix: string) => {
     const fixtureDir = join(dir, "fixtures");
     mkdirSync(bin, { recursive: true });
     mkdirSync(fixtureDir);
-    for (const [name, script] of Object.entries({ ...commands, gh: fakeGh })) {
+    for (const [name, script] of Object.entries({ gh: fakeGh, ...commands })) {
       writeFileSync(join(bin, name), script);
       chmodSync(join(bin, name), 0o755);
     }
@@ -106,13 +112,13 @@ export const createWorkflowStepRunner = (prefix: string) => {
     const result = await runCommand(["bash", "-c", step?.run ?? ""], {
       cwd: dir,
       env: {
+        GITHUB_RUN_ATTEMPT: "1",
+        GITHUB_RUN_ID: workflowStepRunId,
         ...stepEnv,
         ...env,
         GH_FIXTURES: fixtureDir,
         GITHUB_OUTPUT: output,
         GITHUB_REPOSITORY: workflowStepRepository,
-        GITHUB_RUN_ATTEMPT: "1",
-        GITHUB_RUN_ID: workflowStepRunId,
         GITHUB_SERVER_URL: "https://github.com",
         GITHUB_STEP_SUMMARY: summary,
         HOME: dir,

@@ -1,4 +1,3 @@
-import { brandFontVariation } from "@deskohub/brand-tokens";
 import Interpolate from "@doist/react-interpolate";
 import Mail from "lucide-react-native/icons/mail";
 import { useId } from "react";
@@ -8,7 +7,7 @@ import { m } from "../i18n/messages";
 import { Button } from "../ui/controls";
 import { emailWithBreak } from "../ui/email-with-break";
 import { Text } from "../ui/text";
-import { color, space } from "../ui/tokens";
+import { color, fontVariation, space } from "../ui/tokens";
 import { AppSignInLayout } from "./app-sign-in-layout";
 import { SignInCodeInput, signInCodeLength } from "./sign-in-code-input.web";
 import { SignInResend, useResendSecondsLeft } from "./sign-in-resend";
@@ -132,7 +131,7 @@ const styles = StyleSheet.create({
   resend: { marginTop: space.md },
   email: {
     color: color.navy,
-    fontVariationSettings: brandFontVariation(600),
+    fontVariationSettings: fontVariation(600),
     fontWeight: "600",
   },
 });

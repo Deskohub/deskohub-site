@@ -1,19 +1,10 @@
 import "./shared/polyfills/temporal";
 
-import { logs } from "@opentelemetry/api-logs";
-import { registerOTel } from "@vercel/otel";
-import {
-  workspaceLoggerProvider,
-  workspaceOTelRegistration,
-} from "./shared/backend/observability/workspace-telemetry";
-
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-
-  registerOTel(workspaceOTelRegistration());
-
-  const loggerProvider = workspaceLoggerProvider();
-  if (!loggerProvider) return;
-
-  logs.setGlobalLoggerProvider(loggerProvider);
+  // Next inlines NEXT_RUNTIME, so the Edge bundle drops this import and the
+  // Node.js APIs behind it. The Workspace serves nothing from the Edge runtime.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { registerNodeRuntime } = await import("./instrumentation-node");
+    await registerNodeRuntime();
+  }
 }

@@ -1,3 +1,5 @@
+import { findPaymentReturnAppDestination } from "@deskohub/workspace-backend/features/checkout/backend/checkout/payment-return-app-destination";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer, Option, Schema } from "effect";
 import { NextResponse } from "next/server";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -8,17 +10,19 @@ import {
 } from "@/features/checkout/payment-return-target";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedParamsDecoder } from "@/features/i18n/server/route-params";
-import { orderIdSchema } from "@/features/order";
-import { findOrderKind } from "@/features/order/backend/order-kind";
-import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import {
   type WorkspaceReservationId,
   workspaceReservationIdSchema,
 } from "@/features/reservation/persistence-contracts";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
+import { publicUrl } from "@/shared/deployment/public-origin";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
+import {
+  RequestCaller,
+  withWorkspaceRpcClient,
+} from "@/shared/rpc/workspace-rpc-client.server";
 import { getSearchParamsDecoder } from "@/shared/utils";
 import type { CheckoutStatusReturnOutcome } from "./checkout-status.service";
-import { getPaymentReturnDestination } from "./payment-return-destination";
 import { getReservationStatusPath } from "./reservation-status-url";
 
 type LocalizedCheckoutPaymentRouteContext = {
@@ -44,7 +48,6 @@ const decodeCheckoutPaymentSearchParams = getSearchParamsDecoder(
 const decodePassReturnTarget = Schema.decodeUnknownOption(
   Schema.Literals(paymentReturnTargets)
 );
-const decodePassOrderId = Schema.decodeUnknownOption(orderIdSchema);
 
 const decodeCheckoutPaymentReturn = Effect.fn("decodeCheckoutPaymentReturn")(
   function* (
@@ -74,73 +77,48 @@ const decodeCheckoutPaymentReturn = Effect.fn("decodeCheckoutPaymentReturn")(
 );
 
 /**
- * The app screen a checkout submitted from an app returns to, when its
- * reservation stores one. A failed lookup returns to the site's status page,
- * which works in any browser.
+ * The app screen the return goes to, when its order names one. Any failure,
+ * transport included, returns to the site's status page, which works in any
+ * browser.
  */
 const findAppDestination = Effect.fn("checkout.paymentReturn.appDestination")(
-  function* (orderId: WorkspaceReservationId) {
-    const reservations = yield* WorkspaceReservationRepository;
-    const target = yield* reservations.findPaymentReturnTarget(orderId);
-    if (!target) return Option.none<string>();
-    return Option.some(yield* getPaymentReturnDestination({ target, orderId }));
-  },
-  (effect, orderId) =>
-    effect.pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning(
-          "Payment return target lookup failed; returning to the site status page",
-          { orderId, errorTag: cause._tag }
-        ).pipe(Effect.as(Option.none<string>()))
-      )
-    )
-);
-
-const findPassAppDestination = Effect.fn(
-  "checkout.paymentReturn.passAppDestination"
-)(
-  function* ({ orderId: rawOrderId, passReturnTarget }: CheckoutPaymentReturn) {
-    if (!passReturnTarget) return Option.none<string>();
-    const orderId = Option.getOrUndefined(decodePassOrderId(rawOrderId));
-    if (!orderId || (yield* findOrderKind(orderId)) !== "pass-purchase") {
-      return Option.none<string>();
+  function* ({ locale, orderId, passReturnTarget }: CheckoutPaymentReturn) {
+    const lookup = { orderId, ...(passReturnTarget && { passReturnTarget }) };
+    const { transport, preview } = yield* checkoutBackend;
+    if (transport === "local") {
+      return yield* findPaymentReturnAppDestination(lookup);
     }
-    return Option.some(
-      yield* getPaymentReturnDestination({
-        kind: "pass-purchase",
-        orderId,
-        target: passReturnTarget,
-      })
+    const { destination } = yield* withWorkspaceRpcClient(
+      RequestCaller.public(locale),
+      preview,
+      (client) => client.paymentReturnDestination(lookup)
     );
+    return Option.fromUndefinedOr(destination);
   },
-  Effect.catch(() =>
-    Effect.logWarning("Pass payment return target lookup failed").pipe(
-      Effect.as(Option.none<string>())
-    )
+  Effect.catch((cause) =>
+    Effect.logWarning(
+      "Payment return destination lookup failed; returning to the site status page",
+      { errorTag: cause._tag }
+    ).pipe(Effect.as(Option.none<string>()))
   )
 );
 
 const redirectCheckoutPaymentReturn = Effect.fn(
   "checkout.redirectCheckoutPaymentReturn"
 )(function* (request: Request, input: CheckoutPaymentReturn) {
-  const passDestination = yield* findPassAppDestination(input);
-  const appDestination = Option.isSome(passDestination)
-    ? passDestination
-    : yield* findAppDestination(input.orderId);
+  const appDestination = yield* findAppDestination(input);
   // Provider returns may lack cookies; the status page owns authorization and reconciliation.
   const response = NextResponse.redirect(
-    Option.getOrElse(
-      appDestination,
-      () =>
-        new URL(
-          getReservationStatusPath({
-            locale: input.locale,
-            orderId: input.orderId,
-            outcome: input.outcome,
-            setBypassCookie: true,
-          }),
-          request.url
-        )
+    Option.getOrElse(appDestination, () =>
+      publicUrl(
+        getReservationStatusPath({
+          locale: input.locale,
+          orderId: input.orderId,
+          outcome: input.outcome,
+          setBypassCookie: true,
+        }),
+        request.url
+      )
     )
   );
   response.headers.set("Cache-Control", "private, no-store");
@@ -150,7 +128,8 @@ const redirectCheckoutPaymentReturn = Effect.fn(
 
 /**
  * Sends a hosted payment's return on to the app the checkout came from, or to
- * the site's status page. The outcome is only a hint: the status page and the
+ * the site's status page. The in-process lookup reads the ambient database
+ * and reservation repository, so callers choose which ones it uses. The outcome is only a hint: the status page and the
  * app's status request reconcile the payment.
  */
 export const handleCheckoutPaymentReturn = (

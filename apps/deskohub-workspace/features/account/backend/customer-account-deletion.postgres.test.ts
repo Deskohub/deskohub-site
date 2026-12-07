@@ -6,11 +6,28 @@ import {
   DotyposCustomerSchema,
 } from "@deskohub/dotypos";
 import { testEmailAddress } from "@deskohub/test-email";
+import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
+import {
+  type PaymentAttemptId,
+  paymentAttemptIdSchema,
+} from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import {
+  type OrderId,
+  orderIdSchema,
+} from "@deskohub/workspace-domain/features/order/order";
+import { passPurchaseQuoteCodec } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Schema } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { customerAccounts } from "@/db/schema";
+import {
+  customerAccounts,
+  orders,
+  passPurchases,
+  paymentAttempts,
+  unlimitedAutoRenewalAuthorizations,
+} from "@/db/schema";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
@@ -25,6 +42,7 @@ import {
 import {
   connectWorkspacePostgresTestDatabase,
   createWorkspacePostgresSuiteDatabase,
+  requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
   type CustomerAccountId,
@@ -44,6 +62,7 @@ import {
 } from "./customer-invoice.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
+const database = () => requireTestDatabase(testDatabase);
 // Issued invoices are immutable, so the retention test issues its own into a
 // database no other suite lists invoices from.
 const invoiceDatabase = await createWorkspacePostgresSuiteDatabase(
@@ -72,7 +91,7 @@ const expireCustomer = (customerId: DotyposCustomerId) =>
 
 const insertAuthUser = (id: CustomerAccountId, email: string) =>
   Effect.runPromise(
-    workspaceFixtures(testDatabase!.db).account("deletion", {
+    workspaceFixtures(database().db).account("deletion", {
       id,
       email,
       verified: false,
@@ -80,7 +99,7 @@ const insertAuthUser = (id: CustomerAccountId, email: string) =>
   );
 
 const insertLink = async (account: string, dotyposCustomerId: string) => {
-  await testDatabase!.pool.query(
+  await database().pool.query(
     `update customer_accounts set dotypos_customer_id = $2 where id = $1`,
     [account, dotyposCustomerId]
   );
@@ -88,8 +107,8 @@ const insertLink = async (account: string, dotyposCustomerId: string) => {
 
 /** The tombstone's deletion instant, null while active, undefined when absent. */
 const readDeletedAt = async (account: CustomerAccountId) => {
-  const [row] = await testDatabase!.db
-    .select({ deletedAt: customerAccounts.deletedAt })
+  const [row] = await database()
+    .db.select({ deletedAt: customerAccounts.deletedAt })
     .from(customerAccounts)
     .where(eq(customerAccounts.id, account))
     .pipe(Effect.runPromise);
@@ -107,9 +126,7 @@ const unreadSession = Layer.succeed(CustomerAuthentication, {
  * lock unless a test makes it unreachable.
  */
 const makeRepositoryLayer = (
-  sectionLock = WorkspaceDatabaseAdvisoryLock.makeLayer(
-    testDatabase!.databasePool
-  )
+  sectionLock = WorkspaceDatabaseAdvisoryLock.makeLayer(database().databasePool)
 ) => {
   const repositories = Layer.mergeAll(
     CustomerAccountLinkRepository.Default,
@@ -118,11 +135,8 @@ const makeRepositoryLayer = (
   ).pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.succeed(
-          WorkspaceDatabase,
-          WorkspaceDatabase.make(testDatabase!.db)
-        ),
-        WorkspaceDatabaseAdvisoryLock.makeLayer(testDatabase!.databasePool)
+        Layer.succeed(WorkspaceDatabase, WorkspaceDatabase.make(database().db)),
+        WorkspaceDatabaseAdvisoryLock.makeLayer(database().databasePool)
       )
     )
   );
@@ -178,7 +192,7 @@ describe.skipIf(!testDatabase)(
         `destroy-avatar:${account}`,
       ]);
 
-      const marker = await testDatabase!.pool.query(
+      const marker = await database().pool.query(
         `select deletion_requested_at from auth."user" where id = $1`,
         [account]
       );
@@ -190,7 +204,7 @@ describe.skipIf(!testDatabase)(
       const layer = makeRepositoryLayer();
       const account = customerAccountIdSchema.make(uniqueId());
       await Effect.runPromise(
-        workspaceFixtures(testDatabase!.db).account("del-review", {
+        workspaceFixtures(database().db).account("del-review", {
           id: account,
           verified: false,
           review: true,
@@ -226,7 +240,7 @@ describe.skipIf(!testDatabase)(
 
       expect(outcome._tag).toBe("ReviewAccountDeletionRefusedError");
       expect(providerCalls).toEqual([]);
-      const marker = await testDatabase!.pool.query(
+      const marker = await database().pool.query(
         `select deletion_requested_at from auth."user" where id = $1`,
         [account]
       );
@@ -265,13 +279,13 @@ describe.skipIf(!testDatabase)(
 
       expect(outcome._tag).toBe("Failure");
 
-      const marker = await testDatabase!.pool.query(
+      const marker = await database().pool.query(
         `select deletion_requested_at from auth."user" where id = $1`,
         [account]
       );
       expect(marker.rows[0]?.deletion_requested_at).not.toBeNull();
 
-      const link = await testDatabase!.pool.query(
+      const link = await database().pool.query(
         `select dotypos_customer_id from customer_accounts where id = $1`,
         [account]
       );
@@ -343,7 +357,7 @@ describe.skipIf(!testDatabase)(
           cause: { code: "account-link.lock" },
         });
         expect(providerCalls).toEqual([]);
-        const marker = await testDatabase!.pool.query(
+        const marker = await database().pool.query(
           `select deletion_requested_at from auth."user" where id = $1`,
           [account]
         );
@@ -361,7 +375,7 @@ describe.skipIf(!testDatabase)(
       await insertAuthUser(account, testEmailAddress(`del-${account}`));
       await insertLink(account, dotyposCustomerId);
       const { id: reservationId } = await Effect.runPromise(
-        workspaceFixtures(testDatabase!.db).reservation({
+        workspaceFixtures(database().db).reservation({
           stage: { reservation: "draft" },
           customer: dotyposCustomerId,
           author: account,
@@ -390,39 +404,36 @@ describe.skipIf(!testDatabase)(
         );
         const deletedAt = await readDeletedAt(account);
         // Better Auth removes the identity rows once the hook succeeds.
-        await testDatabase!.pool.query(
-          `delete from auth."user" where id = $1`,
-          [account]
-        );
+        await database().pool.query(`delete from auth."user" where id = $1`, [
+          account,
+        ]);
 
-        const kept = await testDatabase!.pool.query(
+        const kept = await database().pool.query(
           `select author_account_id from workspace_reservations where id = $1`,
           [reservationId]
         );
         expect(kept.rows).toEqual([{ author_account_id: account }]);
         expect(deletedAt).not.toBeNull();
         expect(await readDeletedAt(account)).toEqual(deletedAt);
-        const link = await testDatabase!.pool.query(
+        const link = await database().pool.query(
           `select dotypos_customer_id from customer_accounts where id = $1`,
           [account]
         );
         expect(link.rows).toEqual([{ dotypos_customer_id: null }]);
         await expect(
-          testDatabase!.pool.query(
-            `delete from customer_accounts where id = $1`,
-            [account]
-          )
+          database().pool.query(`delete from customer_accounts where id = $1`, [
+            account,
+          ])
         ).rejects.toMatchObject({ code: "23001" });
       } finally {
-        await testDatabase!.pool.query(
+        await database().pool.query(
           `delete from workspace_reservations where id = $1`,
           [reservationId]
         );
-        await testDatabase!.pool.query(
-          `delete from auth."user" where id = $1`,
-          [account]
-        );
-        await testDatabase!.pool.query(
+        await database().pool.query(`delete from auth."user" where id = $1`, [
+          account,
+        ]);
+        await database().pool.query(
           `delete from customer_accounts where id = $1`,
           [account]
         );
@@ -434,7 +445,7 @@ describe.skipIf(!testDatabase)(
       const account = customerAccountIdSchema.make(uniqueId());
       const dotyposCustomerId = syntheticDotyposCustomerId("deletion");
       await Effect.runPromise(
-        workspaceFixtures(testDatabase!.db).customerAccount({
+        workspaceFixtures(database().db).customerAccount({
           id: account,
           linkedCustomer: dotyposCustomerId,
         })
@@ -455,12 +466,166 @@ describe.skipIf(!testDatabase)(
       await tombstoneAt("2026-10-17T11:00:00Z");
 
       expect(await readDeletedAt(account)).toBe("2026-10-17T10:00:00Z");
-      const row = await testDatabase!.pool.query<{
+      const row = await database().pool.query<{
         dotypos_customer_id: string | null;
       }>("select dotypos_customer_id from customer_accounts where id = $1", [
         account,
       ]);
       expect(row.rows[0]?.dotypos_customer_id).toBeNull();
+    });
+
+    test("cancels open Unlimited auto-renewal authorizations atomically with tombstoning and excludes tombstoned accounts from renewal eligibility", async () => {
+      const account = Schema.decodeSync(customerAccountIdSchema)(uniqueId());
+      const orderId: OrderId = Schema.decodeSync(orderIdSchema)(uniqueId());
+      const attemptId: PaymentAttemptId = Schema.decodeSync(
+        paymentAttemptIdSchema
+      )(uniqueId());
+      const validFrom = Schema.decodeSync(plainDateStringSchema)("2026-12-01");
+      const validUntil = Schema.decodeSync(plainDateStringSchema)("2026-12-31");
+      const now = Temporal.Instant.from("2026-12-01T10:00:00Z");
+      const hash = "a".repeat(64);
+
+      await insertAuthUser(account, testEmailAddress(`renew-${account}`));
+
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* WorkspaceDatabase;
+          const price = {
+            value: 290_000,
+            exponent: 2,
+            currency: "CZK",
+          } as const;
+          const zero = { value: 0, exponent: 2, currency: "CZK" } as const;
+          yield* db.insert(orders).values({
+            id: orderId,
+            kind: "pass-purchase",
+            dotyposCustomerId: syntheticDotyposCustomerId(),
+            paymentState: "paid",
+            fulfillmentState: "fulfilled",
+            paidAt: now,
+            fulfilledAt: now,
+            createdAt: now,
+            updatedAt: now,
+          });
+          yield* db.insert(paymentAttempts).values({
+            id: attemptId,
+            orderId,
+            provider: "nexi",
+            providerOrderId: uniqueId(),
+            state: "paid",
+            refundState: "not_required",
+            amountValue: price.value,
+            amountExponent: price.exponent,
+            currency: price.currency,
+            createdAt: now,
+            updatedAt: now,
+            paidAt: now,
+          });
+          yield* db
+            .update(orders)
+            .set({ activePaymentAttemptId: attemptId })
+            .where(eq(orders.id, orderId));
+          yield* db.insert(passPurchases).values({
+            id: orderId,
+            product: "unlimited",
+            tier: "open-space",
+            autoRenew: true,
+            status: "active",
+            buyerAccountId: account,
+            holderAccountId: account,
+            holderVersion: 1,
+            validFrom,
+            validUntil,
+            unlimitedCoffee: false,
+            quote: Schema.encodeSync(passPurchaseQuoteCodec)({
+              product: {
+                kind: "unlimited",
+                tier: "open-space",
+                coffee: false,
+              },
+              discountableSubtotal: price,
+              discountedSubtotal: price,
+              totalDiscount: zero,
+              discounts: [],
+            }),
+            locale: "en-US",
+            createdAt: now,
+          });
+          yield* db.insert(unlimitedAutoRenewalAuthorizations).values({
+            paymentAttemptId: attemptId,
+            holderVersion: 1,
+            nextRenewalOn: validUntil,
+            amountValue: 290_000,
+            amountExponent: 2,
+            currency: "CZK",
+            termsPath: "/en-US/terms-and-conditions",
+            termsHash: hash,
+            quoteFingerprint: hash,
+            acceptedAt: now,
+          });
+        }).pipe(Effect.provide(database().layer))
+      );
+
+      // Before deletion, the renewal is active and pending.
+      const before = await Effect.runPromise(
+        listUnlimitedAutoRenewals(account).pipe(
+          Effect.provide(database().layer)
+        )
+      );
+      expect(before.get(orderId)?.status).toBe("pending");
+
+      // Delete the account through the real repository and sections.
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const links = yield* CustomerAccountLinkRepository;
+          const accounts = yield* CustomerAccountRepository;
+          const reviewAccounts = yield* ReviewAccounts;
+          const sections = yield* CustomerAccountSections;
+          return yield* expireLinkedDotyposProfile({
+            isReviewAccount: reviewAccounts.isReviewAccount,
+            markDeletionRequested: links.markDeletionRequested,
+            findLink: links.find,
+            expireCustomer,
+            destroyAvatar: () => Effect.void,
+            deleteInvitations: () => Effect.void,
+            tombstone: accounts.tombstone,
+            withActiveAccount: sections.withActiveAccount,
+            anonymiseAnalyticsPerson: () => Effect.void,
+          })(account);
+        }).pipe(Effect.provide(makeRepositoryLayer()))
+      );
+
+      const deletedAt = await readDeletedAt(account);
+      expect(deletedAt).not.toBeNull();
+
+      // The open authorization was stamped cancelledAt atomically with tombstoning.
+      const [authRow] = await database()
+        .db.select({
+          cancelledAt: unlimitedAutoRenewalAuthorizations.cancelledAt,
+        })
+        .from(unlimitedAutoRenewalAuthorizations)
+        .where(
+          eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
+        )
+        .pipe(Effect.runPromise);
+      expect(authRow?.cancelledAt?.toString()).toBe(deletedAt);
+
+      // Defense-in-depth: even if cancelledAt were cleared, eligibleUnlimitedRenewalSource
+      // excludes tombstoned accounts.
+      await database()
+        .db.update(unlimitedAutoRenewalAuthorizations)
+        .set({ cancelledAt: null })
+        .where(
+          eq(unlimitedAutoRenewalAuthorizations.paymentAttemptId, attemptId)
+        )
+        .pipe(Effect.runPromise);
+
+      const afterTombstone = await Effect.runPromise(
+        listUnlimitedAutoRenewals(account).pipe(
+          Effect.provide(database().layer)
+        )
+      );
+      expect(afterTombstone.size).toBe(0);
     });
   }
 );
@@ -474,6 +639,7 @@ describe.skipIf(!invoiceDatabase)(
     };
 
     const makeLayer = () => {
+      const { layer, databasePool } = requireTestDatabase(invoiceDatabase);
       const accountingKeys = Layer.succeed(
         AccountingSnapshotKeyService,
         AccountingSnapshotKeyService.of({
@@ -482,15 +648,15 @@ describe.skipIf(!invoiceDatabase)(
         })
       );
       const storage = Layer.mergeAll(
-        invoiceDatabase!.layer,
-        WorkspaceDatabaseAdvisoryLock.makeLayer(invoiceDatabase!.databasePool),
+        layer,
+        WorkspaceDatabaseAdvisoryLock.makeLayer(databasePool),
         accountingKeys
       );
       const repositories = Layer.mergeAll(
         CustomerAccountLinkRepository.Default,
         CustomerAccountRepository.Default,
         ReviewAccounts.Default,
-        testAccountingStorage(invoiceDatabase!.layer, accountingKeys)
+        testAccountingStorage(layer, accountingKeys)
       ).pipe(Layer.provideMerge(storage));
       return Layer.mergeAll(
         repositories,
@@ -502,7 +668,8 @@ describe.skipIf(!invoiceDatabase)(
 
     test("keeps the customer's issued invoice and denies the deleted account access to it", async () => {
       const layer = makeLayer();
-      const fixtures = workspaceFixtures(invoiceDatabase!.db);
+      const { db, pool } = requireTestDatabase(invoiceDatabase);
+      const fixtures = workspaceFixtures(db);
       const dotyposCustomerId = syntheticDotyposCustomerId("deleted-invoices");
       const { accountId: account } = await Effect.runPromise(
         fixtures.account("deleted-invoices", {
@@ -564,10 +731,7 @@ describe.skipIf(!invoiceDatabase)(
         })
       );
       // Better Auth removes the identity rows once the hook succeeds.
-      await invoiceDatabase!.pool.query(
-        `delete from auth."user" where id = $1`,
-        [account]
-      );
+      await pool.query(`delete from auth."user" where id = $1`, [account]);
 
       const retained = await run(
         Effect.flatMap(InvoiceRepository, (invoices) =>

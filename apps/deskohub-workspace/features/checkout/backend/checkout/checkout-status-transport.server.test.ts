@@ -1,0 +1,330 @@
+import "@/shared/testing/workspace-test-env";
+
+import { beforeEach, expect, mock, test } from "bun:test";
+import { getBookedSelection } from "@deskohub/workspace-backend/features/reservation/booked-selection";
+import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/features/checkout/checkout-status-snapshot";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  CheckoutStatusUnavailable,
+  type RefreshReservationStatusRequest,
+  workspaceCacheTags,
+} from "@deskohub/workspace-rpc";
+import { Effect, Exit, Layer, Option, Schema } from "effect";
+import { getStoredRebookingSelection } from "@/features/reservation/backend/booking-selection";
+import { makeMemoryQueue } from "@/shared/backend/queue/memory-queue.test-utils";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
+
+const orderId = workspaceReservationIdSchema.make(
+  "72823c14-d2de-4a19-94ec-8b70ad590242"
+);
+const attempt = {
+  id: "0c6f7c38-55bb-4a6e-9d2e-0b8f3b5e7a11",
+  workspaceReservationId: orderId,
+  provider: "nexi" as const,
+  amount: { value: 45000, exponent: 2, currency: "CZK" },
+};
+const paidFulfillment = {
+  topic: "workspace-paid-fulfillment" as const,
+  message: { orderId },
+  options: { idempotencyKey: `paid-fulfillment:${orderId}` },
+};
+const lateRecovery = {
+  topic: "workspace-late-payment-recovery" as const,
+  message: { paymentAttemptId: attempt.id },
+  options: { idempotencyKey: `late-payment-recovery:${attempt.id}` },
+};
+const timing = {
+  reservedFrom: "2099-07-01T08:00:00.000Z",
+  reservedUntil: "2099-07-01T09:00:00.000Z",
+};
+const tableSource = {
+  details: { kind: "table", seats: 2, durationMinutes: 60 },
+  seats: 2,
+  ...timing,
+};
+const failedTableStatus = {
+  orderId,
+  returnOutcome: "unknown",
+  status: "payment_failed",
+  paymentStatus: "failed",
+  fulfillmentStatus: "not_started",
+  retrySelectionSource: tableSource,
+  bookedSelectionSource: tableSource,
+  kind: "table",
+  summary: {
+    ...timing,
+    price: attempt.amount,
+    kind: "table",
+    seats: 2,
+    durationMinutes: 60,
+  },
+};
+const notFound = { orderId, returnOutcome: "success", status: "not_found" };
+
+type StatusReply = {
+  readonly result: {
+    readonly authorized: boolean;
+    readonly status: typeof checkoutStatusSnapshotSchema.Encoded;
+    readonly analytics: ReadonlyArray<{
+      readonly kind: "completed";
+      readonly attempt: typeof attempt;
+      readonly timestamp: string;
+    }>;
+    readonly publications: ReadonlyArray<
+      typeof paidFulfillment | typeof lateRecovery
+    >;
+  };
+  readonly invalidated: readonly string[];
+};
+type StatusClient = {
+  readonly refreshReservationStatus: (
+    payload: typeof RefreshReservationStatusRequest.Type
+  ) => Effect.Effect<StatusReply, CheckoutStatusUnavailable>;
+};
+
+const revalidateTag = mock(
+  (_tag: string, _profile: { readonly expire: number }) => {}
+);
+const recordedAnalytics: string[] = [];
+const sandboxLookups: Array<{
+  readonly orderId: string;
+  readonly returnOutcome: string;
+}> = [];
+const payloads: Array<typeof RefreshReservationStatusRequest.Type> = [];
+let sandboxStatus: Option.Option<typeof checkoutStatusSnapshotSchema.Encoded> =
+  Option.none();
+let queue = makeMemoryQueue();
+let reply: Effect.Effect<StatusReply, CheckoutStatusUnavailable> = Effect.fail(
+  new CheckoutStatusUnavailable()
+);
+
+mock.module("server-only", () => ({}));
+const cache = await import("next/cache");
+mock.module("next/cache", () => ({ ...cache, revalidateTag }));
+mock.module("@/shared/backend/queue/vercel-queue-publisher", () => ({
+  VercelQueuePublisher: Layer.succeed(QueuePublisher, {
+    publish: (publication) =>
+      Effect.suspend(() =>
+        Effect.flatMap(QueuePublisher, (current) =>
+          current.publish(publication)
+        ).pipe(Effect.provide(queue.layer))
+      ),
+  }),
+}));
+const seatingMap = await import(
+  "@/features/reservation/backend/seating-map-release-gate"
+);
+mock.module("@/features/reservation/backend/seating-map-release-gate", () => ({
+  SeatingMapReleaseGate: new Proxy(seatingMap.SeatingMapReleaseGate, {
+    get: (target, key, receiver) =>
+      key === "Live"
+        ? seatingMap.SeatingMapReleaseGate.fromDecision(true)
+        : Reflect.get(target, key, receiver),
+  }),
+}));
+const reviewAccounts = await import("@/features/review-accounts");
+mock.module("@/features/review-accounts", () => ({
+  ...reviewAccounts,
+  ReviewSandbox: new Proxy(reviewAccounts.ReviewSandbox, {
+    get: (target, key, receiver) =>
+      key === "Live"
+        ? Layer.mock(reviewAccounts.ReviewSandbox)({
+            status: (input) =>
+              Effect.sync(() => {
+                sandboxLookups.push(input);
+                return sandboxStatus;
+              }).pipe(
+                Effect.flatMap(
+                  Option.match({
+                    onNone: () => Effect.succeedNone,
+                    onSome: (status) =>
+                      Schema.decodeUnknownEffect(checkoutStatusSnapshotSchema)(
+                        status
+                      ).pipe(Effect.map(Option.some), Effect.orDie),
+                  })
+                )
+              ),
+          })
+        : Reflect.get(target, key, receiver),
+  }),
+}));
+const analytics = await import("@/features/checkout/backend/analytics");
+const recorder = (kind: string) => () =>
+  Effect.sync(() => {
+    recordedAnalytics.push(kind);
+  });
+mock.module("@/features/checkout/backend/analytics", () => ({
+  CheckoutAnalytics: new Proxy(analytics.CheckoutAnalytics, {
+    get: (target, key, receiver) =>
+      key === "Live"
+        ? Layer.mock(analytics.CheckoutAnalytics)({
+            paymentStarted: recorder("started"),
+            paymentCompleted: recorder("completed"),
+            paymentFailed: recorder("failed"),
+          })
+        : Reflect.get(target, key, receiver),
+  }),
+}));
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  RequestCaller: { protectedReservation: () => ({}) },
+  withWorkspaceRpcClient: (
+    _caller: Record<string, never>,
+    _preview: undefined,
+    call: (
+      client: StatusClient
+    ) => Effect.Effect<StatusReply, CheckoutStatusUnavailable>
+  ) =>
+    call({
+      refreshReservationStatus: (payload) =>
+        Effect.suspend(() => {
+          payloads.push(payload);
+          return reply;
+        }),
+    }),
+}));
+
+const { loadCheckoutStatusRemotely } = await import(
+  "./checkout-status-transport.server"
+);
+
+const load = () =>
+  Effect.runPromiseExit(
+    loadCheckoutStatusRemotely(
+      {
+        locale: "cs-CZ",
+        orderId,
+        returnOutcome: "success",
+        includeSupportContact: false,
+        requestHeaders: new Headers(),
+      },
+      undefined
+    )
+  );
+
+const respond = (
+  result: Pick<StatusReply["result"], "authorized" | "status"> &
+    Partial<StatusReply["result"]>,
+  invalidated: readonly string[] = []
+) => {
+  reply = Effect.succeed({
+    result: { analytics: [], publications: [], ...result },
+    invalidated,
+  });
+};
+
+beforeEach(() => {
+  queue = makeMemoryQueue();
+  revalidateTag.mockClear();
+  recordedAnalytics.length = 0;
+  sandboxLookups.length = 0;
+  payloads.length = 0;
+  sandboxStatus = Option.none();
+});
+
+test("publishes the refresh's queue messages, expires its tags and records its payment analytics", async () => {
+  respond(
+    {
+      authorized: true,
+      status: failedTableStatus,
+      analytics: [
+        {
+          kind: "completed",
+          attempt,
+          timestamp: "2099-07-01T09:30:00Z",
+        },
+      ],
+      publications: [paidFulfillment, lateRecovery],
+    },
+    [workspaceCacheTags.reservationRecords, workspaceCacheTags.reservations]
+  );
+  const exit = await load();
+
+  expect(Exit.isSuccess(exit)).toBe(true);
+  expect(queue.published()).toEqual([paidFulfillment, lateRecovery]);
+  expect(revalidateTag.mock.calls.map(([tag]) => tag)).toEqual([
+    workspaceCacheTags.reservationRecords,
+    workspaceCacheTags.reservations,
+  ]);
+  expect(recordedAnalytics).toEqual(["completed"]);
+  expect(payloads).toEqual([
+    {
+      orderId,
+      returnOutcome: "success",
+      includeSupportContact: false,
+      provider: "nexi",
+      release: { seatingMap: true },
+    },
+  ]);
+});
+
+test("turns the backend's booked selection sources into reservation links", async () => {
+  respond({ authorized: true, status: failedTableStatus });
+  const exit = await load();
+  if (Exit.isFailure(exit)) throw new Error("Expected the status to load");
+
+  const source = {
+    details: tableSource.details,
+    booked: { seats: Option.some(2) },
+    timing: {
+      reservedFrom: Temporal.Instant.from(timing.reservedFrom),
+      reservedUntil: Temporal.Instant.from(timing.reservedUntil),
+    },
+  };
+  expect(getBookedSelection(source)).toBeDefined();
+  expect(getStoredRebookingSelection(source)).toBeDefined();
+  expect(exit.value).toMatchObject({
+    status: "payment_failed",
+    kind: "table",
+    retrySelection: getBookedSelection(source),
+    bookedSelection: getStoredRebookingSelection(source),
+  });
+  expect(exit.value).not.toHaveProperty("retrySelectionSource");
+  expect(exit.value).not.toHaveProperty("bookedSelectionSource");
+  expect(sandboxLookups).toEqual([]);
+});
+
+test("answers not found for a caller the backend denied, without reading a review sandbox", async () => {
+  respond({ authorized: false, status: notFound });
+  const exit = await load();
+
+  expect(exit).toEqual(Exit.succeed(notFound));
+  expect(sandboxLookups).toEqual([]);
+});
+
+test("reads a review account's sandbox order the backend has no row for", async () => {
+  sandboxStatus = Option.some({
+    ...failedTableStatus,
+    retrySelectionSource: undefined,
+    bookedSelectionSource: undefined,
+  });
+  respond({ authorized: true, status: notFound });
+  const exit = await load();
+  if (Exit.isFailure(exit)) throw new Error("Expected the status to load");
+
+  expect(sandboxLookups).toEqual([{ orderId, returnOutcome: "success" }]);
+  expect(exit.value).toMatchObject({ status: "payment_failed" });
+});
+
+test("answers not found when neither the backend nor a review sandbox holds the order", async () => {
+  respond({ authorized: true, status: notFound });
+
+  expect(await load()).toEqual(Exit.succeed(notFound));
+});
+
+test("fails the load when the backend cannot read the status", async () => {
+  reply = Effect.fail(new CheckoutStatusUnavailable());
+  const exit = await load();
+
+  expect(Exit.isFailure(exit)).toBe(true);
+  expect(queue.published()).toEqual([]);
+  expect(revalidateTag).not.toHaveBeenCalled();
+});
+
+test("fails the load on a status the domain schema rejects", async () => {
+  respond({
+    authorized: true,
+    status: { ...failedTableStatus, status: "unknown_status" },
+  });
+
+  expect(Exit.isFailure(await load())).toBe(true);
+});

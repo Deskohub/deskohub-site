@@ -10,16 +10,16 @@ import {
   postHogFeatureFlagFailureLogFields,
 } from "@deskohub/analytics-posthog/feature-flags/management";
 import { PostHogProjectId } from "@deskohub/analytics-posthog/identifiers";
+import { postHogFeatureFlags } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Effect, Schema } from "effect";
-import { postHogFeatureFlags } from "@/features/feature-flags/generated/contract";
 import { runStandaloneWorkspaceEffect } from "@/shared/backend/standalone-workspace-effect";
 
 const outputFile = new URL(
-  "../features/feature-flags/generated/contract.ts",
+  "../../../packages/workspace-domain/src/features/feature-flags/generated/contract.ts",
   import.meta.url
 );
 const snapshotFile = new URL(
-  "../features/feature-flags/generated/flag-snapshot.ts",
+  "../../../packages/workspace-domain/src/features/feature-flags/generated/flag-snapshot.ts",
   import.meta.url
 );
 const workspacePostHogProjectId = PostHogProjectId.make("204184");
@@ -198,7 +198,8 @@ const readPostHogCliJson: ReadPostHogCliJson = (operation, input) =>
         throw new Error(`PostHog CLI exited with status ${exitCode}.`);
       }
 
-      return JSON.parse(stdout) as unknown;
+      const output: unknown = JSON.parse(stdout);
+      return output;
     },
     catch: () =>
       new PostHogFeatureFlagError({

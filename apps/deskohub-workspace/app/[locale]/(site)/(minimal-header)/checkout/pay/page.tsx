@@ -11,10 +11,15 @@ import {
   payStateTokenQueryParam,
 } from "@/features/checkout/backend/checkout";
 import {
+  openRemotePayState,
+  reissueReviewedPayState,
+} from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
+import {
   checkoutOfficeSelectionForVisitorServices,
   findCheckoutOfficeSelectionForVisitor,
 } from "@/features/checkout/backend/checkout/pay-state-checkout-view";
 import { isOrderBoundPayState } from "@/features/checkout/backend/checkout/pay-state-contract";
+import { localPayableCheckout } from "@/features/checkout/backend/checkout/payable-checkout.service";
 import {
   publicPayStateAuthorServices,
   readPublicPayStatePayment,
@@ -48,13 +53,9 @@ import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { RouteAutoRefresh } from "@/shared/components/route-auto-refresh";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/shared/components/ui/card";
+import { CardContent } from "@/shared/components/ui/card";
+import { PanelCard } from "@/shared/components/ui/panel-card";
+import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import { getSearchParam, type SearchParamsRecord } from "@/shared/utils";
 
 type SignedPayState = Effect.Success<ReturnType<typeof PayState.open>>;
@@ -119,8 +120,19 @@ type PayableCheckoutPage = Extract<
 const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
   Effect.Do.pipe(
     Effect.bind("payableCheckout", () => PayableCheckout),
-    Effect.bind("checkout", ({ payableCheckout }) =>
-      payableCheckout.open({ payStateToken, page: { locale } })
+    Effect.bind(
+      "checkout",
+      Effect.fnUntraced(function* ({ payableCheckout }) {
+        const { transport, preview } = yield* checkoutBackend;
+        if (transport === "local") {
+          return yield* payableCheckout.open({
+            payStateToken,
+            page: { locale },
+          });
+        }
+        const state = yield* openRemotePayState(payStateToken, locale, preview);
+        return yield* payableCheckout.reconfirm(state);
+      })
     ),
     Effect.bind("officePeople", ({ checkout }) =>
       checkout.state.reservation.kind === "office"
@@ -139,8 +151,7 @@ const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
     ),
     Effect.bind("discountCodeEntryEnabled", () => getDiscountCodeEntryEnabled),
     Effect.bind("freshPayUrl", ({ checkout }) =>
-      PayState.reissue(checkout.state, { kind: "reviewed" }).pipe(
-        Effect.map(({ payUrl }) => payUrl),
+      reissueReviewedPayState(payStateToken, checkout.state, locale).pipe(
         Effect.when(Effect.succeed(checkout.state.changedKeys !== undefined)),
         Effect.map(Option.getOrUndefined)
       )
@@ -156,7 +167,7 @@ const loadPayableCheckout = (payStateToken: string, locale: Locale) =>
     ),
     // A key ring or provider configuration that can't be read leaves the
     // checkout unpayable, like any other failure to open it.
-    Effect.provide(Layer.merge(PayableCheckout.Live, SealedStateKeys.Default)),
+    Effect.provide(Layer.merge(localPayableCheckout, SealedStateKeys.Default)),
     Effect.catch((cause) =>
       Effect.logWarning("Checkout pay state could not be loaded", {
         cause,
@@ -399,15 +410,15 @@ function InvalidPayState({
 }) {
   return (
     <CheckoutFlowLayout activeStepKey="pay" locale={locale}>
-      <Card className="relative overflow-hidden rounded-4xl border-white/55 bg-white/94 text-navy-blue shadow-[0_44px_140px_-54px_rgba(0,2,79,0.62)] backdrop-blur-sm">
-        <CardHeader className="space-y-3 pb-6">
-          <CardTitle as="h1" className="text-3xl sm:text-[2.35rem]">
+      <PanelCard size="hero">
+        <div className="space-y-3 p-6">
+          <h1 className="text-3xl text-navy-blue sm:text-hero-title">
             {m.checkoutPayInvalidStateTitle({}, { locale })}
-          </CardTitle>
-          <CardDescription className="max-w-2xl font-mono text-9xl text-center leading-96 text-navy-blue/50 sm:text-8xl">
+          </h1>
+          <p className="max-w-2xl font-mono text-9xl text-center leading-96 text-navy-blue/50 sm:text-8xl">
             {m.checkoutPayInvalidStateLead({}, { locale })}
-          </CardDescription>
-        </CardHeader>
+          </p>
+        </div>
         <CardContent>
           <Button asChild size="xl" caps fullWidth>
             <a href={restartPath}>
@@ -415,7 +426,7 @@ function InvalidPayState({
             </a>
           </Button>
         </CardContent>
-      </Card>
+      </PanelCard>
     </CheckoutFlowLayout>
   );
 }

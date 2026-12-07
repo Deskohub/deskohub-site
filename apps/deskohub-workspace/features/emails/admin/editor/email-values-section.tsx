@@ -9,8 +9,8 @@ import { useRef } from "react";
 import { flushSync } from "react-dom";
 import { useFieldArray, useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   type EmailDraftValueDefinition,
   useEmailDraftForm,
@@ -48,10 +48,8 @@ export function EmailValuesSection({
     name: ["structure", "translations"],
   });
   // The draft's encoded form is its decoded form: it has no transformations.
-  const referenced = referencedEmailValueNames({
-    structure,
-    translations,
-  } as EmailDraft);
+  const watchedDraft: EmailDraft = { structure, translations };
+  const referenced = referencedEmailValueNames(watchedDraft);
   const addCustomerRef = useRef<HTMLButtonElement>(null);
   const takenNames = () => (getValues("values") ?? []).map(({ name }) => name);
 
@@ -71,6 +69,11 @@ export function EmailValuesSection({
     add({
       name: suggestedEmailValueName("discount", takenNames()),
       source: { kind: "discount", maxUses: 1, maxUsesPerCustomer: 1 },
+    });
+  const addTrigger = () =>
+    add({
+      name: suggestedEmailValueName("pass", takenNames()),
+      source: { kind: "trigger", trigger: "entry-pack-expiring" },
     });
   const deleteAt = (index: number) => {
     flushSync(() => remove(index));
@@ -140,6 +143,15 @@ export function EmailValuesSection({
         >
           <Plus className="size-4" aria-hidden />
           {m.emailsEditorValuesAddDiscount({}, { locale })}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={addTrigger}
+        >
+          <Plus className="size-4" aria-hidden />
+          {m.emailsEditorValuesAddTrigger({}, { locale })}
         </Button>
       </div>
     </section>

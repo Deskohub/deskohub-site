@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  AdminCustomerExportUnavailable,
+  AdminReservationExportUnavailable,
+} from "@deskohub/workspace-rpc";
 import { Effect, Match } from "effect";
 import { requireAdministratorAuthorization } from "@/features/administrators/server/administrator-authorization.server";
 import { isLocale, type Locale } from "@/features/i18n";
@@ -13,19 +17,29 @@ import {
   getSearchParamsRecord,
   type SearchParamsRecord,
 } from "@/shared/utils/search-params";
-import { AdministrationService } from "./administration.service";
 import { administrationListSourceUnavailableCode } from "./list-export";
 import { AdministrationListSourceUnavailableError } from "./provider-read-policy";
 
-// An export that couldn't read Dotypos answers 503 with a stable code a client
-// can explain; anything else is an internal failure.
+const sourceUnavailable = WorkspaceRouteFailure.unavailable(
+  "Dotypos details for the export are unavailable.",
+  administrationListSourceUnavailableCode
+);
+
+// An export that couldn't read Dotypos, here or on the Workspace backend,
+// answers 503 with a stable code a client can explain; anything else is an
+// internal failure.
 const toExportFailure = Match.type<unknown>().pipe(
   Match.when(
     Match.instanceOf(AdministrationListSourceUnavailableError),
-    WorkspaceRouteFailure.unavailable(
-      "Dotypos details for the export are unavailable.",
-      administrationListSourceUnavailableCode
-    )
+    sourceUnavailable
+  ),
+  Match.when(
+    Match.instanceOf(AdminCustomerExportUnavailable),
+    sourceUnavailable
+  ),
+  Match.when(
+    Match.instanceOf(AdminReservationExportUnavailable),
+    sourceUnavailable
   ),
   Match.orElse(WorkspaceRouteFailure.internal("The export failed."))
 );
@@ -55,8 +69,9 @@ export const defineAdministrationListExportRoute = <Row, E>({
   /** Names the operation and the file, such as `reservations`. */
   readonly name: string;
   readonly rows: (
-    params: SearchParamsRecord
-  ) => Effect.Effect<readonly Row[], E, AdministrationService>;
+    params: SearchParamsRecord,
+    locale: Locale
+  ) => Effect.Effect<readonly Row[], E>;
 }) =>
   defineWorkspaceRoute(
     {
@@ -78,11 +93,11 @@ export const defineAdministrationListExportRoute = <Row, E>({
             Effect.filterOrFail(isLocale, () => notFound(undefined))
           )
         ),
-        Effect.bind("rows", () =>
-          rows(getSearchParamsRecord(new URL(request.url).searchParams)).pipe(
-            Effect.provide(AdministrationService.Live),
-            Effect.mapError(toExportFailure)
-          )
+        Effect.bind("rows", ({ locale }) =>
+          rows(
+            getSearchParamsRecord(new URL(request.url).searchParams),
+            locale
+          ).pipe(Effect.mapError(toExportFailure))
         ),
         Effect.map(({ locale, rows }) =>
           createCsvDownloadResponse({

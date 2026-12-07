@@ -253,8 +253,6 @@ function TierPrice({
   );
 }
 
-const highlight = "rgba(255,255,255,0.84)";
-
 // The outline thickens from 1 to 2 when chosen; the padding gives back the
 // difference so the content never shifts.
 const outlined = (borderColor: string, borderWidth: 1 | 2) => ({
@@ -302,7 +300,7 @@ const styles = StyleSheet.create({
   mutedInk: { color: color.ink2 },
   panel: {
     alignSelf: "flex-start",
-    backgroundColor: highlight,
+    backgroundColor: color.overArtPanel,
     borderRadius: radius.tile,
     marginLeft: -space.sm,
     marginTop: space.sm,
@@ -319,5 +317,5 @@ const styles = StyleSheet.create({
     marginTop: space.sm,
     maxWidth: "58%",
   },
-  highlight: { backgroundColor: highlight },
+  highlight: { backgroundColor: color.overArtPanel },
 });

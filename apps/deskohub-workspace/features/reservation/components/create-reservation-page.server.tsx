@@ -1,19 +1,35 @@
 import "server-only";
 
+import type {
+  AdvertisedPriceRequest,
+  PreloadedAdvertisedPrice,
+} from "@deskohub/workspace-domain/features/checkout/advertised-price";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import { getOfficeReservationDayCount } from "@deskohub/workspace-domain/features/reservation/office-reservation.i18n";
+import {
+  type CheckoutOfficeSelection,
+  checkoutContactQueryParam,
+  matchesHeldOfficeSelection,
+  type ReservationCheckoutContact,
+} from "@deskohub/workspace-domain/features/reservation/reservation-checkout-contact";
+import { getReservationCustomerQueryMode } from "@deskohub/workspace-domain/features/reservation/reservation-checkout-query";
+import {
+  type CustomerLastReservationForKind,
+  getCheckoutAccountLastReservation,
+  getReservationCheckoutCustomerForm,
+  type ReservationCheckoutAccount,
+  type ReservationCheckoutCustomerForm,
+  type ReservationCheckoutFormValues,
+} from "@deskohub/workspace-domain/features/reservation/reservation-existing-customer";
+import type { ReservationOrderData } from "@deskohub/workspace-domain/features/reservation/reservation-order";
 import { Effect, Match, Option } from "effect";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { AgentBookingBanner } from "@/features/ai-assistants/components/agent-booking-banner";
 import { AgentBookingWhenEnabled } from "@/features/ai-assistants/components/agent-booking-when-enabled";
-import type {
-  AdvertisedPriceRequest,
-  PreloadedAdvertisedPrice,
-} from "@/features/checkout/advertised-price";
-import {
-  PayState,
-  payStateTokenQueryParam,
-} from "@/features/checkout/backend/checkout";
+import { payStateTokenQueryParam } from "@/features/checkout/backend/checkout";
+import { restorePayState } from "@/features/checkout/backend/checkout/checkout-pay-state-transport.server";
 import {
   checkoutOfficeSelectionForVisitorServices,
   findCheckoutOfficeSelectionForVisitor,
@@ -24,7 +40,6 @@ import {
   type HeldOfficePrice,
 } from "@/features/checkout/checkout-summary-office";
 import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
 import {
   type CanonicalPromotionCode,
   discountCodeQueryParam,
@@ -46,29 +61,12 @@ import {
 } from "@/features/reservation/backend/checkout-contact-return-state";
 import { loadReservationCheckoutAccount } from "@/features/reservation/backend/reservation-existing-customer.server";
 import { ReservationPagePreloads } from "@/features/reservation/backend/reservation-page-preloads.service";
-import { getOfficeReservationDayCount } from "@/features/reservation/office-reservation";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
-import {
-  type CheckoutOfficeSelection,
-  checkoutContactQueryParam,
-  matchesHeldOfficeSelection,
-  type ReservationCheckoutContact,
-} from "@/features/reservation/reservation-checkout-contact";
-import { getReservationCustomerQueryMode } from "@/features/reservation/reservation-checkout-query";
 import {
   getReservationCheckoutStep,
   reservationCheckoutStepQueryParam,
 } from "@/features/reservation/reservation-checkout-step";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
-import {
-  type CustomerLastReservationForKind,
-  getCheckoutAccountLastReservation,
-  getReservationCheckoutCustomerForm,
-  type ReservationCheckoutAccount,
-  type ReservationCheckoutCustomerForm,
-  type ReservationCheckoutFormValues,
-} from "@/features/reservation/reservation-existing-customer";
-import type { ReservationOrderData } from "@/features/reservation/reservation-order";
 import type {
   PreloadedWorkspaceAvailability,
   WorkspaceAvailabilityQuery,
@@ -85,6 +83,11 @@ type ReservationForKind<Kind extends ReservationKind> = Extract<
   ReservationOrderData,
   { readonly kind: Kind }
 >;
+
+const isReservationForKind = <Kind extends ReservationKind>(
+  reservation: ReservationOrderData,
+  kind: Kind
+): reservation is ReservationForKind<Kind> => reservation.kind === kind;
 
 /** What a page's family decides from, after the request loads. */
 type ReservationPageRequest<Kind extends ReservationKind, PageData> = {
@@ -236,16 +239,17 @@ type ReservationPageDefinition<
       readonly verifiedContactReturn: boolean;
     }
   ) => Promise<PageData>;
-} & ([PageData] extends [undefined]
-  ? { readonly loadPageData?: undefined }
-  : {
-      /**
-       * Loads data that depends on neither the customer's account nor the
-       * restored reservation, such as a release gate, alongside them. A
-       * rejection fails the page.
-       */
-      readonly loadPageData: () => Promise<PageData>;
-    });
+  /**
+   * Loads data that depends on neither the customer's account nor the
+   * restored reservation, such as a release gate, alongside them. A
+   * rejection fails the page. A family without such data passes
+   * `withoutPageData`.
+   */
+  readonly loadPageData: () => Promise<PageData>;
+};
+
+/** The page-data loader of a family whose page needs none. */
+export const withoutPageData = async (): Promise<undefined> => undefined;
 
 type LocalizedReservationPageProps = {
   readonly searchParams: Promise<SearchParamsRecord>;
@@ -261,30 +265,30 @@ export const loadRestoredReservation = Effect.fn(
   if (!token) return undefined;
 
   const payState = Option.getOrUndefined(
-    yield* PayState.open(token, { locale, reservationKind: kind }).pipe(
-      Effect.provide(SealedStateKeys.Default),
-      Effect.option
-    )
+    yield* restorePayState(token, locale, kind).pipe(Effect.option)
   );
   if (!payState) return undefined;
+  const { reservation } = payState;
+  // The token opens only for this family; another family restores nothing.
+  if (!isReservationForKind(reservation, kind)) return undefined;
 
-  const officeSelection =
-    payState.reservation.kind === "office"
-      ? Option.getOrUndefined(
-          yield* findCheckoutOfficeSelectionForVisitor({
-            payStateToken: token,
-            locale,
-          }).pipe(
-            Effect.provide(checkoutOfficeSelectionForVisitorServices),
-            Effect.orElseSucceed(() => Option.none())
-          )
+  const usesPeopleSelection =
+    payState.reservation.kind === "office" ||
+    payState.reservation.kind === "table";
+  const officeSelection = usesPeopleSelection
+    ? Option.getOrUndefined(
+        yield* findCheckoutOfficeSelectionForVisitor({
+          payStateToken: token,
+          locale,
+        }).pipe(
+          Effect.provide(checkoutOfficeSelectionForVisitorServices),
+          Effect.orElseSucceed(() => Option.none())
         )
-      : undefined;
+      )
+    : undefined;
 
-  // Opening a new form without a verified selection keeps it from replacing
-  // an office hold whose guest list is unreadable or belongs to someone else.
-  if (payState.reservation.kind === "office" && !officeSelection)
-    return undefined;
+  // A new form cannot replace a hold whose guest list it cannot verify.
+  if (usesPeopleSelection && !officeSelection) return undefined;
 
   return {
     checkoutSessionId: payState.checkoutSessionId,
@@ -308,7 +312,7 @@ export const loadRestoredReservation = Effect.fn(
       Match.orElse(() => undefined)
     ),
     officeSelection,
-    reservation: payState.reservation as ReservationForKind<Kind>,
+    reservation,
     replacementToken: token,
     // Restored requested intent (or the applied code on older tokens) wins
     // over a fresh public discount-code query parameter.
@@ -351,10 +355,11 @@ const getCheckoutSelectionPath = (
   locale: Locale,
   pathname: PublicPagePathname,
   searchParams: SearchParamsRecord,
-  keepCheckoutContact = false
+  { keepCheckoutContact = false, keepPayState = true } = {}
 ) => {
   const params = toURLSearchParams(searchParams);
   if (!keepCheckoutContact) params.delete(checkoutContactQueryParam);
+  if (!keepPayState) params.delete(payStateTokenQueryParam);
   params.delete(reservationCheckoutStepQueryParam);
   const search = params.toString();
   return `/${locale}${pathname}${search ? `?${search}` : ""}`;
@@ -426,6 +431,10 @@ async function ReservationPageRequestContent<
   const resolvedSearchParams = await searchParams;
 
   return runWithRequestLocale(async (locale) => {
+    const payStateToken = getSearchParam(
+      resolvedSearchParams,
+      payStateTokenQueryParam
+    );
     const checkoutContactToken = getSearchParam(
       resolvedSearchParams,
       checkoutContactQueryParam
@@ -442,30 +451,46 @@ async function ReservationPageRequestContent<
     // The restore, contact, account, and page data loads are independent.
     const [restoredReservation, checkoutContact, checkoutAccount, pageData] =
       await Promise.all([
-        loadRestoredReservation(
-          getSearchParam(resolvedSearchParams, payStateTokenQueryParam),
-          locale,
-          definition.kind
-        ).pipe(runWorkspaceEffect(`reservation.${definition.kind}.load-state`)),
+        loadRestoredReservation(payStateToken, locale, definition.kind).pipe(
+          runWorkspaceEffect(`reservation.${definition.kind}.load-state`)
+        ),
         loadCheckoutContact(checkoutContactToken, locale).pipe(
           runWorkspaceEffect(`reservation.${definition.kind}.load-contact`)
         ),
         loadReservationCheckoutAccount(definition.kind),
-        definition.loadPageData?.(),
+        definition.loadPageData(),
       ]);
+
+    if (definition.kind === "table" && payStateToken && !restoredReservation) {
+      // A fresh form must not carry an unverified hold through sign-in.
+      redirect(
+        getCheckoutSelectionPath(
+          locale,
+          definition.pathname,
+          resolvedSearchParams,
+          {
+            keepPayState: false,
+          }
+        )
+      );
+    }
 
     const contactMatchesAccount =
       checkoutContact !== undefined &&
       getCheckoutAccountEmail(checkoutAccount)?.toLowerCase() ===
         checkoutContact.email.toLowerCase();
+    const usesPeopleSelection =
+      definition.kind === "office" || definition.kind === "table";
     let checkoutOfficeSelection: CheckoutOfficeSelection | undefined;
     if (checkoutContact?.officeSelectionId) {
-      if (definition.kind === "office" && contactMatchesAccount) {
+      if (usesPeopleSelection && contactMatchesAccount) {
         checkoutOfficeSelection = await loadCheckoutOfficeSelection(
           checkoutContact.officeSelectionId
         ).pipe(
           Effect.provide(SealedStateKeys.Default),
-          runWorkspaceEffect("reservation.office.load-checkout-selection")
+          runWorkspaceEffect(
+            `reservation.${definition.kind}.load-checkout-selection`
+          )
         );
       }
       if (!checkoutOfficeSelection) {
@@ -479,7 +504,7 @@ async function ReservationPageRequestContent<
         );
       }
     } else if (
-      definition.kind === "office" &&
+      usesPeopleSelection &&
       checkoutContactToken &&
       (!contactMatchesAccount ||
         getReservationCheckoutStep(
@@ -495,13 +520,13 @@ async function ReservationPageRequestContent<
           locale,
           definition.pathname,
           resolvedSearchParams,
-          contactMatchesAccount
+          { keepCheckoutContact: contactMatchesAccount }
         )
       );
     }
 
     const formPageData = definition.loadFormPageData
-      ? await definition.loadFormPageData(pageData as PageData, {
+      ? await definition.loadFormPageData(pageData, {
           checkoutAccount,
           locale,
           restoredReservation,
@@ -514,8 +539,7 @@ async function ReservationPageRequestContent<
       checkoutContact,
       checkoutOfficeSelection,
       locale,
-      // A definition without a loader has `undefined` page data.
-      pageData: formPageData as PageData,
+      pageData: formPageData,
       restoredReservation,
       searchParams: resolvedSearchParams,
       // A restored checkout keeps its own discount intent, even none.
@@ -631,13 +655,15 @@ const loadReservationPageContent = Effect.fn("reservationPage.loadContent")(
       });
     const checkoutCustomer =
       seededCustomer.status === "profile-missing" &&
-      definition.kind === "office" &&
+      (definition.kind === "office" || definition.kind === "table") &&
       !request.checkoutOfficeSelection
         ? { ...seededCustomer, continuesCheckout: false }
         : seededCustomer;
 
+    // A Team Table hold can still be replaced after its slot has ended.
+    // Clearing the old time must keep the hold's verified attendees.
     const restoredOfficeSelection =
-      selection.kind === "restored"
+      selection.kind === "restored" || definition.kind === "table"
         ? restoredReservation?.officeSelection
         : undefined;
     const heldOfficePrice =

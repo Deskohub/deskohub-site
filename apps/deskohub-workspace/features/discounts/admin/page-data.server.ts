@@ -1,52 +1,48 @@
 import "server-only";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import {
   AdministrationRecordNotFound,
   runAdministrationPage,
 } from "@/features/administrators/server/administration-request.server";
+import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import type { DotyposCustomerId } from "@/features/reservation/dotypos-customer";
 import type { DiscountCodeId, VoucherId } from "../persistence-contracts";
 import {
-  DiscountAdministration,
-  type DiscountAdminNotFoundError,
-} from "./discount-administration.service";
+  readCustomerCodeCreation,
+  readCustomerDiscountSections,
+  readCustomerVoucherCreation,
+  readDiscountCode,
+  readDiscountCodesPage,
+  readDiscountDashboard,
+  readDiscountSalesPage,
+  readDiscountVoucher,
+  readDiscountVouchersPage,
+} from "./discount-admin-transport.server";
 
 export type DiscountAdminSearchParams = Promise<{
   readonly notice?: string;
   readonly status?: string;
 }>;
 
-type DiscountAdministrationQuery<A, E> = (
-  administration: DiscountAdministration["Service"]
-) => Effect.Effect<A, E>;
+const requestLocale = Effect.promise(getRequestLocale);
 
-/** Runs a discounts page query against the discount administration. */
+/** Runs a discounts page query wherever discount administration runs. */
 const runDiscountAdministration = <A, E>(
   operation: string,
-  query: DiscountAdministrationQuery<A, E | AdministrationRecordNotFound>
-) =>
-  runAdministrationPage(
-    operation,
-    Effect.gen(function* () {
-      return yield* query(yield* DiscountAdministration);
-    }),
-    DiscountAdministration.Live
-  );
+  query: Effect.Effect<A, E | AdministrationRecordNotFound>
+) => runAdministrationPage(operation, query, Layer.empty);
 
-/**
- * Runs a discounts page query for one record. A record that doesn't exist
- * answers the page with the ordinary 404.
- */
-const runDiscountAdminRecordPage = <A, E>(
-  operation: string,
-  query: DiscountAdministrationQuery<A, E | DiscountAdminNotFoundError>
+/** A record that doesn't exist answers the page with the ordinary 404. */
+const requireRecord = <A, E, R>(
+  lookup: Effect.Effect<Option.Option<A>, E, R>
 ) =>
-  runDiscountAdministration(operation, (administration) =>
-    query(administration).pipe(
-      Effect.catchTag("DiscountAdminNotFoundError", () =>
-        Effect.fail(new AdministrationRecordNotFound())
-      )
+  lookup.pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(new AdministrationRecordNotFound()),
+        onSome: Effect.succeed,
+      })
     )
   );
 
@@ -64,10 +60,11 @@ const readNotice = (searchParams: DiscountAdminSearchParams) =>
 export const loadDiscountAdminPageData = (
   searchParams: DiscountAdminSearchParams
 ) =>
-  runDiscountAdministration("discount-administration.load", (administration) =>
+  runDiscountAdministration(
+    "discount-administration.load",
     Effect.all(
       {
-        dashboard: administration.loadDashboard(),
+        dashboard: Effect.flatMap(requestLocale, readDiscountDashboard),
         notice: readNotice(searchParams),
       },
       { concurrency: "unbounded" }
@@ -79,14 +76,13 @@ export const loadDiscountAdminCodesPageData = (
 ) =>
   runDiscountAdministration(
     "discount-administration.load-codes",
-    (administration) =>
-      Effect.all(
-        {
-          dashboard: administration.loadCodesPage(),
-          notice: readNotice(searchParams),
-        },
-        { concurrency: "unbounded" }
-      )
+    Effect.all(
+      {
+        dashboard: Effect.flatMap(requestLocale, readDiscountCodesPage),
+        notice: readNotice(searchParams),
+      },
+      { concurrency: "unbounded" }
+    )
   );
 
 export const loadDiscountAdminSalesPageData = (
@@ -94,14 +90,13 @@ export const loadDiscountAdminSalesPageData = (
 ) =>
   runDiscountAdministration(
     "discount-administration.load-sales",
-    (administration) =>
-      Effect.all(
-        {
-          dashboard: administration.loadSalesPage(),
-          notice: readNotice(searchParams),
-        },
-        { concurrency: "unbounded" }
-      )
+    Effect.all(
+      {
+        dashboard: Effect.flatMap(requestLocale, readDiscountSalesPage),
+        notice: readNotice(searchParams),
+      },
+      { concurrency: "unbounded" }
+    )
   );
 
 export const loadDiscountAdminVouchersPageData = (
@@ -109,14 +104,13 @@ export const loadDiscountAdminVouchersPageData = (
 ) =>
   runDiscountAdministration(
     "discount-administration.load-vouchers",
-    (administration) =>
-      Effect.all(
-        {
-          dashboard: administration.loadVouchersPage(),
-          notice: readNotice(searchParams),
-        },
-        { concurrency: "unbounded" }
-      )
+    Effect.all(
+      {
+        dashboard: Effect.flatMap(requestLocale, readDiscountVouchersPage),
+        notice: readNotice(searchParams),
+      },
+      { concurrency: "unbounded" }
+    )
   );
 
 export const loadDiscountAdminShellPageData = (
@@ -132,49 +126,62 @@ export const loadDiscountAdminCodePageData = (
   codeId: DiscountCodeId,
   searchParams: DiscountAdminSearchParams
 ) =>
-  runDiscountAdminRecordPage(
+  runDiscountAdministration(
     "discount-administration.load-code",
-    (administration) =>
-      Effect.all(
-        {
-          detail: administration.loadCodeDetail({ codeId }),
-          notice: readNotice(searchParams),
-        },
-        { concurrency: "unbounded" }
-      )
+    Effect.all(
+      {
+        detail: requireRecord(
+          Effect.flatMap(requestLocale, (locale) =>
+            readDiscountCode(locale, codeId)
+          )
+        ),
+        notice: readNotice(searchParams),
+      },
+      { concurrency: "unbounded" }
+    )
   );
 
 export const loadDiscountAdminVoucherPageData = (
   voucherId: VoucherId,
   searchParams: DiscountAdminSearchParams
 ) =>
-  runDiscountAdminRecordPage(
+  runDiscountAdministration(
     "discount-administration.load-voucher",
-    (administration) =>
-      Effect.all(
-        {
-          detail: administration.loadVoucherDetail({ voucherId }),
-          notice: readNotice(searchParams),
-        },
-        { concurrency: "unbounded" }
-      )
+    Effect.all(
+      {
+        detail: requireRecord(
+          Effect.flatMap(requestLocale, (locale) =>
+            readDiscountVoucher(locale, voucherId)
+          )
+        ),
+        notice: readNotice(searchParams),
+      },
+      { concurrency: "unbounded" }
+    )
   );
 
 export const loadDiscountAdminCustomerCodeCreationPageData = (
   customerId: DotyposCustomerId
 ) =>
-  runDiscountAdminRecordPage(
+  runDiscountAdministration(
     "discount-administration.load-customer-code-creation",
-    (administration) => administration.loadCustomerCodeCreation({ customerId })
+    requireRecord(
+      Effect.flatMap(requestLocale, (locale) =>
+        readCustomerCodeCreation(locale, customerId)
+      )
+    )
   );
 
 export const loadDiscountAdminCustomerVoucherCreationPageData = (
   customerId: DotyposCustomerId
 ) =>
-  runDiscountAdminRecordPage(
+  runDiscountAdministration(
     "discount-administration.load-customer-voucher-creation",
-    (administration) =>
-      administration.loadCustomerVoucherCreation({ customerId })
+    requireRecord(
+      Effect.flatMap(requestLocale, (locale) =>
+        readCustomerVoucherCreation(locale, customerId)
+      )
+    )
   );
 
 /**
@@ -188,21 +195,20 @@ export const loadDiscountCustomerSections = (
 ) =>
   runDiscountAdministration(
     "discount-administration.load-customer-sections",
-    (administration) =>
-      Effect.all(
-        {
-          sections: administration
-            .loadCustomerDiscountSections({ customerId })
-            .pipe(
-              Effect.catch((cause) =>
-                Effect.logWarning(
-                  "Customer administration details unavailable",
-                  { cause, customerId }
-                ).pipe(Effect.as(null))
-              )
-            ),
-          notice: readNotice(searchParams),
-        },
-        { concurrency: "unbounded" }
-      )
+    Effect.all(
+      {
+        sections: Effect.flatMap(requestLocale, (locale) =>
+          readCustomerDiscountSections(locale, customerId)
+        ).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Customer administration details unavailable", {
+              cause,
+              customerId,
+            }).pipe(Effect.as(null))
+          )
+        ),
+        notice: readNotice(searchParams),
+      },
+      { concurrency: "unbounded" }
+    )
   );

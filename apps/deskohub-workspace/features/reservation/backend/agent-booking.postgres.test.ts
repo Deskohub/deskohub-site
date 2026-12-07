@@ -1,15 +1,20 @@
+import { dotyposHoldFixture } from "./workspace-reservation.test-utils";
 import "@/shared/polyfills/temporal";
 import "@/shared/testing/workspace-test-env";
 
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import {
   type DotyposReservationId,
-  DotyposReservationIdSchema,
   type DotyposReservationStatus,
   DotyposService,
+  DotyposTableIdSchema,
 } from "@deskohub/dotypos";
 import { EmailRecipientDomainServiceMock } from "@deskohub/email/backend/recipient-domain.service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
+import { startReservationTool } from "@deskohub/workspace-backend/features/agent-tools/start-reservation.tool";
+import { prepareAgentPayState } from "@deskohub/workspace-backend/features/reservation/backend/agent-booking";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { meetingRoomAdvertisedPriceReservationSchema } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation.i18n";
 import { asc, eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -26,7 +31,6 @@ import { makeCustomerAccountSections } from "@/features/account/backend/customer
 import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { inMemoryCustomerAgentCallServices } from "@/features/agent-tools/agent-tools.test-utils";
-import { startReservationTool } from "@/features/agent-tools/start-reservation.tool";
 import { recordCheckoutAnalytics } from "@/features/checkout/backend/analytics/checkout-analytics.service.mock";
 import {
   buildAdvertisedPriceState,
@@ -54,9 +58,10 @@ import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes
 import { WithheldReferralService } from "@/features/referrals/referral.service.mock";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
-import { meetingRoomAdvertisedPriceReservationSchema } from "@/features/reservation/meeting-room-reservation";
 import { reservationCustomerEmailSchema } from "@/features/reservation/reservation-contact";
 import { ReviewAccounts, ReviewSandbox } from "@/features/review-accounts";
+import { OpenSpaceTableMoves } from "@/features/team-table/backend/open-space-table-moves";
+import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
 import { TestSealedStateKeys } from "@/shared/testing/sealed-state-keys.test-utils";
 import {
   syntheticDotyposCustomerId,
@@ -65,13 +70,11 @@ import {
 import { createWorkspacePostgresSuiteDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import { atInstant } from "@/shared/testing/workspace-test-clock.test-utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
-import { prepareAgentPayState } from "./agent-booking";
 import { deriveAgentCheckoutIdentifiers } from "./booking-agent";
 import type { SelectedReservation } from "./booking-selection";
 import { ReservationBooking } from "./reservation-booking.service";
 import { ReservationHolds } from "./reservation-holds.service";
 import { WorkspaceAvailabilityService } from "./workspace-availability.service";
-import { WorkspaceReservationRepository } from "./workspace-reservation.repository";
 
 // The suite books one fixed account, so it owns a database whose reservation
 // ledger nothing else fills.
@@ -163,13 +166,8 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
    */
   const dotypos = {
     createReservation: mock(() =>
-      Effect.sync(
-        () =>
-          ({
-            id: DotyposReservationIdSchema.make(
-              `dotypos-hold-${crypto.randomUUID()}`
-            ),
-          }) as never
+      Effect.sync(() =>
+        dotyposHoldFixture(`dotypos-hold-${crypto.randomUUID()}`)
       )
     ),
     cancelReservation: mock((_id: DotyposReservationId) => Effect.void),
@@ -225,6 +223,8 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
   });
   const services = Layer.mergeAll(
     database.layer,
+    TeamTableReleaseGate.fromDecision(false),
+    Layer.mock(OpenSpaceTableMoves, {}),
     WorkspaceDatabaseAdvisoryLock.makeLayer(database.databasePool),
     makeCustomerAccountSections({ session: {}, activityState: "active" }).layer,
     Layer.mergeAll(
@@ -233,13 +233,13 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
       ReviewSandbox.Default
     ).pipe(Layer.provide(database.layer)),
     CheckoutPricingService.Default.pipe(Layer.provide(discounts)),
-    Layer.mock(DotyposService, dotypos as never),
+    Layer.mock(DotyposService, dotypos),
     Layer.mock(WorkspaceAvailabilityService, {
       ensureAvailable: () => Effect.void,
     }),
     Layer.mock(ReservationHoldCleanupScheduleService, {
       enqueueCleanup: () => Effect.void,
-    } as never),
+    }),
     Layer.mock(MarketingConsentLedger, {
       record: recordMarketingConsent,
     }),
@@ -249,7 +249,8 @@ describe.skipIf(!database)("prepareAgentPayState on Postgres", () => {
     currentAccount,
     contacts,
     WorkspaceTableAssignmentServiceMock({
-      assignTableId: () => Effect.succeed("table-id" as never),
+      assignTableId: () =>
+        Effect.succeed(DotyposTableIdSchema.make("table-id")),
     }),
     EmailRecipientDomainServiceMock({
       check: () => Effect.succeed("accepts_mail" as const),

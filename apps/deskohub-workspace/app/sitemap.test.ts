@@ -27,7 +27,9 @@ mock.module("next/server", () => ({
   ...nextServer,
   connection: () => Promise.resolve(),
 }));
+const actualWorkspaceEffect = await import("@/shared/backend/workspace-effect");
 mock.module("@/shared/backend/workspace-effect", () => ({
+  ...actualWorkspaceEffect,
   runWorkspaceEffect:
     () =>
     <A, E>(effect: Effect.Effect<A, E, never>): Promise<A> =>
@@ -107,6 +109,20 @@ describe("sitemap.xml", () => {
 
     expect(urls.toSorted()).toEqual(localizedUrls(pages).toSorted());
     expect(urls).not.toContain(`${origin}/en-US/reservation/office`);
+  });
+
+  test("lists localized Team Table URLs only while its page is published", async () => {
+    const published = (await productionSitemap()).map(({ url }) => url);
+    const closed = publicPages.filter(
+      ({ pathname }) => pathname !== "/reservation/table"
+    );
+    const unpublished = (await productionSitemap(closed)).map(({ url }) => url);
+
+    for (const locale of locales) {
+      const url = `${origin}/${locale}/reservation/table`;
+      expect(published).toContain(url);
+      expect(unpublished).not.toContain(url);
+    }
   });
 
   test("fails, instead of leaving out a published page, while PostHog can't decide its gate", async () => {

@@ -6,12 +6,19 @@ import { makeWorkspaceE2ECases } from "../cases";
 import { prepareDiscountAvailabilityE2E } from "../cases/discounts";
 import { prepareMeetingRoomE2E } from "../cases/meeting-room";
 import { prepareOfficeE2E } from "../cases/office";
+import { prepareTableE2E } from "../cases/table";
 import { assertNexiSandbox, getConfig, getDatasourceConfig } from "../config";
 import {
   prepareWorkspaceE2EHostedPaymentPermitQueue,
   workspaceE2EHostedPaymentPermitDirectory,
 } from "../coordination/hosted-payment-permit.service";
-import { makeWorkspaceE2EEnvironment } from "../e2e-env";
+import {
+  makeWorkspaceE2EEnvironment,
+  nightlyCasesEnabled,
+  unlimitedPassReviewOnly,
+  workspaceE2EFlowSelection,
+} from "../e2e-env";
+import { needsWorkspaceE2ECheckoutPreparation } from "../flows";
 import { assertE2ECalendarSaleCoverage } from "../integrations/calendar-sale-coverage";
 import { seedDiscountE2EFixtures } from "../integrations/discount-fixtures";
 import { resolveE2EDotyposDiscountGroup } from "../integrations/dotypos";
@@ -21,6 +28,8 @@ import { assertSafeDatabaseUrl } from "../runtime";
 import { E2ETelemetryService } from "../services/telemetry";
 import {
   isWorkspaceE2EOfficeCaseId,
+  isWorkspaceE2ETableCaseId,
+  unlimitedPassAutoRenewalCaseId,
   workspaceE2ECaseIds,
 } from "./case-catalog";
 import {
@@ -59,13 +68,27 @@ test("prepare the workspace checkout run", async ({ browser }) => {
     workspaceE2EHostedPaymentPermitDirectory(runContext.runId)
   );
 
-  const { actualCaseIds, preparation } = await withWorkspaceE2ERuntime(
+  const flowSelection = workspaceE2EFlowSelection(environment);
+  const prepareCheckoutCases =
+    !unlimitedPassReviewOnly(environment) &&
+    needsWorkspaceE2ECheckoutPreparation(flowSelection, {
+      includeNightlyCases: nightlyCasesEnabled(environment),
+    });
+
+  const preparationResult = await withWorkspaceE2ERuntime(
     environment,
     runContext,
     (runEffect) =>
       runEffect(
         Effect.gen(function* () {
           const telemetry = yield* E2ETelemetryService;
+          if (!prepareCheckoutCases) {
+            yield* telemetry.tracePhase({
+              effect: assertPreviewEndpointsReady(config),
+              phaseId: "preview-readiness",
+            });
+            return undefined;
+          }
           // Availability preparation reads the preview and the seeded
           // discount rows, so it waits for both; provider preparation reads
           // only Dotypos and overlaps them.
@@ -101,6 +124,14 @@ test("prepare the workspace checkout run", async ({ browser }) => {
                     office: telemetry.tracePhase({
                       effect: prepareOfficeE2E(config, runContext.allocation),
                       phaseId: "office-availability-preparation",
+                    }),
+                    table: telemetry.tracePhase({
+                      effect: prepareTableE2E(
+                        config,
+                        datasourceConfig,
+                        runContext.allocation
+                      ),
+                      phaseId: "table-availability-preparation",
                     }),
                   },
                   { concurrency: "unbounded" }
@@ -143,10 +174,25 @@ test("prepare the workspace checkout run", async ({ browser }) => {
       )
   );
 
-  const expectedCaseIds = workspaceE2ECaseIds.filter(
-    (caseId) =>
-      preparation.office !== undefined || !isWorkspaceE2EOfficeCaseId(caseId)
-  );
-  expect(actualCaseIds).toEqual([...expectedCaseIds].toSorted());
-  await writeWorkspaceE2ERunPlan({ preparation, runContext, version: 2 });
+  if (preparationResult) {
+    const expectedCaseIds = workspaceE2ECaseIds.filter(
+      (caseId) =>
+        caseId !== unlimitedPassAutoRenewalCaseId &&
+        (preparationResult.preparation.office !== undefined ||
+          !isWorkspaceE2EOfficeCaseId(caseId)) &&
+        (preparationResult.preparation.table !== undefined ||
+          !isWorkspaceE2ETableCaseId(caseId))
+    );
+    expect(preparationResult.actualCaseIds).toEqual(
+      [...expectedCaseIds].toSorted()
+    );
+    await writeWorkspaceE2ERunPlan({
+      preparation: preparationResult.preparation,
+      runContext,
+      version: 2,
+    });
+    return;
+  }
+
+  await writeWorkspaceE2ERunPlan({ runContext, version: 2 });
 });

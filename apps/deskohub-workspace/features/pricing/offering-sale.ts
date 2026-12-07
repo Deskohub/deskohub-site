@@ -1,4 +1,4 @@
-import type { PublicPriceListOffering } from "@/features/checkout/public-offerings";
+import type { PublicPriceListOffering } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import type { Locale } from "@/features/i18n";
 import { formatMoney, moneyWithValue } from "@/shared/money/money";
 
@@ -7,7 +7,7 @@ import { formatMoney, moneyWithValue } from "@/shared/money/money";
  * one runs today.
  */
 export const getOfferingSale = (
-  { advertisedPrice }: PublicPriceListOffering,
+  { advertisedPrice }: Pick<PublicPriceListOffering, "advertisedPrice">,
   locale: Locale
 ) =>
   advertisedPrice && advertisedPrice.discount.value > 0

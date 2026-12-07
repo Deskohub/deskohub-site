@@ -7,12 +7,12 @@ import {
   mock,
   test,
 } from "bun:test";
-import type { ComponentProps } from "react";
-import { prerender } from "react-dom/static";
 import {
   getPublicCatalogOfferings,
   type PublicPriceListOffering,
-} from "@/features/checkout/public-offerings";
+} from "@deskohub/workspace-domain/features/checkout/public-offerings";
+import type { ComponentProps } from "react";
+import { prerender } from "react-dom/static";
 import type { GlobalRelease } from "@/features/feature-flags/backend/global-release";
 import { type Locale, locales, m } from "@/features/i18n";
 import { currencyCZK } from "@/shared/money/currencies";
@@ -21,6 +21,7 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import type { TeamTablePrice } from "../team-table-price";
 
 const nextServer = await import("next/server");
 
@@ -46,6 +47,7 @@ mock.module("@/shared/components/guarded-link", () => ({
 }));
 
 let passesRelease: GlobalRelease = "off";
+let autoRenewalEnabled = false;
 const isCoworkPassesPageOpenAfterConnection = mock(async () => false);
 mock.module("@/features/feature-flags/backend/global-release.server", () => ({
   loadGlobalRelease: async () => passesRelease,
@@ -54,6 +56,12 @@ mock.module(
   "@/features/passes/backend/cowork-passes-release-gate.server",
   () => ({
     isCoworkPassesPageOpenAfterConnection,
+  })
+);
+mock.module(
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server",
+  () => ({
+    isCoworkUnlimitedAutoRenewalEnabled: async () => autoRenewalEnabled,
   })
 );
 
@@ -66,12 +74,16 @@ type PriceListLoad = (
 let sharedPriceList: PriceListLoad;
 let variesByVisitor = false;
 let visitorPriceList: PriceListLoad;
-const loadVisitorPriceList = mock((locale: Locale) =>
-  Promise.resolve(visitorPriceList(locale))
-);
+let teamTablePrices: ReadonlyArray<TeamTablePrice> = [];
+let visitorTeamTablePrices: ReadonlyArray<TeamTablePrice> = [];
+const loadVisitorPriceList = mock(async (locale: Locale) => ({
+  offerings: await visitorPriceList(locale),
+  teamTablePrices: visitorTeamTablePrices,
+}));
 mock.module("@/features/pricing/backend/price-list.server", () => ({
   loadSharedPriceList: async (locale: Locale) => ({
     offerings: await sharedPriceList(locale),
+    teamTablePrices,
     variesByVisitor,
     complete: true,
   }),
@@ -101,10 +113,18 @@ const saleOnOpenSpace = (locale: Locale) => {
 };
 
 const renderPage = async (locale: Locale, signal?: AbortSignal) => {
+  const renderErrors: unknown[] = [];
   const { prelude } = await prerender(<PricingPage locale={locale} />, {
     signal,
+    onError(error) {
+      if (!signal?.aborted || error !== signal.reason) {
+        renderErrors.push(error);
+      }
+    },
   });
-  return new Response(prelude).text();
+  const html = await new Response(prelude).text();
+  expect(renderErrors).toEqual([]);
+  return html;
 };
 
 /**
@@ -127,21 +147,128 @@ const visibleLinks = (html: string) =>
     link.getAttribute("href")
   );
 
+const passOffers = (html: string) =>
+  [
+    ...new DOMParser()
+      .parseFromString(html, "text/html")
+      .querySelectorAll('script[type="application/ld+json"]'),
+  ].flatMap((script) => {
+    const graph = JSON.parse(script.textContent ?? "{}")["@graph"] ?? [];
+    return graph.filter((node: { url?: string }) =>
+      node.url?.includes("/passes/")
+    );
+  });
+
 beforeAll(registerWorkspaceComponentTestEnv);
 afterAll(unregisterWorkspaceComponentTestEnv);
 
 beforeEach(() => {
   passesRelease = "off";
+  autoRenewalEnabled = false;
   isCoworkPassesPageOpenAfterConnection.mockReset();
   isCoworkPassesPageOpenAfterConnection.mockResolvedValue(false);
   sharedPriceList = saleOnOpenSpace;
   variesByVisitor = false;
   visitorPriceList = saleOnOpenSpace;
+  teamTablePrices = [];
+  visitorTeamTablePrices = [];
   loadVisitorPriceList.mockClear();
 });
 
 describe("PricingPage", () => {
+  test("shows configured Team Table rates and a sale in server HTML and JSON-LD", async () => {
+    teamTablePrices = [
+      {
+        seats: 4,
+        base: currencyCZK(40_000),
+
+        advertisedPrice: {
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
+        },
+      },
+      { seats: 6, base: currencyCZK(60_000) },
+    ];
+    const html = await renderPage("en-US");
+    const text = visibleText(html).replace(/\s+/g, " ");
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const schema = Array.from(
+      document.querySelectorAll('script[type="application/ld+json"]'),
+      (script) => JSON.parse(script.textContent ?? "null")
+    ).find((data) => data.name === "Team Table");
+
+    const bookingLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableBookingLabel({}, { locale: "en-US" })
+    );
+    expect(bookingLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(40_000), "en-US")
+    );
+    expect(text).toContain(
+      `CZK 600${m.reservationTableBookingLabel({}, { locale: "en-US" })}`
+    );
+    expect(text).toContain("CZK 320 (regular price CZK 400)");
+    expect(visibleLinks(html)).toContain("/en-US/reservation/table");
+    expect(schema?.offers).toMatchObject([
+      {
+        price: 320,
+      },
+      { price: 600 },
+    ]);
+  });
+
+  test("omits Team Table rates, link, and structured offers when there are no public prices", async () => {
+    const html = await renderPage("en-US");
+
+    expect(visibleText(html)).not.toContain("Team Table");
+    expect(html).not.toContain("/reservation/table");
+  });
+
+  test("publishes the same Team Table rate and sale in visitor HTML and structured data during rollout", async () => {
+    variesByVisitor = true;
+    visitorTeamTablePrices = [
+      {
+        seats: 4,
+        base: currencyCZK(40_000),
+
+        advertisedPrice: {
+          price: currencyCZK(32_000),
+          discount: currencyCZK(8_000),
+        },
+      },
+    ];
+    const html = await renderPage("en-US");
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const services = Array.from(
+      document.querySelectorAll('script[type="application/ld+json"]'),
+      (script) => JSON.parse(script.textContent ?? "null")
+    ).filter((data) => data.name === "Team Table");
+
+    const text = (document.body.textContent ?? "").replace(/\s+/g, " ");
+    const bookingLabel = Array.from(document.querySelectorAll("span")).find(
+      (span) =>
+        span.textContent ===
+        m.reservationTableBookingLabel({}, { locale: "en-US" })
+    );
+    expect(bookingLabel?.previousElementSibling?.textContent).toBe(
+      formatMoney(currencyCZK(40_000), "en-US")
+    );
+    expect(text).toContain("CZK 320 (regular price CZK 400)");
+    expect(services).toMatchObject([
+      {
+        offers: [
+          {
+            price: 320,
+          },
+        ],
+      },
+    ]);
+    expect(services).toHaveLength(1);
+  });
+
   test("keeps cowork pass offers out of the price page while the release is off", async () => {
+    autoRenewalEnabled = true;
     const html = await renderPage("en-US");
     expect(
       visibleDocument(html).getElementById("pricing-entry-packs")
@@ -149,6 +276,7 @@ describe("PricingPage", () => {
     expect(
       visibleLinks(html).some((href) => href?.includes("/passes/entry-pack"))
     ).toBe(false);
+    expect(passOffers(html)).toEqual([]);
     expect(
       visibleDocument(html).getElementById("pricing-unlimited")
     ).toBeNull();
@@ -190,16 +318,20 @@ describe("PricingPage", () => {
     expect(isCoworkPassesPageOpenAfterConnection).not.toHaveBeenCalled();
   });
 
-  test("shows the three Unlimited pass purchase options and their 30-day prices in the static price page", async () => {
+  test("shows the three Unlimited membership purchase options and their 30-day prices in the static price page", async () => {
     passesRelease = "on";
     const locale = "en-US";
     const section = visibleDocument(await renderPage(locale)).getElementById(
       "pricing-unlimited"
     );
-    if (!section) throw new Error("Expected the Unlimited pass price section");
+    if (!section)
+      throw new Error("Expected the Unlimited membership price section");
 
     expect(section.previousElementSibling?.id).toBe("pricing-entry-packs");
-    expect(section.querySelector("h2")?.textContent).toBe("Unlimited pass");
+    expect(section.querySelector("h2")?.textContent).toBe(
+      "Unlimited membership"
+    );
+    expect(section.textContent).not.toContain("automatic renewal");
     const price = (amount: number) => formatMoney(currencyCZK(amount), locale);
     const rows = [...section.querySelectorAll("li")];
     expect(rows).toHaveLength(3);
@@ -212,15 +344,55 @@ describe("PricingPage", () => {
       expect(row.textContent).toContain(`${price(offer.price)} / 30 days`);
       expect(row.textContent).toContain(`About ${price(offer.perDay)} a day`);
       expect(row.textContent?.includes(price(69_000))).toBe(index === 0);
+      expect(row.textContent?.includes("Coffee included")).toBe(index > 0);
       const link = row.querySelector("a");
       expect(link?.getAttribute("href")).toBe(
         `/en-US/passes/unlimited?tier=${offer.tier}`
       );
       expect(link?.getAttribute("aria-label")).toBe(
-        `Buy an Unlimited pass (${row.querySelector("h3")?.textContent})`
+        `Buy Unlimited membership (${row.querySelector("h3")?.textContent})`
       );
     }
     expect(isCoworkPassesPageOpenAfterConnection).not.toHaveBeenCalled();
+  });
+
+  test("discloses optional 30-day renewal and marks up the public base prices", async () => {
+    passesRelease = "on";
+    autoRenewalEnabled = true;
+    const html = await renderPage("en-US");
+
+    expect(visibleText(html)).toContain(
+      "If you're buying a membership for yourself, you can choose automatic renewal every 30 days."
+    );
+    expect(passOffers(html)).toEqual([
+      ...[
+        ["open-space", 5, 1150],
+        ["open-space", 10, 2190],
+        ["reserved-desk", 5, 1590],
+        ["reserved-desk", 10, 3090],
+        ["reserved-desk-workstation", 5, 2050],
+        ["reserved-desk-workstation", 10, 3990],
+      ].map(([tier, size, price]) =>
+        expect.objectContaining({
+          "@type": "Offer",
+          price,
+          priceCurrency: "CZK",
+          url: `https://workspace.deskohub.cz/passes/entry-pack?tier=${tier}&size=${size}`,
+        })
+      ),
+      ...[
+        ["open-space", 3490],
+        ["reserved-desk", 5990],
+        ["reserved-desk-workstation", 8490],
+      ].map(([tier, price]) =>
+        expect.objectContaining({
+          "@type": "Offer",
+          price,
+          priceCurrency: "CZK",
+          url: `https://workspace.deskohub.cz/passes/unlimited?tier=${tier}`,
+        })
+      ),
+    ]);
   });
 
   test("links to the Unlimited pass purchase in the visitor's locale", async () => {
@@ -244,6 +416,7 @@ describe("PricingPage", () => {
       expect(html.includes("/en-US/passes/unlimited?tier=open-space")).toBe(
         visitorOpen
       );
+      expect(passOffers(html).length > 0).toBe(visitorOpen);
       expect(isCoworkPassesPageOpenAfterConnection).toHaveBeenCalledTimes(1);
     }
   );
@@ -257,7 +430,6 @@ describe("PricingPage", () => {
       for (const expected of [
         m.pricingPageTitle({}, { locale }),
         m.pricingOpeningHoursSpace({}, { locale }),
-        m.pricingOpeningHoursOpenSpace({ until: "17:00" }, { locale }),
         m.pricingOpeningHoursCodeAccess({}, { locale }),
         m.pricingPerDay({ price: price(29_000) }, { locale }),
         m.pricingPerDay({ price: price(41_000) }, { locale }),
@@ -309,14 +481,6 @@ describe("PricingPage", () => {
       }
     });
   }
-
-  test("says the space is open 24/7 and Open Space closes at 17:00", async () => {
-    const text = visibleText(await renderPage("en-US"));
-
-    expect(text).toContain("The space is open 24/7");
-    expect(text).toContain("until 17:00");
-    expect(text).toContain("24/7 code access");
-  });
 
   test("keeps the shared prices visible while a gate decided per visitor streams the visitor's list", async () => {
     // A gate decided per visitor stays closed in the shared list.

@@ -14,6 +14,9 @@ import {
   optionalChoiceParam,
   optionValues,
   periodParam,
+  ReservationPayment,
+  ReservationStay,
+  reservationStayIssue,
   setAttribute,
 } from "./audience-attribute-kinds";
 import {
@@ -37,6 +40,9 @@ export const audienceAttributeCatalogue = defineAudienceAttributeCatalogue({
    * booked reservations count: confirmed and never cancelled.
    * `visitEnd` also excludes provider cancellations without a status;
    * paired with `Past` it counts completed intervals, not attendance.
+   * `stay` counts only cowork visits of that booked stay, so it needs the
+   * cowork product and a visit date basis; `payment` counts only
+   * reservations paid individually. Unset, either counts every reservation.
    */
   reservationCount: countAttribute("reservationCount", {
     label: "Reservation count",
@@ -69,12 +75,45 @@ export const audienceAttributeCatalogue = defineAudienceAttributeCatalogue({
           },
         },
       }),
+      stay: optionalChoiceParam(ReservationStay, {
+        label: "Stay",
+        control: "select",
+        absent: { label: "any stay" },
+        options: {
+          day: { label: "day stay", nounBefore: "day-stay " },
+          overnight: { label: "overnight stay", nounBefore: "overnight " },
+        },
+      }),
+      payment: optionalChoiceParam(ReservationPayment, {
+        label: "Payment",
+        control: "select",
+        absent: { label: "any payment" },
+        options: {
+          individual: {
+            label: "paid individually",
+            nounAfter: " paid individually",
+          },
+        },
+      }),
     },
     reservationProduct: true,
+    // A stay is read from the visit's booked interval, which a booking-date
+    // count never reads.
+    paramsIssue: ({ dateBasis, stay, product }) =>
+      stay !== undefined && dateBasis === "booking"
+        ? {
+            path: ["stay"],
+            issue:
+              "A stay counts by visit date or visit end, not booking date.",
+          }
+        : reservationStayIssue({ stay, product }),
     editor: {
       lead: [
         { param: "status" },
-        { text: "reservations by" },
+        { param: "stay" },
+        { text: "reservations" },
+        { param: "payment" },
+        { text: "by" },
         { param: "dateBasis" },
       ],
       period: "Reservations",
@@ -325,28 +364,30 @@ export const makeAudienceFilterSchemas = <
     readonly extraLeaves?: readonly Schema.Codec<Leaf, LeafEncoded>[];
   }
 ) => {
-  type Condition = AudienceConditionIn<Catalogue>;
-  type Node = Condition | Leaf;
-  const definitions: readonly AudienceAttributeDefinition[] =
-    Object.values(catalogue);
-  // Each entry's shapes decode to its own attribute's conditions.
-  const members = definitions.flatMap(
+  type Entry = Catalogue[keyof Catalogue];
+  type Member = Entry["conditions"][number];
+  type Node = Member["Type"] | Leaf;
+  type NodeEncoded = Member["Encoded"] | LeafEncoded;
+  type Filter = Schema.Codec<
+    AudienceFilterOf<Node>,
+    AudienceFilterOf<NodeEncoded>
+  >;
+  const entries: readonly Entry[] = Object.values(catalogue);
+  const members: readonly Member[] = entries.flatMap(
     ({ conditions }) => conditions
-  ) as readonly Schema.Codec<Condition>[];
-  // Like the catalogue's members, the tree is typed by its decoded shapes.
-  const extraLeaves = (options?.extraLeaves ??
-    []) as unknown as readonly Schema.Codec<Leaf>[];
+  );
+  const extraLeaves = options?.extraLeaves ?? [];
   const group = Schema.TaggedStruct("Group", {
     operator: Schema.Literals(["and", "or"]),
-    filters: Schema.Array(
-      Schema.suspend((): Schema.Codec<AudienceFilterOf<Node>> => filter)
-    ),
+    filters: Schema.Array(Schema.suspend((): Filter => filter)),
   });
-  const filter: Schema.Codec<AudienceFilterOf<Node>> = Schema.Union<
-    readonly Schema.Codec<AudienceFilterOf<Node>>[]
-  >([...members, ...extraLeaves, group]).annotate({
+  const filter: Filter = Schema.Union([
+    ...members,
+    ...extraLeaves,
+    group,
+  ]).annotate({
     identifier: "AudienceFilter",
-    description: `Nested AND/OR tree of attribute conditions: ${definitions
+    description: `Nested AND/OR tree of attribute conditions: ${entries
       .map(({ label }) => label.toLowerCase())
       .join(", ")}.`,
   });
@@ -355,13 +396,19 @@ export const makeAudienceFilterSchemas = <
 
 const schemas = makeAudienceFilterSchemas(audienceAttributeCatalogue);
 
+// A catalogued condition's ids are branded strings, carried as is, so the
+// catalogue's trees are typed by their decoded shape on both sides.
+
 /** One condition on one catalogued customer attribute. */
-export const AudienceCondition: Schema.Codec<AudienceCondition> =
-  schemas.condition;
+export const AudienceCondition: Schema.Codec<AudienceCondition> = Schema.toType(
+  schemas.condition
+);
 
 /**
  * The filter tree a campaign audience selects its recipients with. Workspace
  * stores and evaluates this schema, and the administration API carries it, so
  * it has one definition.
  */
-export const AudienceFilter: Schema.Codec<AudienceFilter> = schemas.filter;
+export const AudienceFilter: Schema.Codec<AudienceFilter> = Schema.toType(
+  schemas.filter
+);

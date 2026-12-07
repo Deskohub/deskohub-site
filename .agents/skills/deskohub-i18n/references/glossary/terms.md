@@ -6,7 +6,7 @@ Columns:
 
 - **Surface**: C = customer site, account, checkout and customer emails; A = administration; L = legal documents; M = mobile app.
 - **Czech**: the source wording; **English**: the `en-US` cross-check.
-- **Source key**: one message key that uses the term, to find it in context. `cust:` = customer catalog (`apps/deskohub-workspace/features/i18n/messages/`); `mob:` = mobile catalog (`apps/deskohub-mobile/messages/`); an administration namespace (`administration:`, `discounts:`, `email-campaigns:`…) = `apps/deskohub-workspace/features/administration/i18n/messages/<namespace>/`; `legal` = the Czech legal documents (`apps/deskohub-workspace/features/legal/locales/cs-CZ/`).
+- **Source key**: one message key that uses the term, to find it in context. `cust:` = customer catalog (`packages/i18n/messages/workspace/`); `mob:` = mobile catalog (`apps/deskohub-mobile/messages/`); an administration namespace (`administration:`, `discounts:`, `email-campaigns:`…) = `packages/i18n/administration/messages/<namespace>/`; `legal` = the Czech legal documents (`apps/deskohub-workspace/features/legal/locales/cs-CZ/`).
 
 ## P: Products and spaces
 
@@ -45,6 +45,8 @@ Columns:
 | P31 | C | Deskohub Workspace | Deskohub Workspace | `cust:workspaceTitle` | Full brand name. Never translated or inflected. |
 | P32 | C | Workspace | Workspace | `cust:accountReferralsDiscountInfo` | Short brand name, uninflected in Czech ("ve Workspace"). |
 | P33 | C | Deskohub | Deskohub | `cust:marketingPreferencesFormRowDescription` | Brand. Czech inflects it (Deskohubu, Deskohubem). |
+| P34 | C | Neomezené členství | Unlimited membership | `cust:passUnlimited`, `mobile:passes_unlimited` | One purchase covers 30 calendar days. Put the duration in the price cadence or access details. Eligible holders can buy an extension separately. |
+| P35 | C | Členství | Membership | `cust:passMembership`, `mobile:passes_membership` | Short label when comparing daily bookings, entry packs and memberships. |
 
 ## R: Reservation
 

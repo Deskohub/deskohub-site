@@ -1,0 +1,68 @@
+"use client";
+
+import { cva, type VariantProps } from "class-variance-authority";
+import type * as React from "react";
+import { Label } from "@/shared/components/ui/label";
+import { cn } from "@/shared/utils";
+import { type ButtonLoadingProps, NativeButton } from "./button-loading";
+
+const compactLabelVariants = cva("", {
+  variants: {
+    tone: {
+      default: "text-navy-blue text-xs",
+      muted: "text-navy-blue/70 text-xs",
+      code: "truncate font-mono font-normal text-(length:--text-code)",
+    },
+  },
+  defaultVariants: { tone: "default" },
+});
+
+type CompactLabelProps = React.ComponentProps<typeof Label> &
+  VariantProps<typeof compactLabelVariants>;
+
+function CompactLabel({ className, tone, ...props }: CompactLabelProps) {
+  return (
+    <Label
+      className={cn(compactLabelVariants({ tone }), className)}
+      {...props}
+    />
+  );
+}
+
+type CompactCheckboxProps = Omit<React.ComponentProps<"input">, "type">;
+
+/** A small native checkbox for dense option lists. */
+function CompactCheckbox({ className, ...props }: CompactCheckboxProps) {
+  return (
+    <input
+      className={cn("size-3.5 accent-[var(--brand-burned-orange)]", className)}
+      type="checkbox"
+      {...props}
+    />
+  );
+}
+
+type LinkRowButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> &
+  ButtonLoadingProps & {
+    readonly ref?: React.Ref<HTMLButtonElement>;
+  };
+
+/** A full-width row in a list of links, such as a list of problems to visit. */
+function LinkRowButton({
+  className,
+  type = "button",
+  ...props
+}: LinkRowButtonProps) {
+  return (
+    <NativeButton
+      className={cn(
+        "w-full rounded px-2 py-1 text-left text-burned-orange-ink text-sm underline-offset-2 hover:bg-burned-orange/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-burned-orange button-disabled:no-underline",
+        className
+      )}
+      type={type}
+      {...props}
+    />
+  );
+}
+
+export { CompactCheckbox, CompactLabel, LinkRowButton };

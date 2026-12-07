@@ -57,6 +57,12 @@ const getTableLabelStyle = (
   fontWeight: 800,
 });
 
+// TableMap paints its <svg> root only through `style`; it takes no class.
+const workspaceTableMapSurfaceStyle = {
+  background: "var(--color-white, white)",
+  fontFamily: workspaceTableMapFontStack,
+} as const;
+
 export function WorkspaceTableMapView({
   ariaLabel,
   tableMap,
@@ -67,7 +73,7 @@ export function WorkspaceTableMapView({
       height={workspaceTableMapImageHeight}
       roomLayout={getRoomLayout(tableMap.roomName)}
       rotation={-90}
-      style={{ background: "#ffffff", fontFamily: workspaceTableMapFontStack }}
+      style={workspaceTableMapSurfaceStyle}
       tableLabelInlineStyle={(table) =>
         getTableLabelStyle(table.id, tableMap.assignedTableId)
       }

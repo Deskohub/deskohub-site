@@ -2,6 +2,8 @@ import { type Mock, mock } from "bun:test";
 import type { checkBotId as realCheckBotId } from "botid/server";
 import type { TestAdministratorAccessControl } from "@/features/administrators/server/administrator-access.test-utils";
 
+const nextHeaders = await import("next/headers");
+
 type BotIdVerification = Awaited<ReturnType<typeof realCheckBotId>>;
 
 /** A cookie the action code set or deleted through `cookies()`. */
@@ -51,9 +53,9 @@ export interface WorkspaceActionRequest {
 const defaultReferer = "https://deskohub.test/en-US";
 
 const botIdVerdicts = {
-  human: { isHuman: true, isBot: false, isVerifiedBot: false, bypassed: false },
-  bot: { isHuman: false, isBot: true, isVerifiedBot: false, bypassed: false },
-} satisfies Record<"human" | "bot", BotIdVerification>;
+  human: { isHuman: true, isBot: false },
+  bot: { isHuman: false, isBot: true },
+};
 
 /**
  * Stands in for the Next.js request APIs a Server Action reads outside a
@@ -80,7 +82,14 @@ export const mockWorkspaceActionRequest = async (
   const writes: WorkspaceActionCookieWrite[] = [];
   const verdict = botIdVerdicts[options.botId ?? "human"];
   const answerBotId = (): Promise<BotIdVerification> =>
-    Promise.resolve({ ...verdict });
+    Promise.resolve({
+      ...verdict,
+      isVerifiedBot: false,
+      verifiedBotName: undefined,
+      verifiedBotCategory: undefined,
+      bypassed: false,
+      classificationReason: undefined,
+    });
 
   const after = mock((_callback: () => unknown) => undefined);
   const checkBotId = mock(answerBotId);
@@ -109,6 +118,7 @@ export const mockWorkspaceActionRequest = async (
   };
 
   mock.module("next/headers", () => ({
+    ...nextHeaders,
     cookies: async () => cookieStore,
     headers: async () =>
       new Headers(referer === null ? undefined : { referer }),

@@ -4,6 +4,7 @@ import {
   HttpApiEndpoint,
   HttpApiGroup,
   HttpApiSchema,
+  OpenApi,
 } from "effect/http-api";
 import {
   CustomerAccountLinkRequired,
@@ -21,6 +22,7 @@ import {
 import { CustomerLocale } from "./customer-locale";
 import { customerInputParseOptions } from "./customer-profile";
 import { CustomerServiceUnavailable } from "./customer-session";
+import { CustomerTeamTableProduct } from "./customer-team-table-selection";
 import { responseHeaders } from "./openapi-response-headers";
 
 // Errors
@@ -184,15 +186,21 @@ export const CustomerReservationProduct = Schema.Union([
     kind: Schema.Literal("cowork"),
     tier: CustomerCoworkTier,
     /**
-     * The stay its booked time shows: overnight for a Reserved Desk held from
-     * noon to noon the next date. Absent when its time can't be read; read an
-     * absent stay as a day.
+     * The stay its booked time shows: overnight for an Open Space or Reserved
+     * Desk seat held from noon to noon the next date. Absent when its time
+     * can't be read; read an absent stay as a day.
      */
     stay: Schema.optionalKey(CustomerCoworkStay),
   }),
   Schema.Struct({ kind: Schema.Literal("meeting-room") }),
   Schema.Struct({ kind: Schema.Literal("office") }),
-  Schema.Struct({ kind: Schema.Literal("other") }),
+  Schema.Struct({
+    kind: Schema.Literal("other"),
+    /** Team Table uses the legacy fallback tag so older clients can read it. */
+    family: Schema.optionalKey(Schema.Literal("table")),
+    /** Absent when the booked size or interval cannot be reconstructed. */
+    teamTable: Schema.optionalKey(CustomerTeamTableProduct),
+  }),
 ]).annotate({ identifier: "CustomerReservationProduct" });
 export type CustomerReservationProduct = typeof CustomerReservationProduct.Type;
 
@@ -230,6 +238,8 @@ export const CustomerReservationAccess = Schema.Struct({
   code: Schema.NonEmptyString,
   accessStartsAt: isoInstant,
   accessEndsAt: isoInstant,
+  /** The assigned Team Table, when its name is available. */
+  tableName: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "CustomerReservationAccess" });
 export type CustomerReservationAccess = typeof CustomerReservationAccess.Type;
 
@@ -249,6 +259,29 @@ export const CustomerReservationWithdrawalAvailability = Schema.Struct({
   eligible: Schema.Boolean,
   periodEndsAt: isoInstant,
 }).annotate({ identifier: "CustomerReservationWithdrawalAvailability" });
+
+/**
+ * The settlements the server produces, the current coverage of a visit's
+ * price, apart from the reservation's and its payment's status. `paid`: the
+ * customer paid money and keeps some of it paid after refunds made or owed;
+ * `free`: settled at no charge, such as a fully discounted order;
+ * `entry-pack`: an Entry pack entry paid the visit, even when money paid for
+ * add-ons.
+ */
+const customerReservationSettlements = ["paid", "free", "entry-pack"] as const;
+export type CustomerReservationSettlement =
+  (typeof customerReservationSettlements)[number];
+
+/**
+ * A settlement on the wire: an open string, so a later server can add a
+ * value without breaking shipped builds. Clients match the values they know
+ * and treat any other as absent.
+ */
+const CustomerReservationSettlementValue = Schema.String.annotate({
+  identifier: "CustomerReservationSettlement",
+  description: `Known values: ${customerReservationSettlements.join(", ")}. Clients ignore any other value.`,
+  examples: [...customerReservationSettlements],
+});
 
 export const CustomerReservationSummary = Schema.Struct({
   /** Unique within the history; only for telling entries apart. */
@@ -274,6 +307,14 @@ export const CustomerReservationSummary = Schema.Struct({
   /** Null when the provider's seat count can't be read. */
   seats: Schema.NullOr(Schema.Int),
   status: CustomerReservationStatus,
+  /**
+   * The current coverage of the visit's price (`customerReservationSettlements`),
+   * apart from `status` and the order's payment status. Absent when none
+   * applies: a reservation not booked on the website, an unpaid or fully
+   * refunded order, an Unlimited pass day, or an Entry pack claim released
+   * without being used.
+   */
+  settlement: Schema.optionalKey(CustomerReservationSettlementValue),
   /**
    * The catalog name of `product` in the request's locale, as the website
    * names it.
@@ -752,7 +793,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Lists the signed-in customer's current and past reservations."
+    )
   )
   .add(
     HttpApiEndpoint.get("listInvitedReservations", "/invitations", {
@@ -760,12 +804,18 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
       query: Schema.Struct({ locale: Schema.optionalKey(CustomerLocale) }),
       success: CustomerInvitedReservations,
       error: [CustomerServiceUnavailable.schema],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Lists the reservations the signed-in customer was invited to by email."
+    )
   )
   .add(
     HttpApiEndpoint.get("getEstablishment", "/establishment", {
       success: CustomerEstablishment,
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns where the booked space is: its address, position and map links."
+    )
   )
   .add(
     HttpApiEndpoint.get("getReservationStatus", "/:orderId/status", {
@@ -775,7 +825,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerReservationNotFound.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns a reservation's current payment and booking status, refreshing the order first."
+    )
   )
   .add(
     HttpApiEndpoint.post("reopenPaymentPage", "/:orderId/payment-page", {
@@ -787,7 +840,12 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerPaymentPageClosed.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Returns the payment page of a reservation that is not paid yet."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     /**
@@ -806,7 +864,12 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerPaymentRetryRefused.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Prepares a new checkout for the same order after its payment failed. Submit a ready checkout with submitCheckout; for price_review, call acceptCheckoutPriceChange first."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     /**
@@ -825,7 +888,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns whether the customer may withdraw from a reservation and what would be refunded."
+    )
   )
   .add(
     /**
@@ -846,7 +912,12 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccountLinkRequired.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
+    })
+      .annotate(
+        OpenApi.Description,
+        "Withdraws from a reservation under the consumer withdrawal right."
+      )
+      .annotate(HttpApi.PayloadParseOptions, customerInputParseOptions)
   )
   .add(
     HttpApiEndpoint.get("getReservationAccess", "/:orderId/access", {
@@ -857,7 +928,10 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerAccessCodeUnavailable.schema,
         CustomerServiceUnavailable.schema,
       ],
-    })
+    }).annotate(
+      OpenApi.Description,
+      "Returns a reservation's door code and access window."
+    )
   )
   .add(
     /**
@@ -876,6 +950,9 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
           CustomerServiceUnavailable.schema,
         ],
       }
+    ).annotate(
+      OpenApi.Description,
+      "Resends a reservation invitation email to one invitee."
     )
   )
   .add(
@@ -887,13 +964,18 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
         CustomerInvoiceNotIssued.schema,
         CustomerServiceUnavailable.schema,
       ],
-    }).annotateMerge(
-      responseHeaders(200, {
-        "Content-Disposition": {
-          description:
-            'Serves the PDF as an attachment named by the invoice number, as `attachment; filename="<invoice number>.pdf"`.',
-        },
-      })
-    )
+    })
+      .annotate(
+        OpenApi.Description,
+        "Downloads a reservation's invoice as a PDF."
+      )
+      .annotateMerge(
+        responseHeaders(200, {
+          "Content-Disposition": {
+            description:
+              'Serves the PDF as an attachment named by the invoice number, as `attachment; filename="<invoice number>.pdf"`.',
+          },
+        })
+      )
   )
   .prefix("/reservations");

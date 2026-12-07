@@ -5,7 +5,6 @@ import { useRef } from "react";
 import { useWatch } from "react-hook-form";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
 import { Button } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +12,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/shared/components/ui/dropdown-menu";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import {
   EmailBlockCard,
   emailBlockActionId,
@@ -72,9 +72,9 @@ function AddBlockMenu({
             type="button"
             variant="secondary"
           >
-            <Plus aria-hidden className="h-4 w-4" />
+            <Plus aria-hidden className="size-4" />
             {m.emailsEditorStructureAddBlock({}, { locale })}
-            <ChevronDown aria-hidden className="h-3.5 w-3.5" />
+            <ChevronDown aria-hidden className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

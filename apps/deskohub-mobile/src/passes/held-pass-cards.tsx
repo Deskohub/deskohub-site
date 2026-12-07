@@ -264,10 +264,10 @@ function PassCard({
               {pass.gift !== undefined && (
                 <View style={styles.giftLine}>
                   <View
-                    style={{
-                      height: typeScale.caption.lineHeight * fontScale,
-                      justifyContent: "center",
-                    }}
+                    style={[
+                      styles.captionIcon,
+                      { height: typeScale.caption.lineHeight * fontScale },
+                    ]}
                   >
                     <Icon icon={Gift} size={14} color={color.action} />
                   </View>
@@ -385,6 +385,7 @@ function Fact({
 }
 
 const styles = StyleSheet.create({
+  captionIcon: { justifyContent: "center" },
   card: {
     backgroundColor: color.surface,
     borderRadius: radius.card,

@@ -1,5 +1,6 @@
 import { mock } from "bun:test";
 import type {
+  AdministrationCampaignAudienceType,
   AdministrationOperationError,
   CampaignOperationName,
   CampaignOperations as CampaignOperationRegistry,
@@ -8,6 +9,11 @@ import type {
 import { Context, Effect, Layer } from "effect";
 import { mockAdministratorAccess } from "@/features/administrators/server/administrator-access.test-utils";
 import type { ICampaignOperations } from "../backend/campaign-operations.service";
+import type { CampaignAudienceId } from "../campaign-identifiers";
+import type { invokeCampaignOperation } from "./campaign-operation-query.server";
+
+const nextHeaders = await import("next/headers");
+const nextServer = await import("next/server");
 
 class StubCampaignOperations extends Context.Service<
   StubCampaignOperations,
@@ -21,6 +27,37 @@ type Invocation = {
   >;
 };
 
+type QueryResponses = {
+  [Name in CampaignOperationName]?: Effect.Effect<
+    Effect.Success<ReturnType<typeof invokeCampaignOperation<Name>>>,
+    AdministrationOperationError
+  >;
+};
+
+type QueryPort = {
+  readonly access: ReturnType<typeof mockAdministratorAccess>;
+  responses: QueryResponses;
+  readonly invoked: Invocation[];
+};
+
+export const campaignAudienceFixture = (
+  id: CampaignAudienceId,
+  title: string,
+  archivedAt: string | null = null
+): AdministrationCampaignAudienceType => ({
+  id,
+  title,
+  archivedAt,
+  filter: {
+    _tag: "Condition",
+    attribute: "locale",
+    operator: "anyOf",
+    value: ["cs-CZ"],
+  },
+  createdAt: "2026-10-01T08:00:00Z",
+  updatedAt: "2026-10-01T08:00:00Z",
+});
+
 /**
  * Stubs the campaign operation port and the session behind the page gate for
  * page-load tests. Call it before importing the loader; set `responses` per
@@ -29,15 +66,10 @@ type Invocation = {
  */
 export const stubCampaignPageQueries = () => {
   const access = mockAdministratorAccess("campaign-page-actor");
-  const port = {
+  const port: QueryPort = {
     access,
-    responses: {} as Partial<
-      Record<
-        CampaignOperationName,
-        Effect.Effect<unknown, AdministrationOperationError>
-      >
-    >,
-    invoked: [] as Invocation[],
+    responses: {},
+    invoked: [],
   };
 
   mock.module(
@@ -47,21 +79,23 @@ export const stubCampaignPageQueries = () => {
         Live: Layer.succeed(
           StubCampaignOperations,
           StubCampaignOperations.of({
-            invoke: ((name, input) => {
+            invoke: (name, input) => {
               port.invoked.push({ name, input });
               return port.responses[name] ?? Effect.die(`unexpected ${name}`);
-            }) as ICampaignOperations["invoke"],
+            },
           })
         ),
       }),
     })
   );
   mock.module("next/headers", () => ({
+    ...nextHeaders,
     cookies: async () => ({ get: () => undefined, getAll: () => [] }),
     headers: async () =>
       new Headers({ referer: "https://deskohub.test/en-US/admin" }),
   }));
   mock.module("next/server", () => ({
+    ...nextServer,
     after: () => undefined,
     connection: () => Promise.resolve(),
   }));

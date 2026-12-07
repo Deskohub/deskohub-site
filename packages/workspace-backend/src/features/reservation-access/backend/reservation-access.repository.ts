@@ -1,0 +1,950 @@
+import type {
+  AlgoPin,
+  IgloohomeDeviceId,
+  IgloohomePinId,
+} from "@deskohub/igloohome";
+import { AlgoPinSchema } from "@deskohub/igloohome";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  makeReservationAccessName,
+  type ReservationAccessGrant,
+  type ReservationAccessGrantId,
+  type ReservationAccessGrantState,
+  reservationAccessGrantIdSchema,
+} from "@deskohub/workspace-domain/features/reservation-access/reservation-access";
+import { NodeCrypto } from "@effect/platform-node";
+import { and, asc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { Context, Data, Effect, Layer, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+import {
+  WorkspaceDatabase,
+  WorkspaceTransaction,
+} from "../../../db/database.service";
+import { equalsAny } from "../../../db/equals-any";
+import {
+  reservationAccessGrants,
+  workspaceReservations,
+} from "../../../db/schema";
+import {
+  type ReadLimitExceededError,
+  readLimitSentinel,
+  requireWithinReadLimit,
+} from "../../../shared/backend/read-limit";
+
+const reservationAccessGrantSelection = {
+  id: reservationAccessGrants.id,
+  reservationId: reservationAccessGrants.workspaceReservationId,
+  provider: reservationAccessGrants.provider,
+  credentialType: reservationAccessGrants.credentialType,
+  deviceId: reservationAccessGrants.deviceId,
+  state: reservationAccessGrants.state,
+  providerCredentialId: reservationAccessGrants.providerCredentialId,
+  accessName: reservationAccessGrants.accessName,
+  scheduledAccessStartsAt: reservationAccessGrants.scheduledAccessStartsAt,
+  accessStartsAt: reservationAccessGrants.accessStartsAt,
+  accessEndsAt: reservationAccessGrants.accessEndsAt,
+  provisioningStartedAt: reservationAccessGrants.provisioningStartedAt,
+  issuedAt: reservationAccessGrants.issuedAt,
+  failedAt: reservationAccessGrants.failedAt,
+  failureCode: reservationAccessGrants.failureCode,
+  createdAt: reservationAccessGrants.createdAt,
+  updatedAt: reservationAccessGrants.updatedAt,
+};
+
+/** How a grant claim ended; see `claim`. */
+type ReservationAccessClaim = "claimed" | "taken" | "not_issuable";
+
+export class ReservationAccessStorageError extends Data.TaggedError(
+  "ReservationAccessStorageError"
+)<{
+  readonly operation:
+    | "claim"
+    | "create_pending"
+    | "ensure"
+    | "load"
+    | "lock"
+    | "mark_failed"
+    | "mark_issued"
+    | "mark_uncertain"
+    | "reconcile_uncertain"
+    | "reopen_expired"
+    | "reschedule_issued";
+  readonly reservationId?: WorkspaceReservationId;
+  readonly message: string;
+}> {}
+
+interface ReservationAccessBounds {
+  readonly scheduledAccessStartsAt: Temporal.Instant;
+  readonly accessStartsAt: Temporal.Instant;
+  readonly accessEndsAt: Temporal.Instant;
+}
+
+const hasBounds = (bounds: ReservationAccessBounds) =>
+  and(
+    eq(
+      reservationAccessGrants.scheduledAccessStartsAt,
+      bounds.scheduledAccessStartsAt
+    ),
+    eq(reservationAccessGrants.accessStartsAt, bounds.accessStartsAt),
+    eq(reservationAccessGrants.accessEndsAt, bounds.accessEndsAt)
+  );
+
+/** What a new grant targets before its first request. */
+interface ReservationAccessTarget extends ReservationAccessBounds {
+  readonly reservationId: WorkspaceReservationId;
+  readonly deviceId: IgloohomeDeviceId;
+}
+
+/**
+ * The row of a new `pending` grant. It carries the name its first request
+ * will use. A grant created by a deployment that predates stored names has
+ * none, and a reset keeps the name of the latest request.
+ */
+const newPendingGrant = (
+  id: ReservationAccessGrantId,
+  target: ReservationAccessTarget
+) => ({
+  id,
+  accessName: makeReservationAccessName(id),
+  workspaceReservationId: target.reservationId,
+  deviceId: target.deviceId,
+  state: "pending" as const,
+  scheduledAccessStartsAt: target.scheduledAccessStartsAt,
+  accessStartsAt: target.accessStartsAt,
+  accessEndsAt: target.accessEndsAt,
+});
+
+/**
+ * A reservation's door-access grant state and access window. The access
+ * code, the provider credential id, the device id, the access name and the
+ * failure code are not part of it.
+ */
+export interface ReservationAccessGrantStatus {
+  readonly workspaceReservationId: WorkspaceReservationId;
+  readonly state: ReservationAccessGrantState;
+  readonly scheduledAccessStartsAt: Temporal.Instant;
+  readonly accessStartsAt: Temporal.Instant;
+  readonly accessEndsAt: Temporal.Instant;
+  readonly issuedAt: Temporal.Instant | null;
+}
+
+export interface IReservationAccessRepository {
+  /**
+   * Creates the grant, or resets a retryable one, for a target. An issued
+   * grant is reset only when it still holds `replacingIssued`, the bounds of
+   * the issued grant the caller read and decided to replace. Callers replace
+   * only a grant programmed for other Igloohome hours, so a grant any
+   * deployment issued for the requested hours is never reset.
+   */
+  readonly ensure: (
+    input: ReservationAccessTarget & {
+      readonly replacingIssued: ReservationAccessBounds | null;
+    }
+  ) => Effect.Effect<ReservationAccessGrant, ReservationAccessStorageError>;
+  readonly findByReservationId: (
+    reservationId: WorkspaceReservationId
+  ) => Effect.Effect<
+    ReservationAccessGrant | null,
+    ReservationAccessStorageError
+  >;
+  /**
+   * The grant status of each listed reservation that has a grant, oldest
+   * grant first. Callers pass reservation ids they already scoped to one
+   * customer; an empty list reads nothing. Fails with
+   * `ReadLimitExceededError`, returning no rows, when the reservations have
+   * more than `limit` grants together.
+   */
+  readonly listForReservations: (input: {
+    readonly workspaceReservationIds: readonly WorkspaceReservationId[];
+    readonly limit: number;
+  }) => Effect.Effect<
+    readonly ReservationAccessGrantStatus[],
+    ReservationAccessStorageError | ReadLimitExceededError
+  >;
+  /**
+   * Starts provisioning a `pending` or `failed` grant still at the bounds the
+   * request read, while its reservation is confirmed. `taken` when the grant
+   * moved on; `not_issuable` when the reservation is no longer confirmed,
+   * such as one an administrator is cancelling.
+   */
+  readonly claim: (input: {
+    readonly id: ReservationAccessGrantId;
+    readonly reservationId: WorkspaceReservationId;
+    readonly scheduledAccessStartsAt: Temporal.Instant;
+    readonly accessStartsAt: Temporal.Instant;
+    readonly accessEndsAt: Temporal.Instant;
+    readonly accessName: string;
+    readonly startedAt: Temporal.Instant;
+  }) => Effect.Effect<ReservationAccessClaim, ReservationAccessStorageError>;
+  readonly markIssued: (input: {
+    readonly id: ReservationAccessGrantId;
+    readonly reservationId: WorkspaceReservationId;
+    readonly accessCode: AlgoPin;
+    readonly pinId: IgloohomePinId;
+    readonly issuedAt: Temporal.Instant;
+  }) => Effect.Effect<void, ReservationAccessStorageError>;
+  readonly markFailed: (input: {
+    readonly id: ReservationAccessGrantId;
+    readonly reservationId: WorkspaceReservationId;
+    readonly failureCode: string;
+    readonly failedAt: Temporal.Instant;
+  }) => Effect.Effect<void, ReservationAccessStorageError>;
+  readonly markUncertain: (input: {
+    readonly id: ReservationAccessGrantId;
+    readonly reservationId: WorkspaceReservationId;
+    readonly failureCode: string;
+    readonly failedAt: Temporal.Instant;
+    readonly expectedIssued?: ReservationAccessBounds &
+      Pick<ReservationAccessGrant, "providerCredentialId" | "issuedAt">;
+  }) => Effect.Effect<void, ReservationAccessStorageError>;
+  /**
+   * Records a reservation span that moved within the hours its issued
+   * credential covers. Returns null when the grant holds neither span,
+   * because a concurrent request moved or reset it.
+   */
+  readonly rescheduleIssued: (input: {
+    readonly id: ReservationAccessGrantId;
+    readonly reservationId: WorkspaceReservationId;
+    readonly from: ReservationAccessBounds;
+    readonly to: ReservationAccessBounds;
+    readonly rescheduledAt: Temporal.Instant;
+  }) => Effect.Effect<
+    ReservationAccessGrant | null,
+    ReservationAccessStorageError
+  >;
+  readonly loadIssuedCode: (input: {
+    readonly id: ReservationAccessGrantId;
+    readonly reservationId: WorkspaceReservationId;
+    readonly scheduledAccessStartsAt: Temporal.Instant;
+    readonly accessStartsAt: Temporal.Instant;
+    readonly accessEndsAt: Temporal.Instant;
+  }) => Effect.Effect<AlgoPin, ReservationAccessStorageError>;
+  readonly reconcileUncertain: (input: {
+    readonly reservationId: WorkspaceReservationId;
+    readonly reconciledAt: Temporal.Instant;
+    readonly provisioningStaleBefore: Temporal.Instant;
+    readonly stateAfterRemoval?: "expired" | "failed";
+  }) => Effect.Effect<ReservationAccessGrant, ReservationAccessStorageError>;
+  /** In the caller's transaction: locks the reservation's grant, if it has one. */
+  readonly lockForReservation: (
+    reservationId: WorkspaceReservationId
+  ) => Effect.Effect<
+    ReservationAccessGrant | null,
+    ReservationAccessStorageError,
+    WorkspaceTransaction
+  >;
+  /**
+   * In the caller's transaction: creates a `pending` grant for a reservation
+   * that has none. Returns null, writing nothing, when it has one.
+   */
+  readonly createPending: (
+    input: ReservationAccessTarget
+  ) => Effect.Effect<
+    ReservationAccessGrant | null,
+    ReservationAccessStorageError,
+    WorkspaceTransaction
+  >;
+  /**
+   * In the caller's transaction: resets an `expired` grant to `pending`
+   * without a credential, so normal issuance claims it again. Keeps its
+   * access name and bounds; issuance records the reservation's current ones.
+   * Returns null, writing nothing, when the grant is not `expired`.
+   */
+  readonly reopenExpired: (input: {
+    readonly id: ReservationAccessGrantId;
+    readonly reservationId: WorkspaceReservationId;
+    readonly reopenedAt: Temporal.Instant;
+  }) => Effect.Effect<
+    ReservationAccessGrant | null,
+    ReservationAccessStorageError,
+    WorkspaceTransaction
+  >;
+}
+
+export class ReservationAccessRepository extends Context.Service<
+  ReservationAccessRepository,
+  IReservationAccessRepository
+>()("@deskohub-workspace/reservation-access/ReservationAccessRepository") {
+  static Default = Layer.effect(
+    this,
+    Effect.gen(function* () {
+      const { db, transaction } = yield* WorkspaceDatabase;
+      const secureRandom = yield* SecureRandom.SecureRandom;
+
+      const findByReservationId = Effect.fn(
+        "ReservationAccessRepository.findByReservationId"
+      )(function* (reservationId: WorkspaceReservationId) {
+        const [row] = yield* db
+          .select(reservationAccessGrantSelection)
+          .from(reservationAccessGrants)
+          .where(
+            eq(reservationAccessGrants.workspaceReservationId, reservationId)
+          )
+          .limit(1)
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "load",
+                  reservationId,
+                  message: "Reservation access grant could not be loaded.",
+                })
+            )
+          );
+        return row ?? null;
+      });
+
+      const listForReservations = Effect.fn(
+        "ReservationAccessRepository.listForReservations"
+      )(function* (input: {
+        readonly workspaceReservationIds: readonly WorkspaceReservationId[];
+        readonly limit: number;
+      }) {
+        if (input.workspaceReservationIds.length === 0) return [];
+        const rows: readonly ReservationAccessGrantStatus[] = yield* db
+          .select({
+            workspaceReservationId:
+              reservationAccessGrants.workspaceReservationId,
+            state: reservationAccessGrants.state,
+            scheduledAccessStartsAt:
+              reservationAccessGrants.scheduledAccessStartsAt,
+            accessStartsAt: reservationAccessGrants.accessStartsAt,
+            accessEndsAt: reservationAccessGrants.accessEndsAt,
+            issuedAt: reservationAccessGrants.issuedAt,
+          })
+          .from(reservationAccessGrants)
+          .where(
+            equalsAny(
+              reservationAccessGrants.workspaceReservationId,
+              input.workspaceReservationIds
+            )
+          )
+          .orderBy(
+            asc(reservationAccessGrants.createdAt),
+            asc(reservationAccessGrants.id)
+          )
+          .limit(readLimitSentinel(input.limit))
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "load",
+                  message: "Reservation access grants could not be loaded.",
+                })
+            )
+          );
+        return yield* requireWithinReadLimit(rows, input.limit);
+      });
+
+      const generateGrantId = () =>
+        secureRandom
+          .uuidV7()
+          .pipe(Effect.map(reservationAccessGrantIdSchema.make));
+
+      const createPending = Effect.fn(
+        "ReservationAccessRepository.createPending"
+      )(function* (input: ReservationAccessTarget) {
+        const { db } = yield* WorkspaceTransaction;
+        const id = yield* generateGrantId();
+        const [grant] = yield* db
+          .insert(reservationAccessGrants)
+          .values(newPendingGrant(id, input))
+          .onConflictDoNothing({
+            target: reservationAccessGrants.workspaceReservationId,
+          })
+          .returning(reservationAccessGrantSelection)
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "create_pending",
+                  reservationId: input.reservationId,
+                  message: "Reservation access grant could not be created.",
+                })
+            )
+          );
+        return grant ?? null;
+      });
+
+      const lockForReservation = Effect.fn(
+        "ReservationAccessRepository.lockForReservation"
+      )(function* (reservationId: WorkspaceReservationId) {
+        const { db } = yield* WorkspaceTransaction;
+        const [row] = yield* db
+          .select(reservationAccessGrantSelection)
+          .from(reservationAccessGrants)
+          .where(
+            eq(reservationAccessGrants.workspaceReservationId, reservationId)
+          )
+          .limit(1)
+          .for("update")
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "lock",
+                  reservationId,
+                  message: "Reservation access grant could not be locked.",
+                })
+            )
+          );
+        return row ?? null;
+      });
+
+      const reopenExpired = Effect.fn(
+        "ReservationAccessRepository.reopenExpired"
+      )(function* (input: {
+        readonly id: ReservationAccessGrantId;
+        readonly reservationId: WorkspaceReservationId;
+        readonly reopenedAt: Temporal.Instant;
+      }) {
+        const { db } = yield* WorkspaceTransaction;
+        const [grant] = yield* db
+          .update(reservationAccessGrants)
+          .set({
+            state: "pending",
+            providerCredentialId: null,
+            accessCode: null,
+            provisioningStartedAt: null,
+            issuedAt: null,
+            failedAt: null,
+            failureCode: null,
+            updatedAt: input.reopenedAt,
+          })
+          .where(
+            and(
+              eq(reservationAccessGrants.id, input.id),
+              eq(
+                reservationAccessGrants.workspaceReservationId,
+                input.reservationId
+              ),
+              eq(reservationAccessGrants.state, "expired")
+            )
+          )
+          .returning(reservationAccessGrantSelection)
+          .pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "reopen_expired",
+                  reservationId: input.reservationId,
+                  message: "Expired reservation access could not be reopened.",
+                })
+            )
+          );
+        return grant ?? null;
+      });
+
+      // A schedule change starts a new customer delivery generation, even
+      // if an earlier sender has already claimed the old one.
+      const reopenAccessDelivery = (
+        db: WorkspaceTransaction["Service"]["db"],
+        reservationId: WorkspaceReservationId
+      ) => {
+        const now = Temporal.Now.instant();
+        return db
+          .update(workspaceReservations)
+          .set({
+            fulfillmentState: "not_started",
+            accessDeliveryRefreshAt: now,
+            accessDeliveryRefreshAfterAccepted: sql`${workspaceReservations.accessDeliveryRefreshAfterAccepted} or ${workspaceReservations.activeCustomerEmailDeliveryId} is not null`,
+            activeCustomerEmailDeliveryId: null,
+            activeCustomerEmailDeliveryLocale: null,
+            activeCustomerEmailDeliveryOpenSpaceTables: null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(workspaceReservations.id, reservationId),
+              eq(workspaceReservations.reservationState, "confirmed"),
+              eq(workspaceReservations.paymentState, "paid"),
+              isNull(workspaceReservations.passId)
+            )
+          );
+      };
+
+      return ReservationAccessRepository.of({
+        findByReservationId,
+        listForReservations,
+        lockForReservation,
+        createPending,
+        reopenExpired,
+        ensure: Effect.fn("ReservationAccessRepository.ensure")(
+          function* (input) {
+            const id = yield* generateGrantId();
+            yield* transaction(
+              Effect.gen(function* () {
+                const { db } = yield* WorkspaceTransaction;
+                const [issued] = input.replacingIssued
+                  ? yield* db
+                      .select({ id: reservationAccessGrants.id })
+                      .from(reservationAccessGrants)
+                      .where(
+                        and(
+                          eq(
+                            reservationAccessGrants.workspaceReservationId,
+                            input.reservationId
+                          ),
+                          eq(reservationAccessGrants.state, "issued"),
+                          hasBounds(input.replacingIssued)
+                        )
+                      )
+                      .for("update")
+                  : [];
+                const [changed] = yield* db
+                  .insert(reservationAccessGrants)
+                  .values(newPendingGrant(id, input))
+                  .onConflictDoUpdate({
+                    target: reservationAccessGrants.workspaceReservationId,
+                    set: {
+                      deviceId: input.deviceId,
+                      state: "pending",
+                      providerCredentialId: null,
+                      accessCode: null,
+                      scheduledAccessStartsAt: input.scheduledAccessStartsAt,
+                      accessStartsAt: input.accessStartsAt,
+                      accessEndsAt: input.accessEndsAt,
+                      provisioningStartedAt: null,
+                      issuedAt: null,
+                      failedAt: null,
+                      failureCode: null,
+                    },
+                    // Reset an issued grant only for the moved schedule the
+                    // caller read. A request that raced a concurrent issuance or
+                    // reschedule must reuse the stored PIN rather than wipe it
+                    // and provision a second credential.
+                    setWhere: or(
+                      inArray(reservationAccessGrants.state, [
+                        "pending",
+                        "failed",
+                      ]),
+                      input.replacingIssued
+                        ? and(
+                            eq(reservationAccessGrants.state, "issued"),
+                            hasBounds(input.replacingIssued)
+                          )
+                        : undefined
+                    ),
+                  })
+                  .returning({ id: reservationAccessGrants.id });
+                if (changed && issued) {
+                  yield* reopenAccessDelivery(db, input.reservationId);
+                }
+              })
+            ).pipe(
+              Effect.mapError(
+                () =>
+                  new ReservationAccessStorageError({
+                    operation: "ensure",
+                    reservationId: input.reservationId,
+                    message: "Reservation access grant could not be prepared.",
+                  })
+              )
+            );
+
+            const grant = yield* findByReservationId(input.reservationId);
+            if (!grant) {
+              return yield* new ReservationAccessStorageError({
+                operation: "ensure",
+                reservationId: input.reservationId,
+                message: "Reservation access grant disappeared after creation.",
+              });
+            }
+
+            const retryableGrantHasDifferentTarget =
+              (grant.state === "pending" || grant.state === "failed") &&
+              (grant.deviceId !== input.deviceId ||
+                !grant.scheduledAccessStartsAt.equals(
+                  input.scheduledAccessStartsAt
+                ) ||
+                !grant.accessStartsAt.equals(input.accessStartsAt) ||
+                !grant.accessEndsAt.equals(input.accessEndsAt));
+            if (retryableGrantHasDifferentTarget) {
+              return yield* new ReservationAccessStorageError({
+                operation: "ensure",
+                reservationId: input.reservationId,
+                message:
+                  "Existing reservation access grant has a different target interval.",
+              });
+            }
+
+            return grant;
+          }
+        ),
+        claim: Effect.fn("ReservationAccessRepository.claim")(
+          function* (input) {
+            const claim = Effect.gen(function* () {
+              const { db } = yield* WorkspaceTransaction;
+              // Claim only the exact reservation bounds this request read.
+              // A concurrent request may have changed the grant's target.
+              const [grant] = yield* db
+                .select({ id: reservationAccessGrants.id })
+                .from(reservationAccessGrants)
+                .where(
+                  and(
+                    eq(reservationAccessGrants.id, input.id),
+                    eq(
+                      reservationAccessGrants.workspaceReservationId,
+                      input.reservationId
+                    ),
+                    inArray(reservationAccessGrants.state, [
+                      "pending",
+                      "failed",
+                    ]),
+                    eq(
+                      reservationAccessGrants.scheduledAccessStartsAt,
+                      input.scheduledAccessStartsAt
+                    ),
+                    eq(
+                      reservationAccessGrants.accessStartsAt,
+                      input.accessStartsAt
+                    ),
+                    eq(reservationAccessGrants.accessEndsAt, input.accessEndsAt)
+                  )
+                )
+                .limit(1)
+                .for("update");
+              if (!grant) return "taken" as const;
+
+              // Every issuance runs on a confirmed reservation. Locking the
+              // grant, then the reservation, as an administrator's
+              // cancellation claim does, means a cancellation claimed first
+              // has moved the reservation on, and one claimed later sees
+              // this grant provisioning.
+              const [issuable] = yield* db
+                .select({ id: workspaceReservations.id })
+                .from(workspaceReservations)
+                .where(
+                  and(
+                    eq(workspaceReservations.id, input.reservationId),
+                    eq(workspaceReservations.reservationState, "confirmed")
+                  )
+                )
+                .limit(1)
+                .for("share");
+              if (!issuable) return "not_issuable" as const;
+
+              yield* db
+                .update(reservationAccessGrants)
+                .set({
+                  state: "provisioning",
+                  accessName: input.accessName,
+                  provisioningStartedAt: input.startedAt,
+                  failedAt: null,
+                  failureCode: null,
+                  updatedAt: input.startedAt,
+                })
+                .where(eq(reservationAccessGrants.id, grant.id));
+              return "claimed" as const;
+            });
+            return yield* transaction(claim).pipe(
+              Effect.mapError(
+                () =>
+                  new ReservationAccessStorageError({
+                    operation: "claim",
+                    reservationId: input.reservationId,
+                    message: "Reservation access grant could not be claimed.",
+                  })
+              )
+            );
+          }
+        ),
+        markIssued: Effect.fn("ReservationAccessRepository.markIssued")(
+          function* (input) {
+            const updated = yield* db
+              .update(reservationAccessGrants)
+              .set({
+                state: "issued",
+                providerCredentialId: input.pinId,
+                accessCode: input.accessCode,
+                issuedAt: input.issuedAt,
+                failedAt: null,
+                failureCode: null,
+                updatedAt: input.issuedAt,
+              })
+              .where(
+                and(
+                  eq(reservationAccessGrants.id, input.id),
+                  eq(reservationAccessGrants.state, "provisioning")
+                )
+              )
+              .returning({ id: reservationAccessGrants.id })
+              .pipe(
+                Effect.withTracerEnabled(false),
+                Effect.mapError(
+                  () =>
+                    new ReservationAccessStorageError({
+                      operation: "mark_issued",
+                      reservationId: input.reservationId,
+                      message: "Issued reservation access could not be stored.",
+                    })
+                )
+              );
+            if (updated.length === 0) {
+              return yield* new ReservationAccessStorageError({
+                operation: "mark_issued",
+                reservationId: input.reservationId,
+                message: "Reservation access grant was not provisioning.",
+              });
+            }
+          }
+        ),
+        markFailed: Effect.fn("ReservationAccessRepository.markFailed")(
+          function* (input) {
+            yield* db
+              .update(reservationAccessGrants)
+              .set({
+                state: "failed",
+                failedAt: input.failedAt,
+                failureCode: input.failureCode,
+                updatedAt: input.failedAt,
+              })
+              .where(
+                and(
+                  eq(reservationAccessGrants.id, input.id),
+                  eq(reservationAccessGrants.state, "provisioning")
+                )
+              )
+              .pipe(
+                Effect.mapError(
+                  () =>
+                    new ReservationAccessStorageError({
+                      operation: "mark_failed",
+                      reservationId: input.reservationId,
+                      message:
+                        "Rejected reservation access could not be recorded.",
+                    })
+                )
+              );
+          }
+        ),
+        markUncertain: Effect.fn("ReservationAccessRepository.markUncertain")(
+          function* (input) {
+            yield* db
+              .update(reservationAccessGrants)
+              .set({
+                state: "uncertain",
+                accessCode: null,
+                failedAt: input.failedAt,
+                failureCode: input.failureCode,
+                updatedAt: input.failedAt,
+              })
+              .where(
+                and(
+                  eq(reservationAccessGrants.id, input.id),
+                  input.expectedIssued
+                    ? and(
+                        eq(reservationAccessGrants.state, "issued"),
+                        hasBounds(input.expectedIssued),
+                        sql`${reservationAccessGrants.providerCredentialId} is not distinct from ${input.expectedIssued.providerCredentialId}`,
+                        input.expectedIssued.issuedAt === null
+                          ? isNull(reservationAccessGrants.issuedAt)
+                          : eq(
+                              reservationAccessGrants.issuedAt,
+                              input.expectedIssued.issuedAt
+                            )
+                      )
+                    : or(
+                        eq(reservationAccessGrants.state, "issued"),
+                        and(
+                          eq(reservationAccessGrants.state, "provisioning"),
+                          lte(
+                            reservationAccessGrants.provisioningStartedAt,
+                            input.failedAt
+                          )
+                        )
+                      )
+                )
+              )
+              .pipe(
+                Effect.mapError(
+                  () =>
+                    new ReservationAccessStorageError({
+                      operation: "mark_uncertain",
+                      reservationId: input.reservationId,
+                      message:
+                        "Uncertain reservation access could not be recorded.",
+                    })
+                )
+              );
+          }
+        ),
+        rescheduleIssued: Effect.fn(
+          "ReservationAccessRepository.rescheduleIssued"
+        )(function* (input) {
+          const changed = yield* transaction(
+            Effect.gen(function* () {
+              const { db } = yield* WorkspaceTransaction;
+              const [grant] = yield* db
+                .update(reservationAccessGrants)
+                .set({
+                  scheduledAccessStartsAt: input.to.scheduledAccessStartsAt,
+                  accessStartsAt: input.to.accessStartsAt,
+                  accessEndsAt: input.to.accessEndsAt,
+                  updatedAt: input.rescheduledAt,
+                })
+                .where(
+                  and(
+                    eq(reservationAccessGrants.id, input.id),
+                    eq(reservationAccessGrants.state, "issued"),
+                    hasBounds(input.from)
+                  )
+                )
+                .returning(reservationAccessGrantSelection);
+              if (grant) yield* reopenAccessDelivery(db, input.reservationId);
+              return grant;
+            })
+          ).pipe(
+            Effect.mapError(
+              () =>
+                new ReservationAccessStorageError({
+                  operation: "reschedule_issued",
+                  reservationId: input.reservationId,
+                  message:
+                    "Rescheduled reservation access could not be recorded.",
+                })
+            )
+          );
+          if (changed) return changed;
+          const current = yield* findByReservationId(input.reservationId);
+          return current?.id === input.id &&
+            current.state === "issued" &&
+            current.scheduledAccessStartsAt.equals(
+              input.to.scheduledAccessStartsAt
+            ) &&
+            current.accessStartsAt.equals(input.to.accessStartsAt) &&
+            current.accessEndsAt.equals(input.to.accessEndsAt)
+            ? current
+            : null;
+        }),
+        reconcileUncertain: Effect.fn(
+          "ReservationAccessRepository.reconcileUncertain"
+        )(function* (input) {
+          const [grant] = yield* db
+            .update(reservationAccessGrants)
+            .set({
+              state: input.stateAfterRemoval ?? "failed",
+              providerCredentialId: null,
+              provisioningStartedAt: null,
+              issuedAt: null,
+              failedAt: input.reconciledAt,
+              failureCode: "provider_credential_removed",
+              updatedAt: input.reconciledAt,
+            })
+            .where(
+              and(
+                eq(
+                  reservationAccessGrants.workspaceReservationId,
+                  input.reservationId
+                ),
+                or(
+                  eq(reservationAccessGrants.state, "uncertain"),
+                  input.stateAfterRemoval === "expired"
+                    ? and(
+                        eq(reservationAccessGrants.state, "failed"),
+                        eq(
+                          reservationAccessGrants.failureCode,
+                          "provider_credential_removed"
+                        )
+                      )
+                    : undefined,
+                  and(
+                    eq(reservationAccessGrants.state, "provisioning"),
+                    lte(
+                      reservationAccessGrants.provisioningStartedAt,
+                      input.provisioningStaleBefore
+                    )
+                  )
+                )
+              )
+            )
+            .returning(reservationAccessGrantSelection)
+            .pipe(
+              Effect.mapError(
+                () =>
+                  new ReservationAccessStorageError({
+                    operation: "reconcile_uncertain",
+                    reservationId: input.reservationId,
+                    message:
+                      "Uncertain reservation access could not be reconciled.",
+                  })
+              )
+            );
+          if (!grant) {
+            return yield* new ReservationAccessStorageError({
+              operation: "reconcile_uncertain",
+              reservationId: input.reservationId,
+              message: "Reservation access is not awaiting reconciliation.",
+            });
+          }
+          return grant;
+        }),
+        loadIssuedCode: Effect.fn("ReservationAccessRepository.loadIssuedCode")(
+          function* (input) {
+            const [row] = yield* db
+              .select({
+                pin: reservationAccessGrants.accessCode,
+              })
+              .from(reservationAccessGrants)
+              // Never disclose a PIN for other exact reservation bounds
+              // than the request read and will show.
+              .where(
+                and(
+                  eq(reservationAccessGrants.id, input.id),
+                  eq(reservationAccessGrants.state, "issued"),
+                  eq(
+                    reservationAccessGrants.scheduledAccessStartsAt,
+                    input.scheduledAccessStartsAt
+                  ),
+                  eq(
+                    reservationAccessGrants.accessStartsAt,
+                    input.accessStartsAt
+                  ),
+                  eq(reservationAccessGrants.accessEndsAt, input.accessEndsAt)
+                )
+              )
+              .limit(1)
+              .pipe(
+                Effect.withTracerEnabled(false),
+                Effect.mapError(
+                  () =>
+                    new ReservationAccessStorageError({
+                      operation: "load",
+                      reservationId: input.reservationId,
+                      message:
+                        "Reservation access credential could not be loaded.",
+                    })
+                )
+              );
+            if (!row) {
+              return yield* new ReservationAccessStorageError({
+                operation: "load",
+                reservationId: input.reservationId,
+                message: "Issued reservation access disappeared while loading.",
+              });
+            }
+            return yield* Schema.decodeUnknownEffect(AlgoPinSchema)(
+              row.pin
+            ).pipe(
+              Effect.mapError(
+                () =>
+                  new ReservationAccessStorageError({
+                    operation: "load",
+                    reservationId: input.reservationId,
+                    message: "Stored reservation access credential is invalid.",
+                  })
+              )
+            );
+          }
+        ),
+      });
+    })
+  );
+
+  static WithSecureRandom = this.Default.pipe(Layer.provide(NodeCrypto.layer));
+
+  /** The repository over the Workspace database. */
+  static Live = this.WithSecureRandom.pipe(
+    Layer.provide(WorkspaceDatabase.Default)
+  );
+}

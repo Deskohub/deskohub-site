@@ -199,15 +199,13 @@ describe("Workspace E2E nightly target", () => {
   });
 });
 
-const checkoutStep = findStepByName(e2e, "Run checkout E2E");
+const verifyPreviewStep = findStepByName(
+  e2e,
+  "Verify the immutable nightly preview"
+);
 const vercelProject = "prj_workspace";
 
-// Stand-ins for the Vercel API read and the suite: curl answers from the
-// `vercel-deployment` fixture, and bun only records that the suite started.
 const fakeCommands = {
-  bun: `#!/usr/bin/env bash
-printf 'bun %s\\n' "$*" >> "$GH_FIXTURES/calls.log"
-`,
   curl: `#!/usr/bin/env bash
 cat "$GH_FIXTURES/vercel-deployment.json"
 `,
@@ -222,21 +220,19 @@ type VercelDeploymentFixture = {
   readonly target: string | null;
 };
 
-const runCheckout = (
+const verifyPreview = (
   deployment: VercelDeploymentFixture,
-  env: Readonly<Record<string, string>> = {}
+  branchHead = mainSha
 ) =>
   runStep(
-    checkoutStep,
-    { "vercel-deployment": deployment },
+    verifyPreviewStep,
+    { ...nightlyHead(branchHead), "vercel-deployment": deployment },
     {
-      NIGHTLY_TARGET: "true",
       PREVIEW_BRANCH: nightlyBranch,
       TARGET_SHA: mainSha,
       WORKSPACE_E2E_BASE_URL: previewUrl,
       WORKSPACE_E2E_VERCEL_PROJECT: vercelProject,
       WORKSPACE_E2E_VERCEL_TOKEN: "synthetic-token",
-      ...env,
     },
     fakeCommands
   );
@@ -247,14 +243,10 @@ const nightlyDeployment: VercelDeploymentFixture = {
   target: null,
 };
 
-const suiteStarted = (calls: readonly string[]) =>
-  calls.some((call) => call.startsWith("bun turbo test:e2e"));
-
 describe("Workspace E2E nightly preview check", () => {
-  test("starts the suite on a preview of the nightly branch at the target SHA", async () => {
-    const { calls, result } = await runCheckout(nightlyDeployment);
+  test("accepts a preview of the nightly branch at the target SHA", async () => {
+    const { result } = await verifyPreview(nightlyDeployment);
     expect(result.exitCode).toBe(0);
-    expect(suiteStarted(calls)).toBe(true);
   });
 
   test.each([
@@ -271,42 +263,46 @@ describe("Workspace E2E nightly preview check", () => {
   ])(
     "refuses a preview built from %s before any browser action",
     async (_label, override) => {
-      const { calls, result } = await runCheckout({
+      const { result } = await verifyPreview({
         ...nightlyDeployment,
         ...override,
       });
       expect(result.exitCode).not.toBe(0);
-      expect(suiteStarted(calls)).toBe(false);
+      expect(result.stderr).toContain(
+        "The nightly preview was not built from the nightly branch at the target SHA"
+      );
     }
   );
 
-  test("leaves PR runs to the existing exact-SHA checks", async () => {
-    const { calls, result } = await runCheckout(
-      {
-        ...nightlyDeployment,
-        meta: { githubCommitRef: "feature/x", githubCommitSha: sha("c") },
-      },
-      { NIGHTLY_TARGET: "", PREVIEW_BRANCH: "feature/x" }
+  test("refuses a preview after the nightly branch moves", async () => {
+    const { result } = await verifyPreview(nightlyDeployment, olderMainSha);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain(
+      "The nightly branch moved while this run waited for the preview database lease"
     );
-    expect(result.exitCode).toBe(0);
-    expect(suiteStarted(calls)).toBe(true);
+  });
+
+  test("runs the preview check only for nightly targets", () => {
+    expect(verifyPreviewStep?.if).toBe(
+      "needs.resolve-target.outputs.nightly == 'true'"
+    );
   });
 });
 
 describe("Workspace E2E nightly workflow contract", () => {
   test.each([
-    ["totalolage/deskohub-site", true],
-    ["deskohub-bar/website", false],
+    ["1015951989", true],
+    ["1280170238", false],
   ] as const)(
-    "evaluates nightly job eligibility in %s",
-    (repositoryName, expected) => {
+    "evaluates nightly job eligibility for repository ID %s",
+    (repositoryId, expected) => {
       const condition = nightly.jobs["start-nightly-e2e"]?.if;
       const eligible =
         condition === undefined ||
         evaluateWorkflowValue(condition, {
           contexts: ["github"],
           values: new Map([
-            ["github.repository", workflowExpressionString(repositoryName)],
+            ["github.repository_id", workflowExpressionString(repositoryId)],
           ]),
         }) === "true";
       expect(eligible).toBe(expected);

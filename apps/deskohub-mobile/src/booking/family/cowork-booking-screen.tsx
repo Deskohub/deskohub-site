@@ -30,7 +30,10 @@ import {
   packCoversDraft,
 } from "../../passes/entry-pack-booking";
 import { PassOfferCards } from "../../passes/pass-offer-cards";
-import { coworkPassOfferCatalog } from "../../passes/pass-offers";
+import {
+  coworkPassOfferCatalog,
+  holdsCurrentUnlimitedPass,
+} from "../../passes/pass-offers";
 import { cashBookingCoverage } from "../../passes/pass-read-state";
 import {
   heldPassesAtom,
@@ -42,13 +45,17 @@ import { Button } from "../../ui/controls";
 import { Notice } from "../../ui/notice";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { color, radius, space } from "../../ui/tokens";
-import { bookingPreselectionKey } from "../booking-preselection";
+import {
+  bookingPreselectionKey,
+  teamTableBookingHref,
+} from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
 import { checkoutRequestAtom } from "../checkout/checkout-flow";
 import {
   bookingAvailabilityAtom,
   bookingOfferingsAtom,
   bookingQuoteAtom,
+  teamTableOfferingsAtom,
 } from "../data/booking-queries";
 import {
   type CoworkBlocker,
@@ -73,6 +80,7 @@ import { BookingStepLayout } from "../ui/booking-step-layout";
 import { MonthCalendar } from "../ui/month-calendar";
 import {
   formatPragueDate,
+  formatPragueTime,
   formatShortPragueDate,
 } from "../ui/prague-date-format";
 import { bookingClockAtom } from "./booking-clock";
@@ -91,6 +99,7 @@ import {
   bookingReadOf,
   checkoutRequestOf,
   freshValue,
+  isPendingAvailabilityContinuation,
   loadedValue,
   quoteFailureRepeats,
   readValue,
@@ -103,6 +112,7 @@ import {
   useChooseTracks,
   useCoworkTierPair,
 } from "./choose-layout";
+import { useContinueWhenAvailable } from "./continue-when-available";
 import {
   coworkBookingModel,
   type KeptCoworkDraft,
@@ -110,6 +120,7 @@ import {
   openingCoworkDraft,
 } from "./cowork-booking-model";
 import { CoworkDateHeading, CoworkStayTimes } from "./cowork-stay";
+import { CoworkTeamTableCta } from "./cowork-team-table-cta";
 import {
   type CoworkTierCard,
   CoworkTierCards,
@@ -117,6 +128,7 @@ import {
 } from "./cowork-tier-cards";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
+import { teamTableOfferSummary } from "./team-table-offerings";
 
 /**
  * The customer's cowork draft, with the preselection it grew from; none
@@ -126,19 +138,27 @@ const decodePassId = Schema.decodeUnknownOption(CustomerPassId);
 
 const coworkDraftAtom = Atom.make(Option.none<KeptCoworkDraft>());
 
-const blockerMessage = (blocker: CoworkBlocker, locale: AppLocale) =>
-  ({
-    DateRequired: () => m.booking_choose_date_reason({}, { locale }),
-    AvailabilityPending: () => undefined,
-    DateOutOfRange: () => m.booking_error_date_out_of_range({}, { locale }),
-    OpenSpaceClosedToday: () =>
-      m.booking_cowork_open_space_closed_today({}, { locale }),
-    OfferUnavailable: () => m.booking_cowork_offer_unavailable({}, { locale }),
-    WorkstationUnavailable: () =>
-      m.booking_cowork_workstation_unavailable({}, { locale }),
-    WorkstationRequired: () =>
-      m.booking_cowork_workstation_required({}, { locale }),
-  })[blocker._tag]();
+const blockerMessage = (blocker: CoworkBlocker, locale: AppLocale) => {
+  switch (blocker._tag) {
+    case "DateRequired":
+      return m.booking_choose_date_reason({}, { locale });
+    case "AvailabilityPending":
+      return undefined;
+    case "DateOutOfRange":
+      return m.booking_error_date_out_of_range({}, { locale });
+    case "OpenSpaceClosedToday":
+      return m.booking_cowork_open_space_closed_today(
+        { time: formatPragueTime(blocker.closesAt, locale) },
+        { locale }
+      );
+    case "OfferUnavailable":
+      return m.booking_cowork_offer_unavailable({}, { locale });
+    case "WorkstationUnavailable":
+      return m.booking_cowork_workstation_unavailable({}, { locale });
+    case "WorkstationRequired":
+      return m.booking_cowork_workstation_required({}, { locale });
+  }
+};
 
 /**
  * Cowork: an Open Space or Reserved Desk day with its extras, opened empty
@@ -229,6 +249,10 @@ function CoworkSelection({
   const setCheckoutRequest = useAtomSet(checkoutRequestAtom);
   const now = useAtomValue(bookingClockAtom);
   const today = pragueToday(now);
+  const teamTableResult = useAtomValue(teamTableOfferingsAtom(locale));
+  const teamTableSummary = AsyncResult.isSuccess(teamTableResult)
+    ? teamTableOfferSummary(teamTableResult.value.offerings)
+    : undefined;
 
   const { key: routeKey } = useRoute();
   const { passId: passParam, restart: restartParam } = useLocalSearchParams<{
@@ -268,11 +292,7 @@ function CoworkSelection({
     catalog: passCatalog,
     heldPasses: passList,
   });
-  const hasUnlimited = held.some(
-    (pass) =>
-      pass.kind === "unlimited" &&
-      (pass.status === "active" || pass.status === "upcoming")
-  );
+  const hasUnlimited = holdsCurrentUnlimitedPass(held);
   const refreshPassCatalog = useAtomRefresh(passCatalogAtom);
   const activePack = packs.find(({ passId }) => passId === entryPackId);
   const openingDraft = openingCoworkDraft({
@@ -498,15 +518,36 @@ function CoworkSelection({
     overnightStay !== undefined && model.draft.stay === "overnight"
       ? { overnightStay }
       : {};
+  const dayHoursOption =
+    chosen?.dayHours === undefined ? {} : { dayHours: chosen.dayHours };
+  const checkoutBlockers =
+    coverage === "checking" || coverage === "unknown"
+      ? [...enablement.blockers, { _tag: "PassCoverage" as const }]
+      : enablement.blockers;
+  const freshQuote = Option.flatMap(quote, freshValue);
   const checkout = checkoutRequestOf({
     locale,
     selection: selectedBooking,
-    blockers:
-      coverage === "checking" || coverage === "unknown"
-        ? [...enablement.blockers, "pass-coverage"]
-        : enablement.blockers,
-    quote: Option.flatMap(quote, freshValue),
+    blockers: checkoutBlockers,
+    quote: freshQuote,
+    ...dayHoursOption,
     ...overnightTimes,
+  });
+  const continuation = useContinueWhenAvailable({
+    awaitingEligible: isPendingAvailabilityContinuation({
+      selection: selectedBooking,
+      blockers: checkoutBlockers,
+      quote: freshQuote,
+      supportingReads,
+    }),
+    checkout,
+    onContinue: (request) => {
+      setCheckoutRequest(Option.some(request));
+      router.push(bookCheckoutHref);
+    },
+    selectionKey: Option.getOrUndefined(
+      Option.map(selectedBooking, (current) => JSON.stringify(current))
+    ),
   });
   const failedQuote = Option.getOrUndefined(quote);
   const quoteFailure =
@@ -522,6 +563,7 @@ function CoworkSelection({
             ...(model.draft.stay === "overnight" && {
               unit: m.booking_price_unit_per_night({}, { locale }),
             }),
+            ...dayHoursOption,
             ...overnightTimes,
           },
           selection: selectedBooking,
@@ -530,7 +572,7 @@ function CoworkSelection({
           ...(coverage === "covered" && {
             readyNotice: m.booking_pass_unlimited_covers({}, { locale }),
           }),
-          canContinue: Option.isSome(checkout),
+          canContinue: continuation.canContinue,
           locale,
         });
 
@@ -547,7 +589,12 @@ function CoworkSelection({
       ...(offering.advertisedPrice.discount.value > 0 && {
         was: offering.price,
       }),
-      description: offering.summary ?? offering.usage,
+      description: [
+        offering.summary ?? offering.usage,
+        ...(offering.tier === "open-space"
+          ? [m.booking_cowork_open_space_etiquette({}, { locale })]
+          : []),
+      ].join(" "),
       artwork: tierArtwork(
         offering.tier,
         offering.tier === model.draft.tier &&
@@ -644,12 +691,9 @@ function CoworkSelection({
                   }
                 : {
                     label: m.booking_continue({}, { locale }),
+                    busy: continuation.busy,
                     disabled: bar.disabled,
-                    onPress: () =>
-                      Option.map(checkout, (request) => {
-                        setCheckoutRequest(Option.some(request));
-                        router.push(bookCheckoutHref);
-                      }),
+                    onPress: continuation.onPress,
                   }
             }
             reason={
@@ -756,6 +800,16 @@ function CoworkSelection({
                   }}
                   locale={locale}
                 />
+                {model.draft.tier === "open-space" &&
+                  teamTableSummary !== undefined && (
+                    <CoworkTeamTableCta
+                      locale={locale}
+                      summary={teamTableSummary}
+                      onPress={() =>
+                        router.push(teamTableBookingHref(chosenDate))
+                      }
+                    />
+                  )}
               </View>
               <View style={tracks && chooseStyles.calendar}>
                 <CoworkDateHeading

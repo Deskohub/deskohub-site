@@ -1,7 +1,9 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { useState } from "react";
 import "@/shared/polyfills/temporal";
-import { m } from "@/features/i18n";
+import * as m from "@deskohub/i18n/paraglide/messages";
+import { Button } from "@/shared/components/ui/button";
+import { elementOf } from "@/shared/testing/dom-element.test-utils";
 import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
@@ -46,11 +48,11 @@ const renderInForm = (props: Partial<TimeInputProps> = {}) => {
       }}
     >
       <TimeInput label={timeLabel} locale="en-US" name="time" {...props} />
-      <button type="button">Elsewhere</button>
+      <Button type="button">Elsewhere</Button>
     </form>
   );
-  const form = view.container.querySelector("form") as HTMLFormElement;
-  const editor = view.getByLabelText(timeLabel) as HTMLInputElement;
+  const form = elementOf(view.container.querySelector("form"), HTMLFormElement);
+  const editor = elementOf(view.getByLabelText(timeLabel), HTMLInputElement);
   const submitted = () => new FormData(form).getAll("time");
   const typeTime = (value: string) =>
     fireEvent.input(editor, { target: { value } });
@@ -277,17 +279,17 @@ describe("TimeInput", () => {
             onChange={setValue}
             value={value}
           />
-          <button onClick={() => setValue("15:00")} type="button">
+          <Button onClick={() => setValue("15:00")} type="button">
             Pick
-          </button>
-          <button onClick={() => setValue("")} type="button">
+          </Button>
+          <Button onClick={() => setValue("")} type="button">
             Clear
-          </button>
+          </Button>
         </form>
       );
     }
     const view = render(<Controlled />);
-    const editor = view.getByLabelText(timeLabel) as HTMLInputElement;
+    const editor = elementOf(view.getByLabelText(timeLabel), HTMLInputElement);
 
     await typeTimeAsBrowsers(editor, "10:00");
     fireEvent.blur(editor);
@@ -297,7 +299,9 @@ describe("TimeInput", () => {
     expect(editor.value).toBe("15:00");
     fireEvent.click(view.getByRole("button", { name: "Clear" }));
     expect(editor.getAttribute("aria-invalid")).toBe("false");
-    fireEvent.submit(view.container.querySelector("form") as HTMLFormElement);
+    fireEvent.submit(
+      elementOf(view.container.querySelector("form"), HTMLFormElement)
+    );
     expect(onSubmit.mock.calls[0]?.[0].getAll("time")).toEqual([""]);
   });
 
@@ -389,7 +393,7 @@ describe("TimeInput as a controlled field", () => {
       );
     }
     const view = render(<Controlled />);
-    const editor = view.getByLabelText(timeLabel) as HTMLInputElement;
+    const editor = elementOf(view.getByLabelText(timeLabel), HTMLInputElement);
 
     fireEvent.input(editor, { target: { value: "08:45" } });
 

@@ -4,37 +4,67 @@ import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import {
   EditorContent,
   type JSONContent,
+  type ReactNodeViewProps,
   ReactNodeViewRenderer,
   useEditor,
 } from "@tiptap/react";
-import { useMemo } from "react";
+import { Option, Schema } from "effect";
+import { useMemo, useRef } from "react";
 import { m } from "@/features/administration/i18n";
 import type { Locale } from "@/features/i18n";
-import { useRouteLocale } from "@/features/i18n/route-locale";
+import { useRouteLocale } from "@/shared/i18n/route-locale";
 import { cn } from "@/shared/utils";
-import type { CampaignBodyNode } from "../../body/campaign-body-document";
+import { CampaignBodyNode } from "../../body/campaign-body-document";
 import { campaignBodyExtensions } from "../../body/campaign-body-extensions";
 import { CampaignCtaButton } from "../../body/campaign-cta-button";
 import { campaignBodyColumnWidth } from "../../body/campaign-image";
+import { CampaignPassOffer } from "../../body/campaign-pass-offer";
 import { CampaignBodyToolbar } from "./campaign-body-toolbar";
 import { CtaButtonNodeView } from "./cta-button-node-view";
+import { PassOfferNodeView } from "./pass-offer-node-view";
 
 /**
  * The shared content set plus editing-only behavior: history, hints, views.
- * `locale` is the admin's language for the empty-body hint.
+ * `locale` is the admin's language for the empty-body hint; `contentLocale`
+ * is the body's, for the customer copy its cards preview.
  */
-const campaignBodyEditorExtensions = (locale: Locale) => [
+const campaignBodyEditorExtensions = (
+  locale: Locale,
+  contentLocale: Locale
+) => [
   ...campaignBodyExtensions.filter(
-    (extension) => extension.name !== CampaignCtaButton.name
+    (extension) =>
+      extension.name !== CampaignCtaButton.name &&
+      extension.name !== CampaignPassOffer.name
   ),
   CampaignCtaButton.extend({
     addNodeView: () => ReactNodeViewRenderer(CtaButtonNodeView),
+  }),
+  CampaignPassOffer.extend({
+    addNodeView: () =>
+      ReactNodeViewRenderer((props: ReactNodeViewProps) => (
+        <PassOfferNodeView {...props} contentLocale={contentLocale} />
+      )),
   }),
   UndoRedo,
   Placeholder.configure({
     placeholder: m.emailCampaignsEditorPlaceholder({}, { locale }),
   }),
 ];
+
+/** A body node as TipTap takes it: the same JSON with mutable arrays. */
+const editorContent = ({
+  content,
+  marks,
+  ...node
+}: CampaignBodyNode): JSONContent => ({
+  ...node,
+  ...(content && { content: content.map(editorContent) }),
+  ...(marks && { marks: [...marks] }),
+});
+
+/** The editor's document as a body node. */
+const decodeBodyNode = Schema.decodeUnknownOption(CampaignBodyNode);
 
 /** Rich-text editor for one locale's campaign body. */
 export function CampaignBodyEditor({
@@ -56,12 +86,15 @@ export function CampaignBodyEditor({
 }) {
   const locale = useRouteLocale();
   const extensions = useMemo(
-    () => campaignBodyEditorExtensions(locale),
-    [locale]
+    () => campaignBodyEditorExtensions(locale, contentLocale),
+    [locale, contentLocale]
   );
+  // The document the form holds, which the editor returns to after an edit
+  // the body format can't hold.
+  const held = useRef(value);
   const editor = useEditor({
     extensions,
-    content: value as JSONContent,
+    content: editorContent(value),
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     editorProps: {
@@ -73,7 +106,7 @@ export function CampaignBodyEditor({
         ...(id && { id }),
         ...(invalid && { "aria-invalid": "true" }),
         class: cn(
-          "min-h-80 px-4 py-3 text-[15px] leading-7 text-navy-blue focus:outline-none",
+          "min-h-80 px-4 py-3 text-(length:--text-editor) leading-7 text-navy-blue focus:outline-none",
           "[&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:font-semibold [&_h1]:text-2xl [&_h1]:leading-tight",
           "[&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:font-semibold [&_h2]:text-xl [&_h2]:leading-snug",
           "[&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3]:font-semibold [&_h3]:text-lg",
@@ -90,8 +123,18 @@ export function CampaignBodyEditor({
     // ProseMirror builds node attributes as null-prototype objects, which a
     // Server Action can't receive: React passes them as opaque references.
     // A structured clone gives the form plain objects.
-    onUpdate: ({ editor }) =>
-      onChange(structuredClone(editor.getJSON()) as CampaignBodyNode),
+    onUpdate: ({ editor }) => {
+      const doc = decodeBodyNode(structuredClone(editor.getJSON()));
+      if (Option.isSome(doc)) {
+        held.current = doc.value;
+        onChange(doc.value);
+      } else {
+        // The form never got this edit, so the editor mustn't show it.
+        editor.commands.setContent(editorContent(held.current), {
+          emitUpdate: false,
+        });
+      }
+    },
   });
 
   return (

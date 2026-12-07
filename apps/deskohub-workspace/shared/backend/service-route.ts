@@ -1,16 +1,31 @@
 import "server-only";
 
+import { authenticateGoogleInvoker } from "@deskohub/google-oidc";
 import { isMatchingSecret } from "@deskohub/secret-comparison";
+import {
+  type WebhookDisposition,
+  type WebhookFailureSeverity,
+  webhookResponseStatus,
+} from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
+import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
 import { Data, Effect } from "effect";
 import { NextResponse } from "next/server";
 import { env } from "@/env";
+import { cloudSchedulerInvoker } from "./google-cloud/google-invokers";
+import {
+  CloudTasksInvalidationPublisher,
+  runWithFrontendInvalidation,
+} from "./queue/frontend-invalidation-client";
 import { defineWorkspaceRoute, WorkspaceRouteFailure } from "./workspace-route";
 
+export type { WebhookDisposition } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
+
 /**
- * A route a service calls, such as Vercel Cron or a provider webhook. Its
- * work serves no customer request and must finish without the caller.
+ * A route a service calls, such as a cron job, a queue delivery, or a
+ * provider webhook. Its work serves no customer request and must finish
+ * without the caller.
  */
-const defineServiceRoute = <A extends Response>(
+export const defineServiceRoute = <A extends Response>(
   operation: string,
   handler: (request: Request) => Effect.Effect<A, WorkspaceRouteFailure>
 ) =>
@@ -28,6 +43,7 @@ interface WorkspaceCronJobOptions {
   readonly operation: string;
   /** Public error of the 500 response when the job fails. */
   readonly failureMessage: string;
+  readonly replayInvalidationTags?: readonly WorkspaceCacheTag[];
 }
 
 /**
@@ -63,25 +79,64 @@ const isAuthorizedCronRequest = (request: Request) => {
 };
 
 /**
- * Defines a Vercel Cron route. It answers 401 to a request without the cron
- * secret, logs the job's start and finish with its input and summary, answers
- * the summary as JSON, and turns a job failure into a 500 with
- * `failureMessage`.
+ * Requires a Google-signed OIDC token from `invoker`, the authentication
+ * boundary of a private Cloud Run worker. The response names only the status;
+ * the logged cause names the reason, never the token.
  */
-export const defineWorkspaceCron = <Input, Summary, E>(
-  job: WorkspaceCronJob<Input, Summary, E>
+export const requireGoogleInvoker = (
+  request: Request,
+  invoker: Parameters<typeof authenticateGoogleInvoker>[1]
 ) =>
-  defineServiceRoute(job.operation, (request) => {
-    if (!isAuthorizedCronRequest(request)) {
-      return Effect.fail(
+  authenticateGoogleInvoker(request, invoker).pipe(
+    Effect.tapError((rejection) =>
+      rejection.reason === "key-set-unavailable"
+        ? Effect.logError("Google signing keys are unavailable", {
+            code: rejection.code,
+          })
+        : Effect.void
+    ),
+    Effect.mapError(
+      (rejection) =>
+        new WorkspaceRouteFailure({
+          statusCode: rejection.status,
+          publicMessage:
+            rejection.status === 403 ? "Forbidden" : "Unauthorized",
+          cause: rejection,
+        })
+    )
+  );
+
+/**
+ * On Vercel, Vercel Cron calls with the cron secret. On a container host,
+ * Cloud Scheduler calls the private scheduler worker with its invoker's OIDC
+ * token.
+ */
+const authorizeCronRequest = (request: Request) => {
+  if (env.WORKSPACE_RUNTIME_HOST === "container") {
+    return requireGoogleInvoker(request, cloudSchedulerInvoker());
+  }
+  return isAuthorizedCronRequest(request)
+    ? Effect.void
+    : Effect.fail(
         new WorkspaceRouteFailure({
           statusCode: 401,
           publicMessage: "Unauthorized",
         })
       );
-    }
+};
 
-    return Effect.gen(function* () {
+/**
+ * Defines a cron route for Vercel Cron or Cloud Scheduler. It answers 401 to
+ * a request without the cron secret on Vercel, and 401 or 403 to one without
+ * the scheduler invoker's OIDC token on a container host. It logs the job's
+ * start and finish with its input and summary, answers the summary as JSON,
+ * and turns a job failure into a 500 with `failureMessage`.
+ */
+export const defineWorkspaceCron = <Input, Summary, E>(
+  job: WorkspaceCronJob<Input, Summary, E>
+) =>
+  defineServiceRoute(job.operation, (request) => {
+    const run = Effect.gen(function* () {
       if (job.input) {
         const input = job.input();
         // The input goes on the start and completion rows, not every row of
@@ -107,26 +162,28 @@ export const defineWorkspaceCron = <Input, Summary, E>(
       Effect.scoped,
       Effect.mapError(WorkspaceRouteFailure.internal(job.failureMessage))
     );
+
+    const execute = Effect.gen(function* () {
+      if (
+        env.WORKSPACE_RUNTIME_HOST !== "container" ||
+        !env.WORKSPACE_TASKS_PROJECT_ID
+      ) {
+        return yield* run;
+      }
+      // Cloud Scheduler does not expose an attempt counter. A sweep that
+      // can replay committed writes supplies its tags for every delivery.
+      const generation = crypto.randomUUID();
+      return yield* runWithFrontendInvalidation(
+        run,
+        `cron:${job.operation}:${generation}`,
+        job.replayInvalidationTags
+      ).pipe(
+        Effect.provide(CloudTasksInvalidationPublisher),
+        Effect.mapError(WorkspaceRouteFailure.internal(job.failureMessage))
+      );
+    });
+    return authorizeCronRequest(request).pipe(Effect.andThen(execute));
   });
-
-type WebhookFailureSeverity = "warning" | "error" | "fatal";
-
-/**
- * How a provider should treat a webhook delivery that was not processed, in
- * the terms providers act on. Each provider classifies its own failures in a
- * table beside its service.
- */
-export type WebhookDisposition =
-  /** Understood and dropped: 202, so the provider stops retrying. */
-  | { readonly kind: "declined"; readonly severity: WebhookFailureSeverity }
-  /** Malformed (400) or unauthenticated (401). */
-  | {
-      readonly kind: "rejected";
-      readonly status: 400 | 401;
-      readonly severity: WebhookFailureSeverity;
-    }
-  /** Not processed yet: 500, so the provider delivers it again. */
-  | { readonly kind: "retry"; readonly severity: "error" | "fatal" };
 
 /** A webhook delivery that ends with its disposition instead of a receipt. */
 export class WebhookRefusal extends Data.TaggedError("WebhookRefusal")<{
@@ -162,18 +219,6 @@ interface WebhookRouteOptions {
   /** Public error of the 500 response for a failure no provider classified. */
   readonly failureMessage: string;
 }
-
-/** The HTTP status a refused delivery answers with. */
-const webhookResponseStatus = (disposition: WebhookDisposition) => {
-  switch (disposition.kind) {
-    case "declined":
-      return 202;
-    case "rejected":
-      return disposition.status;
-    case "retry":
-      return 500;
-  }
-};
 
 const logAtSeverity = {
   warning: Effect.logWarning,
