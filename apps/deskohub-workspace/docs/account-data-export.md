@@ -83,8 +83,9 @@ manifest lists.
 
 ### Size limits
 
-One archive covers up to 500 invoices and up to 500 credit notes, and the
-whole archive is at most 64 MiB. Each section also has a fixed record limit.
+One archive covers up to 500 invoices and up to 500 credit notes, and its
+contents together are at most 14 MiB (one invoice PDF is about 10 KB). Each
+section also has a fixed record limit.
 When the customer's records exceed a limit, no archive is produced, and the
 customer can make a full data-protection request instead.
 

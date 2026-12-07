@@ -1,3 +1,6 @@
+import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
+import { eq } from "drizzle-orm";
+import { Effect } from "effect";
 import { correctiveDocuments } from "../../db/schema";
 import {
   type CorrectiveDocument,
@@ -15,3 +18,21 @@ export const sealedCorrectiveDocuments = sealedAccountingJson({
   encode: (document: CorrectiveDocument) => document,
   schema: correctiveDocumentSchema,
 });
+
+/** The corrective document reads that only open documents. */
+export const makeCorrectiveDocumentReads = Effect.map(
+  sealedCorrectiveDocuments,
+  (sealed) => ({
+    /**
+     * Decrypts the corrective document that cancelled the invoice; null for
+     * an invoice no corrective document cancelled.
+     */
+    findForInvoice: (invoiceId: InvoiceId) =>
+      sealed
+        .open({
+          reference: { type: "invoiceId", id: invoiceId },
+          where: eq(correctiveDocuments.cancelledInvoiceId, invoiceId),
+        })
+        .pipe(Effect.map((opened) => opened?.value ?? null)),
+  })
+);

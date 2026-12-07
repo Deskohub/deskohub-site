@@ -148,6 +148,16 @@ The profile and the marketing consent are single records. Invoice and
 credit-note PDFs share the invoices limit: at most 500 invoices, and one
 credit note per cancelled invoice.
 
+`archiveBytes` (14 MiB) bounds the sections' compact JSON plus every PDF's
+bytes. It exists because the export crosses one Workspace RPC frame (Effect
+SchemaBinary's default `maxFrameSize`, 16 MiB) in remote transport and one
+forwarded Customer API response in the container. PDF rendering stops at the
+budget (`invoice-documents`/`over-limit`); the whole snapshot is checked again
+in `AccountDataExportRecords.snapshot` (`archive`/`over-limit`). A PDF
+measured about 10 KB and 20–30 ms to render warm, so 500 + 500 PDFs fit.
+Raising the budget past the frame needs streamed RPC and gateway responses
+first.
+
 ## Failure and retention
 
 - Reads are plain and sequential on `WorkspaceDatabase.db`: no transaction,
@@ -155,7 +165,8 @@ credit note per cancelled invoice.
   would not make it atomic; the manifest's non-atomicity note says so.
 - Any failed read, exceeded limit, or ZIP assembly limit
   (`buildZipArchive`: entries take UTF-8 `string` or `Uint8Array` content;
-  1024 entries, 16 MiB per entry, 64 MiB total uncompressed) fails the
+  generic caps 1024 entries, 16 MiB per entry, 64 MiB total uncompressed;
+  the export's own `archiveBytes` budget is tighter) fails the
   whole archive with `AccountDataExportLoadError { code, kind }`, where
   `kind` is `unreadable` or `over-limit`. The v5 codes added
   `passkeys`, `connected-assistants`, `analytics-consent`, and

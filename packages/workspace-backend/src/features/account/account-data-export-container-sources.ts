@@ -1,10 +1,8 @@
-import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
-import { correctiveDocuments } from "../../db/schema";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
-import { sealedCorrectiveDocuments } from "../accounting/corrective-document-reads";
+import { makeCorrectiveDocumentReads } from "../accounting/corrective-document-reads";
 import { listCustomerInvoiceDeliveries } from "../accounting/customer-invoice-deliveries";
 import { makeInvoiceReads } from "../accounting/invoice-reads";
 import { DiscountApplicationRepository } from "../checkout/backend/repositories/discount-application.repository";
@@ -38,7 +36,7 @@ export const ContainerAccountDataExportSources = Layer.effect(
     const latePaymentRecoveries = yield* LatePaymentRecoveryRepository;
     const discountApplications = yield* DiscountApplicationRepository;
     const invoices = yield* makeInvoiceReads;
-    const correctives = yield* sealedCorrectiveDocuments;
+    const correctives = yield* makeCorrectiveDocumentReads;
     const analyticsConsents = yield* AnalyticsConsentLedger;
     const authRecords = yield* AccountAuthExportRecords;
     const marketingConsents = yield* MarketingConsentLedger;
@@ -61,13 +59,7 @@ export const ContainerAccountDataExportSources = Layer.effect(
         listCustomerInvoiceDeliveries(input).pipe(withDatabase),
       invoiceDocuments: listAccountExportInvoiceDocuments({
         listInvoices: invoices.listBoundedForCustomer,
-        loadCorrectiveDocument: (invoiceId) =>
-          correctives
-            .open({
-              reference: { type: "invoiceId", id: invoiceId },
-              where: eq(correctiveDocuments.cancelledInvoiceId, invoiceId),
-            })
-            .pipe(Effect.map((opened) => opened?.value ?? null)),
+        loadCorrectiveDocument: correctives.findForInvoice,
       }),
       marketingConsent: marketingConsents.find,
       legalEvidenceEvents: legalEvidence.listForReservations,

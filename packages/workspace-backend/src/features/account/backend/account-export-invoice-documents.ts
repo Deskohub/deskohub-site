@@ -2,6 +2,7 @@ import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { AccountDataExportDocumentKindName } from "@deskohub/workspace-domain/features/account/account-data-export-sections";
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import { Data, Effect } from "effect";
+import { ReadLimitExceededError } from "../../../shared/backend/read-limit";
 import { renderCorrectiveDocumentPdfFile } from "../../accounting/backend/corrective-document-pdf";
 import { renderInvoicePdfFile } from "../../accounting/backend/invoice-pdf";
 import type { CorrectiveDocument } from "../../accounting/corrective-document-schema";
@@ -48,24 +49,29 @@ export type AccountExportInvoiceDocumentReads = {
  * the credit note of every cancelled one, each in invoice issue order. A
  * document that can't be decrypted or rendered, and a cancelled invoice
  * without its credit note, fail the whole read, so the archive is never
- * missing one.
+ * missing one. Rendering stops with `ReadLimitExceededError` as soon as the
+ * documents hold more than `maxBytes`.
  */
 export const listAccountExportInvoiceDocuments =
   (reads: AccountExportInvoiceDocumentReads) =>
   (input: {
     readonly dotyposCustomerId: DotyposCustomerId;
     readonly limit: number;
+    readonly maxBytes: number;
   }): Effect.Effect<readonly AccountExportDocument[], unknown> =>
     Effect.gen(function* () {
       const issued = yield* reads.listInvoices(input);
+      let renderedBytes = 0;
+      const withinBudget = (document: AccountExportDocument) => {
+        renderedBytes += document.bytes.byteLength;
+        return renderedBytes > input.maxBytes
+          ? Effect.fail(new ReadLimitExceededError({ limit: input.maxBytes }))
+          : Effect.succeed(document);
+      };
       const invoicePdfs = yield* Effect.forEach(issued, (invoice) =>
         renderInvoicePdfFile(invoice.document).pipe(
-          Effect.map(
-            ({ fileName, bytes }): AccountExportDocument => ({
-              kind: "invoice",
-              fileName,
-              bytes,
-            })
+          Effect.flatMap(({ fileName, bytes }) =>
+            withinBudget({ kind: "invoice", fileName, bytes })
           )
         )
       );
@@ -76,11 +82,11 @@ export const listAccountExportInvoiceDocuments =
           if (!document) return yield* new MissingCorrectiveDocumentError();
           const { fileName, bytes } =
             yield* renderCorrectiveDocumentPdfFile(document);
-          return {
+          return yield* withinBudget({
             kind: "corrective-document",
             fileName,
             bytes,
-          } satisfies AccountExportDocument;
+          });
         })
       );
       return [...invoicePdfs, ...correctivePdfs];

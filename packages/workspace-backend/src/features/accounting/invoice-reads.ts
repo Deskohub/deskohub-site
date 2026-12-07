@@ -465,16 +465,28 @@ export const makeInvoiceReads = Effect.gen(function* () {
       workspaceStatementConcurrency,
       (concurrency) =>
         Effect.all(
-          bounded.map(({ id }) =>
-            loadCustomerInvoice(
-              input.dotyposCustomerId,
-              invoiceIdSchema.make(id)
-            )
-          ),
+          bounded.map(({ id }) => {
+            const invoiceId = invoiceIdSchema.make(id);
+            return loadCustomerInvoice(input.dotyposCustomerId, invoiceId).pipe(
+              // The id was just listed for this customer; an invoice that
+              // can't be found now fails rather than going missing.
+              Effect.flatMap((invoice) =>
+                invoice
+                  ? Effect.succeed(invoice)
+                  : Effect.fail(
+                      new AccountingRecordUnavailable({
+                        operation: "load",
+                        reference: { type: "invoiceId", id: invoiceId },
+                        message: "A listed invoice could not be found.",
+                      })
+                    )
+              )
+            );
+          }),
           { concurrency }
         )
     );
-    return loaded.filter((invoice) => invoice !== null);
+    return loaded;
   });
 
   /**
@@ -519,7 +531,12 @@ export const makeInvoiceReads = Effect.gen(function* () {
         eq(correctiveDocuments.cancelledInvoiceId, invoices.id)
       )
       .leftJoin(invoiceArchives, eq(invoiceArchives.invoiceId, invoices.id))
-      .where(eq(invoices.dotyposCustomerId, input.dotyposCustomerId))
+      .where(
+        and(
+          eq(invoices.dotyposCustomerId, input.dotyposCustomerId),
+          isVisibleToCustomer()
+        )
+      )
       .orderBy(asc(invoices.issuedAt), asc(invoices.id))
       .limit(readLimitSentinel(input.limit));
     const bounded = yield* requireWithinReadLimit(rows, input.limit);

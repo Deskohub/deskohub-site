@@ -63,6 +63,7 @@ const smallLimits = {
   passkeys: 12,
   connectedAssistants: 13,
   analyticsConsentDecisions: 14,
+  archiveBytes: 1024 * 1024,
 } as const;
 
 const productionLimits = {
@@ -78,6 +79,7 @@ const productionLimits = {
   passkeys: 500,
   connectedAssistants: 500,
   analyticsConsentDecisions: 2000,
+  archiveBytes: 14 * 1024 * 1024,
 } as const;
 
 const invoicePdfPath = `invoices/${exportInvoice.invoiceNumber}.pdf`;
@@ -180,7 +182,11 @@ const expectedReads = (
   },
   {
     source: "invoiceDocuments",
-    input: { dotyposCustomerId: exportCustomerId, limit: limits.invoices },
+    input: {
+      dotyposCustomerId: exportCustomerId,
+      limit: limits.invoices,
+      maxBytes: limits.archiveBytes,
+    },
   },
   { source: "correctiveDocument", input: exportInvoice.id },
 ];
@@ -560,6 +566,39 @@ describe("AccountDataExportService load failures", () => {
     );
   });
 
+  test("stops rendering and fails the whole archive once the PDFs outgrow the archive budget", async () => {
+    sources = {
+      ...sources,
+      invoiceDocuments: Effect.succeed([exportInvoice, exportInvoice]),
+    };
+
+    expect(await failureOf({ ...smallLimits, archiveBytes: 1 })).toEqual(
+      new AccountDataExportLoadError({
+        code: "invoice-documents",
+        kind: "over-limit",
+      })
+    );
+    expect(reads.map(({ source }) => source)).not.toContain(
+      "correctiveDocument"
+    );
+  });
+
+  test("fails the whole archive when its sections and PDFs together outgrow the archive budget", async () => {
+    sources = {
+      ...sources,
+      profile: Effect.succeed({
+        firstName: "A".repeat(1024 * 1024),
+        lastName: null,
+        phone: null,
+        billing: null,
+      }),
+    };
+
+    expect(await failureOf(smallLimits)).toEqual(
+      new AccountDataExportLoadError({ code: "archive", kind: "over-limit" })
+    );
+  });
+
   test("fails rather than archive a section over the archive's size limit", async () => {
     sources = {
       ...sources,
@@ -571,7 +610,9 @@ describe("AccountDataExportService load failures", () => {
       }),
     };
 
-    expect(await failureOf()).toEqual(
+    expect(
+      await failureOf({ ...productionLimits, archiveBytes: 64 * 1024 * 1024 })
+    ).toEqual(
       new AccountDataExportLoadError({ code: "archive", kind: "unreadable" })
     );
   });

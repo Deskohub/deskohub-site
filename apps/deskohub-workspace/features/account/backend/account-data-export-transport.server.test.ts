@@ -124,11 +124,16 @@ test.each([
   }
 );
 
-test("refuses a document outside every document directory", async () => {
+test.each([
+  "elsewhere/WS-FV-2099-000001.pdf",
+  "invoices/nested/WS-FV-2099-000001.pdf",
+  "invoices/.pdf",
+  "invoices/WS-FV-2099-000001.txt",
+])("refuses a document entry at %s", async (path) => {
   answer = Effect.succeed({
     generatedAt: "2099-03-04T05:06:07Z",
     sections,
-    documents: [{ ...invoicePdf, path: "elsewhere/WS-FV-2099-000001.pdf" }],
+    documents: [{ ...invoicePdf, path }],
   });
   const error = await Effect.runPromise(Effect.flip(download));
   expect(error).toMatchObject({
