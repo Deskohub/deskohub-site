@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Generated-input property tests over the real pricing, discount stacking and
+# referral math. See .agents/skills/verify-pricing-and-discount-math/SKILL.md.
+#
+#   verify.sh           property tests plus the covered unit tests
+#   verify.sh --faults  also break the real code once per fault and require
+#                       the property tests to catch each break
+set -euo pipefail
+
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../.." && pwd)
+workspace="$repo_root/apps/deskohub-workspace"
+property_test=./features/discounts/pricing-and-discount-math.property.test.ts
+
+run_properties() {
+  (cd -- "$workspace" && bun run test "$property_test")
+}
+
+if [[ ${1:-} != --faults ]]; then
+  (
+    cd -- "$workspace"
+    bun run test \
+      "$property_test" \
+      ./features/discounts/calculator.test.ts \
+      ./features/discounts/promotion-claim-benefits.test.ts \
+      ./features/referrals/referrer-discount.test.ts \
+      ./features/referrals/referral-benefits.test.ts
+  )
+  exit 0
+fi
+
+domain=packages/workspace-domain/src/features
+backend=packages/workspace-backend/src/features
+covered=(
+  "$domain/referrals/referrer-discount.ts"
+  "$domain/discounts/discount-arithmetic.ts"
+  "$backend/discounts/calculator.ts"
+  "$backend/discounts/promotion-claim-benefits.ts"
+  "$backend/referrals/referral-pricing.ts"
+  "$backend/referrals/referral-benefit-recognition.ts"
+)
+
+cd -- "$repo_root"
+if ! git diff --quiet HEAD -- "${covered[@]}"; then
+  echo "Commit or set aside changes to the covered files before --faults." >&2
+  exit 2
+fi
+
+backup=$(mktemp -d)
+restore() {
+  local file
+  for file in "${covered[@]}"; do
+    cp -- "$backup/${file//\//__}" "$file"
+  done
+  rm -rf -- "$backup"
+}
+for file in "${covered[@]}"; do
+  cp -- "$file" "$backup/${file//\//__}"
+done
+trap restore EXIT
+
+replace_once() {
+  # The script is JavaScript; its ${...} are template literals, not shell.
+  # shellcheck disable=SC2016
+  bun -e '
+    const [file, from, to] = process.argv.slice(1);
+    const text = await Bun.file(file).text();
+    const count = text.split(from).length - 1;
+    if (count !== 1) {
+      console.error(`Expected one match in ${file}, found ${count}: ${from}`);
+      process.exit(2);
+    }
+    await Bun.write(file, text.replace(from, () => to));
+  ' "$@"
+}
+
+missed=()
+# Replaces one exact text in a covered file, runs the property tests, and
+# restores the file. The text must appear exactly once.
+check_fault() {
+  local name=$1 file=$2 output
+  replace_once "$file" "$3" "$4"
+  if output=$(run_properties 2>&1); then
+    missed+=("$name")
+    echo "MISSED: $name"
+  else
+    echo "caught: $name"
+    grep -m 1 -oE 'Counterexample [0-9]+ .*' <<<"$output" || true
+  fi
+  cp -- "$backup/${file//\//__}" "$file"
+}
+
+run_properties
+check_fault "referrer rounds down" "$domain/referrals/referrer-discount.ts" \
+  '(2n * exactMinorUnits + denominator) / (2n * denominator)' \
+  'exactMinorUnits / denominator'
+check_fault "percentage keeps trailing zeros" \
+  "$domain/referrals/referrer-discount.ts" \
+  '.replace(/0+$/, "")' '.replace(/^$/, "")'
+check_fault "basis points round down" \
+  "$domain/discounts/discount-arithmetic.ts" '+ BigInt(5000)' '+ BigInt(0)'
+check_fault "fixed discount exceeds the subtotal" \
+  "$backend/discounts/calculator.ts" \
+  'Math.min(input.remaining.value, fixedAdjustment.amount.value)' \
+  'fixedAdjustment.amount.value'
+check_fault "foreign currency applies" "$backend/discounts/calculator.ts" \
+  'fixedAdjustment.amount.currency !== input.remaining.currency' 'false'
+check_fault "zero application kept" "$backend/discounts/calculator.ts" \
+  'input.appliedValue === 0' 'input.appliedValue < 0'
+check_fault "appended phase prices the original subtotal" \
+  "$backend/discounts/calculator.ts" \
+  'discountableSubtotal: input.baseQuote.discountedSubtotal,' \
+  'discountableSubtotal: input.baseQuote.discountableSubtotal,'
+check_fault "referrer priced before the invitation" \
+  "$backend/referrals/referral-pricing.ts" \
+  'input.referrer(invited.quote.discountedSubtotal)' \
+  'input.referrer(input.baseQuote.discountedSubtotal)'
+check_fault "invitation recognized on the wrong subtotal" \
+  "$backend/referrals/referral-benefit-recognition.ts" \
+  'application.subtotalBefore.value,' 'application.subtotalAfter.value,'
+check_fault "quoted voucher refused" \
+  "$backend/discounts/promotion-claim-benefits.ts" \
+  'adjustment.kind !== "fixed" ||' 'adjustment.kind !== "percentage" ||'
+
+if ((${#missed[@]} > 0)); then
+  printf 'Faults the properties missed: %s\n' "${missed[*]}" >&2
+  exit 1
+fi
+echo "Every deliberate fault was caught."
