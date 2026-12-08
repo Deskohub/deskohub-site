@@ -12,6 +12,7 @@ repo_root=$(cd -- "$model_dir/../../../.." && pwd)
     ./features/account/backend/signup-referral.test.ts \
     ./features/account/backend/customer-account-deletion.test.ts \
     ./features/account/backend/current-account-deletion.test.ts \
+    ./features/account/backend/account-state.test.ts \
     ./features/referrals/referral-verdict.test.ts
 )
 
