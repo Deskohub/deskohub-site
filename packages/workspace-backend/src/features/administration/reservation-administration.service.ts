@@ -4,7 +4,7 @@ import type { InvoiceNoticeSummary } from "@deskohub/workspace-domain/features/a
 import type { InvoiceId } from "@deskohub/workspace-domain/features/accounting/manual-invoice";
 import type { AdministrationActor } from "@deskohub/workspace-domain/features/administrators/administration-source";
 import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
-import { Context, Effect, Layer, Option, Result } from "effect";
+import { Context, Effect, Layer, Match, Option, Result } from "effect";
 import { WorkspaceDatabase } from "../../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import {
@@ -188,17 +188,25 @@ export class ReservationAdministrationService extends Context.Service<
           })
           .pipe(
             Effect.mapError((cause) =>
-              cause._tag === "LatePaymentRecoveryProcessingError"
-                ? new ReservationAdministrationError({
-                    code: "not_cancellable",
-                    reason: "late_payment_recovery_in_progress",
-                    message: cause.message,
-                  })
-                : cancellationFailed(
+              Match.value(cause).pipe(
+                Match.tag(
+                  "LatePaymentRecoveryProcessingError",
+                  (processing) =>
+                    new ReservationAdministrationError({
+                      code: "not_cancellable",
+                      reason: "late_payment_recovery_in_progress",
+                      message: processing.message,
+                      cause: processing,
+                    })
+                ),
+                Match.orElse((failure) =>
+                  cancellationFailed(
                     "claim_failed",
                     "The reservation could not be claimed for cancellation.",
-                    cause
+                    failure
                   )
+                )
+              )
             )
           );
         if (!claimed) {

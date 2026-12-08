@@ -37,7 +37,7 @@ import {
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
 import { resolveFioRecoverySettlement } from "./fio-payment-settlement.repository";
-import { administrationForcedPaymentCancellationFailureCode } from "./payment-lifecycle.repository";
+import { isOperatorCancelled } from "./payment-lifecycle.repository";
 
 /**
  * Availability and table assignment treat an unpaid hold past its deadline as
@@ -102,20 +102,6 @@ export class LatePaymentRecoveryCancelledError extends Data.TaggedError(
 /** Why a late payment is refunded after an operator cancelled its reservation. */
 export const latePaymentAfterAdministrationCancellationFailureCode =
   "late_payment_after_administration_cancellation";
-
-/**
- * Whether an operator cancelled the reservation, with or without force. Its
- * late payment is never recovered into a booking.
- */
-export const isOperatorCancelled = (
-  reservation: Pick<
-    WorkspaceReservationRow,
-    "cancellationCause" | "failureCode"
-  >
-) =>
-  reservation.cancellationCause === "operator" ||
-  reservation.failureCode ===
-    administrationForcedPaymentCancellationFailureCode;
 
 type LatePaymentProviderFacts = {
   /** Absent when the status page's provider verification found the payment. */

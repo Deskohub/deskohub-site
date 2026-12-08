@@ -101,6 +101,20 @@ export type PaymentLifecycleRepositoryError =
 export const administrationForcedPaymentCancellationFailureCode =
   "admin_forced_payment_cancellation";
 
+/**
+ * Whether an operator cancelled the reservation, with or without force. Its
+ * late payment is never recovered into a booking.
+ */
+export const isOperatorCancelled = (
+  reservation: Pick<
+    WorkspaceReservationRow,
+    "cancellationCause" | "failureCode"
+  >
+) =>
+  reservation.cancellationCause === "operator" ||
+  reservation.failureCode ===
+    administrationForcedPaymentCancellationFailureCode;
+
 const ensureEntryPackPayment = Effect.fnUntraced(function* (input: {
   readonly reservationId: WorkspaceReservationId;
   readonly snapshot: AccountingDocumentSnapshot;
@@ -293,10 +307,8 @@ const canRecoverPublicReservation = (
   windowIncludesAttempt(window, reservation.activePaymentAttemptId) &&
   reservation.paymentState !== "paid" &&
   reservation.reservationState !== "confirmed" &&
-  reservation.failureCode !==
-    administrationForcedPaymentCancellationFailureCode &&
+  !isOperatorCancelled(reservation) &&
   reservation.cancellationCause !== "checkout_superseded" &&
-  reservation.cancellationCause !== "operator" &&
   reservation.cancellationCause !== "customer_withdrawal";
 
 const admitLatePublicSettlement = Effect.fnUntraced(function* (

@@ -37,11 +37,11 @@ import {
   UnpaidHoldRelease,
 } from "../holds/unpaid-hold-release.service";
 import {
-  isOperatorCancelled,
   isReusableHold,
   LatePaymentRecoveryRepository,
   latePaymentAfterAdministrationCancellationFailureCode,
 } from "../repositories/late-payment-recovery.repository";
+import { isOperatorCancelled } from "../repositories/payment-lifecycle.repository";
 import {
   formatWorkspaceReservationNote,
   withWorkspaceReservationCapacity,
