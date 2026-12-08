@@ -1,11 +1,11 @@
 import "server-only";
 
 import type { NexiOrderId } from "@deskohub/nexi";
-import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Effect, type Layer, Option } from "effect";
 import { NextResponse } from "next/server";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedParamsDecoder } from "@/features/i18n/server/route-params";
+import { catchRecoverableCause } from "@/shared/backend/workspace-effect";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import { publicUrl } from "@/shared/deployment/public-origin";
 import { markPrivateResponse } from "@/shared/utils/private-response";

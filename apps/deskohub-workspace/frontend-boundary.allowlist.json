@@ -135,7 +135,6 @@
   "features/account/backend/verified-customer-session.ts",
   "features/account/customer-invoice-download-route.server.ts",
   "features/account/invoice-history.server.ts",
-  "features/account/saved-card-return-route.server.ts",
   "features/account/server/auth.server.ts",
   "features/account/server/saved-locale-preference.server.ts",
   "features/accounting/accounting-document-snapshot.ts",

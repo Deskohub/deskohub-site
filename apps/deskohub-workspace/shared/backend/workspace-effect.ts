@@ -26,6 +26,8 @@ import { runStandaloneWorkspaceEffect } from "./standalone-workspace-effect";
 import { NextRequestHeaderReaderLive } from "./utils/request-headers";
 import { withAnonymousVisitor } from "./workspace-request-context";
 
+export { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
+
 export type WorkspaceEffectBoundary =
   | "action"
   | "page"
