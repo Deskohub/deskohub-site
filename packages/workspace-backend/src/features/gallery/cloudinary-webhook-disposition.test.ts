@@ -4,24 +4,19 @@ import {
   CloudinaryWebhookValidationError,
 } from "@deskohub/cloudinary";
 import { Effect } from "effect";
-import { defineWebhookRoute } from "@/shared/backend/service-route";
+import { reportWebhookRefusal } from "../../shared/backend/webhook-disposition";
 import {
   cloudinaryWebhookDisposition,
   cloudinaryWebhookRefusal,
 } from "./cloudinary-webhook-disposition";
 
-let failure: CloudinaryWebhookAuthError | CloudinaryWebhookValidationError;
-const POST = defineWebhookRoute(
-  { operation: "test.cloudinaryWebhookDisposition", failureMessage: "Unused" },
-  () => Effect.fail(cloudinaryWebhookRefusal(failure))
-);
-
 const respond = async (
   error: CloudinaryWebhookAuthError | CloudinaryWebhookValidationError
 ) => {
-  failure = error;
-  const response = await POST(new Request("https://workspace.test"));
-  return { status: response.status, body: await response.text() };
+  const { status, body } = await Effect.runPromise(
+    reportWebhookRefusal(cloudinaryWebhookRefusal(error))
+  );
+  return { status, body: JSON.stringify(body) };
 };
 
 test("answers an unauthenticated delivery with 401 and the verifier's message", async () => {

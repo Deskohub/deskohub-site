@@ -1,13 +1,9 @@
-import "server-only";
-
 import type {
   DotyposCustomerSourceError,
   DotyposCustomerSourcePage,
   DotyposCustomerSourceRequest,
 } from "@deskohub/workspace-rpc/analytics-warehouse";
 import { Effect, Match, Redacted } from "effect";
-import { NextResponse } from "next/server";
-import { markPrivateResponse } from "@/shared/utils/private-response";
 
 /**
  * Forwards PostHog's `Authorization` header and its `since` and `cursor`
@@ -30,8 +26,8 @@ export const readDotyposCustomerSourceRequest = (
 };
 
 /**
- * The source could not be reached: its services, the transport setting, or
- * the backend failed.
+ * The source could not be reached: its services, the host's transport
+ * setting, or the backend behind it failed.
  */
 interface SourceUnreachable {
   readonly _tag:
@@ -48,11 +44,21 @@ export type DotyposCustomerSourceReadFailure =
 
 const unavailableMessage = "Dotypos customers are unavailable.";
 
+/** Keeps every answer out of shared caches and its URL off other origins. */
+const privateHeaders = {
+  "Cache-Control": "private, no-store",
+  "Referrer-Policy": "no-referrer",
+};
+
 const errorResponse = (
   status: number,
   message: string,
   headers: Record<string, string> = {}
-) => NextResponse.json({ error: message }, { status, headers });
+) =>
+  Response.json(
+    { error: message },
+    { status, headers: { ...headers, ...privateHeaders } }
+  );
 
 /**
  * PostHog's HTTP contract for the source: the page as JSON, or each failure
@@ -65,9 +71,9 @@ export const toDotyposCustomerSourceResponse = <R>(
     DotyposCustomerSourceReadFailure,
     R
   >
-): Effect.Effect<NextResponse, never, R> =>
+): Effect.Effect<Response, never, R> =>
   read.pipe(
-    Effect.map((page) => NextResponse.json(page)),
+    Effect.map((page) => Response.json(page, { headers: privateHeaders })),
     Effect.catch((error) =>
       Effect.succeed(
         Match.value(error).pipe(
@@ -99,8 +105,7 @@ export const toDotyposCustomerSourceResponse = <R>(
           })
         )
       )
-    ),
-    Effect.map(markPrivateResponse)
+    )
   );
 
 const sourceUnavailable = () =>

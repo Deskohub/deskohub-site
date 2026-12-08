@@ -7,22 +7,12 @@ import {
   DotyposCustomerSchema,
   type DotyposReadFailure,
   DotyposTimestampFromString,
+  DotyposTimestampSchema,
   DotyposUnavailable,
   formatDotyposTimestamp,
 } from "@deskohub/dotypos";
 import { DotyposServiceMock } from "@deskohub/dotypos/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
-import {
-  dotyposCustomerExportBudget,
-  readDotyposCustomerSource,
-} from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source";
-import { DotyposCustomerSourceAccess } from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source-access";
-import {
-  RequestBudget,
-  type RequestBudgetPolicy,
-  type RequestBudgetSpend,
-  RequestBudgetUnavailable,
-} from "@deskohub/workspace-backend/shared/backend/request-budget/request-budget.service";
 import {
   DateTime,
   Duration,
@@ -34,9 +24,20 @@ import {
   Schema,
 } from "effect";
 import {
+  RequestBudget,
+  type RequestBudgetPolicy,
+  type RequestBudgetSpend,
+  RequestBudgetUnavailable,
+} from "../../shared/backend/request-budget/request-budget.service";
+import {
+  dotyposCustomerExportBudget,
+  readDotyposCustomerSource,
+} from "./dotypos-customer-source";
+import { DotyposCustomerSourceAccess } from "./dotypos-customer-source-access";
+import {
   readDotyposCustomerSourceRequest,
   toDotyposCustomerSourceResponse,
-} from "./dotypos-customer-source";
+} from "./dotypos-customer-source-response";
 
 const sourceToken = "synthetic-source-token-0123456789abcdef";
 const sourceUrl =
@@ -761,7 +762,9 @@ describe("Dotypos customer source", () => {
       {
         selection: CustomerVersionSelection.ChangedAt({
           versionDate: timestampOf(firstVersion),
-          createdFrom: Option.some(firstCreated + BigInt(100)),
+          createdFrom: Option.some(
+            DotyposTimestampSchema.make(firstCreated + BigInt(100))
+          ),
         }),
       },
     ]);

@@ -1,7 +1,7 @@
 import {
   readDotyposCustomerSourceRequest,
   toDotyposCustomerSourceResponse,
-} from "@/features/analytics-warehouse/backend/dotypos-customer-source";
+} from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source-response";
 import { readDotyposCustomerSourceWithTransport } from "@/features/analytics-warehouse/backend/dotypos-customer-source-transport.server";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 

@@ -5,7 +5,7 @@ import type {
 import {
   type WebhookDisposition,
   WebhookRefusal,
-} from "@/shared/backend/service-route";
+} from "../../shared/backend/webhook-disposition";
 
 type CloudinaryWebhookFailure =
   | CloudinaryWebhookAuthError

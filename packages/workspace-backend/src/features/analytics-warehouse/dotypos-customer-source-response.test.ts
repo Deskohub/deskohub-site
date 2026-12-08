@@ -1,5 +1,3 @@
-import "@/shared/testing/workspace-test-env";
-
 import { describe, expect, test } from "bun:test";
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import {
@@ -13,12 +11,11 @@ import {
   InvalidDotyposCustomerSourceQuery,
 } from "@deskohub/workspace-rpc/analytics-warehouse";
 import { Effect, Redacted } from "effect";
-import { PreviewBackendUnavailable } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   type DotyposCustomerSourceReadFailure,
   readDotyposCustomerSourceRequest,
   toDotyposCustomerSourceResponse,
-} from "./dotypos-customer-source";
+} from "./dotypos-customer-source-response";
 
 const sourceUrl =
   "https://workspace.example.test/api/analytics-warehouse/dotypos-customers";
@@ -34,11 +31,11 @@ describe("Dotypos customer source HTTP mapping", () => {
     { failure: new DotyposCustomersUnavailable(), status: 502 },
     { failure: new DotyposCustomerSourceUnavailable(), status: 503 },
     { failure: new BackendUnavailable({ reason: "transport" }), status: 503 },
-    {
-      failure: new PreviewBackendUnavailable({ reason: "transport" }),
-      status: 503,
-    },
-  ])("answers $failure._tag with $status", async ({ failure, status }) => {
+    { failure: { _tag: "PreviewBackendUnavailable" } as const, status: 503 },
+  ] satisfies readonly {
+    readonly failure: DotyposCustomerSourceReadFailure;
+    readonly status: number;
+  }[])("answers $failure._tag with $status", async ({ failure, status }) => {
     const response = await respond(failure);
 
     expect(response.status).toBe(status);
