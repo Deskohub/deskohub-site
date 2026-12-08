@@ -511,14 +511,22 @@ Better Auth's public delete endpoint is the only identity-deletion path:
    `CustomerAccountDeletionService.requestDeletion`, which runs in an account
    section with the `present` recheck (the account must exist; a marker from
    an earlier attempt is tolerated) and then:
-   1. persists the `deletionRequestedAt` marker in its own transaction;
-   2. expires the linked Dotypos profile with a fresh ETag, refreshing once
+   1. settles the account's pending saved-card enrollments with Nexi
+      (`SavedCardService.prepareDeletion`); one Nexi hasn't settled fails
+      `enrollment_unresolved` before any marker, since it could still save a
+      card;
+   2. persists the `deletionRequestedAt` marker in its own transaction;
+   3. expires the linked Dotypos profile with a fresh ETag, refreshing once
       on a genuine version conflict; a missing profile counts as done, and an
       uncertain expiration fails so deletion stays retryable;
-   3. destroys the avatar (see [avatar media storage](avatar-media-storage.md));
-   4. tombstones the durable customer account (`deleted_at`), last, so
-      reservations it authored keep their author. A retry keeps the first
-      deletion instant.
+   4. deactivates the account's saved-card contracts at Nexi and re-lists
+      them (`SavedCardService.deactivateAllForDeletion`); a contract still
+      listed fails `unavailable`;
+   5. destroys the avatar (see [avatar media storage](avatar-media-storage.md));
+   6. tombstones the durable customer account (`deleted_at`), last, so
+      reservations it authored keep their author, and in the same
+      transaction ends its open unlimited auto-renewals and marks its saved
+      cards removed. A retry keeps the first deletion instant.
 3. Any retryable provider failure, and a section that can't take the lock
    or find the account (`CustomerAccountAccessError`), throws before Better
    Auth removes the identity rows, so deletion stays retryable. The link row goes by cascade;
