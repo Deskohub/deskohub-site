@@ -66,9 +66,10 @@ export const forwardBetterAuth = Effect.fn("EdgeGateway.forwardBetterAuth")(
               return result;
             }
           );
-          // Better Auth deletes the account after its deletion hook; an
-          // error response means the account is still there.
-          if (result.status < 400) deletedAccountId = accountId;
+          // Reported once the deletion hook tombstoned the account, as the
+          // local deletion schedules the anonymisation, whatever Better Auth
+          // answers afterwards.
+          deletedAccountId = accountId;
           return result;
         },
       }

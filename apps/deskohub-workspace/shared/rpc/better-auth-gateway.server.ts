@@ -73,6 +73,15 @@ const forward = Effect.fnUntraced(
     }
     if (result.personAnonymisation) {
       yield* anonymiseForwardedDeletion(result.personAnonymisation);
+    } else if (
+      url.pathname === "/api/auth/delete-user" &&
+      result.status === 200
+    ) {
+      // A backend older than this deployment deletes without reporting it.
+      yield* Effect.logError(
+        "A forwarded account deletion requested no anonymisation.",
+        { code: "account.deletion.forwarded-anonymisation-missing" }
+      );
     }
     return exchangeResponse(
       request,

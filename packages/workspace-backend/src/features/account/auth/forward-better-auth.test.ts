@@ -152,7 +152,7 @@ const deletedAccountId = Schema.decodeSync(customerAccountIdSchema)(
   "synthetic-deleted-account"
 );
 
-const forwardDeletion = (status: number) =>
+const forwardDeletion = (status: number, tombstoned: boolean) =>
   Effect.runPromise(
     forwardBetterAuth(
       { ...request, pathAndQuery: "/api/auth/delete-user", headers: [] },
@@ -165,7 +165,9 @@ const forwardDeletion = (status: number) =>
           await Effect.runPromise(
             Effect.sleep("1 millis").pipe(
               Effect.andThen(
-                Effect.sync(() => reportAccountDeletion(deletedAccountId))
+                Effect.sync(() => {
+                  if (tombstoned) reportAccountDeletion(deletedAccountId);
+                })
               )
             )
           );
@@ -175,15 +177,17 @@ const forwardDeletion = (status: number) =>
     )
   );
 
-test("requests anonymisation of the account a forwarded deletion deleted", async () => {
-  const deleted = await forwardDeletion(200);
-  expect(deleted.personAnonymisation).toEqual({
-    reason: "deleted-account",
-    accountId: deletedAccountId,
-  });
+test("requests anonymisation of an account the deletion hook tombstoned, whatever Better Auth answers", async () => {
+  for (const status of [200, 500]) {
+    const deleted = await forwardDeletion(status, true);
+    expect(deleted.personAnonymisation).toEqual({
+      reason: "deleted-account",
+      accountId: deletedAccountId,
+    });
+  }
 });
 
-test("requests no anonymisation when Better Auth answers the deletion with an error", async () => {
-  const failed = await forwardDeletion(500);
-  expect(failed).not.toHaveProperty("personAnonymisation");
+test("requests no anonymisation when the deletion hook tombstoned nothing", async () => {
+  const refused = await forwardDeletion(400, false);
+  expect(refused).not.toHaveProperty("personAnonymisation");
 });
