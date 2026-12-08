@@ -82,8 +82,11 @@ const readWebhooksOrigin = (environment: Record<string, string>) =>
     )
   );
 
-test("reads the webhooks service's origin only when it is an https origin", async () => {
+test("reads the webhooks service's origin, counting an empty setting as unset", async () => {
   expect(await readWebhooksOrigin({})).toEqual(Exit.succeed(undefined));
+  expect(await readWebhooksOrigin({ WORKSPACE_WEBHOOKS_ORIGIN: "" })).toEqual(
+    Exit.succeed(undefined)
+  );
   expect(
     await readWebhooksOrigin({
       WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.example.test",

@@ -4,18 +4,24 @@ import {
   passPaymentReturnTargetParam,
 } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import { appendVercelPreviewProtectionBypass } from "@deskohub/workspace-domain/shared/deployment/vercel-preview-protection-bypass";
-import { Config, Effect, Option } from "effect";
+import { Config, Effect, Schema } from "effect";
 import { httpsOriginSchema } from "../../../../shared/env/workspace-env.schema";
 import type { PaymentProvider } from "./payment-provider";
 
 /**
  * The public webhooks service's origin, when the deployment has one;
- * `makeCheckoutCallbackUrls` then points provider notifications at it.
+ * `makeCheckoutCallbackUrls` then points provider notifications at it. An
+ * empty setting counts as unset; any other value that is not an https origin
+ * is a misconfigured host and dies.
  */
-export const checkoutWebhooksOrigin = Effect.map(
-  Config.option(Config.schema(httpsOriginSchema, "WORKSPACE_WEBHOOKS_ORIGIN")),
-  Option.getOrUndefined
-).pipe(Effect.orDie);
+export const checkoutWebhooksOrigin = Effect.gen(function* () {
+  const configured = yield* Config.String("WORKSPACE_WEBHOOKS_ORIGIN").pipe(
+    Config.withDefault("")
+  );
+  return configured.trim()
+    ? yield* Schema.decodeUnknownEffect(httpsOriginSchema)(configured)
+    : undefined;
+}).pipe(Effect.orDie);
 
 /**
  * The URLs a hosted payment calls back and the reservation status page.

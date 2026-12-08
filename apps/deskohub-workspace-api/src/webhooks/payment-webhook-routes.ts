@@ -10,10 +10,12 @@ import type {
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-webhook-processor";
 import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { processNexiWebhookRpc } from "@deskohub/workspace-backend/features/checkout/nexi-webhook-rpc";
+import { flushServerAnalytics } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
+import { readJsonBody } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import type { WebhookReceipt } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
 import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
-import { QueuedCacheInvalidation } from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
+import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import type {
   MockPaymentWebhookRefused,
   NexiWebhookRefused,
@@ -21,13 +23,13 @@ import type {
   WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { webhookRoute } from "./webhook-route";
 
 type RecordedAnalytics = typeof WebhookPaymentAnalytics.Type;
 
 /** A processed delivery: its receipt, its analytics, and the tags it made stale. */
-interface SettledPaymentWebhook {
+interface SettledPaymentDelivery {
   readonly result: {
     readonly result: WebhookReceipt;
     readonly analytics: readonly RecordedAnalytics[];
@@ -36,7 +38,7 @@ interface SettledPaymentWebhook {
 }
 
 /** A refused delivery: why, and the analytics recorded before the refusal. */
-interface RefusedPaymentWebhook {
+interface RefusedPaymentDelivery {
   readonly failure: WebhookFailure;
   readonly eventId?: string | undefined;
   readonly orderId?: string | undefined;
@@ -50,10 +52,10 @@ interface RefusedPaymentWebhook {
 export interface PaymentWebhookSettlement {
   readonly nexi: (
     input: typeof NexiWebhookRequest.Type
-  ) => Effect.Effect<SettledPaymentWebhook, NexiWebhookRefused>;
+  ) => Effect.Effect<SettledPaymentDelivery, NexiWebhookRefused>;
   readonly mock: (
     input: typeof NexiWebhookRequest.Type
-  ) => Effect.Effect<SettledPaymentWebhook, MockPaymentWebhookRefused>;
+  ) => Effect.Effect<SettledPaymentDelivery, MockPaymentWebhookRefused>;
   /** Sends the payment analytics a delivery recorded; never fails. */
   readonly captureAnalytics: (
     events: readonly RecordedAnalytics[]
@@ -77,42 +79,45 @@ const paymentWebhookSettlementLive: PaymentWebhookSettlement = {
     processMockPaymentWebhookRpc(input).pipe(
       Effect.provide(settlementDependencies)
     ),
-  captureAnalytics: capturePaymentAnalytics,
+  // Cloud Run throttles the CPU once the response is sent, so the events are
+  // flushed before it, within the flush's own deadline.
+  captureAnalytics: (events) =>
+    events.length === 0
+      ? Effect.void
+      : Effect.andThen(capturePaymentAnalytics(events), flushServerAnalytics),
   invalidateCache: (tags) =>
     Effect.flatMap(CacheInvalidation, (cache) => cache.invalidate(tags)).pipe(
-      Effect.provide(
-        QueuedCacheInvalidation.pipe(
-          Layer.provide(ConfiguredCloudTasksPublisher)
-        )
-      )
+      Effect.provide(WorkerCacheInvalidation)
     ),
 };
 
-const decodeNotification = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Json)
-);
-
 /**
- * Settles one payment provider's delivery: the body must be JSON, the
- * recorded analytics are sent whether or not the backend refused it, and
- * only a processed delivery's cache tags are queued, since a refusal carries
- * none.
+ * Settles one payment provider's delivery. A body that is not JSON is
+ * rejected, and one that fails to arrive is retried. The recorded analytics
+ * are sent whether or not the backend refused the delivery; a processed
+ * delivery's cache tags are queued here, while the backend queues a refused
+ * one's itself.
  */
 const paymentWebhook =
-  <P extends PaymentProvider, Refused extends RefusedPaymentWebhook>(options: {
+  <P extends PaymentProvider, Refused extends RefusedPaymentDelivery>(options: {
     readonly code: (failure: WebhookFailure) => WebhookErrorCode<P>;
     readonly settle: (
       input: typeof NexiWebhookRequest.Type
-    ) => Effect.Effect<SettledPaymentWebhook, Refused>;
+    ) => Effect.Effect<SettledPaymentDelivery, Refused>;
     readonly settlement: PaymentWebhookSettlement;
   }) =>
   (request: Request) =>
-    Effect.tryPromise(() => request.text()).pipe(
-      Effect.flatMap(decodeNotification),
-      Effect.mapError(() =>
-        paymentWebhookRefusal({
-          errorCode: options.code("parse_failed"),
-          failure: "parse_failed",
+    readJsonBody(request).pipe(
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
+              paymentWebhookRefusal({
+                errorCode: options.code("parse_failed"),
+                failure: "parse_failed",
+              })
+            ),
+          onSome: Effect.succeed,
         })
       ),
       Effect.flatMap((notification) =>

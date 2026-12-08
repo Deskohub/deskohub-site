@@ -7,7 +7,7 @@ import {
 import { Effect, Layer } from "effect";
 import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
-import { collectCacheInvalidation } from "../../shared/cache-invalidation";
+import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import {
   NexiWebhookProcessingError,
@@ -42,11 +42,13 @@ const failureOf = (errorCode: string) =>
   ) ?? "transition_failed";
 
 /**
- * Processes a Nexi notification with the reservation payment handlers.
- * Paid fulfillment and late-payment recovery are queued, not run: the
- * collected messages are published once processing has finished, refused or
- * not, to the `QueuePublisher` the handler runs with. An order kind without a
- * handler here is refused before anything is written.
+ * Processes a Nexi notification with the reservation and pass-purchase
+ * payment handlers. Reservation fulfillment and late-payment recovery are
+ * queued, not run: the collected messages are published once processing has
+ * finished, refused or not, to the `QueuePublisher` the handler runs with.
+ * A processed notification returns its cache tags; a refused one queues them
+ * for the website itself. An order kind without a handler here is refused
+ * before anything is written.
  */
 export const processNexiWebhookRpc = Effect.fnUntraced(function* (
   input: typeof NexiWebhookRequest.Type
@@ -70,7 +72,7 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
       })
     )
   );
-  return yield* collectCacheInvalidation(
+  return yield* collectCacheInvalidationQueuingFailures(
     Effect.gen(function* () {
       const service = yield* NexiWebhookService;
       const result = yield* service.processNotification(input.notification);

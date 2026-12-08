@@ -211,3 +211,19 @@ test("rejects a mock body that is not JSON", async () => {
   });
   expect(settled).toEqual([]);
 });
+
+test("answers a delivery whose body fails to arrive with a retry", async () => {
+  const response = await call(
+    "/webhooks/nexi",
+    serve(paymentWebhookRoutes(settlement), production),
+    {
+      method: "POST",
+      body: new ReadableStream({
+        start: (controller) => controller.error(new Error("connection reset")),
+      }),
+    }
+  );
+
+  expect(response.status).toBe(500);
+  expect(settled).toEqual([]);
+});

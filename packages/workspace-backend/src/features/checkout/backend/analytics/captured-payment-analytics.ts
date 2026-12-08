@@ -11,7 +11,7 @@ import { CheckoutAnalyticsLive } from "./checkout-analytics-live";
  * over `checkoutAnalytics`. A capture failure is logged and never fails the
  * caller.
  */
-export const paymentAnalyticsCapture = <E, R>(
+export const makeCapturePaymentAnalytics = <E, R>(
   checkoutAnalytics: Layer.Layer<CheckoutAnalytics, E, R>
 ) =>
   Effect.fnUntraced(
@@ -57,6 +57,6 @@ export const paymentAnalyticsCapture = <E, R>(
   );
 
 /** Captures recorded payment analytics over the deployment's PostHog project. */
-export const capturePaymentAnalytics = paymentAnalyticsCapture(
+export const capturePaymentAnalytics = makeCapturePaymentAnalytics(
   CheckoutAnalyticsLive
 );
