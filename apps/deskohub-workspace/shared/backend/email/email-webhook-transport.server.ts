@@ -1,12 +1,16 @@
 import "server-only";
 
 import { baseLocale } from "@deskohub/i18n/locale-registry";
+import {
+  type EmailWebhookProvider,
+  emailWebhookRefusal,
+  readEmailWebhookDelivery,
+} from "@deskohub/workspace-backend/shared/backend/email/email-webhook-delivery";
 import type {
   BackendUnavailable,
   EmailWebhookRefused,
 } from "@deskohub/workspace-rpc";
 import { Effect, Option } from "effect";
-import { WebhookRefusal } from "@/shared/backend/service-route";
 import { emailWebhooksBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -15,21 +19,12 @@ import {
 
 export const receiveEmailWebhookOnBackend = Effect.fnUntraced(function* (
   request: Request,
-  provider: "resend" | "posthog"
+  provider: EmailWebhookProvider
 ) {
   const { transport, preview } = yield* emailWebhooksBackend;
   if (transport === "local") return Option.none();
 
-  const prefix = provider === "resend" ? "svix" : "webhook";
-  const body = yield* Effect.tryPromise(() => request.text()).pipe(
-    Effect.orElseSucceed(() => null)
-  );
-  const input = {
-    body,
-    id: request.headers.get(`${prefix}-id`),
-    timestamp: request.headers.get(`${prefix}-timestamp`),
-    signature: request.headers.get(`${prefix}-signature`),
-  };
+  const input = yield* readEmailWebhookDelivery(request, provider);
   return yield* withWorkspaceRpcClient(
     RequestCaller.public(baseLocale),
     preview,
@@ -46,21 +41,8 @@ export const receiveEmailWebhookOnBackend = Effect.fnUntraced(function* (
     provider === "posthog" ? "55 seconds" : undefined
   ).pipe(
     Effect.asSome,
-    Effect.catchTag("EmailWebhookRefused", ({ status, code, logsOnly }) =>
-      Effect.fail(
-        new WebhookRefusal({
-          disposition:
-            status === 500
-              ? { kind: "retry", severity: "error" }
-              : { kind: "rejected", status, severity: "error" },
-          code,
-          publicMessage:
-            code === "posthog_webhook_processing_failed"
-              ? "PostHog webhook processing failed"
-              : undefined,
-          codeVisibility: logsOnly ? "logs-only" : undefined,
-        })
-      )
+    Effect.catchTag("EmailWebhookRefused", (refused) =>
+      Effect.fail(emailWebhookRefusal(refused))
     )
   );
 });
