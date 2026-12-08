@@ -30,6 +30,8 @@ export const webhookRoute = <E>(options: {
 }) =>
   publicRoute({
     method: "POST",
+    // A delivery the provider stops waiting for still finishes its writes.
+    uninterruptible: true,
     path: options.path,
     operation: options.operation,
     failureMessage: options.failureMessage,
@@ -60,6 +62,8 @@ export const webhookRoute = <E>(options: {
  */
 export const publicRoute = <E>(options: {
   readonly method: "GET" | "POST";
+  /** Keep running when the caller disconnects, for work with side effects. */
+  readonly uninterruptible?: boolean;
   readonly path: `/${string}`;
   readonly operation: string;
   readonly failureMessage: string;
@@ -85,5 +89,6 @@ export const publicRoute = <E>(options: {
         )
       ),
       Effect.annotateLogs({ operation: options.operation })
-    )
+    ),
+    { uninterruptible: options.uninterruptible ?? false }
   );
