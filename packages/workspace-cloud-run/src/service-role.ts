@@ -5,5 +5,6 @@ export const WorkspaceServiceRole = Schema.Literals([
   "api",
   "tasks-worker",
   "scheduler-worker",
+  "webhooks",
 ]);
 export type WorkspaceServiceRole = typeof WorkspaceServiceRole.Type;

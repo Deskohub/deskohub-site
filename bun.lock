@@ -355,9 +355,12 @@
       "name": "deskohub-workspace-api",
       "version": "0.1.0",
       "dependencies": {
+        "@deskohub/cloudinary": "workspace:*",
         "@deskohub/google-oidc": "workspace:*",
+        "@deskohub/secret-comparison": "workspace:*",
         "@deskohub/workspace-backend": "workspace:*",
         "@deskohub/workspace-cloud-run": "workspace:*",
+        "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
         "@deskohub/workspace-telemetry": "workspace:*",
         "@effect/platform-node": "4.1.4",
@@ -365,6 +368,7 @@
         "effect": "4.1.4",
       },
       "devDependencies": {
+        "@deskohub/dotypos": "workspace:*",
         "typescript": "npm:@typescript/typescript6@6.0.2",
       },
     },

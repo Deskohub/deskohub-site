@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type Context, Effect, Layer, Logger, References } from "effect";
 
-mock.module("server-only", () => ({}));
-
 const cloudinary = {
   config: mock(() => undefined),
 };

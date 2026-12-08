@@ -46,7 +46,13 @@ const resendConfig = Layer.effect(
   })
 );
 
-const receiveResend = (input: typeof ResendWebhookRequest.Type) =>
+/**
+ * Verifies a Resend delivery report over its exact body and Svix headers and
+ * applies it. A missing configuration or a report a handler could not apply
+ * yet refuses with 500, so Resend delivers it again; any other refusal is a
+ * 400.
+ */
+export const receiveResendWebhook = (input: typeof ResendWebhookRequest.Type) =>
   ingestDeliveryReport(
     signedRequest(input, ["svix-id", "svix-timestamp", "svix-signature"]),
     standaloneDeliveryReportHandlers
@@ -81,7 +87,7 @@ const receiveResend = (input: typeof ResendWebhookRequest.Type) =>
     )
   );
 
-const receivePostHog = Effect.fnUntraced(function* (
+const verifyAndPollPostHog = Effect.fnUntraced(function* (
   input: typeof PostHogEmailWebhookRequest.Type
 ) {
   const secret = yield* Config.Redacted(
@@ -140,18 +146,28 @@ const receivePostHog = Effect.fnUntraced(function* (
     : { status: summary.outcome };
 });
 
+/**
+ * Verifies PostHog's Standard Webhooks signal that some PostHog email status
+ * changed, then polls every pending delivery before answering. Unsigned or
+ * forged signals refuse with 401; a missing configuration, an unreadable body
+ * or a failed poll refuses with 500, so PostHog signals again.
+ */
+export const receivePostHogWebhook = (
+  input: typeof PostHogEmailWebhookRequest.Type
+) =>
+  verifyAndPollPostHog(input).pipe(
+    Effect.mapError((error) =>
+      error instanceof EmailWebhookRefused
+        ? error
+        : new EmailWebhookRefused({
+            status: 500,
+            code: "posthog_webhook_processing_failed",
+            logsOnly: true,
+          })
+    )
+  );
+
 export const EmailWebhookRpcHandlers = EmailWebhookRpcs.toLayer({
-  "EmailWebhooks.receiveResend": receiveResend,
-  "EmailWebhooks.receivePostHog": (input) =>
-    receivePostHog(input).pipe(
-      Effect.mapError((error) =>
-        error instanceof EmailWebhookRefused
-          ? error
-          : new EmailWebhookRefused({
-              status: 500,
-              code: "posthog_webhook_processing_failed",
-              logsOnly: true,
-            })
-      )
-    ),
+  "EmailWebhooks.receiveResend": receiveResendWebhook,
+  "EmailWebhooks.receivePostHog": receivePostHogWebhook,
 });

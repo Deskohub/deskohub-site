@@ -177,6 +177,8 @@ const probeRoutesWith = <E, R>(apiRoutes: Layer.Layer<never, E, R>) =>
         Match.when("api", () => apiRoutes),
         Match.when("tasks-worker", () => Layer.unwrap(taskRoutes)),
         Match.when("scheduler-worker", () => Layer.unwrap(scheduleRoutes)),
+        // The public webhooks service proves its reach through health alone.
+        Match.when("webhooks", () => Layer.empty),
         Match.exhaustive
       );
       return Layer.mergeAll(health, roleRoutes);
