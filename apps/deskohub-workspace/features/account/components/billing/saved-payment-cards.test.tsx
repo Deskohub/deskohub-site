@@ -30,14 +30,6 @@ const locale = "en-US";
 const en = { locale } as const;
 const hostedPage = "https://nexi.invalid/hosted/card-verification";
 
-// The page URL's search params, as Next reads them from the address bar.
-const searchParams = mock(() => new URLSearchParams(window.location.search));
-const navigation = await import("next/navigation");
-mock.module("next/navigation", () => ({
-  ...navigation,
-  useSearchParams: searchParams,
-}));
-
 const startSavedCardEnrollment = mock<
   typeof SavedCardActions.startSavedCardEnrollment
 >(() => Promise.resolve({ data: { hostedPage } }));
@@ -97,18 +89,21 @@ const renderCards = async (cards: Promise<CustomerSavedCards>) => {
     if (status === null) throw new Error("Missing the notice region");
     return status;
   };
-  // Renders the section again, as Next does once the URL's search changes.
-  const rerender = async () => {
-    await act(async () => {
-      rendered.rerender(<SavedPaymentCards cards={cards} locale={locale} />);
-    });
-  };
   const addTile = () =>
     rendered.container.querySelector<HTMLButtonElement>(
       '[data-slot="saved-card-add"]'
     );
   const dialog = () => rendered.queryByRole("dialog");
-  return { view: rendered, notice, addTile, dialog, rerender };
+  return { view: rendered, notice, addTile, dialog };
+};
+
+/** Lets the section's pending animation frames run. */
+const nextFrame = async () => {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+  });
 };
 
 const click = async (element: Element) => {
@@ -306,46 +301,102 @@ describe("SavedPaymentCards adding a card", () => {
 });
 
 describe("SavedPaymentCards returned card verification", () => {
+  const dismissButton = (view: ReturnType<typeof render>) =>
+    view.queryByRole("button", {
+      name: m.accountSavedCardFeedbackDismiss({}, en),
+    });
+
   test.each([
     ["confirmed", m.accountSavedCardFlowConfirmed({}, en)],
     ["pending", m.accountSavedCardFlowPending({}, en)],
     ["cancelled", m.accountSavedCardFlowCancelled({}, en)],
     ["failed", m.accountSavedCardFlowFailed({}, en)],
-  ])("reports a %s verification until dismissed", async (flow, message) => {
-    visitBilling(`?${new URLSearchParams({ cardFlow: flow })}`);
-    const { notice, rerender, view } = await renderCards(loaded([visa]));
+  ])(
+    "reports a %s verification once, dropping it from the URL",
+    async (flow, message) => {
+      visitBilling(`?${new URLSearchParams({ cardFlow: flow })}`);
+      const { notice } = await renderCards(loaded([visa]));
+      await nextFrame();
 
-    expect(notice().textContent).toBe(message);
+      expect(notice().textContent).toBe(message);
+      expect(window.location.pathname).toBe(billingPath);
+      expect(window.location.search).toBe("");
+    }
+  );
 
-    const dismiss = view.getByRole("button", {
-      name: m.accountSavedCardFeedbackDismiss({}, en),
-    });
-    expect(dismiss.getAttribute("type")).toBe("button");
-    await click(dismiss);
+  test("keeps the URL's other parameters and fragment", async () => {
+    visitBilling("?ref=menu&cardFlow=confirmed#payment-methods");
+    await renderCards(loaded([visa]));
+    await nextFrame();
 
-    expect(replaceState).toHaveBeenCalledTimes(1);
     expect(window.location.pathname).toBe(billingPath);
-    expect(window.location.search).toBe("");
-
-    await rerender();
-    expect(notice().textContent).toBe("");
-    expect(
-      view.queryByRole("button", {
-        name: m.accountSavedCardFeedbackDismiss({}, en),
-      })
-    ).toBeNull();
+    expect(window.location.search).toBe("?ref=menu");
+    expect(window.location.hash).toBe("#payment-methods");
   });
 
-  test("ignores an unknown outcome", async () => {
-    visitBilling("?cardFlow=approved");
+  test("clears the report on dismiss", async () => {
+    visitBilling("?cardFlow=confirmed");
     const { notice, view } = await renderCards(loaded([visa]));
+    await nextFrame();
+    const dismiss = dismissButton(view);
+    if (dismiss === null) throw new Error("Missing the dismiss control");
+    expect(dismiss.getAttribute("type")).toBe("button");
+
+    await click(dismiss);
 
     expect(notice().textContent).toBe("");
-    expect(
-      view.queryByRole("button", {
-        name: m.accountSavedCardFeedbackDismiss({}, en),
+    expect(dismissButton(view)).toBeNull();
+    expect(replaceState).toHaveBeenCalledTimes(1);
+  });
+
+  test("clears the report when another card is added", async () => {
+    visitBilling("?cardFlow=failed");
+    const { addTile, notice } = await renderCards(loaded([visa]));
+    await nextFrame();
+    const tile = addTile();
+    if (tile === null) throw new Error("Missing the add tile");
+
+    await click(tile);
+
+    expect(notice().textContent).toBe("");
+    expect(assign.mock.calls).toEqual([[hostedPage]]);
+  });
+
+  test("replaces the report with a removal's, which doesn't bring it back", async () => {
+    visitBilling("?cardFlow=confirmed");
+    const { dialog, notice, view } = await renderCards(loaded([visa]));
+    await nextFrame();
+
+    await click(
+      view.getByRole("button", {
+        name: m.accountBillingRemovePaymentCard({}, en),
       })
-    ).toBeNull();
+    );
+    const confirmation = dialog();
+    if (confirmation === null) throw new Error("The dialog did not open");
+    await click(
+      within(confirmation).getByRole("button", {
+        name: m.accountSavedCardRemoveConfirmAction({}, en),
+      })
+    );
+    expect(notice().textContent).toBe(m.accountSavedCardRemoved({}, en));
+
+    const dismiss = dismissButton(view);
+    if (dismiss === null) throw new Error("Missing the dismiss control");
+    await click(dismiss);
+
+    expect(notice().textContent).toBe("");
+  });
+
+  test("ignores an unknown outcome and leaves the URL alone", async () => {
+    visitBilling("?cardFlow=approved");
+    const { notice, view } = await renderCards(loaded([visa]));
+    await nextFrame();
+
+    expect(notice().textContent).toBe("");
+    expect(dismissButton(view)).toBeNull();
+    expect(window.location.search).toBe("?cardFlow=approved");
+    expect(replaceState).not.toHaveBeenCalled();
   });
 });
 

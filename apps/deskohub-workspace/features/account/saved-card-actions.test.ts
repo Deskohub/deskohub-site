@@ -12,7 +12,10 @@ import {
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { m } from "@/features/i18n";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
-import { fixtureReservationAuthorId as accountId } from "@/shared/testing/workspace-fixtures.test-utils";
+import {
+  fixtureReservationAuthorId as accountId,
+  syntheticDotyposCustomerId,
+} from "@/shared/testing/workspace-fixtures.test-utils";
 
 const revalidatePath = mock(
   (_path: string, _type?: "layout" | "page") => undefined
@@ -33,13 +36,33 @@ const hostedPage = "https://nexi.invalid/hosted/card-verification";
 
 type SavedCards = SavedCardService["Service"];
 type Account = CurrentCustomerAccount["Service"];
+type Standing = Effect.Success<Account["peek"]>;
 
-// The signed-in session each test selects, read only through `requireActive`.
-let requireActive: Account["requireActive"];
+const session = {
+  accountId,
+  email: testEmailAddress("saved-card-holder"),
+  deletionRequested: false,
+  ...testSessionProfile,
+};
+const linked = (
+  reviewMarker: "absent" | "unreadable" = "absent"
+): Standing => ({
+  kind: "linked",
+  account: { accountId, dotyposCustomerId: syntheticDotyposCustomerId() },
+  autoLinked: false,
+  session,
+  reviewMarker,
+});
+
+// The account standing each test selects, read only through `peek`: the
+// actions never claim or resolve a link.
+let peek: Account["peek"];
+const resolve = mock(() => Effect.die("Saved cards never resolve the link"));
 Object.defineProperty(CurrentCustomerAccount, "Live", {
   get: () =>
     Layer.mock(CurrentCustomerAccount, {
-      requireActive: Effect.suspend(() => requireActive),
+      peek: Effect.suspend(() => peek),
+      resolve: Effect.suspend(resolve),
     }),
 });
 
@@ -55,10 +78,15 @@ const savedCardsLayer = Layer.mock(SavedCardService, {
 class SyntheticConfigurationError extends Data.TaggedError(
   "SyntheticConfigurationError"
 ) {}
-/** A service whose construction fails, as with an unreadable configuration. */
+/** A service whose construction fails with a typed error. */
 const unbuildableSavedCards = Layer.effect(
   SavedCardService,
   Effect.fail(new SyntheticConfigurationError())
+);
+/** A service whose construction dies, as invalid Nexi settings do. */
+const misconfiguredSavedCards = Layer.effect(
+  SavedCardService,
+  Effect.die(new Error("Synthetic Nexi configuration defect"))
 );
 let savedCardsLive: Layer.Layer<SavedCardService, SyntheticConfigurationError> =
   savedCardsLayer;
@@ -66,26 +94,75 @@ Object.defineProperty(SavedCardService, "Live", {
   get: () => savedCardsLive,
 });
 
-const activeSession = {
-  accountId,
-  email: testEmailAddress("saved-card-holder"),
-  deletionRequested: false,
-  ...testSessionProfile,
-};
-const unauthenticated = new CustomerAccountAccessError({
-  reason: "unauthenticated",
-});
-const deletionRequested = new CustomerAccountAccessError({
-  reason: "link-required",
-  linkReason: "deletion-requested",
-});
+/** Every standing the actions refuse, with the copy each refusal shows. */
+const refusals = [
+  [
+    "a signed-out session",
+    Effect.succeed({ kind: "signed-out" }),
+    m.accountSessionExpired({}, en),
+  ],
+  [
+    "an unreadable session",
+    Effect.fail(new CustomerAccountAccessError({ reason: "unauthenticated" })),
+    m.accountSessionExpired({}, en),
+  ],
+  [
+    "an unverified email",
+    Effect.succeed({ kind: "unverified" }),
+    m.accountProfileError({}, en),
+  ],
+  [
+    "an account awaiting deletion",
+    Effect.succeed({
+      kind: "deletion-pending",
+      session,
+      reviewMarker: "absent",
+    }),
+    m.accountDeletionPendingError({}, en),
+  ],
+  [
+    "a review account",
+    Effect.succeed({ kind: "review", session }),
+    m.accountProfileError({}, en),
+  ],
+  [
+    "a linked account whose review marker couldn't be read",
+    Effect.succeed(linked("unreadable")),
+    m.accountProfileError({}, en),
+  ],
+  [
+    "an account without a stored link",
+    Effect.succeed({ kind: "unlinked", session, reviewMarker: "absent" }),
+    m.accountProfileError({}, en),
+  ],
+  [
+    "an unavailable account",
+    Effect.succeed({
+      kind: "unavailable",
+      failure: new CustomerAccountAccessError({
+        reason: "link-required",
+        linkReason: "deletion-requested",
+      }),
+      session,
+      reviewMarker: "absent",
+    }),
+    m.accountDeletionPendingError({}, en),
+  ],
+] satisfies ReadonlyArray<readonly [string, Account["peek"], string]>;
+
+/** Defects the action boundary words as unexpected, never as a card failure. */
+const defects = [
+  ["the service dies while building", { layer: misconfiguredSavedCards }],
+  ["the service call dies", { dies: true }],
+] as const;
 
 const { startSavedCardEnrollment, removeSavedCard } = await import(
   "./saved-card-actions"
 );
 
 beforeEach(() => {
-  requireActive = Effect.succeed(activeSession);
+  peek = Effect.succeed(linked());
+  resolve.mockClear();
   savedCardsLive = savedCardsLayer;
   startEnrollment.mockClear();
   startEnrollment.mockImplementation(() => Effect.succeed({ hostedPage }));
@@ -95,11 +172,12 @@ beforeEach(() => {
 });
 
 describe("startSavedCardEnrollment", () => {
-  test("starts an enrollment for the session's account in the action locale", async () => {
+  test("starts an enrollment for the linked account in the action locale", async () => {
     const result = await startSavedCardEnrollment({});
 
     expect(result).toEqual({ data: { hostedPage } });
     expect(startEnrollment.mock.calls).toEqual([[accountId, "en-US"]]);
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   test("ignores its input, so the browser can't choose the account", async () => {
@@ -111,17 +189,10 @@ describe("startSavedCardEnrollment", () => {
     expect(startEnrollment.mock.calls).toEqual([[accountId, "en-US"]]);
   });
 
-  test.each([
-    ["an expired session", unauthenticated, m.accountSessionExpired({}, en)],
-    [
-      "an account awaiting deletion",
-      deletionRequested,
-      m.accountDeletionPendingError({}, en),
-    ],
-  ])(
+  test.each(refusals)(
     "refuses %s without reaching the service",
-    async (_name, refusal, message) => {
-      requireActive = Effect.fail(refusal);
+    async (_name, standing, message) => {
+      peek = standing;
 
       const result = await startSavedCardEnrollment({});
 
@@ -130,9 +201,9 @@ describe("startSavedCardEnrollment", () => {
     }
   );
 
-  test("words a session refusal even when the service can't be built", async () => {
-    requireActive = Effect.fail(unauthenticated);
-    savedCardsLive = unbuildableSavedCards;
+  test("words a refused account even when the service can't be built", async () => {
+    peek = Effect.succeed({ kind: "signed-out" });
+    savedCardsLive = misconfiguredSavedCards;
 
     const result = await startSavedCardEnrollment({});
 
@@ -156,7 +227,7 @@ describe("startSavedCardEnrollment", () => {
     expect(result).toEqual({ serverError: message });
   });
 
-  test("falls back to the generic failure when the service can't be built", async () => {
+  test("falls back to the generic failure when the service fails to build", async () => {
     savedCardsLive = unbuildableSavedCards;
 
     const result = await startSavedCardEnrollment({});
@@ -165,15 +236,34 @@ describe("startSavedCardEnrollment", () => {
       serverError: m.accountSavedCardGenericError({}, en),
     });
   });
+
+  test.each(defects)(
+    "reports an unexpected failure when %s",
+    async (_name, defect) => {
+      if ("layer" in defect) savedCardsLive = defect.layer;
+      else {
+        startEnrollment.mockImplementation(() =>
+          Effect.die(new Error("Synthetic enrollment defect"))
+        );
+      }
+
+      const result = await startSavedCardEnrollment({});
+
+      expect(result).toEqual({
+        serverError: m.actionFailedUnexpectedly({}, en),
+      });
+    }
+  );
 });
 
 describe("removeSavedCard", () => {
-  test("removes the session account's card and revalidates the account pages", async () => {
+  test("removes the linked account's card and revalidates the account pages", async () => {
     const result = await removeSavedCard({ contractId });
 
     expect(result).toEqual({ data: { status: "removed" } });
     expect(removeCard.mock.calls).toEqual([[accountId, contractId]]);
     expect(revalidatePath.mock.calls).toEqual([["/en-US/account", "layout"]]);
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -192,17 +282,10 @@ describe("removeSavedCard", () => {
     }
   );
 
-  test.each([
-    ["an expired session", unauthenticated, m.accountSessionExpired({}, en)],
-    [
-      "an account awaiting deletion",
-      deletionRequested,
-      m.accountDeletionPendingError({}, en),
-    ],
-  ])(
+  test.each(refusals)(
     "refuses %s without reaching the service",
-    async (_name, refusal, message) => {
-      requireActive = Effect.fail(refusal);
+    async (_name, standing, message) => {
+      peek = standing;
 
       const result = await removeSavedCard({ contractId });
 
@@ -212,9 +295,13 @@ describe("removeSavedCard", () => {
     }
   );
 
-  test("words a session refusal even when the service can't be built", async () => {
-    requireActive = Effect.fail(deletionRequested);
-    savedCardsLive = unbuildableSavedCards;
+  test("words a refused account even when the service can't be built", async () => {
+    peek = Effect.succeed({
+      kind: "deletion-pending",
+      session,
+      reviewMarker: "absent",
+    });
+    savedCardsLive = misconfiguredSavedCards;
 
     const result = await removeSavedCard({ contractId });
 
@@ -242,7 +329,7 @@ describe("removeSavedCard", () => {
     }
   );
 
-  test("falls back to the removal failure when the service can't be built", async () => {
+  test("falls back to the removal failure when the service fails to build", async () => {
     savedCardsLive = unbuildableSavedCards;
 
     const result = await removeSavedCard({ contractId });
@@ -252,4 +339,23 @@ describe("removeSavedCard", () => {
     });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
+
+  test.each(defects)(
+    "reports an unexpected failure when %s",
+    async (_name, defect) => {
+      if ("layer" in defect) savedCardsLive = defect.layer;
+      else {
+        removeCard.mockImplementation(() =>
+          Effect.die(new Error("Synthetic removal defect"))
+        );
+      }
+
+      const result = await removeSavedCard({ contractId });
+
+      expect(result).toEqual({
+        serverError: m.actionFailedUnexpectedly({}, en),
+      });
+      expect(revalidatePath).not.toHaveBeenCalled();
+    }
+  );
 });
