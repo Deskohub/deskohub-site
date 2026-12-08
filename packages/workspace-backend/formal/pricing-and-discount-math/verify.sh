@@ -105,6 +105,10 @@ check_fault() {
 echo "Baseline: the properties must pass before any fault."
 run_properties
 
+check_fault "referrer forgets invitees past 19" "never shrinks" \
+  "$domain/referrals/referrer-discount.ts" \
+  'const count = BigInt(eligibleInviteeCount);' \
+  'const count = BigInt(eligibleInviteeCount % 20);'
 check_fault "referrer rounds down" "rounded half up once" \
   "$domain/referrals/referrer-discount.ts" \
   '(2n * exactMinorUnits + denominator) / (2n * denominator)' \
@@ -121,6 +125,16 @@ check_fault "fixed discount exceeds the subtotal" "conserves money" \
   "$backend/discounts/calculator.ts" \
   'Math.min(input.remaining.value, fixedAdjustment.amount.value)' \
   'fixedAdjustment.amount.value'
+check_fault "fixed discount exceeds the subtotal, alone" "fixed amounts alone" \
+  "$backend/discounts/calculator.ts" \
+  'Math.min(input.remaining.value, fixedAdjustment.amount.value)' \
+  'fixedAdjustment.amount.value'
+check_fault "fixed discount exceeds the subtotal, inserted" \
+  "inserting a discount" "$backend/discounts/calculator.ts" \
+  'Math.min(input.remaining.value, fixedAdjustment.amount.value)' \
+  'fixedAdjustment.amount.value'
+check_fault "basis points round down, stacked" "percentages alone" \
+  "$domain/discounts/discount-arithmetic.ts" '+ BigInt(5000)' '+ BigInt(0)'
 check_fault "foreign currency applies" "in order" \
   "$backend/discounts/calculator.ts" \
   'fixedAdjustment.amount.currency !== input.remaining.currency' 'false'
@@ -142,6 +156,9 @@ check_fault "referrer priced before the invitation" "exact remainder" \
 check_fault "invitation recognized on the wrong subtotal" "committed snapshot" \
   "$backend/referrals/referral-benefit-recognition.ts" \
   'application.subtotalBefore.value,' 'application.subtotalAfter.value,'
+check_fault "voucher shows a stale credit" "quoted voucher" \
+  "$backend/discounts/promotion-claim-benefits.ts" \
+  '!moneyEquals(adjustment.amount, input.availableAmount) ||' 'false ||'
 check_fault "quoted voucher refused" "quoted voucher" \
   "$backend/discounts/promotion-claim-benefits.ts" \
   'adjustment.kind !== "fixed" ||' 'adjustment.kind !== "percentage" ||'

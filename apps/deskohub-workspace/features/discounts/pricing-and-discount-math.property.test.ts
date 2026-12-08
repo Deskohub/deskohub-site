@@ -1003,6 +1003,26 @@ describe("voucher admission", () => {
             creditMoney
           )
         ).toBe(false);
+        if (changed !== credit) {
+          // The claim and the credit now agree, but the application still
+          // shows the old credit as its fixed adjustment.
+          const changedMoney = moneyIn(base.unit, changed);
+          const taken = Math.min(quoted.amount.value, changed);
+          expect(
+            admits(
+              {
+                ...quoted,
+                amount: { ...quoted.amount, value: taken },
+                subtotalAfter: {
+                  ...quoted.subtotalAfter,
+                  value: quoted.subtotalBefore.value - taken,
+                },
+              },
+              changedMoney,
+              { ...claim, availableAmount: changedMoney }
+            )
+          ).toBe(false);
+        }
         return undefined;
       },
     });

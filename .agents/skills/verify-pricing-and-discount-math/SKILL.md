@@ -13,7 +13,7 @@ packages/workspace-backend/formal/pricing-and-discount-math/verify.sh
 
 Install the repository dependencies first. A fresh worktree also needs the generated i18n messages (`bun run i18n:compile` in `packages/i18n`) and the Igloohome client (`bun run generate` in `packages/igloohome`), or the tests fail to import them. The runner runs the property tests in `apps/deskohub-workspace/features/discounts/pricing-and-discount-math.property.test.ts` and the covered unit tests through the Workspace `test` script. It takes about 2 seconds. CI runs the property file in the Workspace test shards like any other test.
 
-`verify.sh --faults` shows that the properties can fail. It first requires the properties to pass. Then, once per deliberate fault, it edits a covered product file in place, runs only the property the fault targets (`-t` on its test name), and restores the file. A fault counts as caught only when that property fails with a `Counterexample` line, not on a crash. The mode refuses to start while a covered file has uncommitted changes. It fails with `Expected one match` when a fault's code no longer exists, and rejects unknown arguments. It takes about 5 seconds. Don't run it while a dev server, watcher or other test run reads the covered files, because they see the broken code meanwhile. It restores the files on exit, Ctrl-C, TERM and HUP. If it is killed with SIGKILL, restore them with `git checkout HEAD -- <covered files>` (the `covered` list in `verify.sh`).
+`verify.sh --faults` shows that the properties can fail. It first requires the properties to pass. Then, once per deliberate fault, it edits a covered product file in place, runs only the property the fault targets (`-t` on its test name), and restores the file. A fault counts as caught only when that property fails with a `Counterexample` line, not on a crash. The mode refuses to start while a covered file has uncommitted changes. It fails with `Expected one match` when a fault's code no longer exists, and rejects unknown arguments. It takes about 6 seconds. Don't run it while a dev server, watcher or other test run reads the covered files, because they see the broken code meanwhile. It restores the files on exit, Ctrl-C, TERM and HUP. If it is killed with SIGKILL, restore them with `git checkout HEAD -- <covered files>` (the `covered` list in `verify.sh`).
 
 No verifier runs on this TypeScript, so the check runs the real functions on generated inputs. Most properties compare the result with an exact `BigInt` value or a law that holds for any correct implementation. The stacking-order and referral-pricing properties also compare it with a short reference walk of the pricing rule that reuses `applyBasisPoints` and `calculateReferrerDiscountAmount`, which their own properties check. Each property runs its edge cases first, then seeded random inputs from a fixed seed, so every run sees the same inputs. A property that also states a minimum fails when too few inputs exercised it, for example when the voucher met no remaining subtotal. A failure names the property's test, then `Counterexample <index> (seed <seed>): <input>` with the generated input, then the failed expectation. There is no shrinking. The edge cases keep early counterexamples small.
 
@@ -32,25 +32,25 @@ The policy behind the properties is in `apps/deskohub-workspace/docs/referrals.m
 
 ## Properties and deliberate faults
 
-Amounts are minor units. Each row is one `test` in the property file. The fault is the one `verify.sh --faults` applies to that property. Rows marked "none of its own" have no dedicated fault. The faults of the rows they depend on break them too, but `--faults` doesn't check that.
+Amounts are minor units. Each row is one `test` in the property file. The faults are the ones `verify.sh --faults` applies to that property, and each runs against that property alone. Some faults run against more than one property.
 
 | Property | Promise | Deliberate fault |
 | --- | --- | --- |
 | Referrer formula | The referrer discount for `n` eligible invitees is the exact 1 − 19ⁿ/20ⁿ share of the remaining subtotal, rounded half up once, in the subtotal's currency and exponent, between 0 and the subtotal, and 0 for no invitees. | Rounding down instead of half up. The manual scratch check below rounds each 5% step on its own. |
-| Referrer monotonicity | More invitees or a larger subtotal never gives a smaller referrer discount. | None of its own. |
+| Referrer monotonicity | More invitees or a larger subtotal never gives a smaller referrer discount. | Counting invitees modulo 20, so the 20th invitee lowers the discount. |
 | Exact percentage | The percentage stored in the referrer provenance and the account standing is exactly 100 · (1 − 19ⁿ/20ⁿ), with no trailing zeros. The account rounds it up only when it displays it (`features/referrals/client.ts`). | Keeping trailing zeros. |
 | Basis-point share | A percentage share is the value times basis points over 10,000, rounded half up, within the value, and the whole value at 10,000. | Rounding down. |
 | Stacking conservation | Total discount plus discounted subtotal equals the discountable subtotal. Each application starts from the previous one's subtotal, takes more than 0 and no more than it in the same unit, and leaves exactly the difference. The last one ends at the discounted subtotal. | A fixed discount not capped at the subtotal. Keeping an application that takes 0. |
 | Stacking order | Discounts apply in candidate order on what the earlier ones left: a percentage takes `applyBasisPoints` of it, a fixed amount takes the smaller of itself and it, a fixed amount in another currency or exponent takes nothing, and nothing applies at 0. | Applying a fixed amount in another currency. |
 | Phase composition | Pricing a prefix with `calculateDiscounts` and appending the rest with `appendDiscountCalculation` gives the same quote and applications as pricing all candidates at once, so the phases add up to one sequential price. | The appended phase prices the original subtotal instead of the remainder. |
-| Insertion | Inserting a discount at any position never raises the discounted subtotal. | None of its own. |
-| Fixed-only total | Fixed amounts alone take exactly the smaller of the subtotal and their sum. | None of its own. |
-| Percentage-only bound | Percentages alone leave a price within half a minor unit per discount of the exact product subtotal · Π(1 − bp/10,000). | None of its own. |
+| Insertion | Inserting a discount at any position never raises the discounted subtotal. | A fixed discount not capped at the subtotal. |
+| Fixed-only total | Fixed amounts alone take exactly the smaller of the subtotal and their sum. | A fixed discount not capped at the subtotal. |
+| Percentage-only bound | Percentages alone leave a price within half a minor unit per discount of the exact product subtotal · Π(1 − bp/10,000). | Basis points rounded down. |
 | Consistency check | `isApplicationArithmeticConsistent` refuses an application whose amount, remainder, overdraw, currency or exponent was tampered with. | Allowing an amount larger than the subtotal. |
 | Invalid subtotal | A negative, fractional, NaN, infinite or unsafe-integer subtotal fails with `invalid_discountable_subtotal`. | Skipping the subtotal decode. |
 | Referral pricing | After any base quote, the invitation takes 15% of the base's discounted subtotal first, and the referrer then takes its formula on exactly what the invitation left. A benefit that takes 0 adds no application. The final price is within one minor unit of base · (1 − 15%) · (19/20)ⁿ. | The referrer priced on the base subtotal, before the invitation. |
 | Snapshot recognition | Every priced referral application is recognized from its own committed snapshot. The invitation matches the program rate, and the referrer carries its invitee count and passes `matchesReferrerFormula`. Recognition refuses another customer, an application that differs from its snapshot, and a snapshot whose amount was tampered with (the invitation no longer matches the program, and the referrer no longer passes the formula or a neighbouring count with another amount). | Recognizing the invitation rate on the subtotal after it. |
-| Voucher admission | A voucher priced after other discounts takes exactly the smaller of its credit and the remaining subtotal. Claim admission accepts it while the credit is unchanged, and refuses it when the available credit changed, when the claim promised another credit, when the application takes more than the credit, or when it isn't the fixed credit. | Admission expecting a percentage adjustment. |
+| Voucher admission | A voucher priced after other discounts takes exactly the smaller of its credit and the remaining subtotal. Claim admission accepts it while the credit is unchanged, and refuses it when the available credit changed, when the claim promised another credit, when the application takes more than the credit, when it isn't a fixed adjustment, or when its fixed adjustment shows a credit other than the one available now. | Admission expecting a percentage adjustment. Admission ignoring the adjustment's credit. |
 
 ## Input bounds
 
@@ -70,7 +70,7 @@ Left out: how `discount.service.ts` picks candidates and orders phases. That inc
 
 ## Findings at the sync commit
 
-None. Every property holds at the sync commit, and every deliberate fault is caught by the property it targets.
+None. Every property holds at the sync commit, and every deliberate fault is caught by each property it targets.
 
 ## Scratch check
 
