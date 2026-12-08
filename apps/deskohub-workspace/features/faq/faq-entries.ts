@@ -1,3 +1,4 @@
+import type { FaqOccupancyStats } from "@deskohub/workspace-backend/features/faq/backend/faq-occupancy";
 import { getWorkspaceProductByTier } from "@/features/checkout/product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import {
@@ -6,7 +7,6 @@ import {
 } from "@/features/reservation/routes";
 import { formatMoney } from "@/shared/money/money";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import type { FaqOccupancyStats } from "./backend/faq-occupancy";
 
 /**
  * The pages an answer links through its tags, by unprefixed path. The page

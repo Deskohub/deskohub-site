@@ -1,12 +1,13 @@
-import type {
-  DotyposReservation,
-  DotyposReservationId,
-  DotyposTable,
-  DotyposTableId,
+import {
+  type DotyposReservation,
+  type DotyposReservationId,
+  DotyposService,
+  type DotyposTable,
+  type DotyposTableId,
 } from "@deskohub/dotypos";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Data, Effect, Option, Schema } from "effect";
-import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 
 const coworkTableTagPrefix = "cowork:";
 
@@ -30,6 +31,7 @@ interface FaqOccupancyStatsInput {
   readonly now?: Temporal.Instant;
 }
 
+/** Last complete month's cowork occupancy, as the FAQ quotes it. */
 export interface FaqOccupancyStats {
   readonly averageReservationsPerDay: number;
   readonly coworkSeatCapacity: number;
@@ -73,6 +75,30 @@ export const getFaqOccupancyStats = Effect.fn("getFaqOccupancyStats")(
         Math.round((reservationIds.size / month.days) * 10) / 10,
       coworkSeatCapacity,
     };
+  }
+);
+
+/**
+ * Reads Dotypos tables and the reservations starting in the last complete
+ * Prague month, and derives the FAQ's occupancy stats from them.
+ */
+export const readFaqOccupancyStats = Effect.fn("FaqOccupancy.read")(
+  function* () {
+    const now = Temporal.Now.instant();
+    const month = getPreviousCompleteMonth(now);
+    const dotypos = yield* DotyposService;
+    const [tables, reservations] = yield* Effect.all(
+      [
+        dotypos.getTables(),
+        dotypos.listReservations({
+          startsAtOrAfter: month.startsAt.toString(),
+          startsBefore: month.endsAt.toString(),
+        }),
+      ],
+      { concurrency: "unbounded" }
+    );
+
+    return yield* getFaqOccupancyStats({ now, reservations, tables });
   }
 );
 

@@ -46,6 +46,12 @@ const remoteReservationReads = (
       ).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(CalendarSalesSourceSchema))
       ),
+    officeSeatCapacity: withWorkspaceRpcClient(caller, preview, (client) =>
+      client.officeSeatCapacity()
+    ),
+    faqOccupancy: withWorkspaceRpcClient(caller, preview, (client) =>
+      client.faqOccupancy()
+    ),
   };
 };
 

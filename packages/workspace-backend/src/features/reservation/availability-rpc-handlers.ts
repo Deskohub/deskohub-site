@@ -12,6 +12,8 @@ import {
   ContainerGoogleCalendar,
 } from "../../shared/container-calendar";
 import { ContainerDotypos } from "../../shared/container-dotypos";
+import { readFaqOccupancyStats } from "../faq/backend/faq-occupancy";
+import { readOfficeReservationSeatCapacity } from "../office/backend/office-reservation-capacity";
 import { TeamTableInventory } from "../team-table/backend/team-table-inventory";
 import { AvailabilityClaims } from "./backend/availability-claims";
 import { AdvisoryAvailabilityInventory } from "./backend/availability-inventory";
@@ -173,6 +175,16 @@ export const ReservationAvailabilityRpcHandlers =
           calendar.listLimitations(input)
         ).pipe(
           Effect.provide(limitations),
+          Effect.mapError(() => new ReservationAvailabilityUnavailable())
+        ),
+      "ReservationAvailability.officeSeatCapacity": () =>
+        readOfficeReservationSeatCapacity().pipe(
+          Effect.provide(ContainerDotypos),
+          Effect.mapError(() => new ReservationAvailabilityUnavailable())
+        ),
+      "ReservationAvailability.faqOccupancy": () =>
+        readFaqOccupancyStats().pipe(
+          Effect.provide(ContainerDotypos),
           Effect.mapError(() => new ReservationAvailabilityUnavailable())
         ),
     })
