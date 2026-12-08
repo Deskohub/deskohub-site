@@ -358,6 +358,9 @@ test("reads worker secret versions and plain settings from the deploy job", () =
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
     FIO_QR_PAYMENTS_ENABLED: "true",
     NEXI_API_ORIGIN: "https://nexi.example.test",
+    EMAIL_CAMPAIGN_FROM: "campaigns@example.test",
+    EMAIL_CAMPAIGN_REPLY_TO: "hello@example.test",
+    EMAIL_CAMPAIGN_ADMIN_INBOX: "admin@example.test",
   });
   expect(result.exitCode).toBe(0);
   const config = JSON.parse(result.stdout.toString());
@@ -376,6 +379,9 @@ test("reads worker secret versions and plain settings from the deploy job", () =
   expect(config.backendEnvironment).toEqual({
     FIO_QR_PAYMENTS_ENABLED: "true",
     NEXI_API_ORIGIN: "https://nexi.example.test",
+    EMAIL_CAMPAIGN_FROM: "campaigns@example.test",
+    EMAIL_CAMPAIGN_REPLY_TO: "hello@example.test",
+    EMAIL_CAMPAIGN_ADMIN_INBOX: "admin@example.test",
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
   });
 });

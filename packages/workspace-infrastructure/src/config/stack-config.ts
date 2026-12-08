@@ -215,6 +215,10 @@ const positiveInteger = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,5}$/)
 );
 const flag = Schema.Literals(["true", "false"]);
+// A bare address, as the backend's campaign settings accept it.
+const emailAddress = Schema.String.check(
+  Schema.isPattern(/^[^\s@<>]{1,128}@[^\s@<>]{1,128}$/)
+);
 
 /**
  * Non-secret settings the production API and workers read at use. Keys are
@@ -231,6 +235,10 @@ export const BackendPlainEnvironment = Schema.Struct({
   DOTYPOS_CLIENT_ID: Schema.optionalKey(plainValue),
   DOTYPOS_CLOUD_ID: Schema.optionalKey(plainValue),
   DOTYPOS_EMPLOYEE_ID: Schema.optionalKey(plainValue),
+  // Campaign mail in production needs all three; the backend has no fallback.
+  EMAIL_CAMPAIGN_ADMIN_INBOX: Schema.optionalKey(emailAddress),
+  EMAIL_CAMPAIGN_FROM: Schema.optionalKey(emailAddress),
+  EMAIL_CAMPAIGN_REPLY_TO: Schema.optionalKey(emailAddress),
   FIO_QR_PAYMENTS_ENABLED: Schema.optionalKey(flag),
   GOOGLE_CALENDAR_SALES_ID: Schema.optionalKey(plainValue),
   GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: Schema.optionalKey(plainValue),
