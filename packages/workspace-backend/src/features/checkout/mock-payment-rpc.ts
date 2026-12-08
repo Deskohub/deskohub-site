@@ -7,6 +7,7 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer } from "effect";
+import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import {
@@ -24,7 +25,7 @@ import {
   checkoutPaymentMode,
   paymentSettlementRuntime,
 } from "./checkout-payment-runtime";
-import { encodePublications, webhookAnalytics } from "./nexi-webhook-rpc";
+import { webhookAnalytics } from "./nexi-webhook-rpc";
 
 const mockPaymentsAllowed = checkoutPaymentMode("mock").pipe(
   Effect.map((mode) => mode === "mock"),
@@ -86,10 +87,11 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       return {
         result,
         analytics,
-        publications: yield* encodePublications(publications),
+        publications: [],
       };
     }).pipe(
       Effect.provide(webhook),
+      Effect.tap(() => publishQueuePublications(publications)),
       Effect.catch(
         Effect.fnUntraced(function* (error) {
           if (!(error instanceof MockPaymentWebhookError)) {
@@ -109,12 +111,11 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
                   }),
                 }
               : { failure: "transition_failed" as const };
+          yield* publishQueuePublications(publications).pipe(Effect.ignore);
           return yield* new MockPaymentWebhookRefused({
             ...identity,
             analytics,
-            publications: yield* encodePublications(publications).pipe(
-              Effect.orElseSucceed(() => [])
-            ),
+            publications: [],
           });
         })
       )

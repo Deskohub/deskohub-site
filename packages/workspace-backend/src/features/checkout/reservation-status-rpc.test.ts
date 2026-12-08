@@ -127,7 +127,9 @@ const run = ({
 }) => {
   const authorizations: Authorization[] = [];
   const lookups: unknown[] = [];
-  const seen = { authorizations, lookups, refreshed: 0 };
+  // Stands in for the Cloud Tasks publisher the handler layer binds.
+  const published: QueuePublication[] = [];
+  const seen = { authorizations, lookups, published, refreshed: 0 };
   const rpc = makeRefreshReservationStatusRpc(
     (_input, analytics, publications) =>
       Layer.mergeAll(
@@ -174,7 +176,9 @@ const run = ({
       )
   );
   return rpc(input).pipe(
-    Effect.provide(caller(cookie)),
+    Effect.provide(
+      Layer.merge(caller(cookie), collectQueuePublications(published))
+    ),
     Effect.exit,
     Effect.runPromise,
     (exit) => exit.then((result) => ({ exit: result, seen }))
@@ -187,7 +191,7 @@ const succeeded = <A, E>(exit: Exit.Exit<A, E>) => {
   return exit.value;
 };
 
-test("replays the paid fulfillment, Fio poll wake and late-payment recovery the refresh collected", async () => {
+test("publishes the paid fulfillment, Fio poll wake and late-payment recovery the refresh collected instead of returning them", async () => {
   const { exit, seen } = await run({
     refresh: (publications) =>
       Effect.gen(function* () {
@@ -210,12 +214,13 @@ test("replays the paid fulfillment, Fio poll wake and late-payment recovery the 
   expect(invalidated).toEqual([
     workspaceCacheTag(workspaceCacheTags.reservationRecords),
   ]);
-  expect(result.publications.map(({ topic }) => topic)).toEqual([
+  expect(result.publications).toEqual([]);
+  expect(seen.published.map(({ topic }) => topic)).toEqual([
     "workspace-paid-fulfillment",
     "workspace-fio-account-poll",
     "workspace-late-payment-recovery",
   ]);
-  expect(result.publications[0]?.options.idempotencyKey).toBe(
+  expect(seen.published[0]?.options.idempotencyKey).toBe(
     `paid-fulfillment:${orderId}`
   );
   expect(result.analytics.map(({ kind }) => kind)).toEqual(["completed"]);

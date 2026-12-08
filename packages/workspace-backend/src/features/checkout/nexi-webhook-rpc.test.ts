@@ -17,6 +17,7 @@ import {
 } from "../../db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import type { WebhookEvent } from "../../db/schema";
+import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import type { ICheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
 import type { PaymentAttemptWithOrderKind } from "./backend/repositories/payment-attempt.repository";
@@ -167,12 +168,21 @@ const database = Layer.mergeAll(
   )
 );
 
+// Stands in for the Cloud Tasks publisher the handler layer binds.
+const published: QueuePublication[] = [];
+
 const processNotification = (
   payload: typeof notification | { readonly unexpected: true }
 ) =>
   Effect.runPromiseExit(
     processNexiWebhookRpc({ notification: { ...payload } }).pipe(
-      Effect.provide(Layer.merge(database, syntheticConfig))
+      Effect.provide(
+        Layer.mergeAll(
+          database,
+          syntheticConfig,
+          collectQueuePublications(published)
+        )
+      )
     )
   );
 
@@ -188,6 +198,7 @@ const refusalOf = (exit: Exit.Exit<unknown, unknown>) =>
 beforeEach(() => {
   storedAttempt = null;
   webhookWrites.length = 0;
+  published.length = 0;
 });
 
 test("refuses an order kind without a handler before recording the event", async () => {
@@ -221,6 +232,7 @@ test("returns a processed duplicate as a mutation with nothing to publish", asyn
       invalidated: [],
     })
   );
+  expect(published).toEqual([]);
   expect(webhookWrites).toEqual(["insertReceived"]);
 });
 

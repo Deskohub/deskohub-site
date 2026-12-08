@@ -2,13 +2,13 @@ import { checkoutStatusSnapshotSchema } from "@deskohub/workspace-domain/feature
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
-  CheckoutQueuePublication,
   CheckoutStatusUnavailable,
   type PaymentAnalytics,
   type RefreshReservationStatusRequest,
 } from "@deskohub/workspace-rpc";
 import { Context, Effect, Layer, Schema } from "effect";
 import { Cookies } from "effect/http";
+import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import {
@@ -147,17 +147,12 @@ const encodeStatus = (status: typeof checkoutStatusSnapshotSchema.Type) =>
     Effect.flatMap(Schema.decodeEffect(jsonObject))
   );
 
-/** The collected queue messages in their wire form, for the caller to publish. */
-const encodePublications = (publications: readonly QueuePublication[]) =>
-  Schema.decodeUnknownEffect(Schema.Array(CheckoutQueuePublication))(
-    publications
-  );
-
 /**
  * The status of an order the caller may see: its customer session or its
  * status capability cookie. Refreshing it can finalize a payment; a failed
  * refresh answers the local status. Paid fulfillment, Fio poll wakes and
- * late-payment recoveries come back as publications for Vercel to publish.
+ * late-payment recoveries are published once the refresh has finished, to
+ * the `QueuePublisher` the handler runs with.
  */
 export const makeRefreshReservationStatusRpc = <E, R>(
   services: StatusServices<E, R>
@@ -213,10 +208,11 @@ export const makeRefreshReservationStatusRpc = <E, R>(
           authorized,
           status: yield* encodeStatus(status),
           analytics,
-          publications: yield* encodePublications(publications),
+          publications: [],
         };
       }).pipe(
         Effect.provide(services(input, analytics, publications)),
+        Effect.tap(() => publishQueuePublications(publications)),
         Effect.tapError((cause) =>
           Effect.logError("Checkout status refresh unavailable", { cause })
         ),

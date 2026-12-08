@@ -5,7 +5,6 @@ import {
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
-  CheckoutQueuePublication,
   type ContinueReservationPaymentRequest,
   type PaymentAnalytics,
   PayStateRejected,
@@ -13,6 +12,7 @@ import {
   type WebhookPaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ReferralReleaseGate } from "../referrals/referral-release-gate";
@@ -63,12 +63,6 @@ export const paymentAnalytics = (
     prePaymentOutcome: () => Effect.void,
   };
 };
-
-/** The collected queue messages in their wire form, for the caller to publish. */
-const encodePublications = (publications: readonly QueuePublication[]) =>
-  Schema.decodeUnknownEffect(Schema.Array(CheckoutQueuePublication))(
-    publications
-  );
 
 const runtime = (
   input:
@@ -148,7 +142,7 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
           checkout: { ...result, freshSummary, changedKeys },
           analytics,
           forgetReferral: false,
-          publications: yield* encodePublications(publications),
+          publications: [],
         };
       }
       return {
@@ -156,10 +150,11 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
         analytics,
         forgetReferral:
           input.referralCode !== undefined && referral.value === undefined,
-        publications: yield* encodePublications(publications),
+        publications: [],
       };
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
+      Effect.tap(() => publishQueuePublications(publications)),
       Effect.mapError(() => new PayStateRejected())
     )
   );
@@ -173,11 +168,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
   const publications: QueuePublication[] = [];
   const reservationId = workspaceReservationIdSchema.make(input.orderId);
   const respond = <Checkout>(checkout: Checkout) =>
-    Effect.map(encodePublications(publications), (encoded) => ({
-      checkout,
-      analytics,
-      publications: encoded,
-    }));
+    Effect.succeed({ checkout, analytics, publications: [] });
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const mode = yield* checkoutPaymentMode(input.provider);
@@ -206,6 +197,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
       return yield* respond({ status: "unavailable" as const });
     }).pipe(
       Effect.provide(runtime(input, analytics, publications)),
+      Effect.tap(() => publishQueuePublications(publications)),
       Effect.mapError(() => new PayStateRejected())
     )
   );

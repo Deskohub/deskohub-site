@@ -21,9 +21,9 @@ import {
 } from "../../db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
-import type {
+import {
   QueueMessageSendError,
-  QueuePublication,
+  type QueuePublication,
   QueuePublisher,
 } from "../../shared/backend/queue/queue-publisher";
 import { CacheInvalidation } from "../../shared/cache-invalidation";
@@ -185,19 +185,26 @@ const submitInput: typeof SubmitReservationRequest.Type = {
   documents: { termsAndConditions: document, operatingRules: document },
 };
 
+// Stands in for the Cloud Tasks publisher the handler layer binds.
+let published: QueuePublication[] = [];
+const handlerPublisher = Layer.suspend(() =>
+  collectQueuePublications(published)
+);
+
 const submit = () =>
   Effect.runPromise(
     submitReservationRpc(submitInput).pipe(
-      Effect.provide(Layer.merge(caller, database))
+      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
     )
   );
 
 beforeEach(() => {
   submitOutcome = () => Effect.succeed({ status: "in_progress" });
   forgetsReferral = false;
+  published = [];
 });
 
-test("returns zero-total fulfillment and late-payment recovery for the caller to publish", async () => {
+test("publishes zero-total fulfillment and late-payment recovery itself instead of returning them", async () => {
   submitOutcome = () =>
     Effect.gen(function* () {
       yield* runtime.enqueuePaidFulfillment({ orderId });
@@ -223,7 +230,8 @@ test("returns zero-total fulfillment and late-payment recovery for the caller to
     });
   const response = await submit();
   const { result, invalidated } = response;
-  expect(result.publications).toEqual([
+  expect(result.publications).toEqual([]);
+  expect(published).toEqual([
     {
       topic: "workspace-paid-fulfillment",
       message: { orderId },
@@ -306,7 +314,38 @@ test("encodes a changed price for the wire", async () => {
   });
 });
 
-test("returns a Fio poll wake from a resumed QR payment", async () => {
+test("rejects the submission when its queue messages cannot be published", async () => {
+  submitOutcome = () =>
+    runtime
+      .enqueuePaidFulfillment({ orderId })
+      .pipe(Effect.as({ status: "in_progress" as const }));
+  const attempts: string[] = [];
+  const exit = await Effect.runPromiseExit(
+    submitReservationRpc(submitInput).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          caller,
+          database,
+          Layer.succeed(QueuePublisher, {
+            publish: (publication) =>
+              Effect.suspend(() => {
+                attempts.push(publication.topic);
+                return Effect.fail(
+                  new QueueMessageSendError({ topic: publication.topic })
+                );
+              }),
+          })
+        )
+      )
+    )
+  );
+  expect(exit._tag).toBe("Failure");
+  expect(attempts).toEqual(
+    Array.from({ length: 4 }, () => "workspace-paid-fulfillment")
+  );
+});
+
+test("publishes a Fio poll wake from a resumed QR payment", async () => {
   const input: typeof ContinueReservationPaymentRequest.Type = {
     orderId,
     method: "qr",
@@ -316,18 +355,19 @@ test("returns a Fio poll wake from a resumed QR payment", async () => {
   };
   const { result } = await Effect.runPromise(
     continueReservationPaymentRpc(input).pipe(
-      Effect.provide(Layer.merge(caller, database))
+      Effect.provide(Layer.mergeAll(caller, database, handlerPublisher))
     )
   );
   expect(result).toEqual({
     checkout: { status: "qr_pending" },
     analytics: [],
-    publications: [
-      {
-        topic: "workspace-fio-account-poll",
-        message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
-        options: { idempotencyKey: "delivery-1" },
-      },
-    ],
+    publications: [],
   });
+  expect(published).toEqual([
+    {
+      topic: "workspace-fio-account-poll",
+      message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
+      options: { idempotencyKey: "delivery-1" },
+    },
+  ]);
 });

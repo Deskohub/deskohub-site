@@ -10,6 +10,7 @@ import {
   PayStateRejected,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -76,6 +77,11 @@ const customerAccountRejection = (
     ? "deletion_pending"
     : "unavailable";
 
+/**
+ * The checkout handlers. Queue messages a payment step collects are
+ * published to Cloud Tasks once the step has finished, so none return to the
+ * website.
+ */
 export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
   CheckoutRpcs.of({
     "Checkout.submitReservation": submitReservationRpc,
@@ -234,4 +240,4 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
       );
     }),
   })
-);
+).pipe(Layer.provide(ConfiguredCloudTasksPublisher));
