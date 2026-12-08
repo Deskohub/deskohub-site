@@ -1,15 +1,13 @@
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
-import {
-  type ReservationHoldCleanupSchedule,
-  reservationHoldCleanupScheduleSchema,
-} from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
+import type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import {
   Caller,
   CheckoutRpcs,
   PayStateRejected,
 } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Schema } from "effect";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
@@ -30,7 +28,10 @@ import {
 } from "./mock-payment-rpc";
 import { processNexiWebhookRpc } from "./nexi-webhook-rpc";
 import { paymentReturnDestinationRpc } from "./payment-return-destination-rpc";
-import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
+import {
+  enqueueCollectedHoldCleanup,
+  preparePayStateRuntime,
+} from "./prepare-pay-state-runtime";
 import { preparePaymentRetryRpc } from "./prepare-payment-retry-rpc";
 import { reopenPaymentPageRpc } from "./reopen-payment-page-rpc";
 import {
@@ -76,6 +77,11 @@ const customerAccountRejection = (
     ? "deletion_pending"
     : "unavailable";
 
+/**
+ * The checkout handlers. Queue messages a payment step collects are
+ * published to Cloud Tasks once the step has finished, so none return to the
+ * website.
+ */
 export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
   CheckoutRpcs.of({
     "Checkout.submitReservation": submitReservationRpc,
@@ -142,16 +148,8 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
             )
           ),
           Effect.flatMap((result) =>
-            Effect.all({
-              analytics: Schema.encodeEffect(preparePayStateAnalyticsSchema)(
-                events
-              ),
-              cleanup: Schema.encodeEffect(
-                Schema.Array(reservationHoldCleanupScheduleSchema)
-              )(schedules),
-            }).pipe(
-              Effect.map(({ analytics, cleanup }) => ({
-                ...(cleanup.length > 0 && { cleanup }),
+            Schema.encodeEffect(preparePayStateAnalyticsSchema)(events).pipe(
+              Effect.map((analytics) => ({
                 ...result,
                 ...(analytics.length > 0 && { analytics }),
                 ...(input.referralCode !== undefined &&
@@ -170,6 +168,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
               schedules
             ).pipe(Layer.provideMerge(payableCheckout))
           ),
+          Effect.tap(() => enqueueCollectedHoldCleanup(schedules)),
           Effect.mapError(() => new PayStateRejected())
         )
       );
@@ -234,4 +233,4 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
       );
     }),
   })
-);
+).pipe(Layer.provide(ConfiguredCloudTasksPublisher));

@@ -9,14 +9,17 @@ import {
 import { positiveMoneyCodec } from "@deskohub/workspace-domain/shared/money/money";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import {
-  CheckoutQueuePublication,
   PassCheckoutRefused,
   type PassCheckoutRequests,
   PassesCheckoutRpcs,
   type PaymentAnalytics,
 } from "@deskohub/workspace-rpc";
 import { Duration, Effect, Layer, Option, Schema } from "effect";
-import { collectQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
+import {
+  collectQueuePublications,
+  publishQueuePublications,
+} from "../../shared/backend/queue/collected-queue-publisher";
+import { ConfiguredCloudTasksPublisher } from "../../shared/backend/queue/configured-cloud-tasks-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import {
@@ -79,7 +82,10 @@ import {
 
 type CheckoutRequest = typeof PassCheckoutRequests.reprice.Type;
 
-/** What a payment step leaves for the website to deliver after the call. */
+/**
+ * What a checkout step leaves behind: analytics and fulfillments for the
+ * website to deliver, and queue messages published after the step.
+ */
 type PassPaymentEffects = {
   readonly analytics: (typeof PaymentAnalytics.Type)[];
   readonly publications: QueuePublication[];
@@ -203,18 +209,26 @@ const passCheckoutRuntime = (
     })
   );
 
-/** The collected queue messages in their wire form, for the website to publish. */
-const encodeEffects = (effects: PassPaymentEffects) =>
-  Effect.map(
-    Schema.decodeUnknownEffect(Schema.Array(CheckoutQueuePublication))(
-      effects.publications
-    ),
-    (publications) => ({
-      analytics: effects.analytics,
-      publications,
-      fulfillments: effects.fulfillments,
-    })
-  );
+/**
+ * What the website delivers after a payment step. Its queue messages are
+ * published here once the step has finished, so none are handed back.
+ */
+const websiteEffects = (effects: PassPaymentEffects) => ({
+  analytics: effects.analytics,
+  publications: [],
+  fulfillments: effects.fulfillments,
+});
+
+/**
+ * Publishes the queue messages a step collected once it has finished. A
+ * queue outage must not hold back a paid pass's delivery: with passes to
+ * deliver, a message that cannot be published is logged and the step still
+ * answers with them.
+ */
+const publishStepMessages = (effects: PassPaymentEffects) => {
+  const published = publishQueuePublications(effects.publications);
+  return effects.fulfillments.length > 0 ? Effect.ignore(published) : published;
+};
 
 const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
@@ -275,6 +289,10 @@ const toWireStatus = (status: EntryPackStatus) => {
   };
 };
 
+/**
+ * The pass checkout handlers. Queue messages a step collects are published
+ * to Cloud Tasks once the step has finished, so none return to the website.
+ */
 export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
   PassesCheckoutRpcs.of({
     "PassesCheckout.beginEntryPack": Effect.fnUntraced(function* ({
@@ -303,7 +321,8 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 { release, terms, provider: checkoutProvider },
                 effects
               )
-            )
+            ),
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -354,7 +373,8 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 { release, terms, provider: checkoutProvider },
                 effects
               )
-            )
+            ),
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -383,7 +403,8 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 { release, terms, provider: checkoutProvider },
                 effects
               )
-            )
+            ),
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -430,11 +451,12 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 },
               }),
             });
-            return { checkout, ...(yield* encodeEffects(effects)) };
+            return { checkout, ...websiteEffects(effects) };
           }).pipe(
             Effect.provide(
               passCheckoutRuntime({ release, terms, provider }, effects)
-            )
+            ),
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -451,7 +473,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
             const status = yield* loadEntryPackStatus(orderId(id), viewer);
             return {
               status: toWireStatus(status),
-              ...(yield* encodeEffects(effects)),
+              ...websiteEffects(effects),
             };
           }).pipe(
             Effect.provide(
@@ -471,10 +493,11 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 },
                 effects
               )
-            )
+            ),
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
     }),
   })
-);
+).pipe(Layer.provide(ConfiguredCloudTasksPublisher));

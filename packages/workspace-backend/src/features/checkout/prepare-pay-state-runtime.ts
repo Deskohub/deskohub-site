@@ -30,13 +30,17 @@ import { BookingDeviceConsent } from "../reservation/backend/booking-device-cons
 import { BookingMarketingConsent } from "../reservation/backend/booking-marketing-consent";
 import { OvernightStayReleaseGate } from "../reservation/backend/overnight-stay-release-gate";
 import { ReservationBooking } from "../reservation/backend/reservation-booking.service";
-import { ReservationHolds } from "../reservation/backend/reservation-holds.service";
+import {
+  enqueueReservationHoldCleanup,
+  ReservationHolds,
+} from "../reservation/backend/reservation-holds.service";
 import { WorkspaceReservationRepository } from "../reservation/backend/workspace-reservation.repository";
 import { ReviewSandboxHolds } from "../review-accounts/backend/review-sandbox-holds";
 import { OpenSpaceTableMoves } from "../team-table/backend/open-space-table-moves";
 import { TeamTableHoldClaims } from "../team-table/backend/team-table-hold-claims";
 import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
 import { CheckoutAnalytics } from "./backend/analytics/checkout-analytics.service";
+import { ReservationHoldCleanupScheduleService as QueuedHoldCleanupSchedule } from "./backend/holds/reservation-hold-cleanup-queue.service";
 import { ReservationHoldCleanupScheduleService } from "./backend/holds/reservation-hold-cleanup-scheduler";
 import { WorkspaceTableAssignmentService } from "./backend/reservation/workspace-table-assignment.service";
 import {
@@ -53,6 +57,23 @@ export const collectHoldCleanup = (
         schedules.push(schedule);
       }),
   });
+
+/**
+ * Enqueues the hold cleanups a call collected once it has finished, to the
+ * `QueuePublisher` the caller runs with. A cleanup that cannot be enqueued is
+ * logged, not failed: the reservation-holds sweep still releases the hold.
+ */
+export const enqueueCollectedHoldCleanup = (
+  schedules: readonly ReservationHoldCleanupSchedule[]
+) =>
+  Effect.forEach(schedules, enqueueReservationHoldCleanup, {
+    discard: true,
+  }).pipe(
+    Effect.provide(QueuedHoldCleanupSchedule.Default),
+    catchRecoverableCause(() =>
+      Effect.logWarning("Reservation hold cleanup could not be scheduled")
+    )
+  );
 
 const account = CustomerAccountContactService.Default.pipe(
   Layer.provide(CustomerProfileService.Default),

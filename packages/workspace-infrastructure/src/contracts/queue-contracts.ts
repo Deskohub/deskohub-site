@@ -104,7 +104,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-fio-account-poll",
-    producers: ["tasks-worker"],
+    producers: ["tasks-worker", "api"],
     queueId: "workspace-fio-account-poll",
     handlerPath: "/api/queues/workspace/fio-account-poll",
     transportLifetime: bounded(Duration.hours(24)),

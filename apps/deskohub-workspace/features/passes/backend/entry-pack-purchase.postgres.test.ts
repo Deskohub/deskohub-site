@@ -27,6 +27,8 @@ import { loadEntryPackStatus } from "@deskohub/workspace-backend/features/passes
 import { reconcilePassPurchases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { collectQueuePublications } from "@deskohub/workspace-backend/shared/backend/queue/collected-queue-publisher";
+import type { QueuePublication } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { CustomerPassPurchase } from "@deskohub/workspace-customer-api";
 import { companyRegistrationIdSchema } from "@deskohub/workspace-domain/features/accounting/billing-identity.i18n";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
@@ -1410,6 +1412,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
           attempt.currency,
         ]
       );
+      const published: QueuePublication[] = [];
       const result = await Effect.runPromise(
         processMockPaymentWebhookRpc({
           notification: { eventId: crypto.randomUUID(), paymentId, token },
@@ -1421,7 +1424,8 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
                 ...db.databasePool,
                 maxConnections: 2,
               }),
-              dotypos ? Layer.succeed(DotyposService, dotypos) : Layer.empty
+              dotypos ? Layer.succeed(DotyposService, dotypos) : Layer.empty,
+              collectQueuePublications(published)
             )
           ),
           Effect.provideService(
@@ -1438,6 +1442,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         )
       );
       expect(result.result.result).toMatchObject({ status: "accepted" });
+      expect(result.result.publications).toEqual([]);
       const { rows } = await db.pool.query(
         "select payment_state, fulfillment_state from orders where id = $1",
         [orderId]

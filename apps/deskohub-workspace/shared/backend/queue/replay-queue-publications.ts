@@ -3,9 +3,12 @@ import { type QueuePublication, QueuePublisher } from "./queue-publisher";
 import { VercelQueuePublisher } from "./vercel-queue-publisher";
 
 /**
- * Publishes queue messages a backend call produced but could not send,
- * under their original idempotency keys. A message that still fails after
- * retries fails the caller, so none is dropped silently.
+ * Publishes to Vercel Queues the queue messages a backend call returned
+ * instead of sending, under their original idempotency keys. The Workspace
+ * backend now publishes its own messages to Cloud Tasks and returns none;
+ * this covers a backend revision that still returns them until the Vercel
+ * Queues drain and are retired. A message that still fails after retries
+ * fails the caller, so none is dropped silently.
  */
 export const replayQueuePublications = Effect.fnUntraced(
   function* (publications: readonly QueuePublication[]) {
