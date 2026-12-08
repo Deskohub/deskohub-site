@@ -1,0 +1,89 @@
+import {
+  reportWebhookRefusal,
+  type WebhookReceipt,
+  WebhookRefusal,
+  webhookReceiptBody,
+} from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
+import { Effect } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+/** Provider responses never belong in a shared cache. */
+export const webhookResponseHeaders = { "cache-control": "private, no-store" };
+
+/**
+ * A public provider webhook on the `webhooks` service. The handler gets the
+ * delivery as a web `Request`, so it can verify the signature over the exact
+ * body. A receipt answers 200 with "Webhook received"; a `WebhookRefusal`
+ * answers with its disposition's status, logs at its severity, and warns when
+ * the provider will retry. Any other failure is logged and becomes a 500
+ * with `failureMessage`.
+ */
+export const webhookRoute = <E>(options: {
+  readonly path: `/${string}`;
+  /** Stable, low-cardinality name without IDs, URLs, or payload data. */
+  readonly operation: string;
+  /** Public error of the 500 response for a failure no provider classified. */
+  readonly failureMessage: string;
+  readonly handle: (
+    request: Request
+  ) => Effect.Effect<WebhookReceipt, WebhookRefusal | E>;
+}) =>
+  publicRoute({
+    method: "POST",
+    path: options.path,
+    operation: options.operation,
+    failureMessage: options.failureMessage,
+    handle: (request) =>
+      options.handle(request).pipe(
+        Effect.map((receipt) =>
+          HttpServerResponse.jsonUnsafe(webhookReceiptBody(receipt), {
+            headers: webhookResponseHeaders,
+          })
+        ),
+        Effect.catchIf(
+          (error): error is WebhookRefusal => error instanceof WebhookRefusal,
+          (refusal) =>
+            Effect.map(reportWebhookRefusal(refusal), ({ status, body }) =>
+              HttpServerResponse.jsonUnsafe(body, {
+                status,
+                headers: webhookResponseHeaders,
+              })
+            )
+        )
+      ),
+  });
+
+/**
+ * A route the `webhooks` service serves to the public internet: the handler
+ * authenticates the caller itself. A handler failure is logged and answered
+ * with a 500 carrying `failureMessage`.
+ */
+export const publicRoute = <E>(options: {
+  readonly method: "GET" | "POST";
+  readonly path: `/${string}`;
+  readonly operation: string;
+  readonly failureMessage: string;
+  readonly handle: (
+    request: Request
+  ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E>;
+}) =>
+  HttpRouter.add(
+    options.method,
+    options.path,
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const webRequest = yield* HttpServerRequest.toWeb(request);
+      return yield* options.handle(webRequest);
+    }).pipe(
+      Effect.tapCause((cause) =>
+        Effect.logError(options.failureMessage, cause)
+      ),
+      Effect.orElseSucceed(() =>
+        HttpServerResponse.jsonUnsafe(
+          { error: options.failureMessage },
+          { status: 500, headers: webhookResponseHeaders }
+        )
+      ),
+      Effect.annotateLogs({ operation: options.operation })
+    )
+  );
