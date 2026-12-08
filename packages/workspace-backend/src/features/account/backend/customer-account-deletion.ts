@@ -3,7 +3,7 @@ import type {
   CustomerAccountAccessError,
   CustomerAccountId,
 } from "@deskohub/workspace-domain/features/account/customer-account";
-import { Context, Data, Effect, Layer, Option } from "effect";
+import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
 import {
   type ReservationInviteeStorageError,
@@ -61,18 +61,19 @@ type CustomerAccountDeletionError =
  */
 const retryableDeletionLogFields = (
   failure: CustomerAccountDeletionError
-): Readonly<Record<string, string>> => {
-  if (failure._tag === "SavedCardError") {
-    return { failure: failure._tag, reason: failure.code };
-  }
-  return failure._tag === "CustomerAccountAccessError"
-    ? {
-        failure: failure._tag,
-        reason: failure.reason,
-        ...(failure.cause && { failureCode: failure.cause.code }),
-      }
-    : { failure: failure._tag };
-};
+): Readonly<Record<string, string>> =>
+  Match.value(failure).pipe(
+    Match.tag("CustomerAccountAccessError", (access) => ({
+      failure: access._tag,
+      reason: access.reason,
+      ...(access.cause && { failureCode: access.cause.code }),
+    })),
+    Match.tag("SavedCardError", (savedCards) => ({
+      failure: savedCards._tag,
+      reason: savedCards.code,
+    })),
+    Match.orElse((other) => ({ failure: other._tag }))
+  );
 
 export type CustomerAccountDeletionDependencies = {
   readonly isReviewAccount: (

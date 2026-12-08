@@ -2,6 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupportedLocale } from "@deskohub/i18n/locale-registry";
 import {
   type ExternalAPIError,
+  isNexiRequestRejection,
   type NetworkError,
   type NexiCardContract,
   type NexiContractId,
@@ -20,7 +21,7 @@ import type {
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getProviderOrderAbandonment } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
 import { appendVercelPreviewProtectionBypass } from "@deskohub/workspace-domain/shared/deployment/vercel-preview-protection-bypass";
-import { Context, Data, Duration, Effect, Layer, Result } from "effect";
+import { Context, Data, Duration, Effect, Layer, Match, Result } from "effect";
 import type { CustomerCardEnrollmentRow } from "../../../../db/schema";
 import { deploymentStageConfig } from "../../../../shared/deployment/deployment-stage.config";
 import {
@@ -109,15 +110,6 @@ const failedVerificationResults = new Set([
   "TIMED_OUT",
 ]);
 
-/** Statuses that say nothing about whether Nexi accepted the request. */
-const transientNexiStatuses = [408, 409, 421, 425, 429];
-
-const isTransientNexiFailure = (cause: ExternalAPIError | NetworkError) =>
-  cause._tag === "NetworkError" ||
-  cause.statusCode === undefined ||
-  cause.statusCode >= 500 ||
-  transientNexiStatuses.includes(cause.statusCode);
-
 const unavailable = (cause: unknown) =>
   new SavedCardError({ code: "unavailable", cause });
 
@@ -126,12 +118,16 @@ const unavailable = (cause: unknown) =>
  * failure, including every failed read or deactivation, is `unavailable`.
  */
 const fromHostedPageFailure = (cause: ExternalAPIError | NetworkError) =>
-  isTransientNexiFailure(cause)
-    ? unavailable(cause)
-    : new SavedCardError({ code: "card_failed", cause });
+  isNexiRequestRejection(cause)
+    ? new SavedCardError({ code: "card_failed", cause })
+    : unavailable(cause);
 
-const isNotFound = (cause: ExternalAPIError | NetworkError) =>
-  cause._tag === "ExternalAPIError" && cause.statusCode === 404;
+const isNotFound = Match.type<ExternalAPIError | NetworkError>().pipe(
+  Match.tagsExhaustive({
+    ExternalAPIError: ({ statusCode }) => statusCode === 404,
+    NetworkError: () => false,
+  })
+);
 
 const sha256Hex = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -219,13 +215,30 @@ export const isPastEnrollmentResolutionWindow = (
     startedAt.add(enrollmentResolutionWindow)
   ) >= 0;
 
+type SettledVerdict = Extract<EnrollmentVerdict, { kind: "settled" }>;
+type InconclusiveVerdict = Exclude<EnrollmentVerdict, { kind: "authorized" }>;
+
+const unresolvedVerdict: InconclusiveVerdict = { kind: "unresolved" };
+
+const abandonedVerdict: SettledVerdict = {
+  kind: "settled",
+  state: "failed",
+  failureCode: "enrollment.abandoned",
+};
+
+const expiredVerdict: SettledVerdict = {
+  kind: "settled",
+  state: "failed",
+  failureCode: "enrollment.unresolved",
+};
+
 const unresolvedUnlessExpired = (
   startedAt: Temporal.Instant,
   checkedAt: Temporal.Instant
-): EnrollmentVerdict =>
+): InconclusiveVerdict =>
   isPastEnrollmentResolutionWindow(startedAt, checkedAt)
-    ? { kind: "settled", state: "failed", failureCode: "enrollment.unresolved" }
-    : { kind: "unresolved" };
+    ? expiredVerdict
+    : unresolvedVerdict;
 
 /** The verdict on an order without an authorized or terminal verification. */
 const inactivityVerdict = (
@@ -242,16 +255,13 @@ const inactivityVerdict = (
       capturedAmount: order?.capturedAmount,
     },
   });
-  if (abandonment.state === "abandoned") {
-    return {
-      kind: "settled",
-      state: "failed",
-      failureCode: "enrollment.abandoned",
-    };
-  }
-  return abandonment.state === "deferred"
-    ? { kind: "unresolved" }
-    : unresolvedUnlessExpired(startedAt, checkedAt);
+  return Match.value(abandonment).pipe(
+    Match.discriminatorsExhaustive("state")({
+      abandoned: () => abandonedVerdict,
+      deferred: () => unresolvedVerdict,
+      not_empty: () => unresolvedUnlessExpired(startedAt, checkedAt),
+    })
+  );
 };
 
 /**
@@ -454,6 +464,21 @@ const makeSavedCardService = Effect.gen(function* () {
       stored(repository.confirmEnrollment(enrollmentKey(enrollment)))
     ).pipe(Effect.as("confirmed" as const));
 
+  /** Closes a pending enrollment with a settled verdict, once. */
+  const closePending = (
+    enrollment: CustomerCardEnrollmentRow,
+    settled: SettledVerdict
+  ): Effect.Effect<SavedCardEnrollmentOutcome, SavedCardError> =>
+    enrollment.state === "pending"
+      ? stored(
+          repository.closeEnrollment({
+            ...enrollmentKey(enrollment),
+            state: settled.state,
+            failureCode: settled.failureCode,
+          })
+        ).pipe(Effect.as(settled.state))
+      : Effect.succeed(enrollment.state);
+
   /**
    * Applies Nexi's answer to an enrollment: an authorized verification whose
    * CIT contract Nexi lists confirms it from any state, and a settled
@@ -475,23 +500,25 @@ const makeSavedCardService = Effect.gen(function* () {
         entry.contractId === enrollment.providerContractId &&
         entry.contractType === "CIT"
     );
-    if (verdict.kind === "authorized" && contract) {
-      return saveConfirmedContract(enrollment, contract);
-    }
-    const settled =
-      verdict.kind === "authorized"
-        ? unresolvedUnlessExpired(enrollment.createdAt, checkedAt)
-        : verdict;
-    if (settled.kind !== "settled" || enrollment.state !== "pending") {
-      return Effect.succeed(enrollment.state);
-    }
-    return stored(
-      repository.closeEnrollment({
-        ...enrollmentKey(enrollment),
-        state: settled.state,
-        failureCode: settled.failureCode,
+    const applyInconclusive = (inconclusive: InconclusiveVerdict) =>
+      Match.value(inconclusive).pipe(
+        Match.discriminatorsExhaustive("kind")({
+          settled: (settled) => closePending(enrollment, settled),
+          unresolved: () => Effect.succeed(enrollment.state),
+        })
+      );
+    return Match.value(verdict).pipe(
+      Match.discriminatorsExhaustive("kind")({
+        authorized: () =>
+          contract
+            ? saveConfirmedContract(enrollment, contract)
+            : applyInconclusive(
+                unresolvedUnlessExpired(enrollment.createdAt, checkedAt)
+              ),
+        settled: applyInconclusive,
+        unresolved: applyInconclusive,
       })
-    ).pipe(Effect.as(settled.state));
+    );
   };
 
   /**
