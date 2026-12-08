@@ -21,7 +21,7 @@ import {
 } from "./services/cleanup";
 import type { E2ETelemetryService } from "./services/telemetry";
 import type { WorkspaceE2ETimeouts } from "./timeouts";
-import type { WorkspaceE2ECase } from "./types";
+import type { WorkspaceE2ECase, WorkspaceE2ECaseContext } from "./types";
 
 /** The case's browser session, shared by its body, failure capture, and cleanup. */
 type WorkspaceE2ECaseBrowser = {
@@ -77,6 +77,9 @@ export const runWorkspaceE2ECase = ({
       testCase,
     };
 
+    const openSeparateSession: WorkspaceE2ECaseContext["openSeparateSession"] =
+      (name) => Effect.flatten(openSessionOnFirstUse(`${sessionId}-${name}`));
+
     yield* runE2ECase({
       body: Effect.fn(function* (step: WorkspaceE2EStepRunner) {
         yield* startCaseBrowser(browser).pipe(
@@ -92,8 +95,7 @@ export const runWorkspaceE2ECase = ({
           })
         );
         yield* testCase.execute({
-          openSeparateSession: (name) =>
-            Effect.flatten(openSessionOnFirstUse(`${sessionId}-${name}`)),
+          openSeparateSession,
           openSession: browser.openSession,
           runStep: step,
         });
@@ -103,7 +105,8 @@ export const runWorkspaceE2ECase = ({
         browser,
         timeouts,
         cleanup,
-        datasourceConfig
+        datasourceConfig,
+        openSeparateSession
       ),
       onFailure: (cause) =>
         Effect.suspend(() => {
@@ -192,7 +195,8 @@ const finalizeCaseBrowser = (
   browser: WorkspaceE2ECaseBrowser,
   timeouts: WorkspaceE2ETimeouts,
   cleanup: WorkspaceE2ECleanup,
-  datasourceConfig: DatasourceConfig
+  datasourceConfig: DatasourceConfig,
+  openSeparateSession: WorkspaceE2ECaseContext["openSeparateSession"]
 ): Effect.Effect<void, never, E2EDatabase> =>
   Effect.gen(function* () {
     const failures: unknown[] = [];
@@ -217,6 +221,13 @@ const finalizeCaseBrowser = (
         timeouts
       )
     );
+    const caseCleanup = browser.testCase.cleanup
+      ? collectFinalizerFailure(
+          failures,
+          `${browser.testCase.id} case cleanup`,
+          browser.testCase.cleanup({ openSeparateSession })
+        )
+      : Effect.void;
     // Resolved again, so a browser still opening is waited for within the
     // bound and then closed. Only the bound fails the finalizer: a failed
     // opening or close has nothing left to close.
@@ -232,7 +243,7 @@ const finalizeCaseBrowser = (
         timeouts
       )
     );
-    yield* Effect.all([reservationCleanup, browserClose], {
+    yield* Effect.all([reservationCleanup, caseCleanup, browserClose], {
       concurrency: "unbounded",
       discard: true,
     });

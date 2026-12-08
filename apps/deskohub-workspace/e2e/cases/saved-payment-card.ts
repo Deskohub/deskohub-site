@@ -31,7 +31,9 @@ const expectedCardSuffix = nexiSandboxTestCard.number.slice(-4);
 
 const addCardSelector = '[data-slot="saved-card-add"]';
 const savedCardSelector = '[data-slot="saved-card"]';
-const removeCardSelector = '[data-slot="saved-card-remove"]';
+const removeCardSelector = '[data-slot="saved-card-remove"], button';
+const removeCardHydrationSelector =
+  '[data-slot="saved-card"] [data-slot="saved-card-remove"], [data-slot="saved-card"] button';
 const removeConfirmSelector = '[data-slot="saved-card-remove-confirm"]';
 const noticeStatusSelector = '[data-slot="saved-card-notice"] [role="status"]';
 const emptyStateSelector = '[data-slot="saved-cards-empty"]';
@@ -65,12 +67,9 @@ const removeSavedCardInUi = Effect.fn("E2E.removeSavedCardInUi")(function* ({
   readonly session: E2EBrowserSession;
   readonly timeoutMs: number;
 }) {
-  yield* waitForReactHandler(
-    session,
-    `${savedCardSelector} ${removeCardSelector}`,
-    "onClick",
-    { timeoutMs }
-  );
+  yield* waitForReactHandler(session, removeCardHydrationSelector, "onClick", {
+    timeoutMs,
+  });
 
   yield* session.use("click remove saved card", async (page) => {
     const cardRow = page.locator(savedCardSelector).first();
@@ -111,12 +110,80 @@ export const makeSavedPaymentCardCase = ({
     secret: resolveWorkspaceE2ESessionSigningSecret(environment),
   });
 
+  let seededAccount: WorkspaceE2ECaseLinkedAccount | undefined;
+  let cardEnrollmentStarted = false;
+  let cardRemoved = false;
+
   return {
     checkoutStates: [],
+    // Best-effort fail-fast cleanup run during case-finalization (after
+    // onFailure captures artifacts and outside the case watchdog): if
+    // enrollment started and UI removal did not complete, open a separate
+    // browser session, remove any saved card, and wait for removal to settle.
+    cleanup: Effect.fn("E2E.savedPaymentCardCleanup")(
+      function* ({ openSeparateSession }) {
+        if (!cardEnrollmentStarted || cardRemoved || !seededAccount) return;
+        const account = seededAccount;
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const cleanupSession = yield* Effect.acquireRelease(
+              openSeparateSession("saved-card-cleanup"),
+              (separate) =>
+                separate
+                  .close()
+                  .pipe(
+                    Effect.timeoutOption(timeouts.browserSessionClose),
+                    Effect.ignore
+                  ),
+              { interruptible: true }
+            );
+            yield* identities.signIn(account, {
+              openSession: Effect.succeed(cleanupSession),
+            });
+            yield* openPage(cleanupSession, config, billingUrl, {
+              timeoutMs: timeouts.browserAction,
+            });
+            yield* cleanupSession.use(
+              "wait for saved cards list to settle",
+              async (page) => {
+                await page.locator(savedCardsSettledSelector).first().waitFor({
+                  state: "visible",
+                  timeout: timeouts.browserAction,
+                });
+              }
+            );
+            const hasCard = yield* cleanupSession
+              .use("check leftover saved card", async (page) => {
+                const count = await page.locator(savedCardSelector).count();
+                return count > 0;
+              })
+              .pipe(Effect.orElseSucceed(() => false));
+            if (!hasCard) return;
+            yield* removeSavedCardInUi({
+              session: cleanupSession,
+              timeoutMs: timeouts.browserAction,
+            });
+            yield* cleanupSession.use(
+              "wait for cleanup card removal to settle",
+              async (page) => {
+                await page
+                  .locator(emptyStateSelector)
+                  .filter({ visible: true })
+                  .waitFor({
+                    state: "visible",
+                    timeout: timeouts.browserAction,
+                  });
+              }
+            );
+          })
+        ).pipe(Effect.ignore);
+      },
+      (effect) =>
+        effect.pipe(Effect.timeoutOption(timeouts.cleanupAction), Effect.asVoid)
+    ),
     id: savedPaymentCardCaseId,
     timeoutMs: timeouts.savedPaymentCardCase,
     execute: Effect.fn("E2E.savedPaymentCard")(function* ({
-      openSeparateSession,
       openSession,
       runStep,
     }: WorkspaceE2ECaseContext) {
@@ -126,112 +193,129 @@ export const makeSavedPaymentCardCase = ({
         );
       }
 
-      let seededAccount: WorkspaceE2ECaseLinkedAccount | undefined;
-      let cardEnrollmentStarted = false;
-      let cardRemoved = false;
+      const account = yield* runStep({
+        execute: Effect.gen(function* () {
+          const seeded = yield* identities.seedLinkedAccount(
+            savedPaymentCardRecipientLabel
+          );
+          seededAccount = seeded;
+          yield* identities.signIn(seeded, { openSession });
+          return seeded;
+        }),
+        id: "seed-saved-card-account",
+        timeoutMs: timeouts.datasource,
+      });
 
-      const body = Effect.gen(function* () {
-        const account = yield* runStep({
-          execute: Effect.gen(function* () {
-            const seeded = yield* identities.seedLinkedAccount(
-              savedPaymentCardRecipientLabel
-            );
-            seededAccount = seeded;
-            yield* identities.signIn(seeded, { openSession });
-            return seeded;
-          }),
-          id: "seed-saved-card-account",
-          timeoutMs: timeouts.datasource,
-        });
+      const session = yield* openSession;
 
-        const session = yield* openSession;
-
-        yield* runStep({
-          execute: Effect.gen(function* () {
-            yield* openPage(session, config, billingUrl, {
-              timeoutMs: timeouts.browserNavigation,
-            });
-            yield* session.use(
-              "wait for empty saved cards state",
-              async (page) => {
-                await page
-                  .locator(emptyStateSelector)
-                  .filter({ visible: true })
-                  .waitFor({
-                    state: "visible",
-                    timeout: timeouts.uiTransition,
-                  });
-              }
-            );
-            yield* waitForReactHandler(session, addCardSelector, "onClick", {
-              timeoutMs: timeouts.uiTransition,
-            });
-          }),
-          id: "open-account-billing",
-          timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
-        });
-
-        const hostedPaymentPermit =
-          yield* WorkspaceE2EHostedPaymentPermitService;
-        yield* hostedPaymentPermit.withPermit(
-          "saved-card-enrollment",
-          runStep({
-            execute: Effect.gen(function* () {
-              cardEnrollmentStarted = true;
-              yield* session.use(
-                "start saved card enrollment",
-                async (page) => {
-                  const addButton = page
-                    .locator(addCardSelector)
-                    .filter({ visible: true });
-                  await addButton.waitFor({
-                    state: "visible",
-                    timeout: timeouts.browserAction,
-                  });
-                  await addButton.click({ timeout: timeouts.browserAction });
-                }
-              );
-
-              yield* waitForPageUrl({
-                description: "Nexi hosted card verification page",
-                matches: isNexiHostedPaymentUrl,
-                session,
-                timeoutMs: timeouts.providerTransition,
-              });
-
-              yield* completeNexiHostedPayment({
-                data: {
-                  email: account.email,
-                  name: account.name,
-                },
-                isReturnUrl: (url) =>
-                  isSavedCardBillingUrl(url, config.baseUrl),
-                session,
-                timeouts,
-              });
-
-              yield* waitForPageUrl({
-                description: "Account billing return URL",
-                matches: (url) => isSavedCardBillingUrl(url, config.baseUrl),
-                session,
-                timeoutMs: timeouts.providerTransition,
-              });
-            }),
-            id: "complete-nexi-card-enrollment",
-            timeoutMs: timeouts.hostedPayment,
-          })
-        );
-
-        yield* runStep({
-          execute: session.use(
-            "verify saved card and confirmation notice",
+      yield* runStep({
+        execute: Effect.gen(function* () {
+          yield* openPage(session, config, billingUrl, {
+            timeoutMs: timeouts.browserNavigation,
+          });
+          yield* session.use(
+            "wait for empty saved cards state",
             async (page) => {
-              const status = page.locator(noticeStatusSelector);
-              await expect(status).toContainText(
-                m.accountSavedCardFlowConfirmed({}, localized),
-                { timeout: timeouts.uiTransition }
-              );
+              await page
+                .locator(emptyStateSelector)
+                .filter({ visible: true })
+                .waitFor({
+                  state: "visible",
+                  timeout: timeouts.uiTransition,
+                });
+            }
+          );
+          yield* waitForReactHandler(session, addCardSelector, "onClick", {
+            timeoutMs: timeouts.uiTransition,
+          });
+        }),
+        id: "open-account-billing",
+        timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
+      });
 
+      const hostedPaymentPermit = yield* WorkspaceE2EHostedPaymentPermitService;
+      yield* hostedPaymentPermit.withPermit(
+        "saved-card-enrollment",
+        runStep({
+          execute: Effect.gen(function* () {
+            cardEnrollmentStarted = true;
+            yield* session.use("start saved card enrollment", async (page) => {
+              const addButton = page
+                .locator(addCardSelector)
+                .filter({ visible: true });
+              await addButton.waitFor({
+                state: "visible",
+                timeout: timeouts.browserAction,
+              });
+              await addButton.click({ timeout: timeouts.browserAction });
+            });
+
+            yield* waitForPageUrl({
+              description: "Nexi hosted card verification page",
+              matches: isNexiHostedPaymentUrl,
+              session,
+              timeoutMs: timeouts.providerTransition,
+            });
+
+            yield* completeNexiHostedPayment({
+              data: {
+                email: account.email,
+                name: account.name,
+              },
+              isReturnUrl: (url) => isSavedCardBillingUrl(url, config.baseUrl),
+              session,
+              timeouts,
+            });
+
+            yield* waitForPageUrl({
+              description: "Account billing return URL",
+              matches: (url) => isSavedCardBillingUrl(url, config.baseUrl),
+              session,
+              timeoutMs: timeouts.providerTransition,
+            });
+          }),
+          id: "complete-nexi-card-enrollment",
+          timeoutMs: timeouts.hostedPayment,
+        })
+      );
+
+      yield* runStep({
+        execute: session.use(
+          "verify saved card and confirmation notice",
+          async (page) => {
+            const status = page.locator(noticeStatusSelector);
+            await expect(status).toContainText(
+              m.accountSavedCardFlowConfirmed({}, localized),
+              { timeout: timeouts.uiTransition }
+            );
+
+            const cards = page.locator(savedCardSelector);
+            await expect(cards).toHaveCount(1, {
+              timeout: timeouts.uiTransition,
+            });
+            await expect(cards.first()).toContainText(expectedCardBrand, {
+              timeout: timeouts.browserAction,
+            });
+            await expect(cards.first()).toContainText(expectedCardSuffix, {
+              timeout: timeouts.browserAction,
+            });
+          }
+        ),
+        id: "verify-saved-card-and-notice",
+        timeoutMs: timeouts.uiTransition,
+      });
+
+      yield* runStep({
+        execute: Effect.gen(function* () {
+          yield* session.use("reload billing page", async (page) => {
+            await page.reload({
+              timeout: timeouts.browserNavigation,
+              waitUntil: "domcontentloaded",
+            });
+          });
+          yield* session.use(
+            "verify saved card persists after reload",
+            async (page) => {
               const cards = page.locator(savedCardSelector);
               await expect(cards).toHaveCount(1, {
                 timeout: timeouts.uiTransition,
@@ -243,162 +327,66 @@ export const makeSavedPaymentCardCase = ({
                 timeout: timeouts.browserAction,
               });
             }
-          ),
-          id: "verify-saved-card-and-notice",
-          timeoutMs: timeouts.uiTransition,
-        });
+          );
+        }),
+        id: "verify-saved-card-persists-after-reload",
+        timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
+      });
 
-        yield* runStep({
-          execute: Effect.gen(function* () {
-            yield* session.use("reload billing page", async (page) => {
+      yield* runStep({
+        execute: Effect.gen(function* () {
+          yield* removeSavedCardInUi({
+            session,
+            timeoutMs: timeouts.uiTransition,
+          });
+          yield* session.use(
+            "verify saved card removed notice and empty state",
+            async (page) => {
+              const status = page.locator(noticeStatusSelector);
+              await expect(status).toContainText(
+                m.accountSavedCardRemoved({}, localized),
+                { timeout: timeouts.uiTransition }
+              );
+              await expect(page.locator(savedCardSelector)).toHaveCount(0, {
+                timeout: timeouts.uiTransition,
+              });
+              await expect(
+                page.locator(emptyStateSelector).filter({ visible: true })
+              ).toBeVisible({ timeout: timeouts.uiTransition });
+            }
+          );
+          cardRemoved = true;
+        }),
+        id: "remove-saved-card",
+        timeoutMs: timeouts.uiTransition + timeouts.providerTransition,
+      });
+
+      yield* runStep({
+        execute: Effect.gen(function* () {
+          yield* session.use(
+            "reload billing page after removal",
+            async (page) => {
               await page.reload({
                 timeout: timeouts.browserNavigation,
                 waitUntil: "domcontentloaded",
               });
-            });
-            yield* session.use(
-              "verify saved card persists after reload",
-              async (page) => {
-                const cards = page.locator(savedCardSelector);
-                await expect(cards).toHaveCount(1, {
-                  timeout: timeouts.uiTransition,
-                });
-                await expect(cards.first()).toContainText(expectedCardBrand, {
-                  timeout: timeouts.browserAction,
-                });
-                await expect(cards.first()).toContainText(expectedCardSuffix, {
-                  timeout: timeouts.browserAction,
-                });
-              }
-            );
-          }),
-          id: "verify-saved-card-persists-after-reload",
-          timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
-        });
-
-        yield* runStep({
-          execute: Effect.gen(function* () {
-            yield* removeSavedCardInUi({
-              session,
-              timeoutMs: timeouts.uiTransition,
-            });
-            yield* session.use(
-              "verify saved card removed notice and empty state",
-              async (page) => {
-                const status = page.locator(noticeStatusSelector);
-                await expect(status).toContainText(
-                  m.accountSavedCardRemoved({}, localized),
-                  { timeout: timeouts.uiTransition }
-                );
-                await expect(page.locator(savedCardSelector)).toHaveCount(0, {
-                  timeout: timeouts.uiTransition,
-                });
-                await expect(
-                  page.locator(emptyStateSelector).filter({ visible: true })
-                ).toBeVisible({ timeout: timeouts.uiTransition });
-              }
-            );
-            cardRemoved = true;
-          }),
-          id: "remove-saved-card",
-          timeoutMs: timeouts.uiTransition + timeouts.providerTransition,
-        });
-
-        yield* runStep({
-          execute: Effect.gen(function* () {
-            yield* session.use(
-              "reload billing page after removal",
-              async (page) => {
-                await page.reload({
-                  timeout: timeouts.browserNavigation,
-                  waitUntil: "domcontentloaded",
-                });
-              }
-            );
-            yield* session.use(
-              "verify removed card stays absent after reload",
-              async (page) => {
-                await expect(
-                  page.locator(emptyStateSelector).filter({ visible: true })
-                ).toBeVisible({ timeout: timeouts.uiTransition });
-                await expect(page.locator(savedCardSelector)).toHaveCount(0, {
-                  timeout: timeouts.browserAction,
-                });
-              }
-            );
-          }),
-          id: "verify-removed-card-persists-after-reload",
-          timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
-        });
+            }
+          );
+          yield* session.use(
+            "verify removed card stays absent after reload",
+            async (page) => {
+              await expect(
+                page.locator(emptyStateSelector).filter({ visible: true })
+              ).toBeVisible({ timeout: timeouts.uiTransition });
+              await expect(page.locator(savedCardSelector)).toHaveCount(0, {
+                timeout: timeouts.browserAction,
+              });
+            }
+          );
+        }),
+        id: "verify-removed-card-persists-after-reload",
+        timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
       });
-
-      // Best-effort fail-fast cleanup: if enrollment started and UI removal
-      // did not complete, open a separate browser session so the failing
-      // session stays untouched for onFailure artifact capture, then remove
-      // any saved card and wait for removal to settle before closing.
-      return yield* body.pipe(
-        Effect.ensuring(
-          Effect.gen(function* () {
-            if (!cardEnrollmentStarted || cardRemoved || !seededAccount) return;
-            const account = seededAccount;
-            yield* Effect.scoped(
-              Effect.gen(function* () {
-                const cleanupSession = yield* Effect.acquireRelease(
-                  openSeparateSession("saved-card-cleanup"),
-                  (separate) =>
-                    separate
-                      .close()
-                      .pipe(
-                        Effect.timeoutOption(timeouts.browserSessionClose),
-                        Effect.ignore
-                      )
-                );
-                yield* identities.signIn(account, {
-                  openSession: Effect.succeed(cleanupSession),
-                });
-                yield* openPage(cleanupSession, config, billingUrl, {
-                  timeoutMs: timeouts.browserAction,
-                });
-                yield* cleanupSession.use(
-                  "wait for saved cards list to settle",
-                  async (page) => {
-                    await page
-                      .locator(savedCardsSettledSelector)
-                      .first()
-                      .waitFor({
-                        state: "visible",
-                        timeout: timeouts.browserAction,
-                      });
-                  }
-                );
-                const hasCard = yield* cleanupSession
-                  .use("check leftover saved card", async (page) => {
-                    const count = await page.locator(savedCardSelector).count();
-                    return count > 0;
-                  })
-                  .pipe(Effect.orElseSucceed(() => false));
-                if (!hasCard) return;
-                yield* removeSavedCardInUi({
-                  session: cleanupSession,
-                  timeoutMs: timeouts.browserAction,
-                });
-                yield* cleanupSession.use(
-                  "wait for cleanup card removal to settle",
-                  async (page) => {
-                    await page
-                      .locator(emptyStateSelector)
-                      .filter({ visible: true })
-                      .waitFor({
-                        state: "visible",
-                        timeout: timeouts.browserAction,
-                      });
-                  }
-                );
-              })
-            ).pipe(Effect.ignore);
-          }).pipe(Effect.timeoutOption(timeouts.cleanupAction))
-        )
-      );
     }),
   };
 };
