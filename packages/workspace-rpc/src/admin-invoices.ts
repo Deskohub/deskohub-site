@@ -517,6 +517,7 @@ export class AdminInvoiceReservationCancellationRejected extends Schema.TaggedEr
       "not_found",
       "delivery_in_progress",
       "confirmation_in_progress",
+      "late_payment_recovery_in_progress",
       "invalid_state",
       "cancelled_in_dotypos",
       "pending_payment",

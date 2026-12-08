@@ -188,11 +188,17 @@ export class ReservationAdministrationService extends Context.Service<
           })
           .pipe(
             Effect.mapError((cause) =>
-              cancellationFailed(
-                "claim_failed",
-                "The reservation could not be claimed for cancellation.",
-                cause
-              )
+              cause._tag === "LatePaymentRecoveryProcessingError"
+                ? new ReservationAdministrationError({
+                    code: "not_cancellable",
+                    reason: "late_payment_recovery_in_progress",
+                    message: cause.message,
+                  })
+                : cancellationFailed(
+                    "claim_failed",
+                    "The reservation could not be claimed for cancellation.",
+                    cause
+                  )
             )
           );
         if (!claimed) {

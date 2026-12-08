@@ -68,6 +68,12 @@ import {
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
 import { newestPaymentAttemptIdOf } from "../../checkout/backend/newest-payment-attempt";
+import {
+  type LatePaymentRecoveryProcessingError,
+  type LatePaymentRecoveryRepositoryError,
+  lockRecoveriesForCancellation,
+  refundRecoveriesForCancellation,
+} from "../../checkout/backend/repositories/late-payment-recovery.repository";
 import type { DiscountClaimError } from "../../discounts/errors";
 import { PromotionClaims } from "../../discounts/promotion-claims";
 import {
@@ -481,6 +487,11 @@ export interface IWorkspaceReservationRepository {
   ) => ReturnType<
     IWorkspaceReservationRepository["claimRequestedCancellation"]
   >;
+  /**
+   * An operator's claim also settles the reservation's pending late-payment
+   * recoveries as refunds, and fails with `LatePaymentRecoveryProcessingError`
+   * while a recovery run holds one.
+   */
   readonly claimRequestedCancellation: (input: {
     readonly id: WorkspaceReservationId;
     readonly expectedDotyposReservationId?: DotyposReservationId;
@@ -495,6 +506,8 @@ export interface IWorkspaceReservationRepository {
     WorkspaceReservation | null,
     | DiscountClaimError
     | EffectDrizzleQueryError
+    | LatePaymentRecoveryProcessingError
+    | LatePaymentRecoveryRepositoryError
     | SqlError.SqlError
     | WorkspaceReservationDetailsMalformedError
     | WorkspaceReservationStateError
@@ -1179,9 +1192,16 @@ export class WorkspaceReservationRepository extends Context.Service<
         const claim = transaction(
           Effect.gen(function* () {
             const now = Temporal.Now.instant();
-            if (input.pendingPaymentCancellation) {
+            const operatorCancellation = input.cause === "operator";
+            if (input.pendingPaymentCancellation || operatorCancellation) {
               yield* lockReferralClaimRelease(input.id);
             }
+            // An operator's cancellation stands against a late payment: it
+            // refunds the pending recoveries and waits for one a run holds.
+            // Their rows lock before the reservation's, as settlement's do.
+            const pendingRecoveries = operatorCancellation
+              ? yield* lockRecoveriesForCancellation(input.id)
+              : [];
             const [grant] = yield* lockAccessGrantOfReservation(input.id);
             let beforeState:
               | WorkspaceReservation["reservationState"]
@@ -1221,6 +1241,10 @@ export class WorkspaceReservationRepository extends Context.Service<
                 input.entryPackWithdrawal !== undefined
               );
             }
+            const settledRecoveries = pendingRecoveries.length > 0;
+            if (settledRecoveries) {
+              yield* refundRecoveriesForCancellation(pendingRecoveries, now);
+            }
 
             if (grant && isLiveAccessGrantState(grant.state)) {
               yield* expireAccessGrant(grant.id, now);
@@ -1253,7 +1277,22 @@ export class WorkspaceReservationRepository extends Context.Service<
                   );
               }
             }
-            return yield* decodeWorkspaceReservation(claimed);
+            if (!settledRecoveries) {
+              return yield* decodeWorkspaceReservation(claimed);
+            }
+            // A refund settled on the active attempt records the payment on
+            // the claimed row, so return the row as it now stands.
+            const [current] = yield* db
+              .select()
+              .from(workspaceReservations)
+              .where(eq(workspaceReservations.id, claimed.id))
+              .limit(1);
+            if (!current) {
+              return yield* Effect.die(
+                "The claimed reservation disappeared inside its claim."
+              );
+            }
+            return yield* decodeWorkspaceReservation(current);
           })
         );
         return yield* claim;

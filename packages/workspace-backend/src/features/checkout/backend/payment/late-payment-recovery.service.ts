@@ -37,10 +37,11 @@ import {
   UnpaidHoldRelease,
 } from "../holds/unpaid-hold-release.service";
 import {
+  isOperatorCancelled,
   isReusableHold,
   LatePaymentRecoveryRepository,
+  latePaymentAfterAdministrationCancellationFailureCode,
 } from "../repositories/late-payment-recovery.repository";
-import { administrationForcedPaymentCancellationFailureCode } from "../repositories/payment-lifecycle.repository";
 import {
   formatWorkspaceReservationNote,
   withWorkspaceReservationCapacity,
@@ -112,7 +113,8 @@ const unrecreatableReservationFailureCode = (input: {
 
 /**
  * Why a claimed late payment can only be refunded before any hold work: its
- * attempt was superseded, or an operator force-cancelled the reservation.
+ * attempt was superseded, or an operator cancelled the reservation, with or
+ * without force.
  */
 const unrecoverablePaymentFailureCode = (input: {
   readonly claimed: LatePaymentRecovery;
@@ -123,11 +125,8 @@ const unrecoverablePaymentFailureCode = (input: {
   ) {
     return "late_payment_superseded_attempt";
   }
-  if (
-    input.reservation.failureCode ===
-    administrationForcedPaymentCancellationFailureCode
-  ) {
-    return "late_payment_after_administration_cancellation";
+  if (isOperatorCancelled(input.reservation)) {
+    return latePaymentAfterAdministrationCancellationFailureCode;
   }
   return null;
 };
@@ -390,8 +389,8 @@ export class LatePaymentRecoveryService extends Context.Service<
       });
 
       // Settles the recovery with the replacement, cancelling it again when a
-      // newer reservation or a gone discount wins at settlement, then
-      // fulfills a recovered reservation.
+      // newer reservation, a gone discount or an operator cancellation wins at
+      // settlement, then fulfills a recovered reservation.
       const settleWithReplacement = Effect.fnUntraced(function* (input: {
         readonly paymentAttemptId: PaymentAttemptId;
         readonly reservation: WorkspaceReservation;
@@ -439,6 +438,10 @@ export class LatePaymentRecoveryService extends Context.Service<
                 compensateReplacement("late_payment_discount_unavailable"),
               EntryPackUnavailableError: () =>
                 compensateReplacement("late_payment_entry_pack_unavailable"),
+              LatePaymentRecoveryCancelledError: () =>
+                compensateReplacement(
+                  latePaymentAfterAdministrationCancellationFailureCode
+                ),
             }),
             Effect.catch(
               Effect.fnUntraced(function* (cause) {

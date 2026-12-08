@@ -995,7 +995,10 @@ const mapReservationCancellationFailure = (
   if (cause.code === "not_cancellable") {
     return new CliMutationRejected({
       message: cause.message,
-      ...(cause.reason === "confirmation_stale" && { code: cause.reason }),
+      ...((cause.reason === "confirmation_stale" ||
+        cause.reason === "late_payment_recovery_in_progress") && {
+        code: cause.reason,
+      }),
     });
   }
   return makeServiceUnavailable();

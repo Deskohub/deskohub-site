@@ -574,6 +574,7 @@
   "administrationReservationCancellationErrorDetailsUnavailable": "The current reservation details could not be loaded.",
   "administrationReservationCancellationErrorDotyposFailed": "Dotypos could not cancel the reservation.",
   "administrationReservationCancellationErrorInvalidState": "The reservation cannot be cancelled in its current state.",
+  "administrationReservationCancellationErrorLatePaymentRecoveryInProgress": "Late payment recovery is in progress for this reservation. Try again after it finishes.",
   "administrationReservationCancellationErrorNotFound": "This reservation was not found.",
   "administrationReservationCancellationErrorPendingPayment": "The reservation has a pending payment. Review the payment in Nexi before cancelling.",
   "administrationReservationCancellationErrorRecordFailed": "The completed cancellation could not be recorded.",
