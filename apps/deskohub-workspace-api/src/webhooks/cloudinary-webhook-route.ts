@@ -12,7 +12,7 @@ import {
   workspaceCacheTag,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc/cache-tags";
-import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { Config, Effect, Layer, Redacted } from "effect";
 import { webhookRoute } from "./webhook-route";
 
 /**
@@ -81,20 +81,13 @@ const receiveCloudinaryWebhook = Effect.fn("receiveCloudinaryWebhook")(
 export const cloudinaryWebhookRoute = <E>(
   services: Layer.Layer<CloudinaryWebhookVerifier | QueuePublisher, E>
 ) =>
-  Layer.unwrap(
-    Effect.map(ConfigProvider.ConfigProvider, (configProvider) =>
-      webhookRoute({
-        path: "/webhooks/cloudinary",
-        operation: "cloudinaryWebhook",
-        failureMessage: "Cloudinary webhook processing failed",
-        handle: (request) =>
-          receiveCloudinaryWebhook(request).pipe(
-            Effect.provide(services),
-            Effect.provideService(ConfigProvider.ConfigProvider, configProvider)
-          ),
-      })
-    )
-  );
+  webhookRoute({
+    path: "/webhooks/cloudinary",
+    operation: "cloudinaryWebhook",
+    failureMessage: "Cloudinary webhook processing failed",
+    handle: (request) =>
+      receiveCloudinaryWebhook(request).pipe(Effect.provide(services)),
+  });
 
 /** Cloudinary media notifications, which expire the website's gallery. */
 export const cloudinaryWebhookRoutes = () =>

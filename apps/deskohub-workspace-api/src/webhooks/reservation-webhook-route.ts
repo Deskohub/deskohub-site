@@ -10,7 +10,6 @@ import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cac
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
 import {
   Config,
-  ConfigProvider,
   Context,
   Effect,
   Layer,
@@ -107,23 +106,14 @@ export const reservationWebhookRoutes = (
     unknown
   > = WorkerCacheInvalidation
 ) =>
-  Layer.unwrap(
-    Effect.map(ConfigProvider.ConfigProvider, (configProvider) =>
-      publicRoute({
-        method: "POST",
-        path: "/webhooks/reservation",
-        operation: "dotyposReservationWebhook",
-        failureMessage: "Failed to process reservation webhook",
-        handle: (request) =>
-          handleDelivery(
-            request,
-            Layer.merge(reconciler, cacheInvalidation)
-          ).pipe(
-            Effect.provideService(ConfigProvider.ConfigProvider, configProvider)
-          ),
-      })
-    )
-  );
+  publicRoute({
+    method: "POST",
+    path: "/webhooks/reservation",
+    operation: "dotyposReservationWebhook",
+    failureMessage: "Failed to process reservation webhook",
+    handle: (request) =>
+      handleDelivery(request, Layer.merge(reconciler, cacheInvalidation)),
+  });
 
 const handleDelivery = Effect.fnUntraced(function* (
   request: Request,

@@ -9,7 +9,7 @@ import type {
   DotyposCustomerSourcePage,
   DotyposCustomerSourceRequest,
 } from "@deskohub/workspace-rpc/analytics-warehouse";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { publicRoute } from "./webhook-route";
 
@@ -29,23 +29,16 @@ export type DotyposCustomerSourceRead = (
  * `deskohub-dotypos` skill for the contract.
  */
 export const dotyposCustomerSourceRoute = (read: DotyposCustomerSourceRead) =>
-  Layer.unwrap(
-    Effect.map(ConfigProvider.ConfigProvider, (configProvider) =>
-      publicRoute({
-        method: "GET",
-        path: "/analytics-warehouse/dotypos-customers",
-        operation: "analyticsWarehouseDotyposCustomers",
-        failureMessage: "The Dotypos customer source is unavailable.",
-        handle: (request) =>
-          toDotyposCustomerSourceResponse(
-            read(readDotyposCustomerSourceRequest(request))
-          ).pipe(
-            Effect.map(HttpServerResponse.fromWeb),
-            Effect.provideService(ConfigProvider.ConfigProvider, configProvider)
-          ),
-      })
-    )
-  );
+  publicRoute({
+    method: "GET",
+    path: "/analytics-warehouse/dotypos-customers",
+    operation: "analyticsWarehouseDotyposCustomers",
+    failureMessage: "The Dotypos customer source is unavailable.",
+    handle: (request) =>
+      toDotyposCustomerSourceResponse(
+        read(readDotyposCustomerSourceRequest(request))
+      ).pipe(Effect.map(HttpServerResponse.fromWeb)),
+  });
 
 /** PostHog's warehouse pull of Dotypos customers, over the shared pool. */
 export const analyticsWarehouseRoutes = () =>

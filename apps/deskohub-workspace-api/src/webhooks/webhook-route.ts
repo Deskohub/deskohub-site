@@ -4,7 +4,7 @@ import {
   WebhookRefusal,
   webhookReceiptBody,
 } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
-import { Effect } from "effect";
+import { ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 /** Provider responses never belong in a shared cache. */
@@ -57,8 +57,10 @@ export const webhookRoute = <E>(options: {
 
 /**
  * A route the `webhooks` service serves to the public internet: the handler
- * authenticates the caller itself. A handler failure is logged and answered
- * with a 500 carrying `failureMessage`.
+ * authenticates the caller itself. Handlers read their configuration per
+ * request from the config the service was built with, so a missing setting
+ * fails the request rather than the service's start. A handler failure is
+ * logged and answered with a 500 carrying `failureMessage`.
  */
 export const publicRoute = <E>(options: {
   readonly method: "GET" | "POST";
@@ -71,24 +73,29 @@ export const publicRoute = <E>(options: {
     request: Request
   ) => Effect.Effect<HttpServerResponse.HttpServerResponse, E>;
 }) =>
-  HttpRouter.add(
-    options.method,
-    options.path,
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      const webRequest = yield* HttpServerRequest.toWeb(request);
-      return yield* options.handle(webRequest);
-    }).pipe(
-      Effect.tapCause((cause) =>
-        Effect.logError(options.failureMessage, cause)
-      ),
-      Effect.orElseSucceed(() =>
-        HttpServerResponse.jsonUnsafe(
-          { error: options.failureMessage },
-          { status: 500, headers: webhookResponseHeaders }
-        )
-      ),
-      Effect.annotateLogs({ operation: options.operation })
-    ),
-    { uninterruptible: options.uninterruptible ?? false }
+  Layer.unwrap(
+    Effect.map(ConfigProvider.ConfigProvider, (configProvider) =>
+      HttpRouter.add(
+        options.method,
+        options.path,
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const webRequest = yield* HttpServerRequest.toWeb(request);
+          return yield* options.handle(webRequest);
+        }).pipe(
+          Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
+          Effect.tapCause((cause) =>
+            Effect.logError(options.failureMessage, cause)
+          ),
+          Effect.orElseSucceed(() =>
+            HttpServerResponse.jsonUnsafe(
+              { error: options.failureMessage },
+              { status: 500, headers: webhookResponseHeaders }
+            )
+          ),
+          Effect.annotateLogs({ operation: options.operation })
+        ),
+        { uninterruptible: options.uninterruptible ?? false }
+      )
+    )
   );
