@@ -32,6 +32,7 @@ import {
   requireStackMode,
   requireStackWriter,
 } from "./release/release-writer";
+import { CloudRunDomainMapping } from "./resources/cloud-run-domain-mapping";
 import {
   alertPolicyDeclarations,
   artifactRepositoryProps,
@@ -55,6 +56,7 @@ import {
 } from "./resources/schedule-declarations";
 import {
   apiServiceProps,
+  webhooksServiceProps,
   workerServiceProps,
 } from "./resources/service-declarations";
 import { workloadRuntimeServiceAccount } from "./resources/workload-names";
@@ -244,11 +246,32 @@ export const declareWorkspaceServices = Effect.fn(
     )
   );
 
+  const webhooks = yield* Run.Service(
+    "WorkspaceWebhooks",
+    withSecretGrants(
+      webhooksServiceProps(config, serving.imageDigest),
+      "webhooks",
+      grants
+    )
+  );
+  // Declared only once the deployer is a verified owner of the domain; the
+  // mapping follows the service it routes to.
+  const webhooksDomain =
+    config.webhooksCustomDomain === undefined
+      ? undefined
+      : yield* CloudRunDomainMapping("WebhooksDomainMapping", {
+          project: config.projectId,
+          region: config.region,
+          domain: config.webhooksCustomDomain,
+          routeName: webhooks.serviceId,
+        });
+
   // Invoker grants name the declared services, so they follow them.
   const services = {
     api: apiService,
     "tasks-worker": tasksWorker,
     "scheduler-worker": schedulerWorker,
+    webhooks,
   } satisfies Record<WorkspaceWorkload, typeof apiService>;
   for (const grant of serviceInvokerGrants(config)) {
     yield* IAM.Member(grant.id, {
@@ -263,6 +286,11 @@ export const declareWorkspaceServices = Effect.fn(
     apiLatestReadyRevision: apiService.latestReadyRevision,
     tasksWorkerUri: tasksWorker.uri,
     schedulerWorkerUri: schedulerWorker.uri,
+    webhooksUri: webhooks.uri,
+    // The DNS records the domain's owner must create for the mapping.
+    ...(webhooksDomain === undefined
+      ? {}
+      : { webhooksDnsRecords: webhooksDomain.resourceRecords }),
   };
 });
 

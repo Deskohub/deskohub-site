@@ -15,11 +15,17 @@ const account = (name: string) =>
   );
 
 /**
- * The services that run backend work against the database: the API and both
- * workers, whose queue and schedule handlers read the same store, send the
- * same email and sign the same reservation access links.
+ * The services that run backend work against the database: the API, both
+ * workers and the webhooks service, whose queue, schedule and provider
+ * handlers read the same store, send the same email and sign the same
+ * reservation access links.
  */
-const backendWorkloads = ["api", "tasks-worker", "scheduler-worker"] as const;
+const backendWorkloads = [
+  "api",
+  "tasks-worker",
+  "scheduler-worker",
+  "webhooks",
+] as const;
 
 class CapabilitySigningReferenceMissing extends Data.TaggedError(
   "CapabilitySigningReferenceMissing"
@@ -104,14 +110,18 @@ export const optionalSecrets = [
     environmentVariable: "RESEND_WEBHOOK_SECRET",
     secretId: "workspace-resend-webhook-secret",
     versionVariable: "GCP_PRODUCTION_RESEND_WEBHOOK_SECRET_VERSION",
-    consumers: ["api"],
+    // The API verifies forwarded deliveries; the webhooks service verifies
+    // Resend's own calls.
+    consumers: ["api", "webhooks"],
   },
   {
     environmentVariable: "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
     secretId: "workspace-posthog-email-webhook-signing-secret",
     versionVariable:
       "GCP_PRODUCTION_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION",
-    consumers: ["api"],
+    // The API verifies forwarded deliveries; the webhooks service verifies
+    // PostHog's own calls.
+    consumers: ["api", "webhooks"],
   },
   {
     environmentVariable: "POSTHOG_API_KEY",
@@ -137,8 +147,17 @@ export const optionalSecrets = [
     environmentVariable: "ANALYTICS_WAREHOUSE_SOURCE_TOKEN",
     secretId: "workspace-analytics-warehouse-source-token",
     versionVariable: "GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION",
-    // Only the API serves the analytics warehouse source RPC.
-    consumers: ["api"],
+    // The API serves the source RPC; the webhooks service serves the
+    // warehouse's direct pull.
+    consumers: ["api", "webhooks"],
+  },
+  {
+    environmentVariable: "DOTYPOS_RESERVATION_WEBHOOK_SECRET",
+    secretId: "workspace-dotypos-reservation-webhook-secret",
+    versionVariable:
+      "GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION",
+    // Only the webhooks service receives Dotypos reservation notifications.
+    consumers: ["webhooks"],
   },
 ] as const;
 
@@ -199,6 +218,10 @@ interface ProductionInputs {
   readonly reviewAccountCredentialsVersion?: string | undefined;
   readonly emailApiKeyVersion?: string | undefined;
   readonly cacheInvalidationEnabled?: boolean | undefined;
+  /** The hostname mapped to the webhooks service; unset maps none. */
+  readonly webhooksCustomDomain?: string | undefined;
+  /** The origin providers call, once it serves TLS; unset advertises none. */
+  readonly webhooksOrigin?: string | undefined;
   readonly capabilitiesTransport?: string | undefined;
   readonly reservationAccessVersion?: string | undefined;
   readonly optionalSecretVersions?: Partial<Record<OptionalSecret, string>>;
@@ -250,6 +273,7 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
         frontendInvoker: account("frontend"),
         tasksWorkerRuntime: account("tasks-worker"),
         schedulerWorkerRuntime: account("scheduler-worker"),
+        webhooksRuntime: account("webhooks"),
         tasksInvoker: account("tasks-invoker"),
         schedulerInvoker: account("scheduler-invoker"),
         mobileUpdatesPublisher: account("mobile-publisher"),
@@ -321,18 +345,28 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
       capacity: {
         apiMaxInstances: 5,
         workerMaxInstances: 1,
+        webhooksMaxInstances: 3,
         queueMaxConcurrentDispatches: 1,
         queueMaxDispatchesPerSecond: 1,
       },
       schedulesEnabled: true,
       alertNotificationChannels: inputs.alertChannels,
     };
-    const backendConfig = inputs.cacheInvalidationEnabled
+    const invalidationConfig = inputs.cacheInvalidationEnabled
       ? {
           ...config,
           cacheInvalidationFrontendOrigin: "https://workspace.deskohub.cz",
         }
       : config;
+    const backendConfig = {
+      ...invalidationConfig,
+      ...(inputs.webhooksCustomDomain
+        ? { webhooksCustomDomain: inputs.webhooksCustomDomain }
+        : {}),
+      ...(inputs.webhooksOrigin
+        ? { webhooksOrigin: inputs.webhooksOrigin }
+        : {}),
+    };
     const backendEnvironment =
       accountingKey === undefined
         ? { ...inputs.backendEnvironment }
@@ -394,6 +428,9 @@ if (import.meta.main) {
     cacheInvalidationEnabled:
       process.env.WORKSPACE_CACHE_INVALIDATION_ENABLED === "true",
     reservationAccessVersion,
+    webhooksCustomDomain:
+      process.env.WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN || undefined,
+    webhooksOrigin: process.env.WORKSPACE_WEBHOOKS_ORIGIN || undefined,
     capabilitiesTransport: process.env.WORKSPACE_CAPABILITIES_TRANSPORT,
     stateBucket: required("GCP_PRODUCTION_STATE_BUCKET"),
     databaseVersion: required("GCP_PRODUCTION_DATABASE_URL_VERSION"),

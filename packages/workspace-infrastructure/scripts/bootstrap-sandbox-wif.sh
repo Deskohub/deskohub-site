@@ -262,7 +262,7 @@ update_project_labels() {
   }
 }
 deployer="$(sa_email workspace-deployer)"
-runtime_accounts=(workspace-api workspace-tasks-worker workspace-scheduler-worker)
+runtime_accounts=(workspace-api workspace-tasks-worker workspace-scheduler-worker workspace-webhooks)
 invoker_accounts=(workspace-tasks-invoker workspace-scheduler-invoker)
 publisher_account=workspace-mobile-publisher
 frontend_account=workspace-frontend-preview

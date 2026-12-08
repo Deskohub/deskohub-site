@@ -81,7 +81,10 @@ export interface TrafficReadback {
   readonly trafficGeneration: number | null;
 }
 
-/** The workers that run the serving release's image beside the API service. */
+/**
+ * The services that run the serving release's image beside the API service:
+ * both private workers and the public webhooks service.
+ */
 export type ReleaseWorker = Exclude<WorkspaceWorkload, "api">;
 
 /**

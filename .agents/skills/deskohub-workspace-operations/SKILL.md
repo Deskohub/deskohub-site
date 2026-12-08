@@ -1,6 +1,6 @@
 ---
 name: deskohub-workspace-operations
-description: Workspace production diagnostics, logs, redaction, PostHog, Cloudinary, or Dotypos incidents; shared issue pool, incident dispatcher or worker; PostHog campaign email setup, webhook, status cron, or fallback; migrations, deployments, releases, preview databases.
+description: Workspace production diagnostics, logs, redaction, PostHog, Cloudinary, or Dotypos incidents; shared issue pool, incident dispatcher or worker; PostHog campaign email setup, webhook, status cron, or fallback; migrations, deployments, releases, preview databases; workspace-webhooks Cloud Run service, public invoker, webhooks custom domain, domain mapping, provider webhook URL cutover.
 ---
 
 # Deskohub Workspace operations
@@ -9,6 +9,7 @@ Read the reference for the active operation:
 
 - Production diagnostics, log inspection, redaction, or provider incidents: [references/diagnostics.md](references/diagnostics.md).
 - Schema migrations, production database changes, deployments, releases, or preview databases: [references/database-and-releases.md](references/database-and-releases.md).
+- The public `workspace-webhooks` Cloud Run service, its custom domain mapping, owner setup, or moving provider webhook URLs off Vercel: [references/webhooks-service.md](references/webhooks-service.md).
 - Backend preview pilot, Cloud Run tags, generation binding, live VS#1 proof, and teardown: [references/backend-preview-pilot.md](references/backend-preview-pilot.md).
 - PostHog campaign email: sender channel, DNS, secret key, webhook destination, status cron, sending limits, or fallback to Resend: [references/posthog-email-delivery.md](references/posthog-email-delivery.md).
 - A scheduled PostHog incident dispatcher pass: [references/posthog-agent-dispatcher.md](references/posthog-agent-dispatcher.md).

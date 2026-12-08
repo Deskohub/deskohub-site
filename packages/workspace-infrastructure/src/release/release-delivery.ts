@@ -188,6 +188,7 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
     const workers = {
       "tasks-worker": readbackOf("tasks-worker"),
       "scheduler-worker": readbackOf("scheduler-worker"),
+      webhooks: readbackOf("webhooks"),
     } satisfies Record<ReleaseWorker, TrafficReadback>;
     const now = yield* DateTime.now;
     return yield* runLockedReleaseStep((record) =>

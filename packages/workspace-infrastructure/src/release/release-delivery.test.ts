@@ -326,7 +326,8 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
         workload === "tasks-worker"
           ? (options.tasksWorkerIngress ?? "INGRESS_TRAFFIC_ALL")
           : "INGRESS_TRAFFIC_ALL",
-      invokerIamDisabled: false,
+      // Only the public webhooks service runs without the invoker check.
+      invokerIamDisabled: workload === "webhooks",
       terminalConditionState: "CONDITION_SUCCEEDED",
       reconciling: faults.reconciling === true,
       traffic: [{ revision: `${workload}-00001`, percent: 100 }],
@@ -893,7 +894,7 @@ describe("fenced release delivery", () => {
     );
     expect(errorOf(result.exit)).toMatchObject({
       _tag: "ReleaseRecordLost",
-      liveWorkloads: ["api", "tasks-worker", "scheduler-worker"],
+      liveWorkloads: ["api", "tasks-worker", "scheduler-worker", "webhooks"],
     });
     expect(result.record).toEqual(emptyReleaseRecord);
   });
