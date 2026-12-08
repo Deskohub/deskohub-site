@@ -2,9 +2,9 @@ import { ProviderRetryPolicy } from "@deskohub/provider-request";
 import type { Duration } from "effect";
 
 /**
- * Nexi reads retry transient failures with a jittered exponential backoff
- * from 100 ms, at most three times. Hosted payment page creation has no
- * idempotency key, so it runs once.
+ * Nexi reads and contract deactivation retry transient failures with a
+ * jittered exponential backoff from 100 ms, at most three times. Hosted
+ * payment page creation has no idempotency key, so it runs once.
  */
 export const nexiRetryPolicy = ProviderRetryPolicy.make({
   label: "Nexi",

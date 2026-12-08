@@ -14,24 +14,32 @@ export type ErrorResponse = { readonly "errors"?: ReadonlyArray<{ readonly "code
 export const ErrorResponse = Schema.Struct({ "errors": Schema.optionalKey(Schema.Array(Schema.Struct({ "code": Schema.optionalKey(Schema.String), "description": Schema.optionalKey(Schema.String) }))), "error": Schema.optionalKey(Schema.String), "message": Schema.optionalKey(Schema.String), "status": Schema.optionalKey(Schema.Int) }).annotate({ "identifier": "ErrorResponse" })
 export type CustomerInfo = { readonly "cardHolderName": string, readonly "cardHolderEmail"?: string, readonly "mobilePhoneCountryCode"?: string, readonly "mobilePhone"?: string }
 export const CustomerInfo = Schema.Struct({ "cardHolderName": Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" })), "cardHolderEmail": Schema.optionalKey(Schema.String.annotate({ "format": "email" })), "mobilePhoneCountryCode": Schema.optionalKey(Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" }))), "mobilePhone": Schema.optionalKey(Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" }))) }).annotate({ "identifier": "CustomerInfo" })
-export type PaymentSession = { readonly "amount": string, readonly "language": "ITA" | "ENG" | "SPA" | "FRA" | "DEU" | "RUS" | "POR" | "JPN" | "ARA" | "ZHA" | "ELL" | "SLV" | "CZE" | "SLK" | "HUN" | "RON" | "POL" | "HRV" | "BOS", readonly "resultUrl"?: string, readonly "cancelUrl"?: string, readonly "notificationUrl": string, readonly "paymentService"?: "CARDS", readonly "captureType"?: "IMPLICIT", readonly "actionType"?: "PAY" | "VERIFY" | "PURCHASE" | "PREAUTH" }
-export const PaymentSession = Schema.Struct({ "amount": Schema.String.annotate({ "description": "Amount of the first payment in smallest currency unit." }).check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" })), "language": Schema.Literals(["ITA", "ENG", "SPA", "FRA", "DEU", "RUS", "POR", "JPN", "ARA", "ZHA", "ELL", "SLV", "CZE", "SLK", "HUN", "RON", "POL", "HRV", "BOS"]).annotate({ "description": "ISO 639-2 language of the hosted payment page, from Nexi's language encoding table." }), "resultUrl": Schema.optionalKey(Schema.String.annotate({ "format": "uri" })), "cancelUrl": Schema.optionalKey(Schema.String.annotate({ "format": "uri" })), "notificationUrl": Schema.String.annotate({ "format": "uri" }), "paymentService": Schema.optionalKey(Schema.Literal("CARDS")), "captureType": Schema.optionalKey(Schema.Literal("IMPLICIT")), "actionType": Schema.optionalKey(Schema.Literals(["PAY", "VERIFY", "PURCHASE", "PREAUTH"])) }).annotate({ "description": "Nexi marks notificationUrl optional, but this wrapper requires it for server-authoritative fulfillment.", "identifier": "PaymentSession" })
+export type ContractType = "MIT_UNSCHEDULED" | "MIT_SCHEDULED" | "CIT"
+export const ContractType = Schema.Literals(["MIT_UNSCHEDULED", "MIT_SCHEDULED", "CIT"]).annotate({ "identifier": "ContractType" })
 export type CreateHostedPaymentPageResponse = { readonly "hostedPage": string, readonly "securityToken": string, readonly "orderId"?: string }
 export const CreateHostedPaymentPageResponse = Schema.Struct({ "hostedPage": Schema.String.annotate({ "format": "uri" }), "securityToken": Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" })), "orderId": Schema.optionalKey(Schema.String) }).annotate({ "identifier": "CreateHostedPaymentPageResponse" })
 export type Amount = { readonly "amount": string, readonly "currency": string }
 export const Amount = Schema.Struct({ "amount": Schema.String.annotate({ "description": "Integer minor-unit/scaled amount string." }).check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" })), "currency": Schema.String.check(Schema.isMinCodePoints(3).annotate({ "expected": "a string with at least 3 code points" })).check(Schema.isMaxCodePoints(3).annotate({ "expected": "a string with at most 3 code points" })) }).annotate({ "description": "Monetary amount as an integer minor-unit/scaled amount string, e.g. 5000 means 50.00 for currencies with two decimal places.", "identifier": "Amount" })
+export type Contract = { readonly "contractId"?: string, readonly "contractType"?: string, readonly "contractExpiryDate"?: string, readonly "contractFrequency"?: string, readonly "paymentMethod"?: string, readonly "paymentCircuit"?: string, readonly "paymentInstrumentInfo"?: string }
+export const Contract = Schema.Struct({ "contractId": Schema.optionalKey(Schema.String), "contractType": Schema.optionalKey(Schema.String), "contractExpiryDate": Schema.optionalKey(Schema.String), "contractFrequency": Schema.optionalKey(Schema.String), "paymentMethod": Schema.optionalKey(Schema.String), "paymentCircuit": Schema.optionalKey(Schema.String), "paymentInstrumentInfo": Schema.optionalKey(Schema.String.annotate({ "description": "Masked payment instrument, e.g. ***6152." })) }).annotate({ "description": "A contract entry as Nexi reports it. Fields stay loosely typed so one malformed entry is skipped by the service instead of failing the list.", "identifier": "Contract" })
 export type OrderStatus = { readonly "authorizedAmount"?: string, readonly "capturedAmount"?: string, readonly "lastOperationTime"?: string, readonly "lastOperationType"?: string, readonly "order": OrderStatusOrder }
 export const OrderStatus = Schema.Struct({ "authorizedAmount": Schema.optionalKey(Schema.String), "capturedAmount": Schema.optionalKey(Schema.String), "lastOperationTime": Schema.optionalKey(Schema.String), "lastOperationType": Schema.optionalKey(Schema.String), "order": OrderStatusOrder }).annotate({ "identifier": "OrderStatus" })
-export type CreateHostedPaymentPageRequest = { readonly "order": { readonly "orderId": string, readonly "amount": string, readonly "currency"?: string, readonly "customerId"?: string, readonly "customerInfo"?: CustomerInfo }, readonly "paymentSession": PaymentSession, readonly "paymentService"?: "CARDS", readonly "captureType"?: "IMPLICIT" }
-export const CreateHostedPaymentPageRequest = Schema.Struct({ "order": Schema.Struct({ "orderId": Schema.String, "amount": Schema.String.annotate({ "description": "Transaction amount in smallest currency unit." }).check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" })), "currency": Schema.optionalKey(Schema.String.check(Schema.isMinCodePoints(3).annotate({ "expected": "a string with at least 3 code points" })).check(Schema.isMaxCodePoints(3).annotate({ "expected": "a string with at most 3 code points" }))), "customerId": Schema.optionalKey(Schema.String), "customerInfo": Schema.optionalKey(CustomerInfo) }), "paymentSession": PaymentSession, "paymentService": Schema.optionalKey(Schema.Literal("CARDS")), "captureType": Schema.optionalKey(Schema.Literal("IMPLICIT")) }).annotate({ "identifier": "CreateHostedPaymentPageRequest" })
+export type Recurrence = { readonly "action": "NO_RECURRING" | "SUBSEQUENT_PAYMENT" | "CONTRACT_CREATION" | "CARD_SUBSTITUTION", readonly "contractId"?: string, readonly "contractType"?: ContractType, readonly "contractExpiryDate"?: string, readonly "contractFrequency"?: string }
+export const Recurrence = Schema.Struct({ "action": Schema.Literals(["NO_RECURRING", "SUBSEQUENT_PAYMENT", "CONTRACT_CREATION", "CARD_SUBSTITUTION"]), "contractId": Schema.optionalKey(Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" })).check(Schema.isMaxCodePoints(18).annotate({ "expected": "a string with at most 18 code points" }))), "contractType": Schema.optionalKey(ContractType), "contractExpiryDate": Schema.optionalKey(Schema.String), "contractFrequency": Schema.optionalKey(Schema.String.check(Schema.isMaxCodePoints(4).annotate({ "expected": "a string with at most 4 code points" }))) }).annotate({ "description": "Oneclick or recurring contract instructions for a payment session.", "identifier": "Recurrence" })
 export type Operation = { readonly "orderId"?: string, readonly "operationId"?: string, readonly "channel"?: string, readonly "operationType"?: string, readonly "operationResult"?: string, readonly "amount"?: Amount, readonly "operationAmount"?: string, readonly "operationCurrency"?: string, readonly "securityToken"?: string, readonly "operationTime"?: string, readonly "cancelledOperationId"?: string }
 export const Operation = Schema.Struct({ "orderId": Schema.optionalKey(Schema.String), "operationId": Schema.optionalKey(Schema.String), "channel": Schema.optionalKey(Schema.String), "operationType": Schema.optionalKey(Schema.String), "operationResult": Schema.optionalKey(Schema.String), "amount": Schema.optionalKey(Amount), "operationAmount": Schema.optionalKey(Schema.String.check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" }))), "operationCurrency": Schema.optionalKey(Schema.String.check(Schema.isMinCodePoints(3).annotate({ "expected": "a string with at least 3 code points" })).check(Schema.isMaxCodePoints(3).annotate({ "expected": "a string with at most 3 code points" }))), "securityToken": Schema.optionalKey(Schema.String), "operationTime": Schema.optionalKey(Schema.String), "cancelledOperationId": Schema.optionalKey(Schema.String) }).annotate({ "identifier": "Operation" })
+export type CustomerContractsResponse = { readonly "customerId": string, readonly "contracts"?: ReadonlyArray<Contract> }
+export const CustomerContractsResponse = Schema.Struct({ "customerId": Schema.String, "contracts": Schema.optionalKey(Schema.Array(Contract)) }).annotate({ "description": "Nexi omits the contracts array entirely when no contracts exist.", "identifier": "CustomerContractsResponse" })
 export type OrderListResponse = { readonly "orders"?: ReadonlyArray<OrderStatus> }
 export const OrderListResponse = Schema.Struct({ "orders": Schema.optionalKey(Schema.Array(OrderStatus)) }).annotate({ "identifier": "OrderListResponse" })
+export type PaymentSession = { readonly "amount": string, readonly "language": "ITA" | "ENG" | "SPA" | "FRA" | "DEU" | "RUS" | "POR" | "JPN" | "ARA" | "ZHA" | "ELL" | "SLV" | "CZE" | "SLK" | "HUN" | "RON" | "POL" | "HRV" | "BOS", readonly "resultUrl"?: string, readonly "cancelUrl"?: string, readonly "notificationUrl": string, readonly "paymentService"?: "CARDS", readonly "captureType"?: "IMPLICIT", readonly "actionType"?: "PAY" | "VERIFY" | "PURCHASE" | "PREAUTH", readonly "recurrence"?: Recurrence }
+export const PaymentSession = Schema.Struct({ "amount": Schema.String.annotate({ "description": "Amount of the first payment in smallest currency unit." }).check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" })), "language": Schema.Literals(["ITA", "ENG", "SPA", "FRA", "DEU", "RUS", "POR", "JPN", "ARA", "ZHA", "ELL", "SLV", "CZE", "SLK", "HUN", "RON", "POL", "HRV", "BOS"]).annotate({ "description": "ISO 639-2 language of the hosted payment page, from Nexi's language encoding table." }), "resultUrl": Schema.optionalKey(Schema.String.annotate({ "format": "uri" })), "cancelUrl": Schema.optionalKey(Schema.String.annotate({ "format": "uri" })), "notificationUrl": Schema.String.annotate({ "format": "uri" }), "paymentService": Schema.optionalKey(Schema.Literal("CARDS")), "captureType": Schema.optionalKey(Schema.Literal("IMPLICIT")), "actionType": Schema.optionalKey(Schema.Literals(["PAY", "VERIFY", "PURCHASE", "PREAUTH"])), "recurrence": Schema.optionalKey(Recurrence) }).annotate({ "description": "Nexi marks notificationUrl optional, but this wrapper requires it for server-authoritative fulfillment.", "identifier": "PaymentSession" })
 export type OrderResponse = { readonly "orderId"?: string, readonly "amount"?: Amount, readonly "securityToken"?: string, readonly "orderStatus"?: OrderStatus, readonly "operations"?: ReadonlyArray<Operation> }
 export const OrderResponse = Schema.Struct({ "orderId": Schema.optionalKey(Schema.String), "amount": Schema.optionalKey(Amount), "securityToken": Schema.optionalKey(Schema.String), "orderStatus": Schema.optionalKey(OrderStatus), "operations": Schema.optionalKey(Schema.Array(Operation)) }).annotate({ "identifier": "OrderResponse" })
 export type OperationListResponse = { readonly "operations"?: ReadonlyArray<Operation> }
 export const OperationListResponse = Schema.Struct({ "operations": Schema.optionalKey(Schema.Array(Operation)) }).annotate({ "identifier": "OperationListResponse" })
+export type CreateHostedPaymentPageRequest = { readonly "order": { readonly "orderId": string, readonly "amount": string, readonly "currency"?: string, readonly "customerId"?: string, readonly "customerInfo"?: CustomerInfo }, readonly "paymentSession": PaymentSession, readonly "paymentService"?: "CARDS", readonly "captureType"?: "IMPLICIT" }
+export const CreateHostedPaymentPageRequest = Schema.Struct({ "order": Schema.Struct({ "orderId": Schema.String, "amount": Schema.String.annotate({ "description": "Transaction amount in smallest currency unit." }).check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" })), "currency": Schema.optionalKey(Schema.String.check(Schema.isMinCodePoints(3).annotate({ "expected": "a string with at least 3 code points" })).check(Schema.isMaxCodePoints(3).annotate({ "expected": "a string with at most 3 code points" }))), "customerId": Schema.optionalKey(Schema.String), "customerInfo": Schema.optionalKey(CustomerInfo) }), "paymentSession": PaymentSession, "paymentService": Schema.optionalKey(Schema.Literal("CARDS")), "captureType": Schema.optionalKey(Schema.Literal("IMPLICIT")) }).annotate({ "identifier": "CreateHostedPaymentPageRequest" })
 // schemas
 export type ListOrdersParams = { readonly "fromTime"?: string, readonly "toTime"?: string, readonly "maxRecords"?: number, readonly "customField"?: string }
 export const ListOrdersParams = Schema.Struct({ "fromTime": Schema.optionalKey(Schema.String), "toTime": Schema.optionalKey(Schema.String), "maxRecords": Schema.optionalKey(Schema.Int), "customField": Schema.optionalKey(Schema.String) })
@@ -59,6 +67,10 @@ export type GetOperation200 = Operation
 export const GetOperation200 = Operation
 export type GetOperationdefault = ErrorResponse
 export const GetOperationdefault = ErrorResponse
+export type ListCustomerContracts200 = CustomerContractsResponse
+export const ListCustomerContracts200 = CustomerContractsResponse
+export type ListCustomerContractsdefault = ErrorResponse
+export const ListCustomerContractsdefault = ErrorResponse
 
 export interface OperationConfig {
   /**
@@ -191,6 +203,22 @@ export const make = <E, R>(
       orElse: unexpectedStatus
     }))
     ))
+  ),
+    "listCustomerContracts": (customerId, options: Parameters<NexiClient["listCustomerContracts"]>[1]) => __makePathRequest(HttpClientRequest.get, [customerId], () => "/contracts/customers/" + __encodePathParam(customerId) + "").pipe(
+    Effect.flatMap((request) => request.pipe(
+      withResponse(options?.config)(HttpClientResponse.matchStatus({
+      "2xx": decodeSuccess(ListCustomerContracts200),
+      orElse: unexpectedStatus
+    }))
+    ))
+  ),
+    "deactivateContract": (contractId, options: Parameters<NexiClient["deactivateContract"]>[1]) => __makePathRequest(HttpClientRequest.post, [contractId], () => "/contracts/" + __encodePathParam(contractId) + "/deactivation").pipe(
+    Effect.flatMap((request) => request.pipe(
+      withResponse(options?.config)(HttpClientResponse.matchStatus({
+      "200": () => Effect.void,
+      orElse: unexpectedStatus
+    }))
+    ))
   )
   }
 }
@@ -231,6 +259,20 @@ readonly "listOperations": {
 readonly "getOperation": {
     <Config extends OperationConfig | undefined = undefined>(operationId: string, options: { readonly config: Config }): Effect.Effect<WithOptionalResponse<GetOperation200, Config>, E | HttpClientError.HttpClientError | SchemaError, R>;
     <Config extends OperationConfig | undefined = undefined>(operationId: string, options: { readonly config?: Config | undefined } | undefined): Effect.Effect<WithOptionalResponse<GetOperation200, Config | undefined>, E | HttpClientError.HttpClientError | SchemaError, R>;
+  }
+  /**
+* List the contracts enrolled for a customer
+*/
+readonly "listCustomerContracts": {
+    <Config extends OperationConfig | undefined = undefined>(customerId: string, options: { readonly config: Config }): Effect.Effect<WithOptionalResponse<ListCustomerContracts200, Config>, E | HttpClientError.HttpClientError | SchemaError, R>;
+    <Config extends OperationConfig | undefined = undefined>(customerId: string, options: { readonly config?: Config | undefined } | undefined): Effect.Effect<WithOptionalResponse<ListCustomerContracts200, Config | undefined>, E | HttpClientError.HttpClientError | SchemaError, R>;
+  }
+  /**
+* Deactivate an enrolled contract
+*/
+readonly "deactivateContract": {
+    <Config extends OperationConfig | undefined = undefined>(contractId: string, options: { readonly config: Config }): Effect.Effect<WithOptionalResponse<void, Config>, E | HttpClientError.HttpClientError | SchemaError, R>;
+    <Config extends OperationConfig | undefined = undefined>(contractId: string, options: { readonly config?: Config | undefined } | undefined): Effect.Effect<WithOptionalResponse<void, Config | undefined>, E | HttpClientError.HttpClientError | SchemaError, R>;
   }
 }
 

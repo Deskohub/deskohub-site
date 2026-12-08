@@ -162,6 +162,49 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /contracts/customers/{customerId}:
+    get:
+      operationId: listCustomerContracts
+      summary: List the contracts enrolled for a customer
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: customerId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Contracts found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerContractsResponse"
+        default:
+          description: Nexi API error, including 404 for an unknown customer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /contracts/{contractId}/deactivation:
+    post:
+      operationId: deactivateContract
+      summary: Deactivate an enrolled contract
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - name: contractId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: >-
+            Contract deactivated. Error statuses, including 404 for an unknown
+            contract, carry an ErrorResponse body; no default response is
+            declared so the generator keeps them as failures.
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -243,6 +286,8 @@ components:
             - VERIFY
             - PURCHASE
             - PREAUTH
+        recurrence:
+          $ref: "#/components/schemas/Recurrence"
     CreateHostedPaymentPageRequest:
       type: object
       required:
@@ -398,6 +443,69 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Operation"
+    ContractType:
+      type: string
+      enum:
+        - MIT_UNSCHEDULED
+        - MIT_SCHEDULED
+        - CIT
+    Recurrence:
+      type: object
+      description: Oneclick or recurring contract instructions for a payment session.
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          enum:
+            - NO_RECURRING
+            - SUBSEQUENT_PAYMENT
+            - CONTRACT_CREATION
+            - CARD_SUBSTITUTION
+        contractId:
+          type: string
+          minLength: 1
+          maxLength: 18
+        contractType:
+          $ref: "#/components/schemas/ContractType"
+        contractExpiryDate:
+          type: string
+        contractFrequency:
+          type: string
+          maxLength: 4
+    Contract:
+      type: object
+      description: >-
+        A contract entry as Nexi reports it. Fields stay loosely typed so one
+        malformed entry is skipped by the service instead of failing the list.
+      properties:
+        contractId:
+          type: string
+        contractType:
+          type: string
+        contractExpiryDate:
+          type: string
+        contractFrequency:
+          type: string
+        paymentMethod:
+          type: string
+        paymentCircuit:
+          type: string
+        paymentInstrumentInfo:
+          type: string
+          description: Masked payment instrument, e.g. ***6152.
+    CustomerContractsResponse:
+      type: object
+      description: Nexi omits the contracts array entirely when no contracts exist.
+      required:
+        - customerId
+      properties:
+        customerId:
+          type: string
+        contracts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Contract"
     ErrorResponse:
       type: object
       properties:

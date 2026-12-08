@@ -249,6 +249,110 @@ export const getNexiPaymentMetadata = (
     (verification.provider.captureExecuted ? "capture_executed" : undefined),
 });
 
+export const NexiContractIdSchema = Schema.NonEmptyString.check(
+  Schema.isMaxLength(18)
+)
+  .pipe(Schema.brand("NexiContractId"))
+  .annotate({
+    identifier: "NexiContractId",
+    description: "Nexi oneclick contract identifier for a saved card.",
+  });
+export type NexiContractId = typeof NexiContractIdSchema.Type;
+
+export const nexiContractTypes = [
+  "MIT_UNSCHEDULED",
+  "MIT_SCHEDULED",
+  "CIT",
+] as const;
+export type NexiContractType = (typeof nexiContractTypes)[number];
+
+const isNexiContractId = Schema.is(NexiContractIdSchema);
+const isNexiContractType = Schema.is(Schema.Literals(nexiContractTypes));
+
+const nexiContractCircuits: ReadonlySet<string> = new Set([
+  "VISA",
+  "MC",
+  "DINERS",
+  "MAESTRO",
+  "BANCOMAT_PAY",
+  "GOOGLE_PAY",
+  "APPLE_PAY",
+]);
+
+/** A known card circuit in uppercase, with MASTERCARD shortened to MC. */
+export const normalizeNexiPaymentCircuit = (
+  paymentCircuit: string
+): string | undefined => {
+  const circuit = paymentCircuit.trim().toUpperCase();
+  if (circuit === "MASTERCARD") return "MC";
+  return nexiContractCircuits.has(circuit) ? circuit : undefined;
+};
+
+const maskedInstrumentSuffixPattern = /^\*+\s*(\d{1,4})$/;
+
+/** The trailing digits of a masked instrument such as `***6152`. */
+export const getNexiMaskedInstrumentSuffix = (
+  paymentInstrumentInfo: string
+): string | undefined =>
+  maskedInstrumentSuffixPattern.exec(paymentInstrumentInfo.trim())?.[1];
+
+export interface NexiCardContract {
+  readonly contractId: NexiContractId;
+  readonly contractType: NexiContractType;
+  /** Normalized known circuit, e.g. VISA or MC. */
+  readonly circuit?: string;
+  /** Trailing digits of a masked instrument, e.g. "6152" for ***6152. */
+  readonly maskedInstrumentSuffix?: string;
+}
+
+/**
+ * The saved card a Nexi contract entry describes, or `undefined` when the
+ * entry lacks a valid contract identifier or contract type. Only the masked
+ * suffix of the instrument is kept.
+ */
+export const toNexiCardContract = (contract: {
+  readonly contractId?: string;
+  readonly contractType?: string;
+  readonly paymentCircuit?: string;
+  readonly paymentInstrumentInfo?: string;
+}): NexiCardContract | undefined => {
+  const contractId = contract.contractId?.trim();
+  const { contractType } = contract;
+  if (!isNexiContractId(contractId) || !isNexiContractType(contractType)) {
+    return undefined;
+  }
+  const circuit =
+    contract.paymentCircuit === undefined
+      ? undefined
+      : normalizeNexiPaymentCircuit(contract.paymentCircuit);
+  const maskedInstrumentSuffix =
+    contract.paymentInstrumentInfo === undefined
+      ? undefined
+      : getNexiMaskedInstrumentSuffix(contract.paymentInstrumentInfo);
+  return {
+    contractId,
+    contractType,
+    ...(circuit && { circuit }),
+    ...(maskedInstrumentSuffix && { maskedInstrumentSuffix }),
+  };
+};
+
+export interface ListNexiCustomerContractsInput {
+  readonly customerId: NexiCustomerReference;
+  readonly correlationId: NexiCorrelationId;
+}
+
+export interface DeactivateNexiContractInput {
+  readonly contractId: NexiContractId;
+  readonly correlationId: NexiCorrelationId;
+}
+
+/** A customer-initiated contract to create while the customer pays. */
+export interface NexiContractEnrollment {
+  readonly contractId: NexiContractId;
+  readonly contractType: "CIT";
+}
+
 export interface CreateHostedPaymentPageInput {
   readonly orderId: NexiOrderId;
   readonly correlationId: NexiCorrelationId;
@@ -260,6 +364,16 @@ export interface CreateHostedPaymentPageInput {
   readonly cancelUrl: string;
   readonly notificationUrl: string;
   readonly customer?: HostedPaymentCustomer;
+  /**
+   * The customer a contract enrollment binds to when no cardholder profile
+   * is sent. `customer.id` takes precedence when both are set.
+   */
+  readonly customerReference?: NexiCustomerReference;
+  /**
+   * Verifies the card and creates this contract instead of charging it: the
+   * session uses action type VERIFY with a CONTRACT_CREATION recurrence.
+   */
+  readonly contractEnrollment?: NexiContractEnrollment;
 }
 
 export interface HostedPaymentCustomer {

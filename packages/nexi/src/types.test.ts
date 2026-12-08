@@ -4,15 +4,21 @@ import {
   checkNexiWebhookSecurityToken,
   decodeNexiWebhookNotification,
   deriveNexiWebhookEventIdentity,
+  getNexiMaskedInstrumentSuffix,
+  NexiContractIdSchema,
   NexiOperationIdSchema,
   NexiOrderIdSchema,
   NexiWebhookEventIdSchema,
+  nexiContractTypes,
+  normalizeNexiPaymentCircuit,
   normalizeNexiWebhookNotification,
+  toNexiCardContract,
 } from "./types";
 
 const nexiOrderId = Schema.decodeUnknownSync(NexiOrderIdSchema);
 const nexiOperationId = Schema.decodeUnknownSync(NexiOperationIdSchema);
 const nexiWebhookEventId = Schema.decodeUnknownSync(NexiWebhookEventIdSchema);
+const nexiContractId = Schema.decodeUnknownSync(NexiContractIdSchema);
 
 describe("Nexi webhook types", () => {
   test("normalizes webhook payloads and derives identity", async () => {
@@ -136,5 +142,82 @@ describe("Nexi webhook types", () => {
         operationCurrency: undefined,
       },
     });
+  });
+});
+
+describe("Nexi card contract types", () => {
+  test("bounds contract identifiers to 18 characters", () => {
+    expect(String(nexiContractId("x".repeat(18)))).toBe("x".repeat(18));
+    expect(() => nexiContractId("")).toThrow();
+    expect(() => nexiContractId("x".repeat(19))).toThrow();
+  });
+
+  test("reads only the digits of a masked instrument", () => {
+    expect(getNexiMaskedInstrumentSuffix("***6152")).toBe("6152");
+    expect(getNexiMaskedInstrumentSuffix(" *** 42 ")).toBe("42");
+    expect(getNexiMaskedInstrumentSuffix("4111111111111111")).toBeUndefined();
+    expect(getNexiMaskedInstrumentSuffix("***12345")).toBeUndefined();
+    expect(getNexiMaskedInstrumentSuffix("card ending 1234")).toBeUndefined();
+  });
+
+  test("normalizes known payment circuits", () => {
+    expect(normalizeNexiPaymentCircuit("visa")).toBe("VISA");
+    expect(normalizeNexiPaymentCircuit(" MasterCard ")).toBe("MC");
+    expect(normalizeNexiPaymentCircuit("MC")).toBe("MC");
+    expect(normalizeNexiPaymentCircuit("SOME_OTHER_CIRCUIT")).toBeUndefined();
+  });
+});
+
+describe("toNexiCardContract", () => {
+  const entry = {
+    contractId: "contract-1",
+    contractType: "CIT",
+    paymentCircuit: "VISA",
+    paymentInstrumentInfo: "***6152",
+  };
+
+  test("keeps the contract type and safe display fields", () => {
+    expect(toNexiCardContract(entry)).toEqual({
+      contractId: nexiContractId("contract-1"),
+      contractType: "CIT",
+      circuit: "VISA",
+      maskedInstrumentSuffix: "6152",
+    });
+    for (const contractType of nexiContractTypes) {
+      expect(toNexiCardContract({ ...entry, contractType })?.contractType).toBe(
+        contractType
+      );
+    }
+  });
+
+  test("omits display fields Nexi leaves out or reports unsafely", () => {
+    expect(
+      toNexiCardContract({ contractId: " contract-1 ", contractType: "CIT" })
+    ).toEqual({
+      contractId: nexiContractId("contract-1"),
+      contractType: "CIT",
+    });
+    expect(
+      toNexiCardContract({
+        ...entry,
+        paymentInstrumentInfo: "4111111111111111",
+      })
+    ).not.toHaveProperty("maskedInstrumentSuffix");
+  });
+
+  test("rejects entries without a valid identifier or contract type", () => {
+    expect(toNexiCardContract({ ...entry, contractId: "   " })).toBeUndefined();
+    expect(
+      toNexiCardContract({ ...entry, contractId: undefined })
+    ).toBeUndefined();
+    expect(
+      toNexiCardContract({ ...entry, contractId: "x".repeat(19) })
+    ).toBeUndefined();
+    expect(
+      toNexiCardContract({ ...entry, contractType: "NOT_A_TYPE" })
+    ).toBeUndefined();
+    expect(
+      toNexiCardContract({ ...entry, contractType: undefined })
+    ).toBeUndefined();
   });
 });
