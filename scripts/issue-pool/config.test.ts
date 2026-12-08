@@ -1,13 +1,50 @@
 import { describe, expect, test } from "bun:test";
-import { approvalTokens, renderSystemdUnits } from "issue-pool-dispatcher";
+import {
+  poolWorkflowNames,
+  renderWorkflowFile,
+  validatePoolConfig,
+} from "issue-pool-dispatcher";
 import config, { parseAnnotation } from "../../issue-pool.config";
 
+const repo = {
+  id: 1015951989,
+  full_name: "Deskohub/deskohub-site",
+  owner: { id: 361691508, type: "Organization" },
+};
+const issue = 1820;
+const url = "https://github.com/Deskohub/deskohub-site/issues/1820";
+const removedProtocolText = [
+  "nudgeDispatcher",
+  "systemd-run",
+  "deskohub-issue-pool.service",
+  "awaiting-approval",
+  "exact standalone line",
+];
+
 describe("Deskohub issue-pool config", () => {
-  const repo = {
-    id: 1015951989,
-    full_name: "Deskohub/deskohub-site",
-    owner: { id: 361691508 },
-  };
+  test("is a valid pool config", () => {
+    expect(() => validatePoolConfig(config)).not.toThrow();
+  });
+
+  test("registers the deskohub-issue-pool workflows every 30 minutes", () => {
+    expect(config.workflow).toEqual({
+      name: "deskohub-issue-pool",
+      schedule: "30 minutes",
+    });
+    expect(poolWorkflowNames(config.workflow.name)).toEqual({
+      intake: "deskohub-issue-pool-intake",
+      approval: "deskohub-issue-pool-approval",
+      worker: "deskohub-issue-pool-worker",
+    });
+  });
+
+  test("loads the pool environment without systemd", () => {
+    expect(config.envFile).toBe("/home/dev/.config/issue-pool/issue-pool.env");
+    expect(config.extraPath).toEqual(["%h/.npm-global/bin"]);
+    expect(config).not.toHaveProperty("systemd");
+    expect(config.approval).not.toHaveProperty("parkedLabel");
+    expect(config.approval).not.toHaveProperty("trustedHumanActorIds");
+  });
 
   test("registers PostHog, Vercel, and Nightly E2E collectors", () => {
     expect(config.intake?.collectors.map((c) => c.name)).toEqual([
@@ -17,46 +54,61 @@ describe("Deskohub issue-pool config", () => {
     ]);
   });
 
-  test("approval brief includes all required protocol tokens", () => {
-    const tokens = approvalTokens(repo.id, 1820, 444);
+  test("approval brief asks for a typed verdict through Council", () => {
     const brief = config.approval?.brief({
       repo,
-      issue: 1820,
-      eventId: 444,
-      branch: "issue-pool/approval-1820-444",
-      tokens,
+      issue,
+      title: "Choose a refund policy",
+      url,
       humanName: "Filip",
     });
-    expect(brief).toBeDefined();
-    expect(brief).toContain(tokens.councilConsensus);
-    expect(brief).toContain(tokens.humanApproval);
-    expect(brief).toContain(tokens.humanApproved);
-    expect(brief).toContain("deskohub-issue-pool.service");
+    expect(brief).toContain(url);
+    expect(brief).toContain("agent-decision");
+    expect(brief).toContain("human-required");
+    expect(brief).toContain("role-council");
+    expect(brief).toContain("council-consensus");
+    expect(brief).toContain("councilInput");
+    for (const text of removedProtocolText) {
+      expect(brief).not.toContain(text);
+    }
+    expect(brief).not.toMatch(/issue-pool-(council|human)/);
   });
 
   test("worker brief references the issue and in-T3 human interaction", () => {
     const brief = config.worker.brief({
       repo,
-      issue: 1820,
+      issue,
+      title: "Fix the checkout",
+      url,
       branch: "issue-pool/issue-1820",
     });
-    expect(brief).toContain(
-      "https://github.com/Deskohub/deskohub-site/issues/1820"
-    );
+    expect(brief).toContain(url);
     expect(brief).toContain("Fixes #1820");
     expect(brief).toContain("T3 Code session");
+    expect(brief).toContain("submit the structured result");
+    for (const text of removedProtocolText) {
+      expect(brief).not.toContain(text);
+    }
   });
 
-  test("renders systemd units for deskohub-issue-pool", () => {
-    const units = renderSystemdUnits(config, {
+  test("renders a workflow file that registers the pool", () => {
+    const file = renderWorkflowFile({
+      configPath: "/home/dev/Projects/deskohub/issue-pool.config.ts",
       projectRoot: "/home/dev/Projects/deskohub",
+      dispatcherEntry:
+        "/home/dev/Projects/deskohub/node_modules/issue-pool-dispatcher/dist/index.js",
     });
-    expect(units.serviceFileName).toBe("deskohub-issue-pool.service");
-    expect(units.timerFileName).toBe("deskohub-issue-pool.timer");
-    expect(units.serviceContent).toContain(
-      "StateDirectory=deskohub-issue-pool"
+    expect(file).toContain(
+      'import config from "file:///home/dev/Projects/deskohub/issue-pool.config.ts";'
     );
-    expect(units.serviceContent).toContain("%h/.npm-global/bin");
+    expect(file).toContain(
+      'import { registerPoolWorkflows } from "file:///home/dev/Projects/deskohub/node_modules/issue-pool-dispatcher/dist/index.js";'
+    );
+    expect(file).toContain('projectRoot: "/home/dev/Projects/deskohub"');
+    expect(file).toContain(
+      "registerPoolWorkflows({ T3, Effect, Schema, Option, Duration, Schedule }, config"
+    );
+    expect(file).not.toMatch(/from ["'](effect|bun:)/);
   });
 });
 
@@ -67,6 +119,7 @@ describe("Nightly E2E annotations", () => {
         "case=hosted-payment,step=webhook,diagnostic_code=nexi_webhook_parse_failed,outcome=failed,failure_kind=error",
     });
     expect(parsed?.title).toBe("Nightly E2E: hosted-payment / webhook");
+    expect(parsed?.key).toMatch(/^nightly:case:[0-9a-f]{64}$/);
     expect(parsed?.evidence).toContain("nexi_webhook_parse_failed");
   });
 
@@ -86,5 +139,14 @@ describe("Nightly E2E annotations", () => {
     });
     expect(parsed?.title).toBe("Nightly E2E: hosted-payment / webhook");
     expect(parsed?.evidence).toContain("- Failure kind: `timeout`");
+  });
+
+  test("rejects a failure without a diagnostic code", () => {
+    expect(
+      parseAnnotation({
+        message:
+          "case=hosted-payment,step=webhook,outcome=failed,failure_kind=error",
+      })
+    ).toBeNull();
   });
 });

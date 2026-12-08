@@ -1,34 +1,32 @@
 # Deskohub issue pool
 
-GitHub issues in `Deskohub/deskohub-site` are the shared backlog. `scripts/issue-pool/service.ts` resolves the canonical repository name from GitHub before collecting PostHog production errors, unresolved Workspace Vercel feedback, and nightly E2E diagnostics. It sorts source signals by priority, observation time, then source key. A report matches an open issue through stable source evidence. Later nightly runs add links to that issue. A recurrence after a fix can get a new issue when its observation is newer than the closure.
+GitHub issues in `Deskohub/deskohub-site` are the shared backlog. The pool runs as T3 Code workflows from the `issue-pool-dispatcher` package, configured by `issue-pool.config.ts` at the repository root. T3's workflow engine holds the pool state: step journals, run keys, `store`, typed agent results, and approval questions. There is no systemd timer, lock file, or SQLite state.
 
-Nightly intake reads GitHub's case-failure annotations on trusted bot-dispatched Workspace runs from `main`. It accepts known diagnostic codes and timeouts that identify a case and step. Use the [failure triage guide](../../deskohub-workspace-e2e/references/failure-triage.md) for launcher, setup, and unclassified failures. Those failures stay in GitHub Actions for manual triage because the failing job alone can represent several distinct fixes.
+`issue-pool workflow install` registers three workflows named after `workflow.name` (`deskohub-issue-pool`):
 
-The service checks the repository ID and Deskohub organization ownership before it accepts the canonical name. It uses immutable GitHub account IDs to check issue authors and comment markers. Filip (`totalolage`, ID `41711263`) is the designated maintainer and default reporter. To use a separate reporter, pass its numeric GitHub account ID with `--reporter-id` in the local service invocation. The active `gh` account must match the configured reporter before the pass begins. Only Filip can answer a worker's question through GitHub. He can enroll his own issue with the `issue-pool` label. When two approved issues refer to the same fix across sources, put the same `<!-- issue-pool-fix:<slug> -->` marker in both issue bodies. The dispatcher retains any existing owner across the group and otherwise selects the oldest eligible issue. Closing the owned issue covers siblings that were already open, and new evidence after closure can open a recurrence.
+- `deskohub-issue-pool-intake` runs every 30 minutes. It checks the repository ID, the Deskohub organization owner, and the git origin. Then it runs the PostHog, Vercel, and nightly E2E collectors, files or updates at most three issues per pass, and starts approval and worker runs up to the free agent capacity.
+- `deskohub-issue-pool-approval` handles `approval-needed` issues. A decide agent classifies the issue as `agent-decision` or `human-required` and submits a typed verdict. An explicit Council consensus is recorded on the issue, and the labels move to `planned`. Otherwise T3 asks Filip to approve, reject, or defer, and the verdict is shown with the question.
+- `deskohub-issue-pool-worker` starts a `$full-send` worker for an enrolled issue in a worktree from `origin/main`. It adds the `pool:claimed` label and links the thread to the issue. The worker keeps its pool place until it submits its result.
 
-The service uses Bun, the authenticated `gh`, `posthog-cli`, and `vercel` clients, and the local T3 CLI. It starts standard T3 workers in separate worktrees from `origin/main` using the project defaults. Each worker invokes `$full-send` and settles its thread after verification and delivery. Each pass respects existing GitHub assignees, linked open PRs, and trusted worker markers. It adopts legacy PostHog issues by occurrence ID and stores the fingerprint association. It matches Vercel feedback by comment ID in GitHub and the existing track manifest.
+Workers and decide agents share `admission.maxWorkers` places. A run starts an agent only when the host has enough memory, disk, and load headroom.
 
-## Preview a pass
+Nightly intake reads GitHub's case-failure annotations on trusted bot-dispatched Workspace runs from `main`. `parseAnnotation` in `issue-pool.config.ts` accepts known diagnostic codes from `apps/deskohub-workspace/e2e/diagnostic-codes.ts`, plus timeouts that name a case and step. Use the [failure triage guide](../../deskohub-workspace-e2e/references/failure-triage.md) for launcher, setup, and unclassified failures. Those failures stay in GitHub Actions for manual triage because the failing job alone can represent several distinct fixes.
 
-Run this from the Deskohub checkout on the T3 host. Use an explicit app directory when invoking the Vercel collector so it finds the Workspace Vercel link.
+The pool checks issue and comment authors by immutable GitHub account ID (`trustedAuthors`). Filip (`totalolage`, ID `41711263`) is the maintainer. The reporter bot (ID `366103229`) authors filed issues. GitHub calls run with the environment from `/home/dev/.config/issue-pool/issue-pool.env`, which can hold the GitHub App credentials.
 
-```sh
-bun scripts/issue-pool/service.ts \
-  --project /home/dev/Projects/deskohub \
-  --vercel-fetch-script /home/dev/.agents/skills/vercel-comments/scripts/fetch-comments.sh
-```
+## Install or update
 
-The JSON summary records proposed issue keys, issue numbers, and groups of overlapping issues. Check `failedSources`, `pendingIntake`, `pendingAssignment`, and `pendingReply` before cutover. Pass the existing `--state` path to inspect persisted associations and reservations in read-only mode.
+T3 Code loads `issue-pool.config.ts` with Node type stripping, outside Bun. The config and everything it imports must be Node-loadable ESM with explicit `.ts` extensions on relative imports, and must not import `effect` or `bun:*`. Keep the config's E2E import on `diagnostic-codes.ts`, which has no imports, not on `errors.ts`.
 
-## Activate the timer
+1. Turn on Settings → Labs → Workflows in T3 Code if `t3 workflow list` reports that workflows are off.
+2. From the Deskohub checkout on the T3 host, run `bunx issue-pool workflow install --config issue-pool.config.ts --project .`. It loads the generated file under plain Node and refuses to install if loading fails, a forbidden import appears, or no workflow registers. Otherwise it writes `~/.t3/workflows/deskohub-issue-pool.ts`. Use `bunx issue-pool workflow render` to print the file without installing it.
+3. Restart the T3 Code server after you change the config or upgrade the package. T3 reloads workflow files but not the modules they import.
+4. Check that `t3 workflow list` and the Workflows page show the three workflows with no loader errors.
 
-1. Verify the service revision is present in `/home/dev/Projects/deskohub` and a read-only pass reaches every source. Compare proposed issues with the existing collector evidence and verify that active Vercel and PostHog workers retain their claims.
-2. Let the old collector passes finish. Pause the active `Run Vercel comments triage` and `PostHog dispatcher pass` T3 schedules before enabling the service. Check that any open issues awaiting a maintainer reply have a trusted worker marker and a `posthog-agent:human-needed` comment.
-3. Install `scripts/issue-pool/deskohub-issue-pool.service` and `deskohub-issue-pool.timer` in the user systemd unit directory. Verify the paths in the unit match the host. Run `systemctl --user daemon-reload`, start the service once, and inspect its JSON summary. Verify any filed issue and assigned worker by number and link.
-4. Enable the timer after the first pass. Use the service journal for the next pass and confirm repeated signals reuse their issues. Stop the timer before restoring either prior schedule.
+A package upgrade that changes the workflow version needs a drain first. Answer or cancel the pool's waiting and paused runs (`t3 workflow list`, `t3 workflow cancel <run>`), then install and restart.
 
-## Reconcile ambiguous operations
+## Approvals and cutover
 
-Each mutating pass reserves its GitHub issue, worker assignment, or maintainer reply before making the external call. After an interruption, the service checks for the issue's source marker, the worker's title and branch, or the reply's comment ID marker in the same T3 thread. It writes the existing `posthog-agent:consumed-comment` marker after T3 accepts the reply. Keep the SQLite file in the unit's `StateDirectory` across restarts and upgrades.
+Answer approval questions on T3's Workflows page or with `t3 workflow questions --kind approval`. A decision is settled for one `approval-needed` labeled event. To ask again, remove the label and add it back.
 
-A pending result with no matching external record needs an operator. Check GitHub issue bodies for the report and T3 for the exact issue number and `issue-pool/issue-<number>` branch. A worker launch may have accepted the request before the CLI returned. Inspect the service journal and the SQLite reservation before deciding whether to release it. Mutating a reservation while a pass is active can cause a duplicate.
+When moving from the 0.1 systemd timer, clear any `awaiting-approval` labels. Parked issues keep `approval-needed` and need the label re-added to start a fresh approval run. Then disable the legacy timer with `systemctl --user disable --now deskohub-issue-pool.timer`. To roll back, cancel the pool's unfinished runs, delete `~/.t3/workflows/deskohub-issue-pool.ts`, remove the claim label from issues whose worker you cancelled, pin `issue-pool-dispatcher` back to the 0.1 commit, and re-enable the timer.
