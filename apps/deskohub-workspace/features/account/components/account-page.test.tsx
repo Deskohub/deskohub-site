@@ -15,6 +15,7 @@ import type * as AccountActions from "@/features/account/actions";
 import type {
   CustomerInvoiceHistory,
   CustomerReservationHistory,
+  CustomerSavedCards,
 } from "@/features/account/contracts";
 import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
@@ -50,6 +51,20 @@ const loadedInvoiceHistory = Object.assign(
   { status: "fulfilled", value: emptyInvoiceHistory }
 );
 const loadInvoiceHistory = mock(() => loadedInvoiceHistory);
+const savedCard = {
+  contractId: "dhcardcontract0001",
+  circuit: "VISA",
+  suffix: "4242",
+} as const;
+const loadedSavedCards: CustomerSavedCards = {
+  kind: "loaded",
+  cards: [savedCard],
+};
+const settledSavedCards = Object.assign(Promise.resolve(loadedSavedCards), {
+  status: "fulfilled",
+  value: loadedSavedCards,
+});
+const loadSavedCards = mock(() => settledSavedCards);
 
 const signInMagicLink = mock(() => Promise.resolve({ error: null }));
 const getSession = mock(() => Promise.resolve({ data: null, error: null }));
@@ -145,6 +160,11 @@ mock.module(
   "@/features/withdrawal/components/reservation-withdrawal-link",
   () => ({ ReservationWithdrawalLink: () => null })
 );
+
+mock.module("@/features/account/saved-card-actions", () => ({
+  startSavedCardEnrollment: () => Promise.resolve({ serverError: "unused" }),
+  removeSavedCard: () => Promise.resolve({ serverError: "unused" }),
+}));
 
 mock.module("@/features/account/avatar-actions", () => ({
   prepareCustomerAvatarUpload: () => Promise.resolve({ serverError: "unused" }),
@@ -250,6 +270,7 @@ describe("AccountPage states", () => {
     workspaceUseSearchParams.mockReturnValue(new URLSearchParams());
     getSession.mockClear();
     loadInvoiceHistory.mockClear();
+    loadSavedCards.mockClear();
   });
 
   afterAll(async () => {
@@ -269,6 +290,7 @@ describe("AccountPage states", () => {
       return render(
         <AccountPage
           loadInvoiceHistory={loadInvoiceHistory}
+          loadSavedCards={loadSavedCards}
           locale={locale}
           state={state}
           unlimitedPasses={unlimitedPasses}
@@ -288,6 +310,7 @@ describe("AccountPage states", () => {
       >
         <AccountPage
           loadInvoiceHistory={loadInvoiceHistory}
+          loadSavedCards={loadSavedCards}
           locale={locale}
           state={state}
           unlimitedPasses={unlimitedPasses}
@@ -451,6 +474,10 @@ describe("AccountPage states", () => {
     expect(
       view.container.querySelector('[data-slot="invoice-history"]')
     ).toBeTruthy();
+    expect(loadSavedCards).not.toHaveBeenCalled();
+    expect(
+      view.queryByText(m.accountBillingPaymentMethodsTitle({}, en))
+    ).toBeNull();
   });
 
   test("offers a review account no account deletion", async () => {
@@ -543,6 +570,33 @@ describe("AccountPage states", () => {
     ).toBeTruthy();
   });
 
+  test("streams a linked account's saved cards into the Billing panel", async () => {
+    const view = await renderState(linkedState);
+
+    expect(loadSavedCards).toHaveBeenCalledTimes(1);
+    fireEvent.click(
+      within(
+        view.getByRole("group", { name: m.accountSectionLabel({}, en) })
+      ).getByRole("link", { name: m.accountSectionBilling({}, en) })
+    );
+
+    const billingPanel = view
+      .getByText(m.accountBillingDetailsTitle({}, en))
+      .closest('[data-slot="account-section-panel"]');
+    assert(billingPanel instanceof HTMLElement);
+    const savedCards = within(billingPanel).getByRole("list", {
+      name: m.accountBillingPaymentMethodsTitle({}, en),
+    });
+    expect(
+      within(savedCards).getByText(
+        m.accountSavedCardDisplayWithSuffix(
+          { circuit: "Visa", suffix: savedCard.suffix },
+          en
+        )
+      )
+    ).toBeTruthy();
+  });
+
   test("submits the remembered referral code with completion and shows its outcome after the refresh", async () => {
     completeCustomerProfile.mockImplementationOnce(() =>
       Promise.resolve({
@@ -570,6 +624,7 @@ describe("AccountPage states", () => {
         <AccountLayoutShell locale="en-US" signedIn>
           <AccountPage
             loadInvoiceHistory={loadInvoiceHistory}
+            loadSavedCards={loadSavedCards}
             locale="en-US"
             state={state}
           />
@@ -647,6 +702,7 @@ describe("AccountPage states", () => {
         <AccountLayoutShell locale="en-US" signedIn>
           <AccountPage
             loadInvoiceHistory={loadInvoiceHistory}
+            loadSavedCards={loadSavedCards}
             locale="en-US"
             state={state}
           />
@@ -781,6 +837,7 @@ describe("AccountPage states", () => {
         <AccountLayoutShell locale="en-US" signedIn>
           <AccountPage
             loadInvoiceHistory={loadInvoiceHistory}
+            loadSavedCards={loadSavedCards}
             locale="en-US"
             state={state}
           />
@@ -883,6 +940,7 @@ describe("AccountPage states", () => {
       view.getByRole("button", { name: m.accountDeletionConfirm({}, en) })
     ).toBeTruthy();
     expect(loadInvoiceHistory).not.toHaveBeenCalled();
+    expect(loadSavedCards).not.toHaveBeenCalled();
   });
 
   test("renders the pending deletion state with retry and sign out", async () => {
@@ -896,6 +954,7 @@ describe("AccountPage states", () => {
     expect(view.getByText(m.accountDeletionConfirm({}, en))).toBeTruthy();
     expect(view.getByText(m.accountSignOut({}, en))).toBeTruthy();
     expect(loadInvoiceHistory).not.toHaveBeenCalled();
+    expect(loadSavedCards).not.toHaveBeenCalled();
     expect(
       view.container.querySelector('[data-slot="invoice-history"]')
     ).toBeNull();
@@ -917,6 +976,7 @@ describe("AccountPage states", () => {
         <AccountPage
           loadInvoiceHistory={loadInvoiceHistory}
           loadPasses={loadPasses}
+          loadSavedCards={loadSavedCards}
           locale="en-US"
           state={{
             kind: "deletion-pending",
@@ -1314,6 +1374,7 @@ describe("AccountPage states", () => {
       >
         <AccountPage
           loadInvoiceHistory={loadInvoiceHistory}
+          loadSavedCards={loadSavedCards}
           locale="en-US"
           state={state}
         />
@@ -1353,6 +1414,7 @@ describe("AccountPage states", () => {
       >
         <AccountPage
           loadInvoiceHistory={loadInvoiceHistory}
+          loadSavedCards={loadSavedCards}
           locale="en-US"
           state={state}
         />

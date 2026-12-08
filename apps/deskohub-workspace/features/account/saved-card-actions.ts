@@ -52,8 +52,8 @@ const removalFailureMessages: SavedCardFailureMessages = {
 /**
  * Words a refused saved-card action in the action's locale: account refusals
  * as every account action words them, a saved-card failure by its code.
- * Anything else, such as a service that couldn't be built, keeps the
- * action's `fallback` copy.
+ * Any other typed failure keeps the action's `fallback` copy; a defect, such
+ * as a misconfigured Nexi service, reads as every action's unexpected failure.
  */
 const savedCardActionErrors = (
   locale: Locale,
