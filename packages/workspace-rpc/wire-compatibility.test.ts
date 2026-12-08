@@ -180,6 +180,7 @@ import {
   AdminInvoiceNotFound,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesUnavailable,
+  AdministrationAccessUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
@@ -2525,6 +2526,7 @@ const successValues = {
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
   ],
+  "Account.savedLocalePreference": ["en-US", null],
   "AccountDataExport.availability": [undefined],
   "AccountDataExport.snapshot": [
     {
@@ -3135,6 +3137,11 @@ const successValues = {
         grantedAt: "2026-09-10T09:00:00.000Z",
       },
     ],
+  ],
+  "AdminAccess.currentAccess": [
+    "administrator",
+    "signed-out",
+    "not-administrator",
   ],
   "AdminAccess.grantAdministrator": [
     { result: { changed: true, email: adminEmail }, invalidated: [] },
@@ -3942,6 +3949,11 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
+    case "Account.savedLocalePreference":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
     case "AccountDataExport.availability":
     case "AccountDataExport.snapshot":
       return {
@@ -4457,6 +4469,11 @@ const getCallSample = (tag: string) => {
       return {
         request: undefined,
         rejected: new AdministratorRosterUnavailable(),
+      };
+    case "AdminAccess.currentAccess":
+      return {
+        request: undefined,
+        rejected: new AdministrationAccessUnavailable(),
       };
     case "AdminAccess.grantAdministrator":
       return {

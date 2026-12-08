@@ -16,6 +16,7 @@ export {
 export {
   AdminAccessRpcs,
   AdminCliSessionRpcs,
+  AdministrationAccessRpcs,
   AdministratorRosterRpcs,
   StandaloneAccessCodeRpcs,
 } from "./admin-access";
@@ -46,6 +47,10 @@ export {
   RenameCliSessionRequest,
   RevokeCliSessionRequest,
 } from "./admin-access/cli-sessions";
+export {
+  AdministrationAccess,
+  AdministrationAccessUnavailable,
+} from "./admin-access/current-access";
 export {
   CreateStandaloneAccessCodeRequest,
   CreateStandaloneAccessCodeResponse,

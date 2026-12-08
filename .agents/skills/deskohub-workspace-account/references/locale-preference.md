@@ -69,6 +69,15 @@ and the hooks in `auth-server.ts`.
   `locale` on every signed-in account state, null when there is none.
 - Every failure resolves to no preference, so the guest chain serves the page.
   Only an unavailable session read logs `account.locale-preference.read`.
+- `savedLocalePreference`
+  (`features/account/server/saved-locale-preference.server.ts`) reads it where
+  `WORKSPACE_ACCOUNT_TRANSPORT` places it: locally, or on workspace-api through
+  `Account.savedLocalePreference`, which answers from the session the RPC
+  caller context already resolved, with the same rules: a pending deletion
+  and a review account keep the preference. A request without a session
+  cookie makes no call. A failed or late backend call (3 s outside previews)
+  also logs `account.locale-preference.read` and answers no preference. The
+  continuation check below stays in the website.
 - `pageLocalePreference`
   (`features/i18n/server/page-locale-preference.server.ts`) combines that read
   with the continuation check below into one Effect. The proxy and the action
@@ -79,9 +88,9 @@ and the hooks in `auth-server.ts`.
   preference.
 - With cookie caching off and `advanced.database.joins` on, one query loads the
   session, its user, and the locale.
-- A stale session cookie makes Better Auth expire the cookie inside the proxy,
-  so that one response doesn't refresh the locale cookie. This is accepted;
-  don't add a mitigation.
+- Under the local transport, a stale session cookie makes Better Auth expire
+  the cookie inside the proxy, so that one response doesn't refresh the locale
+  cookie. This is accepted; don't add a mitigation.
 - The proxy exchanges a reservation capability in its issuance locale before
   any preference redirect.
 

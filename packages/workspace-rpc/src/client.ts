@@ -517,6 +517,8 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(client("Account.lookupAresBusiness", payload)),
       deleteAccount: () =>
         withBackendFailures(client("Account.deleteAccount", undefined)),
+      currentAdministrationAccess: () =>
+        withBackendFailures(client("AdminAccess.currentAccess", undefined)),
       listAdministrators: () =>
         withBackendFailures(
           client("AdminAccess.listAdministrators", undefined)
@@ -785,6 +787,8 @@ export const makeWorkspaceRpcClient = () =>
       ) => withBackendFailures(client("AdminInvoices.archiveInvoice", payload)),
       accountCustomerLink: () =>
         withBackendFailures(client("Account.customerLink", undefined)),
+      accountSavedLocalePreference: () =>
+        withBackendFailures(client("Account.savedLocalePreference", undefined)),
       describeCliApproval: (payload: typeof DescribeCliApprovalRequest.Type) =>
         withBackendFailures(client("AdminCli.describeApproval", payload)),
       approveCliAuthentication: (
