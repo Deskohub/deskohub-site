@@ -1,6 +1,6 @@
-import { decodeNexiWebhookNotification } from "@deskohub/nexi";
 import { Effect } from "effect";
 import {
+  decodeNexiWebhookNotification,
   SavedCardError,
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";

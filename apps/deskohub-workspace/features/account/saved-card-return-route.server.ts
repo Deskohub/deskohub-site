@@ -1,6 +1,6 @@
 import "server-only";
 
-import { type NexiOrderId, NexiOrderIdSchema } from "@deskohub/nexi";
+import type { NexiOrderId } from "@deskohub/nexi";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { Cause, Effect, Layer, Option } from "effect";
 import { NextResponse } from "next/server";
@@ -10,7 +10,11 @@ import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import { publicUrl } from "@/shared/deployment/public-origin";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
-import { SavedCardError, SavedCardService } from "./backend/saved-card.service";
+import {
+  NexiOrderIdSchema,
+  SavedCardError,
+  SavedCardService,
+} from "./backend/saved-card.service";
 import type { CustomerAccountId } from "./customer-account";
 import { getSavedCardFlowPath, getSessionExpiredSignInPath } from "./routes";
 
