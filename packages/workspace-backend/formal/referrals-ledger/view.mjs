@@ -93,8 +93,12 @@ const commitLabel = (process, from, to) => {
 
 export function step(action, from, to) {
   switch (action) {
-    case "ChooseCode":
-      return `Ana's account submits ${to.code === "Ana" ? "her own" : `${to.code}'s`} code`;
+    case "ChooseCode": {
+      const process = Object.keys(to.code).find((key) => from.code[key] !== to.code[key]);
+      const customer = process === "acceptAna" ? "Ana" : "Ben";
+      const owner = to.code[process];
+      return `${customer}'s account submits ${owner === customer ? "their own" : `${owner}'s`} code`;
+    }
     case "ChooseCheckout":
       return to.kind === "referral"
         ? "Ana starts another checkout with Ben's code"

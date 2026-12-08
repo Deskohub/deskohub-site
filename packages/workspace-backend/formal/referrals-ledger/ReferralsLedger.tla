@@ -8,7 +8,7 @@
 \* - acceptAna: Ana's account accepts a referral code (profile completion, the
 \*   auto-linked sign-in or a stored signup intent): Ben's, Cyr's or her own.
 \*   features/referrals/referral.service.ts acceptReferral.
-\* - acceptBen: Ben's account accepts Ana's code.
+\* - acceptBen: Ben's account accepts Ana's or Cyr's code.
 \* - cardAna: Ana's card checkout carrying Ben's code. Admission reserves the
 \*   invitation claim; Nexi then pays it, or the hold expires and the claim is
 \*   released, after which a late payment can enter late-payment recovery.
@@ -41,25 +41,28 @@
 \* order, then reads (Check) and writes and commits (Commit) as two steps.
 \* Locks: db/workspace-locks.ts WorkspaceLocks; "graph" is referralGraph
 \* (rank 10), "acct:X" customerAccount (rank 20, also the account section's
-\* key), "fb:X" referralFirstBooking (rank 30). Row locks are left out: every
-\* row they guard is written only under the same first-booking lock.
+\* key), "fb:X" referralFirstBooking (rank 30). Row locks are left out: the
+\* claims, attributions and payment states modeled here are written only
+\* under the invitee's first-booking lock.
 EXTENDS FiniteSets, Naturals, Sequences
 CONSTANT Fault
 VARIABLES referrer, claim, pay, kind, code, holder, pc, got, verdict,
-          firstPaid, changed, late
+          firstPaid, changed, late, stale
 vars == <<referrer, claim, pay, kind, code, holder, pc, got, verdict,
-          firstPaid, changed, late>>
+          firstPaid, changed, late, stale>>
 
 Customers == {"Ana", "Ben", "Cyr"}
 Linked == {"Ana", "Ben"}
 Orders == {"cardAna", "otherAna", "freeBen"}
-Procs == {"acceptAna", "acceptBen"} \cup Orders
+Acceptances == {"acceptAna", "acceptBen"}
+Procs == Acceptances \cup Orders
 Locks == {"graph", "acct:Ana", "acct:Ben", "acct:Cyr", "fb:Ana", "fb:Ben"}
 Section == "freeBen section"
 Active == {"reserved", "redeemed"}
 None == "none"
 
 Booker(o) == IF o = "freeBen" THEN "Ben" ELSE "Ana"
+Invitee(p) == IF p = "acceptAna" THEN "Ana" ELSE "Ben"
 OrdersOf(c) == {o \in Orders : Booker(o) = c}
 \* The referrer a checkout referral claim stores (referrer_dotypos_customer_id).
 ClaimReferrer(o) == IF o = "freeBen" THEN "Ana" ELSE "Ben"
@@ -70,20 +73,20 @@ FB(c) == "fb:" \o c
 \* referrer: referral_attributions, keyed by the invitee (its primary key).
 \* claim: referral_invitation_claims.state of the order's payment attempt.
 \* pay: orders.payment_state. kind: whether otherAna carries Ben's code.
-\* code: whose code acceptAna submits. holder: who holds each advisory lock,
+\* code: whose code each acceptance submits. holder: who holds each advisory lock,
 \* a transaction or the account section. got: locks taken by the process's
 \* current transaction. verdict: what its Check read decided.
-\* firstPaid, changed, late: history kept only for the rules.
+\* firstPaid, changed, late, stale: history kept only for the rules.
 Init ==
   /\ referrer = [c \in Customers |-> None]
   /\ claim = [o \in Orders |-> None]
   /\ pay = [o \in Orders |-> None]
   /\ kind = None
-  /\ code = None
+  /\ code = [p \in Acceptances |-> None]
   /\ holder = [l \in Locks |-> None]
   /\ pc = [p \in Procs |->
             CASE p = "acceptAna" -> "choose"
-              [] p = "acceptBen" -> "accept"
+              [] p = "acceptBen" -> "choose"
               [] p = "cardAna" -> "admit"
               [] p = "otherAna" -> "choose"
               [] p = "freeBen" -> "section"]
@@ -92,6 +95,7 @@ Init ==
   /\ firstPaid = [c \in Linked |-> None]
   /\ changed = FALSE
   /\ late = FALSE
+  /\ stale = FALSE
 
 \* ---------------------------------------------------------------------------
 \* Reads, as the code makes them inside its transaction.
@@ -127,7 +131,7 @@ FirstBookingAdmits(c, o, admitsInvitation) ==
   IN  IF ~attributed /\ ~activeClaim /\ ~admitsInvitation THEN TRUE
       ELSE IF PaidOthers(c, o) # {} THEN ~admitsInvitation
       ELSE IF activeClaim THEN FALSE
-      ELSE PendingOthers(c, o) = {}
+      ELSE PendingOthers(c, o) = {} \/ Fault = "admitSkipsPendingCheck"
 
 \* referral-invitation-ledger.ts admit: the customer is not attributed to a
 \* different referrer. The hold is current at admission here.
@@ -189,15 +193,14 @@ RecoveryLocks(c) ==
   IF Fault = "recoverySkipsFirstBookingLock" THEN <<>> ELSE PaymentLocks(c, TRUE)
 
 TxLocks(p) ==
-  CASE p = "acceptAna" -> AcceptLocks("Ana", code)
-    [] p = "acceptBen" -> AcceptLocks("Ben", "Ana")
+  CASE p \in Acceptances -> AcceptLocks(Invitee(p), code[p])
     [] pc[p] = "admit" -> AdmitLocks(Booker(p))
     [] pc[p] = "expire" -> PaymentLocks(Booker(p), FALSE)
     [] pc[p] = "recover" -> RecoveryLocks(Booker(p))
     [] OTHER -> PaymentLocks(Booker(p), CarriesReferral(p))
 
 InTx(p) ==
-  \/ p \in {"acceptAna", "acceptBen"} /\ pc[p] = "accept"
+  \/ p \in Acceptances /\ pc[p] = "accept"
   \/ pc[p] \in {"admit", "pay", "expire", "recover", "free"}
 
 Release(p) ==
@@ -206,14 +209,15 @@ Release(p) ==
 \* ---------------------------------------------------------------------------
 \* Actions.
 
-\* acceptAna reads the code's owner before its transaction.
-ChooseCode ==
-  /\ pc["acceptAna"] = "choose"
-  /\ \E owner \in Customers :
-       /\ code' = owner
-       /\ pc' = [pc EXCEPT !["acceptAna"] = "accept"]
+\* An acceptance reads the code's owner before its transaction.
+ChooseCode(p) ==
+  /\ p \in Acceptances
+  /\ pc[p] = "choose"
+  /\ \E owner \in (IF p = "acceptAna" THEN Customers ELSE {"Ana", "Cyr"}) :
+       /\ code' = [code EXCEPT ![p] = owner]
+       /\ pc' = [pc EXCEPT ![p] = "accept"]
   /\ UNCHANGED <<referrer, claim, pay, kind, holder, got, verdict,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
 \* otherAna's priced checkout either carries Ben's code or not.
 ChooseCheckout ==
@@ -222,7 +226,7 @@ ChooseCheckout ==
        /\ kind' = k
        /\ pc' = [pc EXCEPT !["otherAna"] = "admit"]
   /\ UNCHANGED <<referrer, claim, pay, code, holder, got, verdict,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
 \* The signed-in checkout's withOptionalAccount enters Ben's account section
 \* on its own connection before the internal payment's transaction.
@@ -232,7 +236,7 @@ EnterSection ==
   /\ holder' = [holder EXCEPT ![Acct("Ben")] = Section]
   /\ pc' = [pc EXCEPT !["freeBen"] = "free"]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, got, verdict,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
 TakeLock(p) ==
   /\ InTx(p)
@@ -242,7 +246,7 @@ TakeLock(p) ==
        /\ holder' = [holder EXCEPT ![l] = p]
   /\ got' = [got EXCEPT ![p] = @ + 1]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, pc, verdict,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
 \* The zero-total payment's graph wait is bounded at five seconds
 \* (lockFirstBooking's boundedWait). Past it the transaction fails with a
@@ -256,12 +260,11 @@ GraphWaitTimesOut ==
   /\ holder' = [Release("freeBen") EXCEPT ![Acct("Ben")] = None]
   /\ pc' = [pc EXCEPT !["freeBen"] = "timedOut"]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, got, verdict,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
 Decide(p) ==
   CASE pc[p] = "accept" ->
-         IF p = "acceptAna" THEN AcceptVerdict("Ana", code)
-         ELSE AcceptVerdict("Ben", "Ana")
+         AcceptVerdict(Invitee(p), code[p])
     [] pc[p] = "admit" ->
          IF /\ FirstBookingAdmits(Booker(p), p, CarriesReferral(p))
             /\ (~CarriesReferral(p) \/ ClaimAdmits(Booker(p), p))
@@ -288,12 +291,14 @@ Check(p) ==
   /\ verdict[p] = None
   /\ verdict' = [verdict EXCEPT ![p] = Decide(p)]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, holder, pc, got,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
-\* An insert into referral_attributions fails on its primary key when the
-\* invitee already has one, and the failure rolls the transaction back.
-AttributionInsertFails(c) ==
-  referrer[c] # None /\ Fault # "claimAttributionUpserts"
+\* An insert into referral_attributions fails, and rolls the transaction
+\* back, on its primary key when the invitee already has a referrer, or on
+\* its check that the invitee is not the referrer (db/schema/referrals.ts).
+AttributionInsertFails(c, r) ==
+  \/ referrer[c] # None /\ Fault # "claimAttributionUpserts"
+  \/ r = c /\ GraphRules
 
 \* referral_invitation_claims_active_customer_unique_idx: one reserved or
 \* redeemed claim per invited customer.
@@ -330,9 +335,9 @@ Commit(p) ==
          v == verdict[p]
      IN
      CASE pc[p] = "accept" ->
-            LET invitee == IF p = "acceptAna" THEN "Ana" ELSE "Ben"
-                owner == IF p = "acceptAna" THEN code ELSE "Ana"
-            IN /\ IF v = "accepted" /\ ~AttributionInsertFails(invitee)
+            LET invitee == Invitee(p)
+                owner == code[p]
+            IN /\ IF v = "accepted" /\ ~AttributionInsertFails(invitee, owner)
                   THEN /\ Attribute(invitee, owner)
                        /\ late' = (late \/ PaidOthers(invitee, None) # {})
                   ELSE UNCHANGED <<referrer, changed, late>>
@@ -355,25 +360,32 @@ Commit(p) ==
        [] pc[p] = "pay" ->
             PaidCommit(p, v = "paidAttributes",
                        \/ v = "refused"
-                       \/ v = "paidAttributes" /\ AttributionInsertFails(c),
+                       \/ v = "paidAttributes" /\ AttributionInsertFails(c, ClaimReferrer(p)),
                        "refused")
        [] pc[p] = "recover" ->
             PaidCommit(p, v = "paidAttributes",
                        \/ v = "refused"
-                       \/ v = "paidAttributes" /\ AttributionInsertFails(c)
+                       \/ v = "paidAttributes" /\ AttributionInsertFails(c, ClaimReferrer(p))
                        \/ ActiveClaimIndexFails(p),
                        "refunded")
        [] pc[p] = "free" ->
             PaidCommit(p, v = "paidAttributes",
                        \/ v = "refused"
-                       \/ v = "paidAttributes" /\ AttributionInsertFails(c)
+                       \/ v = "paidAttributes" /\ AttributionInsertFails(c, ClaimReferrer(p))
                        \/ ActiveClaimIndexFails(p),
-                       "refused")
+                       "rejected")
   /\ holder' = IF p = "freeBen"
                THEN [Release(p) EXCEPT ![Acct("Ben")] = None]
                ELSE Release(p)
   /\ got' = [got EXCEPT ![p] = 0]
   /\ verdict' = [verdict EXCEPT ![p] = None]
+  \* Admission (and the internal payment, which admits) reserves a claim
+  \* whose referral now closes a cycle: admit rechecks only a different
+  \* referrer, and checkout's fresh quote ran before the transaction.
+  /\ stale' = \/ stale
+              \/ /\ pc[p] \in {"admit", "free"}
+                 /\ claim[p] = None /\ claim'[p] \in Active
+                 /\ Cycle(ClaimReferrer(p), Booker(p))
   /\ UNCHANGED <<kind, code>>
 
 \* A held order is paid by Nexi, or its hold expires and cleanup releases it.
@@ -383,7 +395,7 @@ Settle(p) ==
   /\ \E next \in (IF pc[p] = "held" THEN {"pay", "expire"} ELSE {"expire"}) :
        pc' = [pc EXCEPT ![p] = next]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, holder, got, verdict,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
 \* Nexi captures the card after cleanup released cardAna's hold, and
 \* late-payment recovery tries to book it again under its claim.
@@ -391,16 +403,16 @@ LatePayment ==
   /\ pc["cardAna"] = "expired"
   /\ pc' = [pc EXCEPT !["cardAna"] = "recover"]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, holder, got, verdict,
-                 firstPaid, changed, late>>
+                 firstPaid, changed, late, stale>>
 
-Final == {"done", "expired", "refunded", "timedOut"}
+Final == {"done", "expired", "refunded", "timedOut", "rejected"}
 Done ==
   /\ \A p \in Procs : pc[p] \in Final
   /\ UNCHANGED vars
 
 Next ==
-  \/ ChooseCode \/ ChooseCheckout \/ EnterSection
-  \/ \E p \in Procs : TakeLock(p) \/ Check(p) \/ Commit(p) \/ Settle(p)
+  \/ ChooseCheckout \/ EnterSection
+  \/ \E p \in Procs : ChooseCode(p) \/ TakeLock(p) \/ Check(p) \/ Commit(p) \/ Settle(p)
   \/ GraphWaitTimesOut
   \/ LatePayment
   \/ Done
@@ -428,6 +440,19 @@ OneActiveClaimPerInvitee ==
 \* The invitation discount is only kept by the invitee's first paid booking.
 InvitationOnlyOnFirstPaidBooking ==
   \A o \in Orders : claim[o] = "redeemed" => firstPaid[Booker(o)] = o
+
+\* An invited customer (attributed, or holding a claim) with no paid booking
+\* has at most one payment in progress.
+OneAdmittedFirstBookingPerInvitee ==
+  \A c \in Linked :
+    /\ referrer[c] # None \/ \E o \in OrdersOf(c) : claim[o] \in Active
+    /\ PaidOthers(c, None) = {}
+    => Cardinality({o \in OrdersOf(c) : pay[o] = "pending"}) <= 1
+
+\* docs/referrals.md: a change in referral eligibility after the customer
+\* reviews a price requires an updated price before payment begins. No
+\* checkout reserves an invitation whose referral would close a cycle.
+NoInvitationAdmittedAcrossCycle == ~stale
 
 \* No referral is recorded for a customer after an earlier paid booking.
 NoReferralAfterPaidBooking == ~late

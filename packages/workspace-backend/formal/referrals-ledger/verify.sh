@@ -39,7 +39,7 @@ run_tlc() {
 
 # Rules the code at the sync commit breaks. Each must still break the
 # faithful model, and every other rule must hold on it.
-findings=()
+findings=(NoInvitationAdmittedAcrossCycle)
 is_finding() {
   local finding
   for finding in "${findings[@]}"; do
@@ -54,9 +54,25 @@ checks=(
   claimAttributionUpserts:ReferrerNeverChanges:INVARIANT
   admitWithoutLockOrIndex:OneActiveClaimPerInvitee:INVARIANT
   recoverySkipsFirstBookingLock:InvitationOnlyOnFirstPaidBooking:INVARIANT
+  admitSkipsPendingCheck:OneAdmittedFirstBookingPerInvitee:INVARIANT
   acceptanceSkipsFirstBookingLock:NoReferralAfterPaidBooking:INVARIANT
+  admitSkipsCycleCheck:NoInvitationAdmittedAcrossCycle:INVARIANT
   graphWaitWithoutBound:deadlock:DEADLOCK
 )
+
+# The tracked config, which /statechart reads, must name every checked rule.
+tracked=$(awk '/^(INVARIANT|PROPERTY)S?$/ { list = 1; next }
+  /^[A-Z]/ { list = 0 }
+  /^(INVARIANT|PROPERTY) / { print $2 }
+  list { print $1 }' ReferralsLedger.cfg | sort)
+checked=$(for check in "${checks[@]}"; do
+  IFS=: read -r _ rule kind <<< "$check"
+  [[ $kind == DEADLOCK ]] || printf '%s\n' "$rule"
+done | sort)
+if [[ $tracked != "$checked" ]] || ! grep -Fxq 'CHECK_DEADLOCK TRUE' ReferralsLedger.cfg; then
+  printf 'ReferralsLedger.cfg must check exactly the rules in checks, and deadlock\n' >&2
+  exit 1
+fi
 
 {
   printf 'SPECIFICATION Spec\nCONSTANT Fault = "none"\nCHECK_DEADLOCK TRUE\n'
@@ -116,8 +132,9 @@ for check in "${checks[@]}"; do
   fi
 done
 
+# With no findings, holding.cfg checked the same rules as the tracked config.
 if ((${#findings[@]} == 0)); then
-  run_tlc ReferralsLedger.cfg
+  printf '\nModel checking completed. No error has been found.\n'
   exit 0
 fi
 if run_tlc ReferralsLedger.cfg > faithful.log 2>&1; then
