@@ -660,5 +660,30 @@ describe("Customer account deletion", () => {
         ["advisory lock unavailable"]
       );
     });
+
+    test("logs the saved-card failure code when the cards' Nexi cleanup keeps deletion retryable", async () => {
+      const { dependencies } = makeDependencies({
+        savedCardsOutcome: Effect.fail(
+          new SavedCardError({
+            code: "unavailable",
+            cause: new Error("synthetic provider cause 7f3a"),
+          })
+        ),
+      });
+      const { result, warnings } = await retryableWarningsOf(
+        expireLinkedDotyposProfile(dependencies)(accountId)
+      );
+
+      expect(result._tag).toBe("Failure");
+      expectFixedFields(
+        warnings,
+        ["code", "failure", "reason"],
+        ["synthetic provider cause 7f3a"]
+      );
+      expect(warnings[0]).toMatchObject({
+        failure: "SavedCardError",
+        reason: "unavailable",
+      });
+    });
   });
 });
