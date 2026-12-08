@@ -476,9 +476,10 @@ components:
     Contract:
       type: object
       description: >-
-        The contract entry fields the service reads. They stay loosely typed,
-        and unread fields stay undeclared, so one malformed entry is skipped
-        by the service instead of failing the list.
+        The contract entry fields the service reads. They are optional strings
+        without enums or lengths, and unread fields stay undeclared, so an
+        entry with a missing or unexpected value is skipped by the service
+        instead of failing the list.
       properties:
         contractId:
           type: string

@@ -574,6 +574,7 @@ describe("NexiService customer contracts", () => {
             paymentMethod: " ",
             contractId: "contract-blank-method",
           },
+          { ...cardContractEntry, paymentMethod: "APM", contractId: "apm-1" },
           {
             ...cardContractEntry,
             contractId: "contract-valid",
