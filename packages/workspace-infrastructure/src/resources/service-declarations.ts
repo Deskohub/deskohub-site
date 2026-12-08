@@ -64,7 +64,8 @@ const workerTimeout = (workload: "tasks-worker" | "scheduler-worker") =>
 
 /**
  * The OIDC identity and audience a private worker accepts, the ones its
- * queue or schedule signs tokens with; the API service accepts none.
+ * queue or schedule signs tokens with; the API and webhooks services
+ * accept none.
  */
 const invokerEnvironment = (
   config: WorkspaceStackConfig,
@@ -95,6 +96,8 @@ const invokerEnvironment = (
           value: config.serviceAccounts.schedulerInvoker,
         },
       ];
+    case "webhooks":
+      return [];
   }
 };
 
@@ -192,6 +195,13 @@ const containers = (
             },
           ]
         : []),
+      // Payment providers are told to notify the webhooks service directly
+      // once its origin serves TLS.
+      ...(config.webhooksOrigin === undefined
+        ? []
+        : [
+            { name: "WORKSPACE_WEBHOOKS_ORIGIN", value: config.webhooksOrigin },
+          ]),
       ...invokerEnvironment(config, workload),
       ...publishingEnvironment(config, workload),
       ...plainBackendEnvironment(config),
@@ -407,5 +417,36 @@ export const workerServiceProps = (
       maxInstanceCount: config.capacity.workerMaxInstances,
     },
     containers: containers(config, workload, imageDigest),
+  },
+});
+
+/**
+ * The public webhooks service. Payment, email, media and reservation
+ * providers and the analytics warehouse call it without Google
+ * credentials, so it is the one service whose invoker IAM check is off;
+ * no `allUsers` binding exists anywhere. Every route except health
+ * authenticates its caller itself (provider signatures or shared secrets).
+ * It runs the serving release's image like the workers, keeps its default
+ * run.app URL (a domain mapping requires it), and does its work inside the
+ * request, so the request timeout covers the longest provider call.
+ */
+export const webhooksServiceProps = (
+  config: WorkspaceStackConfig,
+  imageDigest: ImageDigest
+): ServiceProps => ({
+  serviceId: workloadServiceIds.webhooks,
+  location: config.region,
+  labels: workspaceLabels(config),
+  ingress: "INGRESS_TRAFFIC_ALL",
+  invokerIamDisabled: true,
+  defaultUriDisabled: false,
+  template: {
+    serviceAccount: workloadRuntimeServiceAccount(config, "webhooks"),
+    timeout: "300s",
+    scaling: {
+      minInstanceCount: 0,
+      maxInstanceCount: config.capacity.webhooksMaxInstances,
+    },
+    containers: containers(config, "webhooks", imageDigest),
   },
 });

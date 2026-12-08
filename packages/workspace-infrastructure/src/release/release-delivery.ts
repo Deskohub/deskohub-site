@@ -172,7 +172,11 @@ const contractDrift = (
  * before the record changes.
  */
 const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
-  function* (config: WorkspaceStackConfig, expectedGeneration: number) {
+  function* (
+    config: WorkspaceStackConfig,
+    expectedGeneration: number,
+    { withoutWebhooks }: ReleaseApplyOptions
+  ) {
     const observed = yield* observeReleaseServices;
     const drift = observed.flatMap(({ service }) =>
       contractDrift(config, service)
@@ -185,10 +189,26 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
         observed.find((entry) => entry.workload === workload)?.service ?? null;
       return service === null ? unavailableTraffic : trafficReadback(service);
     };
-    const workers = {
+    const privateWorkers = {
       "tasks-worker": readbackOf("tasks-worker"),
       "scheduler-worker": readbackOf("scheduler-worker"),
-    } satisfies Record<ReleaseWorker, TrafficReadback>;
+    } satisfies Record<Exclude<ReleaseWorker, "webhooks">, TrafficReadback>;
+    // An apply that removes the webhooks service settles only once it is
+    // gone; one that declares it settles once it runs the target image.
+    const webhooksGone =
+      withoutWebhooks &&
+      observed.every(
+        ({ workload, service }) => workload !== "webhooks" || service === null
+      );
+    const workers: Partial<Record<ReleaseWorker, TrafficReadback>> =
+      webhooksGone
+        ? privateWorkers
+        : {
+            ...privateWorkers,
+            webhooks: withoutWebhooks
+              ? unavailableTraffic
+              : readbackOf("webhooks"),
+          };
     const now = yield* DateTime.now;
     return yield* runLockedReleaseStep((record) =>
       settleApply(record, {
@@ -201,6 +221,12 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
   }
 );
 
+/** How a release apply treats the webhooks service. */
+interface ReleaseApplyOptions {
+  /** Remove it, as the baseline a restore returns to served without it. */
+  readonly withoutWebhooks: boolean;
+}
+
 /**
  * Apply the record persisted at `generation`, then settle its pending
  * traffic change once readback shows the target serving. Readback that
@@ -209,11 +235,16 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
 const applyAndSettle = Effect.fn("WorkspaceRelease.applyAndSettle")(function* (
   config: WorkspaceStackConfig,
   generation: number,
-  policy: ReleaseReadbackPolicy
+  policy: ReleaseReadbackPolicy,
+  options: ReleaseApplyOptions = { withoutWebhooks: false }
 ) {
   yield* requireDeclarableTemplate(config);
-  yield* applyAsWriter({ action: "deploy", generation });
-  const settled = yield* settleFromReadback(config, generation).pipe(
+  yield* applyAsWriter({
+    action: "deploy",
+    generation,
+    withoutWebhooks: options.withoutWebhooks,
+  });
+  const settled = yield* settleFromReadback(config, generation, options).pipe(
     Effect.retry(retryWhile(policy, "ReleaseApplyNotObserved"))
   );
   const serving = servingReleaseOf(settled);
@@ -567,25 +598,36 @@ export const releaseBaseline = Effect.gen(function* () {
     workload,
     traffic: service === null ? null : trafficReadback(service),
   }));
+  // A stack from before the webhooks service serves without it; the next
+  // cutover creates it, and a restore to this baseline removes it again.
+  const webhooksPresent = observed.some(
+    ({ workload, service }) => workload === "webhooks" && service !== null
+  );
   if (
-    observed.some(({ service }, index) => {
+    observed.some(({ workload, service }, index) => {
       const traffic = readback[index]?.traffic;
       return active === null
         ? service !== null
-        : service === null ||
-            service.reconciling ||
-            service.terminalConditionState !== "CONDITION_SUCCEEDED" ||
-            traffic?.servingImageDigest !== active.imageDigest ||
-            (service.workload === "api" &&
-              (traffic.servingRevision !== active.revision ||
-                traffic.trafficGeneration !== record.trafficGeneration));
+        : (service === null && workload !== "webhooks") ||
+            (service !== null &&
+              (service.reconciling ||
+                service.terminalConditionState !== "CONDITION_SUCCEEDED" ||
+                traffic?.servingImageDigest !== active.imageDigest ||
+                (service.workload === "api" &&
+                  (traffic.servingRevision !== active.revision ||
+                    traffic.trafficGeneration !== record.trafficGeneration))));
     })
   ) {
     return yield* new CoordinatedReleaseState({
       reason: "Live services differ from the active release",
     });
   }
-  return { generation: record.generation, active, readback };
+  return {
+    generation: record.generation,
+    active,
+    webhooksPresent,
+    readback,
+  };
 });
 
 export const applyReleaseFoundation = (config: WorkspaceStackConfig) =>
@@ -685,6 +727,8 @@ export const promoteRelease = Effect.fn("WorkspaceRelease.promoteRelease")(
 export interface CoordinatedRestoreInput {
   readonly baseline: {
     readonly generation: number;
+    /** Whether the webhooks service existed when the baseline was taken. */
+    readonly webhooksPresent: boolean;
     readonly active: Pick<
       ServingRelease,
       "releaseId" | "revision" | "imageDigest"
@@ -779,7 +823,11 @@ export const restoreCoordinatedRelease = Effect.fn(
           apiTemplateSpecFingerprint(config, digest),
       }).pipe(Effect.map((next) => ({ record: next, result: next.generation })))
     );
-    return yield* applyAndSettle(config, generation, policy);
+    // A baseline from before the webhooks service had none: the restore
+    // removes it with its mapping, whatever the failed cutover left.
+    return yield* applyAndSettle(config, generation, policy, {
+      withoutWebhooks: !baseline.webhooksPresent,
+    });
   },
   (effect, config) => effect.pipe(withReleaseWriter(config, "restore"))
 );

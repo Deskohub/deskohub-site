@@ -681,7 +681,7 @@ describe("sandbox bootstrap script", () => {
     expect(
       secondPhase
         .split("\n")
-        .filter((line) => line.includes("workspace-web"))
+        .filter((line) => /workspace-web(?!hooks)/.test(line))
         .every((line) => line.includes(" remove-iam-policy-binding "))
     ).toBe(true);
   });
@@ -793,6 +793,7 @@ describe("sandbox bootstrap script", () => {
       "workspace-api",
       "workspace-tasks-worker",
       "workspace-scheduler-worker",
+      "workspace-webhooks",
       "workspace-tasks-invoker",
       "workspace-scheduler-invoker",
       "workspace-mobile-publisher",

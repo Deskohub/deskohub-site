@@ -105,12 +105,15 @@ jobs:
     env: &gcp-env
       GOOGLE_PROJECT_ID: deskohub-workspace-production
       API_ORIGIN: https://workspace-api-967395433381.europe-west1.run.app
+      WEBHOOKS_ORIGIN: https://workspace-webhooks-967395433381.europe-west1.run.app
       GCP_PRODUCTION_STATE_BUCKET: ${{ vars.GCP_PRODUCTION_STATE_BUCKET }}
       GCP_PRODUCTION_DATABASE_URL_VERSION: ${{ vars.GCP_PRODUCTION_DATABASE_URL_VERSION }}
       GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION: ${{ vars.GCP_PRODUCTION_REVIEW_ACCOUNT_CREDENTIALS_VERSION }}
       GCP_PRODUCTION_EMAIL_CREDENTIAL_VERSION: ${{ vars.GCP_PRODUCTION_EMAIL_CREDENTIAL_VERSION }}
       GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION: ${{ vars.GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION }}
       WORKSPACE_CACHE_INVALIDATION_ENABLED: ${{ vars.WORKSPACE_CACHE_INVALIDATION_ENABLED }}
+      WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: ${{ vars.WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN }}
+      WORKSPACE_WEBHOOKS_ORIGIN: ${{ vars.WORKSPACE_WEBHOOKS_ORIGIN }}
       WORKSPACE_CAPABILITIES_TRANSPORT: ${{ vars.WORKSPACE_CAPABILITIES_TRANSPORT }}
       GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION: ${{ vars.GCP_PRODUCTION_RESERVATION_ACCESS_TOKEN_SECRET_VERSION }}
       GCP_PRODUCTION_ALERT_CHANNELS: ${{ vars.GCP_PRODUCTION_ALERT_CHANNELS }}
@@ -130,6 +133,7 @@ jobs:
       GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION: ${{ vars.GCP_PRODUCTION_MOBILE_UPDATES_SIGNING_PRIVATE_KEY_VERSION }}
       GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION: ${{ vars.GCP_PRODUCTION_MOBILE_UPDATES_PUBLISH_TOKEN_VERSION }}
       GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION: ${{ vars.GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION }}
+      GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION: ${{ vars.GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION }}
       GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION: ${{ vars.GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION }}
       ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: ${{ vars.ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID }}
       DOTYPOS_API_TIMEOUT: ${{ vars.DOTYPOS_API_TIMEOUT }}
@@ -513,6 +517,19 @@ jobs:
           HEALTH_ORIGIN: ${{ env.API_ORIGIN }}
           API_ID_TOKEN: ${{ steps.health-auth.outputs.id_token }}
         run: *verify-cloud-run-health
+
+      # Providers call the webhooks service without Google credentials, so
+      # its health must answer an anonymous request.
+      - name: Verify public webhooks service health
+        if: needs.vercel-baseline.outputs.backend-deploy == 'true'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          health_file="$(mktemp)"
+          trap 'rm -f "$health_file"' EXIT
+          status="$(curl --silent --show-error --max-time 30 --output "$health_file" \
+            --write-out '%{http_code}' "$WEBHOOKS_ORIGIN/health")"
+          [[ "$status" == 200 && "$(cat "$health_file")" == ok ]]
 
       - name: Promote the staged Vercel deployment
         id: promote-vercel

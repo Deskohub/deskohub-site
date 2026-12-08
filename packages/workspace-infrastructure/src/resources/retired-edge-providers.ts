@@ -7,12 +7,12 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { HttpClientRequest, type HttpClientResponse } from "effect/http";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import {
   type GoogleApiNoAnswer,
   type GoogleApiRetryPolicy,
+  googleApiErrorMessage,
   makeGoogleApi,
 } from "../google-api";
 
@@ -165,22 +165,6 @@ const ComputeOperation = Schema.Struct({
 });
 type ComputeOperation = typeof ComputeOperation.Type;
 
-const decodeErrorBody = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      error: Schema.Struct({ message: Schema.String }),
-    })
-  )
-);
-
-const errorReason = (body: string) =>
-  decodeErrorBody(body).pipe(
-    Option.match({
-      onNone: () => "request refused",
-      onSome: ({ error }) => error.message,
-    })
-  );
-
 const operationErrorCodes = (operation: ComputeOperation) =>
   (operation.error?.errors ?? []).flatMap((error) =>
     error.code === undefined ? [] : [error.code]
@@ -269,7 +253,7 @@ const makeRetiredEdgeComputeApi = Effect.fnUntraced(function* () {
         response.text.pipe(
           Effect.orElseSucceed(() => ""),
           Effect.flatMap((body) =>
-            Effect.fail(failed(response.status, errorReason(body)))
+            Effect.fail(failed(response.status, googleApiErrorMessage(body)))
           )
         ),
       transientStatus: (status) =>

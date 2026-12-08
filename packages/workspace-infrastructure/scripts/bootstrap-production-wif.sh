@@ -16,7 +16,7 @@ vercel_issuer=https://oidc.vercel.com/filip-kalny-projects
 pool_root="projects/${project_number}/locations/global/workloadIdentityPools"
 trusted_subject='repo:Deskohub@361691508/deskohub-site@1015951989:environment:workspace-gcp-production'
 vercel_subject='owner:filip-kalny-projects:project:deskohub-workspace-site:environment:production'
-runtime_accounts=(workspace-api workspace-tasks-worker workspace-scheduler-worker)
+runtime_accounts=(workspace-api workspace-tasks-worker workspace-scheduler-worker workspace-webhooks)
 invoker_accounts=(workspace-tasks-invoker workspace-scheduler-invoker)
 managed_secrets=(workspace-database-url workspace-better-auth-secrets workspace-reservation-access-token-secret)
 

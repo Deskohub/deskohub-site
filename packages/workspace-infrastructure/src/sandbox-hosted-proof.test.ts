@@ -420,6 +420,7 @@ describe("sandbox proof runner", () => {
       "bun run release plan",
       "gcloud run services describe workspace-api --project=deskohub-workspace-sandbox --region=europe-west1 --format=json",
       "gcloud run services describe workspace-scheduler-worker --project=deskohub-workspace-sandbox --region=europe-west1 --format=json",
+      "gcloud run services describe workspace-webhooks --project=deskohub-workspace-sandbox --region=europe-west1 --format=json",
       "/health",
       "/rpc",
       "gcloud run services get-iam-policy workspace-api",
