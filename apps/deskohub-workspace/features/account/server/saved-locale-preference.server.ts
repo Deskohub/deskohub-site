@@ -5,10 +5,10 @@ import { findSavedLocalePreference } from "@deskohub/workspace-backend/features/
 import { Effect } from "effect";
 import { CustomerAuthentication } from "@/features/account/backend/customer-authentication.service";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
+import { withBackendDeadline } from "@/shared/rpc/backend-deadline.server";
 import { accountBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
-  withBackendDeadline,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 

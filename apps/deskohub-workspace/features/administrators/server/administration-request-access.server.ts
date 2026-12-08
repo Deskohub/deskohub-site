@@ -7,10 +7,10 @@ import {
   currentRequestHeaders,
   withWorkspaceRequestContext,
 } from "@/shared/backend/workspace-request-context";
+import { withBackendDeadline } from "@/shared/rpc/backend-deadline.server";
 import { administrationBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
-  withBackendDeadline,
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { currentAdministratorAccess } from "../backend/current-administrator";
