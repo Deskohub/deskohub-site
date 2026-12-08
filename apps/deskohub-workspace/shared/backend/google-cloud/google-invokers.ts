@@ -15,10 +15,3 @@ export const cloudTasksInvoker = () =>
     env.WORKSPACE_TASKS_INVOKER_EMAIL,
     env.WORKSPACE_TASKS_AUDIENCE
   );
-
-/** The invoker Cloud Scheduler jobs call as, when both settings are set. */
-export const cloudSchedulerInvoker = () =>
-  googleInvoker(
-    env.WORKSPACE_SCHEDULER_INVOKER_EMAIL,
-    env.WORKSPACE_SCHEDULER_AUDIENCE
-  );

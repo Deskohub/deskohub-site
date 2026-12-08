@@ -13,10 +13,7 @@ import {
   selectCheckoutPaymentProvider,
 } from "./payment-provider-selection";
 
-export {
-  nexiRequestTimeout as paymentVerificationRequestTimeout,
-  nexiRequestWorstCaseDuration as paymentLookupWorstCaseDuration,
-} from "@/shared/backend/config/nexi.config";
+export { nexiRequestTimeout as paymentVerificationRequestTimeout } from "@/shared/backend/config/nexi.config";
 
 const unavailableMockProvider: PaymentProviderAdapter = {
   unconfirmedSessionFailureCode: "mock_payment_session_unconfirmed",

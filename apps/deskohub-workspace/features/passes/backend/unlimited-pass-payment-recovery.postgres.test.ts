@@ -19,6 +19,10 @@ import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import { beginUnlimitedPassChange } from "@deskohub/workspace-backend/features/passes/admin/begin-unlimited-pass-change";
 import { PassReservationCanceller } from "@deskohub/workspace-backend/features/passes/admin/pass-reservation-canceller";
+import {
+  reconcilePassPurchases,
+  reconcileUnlimitedPassReleases,
+} from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { readUnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal";
 import { cancelUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
@@ -105,10 +109,6 @@ import {
 } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { PassPaymentTermsLive } from "./pass-payment-terms.server";
-import {
-  reconcilePassPurchases,
-  reconcileUnlimitedPassReleases,
-} from "./pass-purchase-reconciliation";
 import { recordUnlimitedAutoRenewalAuthorization } from "./unlimited-auto-renewal-ledger";
 import {
   confirmUnlimitedPassDays,

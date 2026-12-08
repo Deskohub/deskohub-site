@@ -1,9 +1,6 @@
 export { paidFulfillmentTopic } from "./paid-fulfillment-queue.service";
 export { paidFulfillmentRedelivery } from "./paid-fulfillment-queue-consumer";
-export {
-  consumePaidFulfillmentMessage,
-  runStalledPaidFulfillmentReconciliation,
-} from "./paid-fulfillment-triggers";
+export { consumePaidFulfillmentMessage } from "./paid-fulfillment-triggers";
 export { ReservationFulfillment } from "./reservation-fulfillment.service";
 export {
   createReservationAuthorEmailPreviewHtml,

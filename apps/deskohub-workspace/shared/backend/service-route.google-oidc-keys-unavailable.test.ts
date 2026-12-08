@@ -3,8 +3,8 @@ import { Effect } from "effect";
 import {
   googleInvokerSettings,
   mockWorkerHost,
-  schedulerInvoker,
   serveGoogleSigningKeys,
+  tasksInvoker,
 } from "@/shared/testing/google-oidc.test-utils";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 
@@ -19,7 +19,9 @@ await mockWorkerHost({
   ...googleInvokerSettings,
 });
 
-const { defineWorkspaceCron } = await import("@/shared/backend/service-route");
+const { defineServiceRoute, requireGoogleInvoker } = await import(
+  "@/shared/backend/service-route"
+);
 
 // Verification caches the first key set it fetches, so this file never lets
 // Google's certificates succeed.
@@ -36,19 +38,20 @@ describe("Google signing keys unavailable", () => {
     google.serve(state);
     workspaceLogs.reset();
     let runs = 0;
-    const GET = defineWorkspaceCron({
-      operation: "test.cron.keysUnavailable",
-      failureMessage: "Test job failed",
-      run: () =>
-        Effect.sync(() => {
+    const POST = defineServiceRoute("test.service.keysUnavailable", (request) =>
+      requireGoogleInvoker(request, tasksInvoker).pipe(
+        Effect.map(() => {
           runs += 1;
-        }),
-    });
+          return new Response(null, { status: 204 });
+        })
+      )
+    );
 
-    const response = await GET(
-      new Request("https://scheduler-worker.workspace.test/api/cron/test", {
+    const response = await POST(
+      new Request("https://tasks-worker.workspace.test/api/queues/test", {
+        method: "POST",
         headers: {
-          authorization: `Bearer ${await google.token(schedulerInvoker)}`,
+          authorization: `Bearer ${await google.token(tasksInvoker)}`,
         },
       })
     );

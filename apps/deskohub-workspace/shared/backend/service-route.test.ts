@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { AnyValue } from "@opentelemetry/api-logs";
 import { Data, Effect } from "effect";
-import * as workspaceEnv from "@/env";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
 
 const workspaceLogs = captureWorkspaceLogs();
@@ -10,24 +9,7 @@ const nextServer = await import("next/server");
 // Outside a Next request, scheduling the telemetry flush would log a warning.
 mock.module("next/server", () => ({ ...nextServer, after: () => undefined }));
 
-const cronSecret = "test-cron-secret";
-let cronEnv: {
-  readonly CRON_SECRET: string | undefined;
-  readonly VERCEL_ENV: string;
-} = { CRON_SECRET: cronSecret, VERCEL_ENV: "production" };
-
-mock.module("@/env", () => ({
-  ...workspaceEnv,
-  env: new Proxy(workspaceEnv.env, {
-    get: (target, key) =>
-      key === "CRON_SECRET" || key === "VERCEL_ENV"
-        ? cronEnv[key]
-        : Reflect.get(target, key),
-  }),
-}));
-
-const { defineWebhookRoute, defineWorkspaceCron, WebhookRefusal } =
-  await import("./service-route");
+const { defineWebhookRoute, WebhookRefusal } = await import("./service-route");
 
 class TestJobError extends Data.TaggedError("TestJobError")<{
   readonly message: string;
@@ -53,135 +35,8 @@ const fieldsAt = (operation: string, severity: string) => {
   return Array.isArray(record?.body) ? parseLogged(record.body[1]) : undefined;
 };
 
-const cronRequest = (authorization?: string) =>
-  new Request("https://workspace.test/api/cron/workspace/test", {
-    headers: authorization ? { authorization } : {},
-  });
-
 afterEach(() => {
   workspaceLogs.reset();
-  cronEnv = { CRON_SECRET: cronSecret, VERCEL_ENV: "production" };
-});
-
-describe("Workspace cron routes", () => {
-  const defineCountingCron = (operation: string) => {
-    const runs: { readonly limit: number }[] = [];
-    const GET = defineWorkspaceCron({
-      operation,
-      failureMessage: "Test job failed",
-      input: () => ({ limit: 25 }),
-      run: (input) =>
-        Effect.sync(() => {
-          runs.push(input);
-          return { swept: 3 };
-        }),
-    });
-    return { GET, runs };
-  };
-
-  test("rejects a request without the cron secret as a warning", async () => {
-    const { GET, runs } = defineCountingCron("test.cron.missing");
-
-    const response = await GET(cronRequest());
-
-    expect(response.status).toBe(401);
-    await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
-    expect(runs).toHaveLength(0);
-    expect(severities("test.cron.missing")).toEqual(["warn"]);
-  });
-
-  test("rejects a wrong bearer secret", async () => {
-    const { GET, runs } = defineCountingCron("test.cron.wrong");
-
-    const wrong = await GET(cronRequest("Bearer not-the-secret"));
-    const bare = await GET(cronRequest(cronSecret));
-
-    expect([wrong.status, bare.status]).toEqual([401, 401]);
-    expect(runs).toHaveLength(0);
-  });
-
-  test("runs without a secret only in development", async () => {
-    const { GET, runs } = defineCountingCron("test.cron.development");
-
-    cronEnv = { CRON_SECRET: undefined, VERCEL_ENV: "preview" };
-    const preview = await GET(cronRequest());
-    cronEnv = { CRON_SECRET: undefined, VERCEL_ENV: "development" };
-    const development = await GET(cronRequest());
-
-    expect(preview.status).toBe(401);
-    expect(development.status).toBe(200);
-    expect(runs).toHaveLength(1);
-  });
-
-  test("answers the job's summary and logs its input and result", async () => {
-    const { GET, runs } = defineCountingCron("test.cron.summary");
-
-    const response = await GET(cronRequest(`Bearer ${cronSecret}`));
-
-    expect(response.status).toBe(200);
-    expect(await response.text()).toBe('{"swept":3}');
-    expect(runs).toEqual([{ limit: 25 }]);
-    expect(severities("test.cron.summary")).toEqual(["info", "info"]);
-    const [started, completed] = workspaceLogs
-      .records()
-      .filter(
-        ({ attributes }) => attributes?.operation === "test.cron.summary"
-      );
-    expect(parseLogged(started?.attributes?.input)).toEqual({ limit: 25 });
-    expect(started?.attributes).not.toHaveProperty("result");
-    expect(parseLogged(completed?.attributes?.input)).toEqual({ limit: 25 });
-    expect(parseLogged(completed?.attributes?.result)).toEqual({ swept: 3 });
-  });
-
-  test("keeps the input off the rows its job logs", async () => {
-    const GET = defineWorkspaceCron({
-      operation: "test.cron.job-rows",
-      failureMessage: "Test job failed",
-      input: () => ({ limit: 25 }),
-      run: () => Effect.logInfo("Test job row").pipe(Effect.as({ swept: 0 })),
-    });
-
-    await GET(cronRequest(`Bearer ${cronSecret}`));
-
-    const rows = workspaceLogs
-      .records()
-      .filter(
-        ({ attributes }) => attributes?.operation === "test.cron.job-rows"
-      );
-    expect(rows).toHaveLength(3);
-    const [started, jobRow, completed] = rows;
-    expect(started?.attributes).toHaveProperty("input");
-    expect(jobRow?.attributes).not.toHaveProperty("input");
-    expect(completed?.attributes).toHaveProperty("input");
-  });
-
-  test("runs a job without input", async () => {
-    const GET = defineWorkspaceCron({
-      operation: "test.cron.no-input",
-      failureMessage: "Test job failed",
-      run: () => Effect.succeed({ planned: 1 }),
-    });
-
-    const response = await GET(cronRequest(`Bearer ${cronSecret}`));
-
-    await expect(response.json()).resolves.toEqual({ planned: 1 });
-  });
-
-  test("answers 500 with the failure message and logs the failure as an error", async () => {
-    const GET = defineWorkspaceCron({
-      operation: "test.cron.failure",
-      failureMessage: "Test job failed",
-      run: () => Effect.fail(new TestJobError({ message: "private cause" })),
-    });
-
-    const response = await GET(cronRequest(`Bearer ${cronSecret}`));
-    const body = await response.text();
-
-    expect(response.status).toBe(500);
-    expect(JSON.parse(body)).toEqual({ error: "Test job failed" });
-    expect(body).not.toContain("private cause");
-    expect(severities("test.cron.failure")).toEqual(["info", "error"]);
-  });
 });
 
 describe("Webhook routes", () => {

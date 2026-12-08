@@ -22,6 +22,7 @@ import {
   type CustomerPassLayerSet,
   CustomerPassLayers,
 } from "@deskohub/workspace-backend/features/customer-api/customer-pass-layers";
+import { reconcileUnlimitedPassReleases } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { GoogleCalendarWorkspaceLimitationsService } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -105,7 +106,6 @@ import { settlePassPurchase } from "./entry-pack-settlement";
 import { passCheckoutTestServices } from "./pass-checkout.test-utils";
 import { readPassCheckoutHandoff } from "./pass-checkout-handoff";
 import { unlimitedConfirmationDeliveryReports } from "./pass-confirmation-delivery";
-import { reconcileUnlimitedPassReleases } from "./pass-purchase-reconciliation";
 import { getBookableUnlimitedStarts } from "./unlimited-pass-capacity";
 import {
   confirmUnlimitedPassDays,
