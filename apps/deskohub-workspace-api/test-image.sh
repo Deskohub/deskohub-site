@@ -36,7 +36,7 @@ remove_container() {
   container=""
 }
 
-for role in api tasks-worker scheduler-worker; do
+for role in api tasks-worker scheduler-worker webhooks; do
   create_container sandbox "$role"
   # The Cloud Run startup probe has 30 attempts, spaced 2 seconds apart.
   deadline=$((SECONDS + 60))

@@ -1,5 +1,3 @@
-import "server-only";
-
 import { createHash, timingSafeEqual } from "node:crypto";
 import { Context, Effect, Layer, Schema } from "effect";
 import {

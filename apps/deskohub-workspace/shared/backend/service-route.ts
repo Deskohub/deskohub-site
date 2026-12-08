@@ -2,15 +2,19 @@ import "server-only";
 
 import { authenticateGoogleInvoker } from "@deskohub/google-oidc";
 import {
-  type WebhookDisposition,
-  type WebhookFailureSeverity,
-  webhookResponseStatus,
+  reportWebhookRefusal,
+  type WebhookReceipt,
+  WebhookRefusal,
+  webhookReceiptBody,
 } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
-import { Data, Effect } from "effect";
+import { Effect } from "effect";
 import { NextResponse } from "next/server";
 import { defineWorkspaceRoute, WorkspaceRouteFailure } from "./workspace-route";
 
-export type { WebhookDisposition } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
+export {
+  type WebhookDisposition,
+  WebhookRefusal,
+} from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
 
 /**
  * A route a service calls, such as a queue delivery or a provider webhook.
@@ -57,34 +61,6 @@ export const requireGoogleInvoker = (
     )
   );
 
-/** A webhook delivery that ends with its disposition instead of a receipt. */
-export class WebhookRefusal extends Data.TaggedError("WebhookRefusal")<{
-  readonly disposition: WebhookDisposition;
-  /** The response's public `error`; defaults to "Webhook processing failed". */
-  readonly publicMessage?: string;
-  /** A stable code for the response and logs, when the provider has one. */
-  readonly code?: string;
-  /**
-   * `logs-only` keeps the code out of the response, for codes that would tell
-   * an unauthenticated caller how this deployment is configured.
-   */
-  readonly codeVisibility?: "response-and-logs" | "logs-only";
-  /** A public detail the response carries as `message`. */
-  readonly publicDetail?: string;
-  /** Delivery identifiers for the logs, never payload data. */
-  readonly details?: Readonly<Record<string, string | undefined>>;
-  readonly cause?: unknown;
-}> {}
-
-/**
- * What the response to a processed delivery reports beside its message. Any
- * other field of the handler's result stays out of the response.
- */
-interface WebhookReceipt {
-  readonly status?: string;
-  readonly reason?: string;
-}
-
 interface WebhookRouteOptions {
   /** Stable, low-cardinality name without IDs, URLs, or payload data. */
   readonly operation: string;
@@ -92,45 +68,10 @@ interface WebhookRouteOptions {
   readonly failureMessage: string;
 }
 
-const logAtSeverity = {
-  warning: Effect.logWarning,
-  error: Effect.logError,
-  fatal: Effect.logFatal,
-} satisfies Record<
-  WebhookFailureSeverity,
-  (...message: readonly unknown[]) => Effect.Effect<void>
->;
-
-const respondToRefusal = Effect.fn("webhookRoute.respondToRefusal")(function* (
-  refusal: WebhookRefusal
-) {
-  const { disposition, code, details, cause } = refusal;
-  const identifiers = {
-    ...(code !== undefined && { errorCode: code }),
-    ...details,
-  };
-
-  yield* logAtSeverity[disposition.severity]("Webhook processing failed", {
-    ...identifiers,
-    ...(cause !== undefined && { cause }),
-  });
-  if (disposition.kind === "retry") {
-    yield* Effect.logWarning(
-      "Webhook response will trigger provider retry",
-      identifiers
-    );
-  }
-
-  // JSON drops the fields a refusal leaves undefined.
-  return NextResponse.json(
-    {
-      error: refusal.publicMessage ?? "Webhook processing failed",
-      code: refusal.codeVisibility === "logs-only" ? undefined : code,
-      message: refusal.publicDetail,
-    },
-    { status: webhookResponseStatus(disposition) }
+const respondToRefusal = (refusal: WebhookRefusal) =>
+  Effect.map(reportWebhookRefusal(refusal), ({ status, body }) =>
+    NextResponse.json(body, { status })
   );
-});
 
 /**
  * Defines a provider webhook route. A receipt answers 200 with "Webhook
@@ -146,13 +87,7 @@ export const defineWebhookRoute = <E>(
 ) =>
   defineServiceRoute(options.operation, (request) =>
     handle(request).pipe(
-      Effect.map((receipt) =>
-        NextResponse.json({
-          message: "Webhook received",
-          status: receipt.status,
-          reason: receipt.reason,
-        })
-      ),
+      Effect.map((receipt) => NextResponse.json(webhookReceiptBody(receipt))),
       Effect.catchIf(
         (error): error is WebhookRefusal => error instanceof WebhookRefusal,
         respondToRefusal

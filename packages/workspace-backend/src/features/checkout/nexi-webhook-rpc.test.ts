@@ -201,40 +201,31 @@ beforeEach(() => {
   published.length = 0;
 });
 
-test("refuses an order kind without a handler before recording the event", async () => {
-  storedAttempt = attempt("pass-purchase");
+test.each(["reservation", "pass-purchase"] as const)(
+  "processes a %s notification and returns a processed duplicate with nothing to publish",
+  async (orderKind) => {
+    storedAttempt = attempt(orderKind);
 
-  const [refusal] = refusalOf(await processNotification(notification));
+    const exit = await processNotification(notification);
 
-  expect(refusal?.failure).toBe("unsupported_order_kind");
-  expect(refusal?.eventId).toBe(notification.eventId);
-  expect(refusal?.orderId).toBe(notification.operation.orderId);
-  expect(refusal?.publications).toEqual([]);
-  expect(webhookWrites).toEqual([]);
-});
-
-test("returns a processed duplicate as a mutation with nothing to publish", async () => {
-  storedAttempt = attempt("reservation");
-
-  const exit = await processNotification(notification);
-
-  expect(exit).toEqual(
-    Exit.succeed({
-      result: {
+    expect(exit).toEqual(
+      Exit.succeed({
         result: {
-          status: "duplicate",
-          eventId: notification.eventId,
-          orderId: notification.operation.orderId,
+          result: {
+            status: "duplicate",
+            eventId: notification.eventId,
+            orderId: notification.operation.orderId,
+          },
+          analytics: [],
+          publications: [],
         },
-        analytics: [],
-        publications: [],
-      },
-      invalidated: [],
-    })
-  );
-  expect(published).toEqual([]);
-  expect(webhookWrites).toEqual(["insertReceived"]);
-});
+        invalidated: [],
+      })
+    );
+    expect(published).toEqual([]);
+    expect(webhookWrites).toEqual(["insertReceived"]);
+  }
+);
 
 test("refuses a notification that does not decode without writing", async () => {
   const [refusal] = refusalOf(await processNotification({ unexpected: true }));
@@ -244,7 +235,7 @@ test("refuses a notification that does not decode without writing", async () => 
 });
 
 test.each(["nexi", "mock"] as const)(
-  "collects reservation fulfillment for %s and registers mock pass settlement",
+  "collects reservation fulfillment for %s and registers pass settlement",
   async (provider) => {
     const publications: QueuePublication[] = [];
     const analytics: ICheckoutAnalytics = {
@@ -283,9 +274,7 @@ test.each(["nexi", "mock"] as const)(
       )
     );
 
-    expect(kinds).toEqual(
-      provider === "mock" ? ["reservation", "pass-purchase"] : ["reservation"]
-    );
+    expect(kinds).toEqual(["reservation", "pass-purchase"]);
     expect(publications).toEqual([
       {
         topic: "workspace-paid-fulfillment",

@@ -6,12 +6,9 @@ import {
 } from "@/features/checkout/backend/payment/mock-payment-webhook.service";
 import { processMockPaymentWebhookOnBackend } from "@/features/checkout/backend/payment/mock-payment-webhook-transport.server";
 import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
-import { paymentWebhookDisposition } from "@/features/checkout/backend/payment/payment-webhook-disposition";
+import { paymentWebhookRefusal } from "@/features/checkout/backend/payment/payment-webhook-disposition";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
-import {
-  defineWebhookRoute,
-  WebhookRefusal,
-} from "@/shared/backend/service-route";
+import { defineWebhookRoute } from "@/shared/backend/service-route";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { isParsedJson } from "@/shared/utils/parsed-json";
 
@@ -49,12 +46,7 @@ const handleMockPaymentWebhook = defineWebhookRoute(
     processMockWebhookRequest(request).pipe(
       Effect.mapError((error) =>
         error instanceof MockPaymentWebhookError
-          ? new WebhookRefusal({
-              disposition: paymentWebhookDisposition[error.failure],
-              code: error.errorCode,
-              details: { eventId: error.eventId, orderId: error.orderId },
-              cause: error.cause,
-            })
+          ? paymentWebhookRefusal(error)
           : error
       )
     )
