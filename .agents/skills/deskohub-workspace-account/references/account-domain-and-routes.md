@@ -336,6 +336,29 @@ glossary defines the customer account, reservation author, and tombstone.
   history (a promise with `status: "fulfilled"`), because a pending one keeps
   a synchronous `act` rerender from committing. See the checkout skill's
   accounting-documents reference for the invoice rules.
+- Billing's saved payment methods: `AccountSections` hands `AccountPage` a
+  `loadSavedCards` callback (`loadCustomerSavedCards`,
+  `features/account/saved-cards.server.ts`), which reads the session with
+  `CurrentCustomerAccount.requireActive` and lists the cards with the app's
+  `SavedCardService.Live` (`features/account/backend/saved-card.service.ts`).
+  It never fails: any failure reads `failed`, never an empty list. Only a
+  linked account's page calls it, passing `SavedPaymentCards`
+  (`features/account/components/billing/saved-payment-cards.tsx`) through
+  `SignedInAccount` and `ProfileForm` into `BillingScreen`'s `paymentMethods`
+  slot, so the cards stream in under `use` and Suspense. Its controls are all
+  `type="button"`, since the slot renders inside the profile form. Add
+  payment card runs `startSavedCardEnrollment` and opens Nexi's hosted card
+  verification; Remove asks for confirmation and runs `removeSavedCard`,
+  which revalidates the account layout (both in
+  `features/account/saved-card-actions.ts`). Nexi sends the customer back to
+  `GET /[locale]/account/billing/cards/return/[orderId]` or `.../cancel/[orderId]`,
+  which settle the enrollment and redirect to the billing section with a
+  `cardFlow` outcome (`getSavedCardFlowPath`), or, without a session, to
+  sign-in with `notice=session-expired` (`getSessionExpiredSignInPath`).
+  `POST /api/webhooks/nexi/cards` settles an enrollment from Nexi's
+  notification only when its security token matches. The section shows the
+  `cardFlow` outcome once and drops it from the URL with
+  `history.replaceState` when dismissed.
 - Every route into `/account/legal` and `/account/deleted` starts with the
   modal closed. The dialog makes the background inert, closing it goes back to
   `/account`, and deletion leaves through a document navigation.
