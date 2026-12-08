@@ -7,4 +7,4 @@ export {
   nexiWebhookResultLogFields,
   nexiWebhookServiceLive,
 } from "./nexi-webhook.service";
-export { nexiWebhookRefusal } from "./nexi-webhook-disposition";
+export { nexiWebhookRefusal } from "./payment-webhook-disposition";

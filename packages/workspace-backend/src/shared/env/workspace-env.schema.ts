@@ -70,6 +70,14 @@ const originSchema = urlStringSchema.check(
   )
 );
 
+/** An https origin alone, for a host that payment providers call. */
+export const httpsOriginSchema = originSchema.check(
+  Schema.makeFilter(
+    (value) => URL.canParse(value) && new URL(value).protocol === "https:",
+    { expected: "an https origin" }
+  )
+);
+
 /**
  * Vercel supplies the deployment and production hosts. A container host has
  * neither, so it must name its public origin and the header its trusted
@@ -408,6 +416,9 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     // The canonical public origin on a host other than Vercel, which then
     // replaces the Vercel deployment and production hosts.
     WORKSPACE_PUBLIC_ORIGIN: toEnvSchema(Schema.optional(originSchema)),
+    // The public webhooks service, where new payment sessions send their
+    // provider notifications instead of the website.
+    WORKSPACE_WEBHOOKS_ORIGIN: toEnvSchema(Schema.optional(httpsOriginSchema)),
     WORKSPACE_CACHE_INVALIDATORS: optionalNonEmptyStringSchema,
     WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: toEnvSchema(
       Schema.optional(originSchema)

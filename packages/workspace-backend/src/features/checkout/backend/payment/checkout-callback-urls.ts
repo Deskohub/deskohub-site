@@ -4,30 +4,45 @@ import {
   passPaymentReturnTargetParam,
 } from "@deskohub/workspace-domain/features/checkout/payment-return-target";
 import { appendVercelPreviewProtectionBypass } from "@deskohub/workspace-domain/shared/deployment/vercel-preview-protection-bypass";
+import { Config, Effect, Option } from "effect";
+import { httpsOriginSchema } from "../../../../shared/env/workspace-env.schema";
 import type { PaymentProvider } from "./payment-provider";
+
+/**
+ * The public webhooks service's origin, when the deployment has one;
+ * `makeCheckoutCallbackUrls` then points provider notifications at it.
+ */
+export const checkoutWebhooksOrigin = Effect.map(
+  Config.option(Config.schema(httpsOriginSchema, "WORKSPACE_WEBHOOKS_ORIGIN")),
+  Option.getOrUndefined
+).pipe(Effect.orDie);
 
 /**
  * The URLs a hosted payment calls back and the reservation status page.
  * `bypassSecret` is set only where the deployment sits behind Vercel
  * preview protection; Nexi callbacks and status links then carry it.
+ * `webhooksOrigin` is the public webhooks service; when set, providers notify
+ * it instead of the website, without the website's bypass.
  */
 export const makeCheckoutCallbackUrls = ({
   origin,
   bypassSecret,
+  webhooksOrigin,
 }: {
   readonly origin: string | URL;
   readonly bypassSecret?: string | undefined;
+  readonly webhooksOrigin?: string | URL | undefined;
 }) => {
   const appendBypass = (url: URL, setBypassCookie = false) =>
     appendVercelPreviewProtectionBypass(url, bypassSecret, { setBypassCookie });
   return {
     notificationUrl: (provider: PaymentProvider) => {
-      const url = new URL(
-        provider === "nexi"
-          ? "/api/webhooks/nexi"
-          : "/api/webhooks/mock-payment",
-        origin
-      );
+      const path =
+        provider === "nexi" ? "webhooks/nexi" : "webhooks/mock-payment";
+      if (webhooksOrigin !== undefined) {
+        return new URL(`/${path}`, webhooksOrigin).toString();
+      }
+      const url = new URL(`/api/${path}`, origin);
       if (provider === "nexi") appendBypass(url);
       return url.toString();
     },
