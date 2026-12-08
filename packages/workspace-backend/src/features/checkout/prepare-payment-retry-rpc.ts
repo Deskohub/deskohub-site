@@ -1,14 +1,11 @@
-import {
-  type ReservationHoldCleanupSchedule,
-  reservationHoldCleanupScheduleSchema,
-} from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
+import type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import {
   Caller,
   PayStateRejected,
   type PreparePaymentRetryRequest,
 } from "@deskohub/workspace-rpc";
-import { Config, Effect, Layer, Match, Schema } from "effect";
+import { Config, Effect, Layer, Match } from "effect";
 import { Cookies } from "effect/http";
 import { collectCacheInvalidation } from "../../shared/cache-invalidation";
 import { ContainerDotypos } from "../../shared/container-dotypos";
@@ -43,7 +40,10 @@ import {
   checkoutAccountAuthentication,
   checkoutDiscountRuntimeFor,
 } from "./checkout-discount-runtime";
-import { collectHoldCleanup } from "./prepare-pay-state-runtime";
+import {
+  collectHoldCleanup,
+  enqueueCollectedHoldCleanup,
+} from "./prepare-pay-state-runtime";
 import {
   checkoutProviderLookup,
   reservationPaymentAccount,
@@ -165,10 +165,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
           not_retryable: () => ({ state: "refused" as const }),
         })
       );
-      const cleanup = yield* Schema.encodeEffect(
-        Schema.Array(reservationHoldCleanupScheduleSchema)
-      )(schedules);
-      return { retry, cleanup };
+      return { retry, cleanup: [] };
     }).pipe(
       Effect.provide(
         paymentRetryServices({
@@ -180,6 +177,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
           cleanup: collectHoldCleanup(schedules),
         }).pipe(Layer.provide(reservationPaymentAccount))
       ),
+      Effect.tap(() => enqueueCollectedHoldCleanup(schedules)),
       Effect.mapError(() => new PayStateRejected())
     )
   );

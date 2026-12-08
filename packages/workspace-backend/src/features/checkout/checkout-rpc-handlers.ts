@@ -1,9 +1,6 @@
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
-import {
-  type ReservationHoldCleanupSchedule,
-  reservationHoldCleanupScheduleSchema,
-} from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
+import type { ReservationHoldCleanupSchedule } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import {
   Caller,
   CheckoutRpcs,
@@ -31,7 +28,10 @@ import {
 } from "./mock-payment-rpc";
 import { processNexiWebhookRpc } from "./nexi-webhook-rpc";
 import { paymentReturnDestinationRpc } from "./payment-return-destination-rpc";
-import { preparePayStateRuntime } from "./prepare-pay-state-runtime";
+import {
+  enqueueCollectedHoldCleanup,
+  preparePayStateRuntime,
+} from "./prepare-pay-state-runtime";
 import { preparePaymentRetryRpc } from "./prepare-payment-retry-rpc";
 import { reopenPaymentPageRpc } from "./reopen-payment-page-rpc";
 import {
@@ -148,16 +148,8 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
             )
           ),
           Effect.flatMap((result) =>
-            Effect.all({
-              analytics: Schema.encodeEffect(preparePayStateAnalyticsSchema)(
-                events
-              ),
-              cleanup: Schema.encodeEffect(
-                Schema.Array(reservationHoldCleanupScheduleSchema)
-              )(schedules),
-            }).pipe(
-              Effect.map(({ analytics, cleanup }) => ({
-                ...(cleanup.length > 0 && { cleanup }),
+            Schema.encodeEffect(preparePayStateAnalyticsSchema)(events).pipe(
+              Effect.map((analytics) => ({
                 ...result,
                 ...(analytics.length > 0 && { analytics }),
                 ...(input.referralCode !== undefined &&
@@ -176,6 +168,7 @@ export const CheckoutRpcHandlers = CheckoutRpcs.toLayer(
               schedules
             ).pipe(Layer.provideMerge(payableCheckout))
           ),
+          Effect.tap(() => enqueueCollectedHoldCleanup(schedules)),
           Effect.mapError(() => new PayStateRejected())
         )
       );
