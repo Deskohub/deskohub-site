@@ -88,6 +88,15 @@ const liveMapping = (
   },
 });
 
+/** A mapping Cloud Run is deleting in the background. */
+const terminatingMapping = (route: string) => {
+  const live = liveMapping(route);
+  return {
+    ...live,
+    metadata: { ...live.metadata, deletionTimestamp: "2026-12-08T16:00:00Z" },
+  };
+};
+
 const ourAttributes: CloudRunDomainMappingAttributes = {
   ...props,
   resourceRecords: [],
@@ -198,25 +207,31 @@ const runProvider = async <A, E>(
   return { exit, logs };
 };
 
+/** The recorded props match the recorded output unless a test says otherwise. */
 const reconcileInput = (
   output: CloudRunDomainMappingAttributes | undefined,
-  news: CloudRunDomainMappingProps = props
+  olds: CloudRunDomainMappingProps | undefined = output === undefined
+    ? undefined
+    : { ...props, routeName: output.routeName }
 ) => ({
   id: "WebhooksDomainMapping",
   fqn: "WebhooksDomainMapping",
   instanceId: "inst-1",
-  news,
-  olds: output === undefined ? undefined : props,
+  news: props,
+  olds,
   output,
   session,
   bindings: [],
 });
 
-const deleteInput = (output: CloudRunDomainMappingAttributes) => ({
+const deleteInput = (
+  output: CloudRunDomainMappingAttributes,
+  olds: CloudRunDomainMappingProps = props
+) => ({
   id: "WebhooksDomainMapping",
   fqn: "WebhooksDomainMapping",
   instanceId: "inst-1",
-  olds: props,
+  olds,
   output,
   session,
   bindings: [],
@@ -447,11 +462,7 @@ describe("CloudRunDomainMapping provider", () => {
     );
 
     success(exit);
-    expect(fake.calls.map(({ method }) => method)).toEqual([
-      "GET",
-      "DELETE",
-      "GET",
-    ]);
+    expect(fake.calls.map(({ method }) => method)).toEqual(["GET", "DELETE"]);
   });
 
   test("skips the delete of an absent mapping", async () => {
@@ -547,6 +558,150 @@ describe("CloudRunDomainMapping provider", () => {
     });
     expect(await plan({ ...props, routeName: "other" })).toBeUndefined();
     expect(fake.calls).toEqual([]);
+  });
+  test("never moves a mapping it adopted or whose record drifted to another route", async () => {
+    const answers = {
+      [`GET ${mappingUrl}`]: [
+        { status: 200, body: liveMapping("someone-else") },
+      ],
+    };
+    const foreignRecord = { ...ourAttributes, routeName: "someone-else" };
+
+    const adopted = fakeCloudRun(answers);
+    const adoptedRun = await runProvider(adopted, (provider) =>
+      provider.reconcile({ ...reconcileInput(foreignRecord), olds: undefined })
+    );
+    const drifted = fakeCloudRun(answers);
+    const driftedRun = await runProvider(drifted, (provider) =>
+      provider.reconcile(reconcileInput(foreignRecord, props))
+    );
+
+    expect(failure(adoptedRun.exit)).toContain("CloudRunDomainMappingConflict");
+    expect(failure(driftedRun.exit)).toContain("CloudRunDomainMappingConflict");
+    expect(
+      [...adopted.calls, ...drifted.calls].map(({ method }) => method)
+    ).toEqual(["GET", "GET"]);
+  });
+
+  test("never deletes a mapping recorded for a route this stack did not declare", async () => {
+    const fake = fakeCloudRun({
+      [`GET ${mappingUrl}`]: [
+        { status: 200, body: liveMapping("someone-else") },
+      ],
+    });
+
+    const { exit } = await runProvider(fake, (provider) =>
+      provider.delete(
+        deleteInput({ ...ourAttributes, routeName: "someone-else" })
+      )
+    );
+
+    success(exit);
+    expect(fake.calls.map(({ method }) => method)).toEqual(["GET"]);
+  });
+
+  test("stops waiting for its delete when another route takes the domain", async () => {
+    const fake = fakeCloudRun({
+      [`GET ${mappingUrl}`]: [
+        { status: 200, body: liveMapping(routeName) },
+        { status: 200, body: liveMapping("someone-else") },
+      ],
+      [`DELETE ${mappingUrl}`]: [{ status: 200, body: { status: "Success" } }],
+    });
+
+    const { exit } = await runProvider(fake, (provider) =>
+      provider.delete(deleteInput(ourAttributes))
+    );
+
+    success(exit);
+    expect(fake.calls.map(({ method }) => method)).toEqual([
+      "GET",
+      "DELETE",
+      "GET",
+    ]);
+  });
+
+  test("treats a terminating mapping as going away", async () => {
+    const reading = fakeCloudRun({
+      [`GET ${mappingUrl}`]: [
+        { status: 200, body: terminatingMapping(routeName) },
+      ],
+    });
+    const readRun = await runProvider(reading, (provider) =>
+      provider.read
+        ? provider.read(readInput(ourAttributes))
+        : Effect.die("no read")
+    );
+
+    const deleting = fakeCloudRun({
+      [`GET ${mappingUrl}`]: [
+        { status: 200, body: terminatingMapping(routeName) },
+        { status: 404 },
+      ],
+    });
+    const deleteRun = await runProvider(deleting, (provider) =>
+      provider.delete(deleteInput(ourAttributes))
+    );
+
+    const creating = fakeCloudRun({
+      [`GET ${mappingUrl}`]: [
+        { status: 200, body: terminatingMapping("someone-else") },
+        { status: 404 },
+      ],
+      [`POST ${collection}`]: [{ status: 200, body: liveMapping(routeName) }],
+    });
+    const createRun = await runProvider(creating, (provider) =>
+      provider.reconcile(reconcileInput(undefined))
+    );
+
+    expect(success(readRun.exit)).toBeUndefined();
+    success(deleteRun.exit);
+    expect(deleting.calls.map(({ method }) => method)).toEqual(["GET", "GET"]);
+    expect(success(createRun.exit)).toEqual(ourAttributes);
+    expect(creating.calls.map(({ method }) => method)).toEqual([
+      "GET",
+      "GET",
+      "POST",
+    ]);
+  });
+
+  test("keeps Cloud Run's conflict reason when a 409 cannot be read back", async () => {
+    const fake = fakeCloudRun({
+      [`GET ${mappingUrl}`]: [{ status: 404 }],
+      [`POST ${collection}`]: [
+        { status: 409, body: { error: { message: "mapping already exists" } } },
+      ],
+    });
+
+    const { exit } = await runProvider(fake, (provider) =>
+      provider.reconcile(reconcileInput(undefined))
+    );
+
+    expect(failure(exit)).toContain("mapping already exists");
+  });
+
+  test("plans a replacement for a moved domain while the route is unresolved", async () => {
+    const fake = fakeCloudRun({});
+    const { exit } = await runProvider(fake, (provider) =>
+      provider.diff
+        ? provider.diff({
+            id: "WebhooksDomainMapping",
+            fqn: "WebhooksDomainMapping",
+            instanceId: "inst-1",
+            olds: props,
+            news: {
+              ...props,
+              domain: "hooks.example.com",
+              routeName: Effect.succeed("replaced-service"),
+            },
+            oldBindings: [],
+            newBindings: [],
+            output: ourAttributes,
+          })
+        : Effect.die("no diff")
+    );
+
+    expect(success(exit)).toEqual({ action: "replace", deleteFirst: false });
   });
 });
 
