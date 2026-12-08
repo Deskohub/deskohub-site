@@ -7,6 +7,7 @@ import * as Logging from "@alchemy.run/gcp/Logging";
 import * as Monitoring from "@alchemy.run/gcp/Monitoring";
 import * as Run from "@alchemy.run/gcp/Run";
 import * as Storage from "@alchemy.run/gcp/Storage";
+import { testEmailAddress } from "@deskohub/test-email";
 import { isOutput } from "alchemy/Output";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -951,9 +952,9 @@ describe("Alchemy beta.87 surface", () => {
           NEXI_API_ORIGIN: "https://nexi.example.test",
           FIO_QR_PAYMENTS_ENABLED: "true",
           DOTYPOS_BRANCH_ID: "branch-1",
-          EMAIL_CAMPAIGN_FROM: "campaigns@example.test",
-          EMAIL_CAMPAIGN_REPLY_TO: "hello@example.test",
-          EMAIL_CAMPAIGN_ADMIN_INBOX: "admin@example.test",
+          EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
+          EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
+          EMAIL_CAMPAIGN_ADMIN_INBOX: testEmailAddress("admin"),
         },
       })
     );
@@ -1011,7 +1012,7 @@ describe("Alchemy beta.87 surface", () => {
       envOf(workerServiceProps(config, "scheduler-worker", digest))
     ).toContainEqual({
       name: "EMAIL_CAMPAIGN_FROM",
-      value: "campaigns@example.test",
+      value: testEmailAddress("campaigns"),
     });
     // Unconfigured production revisions keep their current templates.
     for (const props of [
@@ -1028,7 +1029,7 @@ describe("Alchemy beta.87 surface", () => {
       ["FIO_QR_PAYMENTS_ENABLED", "yes"],
       ["NEXI_API_ORIGIN", "http://nexi.example.test"],
       ["DOTYPOS_API_TIMEOUT", "0"],
-      ["EMAIL_CAMPAIGN_FROM", "Deskohub <campaigns@example.test>"],
+      ["EMAIL_CAMPAIGN_FROM", `Deskohub <${testEmailAddress("campaigns")}>`],
       ["EMAIL_CAMPAIGN_ADMIN_INBOX", "not-an-address"],
     ] as const) {
       const backendEnvironment = { [name]: value };
