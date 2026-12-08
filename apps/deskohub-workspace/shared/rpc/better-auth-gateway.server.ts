@@ -1,10 +1,13 @@
 import "server-only";
 
 import { isIP } from "node:net";
-import { Effect, Option } from "effect";
+import { Cause, Effect, Option } from "effect";
 import { authGatewayPolicy } from "@/features/account/backend/auth/auth-gateway-policy.server";
 import { logForwardedPreviewSignInEmail } from "@/features/account/backend/auth/send-magic-link-email";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import {
+  findNextControlFlow,
+  runWorkspaceEffect,
+} from "@/shared/backend/workspace-effect";
 import { vercelClientAddressHeader } from "@/shared/deployment/trusted-client-address";
 import {
   exchangeRequest,
@@ -19,7 +22,8 @@ import {
 
 /**
  * The deletion already happened, so its response stands: a failure to
- * schedule the PostHog person's anonymisation is only logged.
+ * schedule the PostHog person's anonymisation is only logged. Interruption
+ * and Next.js control flow propagate.
  */
 const anonymiseForwardedDeletion = (personAnonymisation: {
   readonly accountId: string;
@@ -31,10 +35,12 @@ const anonymiseForwardedDeletion = (personAnonymisation: {
     Effect.flatMap(({ anonymiseDeletedPerson }) =>
       anonymiseDeletedPerson(personAnonymisation)
     ),
-    Effect.catchCause(() =>
-      Effect.logError("A forwarded account deletion was not anonymised.", {
-        code: "account.deletion.forwarded-anonymisation-failed",
-      })
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) || findNextControlFlow(cause) !== undefined
+        ? Effect.failCause(cause)
+        : Effect.logError("A forwarded account deletion was not anonymised.", {
+            code: "account.deletion.forwarded-anonymisation-failed",
+          })
     )
   );
 

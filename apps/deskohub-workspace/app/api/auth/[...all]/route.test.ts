@@ -35,9 +35,11 @@ mock.module(
   "@/features/account/backend/deleted-person-anonymisation.server",
   () => ({
     anonymiseDeletedPerson: ({ accountId }: { readonly accountId: string }) =>
-      Effect.sync(() => {
-        anonymisedAccounts.push(accountId);
-      }),
+      accountId === "synthetic-unanonymisable-account"
+        ? Effect.die(new Error("Synthetic anonymisation failure"))
+        : Effect.sync(() => {
+            anonymisedAccounts.push(accountId);
+          }),
   })
 );
 
@@ -244,6 +246,15 @@ describe("Better Auth route wrapper", () => {
       const deletion = await callRoute("/delete-user", "POST");
       expect(deletion.headers.getSetCookie()).toEqual(forwardedCookies);
       expect(anonymisedAccounts).toEqual(["synthetic-deleted-account"]);
+
+      // The deletion happened, so its response stands.
+      personAnonymisation = {
+        reason: "deleted-account",
+        accountId: "synthetic-unanonymisable-account",
+      };
+      const unanonymised = await callRoute("/delete-user", "POST");
+      expect(unanonymised.status).toBe(302);
+      expect(unanonymised.headers.getSetCookie()).toEqual(forwardedCookies);
     } finally {
       rpcMode = "local";
       personAnonymisation = undefined;
