@@ -338,9 +338,12 @@ glossary defines the customer account, reservation author, and tombstone.
   accounting-documents reference for the invoice rules.
 - Billing's saved payment methods: `AccountSections` hands `AccountPage` a
   `loadSavedCards` callback (`loadCustomerSavedCards`,
-  `features/account/saved-cards.server.ts`), which reads the session with
-  `CurrentCustomerAccount.requireActive` and lists the cards with the app's
-  `SavedCardService.Live` (`features/account/backend/saved-card.service.ts`).
+  `features/account/saved-cards.server.ts`), which admits only a linked
+  account without a pending review from its stored link
+  (`peekLinkedCustomerAccount`, `features/account/backend/linked-customer-account.ts`)
+  and lists the cards with the app's `SavedCardService.Live`
+  (`features/account/backend/saved-card.service.ts`). The saved-card actions
+  admit the account the same way.
   It never fails: any failure reads `failed`, never an empty list. Only a
   linked account's page calls it, passing `SavedPaymentCards`
   (`features/account/components/billing/saved-payment-cards.tsx`) through
@@ -356,9 +359,10 @@ glossary defines the customer account, reservation author, and tombstone.
   `cardFlow` outcome (`getSavedCardFlowPath`), or, without a session, to
   sign-in with `notice=session-expired` (`getSessionExpiredSignInPath`).
   `POST /api/webhooks/nexi/cards` settles an enrollment from Nexi's
-  notification only when its security token matches. The section shows the
-  `cardFlow` outcome once and drops it from the URL with
-  `history.replaceState` when dismissed.
+  notification only when its security token matches. The section reads the
+  `cardFlow` outcome from the URL once after mount, removes only that
+  parameter with `history.replaceState`, and clears the notice when the
+  customer dismisses it, adds a card or removes one.
 - Every route into `/account/legal` and `/account/deleted` starts with the
   modal closed. The dialog makes the background inert, closing it goes back to
   `/account`, and deletion leaves through a document navigation.

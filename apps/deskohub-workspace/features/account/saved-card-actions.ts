@@ -4,12 +4,13 @@ import { Effect, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
+import { peekLinkedCustomerAccount } from "@/features/account/backend/linked-customer-account";
 import {
   NexiContractIdSchema,
-  SavedCardError,
+  type SavedCardError,
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";
-import { CustomerAccountAccessError } from "@/features/account/customer-account";
+import type { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { getAccountPath } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
@@ -50,46 +51,39 @@ const removalFailureMessages: SavedCardFailureMessages = {
 
 /**
  * Words a refused saved-card action in the action's locale: account refusals
- * as every account action words them, a saved-card failure by its code, and
- * anything else, such as a service that couldn't be built, with `fallback`.
+ * as every account action words them, a saved-card failure by its code.
+ * Anything else, such as a service that couldn't be built, keeps the
+ * action's `fallback` copy.
  */
-const savedCardActionError =
-  (
-    locale: Locale,
-    messages: SavedCardFailureMessages,
-    fallback: SavedCardFailureMessages[SavedCardError["code"]]
-  ) =>
-  (error: { readonly _tag: string }): PublicSafeActionError => {
-    if (error instanceof PublicSafeActionError) return error;
-    if (error instanceof CustomerAccountAccessError) {
-      return accountActionError(locale)(error);
-    }
-    if (error instanceof SavedCardError) {
-      return new PublicSafeActionError({
+const savedCardActionErrors = (
+  locale: Locale,
+  messages: SavedCardFailureMessages
+) => ({
+  CustomerAccountAccessError: (error: CustomerAccountAccessError) =>
+    Effect.fail(accountActionError(locale)(error)),
+  SavedCardError: (error: SavedCardError) =>
+    Effect.fail(
+      new PublicSafeActionError({
         message: messages[error.code]({}, { locale }),
         cause: error,
-      });
-    }
-    return new PublicSafeActionError({
-      message: fallback({}, { locale }),
-    });
-  };
+      })
+    ),
+});
 
-/** The verified session's account, unless it awaits deletion. */
-const activeAccountId = Effect.flatMap(
-  CurrentCustomerAccount,
-  (account) => account.requireActive
-).pipe(Effect.map((session) => session.accountId));
+/** The signed-in linked account, from its stored link only. */
+const linkedAccountId = peekLinkedCustomerAccount.pipe(
+  Effect.map((account) => account.accountId)
+);
 
 /**
- * Starts a card enrollment for the signed-in account and answers Nexi's
+ * Starts a card enrollment for the signed-in linked account and answers Nexi's
  * hosted card verification page for the browser to open. The saved-card
- * service is built only once the session is admitted, so its configuration
- * never hides a session refusal.
+ * service is built only once the account is admitted, so its configuration
+ * never hides an account refusal.
  */
 const startEnrollment = Effect.fn("account.saved-card.start-enrollment")(
   function* (locale: Locale) {
-    const accountId = yield* activeAccountId;
+    const accountId = yield* linkedAccountId;
     return yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.startEnrollment(accountId, locale)
     ).pipe(Effect.provide(SavedCardService.Live));
@@ -97,23 +91,17 @@ const startEnrollment = Effect.fn("account.saved-card.start-enrollment")(
   (effect, locale) =>
     effect.pipe(
       Effect.provide(CurrentCustomerAccount.Live),
-      Effect.mapError(
-        savedCardActionError(
-          locale,
-          startFailureMessages,
-          m.accountSavedCardGenericError
-        )
-      )
+      Effect.catchTags(savedCardActionErrors(locale, startFailureMessages))
     )
 );
 
 /**
- * Removes one of the signed-in account's saved cards and revalidates the
+ * Removes one of the signed-in linked account's saved cards and revalidates the
  * account pages, so the billing section lists the cards that remain.
  */
 const removeCard = Effect.fn("account.saved-card.remove")(
   function* (contractId: typeof NexiContractIdSchema.Type, locale: Locale) {
-    const accountId = yield* activeAccountId;
+    const accountId = yield* linkedAccountId;
     yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.removeCard(accountId, contractId)
     ).pipe(Effect.provide(SavedCardService.Live));
@@ -123,13 +111,7 @@ const removeCard = Effect.fn("account.saved-card.remove")(
   (effect, _contractId, locale) =>
     effect.pipe(
       Effect.provide(CurrentCustomerAccount.Live),
-      Effect.mapError(
-        savedCardActionError(
-          locale,
-          removalFailureMessages,
-          m.accountSavedCardRemovalFailed
-        )
-      )
+      Effect.catchTags(savedCardActionErrors(locale, removalFailureMessages))
     )
 );
 
@@ -138,6 +120,7 @@ const startSavedCardEnrollmentAction = defineWorkspaceAction(
     operation: "account.saved-card.start-enrollment",
     schema: startSavedCardEnrollmentSchema,
     logInput: false,
+    fallback: m.accountSavedCardGenericError,
   },
   (_input, { locale }) => startEnrollment(locale)
 );
@@ -147,6 +130,7 @@ const removeSavedCardAction = defineWorkspaceAction(
     operation: "account.saved-card.remove",
     schema: removeSavedCardSchema,
     logInput: false,
+    fallback: m.accountSavedCardRemovalFailed,
   },
   ({ contractId }, { locale }) => removeCard(contractId, locale)
 );

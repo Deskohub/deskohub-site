@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { unsafeReturnTargets } from "@/shared/testing/unsafe-return-targets.test-utils";
 import {
   findAccountSectionOfPathname,
   findLegacyAccountSectionRedirect,
@@ -201,6 +202,15 @@ describe("auth page paths", () => {
       getSessionExpiredSignInPath("en-US", "https://example.com/en-US")
     ).toBe("/en-US/auth/sign-in?notice=session-expired");
   });
+
+  test.each(unsafeReturnTargets)(
+    "drops the unsafe return target %p from the session-expired sign-in path",
+    (unsafeReturnTo) => {
+      expect(getSessionExpiredSignInPath("en-US", unsafeReturnTo)).toBe(
+        "/en-US/auth/sign-in?notice=session-expired"
+      );
+    }
+  );
 
   test("parses only the known sign-in notices", () => {
     expect(parseSignInNotice("no-longer-waiting")).toBe("no-longer-waiting");
