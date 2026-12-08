@@ -358,15 +358,15 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
           cacheInvalidationFrontendOrigin: "https://workspace.deskohub.cz",
         }
       : config;
-    const backendConfig = {
-      ...invalidationConfig,
-      ...(inputs.webhooksCustomDomain
-        ? { webhooksCustomDomain: inputs.webhooksCustomDomain }
-        : {}),
-      ...(inputs.webhooksOrigin
-        ? { webhooksOrigin: inputs.webhooksOrigin }
-        : {}),
-    };
+    const mappedConfig = inputs.webhooksCustomDomain
+      ? {
+          ...invalidationConfig,
+          webhooksCustomDomain: inputs.webhooksCustomDomain,
+        }
+      : invalidationConfig;
+    const backendConfig = inputs.webhooksOrigin
+      ? { ...mappedConfig, webhooksOrigin: inputs.webhooksOrigin }
+      : mappedConfig;
     const backendEnvironment =
       accountingKey === undefined
         ? { ...inputs.backendEnvironment }

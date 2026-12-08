@@ -288,9 +288,7 @@ export const declareWorkspaceServices = Effect.fn(
     schedulerWorkerUri: schedulerWorker.uri,
     webhooksUri: webhooks.uri,
     // The DNS records the domain's owner must create for the mapping.
-    ...(webhooksDomain === undefined
-      ? {}
-      : { webhooksDnsRecords: webhooksDomain.resourceRecords }),
+    webhooksDnsRecords: webhooksDomain?.resourceRecords,
   };
 });
 
