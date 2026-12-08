@@ -10,6 +10,7 @@ import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import { publicUrl } from "@/shared/deployment/public-origin";
 import { markPrivateResponse } from "@/shared/utils/private-response";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
+import { peekLinkedCustomerAccount } from "./backend/linked-customer-account";
 import {
   NexiOrderIdSchema,
   SavedCardError,
@@ -35,9 +36,12 @@ const decodeSavedCardRouteParams = getLocalizedParamsDecoder({
   orderId: NexiOrderIdSchema,
 });
 
-/** The session's account, or why the route acts for none. */
+/**
+ * The session's linked account, read from its stored link only, or why the
+ * route acts for none.
+ */
 type SessionAccount =
-  | { readonly kind: "active"; readonly accountId: CustomerAccountId }
+  | { readonly kind: "linked"; readonly accountId: CustomerAccountId }
   | { readonly kind: "signed-out" }
   | { readonly kind: "refused" };
 
@@ -45,12 +49,9 @@ const readSessionAccount = (
   exit: HostedVerificationExit,
   currentAccount: Layer.Layer<CurrentCustomerAccount, unknown>
 ) =>
-  Effect.flatMap(
-    CurrentCustomerAccount,
-    (account) => account.requireActive
-  ).pipe(
+  peekLinkedCustomerAccount.pipe(
     Effect.map(
-      ({ accountId }): SessionAccount => ({ kind: "active", accountId })
+      ({ accountId }): SessionAccount => ({ kind: "linked", accountId })
     ),
     Effect.catchTag("CustomerAccountAccessError", (refusal) =>
       Effect.succeed<SessionAccount>({

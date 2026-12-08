@@ -1,12 +1,19 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { CustomerAccountStanding } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
 import { Effect, Layer } from "effect";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
-import { testCustomerSession } from "./backend/account-operations.test-utils";
+import {
+  testCustomerSession,
+  testLinkedAccount,
+} from "./backend/account-operations.test-utils";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { SavedCardError, SavedCardService } from "./backend/saved-card.service";
-import { CustomerAccountAccessError } from "./customer-account";
+import {
+  CustomerAccountAccessError,
+  customerAccountUnavailable,
+} from "./customer-account";
 import { getSavedCardFlowPath, getSessionExpiredSignInPath } from "./routes";
 import {
   makeSavedCardCancelGet,
@@ -49,14 +56,24 @@ const savedCards = Layer.mock(SavedCardService, {
     }),
 });
 
-const signedIn = Layer.mock(CurrentCustomerAccount, {
-  requireActive: Effect.succeed(testCustomerSession),
-});
+type PeekedStanding = Exclude<
+  CustomerAccountStanding,
+  { readonly kind: "profile-missing" | "support-required" }
+>;
 
-const refusedSession = (reason: CustomerAccountAccessError["reason"]) =>
-  Layer.mock(CurrentCustomerAccount, {
-    requireActive: Effect.fail(new CustomerAccountAccessError({ reason })),
-  });
+const linkedStanding: PeekedStanding = {
+  kind: "linked",
+  session: testCustomerSession,
+  reviewMarker: "absent",
+  account: testLinkedAccount,
+  autoLinked: false,
+};
+
+const peeking = (
+  peek: Effect.Effect<PeekedStanding, CustomerAccountAccessError>
+) => Layer.mock(CurrentCustomerAccount, { peek });
+
+const signedIn = peeking(Effect.succeed(linkedStanding));
 
 const routes = {
   return: makeSavedCardReturnGet,
@@ -105,15 +122,6 @@ const loggedText = () =>
     }))
   );
 
-/** Each log record's severity and the fields logged beside its message. */
-const loggedFields = () =>
-  workspaceLogs.records().map(({ body, severityText }) => ({
-    severityText,
-    ...(Array.isArray(body) && typeof body[1] === "string"
-      ? JSON.parse(body[1])
-      : {}),
-  }));
-
 describe("saved card return route", () => {
   test.each<SavedCardOutcome>(["confirmed", "pending", "cancelled", "failed"])(
     "verifies the session account's enrollment and reports %s on billing",
@@ -126,7 +134,7 @@ describe("saved card return route", () => {
         getSavedCardFlowPath("en-US", outcome)
       );
       expect(settled).toEqual([
-        { exit: "verify", accountId: testCustomerSession.accountId, orderId },
+        { exit: "verify", accountId: testLinkedAccount.accountId, orderId },
       ]);
     }
   );
@@ -160,7 +168,7 @@ describe("saved card cancel route", () => {
         getSavedCardFlowPath("en-US", outcome)
       );
       expect(settled).toEqual([
-        { exit: "cancel", accountId: testCustomerSession.accountId, orderId },
+        { exit: "cancel", accountId: testLinkedAccount.accountId, orderId },
       ]);
     }
   );
@@ -179,7 +187,7 @@ describe.each(["return", "cancel"] as const)(
   (exit) => {
     test("sends a signed-out customer to sign in, continuing to billing", async () => {
       const response = await visit(exit, {
-        currentAccount: refusedSession("unauthenticated"),
+        currentAccount: peeking(Effect.succeed({ kind: "signed-out" })),
       });
 
       const path = redirectPath(response);
@@ -194,17 +202,54 @@ describe.each(["return", "cancel"] as const)(
       expect(settled).toEqual([]);
     });
 
-    test.each<CustomerAccountAccessError["reason"]>([
-      "unverified-email",
-      "link-required",
-      "not-configured",
-      "unavailable",
+    test.each<
+      readonly [
+        string,
+        Effect.Effect<PeekedStanding, CustomerAccountAccessError>,
+      ]
+    >([
+      ["an unverified", Effect.succeed({ kind: "unverified" })],
+      [
+        "a deletion-pending",
+        Effect.succeed({
+          kind: "deletion-pending",
+          session: testCustomerSession,
+          reviewMarker: "absent",
+        }),
+      ],
+      [
+        "a review",
+        Effect.succeed({ kind: "review", session: testCustomerSession }),
+      ],
+      [
+        "an unlinked",
+        Effect.succeed({
+          kind: "unlinked",
+          session: testCustomerSession,
+          reviewMarker: "absent",
+        }),
+      ],
+      [
+        "a linked but unreadable review marker",
+        Effect.succeed({ ...linkedStanding, reviewMarker: "unreadable" }),
+      ],
+      [
+        "an unavailable",
+        Effect.succeed({
+          kind: "unavailable",
+          session: testCustomerSession,
+          reviewMarker: "absent",
+          failure: customerAccountUnavailable("account-link.read"),
+        }),
+      ],
+      [
+        "a failed",
+        Effect.fail(new CustomerAccountAccessError({ reason: "unavailable" })),
+      ],
     ])(
-      "opens billing without a flow and settles nothing for a %s session",
-      async (reason) => {
-        const response = await visit(exit, {
-          currentAccount: refusedSession(reason),
-        });
+      "opens billing without a flow and settles nothing for %s standing",
+      async (_standing, peek) => {
+        const response = await visit(exit, { currentAccount: peeking(peek) });
 
         expect(redirectPath(response)).toBe(getSavedCardFlowPath("en-US"));
         expect(settled).toEqual([]);
@@ -221,7 +266,7 @@ describe.each(["return", "cancel"] as const)(
 
       expect(redirectPath(response)).toBe(getSavedCardFlowPath("en-US"));
       expect(settled).toEqual([]);
-      expect(loggedFields()).toEqual([
+      expect(workspaceLogs.fields()).toEqual([
         {
           severityText: "error",
           failureCode: "account.saved-card.session-unread",
@@ -262,7 +307,7 @@ describe.each(["return", "cancel"] as const)(
         expect(redirectPath(response)).toBe(
           getSavedCardFlowPath("en-US", "pending")
         );
-        expect(loggedFields()).toEqual([
+        expect(workspaceLogs.fields()).toEqual([
           {
             severityText: "warn",
             failureCode: "account.saved-card.unsettled",
@@ -303,7 +348,7 @@ describe.each(["return", "cancel"] as const)(
         expect(redirectPath(response)).toBe(
           getSavedCardFlowPath("en-US", "pending")
         );
-        expect(loggedFields()).toEqual([
+        expect(workspaceLogs.fields()).toEqual([
           {
             severityText: "error",
             failureCode: "account.saved-card.settle-unexpected",
@@ -338,9 +383,9 @@ describe.each(["return", "cancel"] as const)("saved card %s params", (exit) => {
       const response = await visit(exit, {
         ...params,
         currentAccount: Layer.mock(CurrentCustomerAccount, {
-          requireActive: Effect.sync(() => {
+          peek: Effect.sync(() => {
             sessionRead = true;
-            return testCustomerSession;
+            return linkedStanding;
           }),
         }),
       });

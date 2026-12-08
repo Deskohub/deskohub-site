@@ -71,15 +71,6 @@ const notification = (
     },
   });
 
-/** Each log record's severity and the fields logged beside its message. */
-const loggedFields = () =>
-  workspaceLogs.records().map(({ body, severityText }) => ({
-    severityText,
-    ...(Array.isArray(body) && typeof body[1] === "string"
-      ? JSON.parse(body[1])
-      : {}),
-  }));
-
 const loggedText = () =>
   JSON.stringify(
     workspaceLogs.records().map(({ body, attributes }) => ({
@@ -101,7 +92,10 @@ describe("saved card webhook", () => {
       expect(reconciled).toEqual([
         { orderId, presentedSecurityToken: securityToken },
       ]);
-      expect(loggedFields()).toContainEqual({ severityText: "info", outcome });
+      expect(workspaceLogs.fields()).toContainEqual({
+        severityText: "info",
+        outcome,
+      });
     }
   );
 
@@ -213,7 +207,7 @@ describe("saved card webhook", () => {
 
     await notify(notification());
 
-    expect(loggedFields()).toContainEqual({
+    expect(workspaceLogs.fields()).toContainEqual({
       severityText: "error",
       errorCode: "nexi_cards_webhook_account_unavailable",
       failureCode: "account-link.lock",
