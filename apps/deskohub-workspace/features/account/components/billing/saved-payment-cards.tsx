@@ -10,7 +10,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { Suspense, use, useEffect, useId, useState } from "react";
+import {
+  type ReactNode,
+  Suspense,
+  use,
+  useEffect,
+  useId,
+  useState,
+} from "react";
 import type {
   CustomerSavedCards,
   SavedCardView,
@@ -60,26 +67,6 @@ type NoticeState = {
   readonly text: string;
   readonly tone: NoticeTone;
 };
-
-const noticeToneClasses = {
-  success:
-    "border-aquamarine-green/35 bg-aquamarine-green/12 text-aquamarine-ink",
-  pending: "border-sunset-yellow/35 bg-sunset-yellow/15 text-sunset-yellow-ink",
-  error: "border-account-danger/25 bg-account-danger/8 text-account-danger",
-} as const satisfies Record<NoticeTone, string>;
-
-const noticeToneIcons = {
-  success: <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />,
-  pending: <Clock aria-hidden className="mt-0.5 size-4 shrink-0" />,
-  error: <AlertCircle aria-hidden className="mt-0.5 size-4 shrink-0" />,
-} as const satisfies Record<NoticeTone, React.ReactNode>;
-
-const flowNoticeTone = {
-  confirmed: "success",
-  pending: "pending",
-  cancelled: "error",
-  failed: "error",
-} as const satisfies Record<SavedCardFlow, NoticeTone>;
 
 export function SavedPaymentCards({ cards, locale }: SavedPaymentCardsProps) {
   const titleId = useId();
@@ -134,15 +121,26 @@ export function SavedPaymentCards({ cards, locale }: SavedPaymentCardsProps) {
     },
   });
 
-  const flowNotice: NoticeState | undefined = flow && {
-    text: {
-      confirmed: m.accountSavedCardFlowConfirmed,
-      pending: m.accountSavedCardFlowPending,
-      cancelled: m.accountSavedCardFlowCancelled,
-      failed: m.accountSavedCardFlowFailed,
-    }[flow]({}, { locale }),
-    tone: flowNoticeTone[flow],
-  };
+  const flowNotice: NoticeState | undefined =
+    flow &&
+    {
+      confirmed: {
+        text: m.accountSavedCardFlowConfirmed({}, { locale }),
+        tone: "success" as const,
+      },
+      pending: {
+        text: m.accountSavedCardFlowPending({}, { locale }),
+        tone: "pending" as const,
+      },
+      cancelled: {
+        text: m.accountSavedCardFlowCancelled({}, { locale }),
+        tone: "error" as const,
+      },
+      failed: {
+        text: m.accountSavedCardFlowFailed({}, { locale }),
+        tone: "error" as const,
+      },
+    }[flow];
   const activeNotice = notice ?? flowNotice;
 
   const dismiss = () => {
@@ -181,12 +179,28 @@ export function SavedPaymentCards({ cards, locale }: SavedPaymentCardsProps) {
           activeNotice &&
             cn(
               "mt-4 rounded-xl border py-2.5 pr-2 pl-3.5",
-              noticeToneClasses[activeNotice.tone]
+              {
+                success:
+                  "border-aquamarine-green/35 bg-aquamarine-green/12 text-aquamarine-ink",
+                pending:
+                  "border-sunset-yellow/35 bg-sunset-yellow/15 text-sunset-yellow-ink",
+                error:
+                  "border-account-danger/25 bg-account-danger/8 text-account-danger",
+              }[activeNotice.tone]
             )
         )}
         data-slot="saved-card-notice"
       >
-        {activeNotice && noticeToneIcons[activeNotice.tone]}
+        {activeNotice &&
+          {
+            success: (
+              <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0" />
+            ),
+            pending: <Clock aria-hidden className="mt-0.5 size-4 shrink-0" />,
+            error: (
+              <AlertCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
+            ),
+          }[activeNotice.tone]}
         <div
           aria-live="polite"
           className="min-w-0 flex-1 text-sm leading-6"
@@ -401,7 +415,7 @@ function SavedCardRow({
       )}
       <Button
         aria-describedby={labelId}
-        aria-label={m.accountBillingRemovePaymentCard({}, { locale })}
+        aria-label={m.accountSavedCardRemoveConfirmAction({}, { locale })}
         className="shrink-0"
         data-slot="saved-card-remove"
         onClick={onRemove}
@@ -420,65 +434,39 @@ function SavedCardRow({
   );
 }
 
-/**
- * Miniature card-proportioned scheme badge with clean brand marks for known
- * Nexi circuits and a quiet card icon fallback for unknown or absent schemes.
- */
-function CardBrandBadge({ circuit }: { readonly circuit?: string }) {
-  const base =
-    "flex h-7 w-9 shrink-0 select-none items-center justify-center rounded-lg border @xl:h-8 @xl:w-12";
-
-  if (circuit === "VISA") {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          base,
-          "border-navy-blue/15 bg-navy-blue/6 text-xs font-extrabold italic tracking-tight text-navy-blue"
-        )}
-      >
-        VISA
-      </span>
-    );
-  }
-
-  if (circuit === "MC") {
-    return (
-      <span aria-hidden="true" className={cn(base, "border-line bg-white")}>
-        <svg
-          aria-hidden="true"
-          className="h-4 w-6 @xl:h-5 @xl:w-7"
-          viewBox="0 0 28 18"
-        >
-          <circle className="fill-burned-orange" cx="10.5" cy="9" r="6.5" />
-          <circle
-            className="fill-sunset-yellow opacity-90"
-            cx="17.5"
-            cy="9"
-            r="6.5"
-          />
-        </svg>
-      </span>
-    );
-  }
-
-  if (circuit === "AMEX") {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          base,
-          "border-nexi/20 bg-nexi/10 text-xs font-extrabold tracking-tight text-nexi"
-        )}
-      >
-        AMEX
-      </span>
-    );
-  }
-
-  if (circuit === "MAESTRO") {
-    return (
-      <span aria-hidden="true" className={cn(base, "border-line bg-white")}>
+const cardBrandBadges = new Map<
+  string,
+  { readonly className: string; readonly content: ReactNode }
+>(
+  Object.entries({
+    AMEX: {
+      className:
+        "border-nexi/20 bg-nexi/10 text-account-2xs font-extrabold tracking-tight text-nexi @xl:text-xs",
+      content: "AMEX",
+    },
+    APPLE_PAY: {
+      className:
+        "border-navy-blue/20 bg-navy-blue text-account-2xs font-semibold tracking-tight text-white @xl:text-xs",
+      content: "Pay",
+    },
+    BANCOMAT_PAY: {
+      className:
+        "border-navy-blue/15 bg-surface-mist text-account-2xs font-bold tracking-tight text-navy-blue @xl:text-xs",
+      content: "BPAY",
+    },
+    DINERS: {
+      className:
+        "border-navy-blue/15 bg-surface-mist text-account-2xs font-bold tracking-tight text-navy-blue @xl:text-xs",
+      content: "DC",
+    },
+    GOOGLE_PAY: {
+      className:
+        "border-line bg-white text-account-2xs font-semibold tracking-tight text-navy-blue @xl:text-xs",
+      content: "GPay",
+    },
+    MAESTRO: {
+      className: "border-line bg-white",
+      content: (
         <svg
           aria-hidden="true"
           className="h-4 w-6 @xl:h-5 @xl:w-7"
@@ -492,72 +480,52 @@ function CardBrandBadge({ circuit }: { readonly circuit?: string }) {
             r="6.5"
           />
         </svg>
-      </span>
-    );
-  }
+      ),
+    },
+    MC: {
+      className: "border-line bg-white",
+      content: (
+        <svg
+          aria-hidden="true"
+          className="h-4 w-6 @xl:h-5 @xl:w-7"
+          viewBox="0 0 28 18"
+        >
+          <circle className="fill-burned-orange" cx="10.5" cy="9" r="6.5" />
+          <circle
+            className="fill-sunset-yellow opacity-90"
+            cx="17.5"
+            cy="9"
+            r="6.5"
+          />
+        </svg>
+      ),
+    },
+    VISA: {
+      className:
+        "border-navy-blue/15 bg-navy-blue/6 text-account-2xs font-extrabold italic tracking-tight text-navy-blue @xl:text-xs",
+      content: "VISA",
+    },
+  } satisfies Record<
+    NexiPaymentCircuit,
+    { readonly className: string; readonly content: ReactNode }
+  >)
+);
 
-  if (circuit === "DINERS") {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          base,
-          "border-navy-blue/15 bg-surface-mist text-xs font-bold tracking-tight text-navy-blue"
-        )}
-      >
-        DC
-      </span>
-    );
-  }
-
-  if (circuit === "APPLE_PAY") {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          base,
-          "border-navy-blue/20 bg-navy-blue text-xs font-semibold tracking-tight text-white"
-        )}
-      >
-        Pay
-      </span>
-    );
-  }
-
-  if (circuit === "GOOGLE_PAY") {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          base,
-          "border-line bg-white text-xs font-semibold tracking-tight text-navy-blue"
-        )}
-      >
-        GPay
-      </span>
-    );
-  }
-
-  if (circuit === "BANCOMAT_PAY") {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          base,
-          "border-navy-blue/15 bg-surface-mist text-xs font-bold tracking-tight text-navy-blue"
-        )}
-      >
-        BPAY
-      </span>
-    );
-  }
-
+/**
+ * Miniature card-proportioned scheme badge with clean brand marks for known
+ * Nexi circuits and a quiet card icon fallback for unknown or absent schemes.
+ */
+function CardBrandBadge({ circuit }: { readonly circuit?: string }) {
+  const badge = circuit ? cardBrandBadges.get(circuit) : undefined;
   return (
     <span
       aria-hidden="true"
-      className={cn(base, "border-line-soft bg-surface-sand text-navy-blue/75")}
+      className={cn(
+        "flex h-7 w-10 shrink-0 select-none items-center justify-center rounded-lg border @xl:h-8 @xl:w-12",
+        badge?.className ?? "border-line-soft bg-surface-sand text-navy-blue/75"
+      )}
     >
-      <CreditCard className="size-4" />
+      {badge?.content ?? <CreditCard className="size-4" />}
     </span>
   );
 }

@@ -68,7 +68,7 @@ describe.each(locales)("saved card rows on a phone in %s", (locale) => {
       await page.setContent(await billingDocument(locale));
 
       const removeButtons = page.getByRole("button", {
-        name: m.accountBillingRemovePaymentCard({}, { locale }),
+        name: m.accountSavedCardRemoveConfirmAction({}, { locale }),
       });
       expect(await removeButtons.count()).toBe(cards.length);
 
