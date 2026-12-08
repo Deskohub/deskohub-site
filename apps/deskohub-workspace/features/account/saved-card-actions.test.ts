@@ -1,21 +1,24 @@
 import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
-import { testEmailAddress } from "@deskohub/test-email";
 import { Data, Effect, Layer } from "effect";
+import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
-import { testSessionProfile } from "@/features/account/backend/customer-authentication.test-utils";
+import {
+  type PeekedStanding,
+  peeking,
+  type TestPeekedStandingLabel,
+  testPeekedStandingLabels,
+  testPeekedStandings,
+} from "@/features/account/backend/current-customer-account.test-utils";
 import {
   SavedCardError,
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
+import { getAccountPath } from "@/features/account/routes";
 import { m } from "@/features/i18n";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
-import {
-  fixtureReservationAuthorId as accountId,
-  syntheticDotyposCustomerId,
-} from "@/shared/testing/workspace-fixtures.test-utils";
 
 const revalidatePath = mock(
   (_path: string, _type?: "layout" | "page") => undefined
@@ -28,42 +31,21 @@ mock.module("next/cache", () => ({
   updateTag: () => undefined,
 }));
 
-await mockWorkspaceActionRequest();
+const request = await mockWorkspaceActionRequest();
 
 const en = { locale: "en-US" } as const;
+const { accountId } = testLinkedAccount;
 const contractId = "dhcardcontract0001";
 const hostedPage = "https://nexi.invalid/hosted/card-verification";
 
 type SavedCards = SavedCardService["Service"];
-type Account = CurrentCustomerAccount["Service"];
-type Standing = Effect.Success<Account["peek"]>;
 
-const session = {
-  accountId,
-  email: testEmailAddress("saved-card-holder"),
-  deletionRequested: false,
-  ...testSessionProfile,
-};
-const linked = (
-  reviewMarker: "absent" | "unreadable" = "absent"
-): Standing => ({
-  kind: "linked",
-  account: { accountId, dotyposCustomerId: syntheticDotyposCustomerId() },
-  autoLinked: false,
-  session,
-  reviewMarker,
-});
-
-// The account standing each test selects, read only through `peek`: the
-// actions never claim or resolve a link.
-let peek: Account["peek"];
-const resolve = mock(() => Effect.die("Saved cards never resolve the link"));
+// The account standing each test selects. The actions read it through `peek`
+// only: resolving or requiring an active account dies, failing the test.
+let standing: PeekedStanding | CustomerAccountAccessError =
+  testPeekedStandings.linked;
 Object.defineProperty(CurrentCustomerAccount, "Live", {
-  get: () =>
-    Layer.mock(CurrentCustomerAccount, {
-      peek: Effect.suspend(() => peek),
-      resolve: Effect.suspend(resolve),
-    }),
+  get: () => peeking(standing),
 });
 
 // The saved-card service the actions build, recording each call.
@@ -94,61 +76,29 @@ Object.defineProperty(SavedCardService, "Live", {
   get: () => savedCardsLive,
 });
 
-/** Every standing the actions refuse, with the copy each refusal shows. */
-const refusals = [
-  [
-    "a signed-out session",
-    Effect.succeed({ kind: "signed-out" }),
-    m.accountSessionExpired({}, en),
-  ],
-  [
-    "an unreadable session",
-    Effect.fail(new CustomerAccountAccessError({ reason: "unauthenticated" })),
-    m.accountSessionExpired({}, en),
-  ],
-  [
-    "an unverified email",
-    Effect.succeed({ kind: "unverified" }),
-    m.accountProfileError({}, en),
-  ],
-  [
-    "an account awaiting deletion",
-    Effect.succeed({
-      kind: "deletion-pending",
-      session,
-      reviewMarker: "absent",
-    }),
-    m.accountDeletionPendingError({}, en),
-  ],
-  [
-    "a review account",
-    Effect.succeed({ kind: "review", session }),
-    m.accountProfileError({}, en),
-  ],
-  [
-    "a linked account whose review marker couldn't be read",
-    Effect.succeed(linked("unreadable")),
-    m.accountProfileError({}, en),
-  ],
-  [
-    "an account without a stored link",
-    Effect.succeed({ kind: "unlinked", session, reviewMarker: "absent" }),
-    m.accountProfileError({}, en),
-  ],
-  [
-    "an unavailable account",
-    Effect.succeed({
-      kind: "unavailable",
-      failure: new CustomerAccountAccessError({
-        reason: "link-required",
-        linkReason: "deletion-requested",
-      }),
-      session,
-      reviewMarker: "absent",
-    }),
-    m.accountDeletionPendingError({}, en),
-  ],
-] satisfies ReadonlyArray<readonly [string, Account["peek"], string]>;
+/**
+ * Each standing's outcome: only a linked account whose review marker reads
+ * absent is admitted; every other standing is refused with its copy.
+ */
+const admission = {
+  "signed out": m.accountSessionExpired({}, en),
+  unverified: m.accountProfileError({}, en),
+  "awaiting deletion": m.accountDeletionPendingError({}, en),
+  "awaiting deletion, review marker present": m.accountDeletionPendingError(
+    {},
+    en
+  ),
+  "awaiting deletion, review marker unreadable": m.accountDeletionPendingError(
+    {},
+    en
+  ),
+  "review account": m.accountProfileError({}, en),
+  unlinked: m.accountProfileError({}, en),
+  "unlinked, review marker unreadable": m.accountProfileError({}, en),
+  linked: "admitted",
+  "linked, review marker unreadable": m.accountProfileError({}, en),
+  "link unavailable": m.accountProfileError({}, en),
+} satisfies Record<TestPeekedStandingLabel, string>;
 
 /** Defects the action boundary words as unexpected, never as a card failure. */
 const defects = [
@@ -161,8 +111,8 @@ const { startSavedCardEnrollment, removeSavedCard } = await import(
 );
 
 beforeEach(() => {
-  peek = Effect.succeed(linked());
-  resolve.mockClear();
+  request.reset();
+  standing = testPeekedStandings.linked;
   savedCardsLive = savedCardsLayer;
   startEnrollment.mockClear();
   startEnrollment.mockImplementation(() => Effect.succeed({ hostedPage }));
@@ -177,7 +127,6 @@ describe("startSavedCardEnrollment", () => {
 
     expect(result).toEqual({ data: { hostedPage } });
     expect(startEnrollment.mock.calls).toEqual([[accountId, "en-US"]]);
-    expect(resolve).not.toHaveBeenCalled();
   });
 
   test("ignores its input, so the browser can't choose the account", async () => {
@@ -189,20 +138,35 @@ describe("startSavedCardEnrollment", () => {
     expect(startEnrollment.mock.calls).toEqual([[accountId, "en-US"]]);
   });
 
-  test.each(refusals)(
-    "refuses %s without reaching the service",
-    async (_name, standing, message) => {
-      peek = standing;
+  test.each(testPeekedStandingLabels)(
+    "admits only a linked account: %s",
+    async (label) => {
+      standing = testPeekedStandings[label];
+      const outcome = admission[label];
 
       const result = await startSavedCardEnrollment({});
 
-      expect(result).toEqual({ serverError: message });
-      expect(startEnrollment).not.toHaveBeenCalled();
+      if (outcome === "admitted") {
+        expect(result).toEqual({ data: { hostedPage } });
+        expect(startEnrollment.mock.calls).toEqual([[accountId, "en-US"]]);
+      } else {
+        expect(result).toEqual({ serverError: outcome });
+        expect(startEnrollment).not.toHaveBeenCalled();
+      }
     }
   );
 
+  test("refuses a session that can't be read without reaching the service", async () => {
+    standing = new CustomerAccountAccessError({ reason: "unauthenticated" });
+
+    const result = await startSavedCardEnrollment({});
+
+    expect(result).toEqual({ serverError: m.accountSessionExpired({}, en) });
+    expect(startEnrollment).not.toHaveBeenCalled();
+  });
+
   test("words a refused account even when the service can't be built", async () => {
-    peek = Effect.succeed({ kind: "signed-out" });
+    standing = testPeekedStandings["signed out"];
     savedCardsLive = misconfiguredSavedCards;
 
     const result = await startSavedCardEnrollment({});
@@ -263,7 +227,6 @@ describe("removeSavedCard", () => {
     expect(result).toEqual({ data: { status: "removed" } });
     expect(removeCard.mock.calls).toEqual([[accountId, contractId]]);
     expect(revalidatePath.mock.calls).toEqual([["/en-US/account", "layout"]]);
-    expect(resolve).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -282,25 +245,37 @@ describe("removeSavedCard", () => {
     }
   );
 
-  test.each(refusals)(
-    "refuses %s without reaching the service",
-    async (_name, standing, message) => {
-      peek = standing;
+  test.each(testPeekedStandingLabels)(
+    "admits only a linked account: %s",
+    async (label) => {
+      standing = testPeekedStandings[label];
+      const outcome = admission[label];
 
       const result = await removeSavedCard({ contractId });
 
-      expect(result).toEqual({ serverError: message });
-      expect(removeCard).not.toHaveBeenCalled();
-      expect(revalidatePath).not.toHaveBeenCalled();
+      if (outcome === "admitted") {
+        expect(result).toEqual({ data: { status: "removed" } });
+        expect(removeCard.mock.calls).toEqual([[accountId, contractId]]);
+      } else {
+        expect(result).toEqual({ serverError: outcome });
+        expect(removeCard).not.toHaveBeenCalled();
+        expect(revalidatePath).not.toHaveBeenCalled();
+      }
     }
   );
 
+  test("refuses a session that can't be read without reaching the service", async () => {
+    standing = new CustomerAccountAccessError({ reason: "unauthenticated" });
+
+    const result = await removeSavedCard({ contractId });
+
+    expect(result).toEqual({ serverError: m.accountSessionExpired({}, en) });
+    expect(removeCard).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   test("words a refused account even when the service can't be built", async () => {
-    peek = Effect.succeed({
-      kind: "deletion-pending",
-      session,
-      reviewMarker: "absent",
-    });
+    standing = testPeekedStandings["awaiting deletion"];
     savedCardsLive = misconfiguredSavedCards;
 
     const result = await removeSavedCard({ contractId });
@@ -358,4 +333,36 @@ describe("removeSavedCard", () => {
       expect(revalidatePath).not.toHaveBeenCalled();
     }
   );
+});
+
+describe("saved-card actions in another locale", () => {
+  const cs = { locale: "cs-CZ" } as const;
+
+  test("enroll in the page's locale", async () => {
+    request.setReferer("https://deskohub.test/cs-CZ/account");
+
+    expect(await startSavedCardEnrollment({})).toEqual({
+      data: { hostedPage },
+    });
+    expect(startEnrollment.mock.calls).toEqual([[accountId, "cs-CZ"]]);
+  });
+
+  test("word a refusal in the page's locale", async () => {
+    request.setReferer("https://deskohub.test/cs-CZ/account");
+    standing = testPeekedStandings["signed out"];
+
+    expect(await removeSavedCard({ contractId })).toEqual({
+      serverError: m.accountSessionExpired({}, cs),
+    });
+  });
+
+  test("revalidate the page locale's account path", async () => {
+    request.setReferer("https://deskohub.test/cs-CZ/account");
+
+    await removeSavedCard({ contractId });
+
+    expect(revalidatePath.mock.calls).toEqual([
+      [getAccountPath("cs-CZ"), "layout"],
+    ]);
+  });
 });

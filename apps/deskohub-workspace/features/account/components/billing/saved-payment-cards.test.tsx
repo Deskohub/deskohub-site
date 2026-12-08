@@ -314,9 +314,28 @@ describe("SavedPaymentCards returned card verification", () => {
   ])(
     "reports a %s verification once, dropping it from the URL",
     async (flow, message) => {
-      visitBilling(`?${new URLSearchParams({ cardFlow: flow })}`);
+      const search = `?${new URLSearchParams({ cardFlow: flow })}`;
+      visitBilling(search);
+      // Holds the section's animation frames, so the first paint is seen.
+      const frames: FrameRequestCallback[] = [];
+      const requestFrame = spyOn(
+        globalThis,
+        "requestAnimationFrame"
+      ).mockImplementation((callback) => {
+        frames.push(callback);
+        return frames.length;
+      });
       const { notice } = await renderCards(loaded([visa]));
-      await nextFrame();
+      requestFrame.mockRestore();
+
+      // The status region paints empty first, so screen readers announce
+      // the outcome when it arrives.
+      expect(notice().textContent).toBe("");
+      expect(window.location.search).toBe(search);
+
+      await act(async () => {
+        for (const run of frames) run(0);
+      });
 
       expect(notice().textContent).toBe(message);
       expect(window.location.pathname).toBe(billingPath);
