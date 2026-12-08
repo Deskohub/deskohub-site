@@ -6,9 +6,8 @@ const accountLabel = ({ user, tomb, link }) => {
   return link === "none" ? "Signed in, not linked" : "Linked to a Dotypos customer";
 };
 
-const ownProfiles = ({ linkedEver, dotypos }) => [
-  ...linkedEver,
-  ...(dotypos.C2 !== "absent" && !linkedEver.includes("C2") ? ["C2"] : []),
+const ownProfiles = ({ linkedEver, revived, dotypos }) => [
+  ...new Set([...linkedEver, ...revived, ...(dotypos.C2 === "absent" ? [] : ["C2"])]),
 ];
 
 const profileLabel = (v) => {
@@ -24,12 +23,14 @@ const profileLabel = (v) => {
   return "No own profile";
 };
 
-const referralLabel = ({ intent, attributed }) => {
+const codeLabel = ({ intent, attributed }) => {
   if (intent === "open") return "Signup code waiting";
   if (intent === "applied") return "Signup code applied";
   if (intent === "notApplied") return "Signup code refused";
   return attributed ? "Referral recorded" : "No signup code";
 };
+
+const referralLabel = (v) => (v.codeLive ? codeLabel(v) : `${codeLabel(v)}, code lapsed`);
 
 export const state = (v) => ({
   Account: accountLabel(v),
@@ -61,8 +62,14 @@ export function step(action, from, to) {
       return to.pc.signIn === "accept"
         ? "sign-in links the profile and reports it auto-linked"
         : "sign-in finds the account tombstoned";
+    case "SignInClaimFails":
+      return "sign-in's link write fails";
+    case "CodeLapses":
+      return "the referral code stops resolving";
     case "CompleteEnters":
-      return "the customer submits profile completion";
+      return to.pc.complete === "done"
+        ? "completion is refused before it starts"
+        : "the customer submits profile completion";
     case "CompleteResolves":
       if (to.pc.complete === "claim") return "completion finds one exact-email profile";
       if (to.pc.complete === "create") return "completion finds no profile";

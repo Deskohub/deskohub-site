@@ -34,12 +34,14 @@ Nobody == "none"
 \*   whether its own claim created the link.
 \* linkedWhileMarked: a link was recorded while the deletion marker was set.
 \* tries: retries the customer makes of a failed completion or deletion.
+\* codeLive: the referral code still resolves to an invitation.
+\* revived: expired customers this account's resolution reactivated.
 VARIABLES user, link, tomb, dotypos, linkedEver, intent, attributed,
           lockA, graph, pc, target, outcome, autoLinked, signInCreated,
-          linkedWhileMarked, tries
+          linkedWhileMarked, tries, codeLive, revived
 vars == <<user, link, tomb, dotypos, linkedEver, intent, attributed,
           lockA, graph, pc, target, outcome, autoLinked, signInCreated,
-          linkedWhileMarked, tries>>
+          linkedWhileMarked, tries, codeLive, revived>>
 
 Init ==
   /\ user = "live"
@@ -59,6 +61,8 @@ Init ==
   /\ signInCreated = FALSE
   /\ linkedWhileMarked = FALSE
   /\ tries = [p \in {"complete", "delete"} |-> 0]
+  /\ codeLive = TRUE
+  /\ revived = {}
 
 Goto(p, s) == pc' = [pc EXCEPT ![p] = s]
 Release(p) == lockA' = IF lockA = p THEN Nobody ELSE lockA
@@ -76,6 +80,11 @@ Recheck(kind) ==
 Matches == {c \in Customers : dotypos[c] # "absent"}
 Created == {c \in {"C2"} : dotypos[c] # "absent"}
 
+\* reactivateCustomer before the claim; revived records what it woke up.
+Reactivate(c) ==
+  /\ dotypos' = [dotypos EXCEPT ![c] = "active"]
+  /\ revived' = IF dotypos[c] = "expired" THEN revived \cup {c} ELSE revived
+
 \* features/account/backend/customer-account-link.repository.ts claim: one
 \* transaction that links only a live account without a customer, and inserts
 \* the signup intent only when this claim creates the link.
@@ -86,7 +95,7 @@ Claim(c, withIntent) ==
        /\ linkedEver' = linkedEver \cup {c}
        /\ linkedWhileMarked' = (linkedWhileMarked \/ user = "marked")
        /\ intent' = IF withIntent THEN "open" ELSE intent
-  ELSE UNCHANGED <<link, linkedEver, linkedWhileMarked, intent>>
+  ELSE UNCHANGED <<link, linkedEver, linkedWhileMarked, intent, codeLive, revived>>
 
 ----
 \* Sign-in: current-customer-account.ts resolveLink runs
@@ -101,7 +110,7 @@ SignInEnters ==
   /\ Goto("signIn", IF Recheck("session") THEN "findLink" ELSE "done")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* An existing link wins and reports autoLinked false.
 SignInFindsLink ==
@@ -111,22 +120,23 @@ SignInFindsLink ==
      ELSE Goto("signIn", "classify") /\ UNCHANGED lockA
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* classify, then reactivate an expired match before the claim.
 SignInClassifies ==
   /\ pc["signIn"] = "classify"
   /\ IF Cardinality(Matches) = 1
      THEN \E c \in Matches :
-            /\ dotypos' = [dotypos EXCEPT ![c] = "active"]
+            /\ Reactivate(c)
             /\ target' = [target EXCEPT !["signIn"] = c]
             /\ Goto("signIn", "claim")
             /\ UNCHANGED lockA
      ELSE /\ Goto("signIn", "done")
           /\ Release("signIn")
-          /\ UNCHANGED <<dotypos, target>>
+          /\ UNCHANGED <<dotypos, target, codeLive, revived>>
   /\ UNCHANGED <<user, link, tomb, linkedEver, intent, attributed, graph,
-                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries>>
+                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries,
+                 codeLive>>
 
 \* claimLink with no signup referral. A claim that finds the account already
 \* linked returns that customer with created false; the resolution still
@@ -147,20 +157,41 @@ SignInClaims ==
             /\ UNCHANGED signInCreated
        [] OTHER ->
             /\ Goto("signIn", "done")
-            /\ UNCHANGED <<autoLinked, signInCreated, target>>
-  /\ UNCHANGED <<user, tomb, dotypos, attributed, graph, outcome, tries>>
+            /\ UNCHANGED <<autoLinked, signInCreated, target, codeLive, revived>>
+  /\ UNCHANGED <<user, tomb, dotypos, attributed, graph, outcome, tries, codeLive, revived>>
+
+\* The claim's transaction fails (a database error) after the reactivation.
+\* The resolution fails with account-link.claim, and the account stays unlinked.
+SignInClaimFails ==
+  /\ pc["signIn"] = "claim"
+  /\ Goto("signIn", "done")
+  /\ Release("signIn")
+  /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
+                 graph, target, outcome, autoLinked, signInCreated,
+                 linkedWhileMarked, tries, codeLive, revived>>
+
+\* The referral code stops resolving to an invitation: it is disabled, its
+\* validity window ends, or its owner's account is no longer active and linked.
+CodeLapses ==
+  /\ codeLive
+  /\ codeLive' = FALSE
+  /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
+                 lockA, graph, pc, target, outcome, autoLinked, signInCreated,
+                 linkedWhileMarked, tries, revived>>
 
 ----
 \* Profile completion: customer-profile.service.ts create runs createHeld in
 \* withActiveAccount with the `active` recheck, given the typed signup code.
+\* signup-referral.ts prepareSignupReferral first refuses a typed code that
+\* is not usable now, before the section.
 CompleteEnters ==
   /\ pc["complete"] = "idle"
   /\ lockA = Nobody
-  /\ lockA' = IF Recheck("active") THEN "complete" ELSE Nobody
-  /\ Goto("complete", IF Recheck("active") THEN "resolve" ELSE "done")
+  /\ lockA' = IF codeLive /\ Recheck("active") THEN "complete" ELSE Nobody
+  /\ Goto("complete", IF codeLive /\ Recheck("active") THEN "resolve" ELSE "done")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* createHeld resolves before creating: an existing link reports created
 \* false and records no intent; one exact-email match is reactivated and
@@ -169,20 +200,21 @@ CompleteResolves ==
   /\ pc["complete"] = "resolve"
   /\ CASE link # Nobody ->
             Goto("complete", "done") /\ Release("complete")
-            /\ UNCHANGED <<dotypos, target>>
+            /\ UNCHANGED <<dotypos, target, codeLive, revived>>
        [] Cardinality(Matches) = 1 ->
             \E c \in Matches :
-              /\ dotypos' = [dotypos EXCEPT ![c] = "active"]
+              /\ Reactivate(c)
               /\ target' = [target EXCEPT !["complete"] = c]
               /\ Goto("complete", "claim")
               /\ UNCHANGED lockA
        [] Matches = {} ->
-            Goto("complete", "create") /\ UNCHANGED <<lockA, dotypos, target>>
+            Goto("complete", "create") /\ UNCHANGED <<lockA, dotypos, target, codeLive, revived>>
        [] OTHER ->
             Goto("complete", "done") /\ Release("complete")
-            /\ UNCHANGED <<dotypos, target>>
+            /\ UNCHANGED <<dotypos, target, codeLive, revived>>
   /\ UNCHANGED <<user, link, tomb, linkedEver, intent, attributed, graph,
-                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries>>
+                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries,
+                 codeLive>>
 
 \* createCustomerProfile. Dotypos can create the customer and the response
 \* still fail (a timeout), which fails the completion before any claim.
@@ -196,7 +228,7 @@ CompleteCreates ==
         /\ Release("complete")
         /\ UNCHANGED target
   /\ UNCHANGED <<user, link, tomb, linkedEver, intent, attributed, graph,
-                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries>>
+                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries, codeLive, revived>>
 
 \* links.claim with the signup referral, in its own transaction.
 CompleteClaims ==
@@ -205,7 +237,7 @@ CompleteClaims ==
   /\ Release("complete")
   /\ Goto("complete", IF CanClaim THEN "settleLoad" ELSE "done")
   /\ UNCHANGED <<user, tomb, dotypos, attributed, graph, target, outcome,
-                 autoLinked, signInCreated, tries>>
+                 autoLinked, signInCreated, tries, codeLive, revived>>
 
 \* The claim's transaction fails (a database error) after Dotypos created
 \* the customer. createHeld fails retryably.
@@ -215,7 +247,7 @@ CompleteClaimFails ==
   /\ Release("complete")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* The customer submits the completion again.
 CompleteRetries ==
@@ -226,7 +258,7 @@ CompleteRetries ==
   /\ Goto("complete", "idle")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  lockA, graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked>>
+                 linkedWhileMarked, codeLive, revived>>
 
 ----
 \* signup-referral.ts recordSignupReferral, outside every lock: an open
@@ -243,7 +275,7 @@ SettleLoads(p) ==
   /\ Goto(p, "accept")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  lockA, graph, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* A completion whose page finds no open intent reports what is stored.
 CompleteSkipsSettle ==
@@ -252,7 +284,7 @@ CompleteSkipsSettle ==
   /\ Goto("complete", "done")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  lockA, graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* features/referrals/referral.service.ts acceptReferral: one transaction that
 \* takes the graph lock, then the account keys (WorkspaceLocks.customerAccounts),
@@ -264,26 +296,33 @@ AcceptTakesGraph(p) ==
   /\ Goto(p, "acceptAccount")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  lockA, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
-\* referral-verdict.ts: an existing attribution from the same referrer is
-\* already_accepted, which signup-referral.ts reads as applied. A gone or
-\* deleting account is account_unavailable, which keeps the intent pending.
+\* requireCurrentLink first: a gone or deleting account is
+\* account_unavailable, which keeps the intent pending. Then referral-verdict.ts
+\* evaluateReferral: a code that no longer resolves to an invitation is
+\* `unavailable` before any attribution is read, which signup-referral.ts
+\* classifyRejection reads as code-unusable. An existing attribution from the
+\* same referrer is already_accepted, which it reads as applied.
 AcceptDecides(p) ==
   /\ pc[p] = "acceptAccount"
   /\ lockA = Nobody
   /\ graph' = Nobody
   /\ LET ok == user = "live" /\ link = target[p]
-         result == IF ~ok THEN "pending"
+         records == ok /\ codeLive
+         result == IF ~ok
+                   THEN IF Fault = "unavailableReadAsApplied" THEN "applied"
+                        ELSE "pending"
+                   ELSE IF ~codeLive THEN "notApplied"
                    ELSE IF attributed /\ Fault = "alreadyAcceptedRejected"
                    THEN "notApplied"
                    ELSE "applied"
-     IN /\ attributed' = (attributed \/ ok)
+     IN /\ attributed' = (attributed \/ records)
         /\ outcome' = IF p = "signIn" THEN outcome
                       ELSE [outcome EXCEPT ![p] = result]
   /\ Goto(p, IF p = "signIn" THEN "done" ELSE "settle")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, lockA, target,
-                 autoLinked, signInCreated, linkedWhileMarked, tries>>
+                 autoLinked, signInCreated, linkedWhileMarked, tries, codeLive, revived>>
 
 \* ReferralSignupIntentRepository.settle: one conditional update of a still
 \* unsettled intent. A pending result settles nothing.
@@ -294,7 +333,7 @@ Settles(p) ==
   /\ Goto(p, "done")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, attributed, lockA,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 ----
 \* Deletion: Better Auth deleteUser (better-auth dist/api/routes/update-user.mjs)
@@ -310,7 +349,7 @@ DeleteEnters ==
   /\ Goto("delete", "mark")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* markDeletionRequested commits in its own transaction.
 DeleteMarks ==
@@ -319,7 +358,7 @@ DeleteMarks ==
   /\ Goto("delete", "expire")
   /\ UNCHANGED <<link, tomb, dotypos, linkedEver, intent, attributed, lockA,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* findLink, then expireCustomer on the linked customer only. A missing
 \* customer is idempotent success. The avatar and invitation removal after
@@ -333,7 +372,7 @@ DeleteExpires ==
   /\ Goto("delete", "tombstone")
   /\ UNCHANGED <<user, link, tomb, linkedEver, intent, attributed, lockA,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* A provider step fails retryably: the hook fails, so Better Auth keeps the
 \* user, and the marker stays for the retry.
@@ -345,9 +384,9 @@ DeleteProviderFails ==
           /\ intent' = "none"
           /\ Goto("delete", "done")
      ELSE /\ Goto("delete", "failed")
-          /\ UNCHANGED <<user, intent>>
+          /\ UNCHANGED <<user, intent, codeLive, revived>>
   /\ UNCHANGED <<link, tomb, dotypos, linkedEver, attributed, graph, target,
-                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries>>
+                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries, codeLive, revived>>
 
 \* customer-account.repository.ts tombstone: upsert deleted_at (the first
 \* instant wins) and give up the Dotypos customer. Then the section ends.
@@ -358,7 +397,7 @@ DeleteTombstones ==
   /\ Release("delete")
   /\ Goto("delete", "removeIdentity")
   /\ UNCHANGED <<user, dotypos, linkedEver, intent, attributed, graph, target,
-                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries>>
+                 outcome, autoLinked, signInCreated, linkedWhileMarked, tries, codeLive, revived>>
 
 \* internalAdapter.deleteUser; the signup intent goes by FK cascade.
 DeleteRemovesIdentity ==
@@ -368,7 +407,7 @@ DeleteRemovesIdentity ==
   /\ Goto("delete", "done")
   /\ UNCHANGED <<link, tomb, dotypos, linkedEver, attributed, lockA, graph,
                  target, outcome, autoLinked, signInCreated, linkedWhileMarked,
-                 tries>>
+                 tries, codeLive, revived>>
 
 \* The process dies after the marker commits. Its lock connection closes.
 DeleteCrashes ==
@@ -377,7 +416,7 @@ DeleteCrashes ==
   /\ Goto("delete", "failed")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 DeleteRetries ==
   /\ pc["delete"] = "failed"
@@ -387,7 +426,7 @@ DeleteRetries ==
   /\ Goto("delete", "idle")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  lockA, graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked>>
+                 linkedWhileMarked, codeLive, revived>>
 
 ----
 \* A signed-in checkout completes its payment inside the account section
@@ -403,7 +442,7 @@ CheckoutEnters ==
   /\ Goto("checkout", "graph")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* The payment transaction takes the graph lock and commits; the section ends.
 CheckoutPays ==
@@ -413,7 +452,7 @@ CheckoutPays ==
   /\ Goto("checkout", "done")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 \* The bounded wait expires: the payment fails retryably and the section ends.
 CheckoutLockTimesOut ==
@@ -424,7 +463,7 @@ CheckoutLockTimesOut ==
   /\ Goto("checkout", "done")
   /\ UNCHANGED <<user, link, tomb, dotypos, linkedEver, intent, attributed,
                  graph, target, outcome, autoLinked, signInCreated,
-                 linkedWhileMarked, tries>>
+                 linkedWhileMarked, tries, codeLive, revived>>
 
 ----
 \* Flows that never start, gave up, or finished.
@@ -438,6 +477,7 @@ Done == Finished /\ UNCHANGED vars
 
 Next ==
   \/ SignInEnters \/ SignInFindsLink \/ SignInClassifies \/ SignInClaims
+  \/ SignInClaimFails \/ CodeLapses
   \/ CompleteEnters \/ CompleteResolves \/ CompleteCreates
   \/ CompleteClaims \/ CompleteClaimFails \/ CompleteRetries
   \/ CompleteSkipsSettle
@@ -464,16 +504,23 @@ TombstoneHoldsNoCustomer == tomb => link = Nobody
 DeletedIdentityLeavesTombstone ==
   user = "gone" => tomb /\ link = Nobody /\ intent = "none"
 
-\* Once the identity is gone, no Dotypos customer this account linked or
-\* created is still active.
-DeletedAccountProfilesExpired ==
-  user = "gone" => \A c \in linkedEver \cup Created : dotypos[c] # "active"
+\* Once the identity is gone, no Dotypos customer this account linked is
+\* still active.
+DeletedLinkedProfileExpired ==
+  user = "gone" => \A c \in linkedEver : dotypos[c] # "active"
+
+\* Once the identity is gone, no Dotypos customer that this account's
+\* completion created, or that its sign-in or completion reactivated, is still
+\* active, linked or not.
+DeletedProvisionedProfileExpired ==
+  user = "gone" => \A c \in Created \cup revived : dotypos[c] # "active"
 
 \* autoLinked is true only when this resolution's own claim created the link.
 AutoLinkedOnlyForOwnClaim == autoLinked => signInCreated
 
-\* A settled signup code reports what the referral attribution says.
-SignupOutcomeMatchesAttribution ==
-  /\ intent = "applied" => attributed
-  /\ intent = "notApplied" => ~attributed
+\* A signup code settles as applied only once the referral is attributed.
+AppliedSignupCodeIsAttributed == intent = "applied" => attributed
+
+\* A signup code settles as refused only while no referral is attributed.
+RefusedSignupCodeIsNotAttributed == intent = "notApplied" => ~attributed
 ====

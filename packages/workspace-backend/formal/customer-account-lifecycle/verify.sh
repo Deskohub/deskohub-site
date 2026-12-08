@@ -42,7 +42,7 @@ run_tlc() {
 
 # Rules the code at the sync commit breaks. Each must still break the
 # faithful model, and every other rule must hold on it.
-findings=(DeletedAccountProfilesExpired)
+findings=(DeletedProvisionedProfileExpired RefusedSignupCodeIsNotAttributed)
 is_finding() {
   local finding
   for finding in "${findings[@]}"; do
@@ -55,9 +55,11 @@ checks=(
   recheckIgnoresMarker:NoLinkWhileDeletionRequested:INVARIANT
   tombstoneKeepsLink:TombstoneHoldsNoCustomer:INVARIANT
   hookFailureIgnored:DeletedIdentityLeavesTombstone:INVARIANT
-  skipExpire:DeletedAccountProfilesExpired:INVARIANT
+  skipExpire:DeletedLinkedProfileExpired:INVARIANT
+  skipExpire:DeletedProvisionedProfileExpired:INVARIANT
   unlockedResolve:AutoLinkedOnlyForOwnClaim:INVARIANT
-  alreadyAcceptedRejected:SignupOutcomeMatchesAttribution:INVARIANT
+  unavailableReadAsApplied:AppliedSignupCodeIsAttributed:INVARIANT
+  alreadyAcceptedRejected:RefusedSignupCodeIsNotAttributed:INVARIANT
   unboundedGraphWait:deadlock:DEADLOCK
 )
 
