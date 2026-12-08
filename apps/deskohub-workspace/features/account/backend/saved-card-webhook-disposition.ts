@@ -1,9 +1,10 @@
+import { Match } from "effect";
 import {
   type WebhookDisposition,
   WebhookRefusal,
 } from "@/shared/backend/service-route";
 import type { CustomerAccountAccessError } from "../customer-account";
-import { SavedCardError } from "./saved-card.service";
+import type { SavedCardError } from "./saved-card.service";
 
 const declined = { kind: "declined", severity: "error" } as const;
 const retry = { kind: "retry", severity: "error" } as const;
@@ -70,9 +71,11 @@ export const savedCardWebhookRefusal = (
 export const savedCardServiceRefusal = (
   failure: SavedCardError | CustomerAccountAccessError
 ) =>
-  failure instanceof SavedCardError
-    ? savedCardWebhookRefusal(failure.code)
-    : savedCardWebhookRefusal(
-        accountFailure[failure.reason],
-        failure.cause && { failureCode: failure.cause.code }
-      );
+  Match.valueTags(failure, {
+    SavedCardError: ({ code }) => savedCardWebhookRefusal(code),
+    CustomerAccountAccessError: ({ reason, cause }) =>
+      savedCardWebhookRefusal(
+        accountFailure[reason],
+        cause && { failureCode: cause.code }
+      ),
+  });

@@ -13,7 +13,6 @@ import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import { peekLinkedCustomerAccount } from "./backend/linked-customer-account";
 import {
   NexiOrderIdSchema,
-  SavedCardError,
   SavedCardService,
 } from "./backend/saved-card.service";
 import type { CustomerAccountId } from "./customer-account";
@@ -68,6 +67,16 @@ const readSessionAccount = (
     )
   );
 
+const leftPending = (
+  exit: HostedVerificationExit,
+  fields: Readonly<Record<string, string>>
+) =>
+  Effect.logWarning("Saved card verification left pending", {
+    failureCode: "account.saved-card.unsettled",
+    exit,
+    ...fields,
+  }).pipe(Effect.as("pending" as const));
+
 // The browser always lands on billing: a check that couldn't finish reads as
 // pending, and the card listing reconciles the enrollment later.
 const settleEnrollment = (
@@ -81,15 +90,10 @@ const settleEnrollment = (
       ? cards.verifyEnrollment(accountId, orderId)
       : cards.cancelEnrollment(accountId, orderId)
   ).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning("Saved card verification left pending", {
-        failureCode: "account.saved-card.unsettled",
-        exit,
-        ...(failure instanceof SavedCardError
-          ? { errorCode: failure.code }
-          : { reason: failure.reason }),
-      }).pipe(Effect.as("pending" as const))
-    ),
+    Effect.catchTags({
+      SavedCardError: ({ code }) => leftPending(exit, { errorCode: code }),
+      CustomerAccountAccessError: ({ reason }) => leftPending(exit, { reason }),
+    }),
     Effect.provide(savedCards),
     catchRecoverableCause(() =>
       Effect.logError("Saved card verification left pending", {

@@ -93,16 +93,19 @@ const visit = (
     order = orderId,
     currentAccount = signedIn,
     service = savedCards,
+    signal,
   }: {
     readonly locale?: string;
     readonly order?: string;
     readonly currentAccount?: Layer.Layer<CurrentCustomerAccount, unknown>;
     readonly service?: Layer.Layer<SavedCardService, unknown>;
+    readonly signal?: AbortSignal;
   } = {}
 ) =>
   routes[exit]({ savedCards: service, currentAccount })(
     new Request(
-      `https://workspace.test/${locale}/account/billing/cards/${exit}/${order}`
+      `https://workspace.test/${locale}/account/billing/cards/${exit}/${order}`,
+      signal ? { signal } : {}
     ),
     { params: Promise.resolve({ locale, orderId: order }) }
   );
@@ -404,6 +407,38 @@ describe.each(["return", "cancel"] as const)("saved card %s params", (exit) => {
     }
   );
 });
+
+describe.each(["return", "cancel"] as const)(
+  "saved card %s disconnect",
+  (exit) => {
+    test("finishes settling the enrollment after the browser disconnects", async () => {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let finished = false;
+      settle = Effect.sync(() => started.resolve()).pipe(
+        Effect.andThen(Effect.promise(() => release.promise)),
+        Effect.andThen(
+          Effect.sync(() => {
+            finished = true;
+            return "confirmed" as const;
+          })
+        )
+      );
+      const browser = new AbortController();
+
+      const answered = visit(exit, { signal: browser.signal });
+      await started.promise;
+      browser.abort();
+      release.resolve();
+      const response = await answered;
+
+      expect(finished).toBe(true);
+      expect(redirectPath(response)).toBe(
+        getSavedCardFlowPath("en-US", "confirmed")
+      );
+    });
+  }
+);
 
 describe("saved card hosted verification paths", () => {
   test.each(["en-US", "cs-CZ"])(
