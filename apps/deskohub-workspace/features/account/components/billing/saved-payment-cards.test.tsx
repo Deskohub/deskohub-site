@@ -178,7 +178,11 @@ describe("SavedPaymentCards list", () => {
     });
     const labels = within(list)
       .getAllByRole("listitem")
-      .map((row) => row.querySelector("p")?.textContent);
+      .map(
+        (row) =>
+          (row.querySelector("p .sr-only") ?? row.querySelector("p"))
+            ?.textContent
+      );
 
     expect(labels).toEqual([
       visaLabel,
