@@ -109,10 +109,12 @@ export function step(action, from, to) {
       return "Ben's free checkout gives up waiting for the referral graph lock";
     case "LatePayment":
       return "Nexi captures Ana's card after the hold was released";
-    case "Settle":
-      return to.pc.cardAna === "expire" || to.pc.otherAna === "expire"
-        ? "the hold deadline passes"
-        : "the customer pays by card";
+    case "Settle": {
+      const process = ["cardAna", "otherAna"].find((order) => from.pc[order] !== to.pc[order]);
+      return to.pc[process] === "expire"
+        ? `the hold deadline of ${booking[process]} passes`
+        : `Ana pays ${booking[process].replace("Ana's ", "her ")} by card`;
+    }
     case "Done":
       return "nothing left to do";
     default:
