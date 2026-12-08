@@ -36,7 +36,10 @@ import {
   PaidFulfillmentQueueError,
   PaidFulfillmentQueueService,
 } from "./backend/fulfillment/paid-fulfillment-queue.service";
-import { makeCheckoutCallbackUrls } from "./backend/payment/checkout-callback-urls";
+import {
+  checkoutWebhooksOrigin,
+  makeCheckoutCallbackUrls,
+} from "./backend/payment/checkout-callback-urls";
 import { makeMockPaymentProvider } from "./backend/payment/mock-payment-provider";
 import { makeNexiPaymentProvider } from "./backend/payment/nexi-payment-provider";
 import { getNexiRequestTimeoutMilliseconds } from "./backend/payment/nexi-request-timeout";
@@ -274,11 +277,13 @@ export const getCheckoutUrls = Effect.gen(function* () {
     Config.withDefault("")
   );
   const origin = yield* Config.String("WORKSPACE_PUBLIC_ORIGIN");
+  const webhooksOrigin = yield* checkoutWebhooksOrigin;
   const bypass = yield* Config.option(
     Config.Redacted("VERCEL_AUTOMATION_BYPASS_SECRET")
   );
   const urls = makeCheckoutCallbackUrls({
     origin,
+    webhooksOrigin,
     bypassSecret:
       stage === "preview" && Option.isSome(bypass)
         ? Redacted.value(bypass.value)
@@ -393,7 +398,9 @@ export const checkoutPaymentRuntime = (input: {
 
 /**
  * What settles a provider-reported payment: the order payment handlers and
- * providers, with queue messages collected for the caller to publish.
+ * providers, with queue messages collected for the caller to publish. Pass
+ * purchases settle here for every provider, so no caller needs a local
+ * fallback for them.
  */
 export const paymentSettlementRuntime = (input: {
   readonly provider: PaymentProviderMode;
@@ -413,10 +420,7 @@ export const paymentSettlementRuntime = (input: {
           ? Layer.empty
           : ContainerDotypos;
       return orderHandlers(publisher, {
-        passPurchase:
-          input.provider === "mock"
-            ? makeWorkerPassPurchaseOrderPaymentHandler
-            : undefined,
+        passPurchase: makeWorkerPassPurchaseOrderPaymentHandler,
       }).pipe(
         Layer.provide(queueServices(publisher)),
         Layer.provideMerge(PaymentLifecycleRepository.Default),

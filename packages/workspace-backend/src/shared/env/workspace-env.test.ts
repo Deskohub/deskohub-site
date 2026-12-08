@@ -111,6 +111,21 @@ describe("createWorkspaceEnv", () => {
     expect(message).toContain("WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER");
   });
 
+  test("accepts only an https origin for the webhooks service", () => {
+    expect(
+      parse({ WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.example" })
+        .WORKSPACE_WEBHOOKS_ORIGIN
+    ).toBe("https://webhooks.workspace.example");
+    for (const origin of [
+      "http://webhooks.workspace.example",
+      "https://webhooks.workspace.example/webhooks",
+    ]) {
+      expect(rejection({ WORKSPACE_WEBHOOKS_ORIGIN: origin })).toContain(
+        "WORKSPACE_WEBHOOKS_ORIGIN"
+      );
+    }
+  });
+
   test("rejects mock payments in production", () => {
     expect(
       rejection({

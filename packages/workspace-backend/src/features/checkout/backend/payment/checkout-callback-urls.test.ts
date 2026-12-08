@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { nativeApp } from "@deskohub/workspace-domain/features/account/native-app";
-import { makeCheckoutCallbackUrls } from "./checkout-callback-urls";
+import { ConfigProvider, Effect, Exit } from "effect";
+import {
+  checkoutWebhooksOrigin,
+  makeCheckoutCallbackUrls,
+} from "./checkout-callback-urls";
 
 const origin = "https://workspace.example.test";
 
@@ -51,4 +55,48 @@ test("returns an app checkout's pass purchase to its status screen", () => {
   expect(urls.passPurchaseReturnDestination("web-app", "order-1")).toBe(
     `${origin}/app/passes/purchases/order-1?after=payment&x-vercel-protection-bypass=synthetic&x-vercel-set-bypass-cookie=true`
   );
+});
+
+test("sends provider notifications to the webhooks service when it has an origin", () => {
+  const webhooksOrigin = "https://webhooks.workspace.example.test";
+  const urls = makeCheckoutCallbackUrls({
+    origin,
+    bypassSecret: "synthetic",
+    webhooksOrigin,
+  });
+  expect(urls.notificationUrl("nexi")).toBe(`${webhooksOrigin}/webhooks/nexi`);
+  expect(urls.notificationUrl("mock")).toBe(
+    `${webhooksOrigin}/webhooks/mock-payment`
+  );
+  expect(urls.payReturnUrl("cs-CZ", "order-1", "nexi")).toBe(
+    `${origin}/cs-CZ/checkout/pay/return/order-1?x-vercel-protection-bypass=synthetic`
+  );
+});
+
+const readWebhooksOrigin = (environment: Record<string, string>) =>
+  Effect.runPromiseExit(
+    checkoutWebhooksOrigin.pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnvRecord(environment))
+      )
+    )
+  );
+
+test("reads the webhooks service's origin, counting an empty setting as unset", async () => {
+  expect(await readWebhooksOrigin({})).toEqual(Exit.succeed(undefined));
+  expect(await readWebhooksOrigin({ WORKSPACE_WEBHOOKS_ORIGIN: "" })).toEqual(
+    Exit.succeed(undefined)
+  );
+  expect(
+    await readWebhooksOrigin({
+      WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.example.test",
+    })
+  ).toEqual(Exit.succeed("https://webhooks.workspace.example.test"));
+  expect(
+    Exit.isFailure(
+      await readWebhooksOrigin({
+        WORKSPACE_WEBHOOKS_ORIGIN: "http://webhooks.workspace.example.test",
+      })
+    )
+  ).toBe(true);
 });
