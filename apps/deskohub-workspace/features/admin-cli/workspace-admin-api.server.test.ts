@@ -2005,6 +2005,11 @@ describe("invoice cancellation and archive endpoints", () => {
         message: "Synthetic stale reservation confirmation",
       }),
       new ReservationAdministrationError({
+        code: "not_cancellable",
+        reason: "late_payment_recovery_in_progress",
+        message: "Synthetic running late-payment recovery",
+      }),
+      new ReservationAdministrationError({
         code: "cancellation_failed",
         reason: "dotypos_failed",
         message: "Synthetic provider failure",
@@ -2046,6 +2051,7 @@ describe("invoice cancellation and archive endpoints", () => {
       ["CliServiceUnavailable", "document_unavailable"],
       ["CliServiceUnavailable", null],
       ["CliMutationRejected", "confirmation_stale"],
+      ["CliMutationRejected", "late_payment_recovery_in_progress"],
       ["CliServiceUnavailable", null],
     ]);
     expect(errors[2]).toMatchObject({
