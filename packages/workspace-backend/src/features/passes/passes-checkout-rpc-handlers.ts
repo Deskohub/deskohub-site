@@ -219,6 +219,17 @@ const websiteEffects = (effects: PassPaymentEffects) => ({
   fulfillments: effects.fulfillments,
 });
 
+/**
+ * Publishes the queue messages a step collected once it has finished. A
+ * queue outage must not hold back a paid pass's delivery: with passes to
+ * deliver, a message that cannot be published is logged and the step still
+ * answers with them.
+ */
+const publishStepMessages = (effects: PassPaymentEffects) => {
+  const published = publishQueuePublications(effects.publications);
+  return effects.fulfillments.length > 0 ? Effect.ignore(published) : published;
+};
+
 const refused = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.tapError((cause) =>
@@ -311,7 +322,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 effects
               )
             ),
-            Effect.tap(() => publishQueuePublications(effects.publications))
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -363,7 +374,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 effects
               )
             ),
-            Effect.tap(() => publishQueuePublications(effects.publications))
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -393,7 +404,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 effects
               )
             ),
-            Effect.tap(() => publishQueuePublications(effects.publications))
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -445,7 +456,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
             Effect.provide(
               passCheckoutRuntime({ release, terms, provider }, effects)
             ),
-            Effect.tap(() => publishQueuePublications(effects.publications))
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );
@@ -483,7 +494,7 @@ export const PassesCheckoutRpcHandlers = PassesCheckoutRpcs.toLayer(
                 effects
               )
             ),
-            Effect.tap(() => publishQueuePublications(effects.publications))
+            Effect.tap(() => publishStepMessages(effects))
           )
         )
       );

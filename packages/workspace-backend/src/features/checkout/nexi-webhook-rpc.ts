@@ -81,7 +81,6 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
       };
     }).pipe(
       Effect.provide(webhook),
-      Effect.tap(() => publishQueuePublications(publications)),
       Effect.catch(
         Effect.fnUntraced(function* (error) {
           if (!(error instanceof NexiWebhookProcessingError)) {
@@ -108,6 +107,20 @@ export const processNexiWebhookRpc = Effect.fnUntraced(function* (
             publications: [],
           });
         })
+      ),
+      // Messages of a processed webhook that cannot be published refuse it,
+      // as the website's replay failing did, so the provider retries.
+      Effect.tap(() =>
+        publishQueuePublications(publications).pipe(
+          Effect.mapError(
+            () =>
+              new NexiWebhookRefused({
+                failure: "transition_failed",
+                analytics,
+                publications: [],
+              })
+          )
+        )
       )
     )
   );

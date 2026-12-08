@@ -91,7 +91,6 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       };
     }).pipe(
       Effect.provide(webhook),
-      Effect.tap(() => publishQueuePublications(publications)),
       Effect.catch(
         Effect.fnUntraced(function* (error) {
           if (!(error instanceof MockPaymentWebhookError)) {
@@ -118,6 +117,20 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
             publications: [],
           });
         })
+      ),
+      // Messages of a processed webhook that cannot be published refuse it,
+      // as the website's replay failing did, so the provider retries.
+      Effect.tap(() =>
+        publishQueuePublications(publications).pipe(
+          Effect.mapError(
+            () =>
+              new MockPaymentWebhookRefused({
+                failure: "transition_failed",
+                analytics,
+                publications: [],
+              })
+          )
+        )
       )
     )
   );
