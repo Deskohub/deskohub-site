@@ -20,6 +20,7 @@ import {
   releaseRecordLocation,
 } from "./src/release/gcs-release-store";
 import { requireStackWriter } from "./src/release/release-writer";
+import { cloudRunDomainMappingProviders } from "./src/resources/cloud-run-domain-mapping";
 import { retiredEdgeProviders } from "./src/resources/retired-edge-providers";
 import { verifyStackTarget } from "./src/stack-target";
 import {
@@ -70,9 +71,13 @@ const releasePlatform = (config: WorkspaceStackConfig) =>
 export default Alchemy.Stack(
   "DeskohubWorkspace",
   {
-    // Deletion-only providers for pre-rename edge rows so locked cleanup-only
-    // destroys can drain a stack deployed before the edge removal.
-    providers: retiredEdgeProviders.pipe(Layer.provideMerge(GCP.providers())),
+    // The custom domain mapping provider, plus deletion-only providers for
+    // pre-rename edge rows so locked cleanup-only destroys can drain a stack
+    // deployed before the edge removal.
+    providers: Layer.mergeAll(
+      cloudRunDomainMappingProviders,
+      retiredEdgeProviders
+    ).pipe(Layer.provideMerge(GCP.providers())),
     state: Layer.unwrap(
       stackConfig.pipe(
         Effect.map((config) =>
