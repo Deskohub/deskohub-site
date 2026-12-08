@@ -21,9 +21,8 @@ import {
   workspaceScheduleTimeZone,
 } from "./schedule-contracts";
 
-/** The Vercel declaration this stack replaces, read without changing it. */
+/** The Vercel queue triggers this stack replaces, read without changing them. */
 const vercel: {
-  readonly crons: ReadonlyArray<{ path: string; schedule: string }>;
   readonly functions: Record<
     string,
     { experimentalTriggers?: ReadonlyArray<{ topic: string }> }
@@ -242,13 +241,21 @@ describe("queue contracts", () => {
 });
 
 describe("schedule contracts", () => {
-  test("match the Vercel crons and their UTC schedules exactly", () => {
-    expect(
-      workspaceScheduleContracts.map(({ handlerPath, schedule }) => ({
-        path: handlerPath,
+  test("run the email automation engine and delivery polling every 15 minutes", () => {
+    // The automation engine's tick cadence (`emailAutomationTickMinutes`)
+    // assumes this schedule.
+    const schedules = new Map(
+      workspaceScheduleContracts.map(({ handlerPath, schedule }) => [
+        handlerPath,
         schedule,
-      }))
-    ).toEqual([...vercel.crons]);
+      ])
+    );
+    for (const path of [
+      "/api/cron/workspace/email-automations",
+      "/api/cron/workspace/posthog-email-deliveries",
+    ]) {
+      expect(schedules.get(path)).toBe("*/15 * * * *");
+    }
   });
 
   test("declare OIDC jobs against the private scheduler worker", () => {

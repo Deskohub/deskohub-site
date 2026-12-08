@@ -418,10 +418,6 @@ jobs:
         working-directory: apps/deskohub-workspace
         run: bun scripts/production-release.ts probe --url "$(jq -er .url "$RUNNER_TEMP/workspace-vercel-staged.json")"
 
-      - name: Verify staged workspace crons
-        working-directory: apps/deskohub-workspace
-        run: bun scripts/production-release.ts verify-staged-crons --url "$(jq -er .url "$RUNNER_TEMP/workspace-vercel-staged.json")"
-
   cutover:
     needs: [vercel-baseline, migrate-and-verify]
     # Keep the running job alive so ordinary cancellation reaches both finalizers.
@@ -529,7 +525,7 @@ jobs:
             --baseline-url "$(jq -er .baselineUrl "$baseline")" \
             --baseline-id "$(jq -er .baselineId "$baseline")"
 
-      - name: Verify canonical Vercel smoke and cron convergence
+      - name: Verify canonical Vercel smoke
         id: smoke-vercel
         timeout-minutes: 25
         working-directory: apps/deskohub-workspace
@@ -538,8 +534,7 @@ jobs:
           VERCEL_PROJECT_ID: prj_7FliQBcbBiBwGaO2JLrigicnXCRd
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: ${{ needs.vercel-baseline.outputs.email-transport }}
-          PROMOTED_ID: ${{ steps.promote-vercel.outputs.promoted_id }}
-        run: bun scripts/production-release.ts verify-canonical --id "$PROMOTED_ID"
+        run: bun scripts/production-release.ts verify-canonical
 
       - name: Mint a fresh token for canonical Cloud Run health
         id: canonical-health-auth

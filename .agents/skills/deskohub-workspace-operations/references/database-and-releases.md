@@ -19,8 +19,8 @@ Every push to `main` that touches Workspace inputs deploys production, so mergin
 
 1. Typecheck Workspace and record the serving Vercel and Cloud Run releases. Build an unpromoted Vercel deployment. If the GCP release gate is enabled, apply the foundation and stage the immutable Cloud Run image without shifting traffic or updating workers. Check the tagged candidate's IAM-protected health when a backend already serves production. On the first Cloud Run release, the services are created during cutover.
 2. Run pending migrations against the production Neon branch.
-3. Check auth readiness and cron definitions on the staged Vercel deployment.
-4. In the cutover job, promote Cloud Run and its workers, verify Cloud Run health, and promote Vercel. Verify canonical Vercel smoke and cron convergence and recheck Cloud Run health before committing the cutover.
+3. Check auth readiness on the staged Vercel deployment.
+4. In the cutover job, promote Cloud Run and its workers, verify Cloud Run health, and promote Vercel. Verify canonical Vercel smoke and recheck Cloud Run health before committing the cutover.
 5. On an unsuccessful cutover, the finalizers restore each provider whose promotion may have started and verify the recorded baseline. A failed rollback is marked `recovery-needed`. Use the deployment artifacts and the manual recovery path in `verify-production-deploy-rollback` if recovery cannot finish.
 
 After the canonical smoke check passes, the last step submits the production sitemap's canonical URLs to IndexNow with `apps/deskohub-workspace/scripts/submit-indexnow.ts`. It runs after the rollback and failure steps, with `continue-on-error`, so a failed or cancelled submission never fails or rolls back the release. A failure shows up as a `::warning` annotation on the run. The step log records only the HTTP status, host, and URL count, never the key. IndexNow verifies the key at `/<key>.txt`, which only production serves. Rotating the key means renaming the `app/<key>.txt` route folder along with `features/public-pages/indexnow-key.ts`.

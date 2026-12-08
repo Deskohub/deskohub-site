@@ -251,7 +251,7 @@ Keep these settings unless a reviewed decision changes them:
 ## Cleanup cron
 
 Better Auth only removes expired rows when a later request happens to touch
-them. The daily `auth-cleanup` cron (scheduled in `vercel.json`, authorized
+them. The daily `auth-cleanup` cron (scheduled by Cloud Scheduler in `schedule-contracts.ts`, authorized
 with `CRON_SECRET`) deletes expired sessions and verifications, rate-limit
 rows older than the longest configured window, and expired agent access
 tokens, refresh tokens, and client-assertion records, and clears agent

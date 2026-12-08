@@ -139,9 +139,9 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-reservation-hold-cleanup",
-    // The API enqueues a cleanup whenever checkout or a payment retry holds
-    // a reservation; the cleanup sweep and handler only release holds.
-    producers: ["api"],
+    // Checkout and payment retries on the API, and both workers through the
+    // shared reservation-holds service, enqueue a cleanup for each hold.
+    producers: ["api", "tasks-worker", "scheduler-worker"],
     queueId: "workspace-reservation-hold-cleanup",
     handlerPath: "/api/queues/workspace/reservation-hold-cleanup",
     // Retries for one hour after the hold's expiry, as the existing
