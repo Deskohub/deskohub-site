@@ -21,7 +21,7 @@
     "@types/bun": "1.4.4",
     "@typescript/native": "npm:typescript@7.0.2",
     "effect": "4.1.4",
-    "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher",
+    "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher#9e7f3378e6993ec1069c494ab2692ba4ff1e4ea8",
     "knip": "6.40.0",
     "turbo": "^2.9.14",
     "typescript": "npm:@typescript/typescript6@6.0.2"
