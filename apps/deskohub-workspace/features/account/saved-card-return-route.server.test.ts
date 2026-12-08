@@ -4,12 +4,18 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { CustomerAccountStanding } from "@deskohub/workspace-backend/features/account/backend/current-customer-account";
 import { Effect, Layer } from "effect";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
+import { isUnmatchedLocalePath } from "@/shared/utils/locale-routes";
 import {
   testCustomerSession,
   testLinkedAccount,
 } from "./backend/account-operations.test-utils";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
-import { SavedCardError, SavedCardService } from "./backend/saved-card.service";
+import {
+  SavedCardError,
+  SavedCardService,
+  savedCardCancelPath,
+  savedCardReturnPath,
+} from "./backend/saved-card.service";
 import {
   CustomerAccountAccessError,
   customerAccountUnavailable,
@@ -395,6 +401,23 @@ describe.each(["return", "cancel"] as const)("saved card %s params", (exit) => {
       expect(response.headers.get("Location")).toBeNull();
       expect(sessionRead).toBe(false);
       expect(settled).toEqual([]);
+    }
+  );
+});
+
+describe("saved card hosted verification paths", () => {
+  test.each(["en-US", "cs-CZ"])(
+    "serves the %s return and cancel paths the enrollment gives Nexi",
+    (locale) => {
+      expect(isUnmatchedLocalePath(savedCardReturnPath(locale, orderId))).toBe(
+        false
+      );
+      expect(isUnmatchedLocalePath(savedCardCancelPath(locale, orderId))).toBe(
+        false
+      );
+      expect(
+        isUnmatchedLocalePath(`/${locale}/account/billing/cards/${orderId}`)
+      ).toBe(true);
     }
   );
 });

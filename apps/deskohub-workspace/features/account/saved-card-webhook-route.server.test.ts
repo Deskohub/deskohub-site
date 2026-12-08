@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
 import { rejectionOf } from "@/shared/testing/promise-outcome.test-utils";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
-import { SavedCardError, SavedCardService } from "./backend/saved-card.service";
+import {
+  SavedCardError,
+  SavedCardService,
+  savedCardNotificationPath,
+} from "./backend/saved-card.service";
 import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
@@ -248,4 +252,10 @@ describe("saved card webhook", () => {
     expect(logged).not.toContain(orderId);
     expect(logged).not.toContain(eventId);
   });
+});
+
+test("answers notifications at the path the enrollment gives Nexi", async () => {
+  const route = await import(`@/app${savedCardNotificationPath}/route`);
+
+  expect(route.POST).toBeFunction();
 });
