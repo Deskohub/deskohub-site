@@ -21,7 +21,7 @@ const nexiHostedControlNames: Readonly<
   // THREEDS_FAILED authorization.
   challenge_failure: ["Authentication failed", "Autenticazione fallita"],
   continue: ["Continue", "Continua"],
-  pay: ["Pay", "Paga"],
+  pay: ["Pay", "Paga", "Confirm", "Conferma", "Verify", "Verifica"],
   return: ["Back to the shop", "Torna al negozio"],
 };
 

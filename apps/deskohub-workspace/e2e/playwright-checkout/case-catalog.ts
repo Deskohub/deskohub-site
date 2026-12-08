@@ -41,6 +41,9 @@ export const workspaceE2ENonPaymentCaseIds = [
 export const unlimitedPassAutoRenewalCaseId = "unlimited-pass-auto-renewal";
 export const unlimitedPassAutoRenewalRecipientLabel = "unlimited-renewal";
 
+export const savedPaymentCardCaseId = "account-saved-payment-card";
+export const savedPaymentCardRecipientLabel = "saved-card";
+
 // Cases that pay on the Nexi hosted page, longest median deployed duration
 // first. Only their hosted-payment portion holds the run's hosted-payment
 // permit.
@@ -58,6 +61,7 @@ const workspaceE2EPaidCaseIds = [
   "payment-late-recovery-refund-required",
   "checkout-voucher-full-usage",
   "checkout-discount-code",
+  savedPaymentCardCaseId,
   "payment-authentication-failed",
   "payment-meeting-room-cancelled",
   "payment-cancelled",

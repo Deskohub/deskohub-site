@@ -98,6 +98,10 @@ export const workspaceE2ETimeouts = {
   // Edits, reloads, and restoration checks on one reservation form, with no
   // submission: at most two edit-and-reload rounds or two page selections.
   reservationUrlStateCase: 4 * MINUTE,
+  // Seeded linked account, Billing page, hosted-payment permit, Nexi sandbox
+  // zero-amount card verification + 3DS, persistence across reload, and card
+  // removal + reload verification.
+  savedPaymentCardCase: 5 * MINUTE,
   // How long the Temporal polyfill tests hold the polyfill response, so the
   // app's own scripts arrive first and have to wait for it.
   temporalPolyfillResponseDelay: 3 * SECOND,
