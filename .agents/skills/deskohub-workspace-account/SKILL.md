@@ -79,6 +79,7 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
   challenge cookie. Reauthentication keeps the plugin call.
 - Preview databases follow the Neon preview-branch PII rule in the root
   `AGENTS.md`. Keep every fixture, E2E identity, and Dotypos record synthetic.
+- Changes to account sections or their rechecks, first-sign-in linking (`autoLinked`), profile completion's link claim, signup-code settlement, or account deletion and its tombstone: run the TLA+ check in the `verify-customer-account-lifecycle` skill.
 
 ## References
 
