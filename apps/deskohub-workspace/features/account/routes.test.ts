@@ -6,6 +6,10 @@ import {
   getAccountSignInPath,
   getAuthVerifyPath,
   getNoLongerWaitingSignInPath,
+  getSavedCardFlowPath,
+  getSessionExpiredSignInPath,
+  parseSavedCardFlow,
+  parseSignInNotice,
   parseSignInPurpose,
 } from "./routes";
 import { accountSections } from "./sections";
@@ -187,5 +191,40 @@ describe("auth page paths", () => {
     expect(getNoLongerWaitingSignInPath("cs-CZ")).toBe(
       "/cs-CZ/auth/sign-in?notice=no-longer-waiting"
     );
+  });
+
+  test("builds the session-expired sign-in path returning to a same-origin path only", () => {
+    expect(getSessionExpiredSignInPath("cs-CZ", "/cs-CZ/account/billing")).toBe(
+      "/cs-CZ/auth/sign-in?returnTo=%2Fcs-CZ%2Faccount%2Fbilling&notice=session-expired"
+    );
+    expect(
+      getSessionExpiredSignInPath("en-US", "https://example.com/en-US")
+    ).toBe("/en-US/auth/sign-in?notice=session-expired");
+  });
+
+  test("parses only the known sign-in notices", () => {
+    expect(parseSignInNotice("no-longer-waiting")).toBe("no-longer-waiting");
+    expect(parseSignInNotice("session-expired")).toBe("session-expired");
+    expect(parseSignInNotice("SESSION-EXPIRED")).toBeUndefined();
+    expect(parseSignInNotice("")).toBeUndefined();
+    expect(parseSignInNotice(null)).toBeUndefined();
+  });
+});
+
+describe("saved card flow paths", () => {
+  test("builds the billing path with and without a card flow", () => {
+    expect(getSavedCardFlowPath("cs-CZ")).toBe("/cs-CZ/account/billing");
+    expect(getSavedCardFlowPath("en-US", "confirmed")).toBe(
+      "/en-US/account/billing?cardFlow=confirmed"
+    );
+  });
+
+  test("parses only the known card flows", () => {
+    for (const flow of ["confirmed", "pending", "cancelled", "failed"]) {
+      expect(parseSavedCardFlow(flow)).toBe(flow);
+    }
+    for (const value of ["not_found", "session", "CONFIRMED", "", null]) {
+      expect(parseSavedCardFlow(value)).toBeUndefined();
+    }
   });
 });

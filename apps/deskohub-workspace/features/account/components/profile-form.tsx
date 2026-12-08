@@ -60,6 +60,8 @@ type ProfileFormProps = {
   readonly onSectionChange?: (section: ProfileFormSection) => void;
   readonly profile?: CustomerProfile;
   readonly avatarPresentation?: CustomerAvatarPresentation;
+  /** The billing section's saved payment methods, rendered by the page. */
+  readonly paymentMethods?: ReactNode;
   /** Server-checked invitation code that prefills first-time completion. */
   readonly referralCode?: ReferralCode;
   /**
@@ -84,6 +86,7 @@ export function ProfileForm({
   locale,
   mode,
   onSectionChange,
+  paymentMethods,
   profile,
   referralCode,
   referralsEnabled,
@@ -340,6 +343,7 @@ export function ProfileForm({
               footer={footer}
               identityFields={identityFields}
               locale={locale}
+              paymentMethods={paymentMethods}
               savedIdentity={savedIdentity}
               section={section}
             />
@@ -414,10 +418,12 @@ function ProfileEditLayout({
   footer,
   identityFields,
   locale,
+  paymentMethods,
   savedIdentity,
   section,
 }: ProfileFormLayoutProps & {
   readonly avatarPresentation?: CustomerAvatarPresentation;
+  readonly paymentMethods?: ReactNode;
   readonly savedIdentity: SavedIdentity;
   readonly section: ProfileFormSection;
 }) {
@@ -449,6 +455,7 @@ function ProfileEditLayout({
         <BillingScreen
           footer={section === "billing" ? footer : undefined}
           locale={locale}
+          paymentMethods={paymentMethods}
         >
           <div className="grid gap-5 @xl:grid-cols-2">{billingFields}</div>
         </BillingScreen>

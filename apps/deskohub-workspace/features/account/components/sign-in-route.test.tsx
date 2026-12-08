@@ -56,7 +56,7 @@ describe("sign-in route card", () => {
 
       expect((await render({})).props).toEqual({
         locale: "en-US",
-        noLongerWaiting: false,
+        notice: undefined,
         passkeysEnabled,
         resolveGiftSignIn: continueEntryPackGiftSignIn,
         returnTo: undefined,
@@ -82,17 +82,17 @@ describe("sign-in route card", () => {
     }
   });
 
-  test("shows the no-longer-waiting notice only for its own notice value", async () => {
-    expect(
-      (await render({ notice: "no-longer-waiting" })).props
-    ).toHaveProperty("noLongerWaiting", true);
-    expect(
-      (await render({ notice: ["no-longer-waiting", "other"] })).props
-    ).toHaveProperty("noLongerWaiting", true);
+  test("passes only a known notice on", async () => {
+    for (const notice of ["no-longer-waiting", "session-expired"] as const) {
+      expect((await render({ notice })).props).toHaveProperty("notice", notice);
+      expect(
+        (await render({ notice: [notice, "other"] })).props
+      ).toHaveProperty("notice", notice);
+    }
     for (const notice of [undefined, "", "other", "NO-LONGER-WAITING"]) {
       expect((await render({ notice })).props).toHaveProperty(
-        "noLongerWaiting",
-        false
+        "notice",
+        undefined
       );
     }
   });

@@ -21,7 +21,7 @@ import {
   signsInWithPassword,
   useEmailSignInRequest,
 } from "@/features/account/email-sign-in-request";
-import type { SignInPurpose } from "@/features/account/routes";
+import type { SignInNotice, SignInPurpose } from "@/features/account/routes";
 import type { Locale } from "@/features/i18n";
 import {
   isEntryPackGiftSignInDocument,
@@ -43,10 +43,11 @@ type SignInCardProps = {
   /** Why the visitor signs in, when a page sent them here. */
   readonly purpose?: SignInPurpose;
   /**
-   * Explains above the form that the sign-in a verify page waited for is
-   * gone, until the visitor sends a new email.
+   * Explains above the form why the visitor signs in again, such as that the
+   * sign-in a verify page waited for is gone or that their session ended,
+   * until the visitor sends a new email.
    */
-  readonly noLongerWaiting?: boolean;
+  readonly notice?: SignInNotice;
   readonly resolveGiftSignIn?: typeof continueEntryPackGiftSignIn;
 };
 
@@ -123,7 +124,7 @@ function SignInCardForm({
   returnTo,
   passkeysEnabled = false,
   purpose,
-  noLongerWaiting = false,
+  notice,
   gift,
   giftLoading,
 }: Omit<SignInCardProps, "resolveGiftSignIn"> & {
@@ -131,15 +132,14 @@ function SignInCardForm({
   readonly giftLoading: boolean;
 }) {
   const [failure, setFailure] = useState<SignInEmailFailure | null>(null);
-  const [showNoLongerWaiting, setShowNoLongerWaiting] =
-    useState(noLongerWaiting);
+  const [shownNotice, setShownNotice] = useState(notice);
   const clientReady = useClientReady();
   // A server-rendered page shows the notice from the start. A client
   // navigation, such as the verify modal handing over, paints the notice's
   // live region empty for a frame first, since screen readers often skip a
   // region inserted together with its text.
   const [noticeRegionMounted, setNoticeRegionMounted] = useState(
-    !clientReady || !noLongerWaiting
+    !clientReady || notice === undefined
   );
   useEffect(() => {
     if (noticeRegionMounted) return;
@@ -175,7 +175,7 @@ function SignInCardForm({
       setFailure(result.reason);
       return;
     }
-    setShowNoLongerWaiting(false);
+    setShownNotice(undefined);
     if (result.status === "password") {
       setRequest({
         email,
@@ -268,7 +268,7 @@ function SignInCardForm({
       purpose={purpose}
       ready={clientReady && !giftLoading}
       returnTo={gift?.returnTo ?? returnTo}
-      showNoLongerWaiting={showNoLongerWaiting}
+      notice={shownNotice}
     />
   );
 }
