@@ -522,14 +522,22 @@ jobs:
       # its health must answer an anonymous request.
       - name: Verify public webhooks service health
         if: needs.vercel-baseline.outputs.backend-deploy == 'true'
-        timeout-minutes: 2
+        timeout-minutes: 3
         run: |
           set -euo pipefail
           health_file="$(mktemp)"
           trap 'rm -f "$health_file"' EXIT
-          status="$(curl --silent --show-error --max-time 30 --output "$health_file" \
-            --write-out '%{http_code}' "$WEBHOOKS_ORIGIN/health")"
-          [[ "$status" == 200 && "$(cat "$health_file")" == ok ]]
+          # A fresh revision may still be starting; retry a bounded number of times.
+          for attempt in 1 2 3 4 5 6; do
+            status="$(curl --silent --show-error --max-time 15 --output "$health_file" \
+              --write-out '%{http_code}' "$WEBHOOKS_ORIGIN/health" || true)"
+            if [[ "$status" == 200 && "$(cat "$health_file")" == ok ]]; then
+              exit 0
+            fi
+            echo "Webhooks health attempt $attempt answered ${status:-no response}"
+            sleep 10
+          done
+          exit 1
 
       - name: Promote the staged Vercel deployment
         id: promote-vercel

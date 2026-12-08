@@ -1,5 +1,5 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
-import { decodeReservationWebhookIds } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-webhook-payload";
+import { decodeReservationWebhookIds } from "@deskohub/workspace-domain/features/reservation-access/reservation-webhook-payload";
 import type { DotyposReservationId } from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
 import { Result } from "effect";
 

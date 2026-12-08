@@ -42,7 +42,7 @@ To map the custom domain after the service serves, in this order:
 1. In Google Search Console, verify `deskohub.cz` and add `workspace-deployer@deskohub-workspace-production.iam.gserviceaccount.com` under Verified owners. A domain is verified only for the account that verified it, so the deployer must be listed before it can map a subdomain.
 2. Set `WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN` and let the next production deploy run.
 3. Create every DNS record the mapping reports under `resourceRecords`. The deploy logs them, the stack output `webhooksDnsRecords` carries them, and `gcloud beta run domain-mappings describe --domain <domain> --region europe-west1 --project deskohub-workspace-production` shows them. Use those values, not a remembered CNAME target.
-4. Wait until `https://<domain>/healthz` answers `ok` over valid TLS.
+4. Wait until `https://<domain>/health` answers `ok` over valid TLS.
 5. Set `WORKSPACE_WEBHOOKS_ORIGIN=https://<domain>` and let the next production deploy run.
 6. Switch the provider dashboards (below).
 

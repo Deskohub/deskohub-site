@@ -10,7 +10,6 @@ import type {
 } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-webhook-processor";
 import { processMockPaymentWebhookRpc } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { processNexiWebhookRpc } from "@deskohub/workspace-backend/features/checkout/nexi-webhook-rpc";
-import { flushServerAnalytics } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import { readJsonBody } from "@deskohub/workspace-backend/shared/backend/queue/cloud-tasks-delivery";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import type { WebhookReceipt } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
@@ -79,12 +78,9 @@ const paymentWebhookSettlementLive: PaymentWebhookSettlement = {
     processMockPaymentWebhookRpc(input).pipe(
       Effect.provide(settlementDependencies)
     ),
-  // Cloud Run throttles the CPU once the response is sent, so the events are
-  // flushed before it, within the flush's own deadline.
+  // `publicRoute` flushes the captured events before the response.
   captureAnalytics: (events) =>
-    events.length === 0
-      ? Effect.void
-      : Effect.andThen(capturePaymentAnalytics(events), flushServerAnalytics),
+    events.length === 0 ? Effect.void : capturePaymentAnalytics(events),
   invalidateCache: (tags) =>
     Effect.flatMap(CacheInvalidation, (cache) => cache.invalidate(tags)).pipe(
       Effect.provide(WorkerCacheInvalidation)

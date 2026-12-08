@@ -360,6 +360,7 @@
         "@deskohub/secret-comparison": "workspace:*",
         "@deskohub/workspace-backend": "workspace:*",
         "@deskohub/workspace-cloud-run": "workspace:*",
+        "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
         "@deskohub/workspace-telemetry": "workspace:*",
         "@effect/platform-node": "4.1.4",

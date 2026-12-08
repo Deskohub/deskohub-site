@@ -1,10 +1,11 @@
+import { flushServerAnalytics } from "@deskohub/workspace-backend/shared/backend/analytics/analytics-event-delivery.service";
 import {
   reportWebhookRefusal,
   type WebhookReceipt,
   WebhookRefusal,
   webhookReceiptBody,
 } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { Cause, ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 /** Provider responses never belong in a shared cache. */
@@ -30,7 +31,8 @@ export const webhookRoute = <E>(options: {
 }) =>
   publicRoute({
     method: "POST",
-    // A delivery the provider stops waiting for still finishes its writes.
+    // A delivery the provider stops waiting for still finishes its writes,
+    // though Cloud Run may throttle its CPU once the connection is gone.
     uninterruptible: true,
     path: options.path,
     operation: options.operation,
@@ -59,8 +61,10 @@ export const webhookRoute = <E>(options: {
  * A route the `webhooks` service serves to the public internet: the handler
  * authenticates the caller itself. Handlers read their configuration per
  * request from the config the service was built with, so a missing setting
- * fails the request rather than the service's start. A handler failure is
- * logged and answered with a 500 carrying `failureMessage`.
+ * fails the request rather than the service's start. Server analytics the
+ * handler captured are flushed before the response, since Cloud Run throttles
+ * the CPU once it is sent. A handler failure is logged and answered with a
+ * 500 carrying `failureMessage`; a caller hanging up is not logged.
  */
 export const publicRoute = <E>(options: {
   readonly method: "GET" | "POST";
@@ -83,9 +87,12 @@ export const publicRoute = <E>(options: {
           const webRequest = yield* HttpServerRequest.toWeb(request);
           return yield* options.handle(webRequest);
         }).pipe(
+          Effect.ensuring(flushServerAnalytics),
           Effect.provideService(ConfigProvider.ConfigProvider, configProvider),
           Effect.tapCause((cause) =>
-            Effect.logError(options.failureMessage, cause)
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : Effect.logError(options.failureMessage, cause)
           ),
           Effect.orElseSucceed(() =>
             HttpServerResponse.jsonUnsafe(

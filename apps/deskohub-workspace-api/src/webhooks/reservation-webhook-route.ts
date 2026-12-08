@@ -3,7 +3,7 @@ import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.servi
 import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
 import { ReservationAccessRepository } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.repository";
 import { ReservationAccessService } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
-import { decodeReservationWebhookIds } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-webhook-payload";
+import { decodeReservationWebhookIds } from "@deskohub/workspace-domain/features/reservation-access/reservation-webhook-payload";
 import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backend/config/dotypos.config";
 import type { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
@@ -108,6 +108,9 @@ export const reservationWebhookRoutes = (
 ) =>
   publicRoute({
     method: "POST",
+    // Finish every id even when the caller hangs up: an interrupted grant
+    // issuance or fulfillment would wait for the next delivery.
+    uninterruptible: true,
     path: "/webhooks/reservation",
     operation: "dotyposReservationWebhook",
     failureMessage: "Failed to process reservation webhook",
@@ -136,10 +139,6 @@ const handleDelivery = Effect.fnUntraced(function* (
   const ids = decodeReservationWebhookIds(body);
   if (Result.isFailure(ids)) return respond(400);
 
-  // Finish every id even when the caller hangs up: an interrupted grant
-  // issuance or fulfillment would wait for the next delivery.
-  yield* Effect.uninterruptible(
-    reconcileEach(ids.success).pipe(Effect.provide(services))
-  );
+  yield* reconcileEach(ids.success).pipe(Effect.provide(services));
   return respond(202);
 });
