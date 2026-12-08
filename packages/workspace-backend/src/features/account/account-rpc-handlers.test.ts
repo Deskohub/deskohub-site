@@ -10,7 +10,7 @@ import {
   layerCallerContextClient,
 } from "@deskohub/workspace-rpc";
 import { APIError } from "better-auth";
-import { ConfigProvider, Effect, Layer, Option } from "effect";
+import { ConfigProvider, Effect, Layer, Logger, Option } from "effect";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { WorkspaceDatabase } from "../../db/database.service";
@@ -338,4 +338,129 @@ test("reports a retryable failure without the container's Better Auth", async ()
     setCookies: [],
     personAnonymisation: null,
   });
+});
+
+/**
+ * The saved locale preference the handler answers for a caller with
+ * `cookie`, over a session whose user the options fix, with how often the
+ * session was read and the warnings logged.
+ */
+const savedLocalePreference = async (options: {
+  readonly cookie?: string;
+  readonly emailVerified?: boolean;
+  readonly deletionRequested?: boolean;
+  readonly review?: boolean;
+  readonly locale?: string;
+  readonly stale?: boolean;
+  readonly sessionFails?: boolean;
+}) => {
+  let sessionReads = 0;
+  const warnings: unknown[] = [];
+  const session = Layer.succeed(WorkspaceSessionAuthority, {
+    getSession: async () => {
+      sessionReads += 1;
+      if (options.sessionFails) throw new Error("Synthetic session failure");
+      if (options.stale) return null;
+      return {
+        user: {
+          ...verifiedSession.user,
+          email: testEmailAddress("saved-locale-preference"),
+          emailVerified: options.emailVerified ?? true,
+          deletionRequestedAt: options.deletionRequested ? new Date(0) : null,
+          locale: options.locale ?? "en-US",
+        },
+      };
+    },
+  });
+  const logger = Logger.make(({ logLevel, message }) => {
+    if (logLevel === "Warn") warnings.push(message);
+  });
+  const anonymous = {
+    correlationId: crypto.randomUUID(),
+    locale: "cs-CZ",
+    clientAddress: Option.none(),
+    userAgent: Option.none(),
+  } as const;
+  const preference = await Effect.runPromise(
+    RpcTest.makeClient(AccountRpcs).pipe(
+      Effect.flatMap((client) => client["Account.savedLocalePreference"]()),
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          AccountRpcHandlers,
+          CallerContextLive,
+          RequireCustomerLive,
+          Logger.layer([logger]),
+          layerCallerContextClient(
+            options.cookie === undefined
+              ? anonymous
+              : { ...anonymous, cookie: options.cookie }
+          )
+        ).pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              untouchedDatabase,
+              session,
+              Layer.mock(ReviewAccounts)({
+                isReviewAccount: () => Effect.succeed(options.review ?? false),
+              })
+            )
+          )
+        )
+      )
+    )
+  );
+  return { preference, sessionReads, warnings };
+};
+
+test("answers the saved preference from the call's one session read", async () => {
+  const { preference, sessionReads, warnings } = await savedLocalePreference({
+    cookie: sessionCookie,
+  });
+  expect(preference).toBe("en-US");
+  expect(sessionReads).toBe(1);
+  expect(warnings).toEqual([]);
+});
+
+test("keeps the saved locale preference while a deletion is pending", async () => {
+  const { preference } = await savedLocalePreference({
+    cookie: sessionCookie,
+    deletionRequested: true,
+    locale: "de-DE",
+  });
+  expect(preference).toBe("de-DE");
+});
+
+test("keeps a review account's saved locale preference", async () => {
+  const { preference } = await savedLocalePreference({
+    cookie: sessionCookie,
+    review: true,
+  });
+  expect(preference).toBe("en-US");
+});
+
+test.each([
+  { name: "a guest", options: {} },
+  {
+    name: "an unverified email",
+    options: { cookie: sessionCookie, emailVerified: false },
+  },
+  { name: "a stale session", options: { cookie: sessionCookie, stale: true } },
+  {
+    name: "an unsupported saved locale",
+    options: { cookie: sessionCookie, locale: "xx-XX" },
+  },
+])("answers no preference for $name without a warning", async ({ options }) => {
+  const { preference, warnings } = await savedLocalePreference(options);
+  expect(preference).toBeNull();
+  expect(warnings).toEqual([]);
+});
+
+test("logs a failed session read and answers no preference", async () => {
+  const { preference, warnings } = await savedLocalePreference({
+    cookie: sessionCookie,
+    sessionFails: true,
+  });
+  expect(preference).toBeNull();
+  expect(warnings).toHaveLength(1);
 });

@@ -25,6 +25,7 @@ import {
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
 import { ContainerAccountDeletionEndpoint } from "./auth/container-account-deletion-endpoint";
 import { saveAccountLocalePreference } from "./auth/customer-locale-preference";
+import { callerSession } from "./auth/rpc-session";
 import { accountCustomerLinkFor } from "./backend/account-customer-link";
 import { CompanyLookupService } from "./backend/company-lookup.service";
 import {
@@ -224,6 +225,22 @@ export const AccountRpcHandlers = AccountRpcs.toLayer(
         Effect.flatMap(accountCustomerLinkFor),
         Effect.provide(rpcCurrentCustomerAccount),
         Effect.mapError(accountAccessRefused)
+      ),
+    // The session the caller context resolved: deletion-pending and review
+    // sessions keep their preference, as `findSavedLocalePreference` does;
+    // a guest or an unverified email has none, and a failed read is logged
+    // and answers none.
+    "Account.savedLocalePreference": () =>
+      callerSession.pipe(
+        Effect.map((session) => session?.customer.locale ?? null),
+        Effect.catchTag("CallerEmailUnverified", () => Effect.succeed(null)),
+        Effect.tapError(() =>
+          Effect.logWarning(
+            "The saved language preference could not be read; using the guest locale chain.",
+            { code: "account.locale-preference.read" }
+          )
+        ),
+        Effect.orElseSucceed(() => null)
       ),
   })
 );

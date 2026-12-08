@@ -17,6 +17,7 @@ const RosterEntry = Schema.Struct({
   grantedAt: Schema.String,
 });
 const rosterUnavailable = tagged("AdministratorRosterUnavailable");
+const accessUnavailable = tagged("AdministrationAccessUnavailable");
 
 const BuildTarget = Schema.Literals([
   "development",
@@ -122,6 +123,12 @@ const schemasFor = (tag: string) => {
         request: Schema.Void,
         success: Schema.Array(RosterEntry),
         error: rosterUnavailable,
+      };
+    case "AdminAccess.currentAccess":
+      return {
+        request: Schema.Void,
+        success: Schema.String,
+        error: accessUnavailable,
       };
     case "AdminAccess.grantAdministrator":
       return {
