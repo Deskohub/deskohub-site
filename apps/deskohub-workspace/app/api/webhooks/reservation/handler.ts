@@ -1,6 +1,6 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
-import { decodeReservationWebhookIds } from "@deskohub/workspace-domain/features/reservation-access/reservation-webhook-payload";
 import type { DotyposReservationId } from "@deskohub/workspace-domain/features/reservation/dotypos-reservation-id";
+import { decodeReservationWebhookIds } from "@deskohub/workspace-domain/features/reservation-access/reservation-webhook-payload";
 import { Result } from "effect";
 
 export const createReservationWebhook =

@@ -3,11 +3,11 @@ import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.servi
 import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
 import { ReservationAccessRepository } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.repository";
 import { ReservationAccessService } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
-import { decodeReservationWebhookIds } from "@deskohub/workspace-domain/features/reservation-access/reservation-webhook-payload";
 import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backend/config/dotypos.config";
 import type { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
+import { decodeReservationWebhookIds } from "@deskohub/workspace-domain/features/reservation-access/reservation-webhook-payload";
 import {
   Config,
   Context,
