@@ -1,12 +1,22 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createServer } from "node:http";
 import { testEmailAddress } from "@deskohub/test-email";
-import { Duration, Effect, Fiber, Layer, Predicate, Schema } from "effect";
+import {
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Predicate,
+  References,
+  Schema,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { NexiRuntimeConfig } from "../config";
 import type { OrderResponse } from "../generated/effect.gen";
 import {
+  NexiContractIdSchema,
   NexiCorrelationIdSchema,
   NexiCustomerReferenceSchema,
   NexiOperationIdSchema,
@@ -33,6 +43,7 @@ const nexiCorrelationId = Schema.decodeUnknownSync(NexiCorrelationIdSchema);
 const nexiCustomerReference = Schema.decodeUnknownSync(
   NexiCustomerReferenceSchema
 );
+const nexiContractId = Schema.decodeUnknownSync(NexiContractIdSchema);
 
 const runWithService = <A, E>(
   effect: Effect.Effect<A, E, NexiService>,
@@ -305,6 +316,426 @@ describe("NexiService hosted payment pages", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     }
   );
+});
+
+const hostedPageResponse = () =>
+  Response.json({
+    hostedPage: "https://pay.example.test",
+    securityToken: "security-token",
+  });
+
+const contractEnrollment = {
+  customerReference: nexiCustomerReference("customer-reference"),
+  contractId: nexiContractId("contract-1"),
+  contractType: "CIT",
+} as const;
+
+const createEnrollmentPage = (
+  overrides: Partial<
+    Parameters<NexiService["Service"]["createHostedPaymentPage"]>[0]
+  > = {}
+) =>
+  Effect.gen(function* () {
+    const nexi = yield* NexiService;
+    return yield* nexi.createHostedPaymentPage({
+      orderId: nexiOrderId("order-id"),
+      correlationId: nexiCorrelationId("correlation-id"),
+      amount: "0",
+      currency: "CZK",
+      locale: "en-US",
+      resultUrl: "https://example.test/result",
+      cancelUrl: "https://example.test/cancel",
+      notificationUrl: "https://example.test/webhook",
+      contractEnrollment,
+      ...overrides,
+    });
+  });
+
+const captureLogs = () => {
+  const lines: string[] = [];
+  const layer = Logger.layer([
+    Logger.make((options) => {
+      lines.push(
+        JSON.stringify({
+          message: options.message,
+          annotations: options.fiber.getRef(References.CurrentLogAnnotations),
+        })
+      );
+    }),
+  ]);
+  return { lines, layer };
+};
+
+/**
+ * Runs `effect` on a TestClock stepped far below the request timeout until
+ * it finishes, so retry backoff elapses instantly. Only for fetch stubs
+ * that answer without real-time delays.
+ */
+const withInstantSleeps = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(effect);
+    while (fiber.pollUnsafe() === undefined) {
+      yield* TestClock.adjust("10 millis");
+    }
+    return yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(TestClock.layer()));
+
+describe("NexiService contract enrollment", () => {
+  test("verifies the card and creates the contract for the customer reference", async () => {
+    const fetchMock = mockNexiFetch(hostedPageResponse());
+    const logs = captureLogs();
+
+    const result = await runWithService(
+      createEnrollmentPage().pipe(Effect.provide(logs.layer)),
+      fetchMock
+    );
+
+    expect(result.hostedPage).toBe("https://pay.example.test");
+    expect(await readJsonBody(firstFetchCall(fetchMock))).toEqual({
+      order: {
+        orderId: "order-id",
+        amount: "0",
+        currency: "CZK",
+        customerId: "customer-reference",
+      },
+      paymentSession: {
+        amount: "0",
+        language: "ENG",
+        resultUrl: "https://example.test/result",
+        cancelUrl: "https://example.test/cancel",
+        notificationUrl: "https://example.test/webhook",
+        paymentService: "CARDS",
+        captureType: "IMPLICIT",
+        actionType: "VERIFY",
+        recurrence: {
+          action: "CONTRACT_CREATION",
+          contractId: "contract-1",
+          contractType: "CIT",
+        },
+      },
+    });
+    const started = logs.lines.find((line) =>
+      line.includes("hosted payment page request started")
+    );
+    expect(started).toContain('"hasCustomerId":true');
+    expect(started).toContain('"hasContractEnrollment":true');
+  });
+
+  test.each([
+    ["with its own customer id", nexiCustomerReference("profile-customer")],
+    ["without a customer id", undefined],
+  ])(
+    "binds the contract to the enrollment's customer for a cardholder profile %s",
+    async (_label, profileCustomerId) => {
+      const fetchMock = mockNexiFetch(hostedPageResponse());
+
+      await runWithService(
+        createEnrollmentPage({
+          customer: {
+            ...(profileCustomerId && { id: profileCustomerId }),
+            name: "Ada Lovelace",
+          },
+        }),
+        fetchMock
+      );
+
+      const { order } = await readJsonBody(firstFetchCall(fetchMock));
+      expect(order.customerId).toBe("customer-reference");
+      expect(order.customerInfo).toEqual({ cardHolderName: "Ada Lovelace" });
+    }
+  );
+
+  test("does not resend an enrollment hosted page after a provider 5xx", async () => {
+    const fetchMock = mockFetch(async () => Response.json({}, { status: 503 }));
+
+    const result = await runWithService(
+      withInstantSleeps(createEnrollmentPage().pipe(Effect.result)),
+      fetchMock
+    );
+
+    expect(Predicate.isTagged(result, "Failure")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+const listContracts = (customerId = "customer-id") =>
+  Effect.gen(function* () {
+    const nexi = yield* NexiService;
+    return yield* nexi.listCustomerContracts({
+      customerId: nexiCustomerReference(customerId),
+      correlationId: nexiCorrelationId("correlation-id"),
+    });
+  });
+
+const cardContractEntry = {
+  contractType: "CIT",
+  paymentMethod: "CARD",
+  paymentCircuit: "VISA",
+  paymentInstrumentInfo: "***6152",
+};
+
+describe("NexiService customer contracts", () => {
+  test("lists card contracts with a normalized circuit and masked suffix only", async () => {
+    const fetchMock = mockNexiFetch(
+      Response.json({
+        customerId: "customer/1",
+        contracts: [
+          {
+            ...cardContractEntry,
+            contractId: "contract-visa",
+            paymentCircuit: "visa",
+          },
+          {
+            ...cardContractEntry,
+            contractId: "contract-mc",
+            contractType: "MIT_UNSCHEDULED",
+            paymentCircuit: "MasterCard",
+            paymentInstrumentInfo: "***42",
+          },
+          {
+            ...cardContractEntry,
+            contractId: "contract-apm",
+            paymentMethod: "APM",
+            paymentCircuit: "BANCOMAT_PAY",
+          },
+          {
+            ...cardContractEntry,
+            contractId: "contract-raw",
+            contractType: "MIT_SCHEDULED",
+            paymentCircuit: "SOME_OTHER_CIRCUIT",
+            paymentInstrumentInfo: "card ending 1234",
+          },
+          {
+            contractId: "contract-bare",
+            contractType: "CIT",
+            paymentMethod: "CARD",
+          },
+        ],
+      })
+    );
+
+    const result = await runWithService(listContracts("customer/1"), fetchMock);
+
+    expect(result).toEqual([
+      {
+        contractId: nexiContractId("contract-visa"),
+        contractType: "CIT",
+        circuit: "VISA",
+        maskedInstrumentSuffix: "6152",
+      },
+      {
+        contractId: nexiContractId("contract-mc"),
+        contractType: "MIT_UNSCHEDULED",
+        circuit: "MC",
+        maskedInstrumentSuffix: "42",
+      },
+      {
+        contractId: nexiContractId("contract-raw"),
+        contractType: "MIT_SCHEDULED",
+      },
+      {
+        contractId: nexiContractId("contract-bare"),
+        contractType: "CIT",
+      },
+    ]);
+    const call = firstFetchCall(fetchMock);
+    expect(getUrl(call)).toBe(
+      "https://nexi.example.test/api/phoenix-0.0/psp/api/v1/contracts/customers/customer%2F1"
+    );
+    expect(getMethod(call)).toBe("GET");
+    expect(getHeader(call, "X-API-KEY")).toBe("api-key");
+    expect(getHeader(call, "Correlation-Id")).toBe("correlation-id");
+  });
+
+  test("skips malformed card entries with a warning that omits instrument details", async () => {
+    const fetchMock = mockNexiFetch(
+      Response.json({
+        customerId: "customer-id",
+        contracts: [
+          { ...cardContractEntry, contractId: "   " },
+          { ...cardContractEntry, contractId: "x".repeat(19) },
+          {
+            ...cardContractEntry,
+            contractId: "contract-bad-type",
+            contractType: "NOT_A_TYPE",
+          },
+          {
+            ...cardContractEntry,
+            contractType: undefined,
+            contractId: "contract-no-type",
+          },
+          {
+            ...cardContractEntry,
+            paymentMethod: undefined,
+            contractId: "contract-no-method",
+          },
+          {
+            ...cardContractEntry,
+            paymentMethod: " ",
+            contractId: "contract-blank-method",
+          },
+          { ...cardContractEntry, paymentMethod: "APM", contractId: "apm-1" },
+          {
+            ...cardContractEntry,
+            contractId: "contract-valid",
+            contractExpiryDate: null,
+            contractFrequency: null,
+          },
+        ],
+      })
+    );
+    const logs = captureLogs();
+
+    const result = await runWithService(
+      listContracts().pipe(Effect.provide(logs.layer)),
+      fetchMock
+    );
+
+    expect(result.map(({ contractId }) => contractId)).toEqual([
+      nexiContractId("contract-valid"),
+    ]);
+    const warning = logs.lines.find((line) =>
+      line.includes("malformed card contract entries")
+    );
+    expect(warning).toContain('"malformedEntryCount":6');
+    expect(warning).toContain('"correlationId":"correlation-id"');
+    for (const line of logs.lines) {
+      expect(line).not.toContain("6152");
+      expect(line).not.toContain("customer-id");
+    }
+  });
+
+  test("treats a customer-only response as an empty contract list", async () => {
+    const fetchMock = mockNexiFetch(
+      Response.json({ customerId: "customer-id" })
+    );
+
+    expect(await runWithService(listContracts(), fetchMock)).toEqual([]);
+  });
+
+  test("fails closed on a malformed response envelope", async () => {
+    const fetchMock = mockNexiFetch(
+      Response.json({ customerId: "customer-id", contracts: "none" })
+    );
+
+    const result = await runWithService(
+      listContracts().pipe(Effect.flip),
+      fetchMock
+    );
+
+    expect(result._tag).toBe("ExternalAPIError");
+    expect(result.message).toContain("invalid response");
+  });
+
+  test("retries a contract list after a provider 5xx", async () => {
+    let calls = 0;
+    const fetchMock = mockFetch(async () =>
+      calls++ === 0
+        ? Response.json({}, { status: 503 })
+        : Response.json({
+            customerId: "customer-id",
+            contracts: [{ ...cardContractEntry, contractId: "contract-1" }],
+          })
+    );
+
+    const result = await runWithService(
+      withInstantSleeps(listContracts()),
+      fetchMock
+    );
+
+    expect(result).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("fails an unknown customer with its 404 without retrying", async () => {
+    const fetchMock = mockNexiFetch(new Response(null, { status: 404 }));
+
+    const result = await runWithService(
+      listContracts().pipe(Effect.flip),
+      fetchMock
+    );
+
+    expect(result).toMatchObject({
+      _tag: "ExternalAPIError",
+      operation: "List customer contracts",
+      statusCode: 404,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+const deactivateContract = (contractId = "contract-1") =>
+  Effect.gen(function* () {
+    const nexi = yield* NexiService;
+    return yield* nexi.deactivateContract({
+      contractId: nexiContractId(contractId),
+      correlationId: nexiCorrelationId("correlation-id"),
+    });
+  });
+
+describe("NexiService contract deactivation", () => {
+  test("posts the deactivation and accepts an empty success body", async () => {
+    const fetchMock = mockNexiFetch(new Response("", { status: 200 }));
+
+    await runWithService(deactivateContract("contract#1"), fetchMock);
+
+    const call = firstFetchCall(fetchMock);
+    expect(getUrl(call)).toBe(
+      "https://nexi.example.test/api/phoenix-0.0/psp/api/v1/contracts/contract%231/deactivation"
+    );
+    expect(getMethod(call)).toBe("POST");
+    expect(getHeader(call, "X-API-KEY")).toBe("api-key");
+    expect(getHeader(call, "Correlation-Id")).toBe("correlation-id");
+  });
+
+  test("accepts a 204 deactivation response", async () => {
+    const fetchMock = mockNexiFetch(new Response(null, { status: 204 }));
+
+    await runWithService(deactivateContract(), fetchMock);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ["a provider 5xx", () => Response.json({}, { status: 503 })],
+    [
+      "a transport failure",
+      () => {
+        throw new TypeError("fetch failed");
+      },
+    ],
+  ])("retries a deactivation after %s", async (_label, failFirst) => {
+    let calls = 0;
+    const fetchMock = mockFetch(async () =>
+      calls++ === 0 ? failFirst() : new Response("", { status: 200 })
+    );
+
+    await runWithService(withInstantSleeps(deactivateContract()), fetchMock);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("fails an unknown contract with its 404 without retrying", async () => {
+    const fetchMock = mockNexiFetch(
+      Response.json(
+        { errors: [{ code: "PS0001", description: "Contract not found" }] },
+        { status: 404 }
+      )
+    );
+
+    const result = await runWithService(
+      deactivateContract().pipe(Effect.flip),
+      fetchMock
+    );
+
+    expect(result).toMatchObject({
+      _tag: "ExternalAPIError",
+      operation: "Deactivate contract",
+      statusCode: 404,
+      message: "Contract not found",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("NexiService verifyPaymentOutcome", () => {
