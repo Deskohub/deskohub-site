@@ -4,16 +4,19 @@
 \* retry ("Try payment again"). Paths are under
 \* packages/workspace-backend/src/features/checkout/backend/ unless noted.
 CONSTANT Fault
-VARIABLES booking, cause, payState, active, att, nexi, seen,
+VARIABLES booking, cause, operatorCancelled, payState, active, att, nexi, seen,
           shared, due, windowOpen, recovery, task
-vars == <<booking, cause, payState, active, att, nexi, seen,
+vars == <<booking, cause, operatorCancelled, payState, active, att, nexi, seen,
           shared, due, windowOpen, recovery, task>>
 
 Attempts == {"A", "B"}
 Ended == {"failed", "expired", "cancelled"}
 
-\* booking: the Dotypos hold as workspace_reservations.reservation_state records it.
-\* cause: who cancelled it, "forced" being the forced pending-payment cancellation.
+\* booking: the Dotypos hold as workspace_reservations.reservation_state records it,
+\* "releaseFailed" being cancellation_failed after Dotypos kept a released hold.
+\* cause: the cancellation_cause an operator's claim records, "forced" being the
+\* forced pending-payment cancellation; "none" covers a release's own causes.
+\* operatorCancelled: an operator cancelled the order, whatever the claim recorded.
 \* payState, active: workspace_reservations.payment_state and active_payment_attempt_id.
 \* att: payment_attempts.state. nexi: what Nexi holds for the attempt's page.
 \* seen: the outcome Workspace accepted for a captured payment.
@@ -23,6 +26,7 @@ Ended == {"failed", "expired", "cancelled"}
 Init ==
   /\ booking = "held"
   /\ cause = "none"
+  /\ operatorCancelled = FALSE
   /\ payState = "pending"
   /\ active = "A"
   /\ att = [a \in Attempts |-> IF a = "A" THEN "pending" ELSE "none"]
@@ -113,7 +117,7 @@ ProviderConfirms(a) ==
        ELSE
          /\ ~crash
          /\ SettleOtherCard(a)
-  /\ UNCHANGED <<cause, nexi, shared, due, windowOpen>>
+  /\ UNCHANGED <<cause, operatorCancelled, nexi, shared, due, windowOpen>>
 
 \* A customer submits a card on the attempt's hosted page. Nexi cannot close an
 \* unpaid page, so this can happen after Workspace ended the attempt.
@@ -121,13 +125,13 @@ CustomerAuthorizes(a) ==
   /\ att[a] # "none"
   /\ nexi[a] = "none"
   /\ nexi' = [nexi EXCEPT ![a] = "authorized"]
-  /\ UNCHANGED <<booking, cause, payState, active, att, seen,
+  /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att, seen,
                  shared, due, windowOpen, recovery, task>>
 
 NexiCaptures(a) ==
   /\ nexi[a] = "authorized"
   /\ nexi' = [nexi EXCEPT ![a] = "captured"]
-  /\ UNCHANGED <<booking, cause, payState, active, att, seen,
+  /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att, seen,
                  shared, due, windowOpen, recovery, task>>
 
 \* A failure webhook reaches markTerminal. For the window card it ends only the
@@ -142,7 +146,7 @@ NexiFails(a) ==
        IF a = "A" /\ Fault # "cardFailureEndsWindow" THEN payState
        ELSE IF booking = "held" /\ payState = "pending" /\ active = a
          THEN "failed" ELSE payState
-  /\ UNCHANGED <<booking, cause, active, nexi, seen,
+  /\ UNCHANGED <<booking, cause, operatorCancelled, active, nexi, seen,
                  shared, due, windowOpen, recovery, task>>
 
 \* checkout/checkout-payment-retry.service.ts prepare, holds.secure in
@@ -157,7 +161,7 @@ CustomerRetries ==
   /\ recovery["A"] = "none"
   /\ nexi["A"] = "none"
   /\ cause = "none"
-  /\ booking \in {"held", "released"}
+  /\ booking \in {"held", "released", "releaseFailed"}
   /\ att' = [att EXCEPT !["B"] = "pending"]
   /\ active' = "B"
   /\ payState' = "pending"
@@ -166,26 +170,32 @@ CustomerRetries ==
        ELSE /\ booking' = "held"
             /\ shared' = FALSE
             /\ due' = FALSE
-  /\ UNCHANGED <<cause, nexi, seen, windowOpen, recovery, task>>
+  /\ UNCHANGED <<cause, operatorCancelled, nexi, seen, windowOpen, recovery,
+                 task>>
 
 WindowCloses ==
   /\ windowOpen
   /\ windowOpen' = FALSE
   /\ due' = (due \/ shared)
-  /\ UNCHANGED <<booking, cause, payState, active, att, nexi, seen,
-                 shared, recovery, task>>
+  /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att,
+                 nexi, seen, shared, recovery, task>>
 
 HoldDeadlinePasses ==
   /\ booking = "held"
   /\ ~shared
   /\ ~due
   /\ due' = TRUE
-  /\ UNCHANGED <<booking, cause, payState, active, att, nexi, seen,
-                 shared, windowOpen, recovery, task>>
+  /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att,
+                 nexi, seen, shared, windowOpen, recovery, task>>
 
+\* holds/dotypos-hold-release.service.ts release: a hold it leaves in Dotypos
+\* (a failed status read, a refused status, or a failed cancellation) moves to
+\* cancellation_failed. releaseExpiredHold acknowledges that and leaves it for
+\* an operator. A customer's retry releases it again before booking anew.
 Release ==
-  /\ booking' = "released"
-  /\ UNCHANGED <<cause, active, nexi, seen, shared, due, windowOpen, task>>
+  /\ booking' \in {"released", "releaseFailed"}
+  /\ UNCHANGED <<cause, operatorCancelled, active, nexi, seen, shared, due,
+                 windowOpen, task>>
 
 \* holds/reservation-hold-cleanup.service.ts, shared branch: look up only the
 \* window card, then expirePublicPaymentWindow and releaseExpiredHold.
@@ -198,13 +208,13 @@ SharedCleanup ==
     \* which enqueues a pending recovery and leaves a processing one alone.
     IF recovery["A"] = "pending" THEN
       /\ Enqueue("A")
-      /\ UNCHANGED <<booking, cause, payState, active, att, nexi, seen,
-                     shared, due, windowOpen, recovery>>
+      /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att,
+                     nexi, seen, shared, due, windowOpen, recovery>>
     ELSE IF recovery["A"] = "processing" THEN
       UNCHANGED vars
     ELSE
       /\ \E crash \in BOOLEAN: SettleWindowCard(crash)
-      /\ UNCHANGED <<cause, nexi, shared, due, windowOpen>>
+      /\ UNCHANGED <<cause, operatorCancelled, nexi, shared, due, windowOpen>>
   ELSE IF cardCheck /\ nexi["A"] = "authorized" THEN
     \* The payment outcome is unconfirmed: the hold stays for reconciliation.
     UNCHANGED vars
@@ -226,7 +236,7 @@ OwnCleanup ==
   IF payState = "pending" /\ Fault # "releaseWithoutLookup" THEN
     IF nexi[active] = "captured" THEN
       /\ SettleOtherCard(active)
-      /\ UNCHANGED <<cause, nexi, shared, due, windowOpen>>
+      /\ UNCHANGED <<cause, operatorCancelled, nexi, shared, due, windowOpen>>
     ELSE IF nexi[active] = "authorized" THEN
       UNCHANGED vars
     ELSE
@@ -248,8 +258,10 @@ HoldCleanup ==
 \* administration/reservation-administration.service.ts cancel. A pending
 \* payment needs force, which cancels the attempt with the forced failure code.
 \* canCancelReservation (reservation/reservation-cancellation-policy.ts)
-\* otherwise allows a held order. claimRequestedCancellation
-\* (reservation/backend/workspace-reservation.repository.ts) first locks the
+\* otherwise allows a held order or one whose release Dotypos refused.
+\* claimRequestedCancellation
+\* (reservation/backend/workspace-reservation.repository.ts) records the
+\* operator as the cause, also over the release's own. It first locks the
 \* order's open late_payment_recoveries rows (lockRecoveriesForCancellation in
 \* repositories/late-payment-recovery.repository.ts). A processing row makes
 \* cancel refuse with late_payment_recovery_in_progress, force or not. Otherwise
@@ -257,8 +269,10 @@ HoldCleanup ==
 \* refund_required in the same transaction. A task still queued for that row
 \* only replays its outcome, which the model leaves out.
 \* Fault cancelKeepsPendingRecovery restores the cancel that read no recovery.
+\* Fault reclaimKeepsReleaseCause restores the claim that kept a failed
+\* release's cause.
 OperatorCancels ==
-  /\ booking = "held"
+  /\ booking \in {"held", "releaseFailed"}
   /\ \/ Fault = "cancelKeepsPendingRecovery"
      \/ \A a \in Attempts: recovery[a] # "processing"
   /\ booking' = "cancelled"
@@ -268,8 +282,11 @@ OperatorCancels ==
        /\ att' = [att EXCEPT ![active] =
                     IF @ \in {"pending"} THEN "cancelled" ELSE @]
      ELSE
-       /\ cause' = "operator"
+       /\ cause' =
+            IF booking = "releaseFailed" /\ Fault = "reclaimKeepsReleaseCause"
+              THEN cause ELSE "operator"
        /\ UNCHANGED <<payState, att>>
+  /\ operatorCancelled' = TRUE
   /\ recovery' =
        IF Fault = "cancelKeepsPendingRecovery" THEN recovery
        ELSE [a \in Attempts |->
@@ -282,8 +299,8 @@ ClaimRecovery(a) ==
   /\ recovery[a] = "pending"
   /\ task[a] = "queued"
   /\ recovery' = [recovery EXCEPT ![a] = "processing"]
-  /\ UNCHANGED <<booking, cause, payState, active, att, nexi, seen,
-                 shared, due, windowOpen, task>>
+  /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att,
+                 nexi, seen, shared, due, windowOpen, task>>
 
 \* Right after the claim, unrecoverablePaymentFailureCode refunds a superseded
 \* attempt or any operator cancellation, forced or not. Otherwise
@@ -316,7 +333,8 @@ FinishRecovery(a) ==
            /\ recovery' = [recovery EXCEPT ![a] = "refund"]
            /\ booking' = IF booking = "held" THEN "released" ELSE booking
            /\ UNCHANGED <<payState, att>>
-  /\ UNCHANGED <<cause, active, nexi, seen, shared, due, windowOpen>>
+  /\ UNCHANGED <<cause, operatorCancelled, active, nexi, seen, shared, due,
+                 windowOpen>>
 
 \* A run that fails returns 500, so Cloud Tasks retries the same task
 \* (shared/backend/queue/queue-consumer.ts), and the retry claims the row
@@ -326,18 +344,18 @@ RecoveryRunFails(a) ==
   /\ recovery[a] \in {"pending", "processing"}
   /\ task[a] = "queued"
   /\ task' = [task EXCEPT ![a] = "acked"]
-  /\ UNCHANGED <<booking, cause, payState, active, att, nexi, seen,
-                 shared, due, windowOpen, recovery>>
+  /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att,
+                 nexi, seen, shared, due, windowOpen, recovery>>
 
 \* The deduplication name is reserved for a while after its task finished.
 TaskNameLapses(a) ==
   /\ task[a] = "acked"
   /\ task' = [task EXCEPT ![a] = "none"]
-  /\ UNCHANGED <<booking, cause, payState, active, att, nexi, seen,
-                 shared, due, windowOpen, recovery>>
+  /\ UNCHANGED <<booking, cause, operatorCancelled, payState, active, att,
+                 nexi, seen, shared, due, windowOpen, recovery>>
 
 Done ==
-  /\ booking \in {"confirmed", "released", "cancelled"}
+  /\ booking \in {"confirmed", "released", "releaseFailed", "cancelled"}
   /\ Fault # "deadlock"
   /\ UNCHANGED vars
 
@@ -369,7 +387,8 @@ NoStrandedCapture == \A a \in Attempts: seen[a] # "refused"
 
 \* A hold is released only after a lookup ended every attempt that could pay.
 HoldReleasedOnlyAfterLookup ==
-  booking = "released" => \A a \in Attempts: att[a] # "pending"
+  booking \in {"released", "releaseFailed"} =>
+    \A a \in Attempts: att[a] # "pending"
 
 \* An order keeps one payment: its active attempt's. Others are refunded.
 OnePaymentKept ==
@@ -383,7 +402,7 @@ OnePaymentKept ==
 
 \* An operator's cancellation stands: nothing books or settles it again.
 OperatorCancellationStands ==
-  cause # "none" => booking = "cancelled" /\ payState # "paid"
+  operatorCancelled => booking = "cancelled" /\ payState # "paid"
 
 \* A forced pending-payment cancellation stands.
 ForcedCancellationStands ==

@@ -857,6 +857,21 @@ const carriesExpectedHold = (expected: ExpectedReservationHold | undefined) =>
   );
 
 /**
+ * The cause a requested cancellation claim records. An operator's claim
+ * records the operator even when it resumes a failed or stalled release, so
+ * the cancellation stands against a late payment; only a customer's withdrawal
+ * it resumes keeps that cause. A withdrawal resuming another claim keeps the
+ * cause that claim recorded (null when unknown).
+ */
+const claimedCancellationCause = (input: RequestedCancellationClaim) => {
+  if (input.entryPackWithdrawal) return "customer_withdrawal" as const;
+  if (input.cause === "operator") {
+    return sql`case when ${workspaceReservations.cancellationCause} = 'customer_withdrawal' then ${workspaceReservations.cancellationCause} else ${input.cause} end`;
+  }
+  return sql`case when ${workspaceReservations.reservationState} in ('held', 'hold_expired', 'confirmed') then ${input.cause} else ${workspaceReservations.cancellationCause} end`;
+};
+
+/**
  * Moves the reservation to `cancelling` from a cancellable state or a stale
  * cancellation, cancelling its pending payment when the claim forces that.
  */
@@ -894,12 +909,8 @@ const recordRequestedCancellationClaim = Effect.fnUntraced(function* (
     .update(workspaceReservations)
     .set({
       reservationState: "cancelling",
-      // A requested cancellation is never the checkout's to retry. A
-      // cancellation another claim started, now resumed, keeps the cause that
-      // claim recorded (null when unknown).
-      cancellationCause: input.entryPackWithdrawal
-        ? "customer_withdrawal"
-        : sql`case when ${workspaceReservations.reservationState} in ('held', 'hold_expired', 'confirmed') then ${input.cause} else ${workspaceReservations.cancellationCause} end`,
+      // A requested cancellation is never the checkout's to retry.
+      cancellationCause: claimedCancellationCause(input),
       ...(input.pendingPaymentCancellation && {
         paymentState: "cancelled" as const,
         failureCode: input.pendingPaymentCancellation.failureCode,

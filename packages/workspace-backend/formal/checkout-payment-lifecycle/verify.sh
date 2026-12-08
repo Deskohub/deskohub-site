@@ -61,6 +61,7 @@ checks=(
   skipEarlierPageRefund:OnePaymentKept:INVARIANT
   recoverForcedCancellation:ForcedCancellationStands:INVARIANT
   recoverOperatorCancellation:OperatorCancellationStands:INVARIANT
+  reclaimKeepsReleaseCause:OperatorCancellationStands:INVARIANT
   cancelKeepsPendingRecovery:PendingRecoveryResolves:PROPERTY
   ackFailedRecoveryTask:PendingRecoveryResolves:PROPERTY
   deadlock:deadlock:DEADLOCK

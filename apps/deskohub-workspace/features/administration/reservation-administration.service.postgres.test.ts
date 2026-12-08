@@ -16,6 +16,7 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import {
   latePaymentRecoveries,
   paymentAttempts,
+  type ReservationCancellationCause,
   workspaceReservations,
 } from "@/db/schema";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
@@ -1166,23 +1167,43 @@ describe.skipIf(!testDatabase)(
   () => {
     const db = () => requireTestDatabase(testDatabase).db;
 
+    /** A cancellation another claim started that Dotypos refused or that stalled. */
+    type StoppedRelease = {
+      readonly state: "cancellation_failed" | "cancelling";
+      readonly cause: ReservationCancellationCause;
+    };
+
     /**
-     * A held reservation whose card payment arrived after its payment window
-     * expired, with that payment's recovery in the given state.
+     * A reservation whose card payment arrived after its payment window
+     * expired, with that payment's recovery in the given state. The
+     * reservation is held unless `release` names a release that stopped short.
      */
-    const insertLatePayment = async (recovery: {
-      readonly state: "pending" | "processing";
-      readonly claimedAt?: Temporal.Instant;
-    }) => {
+    const insertLatePayment = async (
+      recovery: {
+        readonly state: "pending" | "processing";
+        readonly claimedAt?: Temporal.Instant;
+      },
+      release?: StoppedRelease
+    ) => {
       const reservation = await Effect.runPromise(
-        workspaceFixtures(db()).reservation({
-          stage: { reservation: "held", payment: "expired" },
-          overrides: {
-            reservationHoldExpiresAt: Temporal.Now.instant().add({
-              minutes: 30,
-            }),
-          },
-        })
+        workspaceFixtures(db()).reservation(
+          release
+            ? {
+                stage: { reservation: release.state, payment: "expired" },
+                overrides: {
+                  cancellationCause: release.cause,
+                  updatedAt: Temporal.Now.instant().subtract({ hours: 1 }),
+                },
+              }
+            : {
+                stage: { reservation: "held", payment: "expired" },
+                overrides: {
+                  reservationHoldExpiresAt: Temporal.Now.instant().add({
+                    minutes: 30,
+                  }),
+                },
+              }
+        )
       );
       const paymentAttemptId = paymentAttemptIdSchema.make(
         `late-${crypto.randomUUID()}`
@@ -1316,6 +1337,44 @@ describe.skipIf(!testDatabase)(
         paymentState: "paid",
       });
     });
+
+    test.each([
+      [
+        "a hold release Dotypos refused",
+        { state: "cancellation_failed", cause: "hold_expired" },
+      ],
+      [
+        "a superseded checkout's stalled cancellation",
+        { state: "cancelling", cause: "checkout_superseded" },
+      ],
+    ] as const)(
+      "an operator who cancels %s records the cancellation as theirs and refunds the late payment",
+      async (_, release) => {
+        const order = await insertLatePayment({ state: "pending" }, release);
+        const { cancel, cancelReservation } = makeCancellation();
+
+        expect(
+          await cancel(await cancellationInput(order.reservationId))
+        ).toMatchObject({ outcome: "cancelled" });
+
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
+        const after = await readLatePayment(order);
+        // Recovery and payment settlement read the operator here, so a later
+        // late payment is refunded instead of booking the reservation again.
+        expect(after.reservation).toMatchObject({
+          reservationState: "cancelled",
+          cancellationCause: "operator",
+        });
+        expect(after.recovery).toMatchObject({
+          state: "refund_required",
+          failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        });
+        expect(after.attempt).toMatchObject({
+          state: "paid",
+          refundState: "required",
+        });
+      }
+    );
 
     test("a claim that rolls back keeps the pending recovery unrefunded", async () => {
       const order = await insertLatePayment({ state: "pending" });

@@ -3,6 +3,7 @@ export const title = "Checkout payment, hold and late-payment recovery";
 const holdLabel = ({ booking, cause, due }) => {
   if (booking === "held") return due ? "Hold past its deadline" : "Hold kept";
   if (booking === "released") return "Hold released";
+  if (booking === "releaseFailed") return "Dotypos kept the hold, left for an operator";
   if (booking === "confirmed") return "Booking confirmed";
   return cause === "forced" ? "Force-cancelled by an operator" : "Cancelled by an operator";
 };
@@ -53,7 +54,11 @@ export function step(action, from, to) {
     case "OperatorCancels": {
       const cancel = to.cause === "forced"
         ? "an operator force-cancels the pending payment"
-        : "an operator cancels the reservation";
+        : from.booking === "releaseFailed"
+          ? to.cause === "operator"
+            ? "an operator cancels the hold Dotypos kept"
+            : "an operator cancels the hold Dotypos kept, but the release's cause stays recorded"
+          : "an operator cancels the reservation";
       return changed(from, to, "recovery") ? `${cancel} and marks the pending recovery for refund` : cancel;
     }
     case "ClaimRecovery":
@@ -70,6 +75,7 @@ export function step(action, from, to) {
   const outcome = attempt && to.seen[attempt];
   if (action === "HoldCleanup") {
     if (to.booking === "released") return "cleanup releases the hold";
+    if (to.booking === "releaseFailed") return "cleanup tries to release the hold, but Dotypos keeps it";
     if (!attempt) return "cleanup queues the recovery again";
   }
   if (outcome === "kept") return "the payment confirms the booking";
