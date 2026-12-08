@@ -28,7 +28,7 @@ CREATE TABLE "customer_card_enrollments" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "customer_card_enrollments_security_token_digest_check" CHECK ("security_token_digest" ~ '^[0-9a-f]{64}$'),
 	CONSTRAINT "customer_card_enrollments_state_check" CHECK ("state" in ('pending', 'confirmed', 'failed', 'cancelled')),
-	CONSTRAINT "customer_card_enrollments_failure_code_check" CHECK ("state" not in ('failed', 'cancelled') or btrim("failure_code") <> '')
+	CONSTRAINT "customer_card_enrollments_failure_code_check" CHECK ("state" not in ('failed', 'cancelled') or ("failure_code" is not null and btrim("failure_code") <> ''))
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX "customer_card_contracts_provider_contract_unique_idx" ON "customer_card_contracts" ("provider_contract_id");--> statement-breakpoint

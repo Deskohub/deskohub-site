@@ -141,7 +141,7 @@ export const customerCardEnrollments = pgTable(
     ),
     check(
       "customer_card_enrollments_failure_code_check",
-      sql`${t.state} not in (${quotedSqlList(customerCardEnrollmentStatesRequiringFailureCode)}) or btrim(${t.failureCode}) <> ''`
+      sql`${t.state} not in (${quotedSqlList(customerCardEnrollmentStatesRequiringFailureCode)}) or (${t.failureCode} is not null and btrim(${t.failureCode}) <> '')`
     ),
   ]
 );

@@ -23723,7 +23723,7 @@
       "table": "customer_card_enrollments"
     },
     {
-      "value": "\"state\" not in ('failed', 'cancelled') or btrim(\"failure_code\") <> ''",
+      "value": "\"state\" not in ('failed', 'cancelled') or (\"failure_code\" is not null and btrim(\"failure_code\") <> '')",
       "name": "customer_card_enrollments_failure_code_check",
       "entityType": "checks",
       "schema": "public",
