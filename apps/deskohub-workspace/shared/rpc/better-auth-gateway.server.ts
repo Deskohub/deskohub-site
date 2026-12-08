@@ -1,11 +1,13 @@
 import "server-only";
 
 import { isIP } from "node:net";
-import { Effect, Option } from "effect";
+import { Cause, Effect, Option } from "effect";
 import { authGatewayPolicy } from "@/features/account/backend/auth/auth-gateway-policy.server";
-import { mirrorForwardedAuthConsent } from "@/features/account/backend/auth/mirror-forwarded-auth-consent.server";
 import { logForwardedPreviewSignInEmail } from "@/features/account/backend/auth/send-magic-link-email";
-import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
+import {
+  findNextControlFlow,
+  runWorkspaceEffect,
+} from "@/shared/backend/workspace-effect";
 import { vercelClientAddressHeader } from "@/shared/deployment/trusted-client-address";
 import {
   exchangeRequest,
@@ -18,16 +20,33 @@ import {
   workspaceRpcCaller,
 } from "./workspace-rpc-client.server";
 
+/**
+ * The deletion already happened, so its response stands: a failure to
+ * schedule the PostHog person's anonymisation is only logged. Interruption
+ * and Next.js control flow propagate.
+ */
+const anonymiseForwardedDeletion = (personAnonymisation: {
+  readonly accountId: string;
+}) =>
+  Effect.promise(
+    () =>
+      import("@/features/account/backend/deleted-person-anonymisation.server")
+  ).pipe(
+    Effect.flatMap(({ anonymiseDeletedPerson }) =>
+      anonymiseDeletedPerson(personAnonymisation)
+    ),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) || findNextControlFlow(cause) !== undefined
+        ? Effect.failCause(cause)
+        : Effect.logError("A forwarded account deletion was not anonymised.", {
+            code: "account.deletion.forwarded-anonymisation-failed",
+          })
+    )
+  );
+
 const forward = Effect.fnUntraced(
   function* (request: Request, local: (request: Request) => Promise<Response>) {
     const url = new URL(request.url);
-    // Deletion still runs with the frontend cleanup services until they move.
-    if (
-      url.pathname === "/api/auth/delete-user" ||
-      url.pathname === "/api/auth/delete-user/callback"
-    ) {
-      return yield* Effect.promise(async () => local(request));
-    }
     const { transport, preview, publicOrigin } = yield* authBackend;
     if (transport === "local") {
       return yield* Effect.promise(async () => local(request));
@@ -58,14 +77,24 @@ const forward = Effect.fnUntraced(
     ) {
       logForwardedPreviewSignInEmail(result.previewSignInEmail);
     }
-    const headers = exchangeResponseHeaders(result.headers);
-    yield* mirrorForwardedAuthConsent(
+    if (result.personAnonymisation) {
+      yield* anonymiseForwardedDeletion(result.personAnonymisation);
+    } else if (
+      url.pathname === "/api/auth/delete-user" &&
+      result.status === 200
+    ) {
+      // A backend older than this deployment deletes without reporting it.
+      yield* Effect.logError(
+        "A forwarded account deletion requested no anonymisation.",
+        { code: "account.deletion.forwarded-anonymisation-missing" }
+      );
+    }
+    return exchangeResponse(
       request,
-      headers,
-      caller.locale,
-      publicOrigin
+      result.status,
+      exchangeResponseHeaders(result.headers),
+      result.body
     );
-    return exchangeResponse(request, result.status, headers, result.body);
   },
   Effect.catchTag("ExchangeBodyTooLarge", () =>
     Effect.succeed(new Response(null, { status: 413 }))

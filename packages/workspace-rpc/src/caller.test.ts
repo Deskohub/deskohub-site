@@ -103,11 +103,16 @@ test("forwards only scoped cookies and rejects merged transport cookies", async 
   const session = "__Secure-better-auth.session_token=synthetic";
   const challenge = "better-auth.better-auth-passkey=synthetic";
   const pending = "__Host-workspace-marketing-pending=synthetic";
-  const cookie = [session, challenge, pending, "unrelated=synthetic"].join(
-    "; "
-  );
+  const consent = "cc_cookie=synthetic";
+  const cookie = [
+    session,
+    challenge,
+    pending,
+    consent,
+    "unrelated=synthetic",
+  ].join("; ");
   expect(allowlistCallerCookies(cookie, "better-auth")).toBe(
-    `${session}; ${challenge}`
+    `${session}; ${challenge}; ${consent}`
   );
   const encoded = await Effect.runPromise(
     encodeCallerHeaders({

@@ -1,4 +1,4 @@
-import { auth } from "@/features/account/server/auth.server";
+import { handleLocalAuthRequest } from "@/features/account/server/local-auth-handler.server";
 import { routeBetterAuth } from "@/shared/rpc/better-auth-gateway.server";
 
 /**
@@ -8,7 +8,7 @@ import { routeBetterAuth } from "@/shared/rpc/better-auth-gateway.server";
  * headers are preserved, caching is not.
  */
 const handleAuthRequest = async (request: Request): Promise<Response> => {
-  const response = await routeBetterAuth(request, auth.handler);
+  const response = await routeBetterAuth(request, handleLocalAuthRequest);
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 };
