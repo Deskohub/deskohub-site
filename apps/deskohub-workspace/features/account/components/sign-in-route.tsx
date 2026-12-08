@@ -20,7 +20,7 @@ import {
  * The sign-in card of the sign-in page and its modal. A same-origin
  * `returnTo` query makes the sign-in continue there; anything else is
  * ignored, so the sign-in returns to the account. A `notice` query naming
- * `signInNoLongerWaitingNotice` shows that notice above the form.
+ * a `SignInNotice` shows that notice above the form.
  */
 export async function SignInRouteCard({
   locale,
@@ -43,10 +43,7 @@ export async function SignInRouteCard({
   return (
     <SignInCard
       locale={locale}
-      noLongerWaiting={
-        parseSignInNotice(getSearchParam(query, signInNoticeParam)) ===
-        "no-longer-waiting"
-      }
+      notice={parseSignInNotice(getSearchParam(query, signInNoticeParam))}
       passkeysEnabled={passkeysEnabled}
       purpose={parseSignInPurpose(getSearchParam(query, signInPurposeParam))}
       resolveGiftSignIn={continueEntryPackGiftSignIn}
