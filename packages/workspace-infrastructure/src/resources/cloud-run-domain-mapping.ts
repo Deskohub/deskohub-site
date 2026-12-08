@@ -1,6 +1,6 @@
 import type { Providers } from "@alchemy.run/gcp";
 import { Unowned } from "alchemy/AdoptPolicy";
-import { isResolved } from "alchemy/Diff";
+import type { Input } from "alchemy/Input";
 import * as Provider from "alchemy/Provider";
 import { Resource } from "alchemy/Resource";
 import * as Data from "effect/Data";
@@ -8,6 +8,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { HttpClientRequest, type HttpClientResponse } from "effect/http";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import {
@@ -40,7 +41,13 @@ import {
  *   409, following https://google.aip.dev/193; the Cloud Run pages do not
  *   state either status.
  * - A mapping that already exists for the same route is adopted; one that
- *   maps another route is never overwritten or deleted.
+ *   maps another route is never overwritten. A mapping is deleted or moved
+ *   only when its live route, recorded route and declared route agree, so
+ *   an adopted or drifted record never removes someone else's mapping. A
+ *   route move deletes the mapping whatever its removal policy says, and the
+ *   domain is unavailable until Cloud Run serves the new mapping.
+ * - A mapping with `metadata.deletionTimestamp` is being deleted: reads
+ *   treat it as absent, and creates wait until it is gone.
  * - Certificate provisioning is not awaited. Each read and reconcile logs
  *   the DNS records the domain's owner must create once Cloud Run publishes
  *   them, and any readiness condition that is not yet true.
@@ -125,6 +132,10 @@ export class CloudRunDomainMappingIdentityChanged extends Data.TaggedError(
   }
 }
 
+type CreateAnswer =
+  | { readonly created: LiveDomainMapping }
+  | { readonly exists: string };
+
 type MappingLocation = Pick<
   CloudRunDomainMappingProps,
   "project" | "region" | "domain"
@@ -147,6 +158,9 @@ const noAnswerReasons = {
 } satisfies Record<GoogleApiNoAnswer, string>;
 
 const LiveDomainMapping = Schema.Struct({
+  metadata: Schema.optional(
+    Schema.Struct({ deletionTimestamp: Schema.optional(Schema.String) })
+  ),
   spec: Schema.optional(
     Schema.Struct({ routeName: Schema.optional(Schema.String) })
   ),
@@ -193,10 +207,10 @@ const errorReason = (body: string) =>
   );
 
 const collectionUrl = ({ project, region }: MappingLocation) =>
-  `https://${region}-run.googleapis.com/apis/domains.cloudrun.com/v1/namespaces/${project}/domainmappings`;
+  `https://${region}-run.googleapis.com/apis/domains.cloudrun.com/v1/namespaces/${encodeURIComponent(project)}/domainmappings`;
 
 const mappingUrl = (location: MappingLocation) =>
-  `${collectionUrl(location)}/${location.domain}`;
+  `${collectionUrl(location)}/${encodeURIComponent(location.domain)}`;
 
 const describeLocation = ({ project, region, domain }: MappingLocation) =>
   `${domain} (${project}/${region})`;
@@ -207,6 +221,24 @@ const sameLocation = (left: MappingLocation, right: MappingLocation) =>
   left.domain === right.domain;
 
 const mappedRouteName = (live: LiveDomainMapping) => live.spec?.routeName ?? "";
+
+/** Cloud Run deletes in the background; a terminating mapping is going away. */
+const isTerminating = (live: LiveDomainMapping) =>
+  live.metadata?.deletionTimestamp !== undefined;
+
+const identityKeys = ["project", "region", "domain"] as const;
+
+/** A planned identity prop, or undefined while it is still an unresolved input. */
+const resolvedIdentity = (
+  news: Input<CloudRunDomainMappingProps>,
+  key: (typeof identityKeys)[number]
+) => {
+  if (!Predicate.hasProperty(news, key)) {
+    return undefined;
+  }
+  const value = news[key];
+  return Predicate.isString(value) ? value : undefined;
+};
 
 const attributesOf = (
   location: MappingLocation,
@@ -328,7 +360,7 @@ const makeDomainMappingApi = Effect.fnUntraced(function* () {
   // A retried create whose first attempt landed answers 409, which the
   // caller settles by reading the mapping back.
   const create = (location: MappingLocation, routeName: string) =>
-    send<LiveDomainMapping | "exists">(
+    send<CreateAnswer>(
       location,
       "create",
       HttpClientRequest.post(collectionUrl(location)).pipe(
@@ -341,31 +373,52 @@ const makeDomainMappingApi = Effect.fnUntraced(function* () {
       ),
       (response) => {
         if (response.status === 409) {
-          return Effect.succeed("exists" as const);
+          return response.text.pipe(
+            Effect.orElseSucceed(() => ""),
+            Effect.map((body) => ({ exists: errorReason(body) }))
+          );
         }
         return response.status === 200 || response.status === 201
-          ? decodeMapping(location, "create")(response)
+          ? decodeMapping(
+              location,
+              "create"
+            )(response).pipe(Effect.map((created) => ({ created })))
           : undefined;
       }
     );
 
+  /** Starts a background delete; `gone` when the mapping was already absent. */
   const remove = (location: MappingLocation) =>
-    send<void>(
+    send<"deleting" | "gone">(
       location,
       "delete",
       HttpClientRequest.delete(mappingUrl(location)),
-      (response) =>
-        response.status === 404 ||
-        (response.status >= 200 && response.status < 300)
-          ? Effect.void
-          : undefined
+      (response) => {
+        if (response.status === 404) {
+          return Effect.succeed("gone" as const);
+        }
+        return response.status >= 200 && response.status < 300
+          ? Effect.succeed("deleting" as const)
+          : undefined;
+      }
     );
 
-  /** Waits until reads no longer find the mapping, so its domain is free. */
-  const awaitGone = (location: MappingLocation) =>
+  /**
+   * Waits until the mapping that routes to `routeName` stops answering
+   * reads. It also stops when a live mapping for another route holds the
+   * domain, which the caller then judges; it never waits on someone else's
+   * mapping.
+   */
+  const awaitGone = <E>(
+    location: MappingLocation,
+    routeName: string,
+    onTimeout: (message: string) => E
+  ) =>
     get(location).pipe(
       Effect.repeat({
-        until: (live) => live === undefined,
+        until: (live) =>
+          live === undefined ||
+          (!isTerminating(live) && mappedRouteName(live) !== routeName),
         schedule: Schedule.spaced(deletionInterval),
       }),
       Effect.asVoid,
@@ -373,9 +426,9 @@ const makeDomainMappingApi = Effect.fnUntraced(function* () {
         duration: deletionBudget,
         orElse: () =>
           Effect.fail(
-            new Provider.DeleteInProgress({
-              message: `Domain mapping ${describeLocation(location)} was still present ${Duration.format(deletionBudget)} after its delete`,
-            })
+            onTimeout(
+              `Domain mapping ${describeLocation(location)} was still present ${Duration.format(deletionBudget)} after its delete`
+            )
           ),
       })
     );
@@ -399,22 +452,29 @@ export const cloudRunDomainMappingProviders = Provider.effect(
         mappedRouteName: mappedRouteName(live),
       });
 
+    const stillDeleting = (domain: string) => (message: string) =>
+      new CloudRunDomainMappingRequestFailed({
+        domain,
+        operation: "delete",
+        status: null,
+        reason: message,
+      });
+
     /** Creates the mapping, adopting one that already routes to our service. */
     const claim = Effect.fnUntraced(function* (
       news: CloudRunDomainMappingProps
     ) {
-      const created = yield* api.create(news, news.routeName);
-      if (created !== "exists") {
-        return created;
+      const answer = yield* api.create(news, news.routeName);
+      if ("created" in answer) {
+        return answer.created;
       }
       const existing = yield* api.get(news);
-      if (existing === undefined) {
+      if (existing === undefined || isTerminating(existing)) {
         return yield* new CloudRunDomainMappingRequestFailed({
           domain: news.domain,
           operation: "create",
           status: 409,
-          reason:
-            "Cloud Run reported the mapping as existing but reads do not find it",
+          reason: `${answer.exists}; the existing mapping is ${existing === undefined ? "not found by reads" : "being deleted"}, so deploy again`,
         });
       }
       if (mappedRouteName(existing) !== news.routeName) {
@@ -425,31 +485,47 @@ export const cloudRunDomainMappingProviders = Provider.effect(
 
     /**
      * Brings the live mapping to the desired route: create it when absent,
-     * keep it when it already routes there, recreate this stack's mapping
-     * for its previous route, and refuse any other route.
+     * keep it when it already routes there, recreate this stack's own
+     * mapping for its previous route, and refuse any other route.
      */
-    const settle = (
+    const settle = Effect.fnUntraced(function* (
       news: CloudRunDomainMappingProps,
+      olds: CloudRunDomainMappingProps | undefined,
       output: CloudRunDomainMappingAttributes | undefined,
       live: LiveDomainMapping | undefined
-    ) => {
+    ) {
       if (live === undefined) {
-        return claim(news);
+        return yield* claim(news);
       }
-      if (mappedRouteName(live) === news.routeName) {
-        return Effect.succeed(live);
+      const liveRoute = mappedRouteName(live);
+      if (isTerminating(live)) {
+        // A mapping on its way out frees the domain once it is gone.
+        yield* api.awaitGone(news, liveRoute, stillDeleting(news.domain));
+        return yield* claim(news);
       }
-      if (output !== undefined && mappedRouteName(live) === output.routeName) {
+      if (liveRoute === news.routeName) {
+        return live;
+      }
+      // Only a mapping this stack declared and recorded for the live route
+      // is ours to move; an adopted or drifted record never is.
+      if (
+        olds !== undefined &&
+        output !== undefined &&
+        olds.routeName === liveRoute &&
+        output.routeName === liveRoute
+      ) {
         // The API cannot move a mapping: free the domain and map it again.
-        return api
-          .remove(news)
-          .pipe(
-            Effect.andThen(api.awaitGone(news)),
-            Effect.andThen(claim(news))
-          );
+        // This deletes the mapping whatever its removal policy says.
+        yield* Effect.logWarning(
+          `Domain mapping ${news.domain}: moving from "${liveRoute}" to "${news.routeName}" deletes and recreates it; the domain is unavailable until Cloud Run serves the new mapping and certificate`
+        );
+        if ((yield* api.remove(news)) === "deleting") {
+          yield* api.awaitGone(news, liveRoute, stillDeleting(news.domain));
+        }
+        return yield* claim(news);
       }
-      return Effect.fail(refuse(news, live));
-    };
+      return yield* refuse(news, live);
+    });
 
     return {
       stables: ["project", "region", "domain"],
@@ -457,19 +533,26 @@ export const cloudRunDomainMappingProviders = Provider.effect(
       diff: ({ news, olds, output }) =>
         Effect.sync(() => {
           const previous = output ?? olds;
-          // Unresolved props (a route from a replaced service) fall back to
-          // an update; reconcile recreates the mapping for a new route.
-          if (previous === undefined || !isResolved(news)) {
+          if (previous === undefined) {
             return undefined;
           }
-          if (sameLocation(previous, news)) {
+          // Identity props are compared one by one, so a route still
+          // unresolved (a replaced service) does not hide a moved domain.
+          // A route change alone is an update that reconcile carries out.
+          const moved = identityKeys.some((key) => {
+            const next = resolvedIdentity(news, key);
+            return next !== undefined && next !== previous[key];
+          });
+          if (!moved) {
             return undefined;
           }
-          // Cloud Run allows one mapping per domain, so a mapping that keeps
-          // its domain must free it first.
+          // Cloud Run allows one mapping per domain, so a replacement that
+          // keeps its domain (or may keep it) must free it first.
+          const nextDomain = resolvedIdentity(news, "domain");
           return {
             action: "replace" as const,
-            deleteFirst: news.domain === previous.domain,
+            deleteFirst:
+              nextDomain === undefined || nextDomain === previous.domain,
           };
         }),
 
@@ -479,42 +562,57 @@ export const cloudRunDomainMappingProviders = Provider.effect(
           return undefined;
         }
         const live = yield* api.get(expected);
-        if (live === undefined) {
+        if (live === undefined || isTerminating(live)) {
           return undefined;
         }
         const attributes = attributesOf(expected, live);
+        if (attributes.routeName !== expected.routeName) {
+          return Unowned(attributes);
+        }
         yield* reportMapping(attributes, live);
-        return attributes.routeName === expected.routeName
-          ? attributes
-          : Unowned(attributes);
+        return attributes;
       }),
 
-      reconcile: Effect.fn(function* ({ news, output }) {
+      reconcile: Effect.fn(function* ({ news, olds, output }) {
         if (output !== undefined && !sameLocation(output, news)) {
           return yield* new CloudRunDomainMappingIdentityChanged({
             from: describeLocation(output),
             to: describeLocation(news),
           });
         }
-        const mapping = yield* settle(news, output, yield* api.get(news));
+        const mapping = yield* settle(news, olds, output, yield* api.get(news));
         const attributes = attributesOf(news, mapping);
         yield* reportMapping(attributes, mapping);
         return attributes;
       }),
 
-      delete: Effect.fn(function* ({ output }) {
+      delete: Effect.fn(function* ({ olds, output }) {
         const live = yield* api.get(output);
         if (live === undefined) {
           return;
         }
-        if (mappedRouteName(live) !== output.routeName) {
+        const liveRoute = mappedRouteName(live);
+        // Delete only the mapping this stack declared and recorded, never
+        // one adopted, drifted or recreated for another route.
+        if (
+          olds.routeName !== output.routeName ||
+          liveRoute !== output.routeName
+        ) {
           yield* Effect.logWarning(
-            `Domain mapping ${output.domain} now routes to "${mappedRouteName(live)}", not "${output.routeName}"; left in place`
+            `Domain mapping ${output.domain} routes to "${liveRoute}" but this stack declared "${olds.routeName}" and recorded "${output.routeName}"; left in place`
           );
           return;
         }
-        yield* api.remove(output);
-        yield* api.awaitGone(output);
+        const deleted = isTerminating(live)
+          ? "deleting"
+          : yield* api.remove(output);
+        if (deleted === "deleting") {
+          yield* api.awaitGone(
+            output,
+            liveRoute,
+            (message) => new Provider.DeleteInProgress({ message })
+          );
+        }
       }),
     };
   })
