@@ -7,13 +7,13 @@ import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import { HttpClientRequest, type HttpClientResponse } from "effect/http";
-import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import {
   type GoogleApiNoAnswer,
   type GoogleApiRetryPolicy,
+  googleApiErrorMessage,
   makeGoogleApi,
 } from "../google-api";
 
@@ -190,22 +190,6 @@ const LiveDomainMapping = Schema.Struct({
 });
 type LiveDomainMapping = typeof LiveDomainMapping.Type;
 
-const decodeErrorBody = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      error: Schema.Struct({ message: Schema.String }),
-    })
-  )
-);
-
-const errorReason = (body: string) =>
-  decodeErrorBody(body).pipe(
-    Option.match({
-      onNone: () => "request refused",
-      onSome: ({ error }) => error.message,
-    })
-  );
-
 const collectionUrl = ({ project, region }: MappingLocation) =>
   `https://${region}-run.googleapis.com/apis/domains.cloudrun.com/v1/namespaces/${encodeURIComponent(project)}/domainmappings`;
 
@@ -313,8 +297,8 @@ const makeDomainMappingApi = Effect.fnUntraced(function* () {
               failed(
                 response.status,
                 response.status === 403
-                  ? `${errorReason(body)}; the deployer must be a verified owner of the domain and may map domains in the project`
-                  : errorReason(body)
+                  ? `${googleApiErrorMessage(body)}; the deployer must be a verified owner of the domain and may map domains in the project`
+                  : googleApiErrorMessage(body)
               )
             )
           )
@@ -375,7 +359,7 @@ const makeDomainMappingApi = Effect.fnUntraced(function* () {
         if (response.status === 409) {
           return response.text.pipe(
             Effect.orElseSucceed(() => ""),
-            Effect.map((body) => ({ exists: errorReason(body) }))
+            Effect.map((body) => ({ exists: googleApiErrorMessage(body) }))
           );
         }
         return response.status === 200 || response.status === 201
