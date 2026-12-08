@@ -17,6 +17,7 @@ import {
 import { standaloneAlchemyAuth, workspaceGoogleApiAccess } from "../gcp-access";
 import { verifyStackTarget } from "../stack-target";
 import { alchemyServiceApply } from "./alchemy-service-apply";
+import { artifactRegistryImagePinsLayer } from "./artifact-registry-image-pins";
 import { cloudRunServiceReadbackLayer } from "./cloud-run-readback";
 import {
   gcsReleaseRecordStoreLayer,
@@ -348,7 +349,8 @@ export const releaseRuntime = <E, R>(
   );
   const platform = Layer.mergeAll(
     gcsReleaseRecordStoreLayer(releaseRecordLocation(config)),
-    cloudRunServiceReadbackLayer(config)
+    cloudRunServiceReadbackLayer(config),
+    artifactRegistryImagePinsLayer(config)
   );
   return Layer.mergeAll(
     Layer.succeed(ReleaseStack, config),

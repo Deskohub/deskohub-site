@@ -23,7 +23,9 @@ import {
   releaseCommand,
   releaseRuntime,
 } from "./release-command";
+import { makeFakeImageRegistry } from "./release-image-pins.test-utils";
 import {
+  ReleaseImagePins,
   ReleaseServiceApply,
   ReleaseServiceReadback,
 } from "./release-platform";
@@ -67,6 +69,7 @@ const runRelease = (
           Layer.mergeAll(
             Layer.succeed(ReleaseStack, sandboxConfig),
             Layer.succeed(ReleaseRecordStore, store),
+            Layer.succeed(ReleaseImagePins, makeFakeImageRegistry().registry),
             Layer.succeed(
               ReleaseServiceApply,
               ReleaseServiceApply.of({
