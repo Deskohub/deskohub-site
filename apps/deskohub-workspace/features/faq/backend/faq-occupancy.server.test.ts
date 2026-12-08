@@ -58,6 +58,33 @@ mock.module("@/shared/backend/config/dotypos.config", () => ({
     listReservations,
   }),
 }));
+const previewModule = await import(
+  "@/shared/rpc/workspace-backend-preview.server"
+);
+let reservationReadsTransport: "local" | "rpc" = "local";
+mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...previewModule,
+  reservationReadsBackend: Effect.sync(() => ({
+    transport: reservationReadsTransport,
+    preview: undefined,
+  })),
+}));
+const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
+const remoteStats = {
+  averageReservationsPerDay: 3.2,
+  coworkSeatCapacity: 18,
+};
+const faqOccupancy = mock(() => Effect.succeed(remoteStats));
+mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
+  ...rpcModule,
+  withWorkspaceRpcClient: <A, E>(
+    _caller: Parameters<typeof rpcModule.withWorkspaceRpcClient>[0],
+    _preview: Parameters<typeof rpcModule.withWorkspaceRpcClient>[1],
+    run: (client: {
+      readonly faqOccupancy: typeof faqOccupancy;
+    }) => Effect.Effect<A, E>
+  ) => Effect.suspend(() => run({ faqOccupancy })),
+}));
 const { loadFaqOccupancyStats } = await import("./faq-occupancy.server");
 
 const coworkTableId = "synthetic-cowork-table";
@@ -100,15 +127,26 @@ beforeEach(() => {
   requestedBounds = undefined;
   getTables.mockClear();
   listReservations.mockClear();
+  faqOccupancy.mockClear();
   nextCache.clear();
 });
 
 afterEach(() => {
   jest.useRealTimers();
   setSystemTime();
+  reservationReadsTransport = "local";
 });
 
 describe("loadFaqOccupancyStats", () => {
+  test("reads the stats through Workspace API on the RPC transport", async () => {
+    reservationReadsTransport = "rpc";
+
+    await expect(loadFaqOccupancyStats()).resolves.toEqual(remoteStats);
+    expect(faqOccupancy).toHaveBeenCalledTimes(1);
+    expect(getTables).not.toHaveBeenCalled();
+    expect(listReservations).not.toHaveBeenCalled();
+  });
+
   test("recomputes the previous complete month from Prague time on each execution", async () => {
     tables = [makeTable()];
 

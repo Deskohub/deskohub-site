@@ -959,6 +959,14 @@ export const makeWorkspaceRpcClient = () =>
         withBackendFailures(
           client("ReservationAvailability.calendarLimitations", payload)
         ),
+      officeSeatCapacity: () =>
+        withBackendFailures(
+          client("ReservationAvailability.officeSeatCapacity", undefined)
+        ),
+      faqOccupancy: () =>
+        withBackendFailures(
+          client("ReservationAvailability.faqOccupancy", undefined)
+        ),
       advertisedDiscountQuote: (
         payload: typeof ReservationAdvertisement.Type
       ) =>

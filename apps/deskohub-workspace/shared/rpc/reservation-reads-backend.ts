@@ -1,6 +1,7 @@
 import type { DotyposTable } from "@deskohub/dotypos";
 import type { GoogleCalendarEventQuery } from "@deskohub/google-calendar";
 import type { CalendarSalesSourceResult } from "@deskohub/workspace-backend/features/discounts/calendar-discount-source";
+import type { FaqOccupancyStats } from "@deskohub/workspace-backend/features/faq/backend/faq-occupancy";
 import type { WorkspaceCalendarLimitation } from "@deskohub/workspace-backend/features/reservation/backend/google-calendar-workspace-limitations.service";
 import type { ReservationRecord } from "@deskohub/workspace-backend/features/reservation/backend/reservation-record";
 import { type Cause, type Config, Context, Effect, type Option } from "effect";
@@ -21,6 +22,8 @@ export interface RemoteReservationReads {
   readonly calendarDiscounts: (
     bookingDate: string
   ) => Effect.Effect<CalendarSalesSourceResult, Cause.YieldableError>;
+  readonly officeSeatCapacity: Effect.Effect<number, Cause.YieldableError>;
+  readonly faqOccupancy: Effect.Effect<FaqOccupancyStats, Cause.YieldableError>;
 }
 
 /**

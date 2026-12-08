@@ -1,12 +1,14 @@
-import type {
-  DotyposReservation,
-  DotyposReservationId,
-  DotyposTable,
-  DotyposTableId,
+import {
+  type DotyposReservation,
+  type DotyposReservationId,
+  DotyposService,
+  type DotyposTable,
+  type DotyposTableId,
 } from "@deskohub/dotypos";
-import { Data, Effect, Option, Schema } from "effect";
-import { decodeBookedReservation } from "@/features/reservation/backend/booked-reservation";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
+import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Data, Duration, Effect, Option, Schema } from "effect";
+import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 
 const coworkTableTagPrefix = "cowork:";
 
@@ -30,6 +32,7 @@ interface FaqOccupancyStatsInput {
   readonly now?: Temporal.Instant;
 }
 
+/** Last complete month's cowork occupancy, as the FAQ quotes it. */
 export interface FaqOccupancyStats {
   readonly averageReservationsPerDay: number;
   readonly coworkSeatCapacity: number;
@@ -73,6 +76,48 @@ export const getFaqOccupancyStats = Effect.fn("getFaqOccupancyStats")(
         Math.round((reservationIds.size / month.days) * 10) / 10,
       coworkSeatCapacity,
     };
+  }
+);
+
+/**
+ * How long the Dotypos reads may run: a month of reservations pages through
+ * Dotypos with only a per-page timeout, and the FAQ page stops waiting at 15
+ * seconds, so the read gives up just before that.
+ */
+const faqOccupancyReadDeadline = Duration.seconds(12);
+
+/**
+ * Reads Dotypos tables and the reservations starting in the last complete
+ * Prague month, and derives the FAQ's occupancy stats from them.
+ */
+export const readFaqOccupancyStats = Effect.fn("FaqOccupancy.read")(
+  function* () {
+    const now = yield* currentInstant;
+    const month = getPreviousCompleteMonth(now);
+    const dotypos = yield* DotyposService;
+    const [tables, reservations] = yield* Effect.all(
+      [
+        dotypos.getTables(),
+        dotypos.listReservations({
+          startsAtOrAfter: month.startsAt.toString(),
+          startsBefore: month.endsAt.toString(),
+        }),
+      ],
+      { concurrency: "unbounded" }
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: faqOccupancyReadDeadline,
+        orElse: () =>
+          Effect.fail(
+            new FaqOccupancyError({
+              message:
+                "Dotypos reads for the FAQ occupancy outlasted their deadline.",
+            })
+          ),
+      })
+    );
+
+    return yield* getFaqOccupancyStats({ now, reservations, tables });
   }
 );
 

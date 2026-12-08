@@ -1,27 +1,27 @@
 import "server-only";
 
-import { DotyposService } from "@deskohub/dotypos";
-import { Duration, Effect } from "effect";
+import {
+  type FaqOccupancyStats,
+  readFaqOccupancyStats,
+} from "@deskohub/workspace-backend/features/faq/backend/faq-occupancy";
+import { Duration, Effect, Option } from "effect";
 import "@/shared/polyfills/temporal";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
 import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
-import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import { type FaqOccupancyStats, getFaqOccupancyStats } from "./faq-occupancy";
+import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
+import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
 
-const loadFaqOccupancy = Effect.fn("FaqOccupancy.load")(function* () {
-  const now = Temporal.Now.instant();
-  const reservationBounds = getPreviousCompleteMonthBounds(now);
-  const dotypos = yield* DotyposService;
-  const [tables, reservations] = yield* Effect.all(
-    [dotypos.getTables(), dotypos.listReservations(reservationBounds)],
-    { concurrency: "unbounded" }
+/** Reads the stats through Workspace API, or from Dotypos in this process. */
+const loadFaqOccupancy = Effect.gen(function* () {
+  const remote = yield* remoteReservationReads;
+  if (Option.isSome(remote)) return yield* remote.value.faqOccupancy;
+  return yield* readFaqOccupancyStats().pipe(
+    Effect.provide(WorkspaceDotyposLayer)
   );
-
-  return yield* getFaqOccupancyStats({ now, reservations, tables });
-});
+}).pipe(Effect.provide(ReservationReadsBackendLive));
 
 /**
- * How long the Dotypos load may run before the FAQ falls back to unknown
+ * How long the occupancy load may run before the FAQ falls back to unknown
  * stats: well under Next's 50-second "use cache" prerender abort, since a
  * month of reservations pages through Dotypos with only a per-page timeout.
  */
@@ -46,15 +46,14 @@ export async function loadFaqOccupancyStats(): Promise<
 
   return await readSharedSnapshot(
     "faq.occupancy.load",
-    loadFaqOccupancy().pipe(
+    loadFaqOccupancy.pipe(
       Effect.map(
         (stats): FaqOccupancyStats => ({
           averageReservationsPerDay: stats.averageReservationsPerDay,
           coworkSeatCapacity: stats.coworkSeatCapacity,
         })
       ),
-      Effect.timeout(occupancyLoadDeadline),
-      Effect.provide(WorkspaceDotyposLayer)
+      Effect.timeout(occupancyLoadDeadline)
     ),
     {
       boundary: "page",
@@ -67,25 +66,3 @@ export async function loadFaqOccupancyStats(): Promise<
     }
   );
 }
-
-const getPreviousCompleteMonthBounds = (now: Temporal.Instant) => {
-  const timeZone = workspaceSiteConstants.location.timeZone;
-  const localNow = now.toZonedDateTimeISO(timeZone);
-  const currentMonthStart = Temporal.PlainDate.from({
-    year: localNow.year,
-    month: localNow.month,
-    day: 1,
-  });
-
-  return {
-    startsAtOrAfter: currentMonthStart
-      .subtract({ months: 1 })
-      .toZonedDateTime({ timeZone })
-      .toInstant()
-      .toString(),
-    startsBefore: currentMonthStart
-      .toZonedDateTime({ timeZone })
-      .toInstant()
-      .toString(),
-  };
-};

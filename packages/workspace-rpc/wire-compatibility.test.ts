@@ -3475,6 +3475,10 @@ const successValues = {
       },
     ],
   ],
+  "ReservationAvailability.officeSeatCapacity": [12],
+  "ReservationAvailability.faqOccupancy": [
+    { averageReservationsPerDay: 7.5, coworkSeatCapacity: 24 },
+  ],
   "ReservationAvailability.activeReservations": [
     [
       {
@@ -4566,6 +4570,8 @@ const getCallSample = (tag: string) => {
         rejected: new WebMcpCustomerUnauthorized(),
       };
     case "ReservationAvailability.tables":
+    case "ReservationAvailability.officeSeatCapacity":
+    case "ReservationAvailability.faqOccupancy":
       return {
         request: undefined,
         rejected: new ReservationAvailabilityUnavailable(),
