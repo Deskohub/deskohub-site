@@ -508,6 +508,32 @@ describe("SavedCardService.verifyEnrollment and cancelEnrollment", () => {
     }
   );
 
+  test("an order Nexi answers for another order id is unavailable and changes nothing", async () => {
+    const harness = makeHarness();
+    const enrollment = seedEnrollment(harness.repository);
+    harness.nexi.orders.set(
+      enrollment.orderId,
+      verificationOrder(orderIdOf("dhcardanother1"), "AUTHORIZED")
+    );
+    harness.nexi.contracts = [cardContract(enrollment.providerContractId)];
+
+    const error = await harness.failure((service) =>
+      service.verifyEnrollment(accountId, enrollment.orderId)
+    );
+
+    expect(error).toMatchObject({
+      _tag: "SavedCardError",
+      code: "unavailable",
+    });
+    expect(harness.repository.writes).toEqual([]);
+    expect(enrollmentOf(harness.repository, enrollment.orderId)?.state).toBe(
+      "pending"
+    );
+    expect(
+      contractOf(harness.repository, enrollment.providerContractId)
+    ).toBeUndefined();
+  });
+
   test.each(["pending", "failed", "cancelled"] as const)(
     "an authorized verification whose CIT contract Nexi lists confirms a %p enrollment",
     async (state) => {

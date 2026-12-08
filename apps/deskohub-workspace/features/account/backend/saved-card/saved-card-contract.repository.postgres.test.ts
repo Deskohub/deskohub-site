@@ -375,6 +375,40 @@ describe.skipIf(!testDatabase)(
       expect(listed[1]).toEqual([]);
     });
 
+    test("finds an enrollment by its order id alone, with its owner", async () => {
+      const first = await insertAccount();
+      const second = await insertAccount();
+      const firstOrder = newOrderId();
+      const secondOrder = newOrderId();
+      await insertEnrollmentRow({ account: first, orderId: firstOrder });
+      await insertEnrollmentRow({
+        account: second,
+        orderId: secondOrder,
+        state: "failed",
+        failureCode: "enrollment.abandoned",
+      });
+
+      const [found, foundOther, missing] = await runWithRepository(
+        (repository) =>
+          Effect.all([
+            repository.findEnrollmentByOrderId(firstOrder),
+            repository.findEnrollmentByOrderId(secondOrder),
+            repository.findEnrollmentByOrderId(newOrderId()),
+          ])
+      );
+      expect(found).toMatchObject({
+        orderId: firstOrder,
+        customerAccountId: first,
+        state: "pending",
+      });
+      expect(foundOther).toMatchObject({
+        orderId: secondOrder,
+        customerAccountId: second,
+        state: "failed",
+      });
+      expect(missing).toBeNull();
+    });
+
     test("closes only a pending enrollment and confirms one from any state", async () => {
       const account = await insertAccount();
       const closed = newOrderId();
