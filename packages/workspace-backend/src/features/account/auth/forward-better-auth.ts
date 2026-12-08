@@ -11,6 +11,7 @@ import {
   type ExchangeRoute,
   forwardExchange,
 } from "../../../shared/edge-gateway/forward-exchange";
+import { captureAccountDeletion } from "./forwarded-account-deletion";
 import { capturePreviewAuthDelivery } from "./preview-auth-delivery";
 
 const discoveryMethods = new Set<HttpExchangeMethod>(["GET", "HEAD"]);
@@ -47,6 +48,7 @@ export const forwardBetterAuth = Effect.fn("EdgeGateway.forwardBetterAuth")(
     { handler, ...forwarding }: BetterAuthForwarding
   ) {
     let previewSignInEmail: PreviewSignInEmail | undefined;
+    let deletedAccountId: string | undefined;
     const response: typeof HttpExchangeResponse.Type = yield* forwardExchange(
       exchange,
       {
@@ -55,14 +57,31 @@ export const forwardBetterAuth = Effect.fn("EdgeGateway.forwardBetterAuth")(
         routes,
         gatewayHeaders,
         handler: async (request) => {
-          const { result, email } = await capturePreviewAuthDelivery(() =>
-            handler(request)
+          const { result, accountId } = await captureAccountDeletion(
+            async () => {
+              const { result, email } = await capturePreviewAuthDelivery(() =>
+                handler(request)
+              );
+              previewSignInEmail = email;
+              return result;
+            }
           );
-          previewSignInEmail = email;
+          // Better Auth deletes the account after its deletion hook; an
+          // error response means the account is still there.
+          if (result.status < 400) deletedAccountId = accountId;
           return result;
         },
       }
     );
-    return previewSignInEmail ? { ...response, previewSignInEmail } : response;
+    return {
+      ...response,
+      ...(previewSignInEmail && { previewSignInEmail }),
+      ...(deletedAccountId && {
+        personAnonymisation: {
+          reason: "deleted-account" as const,
+          accountId: deletedAccountId,
+        },
+      }),
+    };
   }
 );

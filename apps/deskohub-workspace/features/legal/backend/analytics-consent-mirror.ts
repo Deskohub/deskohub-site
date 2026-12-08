@@ -1,105 +1,31 @@
 import "server-only";
 
 import {
-  isSupportedLocale as isLocale,
   type SupportedLocale as Locale,
   supportedLocales as locales,
 } from "@deskohub/i18n/locale-registry";
 import {
-  type DeviceAnalyticsChoice,
-  mirrorDeviceChoice,
   recordBannerChoice,
   recordSignedInDeviceChoice,
   resolveSignedInSilentGrant,
 } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
 import { publishedPrivacyNoticeVersion } from "@deskohub/workspace-backend/features/legal/backend/app-analytics-consent";
+import {
+  cookieAnalyticsChoiceOf,
+  type DeviceAnalyticsConsent,
+} from "@deskohub/workspace-backend/features/legal/backend/device-analytics-consent";
 import { Effect, Option } from "effect";
-import type { CustomerAccountId } from "@/features/account/customer-account";
-import type {
-  AnalyticsConsentDecision,
-  AnalyticsConsentMirrorSource,
-} from "@/features/legal/analytics-consent-decision";
-import { getConsentBannerRevision } from "@/features/legal/consent-banner-revision";
 import { getLegalDocumentVersion } from "@/features/legal/document-version";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
-import {
-  type ConsentCookieChoice,
-  getConsentCookieValuesFromCookie,
-  readConsentCookieChoice,
-} from "@/shared/utils/consent-cookie";
+import { getConsentCookieValuesFromCookie } from "@/shared/utils/consent-cookie";
 
 export type { DeviceAnalyticsChoice } from "@deskohub/workspace-backend/features/legal/backend/analytics-consent-decisions";
 export { syncAppAnalyticsConsent } from "@deskohub/workspace-backend/features/legal/backend/app-analytics-consent";
-
-/** A signed-in account's request and the device consent cookie it carries. */
-export type DeviceAnalyticsConsent = {
-  readonly accountId: CustomerAccountId;
-  /** The request's `Cookie` header, which holds the device's consent cookie. */
-  readonly cookieHeader: string;
-  /**
-   * The request's site locale, for a choice whose banner language is not a
-   * site locale.
-   */
-  readonly locale: Locale;
-};
-
-/**
- * The device's banner choice. A cookie saved under an earlier banner
- * revision, before the current privacy notice or cookie policy, holds none:
- * the banner asks again, so it is never taken as a decision under the
- * current notice.
- */
-const deviceChoiceOf = (cookieHeader: string) =>
-  readConsentCookieChoice(cookieHeader, {
-    revision: getConsentBannerRevision(),
-  });
-
-/** The analytics decision a device's banner choice holds. */
-const decisionOf = (choice: ConsentCookieChoice): AnalyticsConsentDecision =>
-  choice.acceptedCategories.includes("analytics") ? "grant" : "withdraw";
-
-/**
- * The locale of the privacy notice the choice was made under: the banner
- * language of its last save, else the request's.
- */
-const noticeLocaleOf = (choice: ConsentCookieChoice, fallback: Locale) =>
-  Option.getOrElse(
-    Option.filter(choice.languageCode, isLocale),
-    () => fallback
-  );
-
-/** The analytics choice the request's consent cookie holds, dated at its last save. */
-export const cookieAnalyticsChoiceOf = (
-  device: Pick<DeviceAnalyticsConsent, "cookieHeader" | "locale">
-): Option.Option<DeviceAnalyticsChoice> =>
-  Option.map(deviceChoiceOf(device.cookieHeader), (choice) => ({
-    decision: decisionOf(choice),
-    locale: noticeLocaleOf(choice, device.locale),
-    decidedAt: choice.lastConsentAt,
-  }));
-
-/**
- * Copies the device's banner choice into the account's ledger, dated at the
- * cookie's last save, unless the account made a decision at that moment or
- * later. A device without a saved choice changes nothing. Reports whether
- * the ledger took the choice.
- */
-export const mirrorDeviceAnalyticsConsent = Effect.fn(
-  "AnalyticsConsent.mirrorDevice"
-)(function* (
-  input: DeviceAnalyticsConsent & {
-    readonly source: AnalyticsConsentMirrorSource;
-  }
-) {
-  const choice = cookieAnalyticsChoiceOf(input);
-  if (Option.isNone(choice)) return false;
-
-  return yield* mirrorDeviceChoice({
-    accountId: input.accountId,
-    choice: choice.value,
-    source: input.source,
-  });
-});
+export {
+  cookieAnalyticsChoiceOf,
+  type DeviceAnalyticsConsent,
+  mirrorDeviceAnalyticsConsent,
+} from "@deskohub/workspace-backend/features/legal/backend/device-analytics-consent";
 
 /**
  * Records the choice the account just saved in the banner as its decision

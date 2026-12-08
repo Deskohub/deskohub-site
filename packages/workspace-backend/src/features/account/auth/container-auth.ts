@@ -22,6 +22,8 @@ import { databasePoolTimeouts } from "../../../db/database-pool-timeouts";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { drizzleAuthTables } from "../../../db/schema/auth";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
+import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
+import { mirrorDeviceAnalyticsConsent } from "../../legal/backend/device-analytics-consent";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import { CustomerAgentTokenAuthority } from "../backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../backend/auth/customer-agent-client-directory.service";
@@ -37,6 +39,7 @@ import { parseBetterAuthSecrets } from "./auth-secrets";
 import { makeWorkspaceAuth } from "./auth-server";
 import { containerSendMagicLink } from "./container-magic-link";
 import { AccountDeletionAuthority } from "./delete-account-endpoint";
+import { reportAccountDeletion } from "./forwarded-account-deletion";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 import { reviewAccountCredentialsSchema } from "./review-account-credentials";
 import { WorkspaceSessionAuthority } from "./rpc-session";
@@ -157,6 +160,10 @@ export const ContainerAuthLive = Layer.effectContext(
       (pool) => Effect.promise(() => pool.end())
     );
 
+    const analyticsConsentLedger = AnalyticsConsentLedger.Default.pipe(
+      Layer.provide(Layer.succeed(WorkspaceDatabase, database))
+    );
+
     const auth = makeWorkspaceAuth({
       database: drizzleAdapter(makeAuthDatabase(pool), {
         provider: "pg",
@@ -195,11 +202,16 @@ export const ContainerAuthLive = Layer.effectContext(
         Layer.provide(Layer.succeed(WorkspaceDatabase, database)),
         Layer.provideMerge(Layer.succeed(WorkspaceDatabaseAdvisoryLock, lock))
       ),
-      mirrorAnalyticsConsent: () => Effect.void,
+      mirrorAnalyticsConsent: (input) =>
+        mirrorDeviceAnalyticsConsent({
+          ...input,
+          source: "sign_in_mirror",
+        }).pipe(Effect.asVoid, Effect.provide(analyticsConsentLedger)),
       deleteAccount: (accountId) =>
         Effect.flatMap(CustomerAccountDeletionService, (deletion) =>
           deletion.requestDeletion(accountId)
         ).pipe(
+          Effect.tap(() => Effect.sync(() => reportAccountDeletion(accountId))),
           Effect.provide(
             containerAccountDeletion.pipe(
               Layer.provide(

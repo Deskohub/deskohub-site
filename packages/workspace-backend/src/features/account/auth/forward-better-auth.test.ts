@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { gatewayRequestBodyLimit } from "@deskohub/workspace-rpc";
-import { Effect, Exit, Option } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 import { forwardBetterAuth } from "./forward-better-auth";
+import { reportAccountDeletion } from "./forwarded-account-deletion";
 import { magicLinkPreviewE2ELogCode } from "./magic-link-policy";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
 
@@ -53,6 +55,7 @@ test("forwards auth to its configured origin with only trusted address and auth 
   );
 
   expect(result.status).toBe(302);
+  expect(result).not.toHaveProperty("personAnonymisation");
   expect(result.headers).toEqual([
     ["location", location],
     ...cookies.map((cookie) => ["set-cookie", cookie] as const),
@@ -143,4 +146,44 @@ test("forwards discovery only by exact path with GET or HEAD", async () => {
   expect(Exit.isSuccess(await forward("HEAD", discovery))).toBe(true);
   expect(Exit.isFailure(await forward("POST", discovery))).toBe(true);
   expect(Exit.isFailure(await forward("GET", `${discovery}/extra`))).toBe(true);
+});
+
+const deletedAccountId = Schema.decodeSync(customerAccountIdSchema)(
+  "synthetic-deleted-account"
+);
+
+const forwardDeletion = (status: number) =>
+  Effect.runPromise(
+    forwardBetterAuth(
+      { ...request, pathAndQuery: "/api/auth/delete-user", headers: [] },
+      {
+        publicOrigin,
+        clientAddress: Option.none(),
+        userAgent: Option.none(),
+        // The deletion hook runs in its own Effect run inside the handler.
+        handler: async () => {
+          await Effect.runPromise(
+            Effect.sleep("1 millis").pipe(
+              Effect.andThen(
+                Effect.sync(() => reportAccountDeletion(deletedAccountId))
+              )
+            )
+          );
+          return Response.json({ success: status === 200 }, { status });
+        },
+      }
+    )
+  );
+
+test("requests anonymisation of the account a forwarded deletion deleted", async () => {
+  const deleted = await forwardDeletion(200);
+  expect(deleted.personAnonymisation).toEqual({
+    reason: "deleted-account",
+    accountId: deletedAccountId,
+  });
+});
+
+test("requests no anonymisation when Better Auth answers the deletion with an error", async () => {
+  const failed = await forwardDeletion(500);
+  expect(failed).not.toHaveProperty("personAnonymisation");
 });
