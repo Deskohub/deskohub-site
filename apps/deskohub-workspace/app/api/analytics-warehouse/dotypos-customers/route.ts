@@ -1,8 +1,4 @@
-import {
-  readDotyposCustomerSourceRequest,
-  toDotyposCustomerSourceResponse,
-} from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source-response";
-import { readDotyposCustomerSourceWithTransport } from "@/features/analytics-warehouse/backend/dotypos-customer-source-transport.server";
+import { answerDotyposCustomerSourceRequest } from "@/features/analytics-warehouse/backend/dotypos-customer-source-transport.server";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 
 /**
@@ -18,10 +14,5 @@ export const GET = defineWorkspaceRoute(
     cancellation: "interrupt-on-disconnect",
     caller: "service",
   },
-  (request: Request) =>
-    toDotyposCustomerSourceResponse(
-      readDotyposCustomerSourceWithTransport(
-        readDotyposCustomerSourceRequest(request)
-      )
-    )
+  answerDotyposCustomerSourceRequest
 );

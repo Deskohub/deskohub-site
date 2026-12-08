@@ -3,11 +3,11 @@ import {
   makeCloudinaryRuntimeConfigLayer,
   verifyCloudinaryWebhookRequest,
 } from "@deskohub/cloudinary/webhook";
-import { cloudinaryWebhookRefusal } from "@deskohub/workspace-backend/features/gallery/cloudinary-webhook-disposition";
 import { Effect, Layer } from "effect";
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { env } from "@/env";
+import { cloudinaryWebhookRefusal } from "@/features/gallery/backend/cloudinary-webhook-disposition";
 import { defineWebhookRoute } from "@/shared/backend/service-route";
 import { cloudinaryTags } from "@/shared/utils/cache-tags";
 

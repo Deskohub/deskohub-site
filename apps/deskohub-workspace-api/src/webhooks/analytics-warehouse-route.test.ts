@@ -57,7 +57,7 @@ const server = HttpRouter.toWebHandler(
           ANALYTICS_WAREHOUSE_SOURCE_TOKEN: sourceToken,
         })
       ),
-      Effect.catchTag("SchemaError", Effect.die)
+      Effect.catchTags({ ConfigError: Effect.die, SchemaError: Effect.die })
     )
   ),
   workspaceHttpRouterOptions
@@ -140,4 +140,39 @@ test("answers 503 when the export budget is unavailable", async () => {
 
   expect(response.status).toBe(503);
   expect(dotyposReads).toBe(0);
+});
+
+test("reads its configuration from the service's layers", async () => {
+  const configured = HttpRouter.toWebHandler(
+    dotyposCustomerSourceRoute((request) =>
+      readDotyposCustomerSource(request).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            DotyposCustomerSourceAccess.FromConfig,
+            Layer.succeed(RequestBudget, { spend: () => budget }),
+            DotyposServiceMock({ listCustomerChanges: () => changes })
+          )
+        ),
+        Effect.catchTags({ ConfigError: Effect.die, SchemaError: Effect.die })
+      )
+    ).pipe(
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            WORKSPACE_DEPLOYMENT_STAGE: "production",
+            ANALYTICS_WAREHOUSE_SOURCE_TOKEN: sourceToken,
+          })
+        )
+      )
+    ),
+    workspaceHttpRouterOptions
+  );
+  try {
+    const response = await configured.handler(
+      new Request(url, { headers: { authorization: `Bearer ${sourceToken}` } })
+    );
+    expect(response.status).toBe(200);
+  } finally {
+    await configured.dispose();
+  }
 });

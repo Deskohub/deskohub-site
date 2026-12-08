@@ -25,23 +25,6 @@ export const readDotyposCustomerSourceRequest = (
   };
 };
 
-/**
- * The source could not be reached: its services, the host's transport
- * setting, or the backend behind it failed.
- */
-interface SourceUnreachable {
-  readonly _tag:
-    | "DotyposCustomerSourceUnavailable"
-    | "BackendUnavailable"
-    | "PreviewBackendUnavailable"
-    | "ConfigError";
-}
-
-/** Every failure a source read can end in, as the edge answers it. */
-export type DotyposCustomerSourceReadFailure =
-  | DotyposCustomerSourceError
-  | SourceUnreachable;
-
 const unavailableMessage = "Dotypos customers are unavailable.";
 
 /** Keeps every answer out of shared caches and its URL off other origins. */
@@ -68,7 +51,7 @@ const errorResponse = (
 export const toDotyposCustomerSourceResponse = <R>(
   read: Effect.Effect<
     typeof DotyposCustomerSourcePage.Encoded,
-    DotyposCustomerSourceReadFailure,
+    DotyposCustomerSourceError,
     R
   >
 ): Effect.Effect<Response, never, R> =>
@@ -98,15 +81,10 @@ export const toDotyposCustomerSourceResponse = <R>(
               }),
             DotyposCustomersUnavailable: () =>
               errorResponse(502, unavailableMessage),
-            DotyposCustomerSourceUnavailable: sourceUnavailable,
-            BackendUnavailable: sourceUnavailable,
-            PreviewBackendUnavailable: sourceUnavailable,
-            ConfigError: sourceUnavailable,
+            DotyposCustomerSourceUnavailable: () =>
+              errorResponse(503, "The Dotypos customer source is unavailable."),
           })
         )
       )
     )
   );
-
-const sourceUnavailable = () =>
-  errorResponse(503, "The Dotypos customer source is unavailable.");

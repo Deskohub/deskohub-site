@@ -1,11 +1,11 @@
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { serveDotyposCustomerSource } from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source";
 import {
-  type DotyposCustomerSourceReadFailure,
   readDotyposCustomerSourceRequest,
   toDotyposCustomerSourceResponse,
 } from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source-response";
 import type {
+  DotyposCustomerSourceError,
   DotyposCustomerSourcePage,
   DotyposCustomerSourceRequest,
 } from "@deskohub/workspace-rpc/analytics-warehouse";
@@ -18,7 +18,7 @@ export type DotyposCustomerSourceRead = (
   request: typeof DotyposCustomerSourceRequest.Type
 ) => Effect.Effect<
   typeof DotyposCustomerSourcePage.Encoded,
-  DotyposCustomerSourceReadFailure
+  DotyposCustomerSourceError
 >;
 
 /**

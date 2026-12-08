@@ -44,8 +44,9 @@ const galleryTag = workspaceCacheTag(workspaceCacheTags.cloudinary);
 
 /**
  * A verified delivery queues the expiry of every gallery cache entry for the
- * website. Until the task is queued the delivery answers 500, so Cloudinary
- * sends it again. The payload never reaches the logs.
+ * website. A delivery whose task could not be queued answers 500, which
+ * Cloudinary treats as failed and may send again. The payload never reaches
+ * the logs.
  */
 const receiveCloudinaryWebhook = Effect.fn("receiveCloudinaryWebhook")(
   function* (request: Request) {
@@ -74,8 +75,8 @@ const receiveCloudinaryWebhook = Effect.fn("receiveCloudinaryWebhook")(
 /**
  * POST /webhooks/cloudinary over the given verifier and queue publisher.
  * Their configuration is read on each delivery from the service's
- * configuration; a missing setting answers 500 so Cloudinary retries once it
- * is fixed.
+ * configuration, so a missing setting fails the delivery with a 500 rather
+ * than the service's start.
  */
 export const cloudinaryWebhookRoute = <E>(
   services: Layer.Layer<CloudinaryWebhookVerifier | QueuePublisher, E>

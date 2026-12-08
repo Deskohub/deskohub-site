@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import {
   DotyposCustomerExportBudgetSpent,
   DotyposCustomerExportBudgetUnavailable,
   DotyposCustomerSourceDisabled,
+  type DotyposCustomerSourceError,
   DotyposCustomerSourceUnauthorized,
   DotyposCustomerSourceUnavailable,
   DotyposCustomersRateLimited,
@@ -12,7 +12,6 @@ import {
 } from "@deskohub/workspace-rpc/analytics-warehouse";
 import { Effect, Redacted } from "effect";
 import {
-  type DotyposCustomerSourceReadFailure,
   readDotyposCustomerSourceRequest,
   toDotyposCustomerSourceResponse,
 } from "./dotypos-customer-source-response";
@@ -20,7 +19,7 @@ import {
 const sourceUrl =
   "https://workspace.example.test/api/analytics-warehouse/dotypos-customers";
 
-const respond = (failure: DotyposCustomerSourceReadFailure) =>
+const respond = (failure: DotyposCustomerSourceError) =>
   Effect.runPromise(toDotyposCustomerSourceResponse(Effect.fail(failure)));
 
 describe("Dotypos customer source HTTP mapping", () => {
@@ -30,12 +29,7 @@ describe("Dotypos customer source HTTP mapping", () => {
     { failure: new DotyposCustomerExportBudgetUnavailable(), status: 503 },
     { failure: new DotyposCustomersUnavailable(), status: 502 },
     { failure: new DotyposCustomerSourceUnavailable(), status: 503 },
-    { failure: new BackendUnavailable({ reason: "transport" }), status: 503 },
-    { failure: { _tag: "PreviewBackendUnavailable" } as const, status: 503 },
-  ] satisfies readonly {
-    readonly failure: DotyposCustomerSourceReadFailure;
-    readonly status: number;
-  }[])("answers $failure._tag with $status", async ({ failure, status }) => {
+  ])("answers $failure._tag with $status", async ({ failure, status }) => {
     const response = await respond(failure);
 
     expect(response.status).toBe(status);
