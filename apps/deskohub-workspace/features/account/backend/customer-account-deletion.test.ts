@@ -9,6 +9,7 @@ import {
   DotyposUncertain,
   DotyposVersionConflict,
 } from "@deskohub/dotypos";
+import { SavedCardError } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service";
 import { Effect, Layer, Logger, Option, Predicate, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import { customerAccountIdSchema } from "../customer-account";
@@ -16,7 +17,10 @@ import {
   type CustomerAccountDeletionDependencies,
   expireLinkedDotyposProfile,
 } from "./customer-account-deletion";
-import { CustomerAccountSections } from "./customer-account-sections";
+import {
+  CustomerAccountSections,
+  HeldCustomerAccount,
+} from "./customer-account-sections";
 import {
   type CustomerAccountSectionsFixture,
   makeCustomerAccountSections,
@@ -49,6 +53,8 @@ const makeDependencies = (
     readonly avatarOutcome?: ReturnType<
       CustomerAccountDeletionDependencies["destroyAvatar"]
     >;
+    readonly savedCardsOutcome?: Effect.Effect<void, SavedCardError>;
+    readonly savedCardsPreparation?: Effect.Effect<void, SavedCardError>;
     readonly account?: CustomerAccountSectionsFixture;
   } & Partial<CustomerAccountDeletionDependencies> = {}
 ) => {
@@ -81,6 +87,14 @@ const makeDependencies = (
         overrides.expireOutcome ?? Effect.succeed(Option.some(expiredProfile))
       );
     },
+    prepareSavedCardsDeletion: Effect.flatMap(HeldCustomerAccount, (held) => {
+      calls.push(`prepare-saved-cards:${held.accountId}`);
+      return overrides.savedCardsPreparation ?? Effect.void;
+    }),
+    deactivateSavedCards: Effect.flatMap(HeldCustomerAccount, (held) => {
+      calls.push(`deactivate-saved-cards:${held.accountId}`);
+      return overrides.savedCardsOutcome ?? Effect.void;
+    }),
     destroyAvatar: () => {
       calls.push("destroy-avatar");
       return overrides.avatarOutcome ?? Effect.void;
@@ -112,13 +126,61 @@ describe("Customer account deletion", () => {
       "review-check",
       "account-lock-acquired",
       "account-activity",
+      `prepare-saved-cards:${accountId}`,
       "marker",
       "find-link",
       "expire",
+      `deactivate-saved-cards:${accountId}`,
       "destroy-avatar",
       "tombstone",
       "account-lock-released",
       "anonymise-analytics-person",
+    ]);
+  });
+
+  test("leaves no tombstone while the saved cards' Nexi cleanup can still be retried", async () => {
+    const { dependencies, calls } = makeDependencies({
+      savedCardsOutcome: Effect.fail(
+        new SavedCardError({ code: "unavailable" })
+      ),
+    });
+
+    const outcome = await Effect.runPromise(
+      expireLinkedDotyposProfile(dependencies)(accountId).pipe(Effect.flip)
+    );
+
+    expect(outcome._tag).toBe("SavedCardError");
+    expect(calls).toEqual([
+      "review-check",
+      "account-lock-acquired",
+      "account-activity",
+      `prepare-saved-cards:${accountId}`,
+      "marker",
+      "find-link",
+      "expire",
+      `deactivate-saved-cards:${accountId}`,
+      "account-lock-released",
+    ]);
+  });
+
+  test("marks nothing while a card verification Nexi hasn't settled could still save a card", async () => {
+    const { dependencies, calls } = makeDependencies({
+      savedCardsPreparation: Effect.fail(
+        new SavedCardError({ code: "enrollment_unresolved" })
+      ),
+    });
+
+    const outcome = await Effect.runPromise(
+      expireLinkedDotyposProfile(dependencies)(accountId).pipe(Effect.flip)
+    );
+
+    expect(outcome._tag).toBe("SavedCardError");
+    expect(calls).toEqual([
+      "review-check",
+      "account-lock-acquired",
+      "account-activity",
+      `prepare-saved-cards:${accountId}`,
+      "account-lock-released",
     ]);
   });
 
@@ -155,6 +217,7 @@ describe("Customer account deletion", () => {
       "review-check",
       "account-lock-acquired",
       "account-activity",
+      `prepare-saved-cards:${accountId}`,
       "marker",
       "find-link",
       "expire",
@@ -255,8 +318,10 @@ describe("Customer account deletion", () => {
       "review-check",
       "account-lock-acquired",
       "account-activity",
+      `prepare-saved-cards:${accountId}`,
       "marker",
       "find-link",
+      `deactivate-saved-cards:${accountId}`,
       "destroy-avatar",
       "tombstone",
       "account-lock-released",
@@ -278,9 +343,11 @@ describe("Customer account deletion", () => {
       "review-check",
       "account-lock-acquired",
       "account-activity",
+      `prepare-saved-cards:${accountId}`,
       "marker",
       "find-link",
       "expire",
+      `deactivate-saved-cards:${accountId}`,
       "destroy-avatar",
       "tombstone",
       "account-lock-released",

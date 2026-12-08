@@ -1,6 +1,8 @@
 import type { CloudinaryService } from "@deskohub/cloudinary/runtime";
 import type { DotyposService } from "@deskohub/dotypos";
+import type { NexiService } from "@deskohub/nexi";
 import { Layer } from "effect";
+import { WorkspaceNexiLayer } from "../../../shared/backend/config/nexi.config";
 import { WorkspaceCloudinaryFromConfig } from "../../../shared/cloudinary";
 import { ContainerDotypos } from "../../../shared/container-dotypos";
 import { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
@@ -18,13 +20,22 @@ import {
   CustomerAvatarAssets,
 } from "./customer-avatar-assets";
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
+import { SavedCardService } from "./saved-card/saved-card.service";
+import { SavedCardContractRepository } from "./saved-card/saved-card-contract.repository";
+
+// Better Auth's beforeDelete already identified the account, so the section
+// rechecks only that it is present and reads no session.
+const containerAccountSections = CustomerAccountSections.Default.pipe(
+  Layer.provide(CustomerAuthentication.NoSession)
+);
 
 /**
- * Provider-first account deletion on `providers`, the media and point-of-sale
- * providers, and on the database and advisory lock the caller provides.
+ * Provider-first account deletion on `providers`, the media, point-of-sale,
+ * and payment providers, and on the database and advisory lock the caller
+ * provides.
  */
 export const makeContainerAccountDeletion = <E, R>(
-  providers: Layer.Layer<CloudinaryService | DotyposService, E, R>
+  providers: Layer.Layer<CloudinaryService | DotyposService | NexiService, E, R>
 ) =>
   CustomerAccountDeletionService.Default.pipe(
     Layer.provide(
@@ -36,10 +47,14 @@ export const makeContainerAccountDeletion = <E, R>(
         ),
         ReviewAccounts.Default,
         AnalyticsPersonAnonymisation.DeferredToWebsite,
-        // Better Auth's beforeDelete already identified the account, so the
-        // section rechecks only that it is present and reads no session.
-        CustomerAccountSections.Default.pipe(
-          Layer.provide(CustomerAuthentication.NoSession)
+        containerAccountSections,
+        SavedCardService.Default.pipe(
+          Layer.provide(
+            Layer.merge(
+              containerAccountSections,
+              SavedCardContractRepository.Default
+            )
+          )
         ),
         ReservationInvitees.OverDatabaseAndKeys.pipe(
           Layer.provide(ReservationInviteeEmailKeys.OverSealedStateKeys),
@@ -57,5 +72,9 @@ export const makeContainerAccountDeletion = <E, R>(
  * retryably instead of the container's authentication.
  */
 export const containerAccountDeletion = makeContainerAccountDeletion(
-  Layer.merge(WorkspaceCloudinaryFromConfig, ContainerDotypos)
+  Layer.mergeAll(
+    WorkspaceCloudinaryFromConfig,
+    ContainerDotypos,
+    WorkspaceNexiLayer
+  )
 );

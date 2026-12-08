@@ -1,9 +1,12 @@
 import { CustomerAccountDeletionService as Deletion } from "@deskohub/workspace-backend/features/account/backend/customer-account-deletion";
 import { CustomerAvatarAssets } from "@deskohub/workspace-backend/features/account/backend/customer-avatar-assets";
+import { SavedCardService } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service";
+import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import { Layer } from "effect";
 import { ReservationInvitees } from "@/features/reservation-invitees/backend/reservation-invitees.service";
 import { ReviewAccounts } from "@/features/review-accounts";
 import { WorkspaceCloudinaryLayer } from "@/shared/backend/cloudinary";
+import { WorkspaceNexiLayer } from "@/shared/backend/config/nexi.config";
 import { AnalyticsPersonAnonymisation } from "./analytics-person-anonymisation";
 import { CustomerAccountRepository } from "./customer-account.repository";
 import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
@@ -32,6 +35,15 @@ export class CustomerAccountDeletionService extends Deletion {
         ReviewAccounts.Live,
         AnalyticsPersonAnonymisation.Live,
         CustomerAccountSections.Live,
+        SavedCardService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              WorkspaceNexiLayer,
+              SavedCardContractRepository.Live,
+              CustomerAccountSections.Live
+            )
+          )
+        ),
         ReservationInvitees.Default
       )
     )

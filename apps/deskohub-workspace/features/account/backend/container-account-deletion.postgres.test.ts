@@ -6,6 +6,7 @@ import {
   CloudinaryPublicIdSchema,
 } from "@deskohub/cloudinary";
 import { DotyposService } from "@deskohub/dotypos";
+import { NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   CallerContextLive,
@@ -49,7 +50,7 @@ const databaseLayer = () =>
  * the account has no linked customer.
  */
 const stubProviders = (destroyed: CloudinaryPublicId[]) =>
-  Layer.merge(
+  Layer.mergeAll(
     Layer.mock(CloudinaryService)({
       destroyAsset: (publicId) => {
         destroyed.push(publicId);
@@ -57,7 +58,8 @@ const stubProviders = (destroyed: CloudinaryPublicId[]) =>
       },
       deleteResourcesByPublicIdPrefix: () => Effect.void,
     }),
-    Layer.mock(DotyposService)({})
+    Layer.mock(DotyposService)({}),
+    Layer.mock(NexiService)({})
   );
 
 /** A preview container bound to a website commit. */

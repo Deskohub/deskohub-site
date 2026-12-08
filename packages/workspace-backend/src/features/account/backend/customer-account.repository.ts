@@ -9,6 +9,7 @@ import { customerAccounts } from "../../../db/schema";
 import { authUser } from "../../../db/schema/auth";
 import type { DatabaseQueryError } from "../../../db/sql-constraint";
 import { cancelOpenUnlimitedAutoRenewalsForAccount } from "../../passes/backend/unlimited-auto-renewals";
+import { removeSavedCardsForAccount } from "./saved-card/saved-card-contract.repository";
 
 /**
  * Marks the live accounts whose login is gone deleted and frees their
@@ -47,7 +48,9 @@ interface ICustomerAccountRepository {
    * account never had one, so the records it authored outlive the identity
    * that Better Auth removes next. A repeated deletion keeps the first
    * deletion instant. The tombstone gives up its Dotypos customer, so another
-   * account can claim it. Run it under the account lock.
+   * account can claim it. Its open unlimited auto-renewals end and its
+   * saved cards, already deactivated at Nexi, are marked removed in the same
+   * transaction. Run it under the account lock.
    */
   readonly tombstone: (
     accountId: CustomerAccountId,
@@ -84,6 +87,7 @@ export class CustomerAccountRepository extends Context.Service<
                 accountId,
                 deletedAt
               );
+              yield* removeSavedCardsForAccount(db, accountId);
             })
           )
       );
