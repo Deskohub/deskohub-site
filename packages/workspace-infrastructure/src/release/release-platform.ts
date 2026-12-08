@@ -45,6 +45,57 @@ export class ReleaseServiceReadback extends Context.Service<
 >()("@deskohub/workspace-infrastructure/ReleaseServiceReadback") {}
 
 /**
+ * The image registry did not answer usably, so whether the pins hold is
+ * unknown. Every pin operation is idempotent and safe to run again.
+ */
+export class ReleaseImagePinsUnavailable extends Data.TaggedError(
+  "ReleaseImagePinsUnavailable"
+)<{
+  readonly operation: "list" | "pin" | "unpin";
+  /** The HTTP status, or null when no response arrived. */
+  readonly status: number | null;
+  readonly reason: string;
+}> {}
+
+/** The registry no longer holds an image with this digest. */
+export class ReleaseImageMissing extends Data.TaggedError(
+  "ReleaseImageMissing"
+)<{
+  readonly imageDigest: ImageDigest;
+}> {}
+
+/** One rollback pin: the digest its tag name pins, and whether it holds. */
+export interface ReleaseImagePin {
+  readonly imageDigest: ImageDigest;
+  /** The tag still tags the image its name pins; a moved tag protects nothing. */
+  readonly holds: boolean;
+}
+
+/**
+ * Rollback pins in the release image registry. Cleanup keeps every image
+ * tagged `pinned-<digest hex>`, so a pinned image survives retention however
+ * long it serves. A pin's tag is named by its digest and never moves.
+ */
+export class ReleaseImagePins extends Context.Service<
+  ReleaseImagePins,
+  {
+    /** Every rollback pin in the registry. */
+    readonly list: Effect.Effect<
+      ReadonlyArray<ReleaseImagePin>,
+      ReleaseImagePinsUnavailable
+    >;
+    /** Tag the image as pinned; a pin that already exists counts as made. */
+    readonly pin: (
+      imageDigest: ImageDigest
+    ) => Effect.Effect<void, ReleaseImageMissing | ReleaseImagePinsUnavailable>;
+    /** Delete the pin's tag, never the image; a missing pin counts as gone. */
+    readonly unpin: (
+      imageDigest: ImageDigest
+    ) => Effect.Effect<void, ReleaseImagePinsUnavailable>;
+  }
+>()("@deskohub/workspace-infrastructure/ReleaseImagePins") {}
+
+/**
  * One run of the stack under the writer lock. `deploy` changes resources;
  * `plan` only previews them. A fenced run declares the release-owned
  * services only from the record at exactly `generation`; a plain run

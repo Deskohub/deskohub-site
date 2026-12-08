@@ -100,6 +100,8 @@ For attribution, open one transaction with `advisoryLock.withTransactionPermit(t
 
 ## Tests and migration
 
+After changing attribution, invitation claims or the referral locks, run the `verify-referrals-ledger` skill's model check.
+
 Referral codes live in the `sensitiveText` promotion `code` column, so the query log censors their lookups; `db/schema/sensitive-columns.test.ts` covers the column. Keep exact-money and eligibility rules in focused pure tests. Use service Postgres tests for concurrent cycle acceptance, active-account checks, Dotypos/local-history evidence, and auth deletion or relinking. Use checkout lifecycle Postgres tests for both admission orders and races, ordinary-code/voucher coexistence, terminal release and retry, consumed claims, and late-recovery conflicts. Run database suites serially against the disposable `WORKSPACE_TEST_DATABASE_URL`.
 
 Generate additive schema changes with `bun run db:generate` from `apps/deskohub-workspace` after the final schema is stable. Keep the generated migration, snapshot, and journal produced by Drizzle tooling together; never hand-edit generated migration metadata.

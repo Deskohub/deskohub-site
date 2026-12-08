@@ -160,7 +160,7 @@ exists gcloud storage buckets describe "gs://${state_bucket}" ||
 run gcloud storage buckets update "gs://${state_bucket}" --versioning
 exists gcloud artifacts repositories describe workspace --project "$project_id" --location "$region" ||
   run gcloud artifacts repositories create workspace --project "$project_id" --location "$region" \
-    --repository-format=docker --immutable-tags
+    --repository-format=docker
 for secret_id in "${managed_secrets[@]}"; do
   exists gcloud secrets describe "$secret_id" --project "$project_id" ||
     run gcloud secrets create "$secret_id" --project "$project_id" --replication-policy=automatic

@@ -2,7 +2,7 @@ import "server-only";
 
 import { connection } from "next/server";
 import { routeBetterAuth } from "@/shared/rpc/better-auth-gateway.server";
-import { auth } from "./auth.server";
+import { handleLocalAuthRequest } from "./local-auth-handler.server";
 
 /**
  * Serves the OAuth discovery documents agents read before they connect:
@@ -18,5 +18,5 @@ import { auth } from "./auth.server";
  */
 export const serveCustomerAgentDiscovery = async (request: Request) => {
   await connection();
-  return routeBetterAuth(request, auth.handler);
+  return routeBetterAuth(request, handleLocalAuthRequest);
 };

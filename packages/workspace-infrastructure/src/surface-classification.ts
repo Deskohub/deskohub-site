@@ -97,6 +97,14 @@ export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [
     },
   },
   {
+    capability:
+      "Artifact Registry rollback pin tags (`pinned-<digest hex>`) on the images a release may still run",
+    owner: {
+      kind: "release-flow",
+      path: "packages/workspace-infrastructure/src/release/release-image-pins.ts",
+    },
+  },
+  {
     capability: "Project billing budget",
     owner: {
       kind: "deferred",

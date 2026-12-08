@@ -1,4 +1,7 @@
-import { makeCheckoutCallbackUrls } from "@deskohub/workspace-backend/features/checkout/backend/payment/checkout-callback-urls";
+import {
+  checkoutWebhooksOrigin,
+  makeCheckoutCallbackUrls,
+} from "@deskohub/workspace-backend/features/checkout/backend/payment/checkout-callback-urls";
 import { makeStartPaymentSession } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-session";
 import { Effect } from "effect";
 import type { PaymentReturnTarget } from "@/features/checkout/payment-return-target";
@@ -27,6 +30,7 @@ const callbackUrls = Effect.fn("getPaymentCallbackUrls")(
     return makeCheckoutCallbackUrls({
       origin,
       bypassSecret: yield* vercelPreviewProtectionBypassSecret,
+      webhooksOrigin: yield* checkoutWebhooksOrigin,
     });
   },
   (effect) =>

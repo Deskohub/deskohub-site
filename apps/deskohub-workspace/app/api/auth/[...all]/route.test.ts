@@ -15,20 +15,40 @@ let handlerOverride:
   | ((request: Request) => Promise<Response> | Response)
   | null = null;
 
-mock.module("@/features/account/server/auth.server", () => ({
-  auth: {
-    handler: (request: Request) => {
-      if (!handlerOverride) {
-        throw new Error("No auth handler installed for this test");
-      }
-      return handlerOverride(request);
+let authModuleLoads = 0;
+mock.module("@/features/account/server/auth.server", () => {
+  authModuleLoads += 1;
+  return {
+    auth: {
+      handler: (request: Request) => {
+        if (!handlerOverride) {
+          throw new Error("No auth handler installed for this test");
+        }
+        return handlerOverride(request);
+      },
     },
-  },
-}));
+  };
+});
+
+const anonymisedAccounts: string[] = [];
+mock.module(
+  "@/features/account/backend/deleted-person-anonymisation.server",
+  () => ({
+    anonymiseDeletedPerson: ({ accountId }: { readonly accountId: string }) =>
+      accountId === "synthetic-unanonymisable-account"
+        ? Effect.die(new Error("Synthetic anonymisation failure"))
+        : Effect.sync(() => {
+            anonymisedAccounts.push(accountId);
+          }),
+  })
+);
 
 let rpcMode: "local" | "rpc" | "preview-rpc" = "local";
 let previewSignInEmail:
   | { readonly recipient: string; readonly text: string }
+  | undefined;
+let personAnonymisation:
+  | { readonly reason: "deleted-account"; readonly accountId: string }
   | undefined;
 let forwarded: typeof HttpExchangeRequest.Type | undefined;
 let forwardedCaller: AnonymousCaller | undefined;
@@ -73,6 +93,7 @@ mock.module("@/shared/rpc/workspace-rpc-client.server", () => ({
           return {
             status: previewSignInEmail === undefined ? 302 : 200,
             previewSignInEmail,
+            personAnonymisation,
             headers: [
               ["location", `https://${HOST}/cs-CZ/account`],
               ...forwardedCookies.map((cookie) => ["set-cookie", cookie]),
@@ -122,6 +143,20 @@ const cannedResponse = (init: {
   });
 
 describe("Better Auth route wrapper", () => {
+  // First, before any local request loads the in-process Better Auth.
+  test("loads the in-process Better Auth only for a local request", async () => {
+    rpcMode = "rpc";
+    try {
+      await callRoute("/get-session", "GET");
+      expect(authModuleLoads).toBe(0);
+    } finally {
+      rpcMode = "local";
+    }
+    handlerOverride = () => cannedResponse({ status: 204 });
+    await callRoute("/get-session", "GET");
+    expect(authModuleLoads).toBe(1);
+  });
+
   test("preserves redirects and Set-Cookie headers while overriding upstream caching", async () => {
     handlerOverride = () =>
       cannedResponse({
@@ -158,7 +193,7 @@ describe("Better Auth route wrapper", () => {
             "x-forwarded-for": "192.0.2.36",
             forwarded: "for=192.0.2.37",
             cookie:
-              "__Secure-better-auth.session_token=synthetic; unrelated=private",
+              "__Secure-better-auth.session_token=synthetic; cc_cookie=synthetic; unrelated=private",
           },
         }
       );
@@ -166,7 +201,7 @@ describe("Better Auth route wrapper", () => {
       expect(forwarded?.headers).toContainEqual(["x-deskohub-locale", "cs-CZ"]);
       expect(forwarded?.headers).toContainEqual([
         "cookie",
-        "__Secure-better-auth.session_token=synthetic",
+        "__Secure-better-auth.session_token=synthetic; cc_cookie=synthetic",
       ]);
       expect(forwarded?.headers.map(([name]) => name)).not.toContain(
         "x-forwarded-for"
@@ -181,21 +216,48 @@ describe("Better Auth route wrapper", () => {
     }
   });
 
-  test("returns 413 before RPC serialization and keeps deletion on the existing auth handler", async () => {
+  test("returns 413 before RPC serialization", async () => {
     rpcMode = "rpc";
     forwarded = undefined;
-    handlerOverride = () => cannedResponse({ status: 204 });
     try {
       const oversized = await callRoute("/sign-in/magic-link", "POST", {
         body: new Uint8Array(gatewayRequestBodyLimit + 1),
       });
       expect(oversized.status).toBe(413);
       expect(forwarded).toBeUndefined();
-      const deletion = await callRoute("/delete-user", "POST");
-      expect(deletion.status).toBe(204);
-      expect(forwarded).toBeUndefined();
     } finally {
       rpcMode = "local";
+    }
+  });
+
+  test("forwards deletion and anonymises the person of the account the backend deleted", async () => {
+    rpcMode = "rpc";
+    forwarded = undefined;
+    anonymisedAccounts.length = 0;
+    try {
+      await callRoute("/delete-user", "POST");
+      expect(forwarded?.pathAndQuery).toBe("/api/auth/delete-user");
+      expect(anonymisedAccounts).toEqual([]);
+
+      personAnonymisation = {
+        reason: "deleted-account",
+        accountId: "synthetic-deleted-account",
+      };
+      const deletion = await callRoute("/delete-user", "POST");
+      expect(deletion.headers.getSetCookie()).toEqual(forwardedCookies);
+      expect(anonymisedAccounts).toEqual(["synthetic-deleted-account"]);
+
+      // The deletion happened, so its response stands.
+      personAnonymisation = {
+        reason: "deleted-account",
+        accountId: "synthetic-unanonymisable-account",
+      };
+      const unanonymised = await callRoute("/delete-user", "POST");
+      expect(unanonymised.status).toBe(302);
+      expect(unanonymised.headers.getSetCookie()).toEqual(forwardedCookies);
+    } finally {
+      rpcMode = "local";
+      personAnonymisation = undefined;
     }
   });
 

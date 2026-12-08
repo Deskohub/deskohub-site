@@ -38,12 +38,16 @@ import {
   type WorkspaceRpcPath,
   workspaceRpcOptions,
 } from "./rpc-options";
+import { webhookRoutes } from "./webhooks/webhook-routes";
+
+/** The public `webhooks` service has no backend preview. */
+type PreviewServiceRole = Exclude<WorkspaceServiceRole, "webhooks">;
 
 const previewServices = {
   api: "workspace-api-preview",
   "tasks-worker": "workspace-tasks-preview",
   "scheduler-worker": "workspace-scheduler-preview",
-} satisfies Record<WorkspaceServiceRole, string>;
+} satisfies Record<PreviewServiceRole, string>;
 
 const previewBinding = Config.all({
   commitSha: Config.schema(
@@ -64,7 +68,7 @@ const previewBinding = Config.all({
   ),
 });
 
-const previewProof = (role: WorkspaceServiceRole) =>
+const previewProof = (role: PreviewServiceRole) =>
   Effect.gen(function* () {
     const binding = yield* previewBinding;
     yield* Config.schema(
@@ -162,6 +166,7 @@ export const workspaceRoutes = <E, R>(
               reservationHoldCleanupRoute(stage === "preview")
             )
           : Layer.empty,
+        role === "webhooks" ? webhookRoutes() : Layer.empty,
         role === "scheduler-worker"
           ? Layer.mergeAll(
               authCleanupRoute(),
@@ -190,7 +195,7 @@ export const workspaceRoutes = <E, R>(
           : healthRoutes;
       }
 
-      const proof = yield* previewProof(role);
+      const proof = role === "webhooks" ? undefined : yield* previewProof(role);
       if (!proof) {
         const rpcUnavailable =
           role === "api"

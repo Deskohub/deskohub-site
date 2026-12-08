@@ -9,7 +9,7 @@ import {
 import { Effect, Layer } from "effect";
 import { publishQueuePublications } from "../../shared/backend/queue/collected-queue-publisher";
 import type { QueuePublication } from "../../shared/backend/queue/queue-publisher";
-import { collectCacheInvalidation } from "../../shared/cache-invalidation";
+import { collectCacheInvalidationQueuingFailures } from "../../shared/frontend-invalidation-queue";
 import {
   authorizeMockPaymentSession,
   decideMockPaymentSession,
@@ -80,7 +80,7 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       })
     )
   );
-  return yield* collectCacheInvalidation(
+  return yield* collectCacheInvalidationQueuingFailures(
     Effect.gen(function* () {
       const service = yield* MockPaymentWebhookService;
       const result = yield* service.processNotification(input.notification);

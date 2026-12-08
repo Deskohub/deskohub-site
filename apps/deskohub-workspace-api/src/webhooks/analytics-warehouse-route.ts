@@ -1,0 +1,49 @@
+import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
+import { serveDotyposCustomerSource } from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source";
+import {
+  readDotyposCustomerSourceRequest,
+  toDotyposCustomerSourceResponse,
+} from "@deskohub/workspace-backend/features/analytics-warehouse/dotypos-customer-source-response";
+import type {
+  DotyposCustomerSourceError,
+  DotyposCustomerSourcePage,
+  DotyposCustomerSourceRequest,
+} from "@deskohub/workspace-rpc/analytics-warehouse";
+import { Effect } from "effect";
+import { HttpServerResponse } from "effect/http";
+import { publicRoute } from "./webhook-route";
+
+/** Reads one page of the Dotypos customer source. */
+export type DotyposCustomerSourceRead = (
+  request: typeof DotyposCustomerSourceRequest.Type
+) => Effect.Effect<
+  typeof DotyposCustomerSourcePage.Encoded,
+  DotyposCustomerSourceError
+>;
+
+/**
+ * GET /analytics-warehouse/dotypos-customers over the given read. PostHog's
+ * Custom REST warehouse source pulls allowlisted Dotypos customer fields
+ * here with its bearer token; the read checks the token, and serves only in
+ * production. The read takes its configuration from the service's. See the
+ * `deskohub-dotypos` skill for the contract.
+ */
+export const dotyposCustomerSourceRoute = (read: DotyposCustomerSourceRead) =>
+  publicRoute({
+    method: "GET",
+    path: "/analytics-warehouse/dotypos-customers",
+    operation: "analyticsWarehouseDotyposCustomers",
+    failureMessage: "The Dotypos customer source is unavailable.",
+    handle: (request) =>
+      toDotyposCustomerSourceResponse(
+        read(readDotyposCustomerSourceRequest(request))
+      ).pipe(Effect.map(HttpServerResponse.fromWeb)),
+  });
+
+/** PostHog's warehouse pull of Dotypos customers, over the shared pool. */
+export const analyticsWarehouseRoutes = () =>
+  dotyposCustomerSourceRoute((request) =>
+    serveDotyposCustomerSource(request).pipe(
+      Effect.provide(WorkspaceDatabase.Default)
+    )
+  );

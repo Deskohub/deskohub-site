@@ -1,3 +1,5 @@
+import { consentCookieName } from "@deskohub/workspace-customer-api/consent-banner";
+
 const sessionCookieName = /^(?:__Secure-)?better-auth\.session_token$/;
 const gatewayCookieName =
   /^(?:__Secure-)?better-auth\.(?:better-auth-passkey|state|oauth_state|dont_remember|session_token\.oauth_logout_confirmation|(?:session_data|account_data)(?:\.\d+)?)$/;
@@ -23,8 +25,10 @@ export const allowlistCallerCookies = (
       const name = cookie.slice(0, separator);
       if (sessionCookieName.test(name)) return true;
       if (scope === "customer") return false;
+      // Better Auth mirrors the device's consent choice into the account
+      // ledger when it creates a session.
       return scope === "better-auth"
-        ? gatewayCookieName.test(name)
+        ? gatewayCookieName.test(name) || name === consentCookieName
         : capabilityCookieName.test(name) ||
             (scope === "caller" &&
               name === "__Host-workspace-marketing-pending");

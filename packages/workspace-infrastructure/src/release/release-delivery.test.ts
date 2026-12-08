@@ -7,6 +7,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as Logger from "effect/Logger";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import {
@@ -33,6 +34,7 @@ import {
 } from "../workspace-stack";
 import { requireRecordCoversLiveService } from "./live-release-services";
 import {
+  applyReleaseFoundation,
   deliverRelease,
   promoteRelease,
   type ReleaseReadbackPolicy,
@@ -46,6 +48,11 @@ import {
   stageRelease,
 } from "./release-delivery";
 import {
+  type FakeImageRegistryOptions,
+  makeFakeImageRegistry,
+} from "./release-image-pins.test-utils";
+import {
+  ReleaseImagePins,
   ReleaseServiceApply,
   ReleaseServiceApplyFailed,
   ReleaseServiceReadback,
@@ -412,26 +419,46 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
     };
   });
 
-const setup = (options?: FakeCloudRunOptions) =>
+const setup = (
+  options?: FakeCloudRunOptions,
+  registryOptions?: FakeImageRegistryOptions
+) =>
   Effect.gen(function* () {
     const store = yield* makeInMemoryReleaseRecordStore(emptyReleaseRecord);
     const cloudRun = yield* makeFakeCloudRun(options).pipe(
       Effect.provideService(ReleaseRecordStore, store)
     );
+    /** Stack applies and image registry calls, in order. */
+    const events: Array<string> = [];
+    const registry = makeFakeImageRegistry({ ...registryOptions, log: events });
+    const apply = ReleaseServiceApply.of({
+      apply: (request) =>
+        Effect.sync(() => {
+          events.push(
+            `apply ${request.action}${request.scope === undefined ? "" : `:${request.scope}`}`
+          );
+        }).pipe(Effect.andThen(cloudRun.apply.apply(request))),
+    });
     const provide = <A, E>(
       effect: Effect.Effect<
         A,
         E,
-        ReleaseRecordStore | ReleaseServiceApply | ReleaseServiceReadback
+        | ReleaseImagePins
+        | ReleaseRecordStore
+        | ReleaseServiceApply
+        | ReleaseServiceReadback
       >
     ) =>
       effect.pipe(
         Effect.provideService(ReleaseRecordStore, store),
-        Effect.provideService(ReleaseServiceApply, cloudRun.apply),
-        Effect.provideService(ReleaseServiceReadback, cloudRun.readback)
+        Effect.provideService(ReleaseServiceApply, apply),
+        Effect.provideService(ReleaseServiceReadback, cloudRun.readback),
+        Effect.provideService(ReleaseImagePins, registry.registry)
       );
     return {
       store,
+      events,
+      registry,
       applies: cloudRun.applies,
       faults: cloudRun.faults,
       declaredTemplates: cloudRun.declaredTemplates,
@@ -2300,6 +2327,294 @@ describe("coordinated release", () => {
           true
         );
         expect(applies).toEqual([2, 3]);
+      })
+    );
+  });
+});
+
+describe("rollback image pins", () => {
+  /** A stage serving B with A as its rollback target, both pinned. */
+  const servingB = Effect.gen(function* () {
+    const fixture = yield* setup();
+    for (const [sha, imageDigest] of [
+      [shaA, digestA],
+      [shaB, digestB],
+    ] as const) {
+      yield* fixture.provide(
+        deliverRelease(sandboxConfig, { sha, imageDigest }, policy)
+      );
+    }
+    expect(fixture.registry.pinned()).toEqual([digestA, digestB]);
+    fixture.events.length = 0;
+    return fixture;
+  });
+
+  /** Warnings the effect logs, beside its exit. */
+  const withWarnings = <A, E, R>(effect: Effect.Effect<A, E, R>) => {
+    const warnings: Array<string> = [];
+    const logger = Logger.make(({ logLevel, message }) => {
+      if (logLevel === "Warn") {
+        warnings.push([message].flat().join(" "));
+      }
+    });
+    return effect.pipe(
+      Effect.exit,
+      Effect.provide(Logger.layer([logger])),
+      Effect.map((exit) => ({ exit, warnings }))
+    );
+  };
+
+  test("the first coordinated release with pins pins the rollback target before its push, and each later apply", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, events, registry } = yield* servingB;
+        // The registry from before pins existed.
+        registry.pins.clear();
+
+        yield* provide(applyReleaseFoundation(sandboxConfig));
+        expect(events).toEqual([
+          "list pins",
+          `pin ${digestB}`,
+          `pin ${digestA}`,
+          "apply deploy:foundation",
+          "list pins",
+        ]);
+
+        events.length = 0;
+        const baseline = yield* provide(releaseBaseline);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaC,
+              imageDigest: digestC,
+              expectedGeneration: baseline.generation,
+            },
+            policy
+          )
+        );
+        expect(events).toEqual(["list pins", "apply deploy:candidate"]);
+
+        events.length = 0;
+        yield* provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: staged.releaseId,
+              expectedGeneration: staged.generation,
+            },
+            policy
+          )
+        );
+        // The target is pinned before the promotion is recorded, and the
+        // apply checks its pins again; A is stale only once C serves with
+        // B as its rollback target.
+        expect(events).toEqual([
+          "list pins",
+          `pin ${digestC}`,
+          "list pins",
+          "apply deploy",
+          "list pins",
+          `unpin ${digestA}`,
+        ]);
+        expect(registry.pinned()).toEqual([digestB, digestC]);
+      })
+    );
+  });
+
+  test("a promotion whose image is gone fails before it is recorded and frees the lock", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, events, registry, store } = yield* servingB;
+        const baseline = yield* provide(releaseBaseline);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaC,
+              imageDigest: digestC,
+              expectedGeneration: baseline.generation,
+            },
+            policy
+          )
+        );
+        registry.missing.add(digestC);
+        events.length = 0;
+        const exit = yield* provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: staged.releaseId,
+              expectedGeneration: staged.generation,
+            },
+            policy
+          )
+        ).pipe(Effect.exit);
+        expect(errorOf(exit)).toMatchObject({
+          _tag: "ReleaseImageMissing",
+          imageDigest: digestC,
+        });
+        expect(events).toEqual(["list pins", `pin ${digestC}`]);
+        const { record } = yield* store.read;
+        expect(record.writer).toBeNull();
+        expect(record.generation).toBe(staged.generation);
+        expect(record.pendingApply).toBeNull();
+      })
+    );
+  });
+
+  test("a rollback target already gone is a warning, and the release goes on", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, registry } = yield* servingB;
+        registry.pins.clear();
+        registry.missing.add(digestA);
+        const { exit, warnings } = yield* withWarnings(
+          provide(applyReleaseFoundation(sandboxConfig))
+        );
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(registry.pinned()).toEqual([digestB]);
+        expect(warnings).toEqual([
+          expect.stringContaining("previous release r1-aaaaaaa"),
+        ]);
+      })
+    );
+  });
+
+  test("a registry that cannot be read fails before the apply and frees the lock", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, events, registry, store } = yield* servingB;
+        registry.faults.list = true;
+        const exit = yield* provide(applyReleaseFoundation(sandboxConfig)).pipe(
+          Effect.exit
+        );
+        expect(errorOf(exit)).toMatchObject({
+          _tag: "ReleaseImagePinsUnavailable",
+          operation: "list",
+        });
+        expect(events).toEqual(["list pins"]);
+        expect((yield* store.read).record.writer).toBeNull();
+      })
+    );
+  });
+
+  test("a restore moves traffic back while the registry cannot answer", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, events, registry, store } = yield* servingB;
+        registry.faults.list = true;
+        const { record } = yield* store.read;
+        const { exit, warnings } = yield* withWarnings(
+          provide(
+            restoreRelease(
+              sandboxConfig,
+              {
+                releaseId: ReleaseId.make("r1-aaaaaaa"),
+                expectedGeneration: record.generation,
+              },
+              policy
+            )
+          )
+        );
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect((yield* store.read).record.active?.imageDigest).toBe(digestA);
+        // The restore decision, its apply and the cleanup each met the
+        // outage and went on.
+        expect(events).toEqual([
+          "list pins",
+          "list pins",
+          "apply deploy",
+          "list pins",
+        ]);
+        expect(warnings).toHaveLength(3);
+      })
+    );
+  });
+
+  test("a stack deploy unpins stale images after its apply; a plan touches no pin", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, events, registry } = yield* servingB;
+        registry.pins.set(digestC, true);
+
+        yield* provide(runStack(sandboxConfig, "plan"));
+        expect(events).toEqual(["apply plan"]);
+
+        events.length = 0;
+        yield* provide(runStack(sandboxConfig, "deploy"));
+        expect(events).toEqual([
+          "list pins",
+          "apply deploy",
+          "list pins",
+          `unpin ${digestC}`,
+        ]);
+      })
+    );
+  });
+
+  test("a stale pin the registry keeps never fails the settled release", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, registry, store } = yield* servingB;
+        registry.faults.unpin.add(digestA);
+        const { exit, warnings } = yield* withWarnings(
+          provide(
+            deliverRelease(
+              sandboxConfig,
+              { sha: shaC, imageDigest: digestC },
+              policy
+            )
+          )
+        );
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(warnings).toHaveLength(1);
+        expect(registry.pinned()).toEqual([digestA, digestB, digestC]);
+        const { record } = yield* store.read;
+        expect(record.active?.imageDigest).toBe(digestC);
+        expect(record.writer).toBeNull();
+      })
+    );
+  });
+
+  test("restoring a first release to absence drops its pins after the services are gone", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, events, registry } = yield* setup();
+        const baseline = yield* provide(releaseBaseline);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaA,
+              imageDigest: digestA,
+              expectedGeneration: baseline.generation,
+            },
+            policy
+          )
+        );
+        yield* provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: staged.releaseId,
+              expectedGeneration: staged.generation,
+            },
+            policy
+          )
+        );
+        expect(registry.pinned()).toEqual([digestA]);
+
+        events.length = 0;
+        yield* provide(
+          restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
+        );
+        expect(events).toEqual([
+          "apply deploy:absence",
+          "list pins",
+          `unpin ${digestA}`,
+        ]);
+        expect(registry.pinned()).toEqual([]);
       })
     );
   });

@@ -300,8 +300,8 @@ const NexiWebhookResult = Schema.Struct({
 /**
  * The backend refused a Nexi notification. Queue messages and analytics
  * recorded before the refusal still reach the caller, which publishes them.
- * `unsupported_order_kind` means the backend wrote nothing, and the caller
- * processes the notification itself.
+ * `unsupported_order_kind` means the backend has no handler for the order's
+ * kind and wrote nothing; every kind settles on the backend today.
  */
 export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()(
   "NexiWebhookRefused",

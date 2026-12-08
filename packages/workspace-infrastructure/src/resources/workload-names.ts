@@ -1,12 +1,32 @@
-import type {
+import {
   ImageDigest,
-  WorkspaceStackConfig,
-  WorkspaceWorkload,
+  type WorkspaceStackConfig,
+  type WorkspaceWorkload,
 } from "../config/stack-config";
 
 export const workspaceApiServiceId = "workspace-api";
 export const workspaceArtifactRepositoryId = "workspace";
 export const workspaceImageName = "workspace";
+
+/**
+ * Registry cleanup keeps every image tagged with this prefix. The release
+ * flow pins each image a rollback may still run with one such tag.
+ */
+export const workspaceImagePinTagPrefix = "pinned-";
+
+/** An image's rollback pin tag, named by its digest so it never moves. */
+export const workspaceImagePinTag = (imageDigest: ImageDigest) =>
+  `${workspaceImagePinTagPrefix}${imageDigest.slice("sha256:".length)}`;
+
+const pinTagPattern = new RegExp(
+  `^${workspaceImagePinTagPrefix}([a-f0-9]{64})$`
+);
+
+/** The image a rollback pin tag pins, or null for any other tag. */
+export const imageDigestOfPinTag = (tag: string): ImageDigest | null => {
+  const hex = pinTagPattern.exec(tag)?.[1];
+  return hex === undefined ? null : ImageDigest.make(`sha256:${hex}`);
+};
 
 export const workloadServiceIds = {
   api: workspaceApiServiceId,

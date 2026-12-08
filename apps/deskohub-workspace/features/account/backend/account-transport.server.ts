@@ -23,7 +23,6 @@ import {
   CustomerAccountAccessError,
   CustomerAccountFailureCause,
   type CustomerAccountId,
-  customerAccountIdSchema,
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
 import { defaultPhoneRegion } from "@/features/i18n/phone-region";
@@ -38,7 +37,6 @@ import {
   withWorkspaceRpcClient,
 } from "@/shared/rpc/workspace-rpc-client.server";
 import { accountCustomerLinkFor } from "./account-customer-link";
-import { AnalyticsPersonAnonymisation } from "./analytics-person-anonymisation";
 import { CustomerAccountDeletionEndpoint } from "./auth/delete-account-endpoint";
 import { CompanyLookupService } from "./company-lookup.service";
 import {
@@ -54,6 +52,7 @@ import {
   completeCurrentCustomerProfile,
   updateCurrentCustomerProfile,
 } from "./customer-profile-saving";
+import { anonymiseDeletedPerson } from "./deleted-person-anonymisation.server";
 import { requireVerifiedSession } from "./verified-customer-session";
 
 /** The website's own account standing and profile capabilities. */
@@ -312,12 +311,9 @@ const applyRemoteDeletion = Effect.fnUntraced(function* ({
       new Error("A remote deletion requested no PostHog person anonymisation")
     );
   }
-  const accountId = yield* Schema.decodeEffect(customerAccountIdSchema)(
-    personAnonymisation.accountId
-  ).pipe(Effect.orDie);
-  yield* Effect.flatMap(AnalyticsPersonAnonymisation, (anonymisation) =>
-    anonymisation.anonymiseDeletedAccount(accountId)
-  ).pipe(Effect.provide(AnalyticsPersonAnonymisation.Live));
+  const accountId = yield* anonymiseDeletedPerson(personAnonymisation).pipe(
+    Effect.orDie
+  );
   return {
     status: "deleted",
     accountId,
