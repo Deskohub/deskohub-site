@@ -105,6 +105,15 @@ const loggedText = () =>
     }))
   );
 
+/** Each log record's severity and the fields logged beside its message. */
+const loggedFields = () =>
+  workspaceLogs.records().map(({ body, severityText }) => ({
+    severityText,
+    ...(Array.isArray(body) && typeof body[1] === "string"
+      ? JSON.parse(body[1])
+      : {}),
+  }));
+
 describe("saved card return route", () => {
   test.each<SavedCardOutcome>(["confirmed", "pending", "cancelled", "failed"])(
     "verifies the session account's enrollment and reports %s on billing",
@@ -212,9 +221,14 @@ describe.each(["return", "cancel"] as const)(
 
       expect(redirectPath(response)).toBe(getSavedCardFlowPath("en-US"));
       expect(settled).toEqual([]);
-      const logged = loggedText();
-      expect(logged).toContain("account.saved-card.session-unread");
-      expect(logged).not.toContain("synthetic authentication outage");
+      expect(loggedFields()).toEqual([
+        {
+          severityText: "error",
+          failureCode: "account.saved-card.session-unread",
+          exit,
+        },
+      ]);
+      expect(loggedText()).not.toContain("synthetic authentication outage");
     });
   }
 );
@@ -225,51 +239,90 @@ describe.each(["return", "cancel"] as const)(
     test.each([
       [
         "a provider outage",
-        Effect.fail(new SavedCardError({ code: "unavailable" })),
+        new SavedCardError({ code: "unavailable" }),
+        { errorCode: "unavailable" },
+      ],
+      [
+        "a card Nexi refused",
+        new SavedCardError({ code: "card_failed" }),
+        { errorCode: "card_failed" },
       ],
       [
         "a lost account lock",
-        Effect.fail(new CustomerAccountAccessError({ reason: "unavailable" })),
+        new CustomerAccountAccessError({ reason: "unavailable" }),
+        { reason: "unavailable" },
       ],
-      ["a defect", Effect.die(new Error("synthetic settlement defect"))],
     ] as const)(
-      "reports pending on billing after %s",
-      async (_failure, failing) => {
-        settle = failing;
+      "reports pending on billing after %s, warning with its code",
+      async (_failure, failure, fields) => {
+        settle = Effect.fail(failure);
 
         const response = await visit(exit);
 
         expect(redirectPath(response)).toBe(
           getSavedCardFlowPath("en-US", "pending")
         );
-        const logged = loggedText();
-        expect(logged).toContain("account.saved-card.unsettled");
-        expect(logged).not.toContain("synthetic settlement defect");
+        expect(loggedFields()).toEqual([
+          {
+            severityText: "warn",
+            failureCode: "account.saved-card.unsettled",
+            exit,
+            ...fields,
+          },
+        ]);
       }
     );
 
-    test("reports pending on billing when the service can't be built", async () => {
-      const response = await visit(exit, {
-        service: Layer.effect(
-          SavedCardService,
-          Effect.fail(new Error("synthetic Nexi configuration failure"))
-        ),
-      });
+    test.each([
+      [
+        "a defect",
+        { settling: Effect.die(new Error("synthetic settlement defect")) },
+      ],
+      [
+        "a service that can't be built",
+        {
+          service: Layer.effect(
+            SavedCardService,
+            Effect.fail(new Error("synthetic settlement defect"))
+          ),
+        },
+      ],
+    ] as const)(
+      "reports pending on billing after %s, logging an error",
+      async (_failure, {
+        settling,
+        service,
+      }: {
+        readonly settling?: typeof settle;
+        readonly service?: Layer.Layer<SavedCardService, unknown>;
+      }) => {
+        if (settling) settle = settling;
 
-      expect(redirectPath(response)).toBe(
-        getSavedCardFlowPath("en-US", "pending")
-      );
-      const logged = loggedText();
-      expect(logged).toContain("account.saved-card.unsettled");
-      expect(logged).not.toContain("synthetic Nexi configuration failure");
-    });
+        const response = await visit(exit, service ? { service } : {});
 
-    test("logs the saved-card failure's code", async () => {
-      settle = Effect.fail(new SavedCardError({ code: "card_failed" }));
+        expect(redirectPath(response)).toBe(
+          getSavedCardFlowPath("en-US", "pending")
+        );
+        expect(loggedFields()).toEqual([
+          {
+            severityText: "error",
+            failureCode: "account.saved-card.settle-unexpected",
+            exit,
+          },
+        ]);
+        expect(loggedText()).not.toContain("synthetic settlement defect");
+      }
+    );
+
+    test("keeps the order and the account out of the logs", async () => {
+      settle = Effect.fail(new SavedCardError({ code: "unavailable" }));
 
       await visit(exit);
 
-      expect(loggedText()).toContain("card_failed");
+      const logged = loggedText();
+      expect(logged).toContain("account.saved-card.unsettled");
+      expect(logged).not.toContain(orderId);
+      expect(logged).not.toContain(testCustomerSession.accountId);
     });
   }
 );

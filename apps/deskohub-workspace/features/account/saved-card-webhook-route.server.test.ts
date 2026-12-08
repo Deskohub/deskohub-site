@@ -1,14 +1,15 @@
 import "@/shared/testing/workspace-test-env";
 
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { Effect, Layer } from "effect";
-import { CustomerAccountAccessError } from "@/features/account/customer-account";
+import { rejectionOf } from "@/shared/testing/promise-outcome.test-utils";
 import { captureWorkspaceLogs } from "@/shared/testing/workspace-telemetry.test-utils";
-
-const savedCardModule = await import(
-  "@/features/account/backend/saved-card.service"
-);
-const { SavedCardError } = savedCardModule;
+import { SavedCardError, SavedCardService } from "./backend/saved-card.service";
+import {
+  CustomerAccountAccessError,
+  CustomerAccountFailureCause,
+} from "./customer-account";
+import { makeSavedCardWebhookPost } from "./saved-card-webhook-route.server";
 
 type SettledOutcome =
   | "confirmed"
@@ -21,10 +22,11 @@ const workspaceLogs = captureWorkspaceLogs();
 
 const securityToken = "synthetic-security-token-4815";
 const orderId = "card-order-16";
+const eventId = "synthetic-event-23";
 
 let reconcile: Effect.Effect<
   SettledOutcome,
-  InstanceType<typeof SavedCardError> | CustomerAccountAccessError
+  SavedCardError | CustomerAccountAccessError
 >;
 const reconciled: {
   readonly orderId: string;
@@ -37,25 +39,18 @@ beforeEach(() => {
   workspaceLogs.reset();
 });
 
-class FakeSavedCardService extends savedCardModule.SavedCardService {
-  static override Live = Layer.mock(savedCardModule.SavedCardService, {
-    reconcileEnrollmentByOrderId: (orderId, presentedSecurityToken) =>
-      Effect.suspend(() => {
-        reconciled.push({ orderId, presentedSecurityToken });
-        return reconcile;
-      }),
-  });
-}
+const savedCards = Layer.mock(SavedCardService, {
+  reconcileEnrollmentByOrderId: (orderId, presentedSecurityToken) =>
+    Effect.suspend(() => {
+      reconciled.push({ orderId, presentedSecurityToken });
+      return reconcile;
+    }),
+});
 
-mock.module("@/features/account/backend/saved-card.service", () => ({
-  ...savedCardModule,
-  SavedCardService: FakeSavedCardService,
-}));
+const POST = makeSavedCardWebhookPost(savedCards);
 
-const { POST } = await import("./route");
-
-const notify = (body: string) =>
-  POST(
+const notify = (body: string, post = POST) =>
+  post(
     new Request("https://workspace.test/api/webhooks/nexi/cards", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -67,7 +62,7 @@ const notification = (
   token: { readonly securityToken?: string } = { securityToken }
 ) =>
   JSON.stringify({
-    eventId: "synthetic-event-23",
+    eventId,
     ...token,
     operation: {
       orderId,
@@ -75,6 +70,15 @@ const notification = (
       operationResult: "EXECUTED",
     },
   });
+
+/** Each log record's severity and the fields logged beside its message. */
+const loggedFields = () =>
+  workspaceLogs.records().map(({ body, severityText }) => ({
+    severityText,
+    ...(Array.isArray(body) && typeof body[1] === "string"
+      ? JSON.parse(body[1])
+      : {}),
+  }));
 
 const loggedText = () =>
   JSON.stringify(
@@ -84,7 +88,7 @@ const loggedText = () =>
     }))
   );
 
-describe("POST /api/webhooks/nexi/cards", () => {
+describe("saved card webhook", () => {
   test.each<SettledOutcome>(["confirmed", "pending", "cancelled", "failed"])(
     "settles the enrollment with the presented token and acknowledges %s",
     async (outcome) => {
@@ -97,7 +101,7 @@ describe("POST /api/webhooks/nexi/cards", () => {
       expect(reconciled).toEqual([
         { orderId, presentedSecurityToken: securityToken },
       ]);
-      expect(loggedText()).toContain(outcome);
+      expect(loggedFields()).toContainEqual({ severityText: "info", outcome });
     }
   );
 
@@ -133,6 +137,8 @@ describe("POST /api/webhooks/nexi/cards", () => {
 
   test.each([
     ["a body that is not JSON", "not json"],
+    ["a JSON number", "42"],
+    ["a JSON array", "[]"],
     ["a notification without an order", JSON.stringify({ securityToken })],
     [
       "a notification with an empty order",
@@ -148,60 +154,93 @@ describe("POST /api/webhooks/nexi/cards", () => {
     expect(reconciled).toEqual([]);
   });
 
-  test("asks Nexi to retry while the enrollment can't be checked", async () => {
-    reconcile = Effect.fail(new SavedCardError({ code: "unavailable" }));
+  test.each([
+    [
+      "the enrollment can't be checked",
+      new SavedCardError({ code: "unavailable" }),
+      "nexi_cards_webhook_unavailable",
+    ],
+    [
+      "the account's section can't be entered",
+      new CustomerAccountAccessError({ reason: "unavailable" }),
+      "nexi_cards_webhook_account_unavailable",
+    ],
+  ] as const)("asks Nexi to retry while %s", async (_case, failure, code) => {
+    reconcile = Effect.fail(failure);
 
     const response = await notify(notification());
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({
-      code: "nexi_cards_webhook_unavailable",
-    });
-  });
-
-  test("asks Nexi to retry while the account is locked by other work", async () => {
-    reconcile = Effect.fail(
-      new CustomerAccountAccessError({ reason: "unavailable" })
-    );
-
-    const response = await notify(notification());
-
-    expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({
-      code: "nexi_cards_webhook_account_unavailable",
-    });
+    expect(await response.json()).toMatchObject({ code });
   });
 
   test.each([
-    "card_failed",
-    "enrollment_limit",
-    "enrollment_unresolved",
-  ] as const)("declines a %s failure so Nexi stops retrying", async (code) => {
-    reconcile = Effect.fail(new SavedCardError({ code }));
+    ["card_failed", new SavedCardError({ code: "card_failed" })],
+    ["enrollment_limit", new SavedCardError({ code: "enrollment_limit" })],
+    [
+      "enrollment_unresolved",
+      new SavedCardError({ code: "enrollment_unresolved" }),
+    ],
+    [
+      "account_link_required",
+      new CustomerAccountAccessError({ reason: "link-required" }),
+    ],
+    [
+      "account_unauthenticated",
+      new CustomerAccountAccessError({ reason: "unauthenticated" }),
+    ],
+  ] as const)(
+    "declines a %s failure so Nexi stops retrying",
+    async (code, failure) => {
+      reconcile = Effect.fail(failure);
 
-    const response = await notify(notification());
+      const response = await notify(notification());
 
-    expect(response.status).toBe(202);
-    expect(await response.json()).toMatchObject({
-      code: `nexi_cards_webhook_${code}`,
-    });
-  });
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({
+        code: `nexi_cards_webhook_${code}`,
+      });
+    }
+  );
 
-  test("declines a notification for an account awaiting deletion", async () => {
+  test("logs an account failure's fixed cause code", async () => {
     reconcile = Effect.fail(
-      new CustomerAccountAccessError({ reason: "link-required" })
+      new CustomerAccountAccessError({
+        reason: "unavailable",
+        cause: new CustomerAccountFailureCause({ code: "account-link.lock" }),
+      })
     );
 
-    const response = await notify(notification());
+    await notify(notification());
 
-    expect(response.status).toBe(202);
-    expect(await response.json()).toMatchObject({
-      code: "nexi_cards_webhook_account_refused",
+    expect(loggedFields()).toContainEqual({
+      severityText: "error",
+      errorCode: "nexi_cards_webhook_account_unavailable",
+      failureCode: "account-link.lock",
     });
-    expect(loggedText()).toContain("link-required");
   });
 
-  test("keeps the body and the security token out of the logs", async () => {
+  test("answers 500 so Nexi redelivers when the service can't be built", async () => {
+    const unbuildable = makeSavedCardWebhookPost(
+      Layer.effect(
+        SavedCardService,
+        Effect.fail(new Error("synthetic Nexi configuration failure"))
+      )
+    );
+
+    const response = await notify(notification(), unbuildable);
+
+    expect(response.status).toBe(500);
+    expect(loggedText()).not.toContain(securityToken);
+  });
+
+  test("leaves a defect to the runner, which fails the delivery so Nexi redelivers", async () => {
+    reconcile = Effect.die(new Error("synthetic reconciliation defect"));
+
+    expect(await rejectionOf(notify(notification()))).toBeDefined();
+  });
+
+  test("keeps the body, token, order, and event out of the logs", async () => {
     reconcile = Effect.fail(new SavedCardError({ code: "unavailable" }));
 
     await notify(notification());
@@ -213,6 +252,6 @@ describe("POST /api/webhooks/nexi/cards", () => {
     expect(logged).toContain("nexi_cards_webhook_parse_failed");
     expect(logged).not.toContain(securityToken);
     expect(logged).not.toContain(orderId);
-    expect(logged).not.toContain("synthetic-event-23");
+    expect(logged).not.toContain(eventId);
   });
 });

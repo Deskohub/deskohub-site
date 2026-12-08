@@ -2,7 +2,7 @@ import "server-only";
 
 import type { NexiOrderId } from "@deskohub/nexi";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
-import { Cause, Effect, Layer, Option } from "effect";
+import { Effect, type Layer, Option } from "effect";
 import { NextResponse } from "next/server";
 import type { Locale } from "@/features/i18n";
 import { getLocalizedParamsDecoder } from "@/features/i18n/server/route-params";
@@ -35,6 +35,40 @@ const decodeSavedCardRouteParams = getLocalizedParamsDecoder({
   orderId: NexiOrderIdSchema,
 });
 
+/** The session's account, or why the route acts for none. */
+type SessionAccount =
+  | { readonly kind: "active"; readonly accountId: CustomerAccountId }
+  | { readonly kind: "signed-out" }
+  | { readonly kind: "refused" };
+
+const readSessionAccount = (
+  exit: HostedVerificationExit,
+  currentAccount: Layer.Layer<CurrentCustomerAccount, unknown>
+) =>
+  Effect.flatMap(
+    CurrentCustomerAccount,
+    (account) => account.requireActive
+  ).pipe(
+    Effect.map(
+      ({ accountId }): SessionAccount => ({ kind: "active", accountId })
+    ),
+    Effect.catchTag("CustomerAccountAccessError", (refusal) =>
+      Effect.succeed<SessionAccount>({
+        kind: refusal.reason === "unauthenticated" ? "signed-out" : "refused",
+      })
+    ),
+    Effect.provide(currentAccount),
+    // Billing reads the session again itself.
+    catchRecoverableCause(() =>
+      Effect.logError("Saved card return could not read the session", {
+        failureCode: "account.saved-card.session-unread",
+        exit,
+      }).pipe(Effect.as<SessionAccount>({ kind: "refused" }))
+    )
+  );
+
+// The browser always lands on billing: a check that couldn't finish reads as
+// pending, and the card listing reconciles the enrollment later.
 const settleEnrollment = (
   exit: HostedVerificationExit,
   accountId: CustomerAccountId,
@@ -46,17 +80,22 @@ const settleEnrollment = (
       ? cards.verifyEnrollment(accountId, orderId)
       : cards.cancelEnrollment(accountId, orderId)
   ).pipe(
-    Effect.provide(savedCards),
-    // The browser always lands on billing: a check that couldn't finish reads
-    // as pending, and the card listing reconciles the enrollment later.
-    catchRecoverableCause((cause) => {
-      const error = Option.getOrUndefined(Cause.findErrorOption(cause));
-      return Effect.logWarning("Saved card verification left pending", {
+    Effect.catch((failure) =>
+      Effect.logWarning("Saved card verification left pending", {
         failureCode: "account.saved-card.unsettled",
         exit,
-        ...(error instanceof SavedCardError && { errorCode: error.code }),
-      }).pipe(Effect.as("pending" as const));
-    })
+        ...(failure instanceof SavedCardError
+          ? { errorCode: failure.code }
+          : { reason: failure.reason }),
+      }).pipe(Effect.as("pending" as const))
+    ),
+    Effect.provide(savedCards),
+    catchRecoverableCause(() =>
+      Effect.logError("Saved card verification left pending", {
+        failureCode: "account.saved-card.settle-unexpected",
+        exit,
+      }).pipe(Effect.as("pending" as const))
+    )
   );
 
 /**
@@ -64,43 +103,32 @@ const settleEnrollment = (
  * the enrollment ended, billing alone for an order the session's account
  * doesn't own, or sign-in when the session ended meanwhile.
  */
-const savedCardDestination = (
-  exit: HostedVerificationExit,
-  {
-    locale,
-    orderId,
-  }: { readonly locale: Locale; readonly orderId: NexiOrderId },
-  layers: Required<SavedCardRouteLayers>
-) =>
-  Effect.flatMap(
-    CurrentCustomerAccount,
-    (account) => account.requireActive
-  ).pipe(
-    Effect.provide(Layer.orDie(layers.currentAccount)),
-    Effect.flatMap(({ accountId }) =>
-      settleEnrollment(exit, accountId, orderId, layers.savedCards)
-    ),
-    Effect.map((outcome) =>
-      getSavedCardFlowPath(
-        locale,
-        outcome === "not_found" ? undefined : outcome
-      )
-    ),
-    Effect.catchTag("CustomerAccountAccessError", (refusal) =>
-      Effect.succeed(
-        refusal.reason === "unauthenticated"
-          ? getSessionExpiredSignInPath(locale, getSavedCardFlowPath(locale))
-          : getSavedCardFlowPath(locale)
-      )
-    ),
-    // Billing re-reads the session itself.
-    catchRecoverableCause(() =>
-      Effect.logWarning("Saved card return could not read the session", {
-        failureCode: "account.saved-card.session-unread",
-        exit,
-      }).pipe(Effect.as(getSavedCardFlowPath(locale)))
-    )
-  );
+const savedCardDestination = Effect.fn("account.savedCardReturn.destination")(
+  function* (
+    exit: HostedVerificationExit,
+    {
+      locale,
+      orderId,
+    }: { readonly locale: Locale; readonly orderId: NexiOrderId },
+    layers: Required<SavedCardRouteLayers>
+  ) {
+    const session = yield* readSessionAccount(exit, layers.currentAccount);
+    if (session.kind === "signed-out") {
+      return getSessionExpiredSignInPath(locale, getSavedCardFlowPath(locale));
+    }
+    if (session.kind === "refused") return getSavedCardFlowPath(locale);
+    const outcome = yield* settleEnrollment(
+      exit,
+      session.accountId,
+      orderId,
+      layers.savedCards
+    );
+    return getSavedCardFlowPath(
+      locale,
+      outcome === "not_found" ? undefined : outcome
+    );
+  }
+);
 
 const makeSavedCardRouteGet = (
   exit: HostedVerificationExit,
