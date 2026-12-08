@@ -1,15 +1,15 @@
 "use client";
 
+import type { NexiPaymentCircuit } from "@deskohub/nexi";
 import { CreditCard, Plus, Trash2, X } from "lucide-react";
-import { useSearchParams } from "next/navigation";
 import { Suspense, use, useEffect, useId, useState } from "react";
 import type {
   CustomerSavedCards,
   SavedCardView,
 } from "@/features/account/contracts";
 import {
-  getSavedCardFlowPath,
   parseSavedCardFlow,
+  type SavedCardFlow,
   savedCardFlowParam,
 } from "@/features/account/routes";
 import {
@@ -48,11 +48,32 @@ type SavedPaymentCardsProps = {
 
 export function SavedPaymentCards({ cards, locale }: SavedPaymentCardsProps) {
   const titleId = useId();
-  const searchParams = useSearchParams();
-  const flow = parseSavedCardFlow(searchParams.get(savedCardFlowParam));
+  const [flow, setFlow] = useState<SavedCardFlow>();
   const [notice, setNotice] = useState<string | null>(null);
   const [removing, setRemoving] = useState<SavedCardView | null>(null);
   const [opening, setOpening] = useState(false);
+
+  // A returned card verification's outcome is reported once: it is taken
+  // from the URL after the status region painted empty, so screen readers
+  // announce it, and dropped from the URL without a server round trip, so a
+  // reload or another visit doesn't report it again.
+  useEffect(() => {
+    const returned = parseSavedCardFlow(
+      new URL(window.location.href).searchParams.get(savedCardFlowParam)
+    );
+    if (returned === undefined) return;
+    const frame = requestAnimationFrame(() => {
+      setFlow(returned);
+      const url = new URL(window.location.href);
+      url.searchParams.delete(savedCardFlowParam);
+      window.history.replaceState(
+        null,
+        "",
+        `${url.pathname}${url.search}${url.hash}`
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   // A page restored from the back-forward cache after leaving for Nexi
   // offers the tile again.
@@ -86,13 +107,9 @@ export function SavedPaymentCards({ cards, locale }: SavedPaymentCardsProps) {
     }[flow]({}, { locale });
   const message = notice ?? flowMessage;
 
-  // Drops the reported outcome from the URL without a server round trip, so
-  // a reload doesn't report it again.
   const dismiss = () => {
     setNotice(null);
-    if (flow) {
-      window.history.replaceState(null, "", getSavedCardFlowPath(locale));
-    }
+    setFlow(undefined);
   };
 
   const adding = opening || enrollment.isPending;
@@ -151,7 +168,7 @@ export function SavedPaymentCards({ cards, locale }: SavedPaymentCardsProps) {
           data-slot="saved-card-add"
           disabled={adding}
           onClick={() => {
-            setNotice(null);
+            dismiss();
             enrollment.execute({});
           }}
           type="button"
@@ -174,6 +191,7 @@ export function SavedPaymentCards({ cards, locale }: SavedPaymentCardsProps) {
         onClose={() => setRemoving(null)}
         onRemoved={() => {
           setRemoving(null);
+          setFlow(undefined);
           setNotice(m.accountSavedCardRemoved({}, { locale }));
         }}
       />
@@ -364,23 +382,30 @@ function SavedCardRemoveDialog({
   );
 }
 
-/** Card scheme names for Nexi's circuit codes; brand names stay untranslated. */
-const circuitNames: Partial<Record<string, string>> = {
-  AMEX: "American Express",
-  APPLE_PAY: "Apple Pay",
-  BANCOMAT_PAY: "Bancomat Pay",
-  DINERS: "Diners Club",
-  GOOGLE_PAY: "Google Pay",
-  MAESTRO: "Maestro",
-  MC: "Mastercard",
-  VISA: "Visa",
-};
+/**
+ * Card scheme names by Nexi circuit code, every known code named; brand names
+ * stay untranslated, and a circuit Nexi may add later keeps its code.
+ */
+const circuitNames = new Map(
+  Object.entries({
+    AMEX: "American Express",
+    APPLE_PAY: "Apple Pay",
+    BANCOMAT_PAY: "Bancomat Pay",
+    DINERS: "Diners Club",
+    GOOGLE_PAY: "Google Pay",
+    MAESTRO: "Maestro",
+    MC: "Mastercard",
+    VISA: "Visa",
+  } satisfies Record<NexiPaymentCircuit, string>)
+);
+
+const circuitName = (circuit: string) => circuitNames.get(circuit) ?? circuit;
 
 const savedCardLabel = (card: SavedCardView, locale: Locale) =>
   card.circuit && card.suffix
     ? m.accountSavedCardDisplayWithSuffix(
         {
-          circuit: circuitNames[card.circuit] ?? card.circuit,
+          circuit: circuitName(card.circuit),
           suffix: card.suffix,
         },
         { locale }
