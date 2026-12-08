@@ -13,7 +13,7 @@ packages/workspace-backend/formal/pass-and-qr-settlement/verify.sh
 
 Install the repository dependencies first. A fresh worktree also needs the generated i18n messages (`bun run i18n:compile` and `bun run i18n:compile:administration` in `packages/i18n`) and the Igloohome client (`bun run generate` in `packages/igloohome`), or the tests fail to import them. Point `WORKSPACE_TEST_DATABASE_URL` at a disposable Postgres. Without it, the Postgres suites skip and the runner warns that they did. Those suites hold the settlement decisions, so a run without them misses most code breaks.
 
-The runner first runs the targeted Fio and entry-pack tests with the Workspace `test` script. It then runs the bounded TLA+ model with TLC on Java. It checks the rules that hold, one deliberate fault per rule, and the recorded findings. When `TLA2TOOLS` is unset, it downloads a pinned TLC jar and checks its checksum. The model has 2,794 states. The tests and the 15 TLC runs, mostly JVM start-up, take about a minute together on an idle machine.
+The runner first runs the targeted Fio and entry-pack tests with the Workspace `test` script. It then runs the bounded TLA+ model with TLC on Java. It checks the rules that hold, one deliberate fault per rule, and the recorded findings. When `TLA2TOOLS` is unset, it downloads a pinned TLC jar and checks its checksum. The model has 5,186 states. The tests and the 15 TLC runs, mostly JVM start-up, take about a minute together on an idle machine.
 
 While findings are open, the runner prints each finding's trace and ends with `Open findings on the faithful model: ...`, then exits 1. That ending means the code still matches the sync commit. Any other failure is new:
 
@@ -33,10 +33,12 @@ Paths are under `packages/workspace-backend/src/features/` unless they start wit
 QR bank transfer, which Fio settles. It applies only to public reservations.
 
 - `checkout/backend/payment/fio-payment-settlement.service.ts`: `recordMovement`, `claimSettlement`, `dispatchSettlement`, `retryPendingDispatch` and `compareAmount`.
-- `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `listPendingDispatch`, `listForStaff` and `markManualRefunded`.
+- `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `resolveRecovery`, `listPendingDispatch`, `listForStaff` and `markManualRefunded`.
+- `checkout/backend/repositories/qr-payment.repository.ts`: `findByReference` and `hasPayableAttempts`, which gates polling.
 - `checkout/backend/repositories/payment-lifecycle.repository.ts`: `recordVerifiedQrPayment`, `admitLatePublicSettlement`, `canRecoverPublicReservation`, the window branch of `markPaid` with `requireCardSettlementRefund`, and `expirePublicPaymentWindow`.
 - `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasPayableAttempts` gate in claim and finish. Coverage moves only after every movement succeeds.
-- `checkout/backend/payment/late-payment-recovery.service.ts` decides the outcome of a late credit, and `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the daily fulfillment backstop.
+- `checkout/backend/payment/late-payment-recovery.service.ts` decides the outcome of a late payment. `checkout/backend/repositories/late-payment-recovery.repository.ts` settles it and moves the Fio row to `winner` or `refund_required` through `resolveRecovery`.
+- `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the daily fulfillment backstop. It selects orders through `selectStalledPaidFulfillments` in `checkout/backend/fulfillment/fulfillment-ledger.repository.ts`.
 
 Entry pack paid by Nexi card.
 
@@ -46,7 +48,7 @@ Entry pack paid by Nexi card.
   - `recoverEntryPack`, `recordLateCapture` and `startRecovery`.
 - `passes/backend/entry-pack-settlement.ts` `settlePassPurchase` activates or voids the pass.
 - `passes/backend/entry-pack-purchase.ts` `readEntryPackPaymentRetry` and `payForEntryPack` offer "Try payment again" only after `confirmed_unpaid` (`checkout/backend/payment/late-payment-verification.service.ts`).
-- `passes/backend/pass-purchase-reconciliation.ts` selects expired and unfulfilled orders. Only `abandoned` ends an attempt.
+- `passes/backend/pass-purchase-reconciliation.ts` selects expired and unfulfilled orders and calls `finalizePendingProviderPayment` in `checkout/backend/payment/provider-payment-finalization.service.ts`. There, `resolvePendingProviderOrder` returns `abandoned` for no Nexi activity past the cutoff, which ends the attempt. A Nexi success or failure the sweep finds goes through `markVerifiedPaymentPaid` or `markVerifiedPaymentTerminal`, the same handler calls a notification makes, and the model leaves both to the notification.
 - `passes/backend/pass-purchase-fulfillment.ts` `fulfillBuyer` sends the confirmation, then records `awaiting_delivery`, then invoices.
 - `passes/backend/entry-pack-purchase-email.tsx` sets the `entry-pack-purchase:<order>` idempotency key.
 - `checkout/backend/payment/payment-webhook-processor.ts` (`processNotification`, `claimDuplicateRetry`, `applyVerifiedOutcome`, `markPaidAndFulfill`, `startLatePaymentRecovery`, `markPaymentTerminal`) and `checkout/backend/repositories/webhook-event.repository.ts` `claimRetry` route a Nexi notification.
@@ -105,7 +107,7 @@ Entry-pack side:
 - One entry pack, card only. Fio QR is never offered for passes.
 - "Try payment again" needs a provider that proves the earlier page closed without payment. The production Nexi adapter never does (no code sets `closedWithoutPayment`), so the retry and superseded attempts are unreachable with Nexi today. The model keeps the retry, with the earlier page still able to capture, to check `admit` and the superseded-capture refund. The provider lookup and `admit` collapse into one step.
 - Left out: unlimited passes and their Dotypos days, gifts, withdrawals, zero-amount purchases, status-page finalization, a capture the sweep itself settles, and quote validity at late recovery (`recoverEntryPack` doesn't check `validUntil`, which is a policy question, not modeled).
-- Nexi can capture on any page it issued, at any time. It redelivers a notification until Workspace accepts it, with up to two deliveries in flight. The sweep selects only pending and unfulfilled orders, and entry-pack late recovery runs only from a notification, so a capture on an ended order relies on Nexi redelivery.
+- Nexi can capture on any page it issued, at any time, also after it refused an earlier card on that page. It redelivers each notification event until Workspace accepts it, with up to two deliveries in flight. A stale refusal applied after the capture paid the attempt changes nothing. The sweep selects only pending and unfulfilled orders, and entry-pack late recovery runs only from a notification, so a capture on an ended order relies on Nexi redelivery.
 - The model accepts a notification in the `markPaid` step. In the code, `markPaid` commits and fulfillment runs inline before `markProcessed` accepts the event, and a redelivery after a crash finds the attempt paid and changes nothing.
 - The buyer has a login email, and invoice delivery is eventually confirmed. A fulfillment run that sent the confirmation eventually records it. The idempotency key is assumed to deduplicate for as long as the sweep retries.
 

@@ -61,7 +61,7 @@ QInit ==
 \* refund_state. pNexi: what Nexi holds for the attempt's page. pSnap: up to
 \* two concurrent deliveries of the attempt's Nexi notification, each with the
 \* attempt state the processor read for it. pAcked: Workspace accepted the
-\* notification, so Nexi stops redelivering it.
+\* latest notification event, so Nexi stops redelivering it.
 \* pDue: the 30-minute provider cutoff passed for the active attempt. pSweep:
 \* the reconciliation sweep saw no Nexi activity and will expire the attempt.
 \* pPass: pass_purchases.status. pIssued: times the pass was activated.
@@ -258,13 +258,16 @@ RecoveryRuns(p) ==
 \* Entry-pack actions.
 
 \* The customer pays on a card page Nexi issued, at any time, also after
-\* Workspace ended its attempt.
+\* Workspace ended its attempt and after Nexi refused an earlier card on the
+\* same page. The capture is a new notification event, so Nexi delivers it
+\* until Workspace accepts it, whatever happened to the refusal's event.
 CustomerPays(a) ==
   /\ kind = "pack"
   /\ UNCHANGED <<kind, qVars>>
-  /\ pAtt[a] \in {"pending", "ended"} /\ pNexi[a] = "none"
+  /\ pAtt[a] \in {"pending", "ended"} /\ pNexi[a] \in {"none", "failed"}
   /\ pNexi' = [pNexi EXCEPT ![a] = "captured"]
-  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pSnap, pAcked, pDue,
+  /\ pAcked' = [pAcked EXCEPT ![a] = FALSE]
+  /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pSnap, pDue,
                  pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails>>
 
 NexiRefuses(a) ==
@@ -364,17 +367,20 @@ NotificationArrives(a, d) ==
   /\ UNCHANGED <<kind, qVars>>
   /\ pNexi[a] # "none" /\ ~pAcked[a] /\ pSnap[a][d] = "none"
   /\ d = 2 => pSnap[a][1] # "none"
-  /\ pSnap' = [pSnap EXCEPT ![a][d] = IF pAtt[a] = "ended" THEN "ended" ELSE "live"]
+  /\ pSnap' = [pSnap EXCEPT ![a][d] =
+                  IF pNexi[a] = "failed" THEN "failed"
+                  ELSE IF pAtt[a] = "ended" THEN "ended" ELSE "live"]
   /\ UNCHANGED <<pOrder, pActive, pAtt, pRefund, pNexi, pAcked, pDue,
                  pSweep, pPass, pIssued, pFulfil, pRunSent, pEmails>>
 
 Ack(a) == pAcked' = [pAcked EXCEPT ![a] = TRUE]
 
 \* A failure notification: markPaymentTerminal accepts the event even when
-\* markTerminal refuses.
+\* markTerminal refuses, for example a stale refusal applied after a later
+\* capture paid the attempt. Accepting it does not accept that capture.
 ApplyFailure(a) ==
   /\ MarkTerminal(a)
-  /\ Ack(a)
+  /\ IF pNexi[a] = "failed" THEN Ack(a) ELSE UNCHANGED pAcked
   /\ UNCHANGED <<pActive, pRefund, pIssued>>
 
 \* markPaidAndFulfill -> handler markPaid: an attempt already paid is a
@@ -432,7 +438,7 @@ NotificationApplied(a, d) ==
   /\ kind = "pack"
   /\ UNCHANGED <<kind, qVars>>
   /\ pSnap[a][d] # "none"
-  /\ IF pNexi[a] = "failed" THEN ApplyFailure(a)
+  /\ IF pSnap[a][d] = "failed" THEN ApplyFailure(a)
      ELSE IF pSnap[a][d] = "live" THEN ApplyMarkPaid(a)
      ELSE ApplyRecovery(a)
   /\ pSnap' = [pSnap EXCEPT ![a][d] = "none"]
