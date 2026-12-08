@@ -1,29 +1,20 @@
 import "server-only";
 
 import { authenticateGoogleInvoker } from "@deskohub/google-oidc";
-import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
   type WebhookDisposition,
   type WebhookFailureSeverity,
   webhookResponseStatus,
 } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
-import type { WorkspaceCacheTag } from "@deskohub/workspace-rpc/cache-tags";
 import { Data, Effect } from "effect";
 import { NextResponse } from "next/server";
-import { env } from "@/env";
-import { cloudSchedulerInvoker } from "./google-cloud/google-invokers";
-import {
-  CloudTasksInvalidationPublisher,
-  runWithFrontendInvalidation,
-} from "./queue/frontend-invalidation-client";
 import { defineWorkspaceRoute, WorkspaceRouteFailure } from "./workspace-route";
 
 export type { WebhookDisposition } from "@deskohub/workspace-backend/shared/backend/webhook-disposition";
 
 /**
- * A route a service calls, such as a cron job, a queue delivery, or a
- * provider webhook. Its work serves no customer request and must finish
- * without the caller.
+ * A route a service calls, such as a queue delivery or a provider webhook.
+ * Its work serves no customer request and must finish without the caller.
  */
 export const defineServiceRoute = <A extends Response>(
   operation: string,
@@ -37,46 +28,6 @@ export const defineServiceRoute = <A extends Response>(
     },
     handler
   );
-
-interface WorkspaceCronJobOptions {
-  /** Stable, low-cardinality name without IDs, URLs, or payload data. */
-  readonly operation: string;
-  /** Public error of the 500 response when the job fails. */
-  readonly failureMessage: string;
-  readonly replayInvalidationTags?: readonly WorkspaceCacheTag[];
-}
-
-/**
- * One Vercel Cron job. `input` builds the run's input, such as the current
- * time and batch limit, which the start and finish logs record; `run` returns
- * the summary the response carries.
- */
-type WorkspaceCronJob<Input, Summary, E> = WorkspaceCronJobOptions &
-  (
-    | {
-        readonly input: () => Input;
-        readonly run: (input: Input) => Effect.Effect<Summary, E>;
-      }
-    | {
-        readonly input?: never;
-        readonly run: () => Effect.Effect<Summary, E>;
-      }
-  );
-
-/**
- * Vercel Cron authorization: requests must carry the deployed cron secret.
- * Development runs stay authorized without the secret so local cron paths
- * remain exercisable.
- */
-const isAuthorizedCronRequest = (request: Request) => {
-  if (!env.CRON_SECRET) return env.VERCEL_ENV === "development";
-
-  const authorization = request.headers.get("authorization");
-  return (
-    authorization !== null &&
-    isMatchingSecret(authorization, `Bearer ${env.CRON_SECRET}`)
-  );
-};
 
 /**
  * Requires a Google-signed OIDC token from `invoker`, the authentication
@@ -105,85 +56,6 @@ export const requireGoogleInvoker = (
         })
     )
   );
-
-/**
- * On Vercel, Vercel Cron calls with the cron secret. On a container host,
- * Cloud Scheduler calls the private scheduler worker with its invoker's OIDC
- * token.
- */
-const authorizeCronRequest = (request: Request) => {
-  if (env.WORKSPACE_RUNTIME_HOST === "container") {
-    return requireGoogleInvoker(request, cloudSchedulerInvoker());
-  }
-  return isAuthorizedCronRequest(request)
-    ? Effect.void
-    : Effect.fail(
-        new WorkspaceRouteFailure({
-          statusCode: 401,
-          publicMessage: "Unauthorized",
-        })
-      );
-};
-
-/**
- * Defines a cron route for Vercel Cron or Cloud Scheduler. It answers 401 to
- * a request without the cron secret on Vercel, and 401 or 403 to one without
- * the scheduler invoker's OIDC token on a container host. It logs the job's
- * start and finish with its input and summary, answers the summary as JSON,
- * and turns a job failure into a 500 with `failureMessage`.
- */
-export const defineWorkspaceCron = <Input, Summary, E>(
-  job: WorkspaceCronJob<Input, Summary, E>
-) =>
-  defineServiceRoute(job.operation, (request) => {
-    const run = Effect.gen(function* () {
-      if (job.input) {
-        const input = job.input();
-        // The input goes on the start and completion rows, not every row of
-        // the run.
-        yield* Effect.logInfo("Cron job started").pipe(
-          Effect.annotateLogs({ input })
-        );
-        const result = yield* job.run(input);
-        yield* Effect.logInfo("Cron job completed").pipe(
-          Effect.annotateLogs({ input, result })
-        );
-        return result;
-      }
-
-      yield* Effect.logInfo("Cron job started");
-      const result = yield* job.run();
-      yield* Effect.logInfo("Cron job completed").pipe(
-        Effect.annotateLogs({ result })
-      );
-      return result;
-    }).pipe(
-      Effect.map((result) => NextResponse.json(result)),
-      Effect.scoped,
-      Effect.mapError(WorkspaceRouteFailure.internal(job.failureMessage))
-    );
-
-    const execute = Effect.gen(function* () {
-      if (
-        env.WORKSPACE_RUNTIME_HOST !== "container" ||
-        !env.WORKSPACE_TASKS_PROJECT_ID
-      ) {
-        return yield* run;
-      }
-      // Cloud Scheduler does not expose an attempt counter. A sweep that
-      // can replay committed writes supplies its tags for every delivery.
-      const generation = crypto.randomUUID();
-      return yield* runWithFrontendInvalidation(
-        run,
-        `cron:${job.operation}:${generation}`,
-        job.replayInvalidationTags
-      ).pipe(
-        Effect.provide(CloudTasksInvalidationPublisher),
-        Effect.mapError(WorkspaceRouteFailure.internal(job.failureMessage))
-      );
-    });
-    return authorizeCronRequest(request).pipe(Effect.andThen(execute));
-  });
 
 /** A webhook delivery that ends with its disposition instead of a receipt. */
 export class WebhookRefusal extends Data.TaggedError("WebhookRefusal")<{

@@ -59,7 +59,7 @@ test("leaves other paths out of the Accept variation", () => {
     "/en-US/faq/extra",
     "/fr-FR/faq",
     "/page-markdown/en-US/faq",
-    "/api/cron/workspace/reservation-holds",
+    "/api/mcp",
   ]) {
     expect(variesOnAccept(pathname)).toBe(false);
   }

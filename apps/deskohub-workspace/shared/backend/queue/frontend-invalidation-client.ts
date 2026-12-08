@@ -8,10 +8,7 @@ import { Effect, Exit } from "effect";
 import { env } from "@/env";
 
 export { ConfiguredCloudTasksPublisher as CloudTasksInvalidationPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
-export {
-  cacheInvalidationTopic,
-  reservationInvalidationTags,
-} from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
+export { reservationInvalidationTags } from "@deskohub/workspace-backend/shared/frontend-invalidation-queue";
 
 const enqueueFrontendInvalidation = Effect.fn(
   "cache.enqueueFrontendInvalidation"

@@ -25,16 +25,6 @@ const parseOriginTrialTokens = (value) =>
     .filter((token) => token.length > 0);
 
 /**
- * A container image build (`WORKSPACE_BUILD_TARGET=oci`) emits Next's
- * standalone server; every other build, Vercel's included, keeps the
- * default output.
- */
-const workspaceBuildOutput =
-  process.env.WORKSPACE_BUILD_TARGET === "oci"
-    ? { output: /** @type {const} */ ("standalone") }
-    : {};
-
-/**
  * A host that sets `WORKSPACE_DEPLOYMENT_STAGE` hands it to the browser
  * bundle, as Vercel hands over `NEXT_PUBLIC_VERCEL_ENV`, so `client-env.ts`
  * resolves the same stage that gates BotID here.
@@ -50,7 +40,6 @@ const workspaceClientDeploymentStage = process.env.WORKSPACE_DEPLOYMENT_STAGE
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  ...workspaceBuildOutput,
   ...workspaceClientDeploymentStage,
   cacheLife: {
     advertisedPricingSources: {
