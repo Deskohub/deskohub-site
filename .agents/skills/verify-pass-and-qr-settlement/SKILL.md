@@ -13,7 +13,7 @@ packages/workspace-backend/formal/pass-and-qr-settlement/verify.sh
 
 Install the repository dependencies first. A fresh worktree also needs the generated i18n messages (`bun run i18n:compile` and `bun run i18n:compile:administration` in `packages/i18n`) and the Igloohome client (`bun run generate` in `packages/igloohome`), or the tests fail to import them. Point `WORKSPACE_TEST_DATABASE_URL` at a disposable Postgres. Without it, the Postgres suites skip and the runner warns that they did. Those suites hold the settlement decisions, so a run without them misses most code breaks.
 
-The runner first runs the targeted Fio and entry-pack tests with the Workspace `test` script. It then runs the bounded TLA+ model with TLC on Java. It checks the rules that hold, one deliberate fault per rule, and the recorded findings. When `TLA2TOOLS` is unset, it downloads a pinned TLC jar and checks its checksum. The model has 2,530 states. The tests and the 13 TLC runs, mostly JVM start-up, take about a minute together on an idle machine.
+The runner first runs the targeted Fio and entry-pack tests with the Workspace `test` script. It then runs the bounded TLA+ model with TLC on Java. It checks the rules that hold, one deliberate fault per rule, and the recorded findings. When `TLA2TOOLS` is unset, it downloads a pinned TLC jar and checks its checksum. The model has 2,794 states. The tests and the 15 TLC runs, mostly JVM start-up, take about a minute together on an idle machine.
 
 While findings are open, the runner prints each finding's trace and ends with `Open findings on the faithful model: ...`, then exits 1. That ending means the code still matches the sync commit. Any other failure is new:
 
@@ -34,7 +34,7 @@ QR bank transfer, which Fio settles. It applies only to public reservations.
 
 - `checkout/backend/payment/fio-payment-settlement.service.ts`: `recordMovement`, `claimSettlement`, `dispatchSettlement`, `retryPendingDispatch` and `compareAmount`.
 - `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `listPendingDispatch`, `listForStaff` and `markManualRefunded`.
-- `checkout/backend/repositories/payment-lifecycle.repository.ts`: `recordVerifiedQrPayment`, `admitLatePublicSettlement`, `canRecoverPublicReservation`, the QR branch of `markPaid`, and `expirePublicPaymentWindow`.
+- `checkout/backend/repositories/payment-lifecycle.repository.ts`: `recordVerifiedQrPayment`, `admitLatePublicSettlement`, `canRecoverPublicReservation`, the window branch of `markPaid` with `requireCardSettlementRefund`, and `expirePublicPaymentWindow`.
 - `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasPayableAttempts` gate in claim and finish. Coverage moves only after every movement succeeds.
 - `checkout/backend/payment/late-payment-recovery.service.ts` decides the outcome of a late credit, and `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the daily fulfillment backstop.
 
@@ -45,7 +45,7 @@ Entry pack paid by Nexi card.
   - `markPaid` and `markTerminal`;
   - `recoverEntryPack`, `recordLateCapture` and `startRecovery`.
 - `passes/backend/entry-pack-settlement.ts` `settlePassPurchase` activates or voids the pass.
-- `passes/backend/entry-pack-purchase.ts` `readEntryPackPaymentRetry` offers "Try payment again".
+- `passes/backend/entry-pack-purchase.ts` `readEntryPackPaymentRetry` and `payForEntryPack` offer "Try payment again" only after `confirmed_unpaid` (`checkout/backend/payment/late-payment-verification.service.ts`).
 - `passes/backend/pass-purchase-reconciliation.ts` selects expired and unfulfilled orders. Only `abandoned` ends an attempt.
 - `passes/backend/pass-purchase-fulfillment.ts` `fulfillBuyer` sends the confirmation, then records `awaiting_delivery`, then invoices.
 - `passes/backend/entry-pack-purchase-email.tsx` sets the `entry-pack-purchase:<order>` idempotency key.
@@ -56,20 +56,22 @@ The runner's tests sit under `apps/deskohub-workspace/features/`:
 - Fio movements, the poller, settlement, the late-recovery queue, the paid-fulfillment queue and the Fio refund action;
 - entry-pack purchase and status.
 
-`packages/workspace-backend/formal/pass-and-qr-settlement/PassAndQrSettlement.tla` models one order. It is either a QR reservation with two credits, or an entry pack with its first card attempt and one retry. Each action comment names the code it stands for.
+`packages/workspace-backend/formal/pass-and-qr-settlement/PassAndQrSettlement.tla` models one order. It is either a QR reservation with two credits and the window's card, or an entry pack with its first card attempt and one retry. Each action comment names the code it stands for.
 
 ## Rules and counterexamples
 
 | Rule | Promise | Deliberate fault |
 | --- | --- | --- |
-| `QrOneCreditKept` | A reservation keeps at most one payment, card or QR. | A second exact credit on a paid QR attempt is kept: the `lastProviderOperationId` check is dropped. |
+| `QrOneCreditKept` | A reservation keeps at most one payment, card or QR. A card captured after a QR win, and a QR credit after a card win, are marked for refund. | A second exact credit on a paid QR attempt is kept: the `lastProviderOperationId` check is dropped. |
 | `QrCreditDecidedOnce` | Each Fio movement reaches one payment decision, however often it is polled. | The movement claim has no unique key, so a repeated poll decides again. |
-| `QrCreditHasExit` | Every credit to the order's reference is kept, in late-payment recovery, or listed for refund. | A second exact credit on a paid order stays a discrepancy. |
+| `QrExactCreditHasExit` | Every exact credit to the order's reference is kept, in late-payment recovery, or listed for refund. | A second exact credit on a paid order stays a discrepancy. |
+| `QrCreditHasExit` | The same for every credit to the order's reference, whatever its amount. Open finding. | Same as `QrExactCreditHasExit`. |
 | `QrKeptCreditFulfilled` | A kept credit gets paid fulfillment queued. | A failed dispatch acknowledges the poll, and the daily backstop skips the order. |
 | `QrLateCreditResolves` | A late credit's recovery ends, recovered or refunded. | A failed dispatch acknowledges the poll, so the recovery is never queued. |
-| `PackOnePaymentKept` | An entry pack keeps at most one card payment. Every other capture is marked for refund. | A late capture on a superseded attempt is kept. |
+| `PackOnePaymentKept` | An entry pack keeps at most one card payment. Every other capture is marked for refund. | A late capture on a superseded attempt is kept. Superseded attempts need a retry, which Nexi doesn't offer today, so this guards the code for a provider that does. |
 | `PackActivePassKept` | An active pass always rests on the order's kept payment. | Recovery skips the paid-attempt check. A second concurrent delivery then marks the kept payment for refund while the pass stays active. |
-| `PackIssuedOnce` | The pass is activated once, and the buyer gets one confirmation. | The confirmation is sent without its idempotency key. A run that dies after sending sends it again. |
+| `PackActivatedOnce` | The pass is activated once. | `markPaid` re-runs the settlement for an attempt that is already paid, and `settlePassPurchase` drops its status guard. A second concurrent delivery activates again. Both guards must fail together. |
+| `PackConfirmedOnce` | The buyer gets one purchase confirmation. | The confirmation is sent without its idempotency key. A run that dies after sending sends it again. |
 | `PackPaidDelivered` | A paid entry pack is eventually fulfilled. | The sweep skips `awaiting_delivery`, so an unconfirmed invoice delivery is never retried. |
 | `PackCaptureResolves` | Every captured card payment ends kept or marked for refund. | A refused `markPaid` accepts the notification. The sweep ends the attempt between the processor's read and `markPaid`, and the capture is lost. |
 | `CHECK_DEADLOCK` | Every unfinished state can move. Finished states have the explicit `Done` action. | Removing `Done`. |
@@ -83,7 +85,7 @@ The runner's tests sit under `apps/deskohub-workspace/features/`:
 Checked and closed at the sync commit:
 
 - A duplicate or overlapping poll of one movement. The unique claim returns the stored row without a new decision, and dispatch repeats under deduplicated queue names.
-- A second exact credit, or a QR credit after the card won. It is `refund_required` and appears on the staff refund queue.
+- A second exact credit, or a QR credit after the card won. It is `refund_required` and appears on the staff refund queue. A card captured after a QR win goes to `requireCardSettlementRefund`. A late card on an unpaid reservation starts recovery unless another attempt already holds one, and then it is refunded too.
 - A crash between the movement's commit and its dispatch. The poll delivery fails and keeps coverage. Cloud Tasks redelivers it, and the re-read or `retryPendingDispatch` dispatches again. Winners also have the daily backstop.
 - An entry pack's provider cutoff race. The sweep sees no Nexi activity, the buyer then pays, and the sweep ends the attempt. Or the sweep ends it between the processor's read and `markPaid`. Either way the refusal becomes HTTP 500, and the redelivery reads the ended attempt and recovers it, or marks it for refund when a retry superseded it or its discounts no longer apply.
 - Two concurrent deliveries of one unprocessed notification. Both pass `claimRetry`. The order lock and the paid-attempt checks in `markPaid` and `recoverEntryPack` keep one activation.
@@ -93,17 +95,19 @@ Checked and closed at the sync commit:
 
 QR side:
 
-- One reservation and two credits. The window's card appears only as the payment that settles first inside the window. Card races outside the window belong to `verify-checkout-payment-lifecycle`.
+- One reservation, two credits and the window's card. The card settles in the window, is refunded after another payment won, or starts late recovery. Its in-place retry, hold cleanup and Nexi lookups belong to `verify-checkout-payment-lifecycle`, and the card's recovery task is assumed queued once admitted.
 - Left out: operator cancellation, a winner flipped to refund by cancellation or restored, hold release and rebooking details, Team Tables, the `review_required` recovery outcome, manual refunds, unmatched or absent references, the `0558` payout filter, malformed or oversized statements, and observation-time lateness of a credit booked inside the window.
-- Polling runs only while an attempt on the account is payable or a failed delivery retries. A credit sent after the window is read only when a later QR checkout wakes polling. The specification accepts that, and the model doesn't promise it happens.
-- Cloud Tasks redelivers a failed poll, and a retried poll or recovery run eventually succeeds. The recovery outcome is a free choice.
+- A poll reads the statement only while an attempt on the account is payable, or after a later QR checkout wakes polling. A redelivered failed poll is modeled as replaying dispatch only. A credit sent after the window is read only after later QR activity. The specification accepts that, and the model doesn't promise it happens.
+- Liveness rests on bounded retries that the model treats as unbounded. Cloud Tasks redelivers a failed poll for at most 24 hours and a recovery task for at most 7 days (`queue-contracts.ts`), and the model assumes a retry succeeds within them. The recovery outcome is a free choice.
 
 Entry-pack side:
 
 - One entry pack, card only. Fio QR is never offered for passes.
+- "Try payment again" needs a provider that proves the earlier page closed without payment. The production Nexi adapter never does (no code sets `closedWithoutPayment`), so the retry and superseded attempts are unreachable with Nexi today. The model keeps the retry, with the earlier page still able to capture, to check `admit` and the superseded-capture refund. The provider lookup and `admit` collapse into one step.
 - Left out: unlimited passes and their Dotypos days, gifts, withdrawals, zero-amount purchases, status-page finalization, a capture the sweep itself settles, and quote validity at late recovery (`recoverEntryPack` doesn't check `validUntil`, which is a policy question, not modeled).
-- Nexi can capture on any page it issued, at any time. It redelivers a notification until Workspace accepts it, with up to two deliveries in flight.
-- The buyer has a login email, and invoice delivery is eventually confirmed. A fulfillment run that sent the confirmation eventually records it.
+- Nexi can capture on any page it issued, at any time. It redelivers a notification until Workspace accepts it, with up to two deliveries in flight. The sweep selects only pending and unfulfilled orders, and entry-pack late recovery runs only from a notification, so a capture on an ended order relies on Nexi redelivery.
+- The model accepts a notification in the `markPaid` step. In the code, `markPaid` commits and fulfillment runs inline before `markProcessed` accepts the event, and a redelivery after a crash finds the attempt paid and changes nothing.
+- The buyer has a login email, and invoice delivery is eventually confirmed. A fulfillment run that sent the confirmation eventually records it. The idempotency key is assumed to deduplicate for as long as the sweep retries.
 
 ## Scratch check
 

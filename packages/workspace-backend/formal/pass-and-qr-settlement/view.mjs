@@ -4,9 +4,9 @@ const values = (record) => Object.values(record);
 
 const qrLabel = (v) => {
   const rows = values(v.qRow);
-  if (rows.includes("discrepancy")) return "Credit with another amount, no exit";
+  if (rows.includes("discrepancy")) return "Credit not settled, no exit";
   if (values(v.qRec).includes("pending")) {
-    return values(v.qTask).some(Boolean) ? "Late credit in recovery" : "Late credit recorded, recovery not queued";
+    return values(v.qTask).some(Boolean) ? "Late payment in recovery" : "Late payment recorded, recovery not queued";
   }
   const refund = rows.includes("refund") ? ", a credit marked for refund" : "";
   if (v.qKept.includes("card")) return `Card payment kept${refund}`;
@@ -55,8 +55,12 @@ export function step(action, from, to) {
       return to.qBank[changed(from, to, "qBank")] === "exact"
         ? "the customer transfers the exact amount"
         : "the customer transfers another amount";
-    case "CardSettles":
-      return "the card payment settles in the window";
+    case "CardCaptured": {
+      const row = to.qRow.card;
+      if (row === "winner") return "the card payment settles in the window";
+      if (row === "recovery") return "a late card payment starts recovery";
+      return "the card payment is marked for refund";
+    }
     case "WindowCloses":
       return "the 30-minute payment window ends";
     case "LaterQrActivity":
@@ -65,7 +69,7 @@ export function step(action, from, to) {
       const credit = changed(from, to, "qRow") ?? changed(from, to, "qDecided");
       const row = credit && to.qRow[credit];
       const lost = to.qRetry && !from.qRetry ? ", and the queue step fails" : "";
-      if (row === "discrepancy") return `polling records a credit with another amount${lost}`;
+      if (row === "discrepancy") return `polling records a credit it cannot settle${lost}`;
       if (row === "winner") return `polling settles the credit as the payment${lost}`;
       if (row === "recovery") return `polling starts late-payment recovery${lost}`;
       return `polling marks the credit for refund${lost}`;
@@ -77,7 +81,7 @@ export function step(action, from, to) {
     case "RecoveryRuns":
       return values(to.qRec).includes("recovered") && !values(from.qRec).includes("recovered")
         ? "recovery books the reservation again"
-        : "recovery marks the credit for refund";
+        : "recovery marks the payment for refund";
     case "CustomerPays":
       return "the customer pays on a card page";
     case "NexiRefuses":

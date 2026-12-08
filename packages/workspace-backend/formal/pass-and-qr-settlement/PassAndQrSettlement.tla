@@ -25,6 +25,7 @@ pVars == <<pOrder, pActive, pAtt, pRefund, pNexi, pSnap, pAcked, pDue,
 vars == <<kind, qVars, pVars>>
 
 Credits == {"m1", "m2"}
+Payers == Credits \cup {"card"}
 Attempts == {"A", "B"}
 Deliveries == {1, 2}
 Min(a, b) == IF a < b THEN a ELSE b
@@ -33,8 +34,9 @@ Min(a, b) == IF a < b THEN a ELSE b
 \* QR reservation.
 \* qPay: workspace_reservations.payment_state. qWindow: the window's
 \* expires_at is still in the future. qKept: payments the order keeps ("card"
-\* or a credit). qBank: what the customer sent. qRow: fio_payment_settlements
-\* disposition ("recovery" is recovery_pending, "refund" refund_required).
+\* or a credit). qBank: what the customer sent. qRow: for a credit, its
+\* fio_payment_settlements disposition ("recovery" is recovery_pending,
+\* "refund" refund_required); for the card, the same outcome of its capture.
 \* qDecided: how often a credit reached recordVerifiedQrPayment.
 \* qRetry: a failed poll delivery Cloud Tasks retries. qLater: another QR
 \* checkout on the account started polling again. qFulfil: paid fulfillment
@@ -44,13 +46,13 @@ QInit ==
   /\ qWindow = TRUE
   /\ qKept = {}
   /\ qBank = [m \in Credits |-> "none"]
-  /\ qRow = [m \in Credits |-> "none"]
+  /\ qRow = [p \in Payers |-> "none"]
   /\ qDecided = [m \in Credits |-> 0]
   /\ qRetry = FALSE
   /\ qLater = FALSE
   /\ qFulfil = FALSE
-  /\ qRec = [m \in Credits |-> "none"]
-  /\ qTask = [m \in Credits |-> FALSE]
+  /\ qRec = [p \in Payers |-> "none"]
+  /\ qTask = [p \in Payers |-> FALSE]
 
 \* ---------------------------------------------------------------------------
 \* Entry pack.
@@ -98,17 +100,29 @@ CustomerTransfers(m) ==
   /\ UNCHANGED <<qPay, qWindow, qKept, qRow, qDecided, qRetry, qLater,
                  qFulfil, qRec, qTask>>
 
-\* The window's card settles first: markPaid through the Nexi webhook while
-\* the window is open. Card races outside the window are the
+\* The customer also pays the window's card, and the Nexi notification
+\* settles it through markPaid (payment-lifecycle.repository.ts, the window
+\* branch). Inside the open window it wins. After another payment won, it
+\* goes to requireCardSettlementRefund. After the deadline on an unpaid
+\* reservation, admitLatePublicSettlement admits it to recovery unless another
+\* attempt already holds one. Nexi redelivers until Workspace accepts, so
+\* this is one step, and the admitted recovery is queued
+\* (startLatePaymentRecovery). The card's own retry and hold races are the
 \* checkout-payment-lifecycle model's.
-CardSettles ==
+CardCaptured ==
   /\ kind = "qr"
   /\ UNCHANGED <<kind, pVars>>
-  /\ qWindow /\ qPay = "pending" /\ qKept = {}
-  /\ qPay' = "paid"
-  /\ qKept' = {"card"}
-  /\ UNCHANGED <<qWindow, qBank, qRow, qDecided, qRetry, qLater, qFulfil,
-                 qRec, qTask>>
+  /\ qRow["card"] = "none"
+  /\ LET row == IF qWindow /\ qPay = "pending" THEN "winner"
+                ELSE IF qPay = "paid" THEN "refund"
+                ELSE IF \A n \in Payers : qRec[n] = "none" THEN "recovery"
+                ELSE "refund"
+     IN /\ qRow' = [qRow EXCEPT !["card"] = row]
+        /\ qPay' = IF row = "winner" THEN "paid" ELSE qPay
+        /\ qKept' = IF row = "winner" THEN qKept \cup {"card"} ELSE qKept
+        /\ qRec' = IF row = "recovery" THEN [qRec EXCEPT !["card"] = "pending"] ELSE qRec
+        /\ qTask' = IF row = "recovery" THEN [qTask EXCEPT !["card"] = TRUE] ELSE qTask
+  /\ UNCHANGED <<qWindow, qBank, qDecided, qRetry, qLater, qFulfil>>
 
 \* The window's deadline passes, and expirePublicPaymentWindow ends a pending
 \* payment. A credit observed after the deadline takes the late path whether
@@ -133,10 +147,12 @@ LaterQrActivity ==
   /\ UNCHANGED <<qPay, qWindow, qKept, qBank, qRow, qDecided, qRetry,
                  qFulfil, qRec, qTask>>
 
-\* checkout/backend/fio/fio-account-poller.service.ts: a poll runs while an
-\* attempt on the account is payable, while a failed delivery is retried, or
-\* after later QR activity woke it.
-CanRead == (qWindow /\ qPay = "pending") \/ qRetry \/ qLater
+\* checkout/backend/fio/fio-account-poller.service.ts: a poll reads the
+\* statement while an attempt on the account is payable, or after later QR
+\* activity woke it. A redelivered failed poll replays dispatch
+\* (PollRedelivers); new credits it could read are reached through
+\* LaterQrActivity as well.
+CanRead == (qWindow /\ qPay = "pending") \/ qLater
 
 \* fio-payment-settlement.service.ts dispatchSettlement.
 Dispatch(m, row) ==
@@ -147,8 +163,9 @@ Dispatch(m, row) ==
 \* attempt settles through markPaid. A transition for this movement wins;
 \* a transition for another movement means the attempt was already paid, so
 \* the credit is refunded. A lifecycle error (window closed, or the card won)
-\* goes to admitLatePublicSettlement, which admits one recovery per attempt
-\* while the reservation is unpaid.
+\* goes to admitLatePublicSettlement, which admits one recovery per order
+\* while the reservation is unpaid; replaying the same admission returns it
+\* again.
 ExactDecision(m) ==
   IF qWindow /\ qPay = "pending" THEN "winner"
   ELSE IF qPay = "paid" THEN
@@ -158,7 +175,7 @@ ExactDecision(m) ==
       ELSE IF Fault = "secondCreditLeftUnsettled" THEN "discrepancy"
       ELSE "refund"
     ELSE "refund"
-  ELSE IF \A n \in Credits : qRec[n] = "none" THEN "recovery"
+  ELSE IF (\A n \in Payers : qRec[n] = "none") \/ qRec[m] = "pending" THEN "recovery"
   ELSE "refund"
 
 \* recordMovement: one transaction claims the movement (unique on account and
@@ -204,7 +221,7 @@ PollRedelivers ==
   /\ qRetry
   /\ qRetry' = FALSE
   /\ qFulfil' = (qFulfil \/ \E m \in Credits : qRow[m] = "winner")
-  /\ qTask' = [m \in Credits |-> qTask[m] \/ qRow[m] = "recovery"]
+  /\ qTask' = [p \in Payers |-> qTask[p] \/ (p \in Credits /\ qRow[p] = "recovery")]
   /\ UNCHANGED <<qPay, qWindow, qKept, qBank, qRow, qDecided, qLater, qRec>>
 
 \* checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts: the daily
@@ -219,20 +236,21 @@ DailyBackstop ==
                  qRec, qTask>>
 
 \* checkout/backend/payment/late-payment-recovery.service.ts: the queued
-\* recovery books the reservation again and keeps the credit (the Fio row
+\* recovery books the reservation again and keeps the payment (a Fio row
 \* becomes winner, fulfillment runs inline), or marks it refund_required.
-\* Cloud Tasks retries a failed run, and a retried run eventually ends.
-RecoveryRuns(m) ==
+\* The claim and the settling transaction collapse into one step. Cloud Tasks
+\* retries a failed run, and a retried run eventually ends.
+RecoveryRuns(p) ==
   /\ kind = "qr"
   /\ UNCHANGED <<kind, pVars>>
-  /\ qTask[m] /\ qRec[m] = "pending"
-  /\ \/ /\ qRec' = [qRec EXCEPT ![m] = "recovered"]
-        /\ qRow' = [qRow EXCEPT ![m] = "winner"]
+  /\ qTask[p] /\ qRec[p] = "pending"
+  /\ \/ /\ qRec' = [qRec EXCEPT ![p] = "recovered"]
+        /\ qRow' = [qRow EXCEPT ![p] = "winner"]
         /\ qPay' = "paid"
-        /\ qKept' = qKept \cup {m}
+        /\ qKept' = qKept \cup {p}
         /\ qFulfil' = TRUE
-     \/ /\ qRec' = [qRec EXCEPT ![m] = "refunded"]
-        /\ qRow' = [qRow EXCEPT ![m] = "refund"]
+     \/ /\ qRec' = [qRec EXCEPT ![p] = "refunded"]
+        /\ qRow' = [qRow EXCEPT ![p] = "refund"]
         /\ UNCHANGED <<qPay, qKept, qFulfil>>
   /\ UNCHANGED <<qWindow, qBank, qDecided, qRetry, qLater, qTask>>
 
@@ -285,6 +303,7 @@ MarkTerminal(a) ==
 Activate ==
   /\ pPass' = "active"
   /\ pIssued' = IF pPass \in {"pending_payment", "void"}
+                   \/ Fault = "markPaidRepeatsSettlement"
                 THEN Min(pIssued + 1, 2) ELSE pIssued
 
 \* passes/backend/pass-purchase-reconciliation.ts: the sweep claims a pending
@@ -312,9 +331,15 @@ SweepExpires ==
                  pFulfil, pRunSent, pEmails>>
 
 \* "Try payment again" (entry-pack-purchase.ts readEntryPackPaymentRetry and
-\* the handler's admit): the active attempt ended unpaid with no refund due,
-\* and Nexi confirms it unpaid. The retry becomes the active attempt and the
-\* void pass returns to pending_payment.
+\* payForEntryPack, then the handler's admit): the active attempt ended unpaid
+\* with no refund due, and the provider proves it closed without payment
+\* (late-payment-verification.service.ts confirmed_unpaid). The retry becomes
+\* the active attempt and the void pass returns to pending_payment.
+\* The production Nexi adapter never sets closedWithoutPayment, so this retry
+\* is unreachable with Nexi today; only a synthetic provider offers it. The
+\* model keeps it, with the earlier page still able to capture, to check the
+\* admit guard and the superseded-capture refund for a provider that does.
+\* The provider lookup and admit collapse into one step.
 CustomerRetries ==
   /\ kind = "pack"
   /\ UNCHANGED <<kind, qVars>>
@@ -356,10 +381,16 @@ ApplyFailure(a) ==
 \* no-op; otherwise the order must be pending with this attempt active. A
 \* refusal is uncaught, becomes transition_failed (HTTP 500), and Nexi
 \* redelivers; the redelivery reads the ended attempt and takes recovery.
+\* The model accepts the event in the markPaid step. In the code, markPaid
+\* commits, fulfillment runs inline, and only then markProcessed accepts the
+\* event; a crash in between makes Nexi redeliver, and the redelivery finds
+\* the attempt paid and changes nothing, so the merge loses no outcome.
 ApplyMarkPaid(a) ==
   IF pAtt[a] = "paid" THEN
     /\ Ack(a)
-    /\ UNCHANGED <<pOrder, pAtt, pRefund, pPass, pIssued>>
+    /\ IF Fault = "markPaidRepeatsSettlement" THEN Activate
+       ELSE UNCHANGED <<pPass, pIssued>>
+    /\ UNCHANGED <<pOrder, pAtt, pRefund>>
   ELSE IF pOrder = "pending" /\ pActive = a THEN
     /\ pAtt' = [pAtt EXCEPT ![a] = "paid"]
     /\ pOrder' = "paid"
@@ -464,7 +495,7 @@ SweepInvoices ==
 \* ===========================================================================
 
 QFinished ==
-  /\ \A m \in Credits : qRec[m] # "pending"
+  /\ \A p \in Payers : qRec[p] # "pending"
   /\ ~qRetry
 
 PFinished ==
@@ -480,13 +511,13 @@ Done ==
 
 QNext ==
   \/ \E m \in Credits : CustomerTransfers(m)
-  \/ CardSettles
+  \/ CardCaptured
   \/ WindowCloses
   \/ LaterQrActivity
   \/ \E m \in Credits, crash \in BOOLEAN : PollIngests(m, crash)
   \/ PollRedelivers
   \/ DailyBackstop
-  \/ \E m \in Credits : RecoveryRuns(m)
+  \/ \E p \in Payers : RecoveryRuns(p)
 
 PNext ==
   \/ \E a \in Attempts : CustomerPays(a)
@@ -513,7 +544,7 @@ Next == QNext \/ PNext \/ Done
 Fairness ==
   /\ WF_vars(PollRedelivers)
   /\ WF_vars(DailyBackstop)
-  /\ \A m \in Credits : WF_vars(RecoveryRuns(m))
+  /\ \A p \in Payers : WF_vars(RecoveryRuns(p))
   /\ \A a \in Attempts : WF_vars(NotificationArrives(a, 1))
   /\ \A a \in Attempts, d \in Deliveries :
        WF_vars(NotificationApplied(a, d))
@@ -533,8 +564,13 @@ QrOneCreditKept == Cardinality(qKept) <= 1
 \* QR: each credit reaches one payment decision, however often it is polled.
 QrCreditDecidedOnce == \A m \in Credits : qDecided[m] <= 1
 
-\* QR: every credit to the order's reference is kept, in late-payment
+\* QR: every exact credit to the order's reference is kept, in late-payment
 \* recovery, or listed for refund.
+QrExactCreditHasExit ==
+  \A m \in Credits : qBank[m] = "exact" => qRow[m] # "discrepancy"
+
+\* QR: every credit to the order's reference, whatever its amount, is kept,
+\* in late-payment recovery, or listed for refund.
 QrCreditHasExit == \A m \in Credits : qRow[m] # "discrepancy"
 
 \* QR: a kept credit gets paid fulfillment queued.
@@ -557,8 +593,11 @@ PackActivePassKept ==
     /\ pAtt[pActive] = "paid"
     /\ pRefund[pActive] = "no"
 
-\* Pack: the pass is activated once, and the buyer gets one confirmation.
-PackIssuedOnce == pIssued <= 1 /\ pEmails <= 1
+\* Pack: the pass is activated once.
+PackActivatedOnce == pIssued <= 1
+
+\* Pack: the buyer gets one purchase confirmation.
+PackConfirmedOnce == pEmails <= 1
 
 \* Pack: a paid pack is eventually fulfilled.
 PackPaidDelivered == (pOrder = "paid") ~> (pFulfil = "fulfilled")

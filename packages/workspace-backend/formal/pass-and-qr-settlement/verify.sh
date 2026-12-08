@@ -58,12 +58,14 @@ is_finding() {
 checks=(
   keepEverySettledCredit:QrOneCreditKept:INVARIANT
   claimWithoutUniqueKey:QrCreditDecidedOnce:INVARIANT
+  secondCreditLeftUnsettled:QrExactCreditHasExit:INVARIANT
   secondCreditLeftUnsettled:QrCreditHasExit:INVARIANT
   dropFulfilmentRetries:QrKeptCreditFulfilled:PROPERTY
   ackFailedPoll:QrLateCreditResolves:PROPERTY
   skipSupersededRefund:PackOnePaymentKept:INVARIANT
   recoverWithoutPaidCheck:PackActivePassKept:INVARIANT
-  emailWithoutIdempotencyKey:PackIssuedOnce:INVARIANT
+  markPaidRepeatsSettlement:PackActivatedOnce:INVARIANT
+  emailWithoutIdempotencyKey:PackConfirmedOnce:INVARIANT
   sweepSkipsAwaitingDelivery:PackPaidDelivered:PROPERTY
   acceptMarkPaidRefusal:PackCaptureResolves:PROPERTY
   deadlock:deadlock:DEADLOCK
@@ -121,8 +123,7 @@ for check in "${checks[@]}"; do
       printf 'Finding %s no longer reproduces: remove it from findings\n' "$rule" >&2
       exit 1
     fi
-  fi
-  if ! expect_break "$fault" "$fault" "$rule" "$kind"; then
+  elif ! expect_break "$fault" "$fault" "$rule" "$kind"; then
     printf 'Expected %s to violate %s\n' "$fault" "$rule" >&2
     exit 1
   fi
