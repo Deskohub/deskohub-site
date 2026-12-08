@@ -71,6 +71,14 @@ describe("deploy-workspace-production workflow", () => {
     expect(stepByName("Verify zero-traffic candidate health").if).toBe(
       "steps.stage.outputs.candidate_url != ''"
     );
+    // The foundation pins the serving and rollback images before the new
+    // image is pushed, so the push can never age either out of retention.
+    expect(stepByName("Apply the foundation").run).toContain(
+      "release foundation"
+    );
+    expect(stepIndexOfName("Apply the foundation")).toBeLessThan(
+      stepIndexOfName("Build and push the checked-out commit")
+    );
     expect(
       stepIndexOfName("Verify zero-traffic candidate health")
     ).toBeLessThan(stepIndexOfName("Migrate production database"));

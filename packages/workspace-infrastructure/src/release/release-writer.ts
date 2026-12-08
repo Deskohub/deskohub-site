@@ -268,6 +268,14 @@ export const runLockedReleaseStep = <A, E, R>(
     return result;
   });
 
+/** The stored record, once it is confirmed to still name this writer's lock. */
+export const readHeldReleaseRecord = Effect.gen(function* () {
+  const { writer } = yield* HeldReleaseWriter;
+  const { record } = yield* (yield* ReleaseRecordStore).read;
+  yield* requireHeld(record, writer.holderDigest);
+  return record;
+});
+
 /**
  * Run the stack for the lock holder. Until the run's outcome is known, a
  * run that ends leaves the lock in doubt; `plan` changes nothing, so it

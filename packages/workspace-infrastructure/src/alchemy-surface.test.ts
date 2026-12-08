@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import * as ArtifactRegistry from "@alchemy.run/gcp/ArtifactRegistry";
 import * as CloudScheduler from "@alchemy.run/gcp/CloudScheduler";
 import * as CloudTasks from "@alchemy.run/gcp/CloudTasks";
@@ -61,7 +62,7 @@ import {
   templateSpecAnnotation,
   workerServiceProps,
 } from "./resources/service-declarations";
-import { workloadUrl } from "./resources/workload-names";
+import { workloadUrl, workspaceImagePinTag } from "./resources/workload-names";
 import { evaluate } from "./stack-evaluation.test-utils";
 import { workspaceSurfaceClassification } from "./surface-classification";
 import {
@@ -1140,19 +1141,54 @@ describe("Alchemy beta.87 surface", () => {
     });
   });
 
+  test("cleanup keeps every image the release flow pins, whatever its age", () => {
+    const policies = Object.values(
+      artifactRepositoryProps(sandboxConfig).cleanupPolicies ?? {}
+    );
+    const pinTag = workspaceImagePinTag(digest);
+    // A version a KEEP policy matches is kept even when DELETE matches it.
+    const keepsPinned = policies.filter(
+      (policy) =>
+        policy?.action === "KEEP" &&
+        policy.condition?.tagState === "TAGGED" &&
+        policy.condition.olderThan === undefined &&
+        policy.condition.packageNamePrefixes === undefined &&
+        policy.condition.versionNamePrefixes === undefined &&
+        (policy.condition.tagPrefixes ?? []).some((prefix) =>
+          pinTag.startsWith(prefix)
+        )
+    );
+    expect(keepsPinned).toHaveLength(1);
+    const pinOwner = workspaceSurfaceClassification.find(({ capability }) =>
+      capability.includes("rollback pin")
+    )?.owner;
+    expect(pinOwner?.kind).toBe("release-flow");
+    for (const { owner } of workspaceSurfaceClassification) {
+      if (owner.kind === "release-flow" || owner.kind === "owner-bootstrap") {
+        expect(
+          existsSync(new URL(`../../../${owner.path}`, import.meta.url))
+        ).toBe(true);
+      }
+    }
+  });
+
   test("plans platform resources with least-privilege grants", () => {
     expect(artifactRepositoryProps(sandboxConfig)).toMatchObject({
       format: "DOCKER",
       dockerConfig: { immutableTags: false },
       cleanupPolicyDryRun: false,
       cleanupPolicies: {
+        "keep-pinned": {
+          action: "KEEP",
+          condition: { tagState: "TAGGED", tagPrefixes: ["pinned-"] },
+        },
         "keep-recent": {
           action: "KEEP",
           mostRecentVersions: { keepCount: 10 },
         },
         "delete-old": {
           action: "DELETE",
-          condition: { olderThan: "1209600s" },
+          condition: { tagState: "ANY", olderThan: "1209600s" },
         },
       },
     });

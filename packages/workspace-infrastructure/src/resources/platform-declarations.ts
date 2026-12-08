@@ -12,10 +12,16 @@ import {
   workloadRuntimeServiceAccount,
   workloadServiceIds,
   workspaceArtifactRepositoryId,
+  workspaceImagePinTagPrefix,
   workspaceLabels,
 } from "./workload-names";
 
-/** Workspace deploys by digest. Cleanup must be able to delete tagged images. */
+/**
+ * Workspace deploys by digest. Cleanup deletes every image older than 14
+ * days, tagged or not, except the 10 newest and every image the release
+ * flow pinned for a rollback (`pinReleaseImages`); a KEEP policy wins over
+ * DELETE. Tags stay mutable so the release flow can delete a stale pin.
+ */
 export const artifactRepositoryProps = (
   config: WorkspaceStackConfig
 ): RepositoryProps => ({
@@ -27,8 +33,18 @@ export const artifactRepositoryProps = (
   dockerConfig: { immutableTags: false },
   cleanupPolicyDryRun: false,
   cleanupPolicies: {
+    "keep-pinned": {
+      action: "KEEP",
+      condition: {
+        tagState: "TAGGED",
+        tagPrefixes: [workspaceImagePinTagPrefix],
+      },
+    },
     "keep-recent": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
-    "delete-old": { action: "DELETE", condition: { olderThan: "1209600s" } },
+    "delete-old": {
+      action: "DELETE",
+      condition: { tagState: "ANY", olderThan: "1209600s" },
+    },
   },
 });
 
