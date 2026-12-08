@@ -12,7 +12,7 @@
 | Host allowlist, secrets parsing | `features/account/backend/auth/auth-hosts.ts`, `auth-secrets.ts` |
 | Drizzle auth schema and its test | `db/schema/auth.ts`, `db/schema/auth.test.ts` |
 | node-postgres facade over the shared pool | `db/auth-database-client.ts` |
-| Expired-row cleanup | `features/account/backend/auth/auth-cleanup.service.ts`, `app/api/cron/workspace/auth-cleanup/route.ts` |
+| Expired-row cleanup | `features/account/backend/auth/auth-cleanup.service.ts`, `apps/deskohub-workspace-api/src/auth-cleanup-route.ts` |
 | OAuth server for customers' AI agents | [customer agent OAuth](customer-agent-oauth.md) |
 
 ## Hook capabilities
