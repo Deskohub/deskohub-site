@@ -102,14 +102,13 @@ describe("startSavedCardEnrollment", () => {
     expect(startEnrollment.mock.calls).toEqual([[accountId, "en-US"]]);
   });
 
-  test("rejects any input, so the account can't be chosen by the browser", async () => {
+  test("ignores its input, so the browser can't choose the account", async () => {
     const input = { accountId: "attacker-selected-account" };
 
     const result = await startSavedCardEnrollment(input);
 
-    expect(result.data).toBeUndefined();
-    expect(result.validationErrors).toBeDefined();
-    expect(startEnrollment).not.toHaveBeenCalled();
+    expect(result).toEqual({ data: { hostedPage } });
+    expect(startEnrollment.mock.calls).toEqual([[accountId, "en-US"]]);
   });
 
   test.each([

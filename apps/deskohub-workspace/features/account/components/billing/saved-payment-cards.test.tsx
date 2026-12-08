@@ -91,16 +91,24 @@ const renderCards = async (cards: Promise<CustomerSavedCards>) => {
   if (view === undefined) throw new Error("The section did not render");
   const rendered = view;
   const notice = () => {
-    const [status] = rendered.getAllByRole("status");
-    if (status === undefined) throw new Error("Missing the notice region");
+    const status = rendered.container.querySelector(
+      '[data-slot="saved-card-notice"] [role="status"]'
+    );
+    if (status === null) throw new Error("Missing the notice region");
     return status;
+  };
+  // Renders the section again, as Next does once the URL's search changes.
+  const rerender = async () => {
+    await act(async () => {
+      rendered.rerender(<SavedPaymentCards cards={cards} locale={locale} />);
+    });
   };
   const addTile = () =>
     rendered.container.querySelector<HTMLButtonElement>(
       '[data-slot="saved-card-add"]'
     );
   const dialog = () => rendered.queryByRole("dialog");
-  return { view: rendered, notice, addTile, dialog };
+  return { view: rendered, notice, addTile, dialog, rerender };
 };
 
 const click = async (element: Element) => {
@@ -305,7 +313,7 @@ describe("SavedPaymentCards returned card verification", () => {
     ["failed", m.accountSavedCardFlowFailed({}, en)],
   ])("reports a %s verification until dismissed", async (flow, message) => {
     visitBilling(`?${new URLSearchParams({ cardFlow: flow })}`);
-    const { notice, view } = await renderCards(loaded([visa]));
+    const { notice, rerender, view } = await renderCards(loaded([visa]));
 
     expect(notice().textContent).toBe(message);
 
@@ -318,6 +326,14 @@ describe("SavedPaymentCards returned card verification", () => {
     expect(replaceState).toHaveBeenCalledTimes(1);
     expect(window.location.pathname).toBe(billingPath);
     expect(window.location.search).toBe("");
+
+    await rerender();
+    expect(notice().textContent).toBe("");
+    expect(
+      view.queryByRole("button", {
+        name: m.accountSavedCardFeedbackDismiss({}, en),
+      })
+    ).toBeNull();
   });
 
   test("ignores an unknown outcome", async () => {
@@ -348,12 +364,32 @@ describe("SavedPaymentCards removing a card", () => {
 
   const confirmBody = (label: string) =>
     m.accountSavedCardRemoveConfirmBody({ card: label }, en);
+  const mastercardLabel = m.accountSavedCardDisplayWithSuffix(
+    { circuit: "Mastercard", suffix: "5100" },
+    en
+  );
+  const openRemoval = async (
+    rendered: Awaited<ReturnType<typeof renderCards>>,
+    label: string
+  ) => {
+    await click(removeButtonFor(rendered.view, label));
+    const confirmation = rendered.dialog();
+    if (confirmation === null) throw new Error("The dialog did not open");
+    const button = (name: string) => {
+      const element = within(confirmation).getByRole("button", { name });
+      if (!(element instanceof HTMLButtonElement)) {
+        throw new Error(`Expected ${name} to be a button`);
+      }
+      return element;
+    };
+    return {
+      confirmation,
+      confirm: () => button(m.accountSavedCardRemoveConfirmAction({}, en)),
+      cancel: () => button(m.accountSavedCardRemoveCancelAction({}, en)),
+    };
+  };
 
   test("names each row's Remove control by the card it removes", async () => {
-    const mastercardLabel = m.accountSavedCardDisplayWithSuffix(
-      { circuit: "Mastercard", suffix: "5100" },
-      en
-    );
     const { view } = await renderCards(loaded([visa, mastercard]));
 
     expect(removeButtonFor(view, visaLabel)).toBeTruthy();
@@ -365,7 +401,7 @@ describe("SavedPaymentCards removing a card", () => {
       loaded([visa, mastercard])
     );
 
-    await click(removeButtonFor(view, visaLabel));
+    await click(removeButtonFor(view, mastercardLabel));
     const confirmation = dialog();
     if (confirmation === null) throw new Error("The dialog did not open");
     expect(
@@ -373,7 +409,9 @@ describe("SavedPaymentCards removing a card", () => {
         m.accountSavedCardRemoveConfirmTitle({}, en)
       )
     ).toBeTruthy();
-    expect(within(confirmation).getByText(confirmBody(visaLabel))).toBeTruthy();
+    expect(
+      within(confirmation).getByText(confirmBody(mastercardLabel))
+    ).toBeTruthy();
 
     await click(
       within(confirmation).getByRole("button", {
@@ -382,7 +420,7 @@ describe("SavedPaymentCards removing a card", () => {
     );
 
     expect(removeSavedCard.mock.calls).toEqual([
-      [{ contractId: visa.contractId }],
+      [{ contractId: mastercard.contractId }],
     ]);
     expect(dialog()).toBeNull();
     expect(notice().textContent).toBe(m.accountSavedCardRemoved({}, en));
@@ -467,5 +505,56 @@ describe("SavedPaymentCards removing a card", () => {
     expect(removeSavedCard).not.toHaveBeenCalled();
     expect(dialog()).toBeNull();
     expect(notice().textContent).toBe("");
+  });
+
+  test("can't be cancelled or confirmed again while the removal runs", async () => {
+    const removal = Promise.withResolvers<{
+      data: { status: "removed" };
+    }>();
+    removeSavedCard.mockImplementation(() => removal.promise);
+    const rendered = await renderCards(loaded([visa]));
+    const { confirm, cancel, confirmation } = await openRemoval(
+      rendered,
+      visaLabel
+    );
+
+    await click(confirm());
+
+    expect(confirm().disabled).toBe(true);
+    expect(cancel().disabled).toBe(true);
+    await act(async () => {
+      fireEvent.keyDown(confirmation, { key: "Escape" });
+    });
+    expect(rendered.dialog()).toBe(confirmation);
+    expect(removeSavedCard).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      removal.resolve({ data: { status: "removed" } });
+      await removal.promise;
+    });
+    expect(rendered.dialog()).toBeNull();
+    expect(rendered.notice().textContent).toBe(
+      m.accountSavedCardRemoved({}, en)
+    );
+  });
+
+  test("clears a removal failure once the dialog closes", async () => {
+    const refusal = m.accountSavedCardRemovalRetry({}, en);
+    removeSavedCard.mockImplementation(() =>
+      Promise.resolve({ serverError: refusal })
+    );
+    const rendered = await renderCards(loaded([visa, mastercard]));
+    const first = await openRemoval(rendered, visaLabel);
+    await click(first.confirm());
+    expect(within(first.confirmation).getByText(refusal)).toBeTruthy();
+
+    await click(first.cancel());
+    expect(rendered.dialog()).toBeNull();
+    const second = await openRemoval(rendered, mastercardLabel);
+
+    expect(
+      within(second.confirmation).getByText(confirmBody(mastercardLabel))
+    ).toBeTruthy();
+    expect(within(second.confirmation).queryByText(refusal)).toBeNull();
   });
 });
