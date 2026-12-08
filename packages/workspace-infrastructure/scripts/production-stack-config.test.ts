@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { testEmailAddress } from "@deskohub/test-email";
 import * as Effect from "effect/Effect";
 import {
   backendPlainVariables,
@@ -358,6 +359,9 @@ test("reads worker secret versions and plain settings from the deploy job", () =
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
     FIO_QR_PAYMENTS_ENABLED: "true",
     NEXI_API_ORIGIN: "https://nexi.example.test",
+    EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
+    EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
+    EMAIL_CAMPAIGN_ADMIN_INBOX: testEmailAddress("admin"),
   });
   expect(result.exitCode).toBe(0);
   const config = JSON.parse(result.stdout.toString());
@@ -376,6 +380,9 @@ test("reads worker secret versions and plain settings from the deploy job", () =
   expect(config.backendEnvironment).toEqual({
     FIO_QR_PAYMENTS_ENABLED: "true",
     NEXI_API_ORIGIN: "https://nexi.example.test",
+    EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
+    EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
+    EMAIL_CAMPAIGN_ADMIN_INBOX: testEmailAddress("admin"),
     ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID: "K202608",
   });
 });

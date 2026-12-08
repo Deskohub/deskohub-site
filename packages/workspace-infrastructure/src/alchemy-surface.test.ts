@@ -7,6 +7,7 @@ import * as Logging from "@alchemy.run/gcp/Logging";
 import * as Monitoring from "@alchemy.run/gcp/Monitoring";
 import * as Run from "@alchemy.run/gcp/Run";
 import * as Storage from "@alchemy.run/gcp/Storage";
+import { testEmailAddress } from "@deskohub/test-email";
 import { isOutput } from "alchemy/Output";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -951,6 +952,9 @@ describe("Alchemy beta.87 surface", () => {
           NEXI_API_ORIGIN: "https://nexi.example.test",
           FIO_QR_PAYMENTS_ENABLED: "true",
           DOTYPOS_BRANCH_ID: "branch-1",
+          EMAIL_CAMPAIGN_FROM: testEmailAddress("campaigns"),
+          EMAIL_CAMPAIGN_REPLY_TO: testEmailAddress("hello"),
+          EMAIL_CAMPAIGN_ADMIN_INBOX: testEmailAddress("admin"),
         },
       })
     );
@@ -958,7 +962,7 @@ describe("Alchemy beta.87 surface", () => {
       env
         .flatMap(({ name }) => (name === undefined ? [] : [name]))
         .filter((name) =>
-          ["NEXI_", "FIO_", "DOTYPOS_"].some((prefix) =>
+          ["NEXI_", "FIO_", "DOTYPOS_", "EMAIL_CAMPAIGN_"].some((prefix) =>
             name.startsWith(prefix)
           )
         );
@@ -969,12 +973,22 @@ describe("Alchemy beta.87 surface", () => {
       return app !== undefined && "env" in app ? (app.env ?? []) : [];
     };
     expect(plain(envOf(apiServiceProps(config, servingRecord(), now)))).toEqual(
-      ["DOTYPOS_BRANCH_ID", "FIO_QR_PAYMENTS_ENABLED", "NEXI_API_ORIGIN"]
+      [
+        "DOTYPOS_BRANCH_ID",
+        "EMAIL_CAMPAIGN_ADMIN_INBOX",
+        "EMAIL_CAMPAIGN_FROM",
+        "EMAIL_CAMPAIGN_REPLY_TO",
+        "FIO_QR_PAYMENTS_ENABLED",
+        "NEXI_API_ORIGIN",
+      ]
     );
     expect(
       plain(envOf(workerServiceProps(config, "tasks-worker", digest)))
     ).toEqual([
       "DOTYPOS_BRANCH_ID",
+      "EMAIL_CAMPAIGN_ADMIN_INBOX",
+      "EMAIL_CAMPAIGN_FROM",
+      "EMAIL_CAMPAIGN_REPLY_TO",
       "FIO_QR_PAYMENTS_ENABLED",
       "NEXI_API_ORIGIN",
     ]);
@@ -982,6 +996,9 @@ describe("Alchemy beta.87 surface", () => {
       plain(envOf(workerServiceProps(config, "scheduler-worker", digest)))
     ).toEqual([
       "DOTYPOS_BRANCH_ID",
+      "EMAIL_CAMPAIGN_ADMIN_INBOX",
+      "EMAIL_CAMPAIGN_FROM",
+      "EMAIL_CAMPAIGN_REPLY_TO",
       "FIO_QR_PAYMENTS_ENABLED",
       "NEXI_API_ORIGIN",
     ]);
@@ -990,6 +1007,12 @@ describe("Alchemy beta.87 surface", () => {
     ).toContainEqual({
       name: "NEXI_API_ORIGIN",
       value: "https://nexi.example.test",
+    });
+    expect(
+      envOf(workerServiceProps(config, "scheduler-worker", digest))
+    ).toContainEqual({
+      name: "EMAIL_CAMPAIGN_FROM",
+      value: testEmailAddress("campaigns"),
     });
     // Unconfigured production revisions keep their current templates.
     for (const props of [
@@ -1006,6 +1029,8 @@ describe("Alchemy beta.87 surface", () => {
       ["FIO_QR_PAYMENTS_ENABLED", "yes"],
       ["NEXI_API_ORIGIN", "http://nexi.example.test"],
       ["DOTYPOS_API_TIMEOUT", "0"],
+      ["EMAIL_CAMPAIGN_FROM", `Deskohub <${testEmailAddress("campaigns")}>`],
+      ["EMAIL_CAMPAIGN_ADMIN_INBOX", "not-an-address"],
     ] as const) {
       const backendEnvironment = { [name]: value };
       expect(
@@ -1016,6 +1041,27 @@ describe("Alchemy beta.87 surface", () => {
           })
         )._tag
       ).toBe("Failure");
+    }
+  });
+
+  test("gives every production workload the public origin its links use", () => {
+    const origin = (
+      props: ReturnType<typeof workerServiceProps> | undefined
+    ) => {
+      const [app] = props?.template?.containers ?? [];
+      return (app !== undefined && "env" in app ? (app.env ?? []) : []).find(
+        ({ name }) => name === "WORKSPACE_PUBLIC_ORIGIN"
+      );
+    };
+    for (const props of [
+      apiServiceProps(productionConfig, servingRecord(), now),
+      workerServiceProps(productionConfig, "tasks-worker", digest),
+      workerServiceProps(productionConfig, "scheduler-worker", digest),
+    ]) {
+      expect(origin(props)).toEqual({
+        name: "WORKSPACE_PUBLIC_ORIGIN",
+        value: "https://workspace.deskohub.cz",
+      });
     }
   });
 

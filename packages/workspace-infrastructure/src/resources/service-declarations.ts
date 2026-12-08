@@ -182,7 +182,9 @@ const containers = (
             { name: "POSTHOG_TRACES_EXPORT", value: "production-only" },
           ]
         : []),
-      ...(workload === "api" && config.stage === "production"
+      // Links built by workers (campaign unsubscribe and preferences, gift
+      // and invitation mail) need the public origin as much as the API does.
+      ...(config.stage === "production"
         ? [
             {
               name: "WORKSPACE_PUBLIC_ORIGIN",
