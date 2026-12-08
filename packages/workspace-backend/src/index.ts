@@ -1,5 +1,9 @@
 export { EdgeGatewayRpcHandlers } from "./edge-gateway-handlers";
-export { EmailWebhookRpcHandlers } from "./email-webhook-handlers";
+export {
+  EmailWebhookRpcHandlers,
+  receivePostHogWebhook,
+  receiveResendWebhook,
+} from "./email-webhook-handlers";
 export { AccountDataExportRpcHandlers } from "./features/account/account-data-export-rpc-handlers";
 export { AccountRpcHandlers } from "./features/account/account-rpc-handlers";
 export { RequireCustomerLive } from "./features/account/auth/rpc-session";
