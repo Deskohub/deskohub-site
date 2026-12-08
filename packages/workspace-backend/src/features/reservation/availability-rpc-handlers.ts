@@ -37,6 +37,23 @@ type AvailabilityQueryContext = {
   readonly teamTable: boolean;
 };
 
+/**
+ * Logs a failed read's tag, never its cause, which can carry provider
+ * payloads, before the caller sees it as unavailable.
+ */
+const unavailableAfterLogging =
+  (rpc: string) =>
+  <A, E extends { readonly _tag: string }, R>(read: Effect.Effect<A, E, R>) =>
+    read.pipe(
+      Effect.tapError((error) =>
+        Effect.logWarning("Reservation availability read failed", {
+          rpc,
+          errorTag: error._tag,
+        })
+      ),
+      Effect.mapError(() => new ReservationAvailabilityUnavailable())
+    );
+
 const calendarLimitations = (calendar: typeof ContainerGoogleCalendar) =>
   GoogleCalendarWorkspaceLimitationsService.Default.pipe(
     Layer.provide(Layer.merge(ContainerCalendarResources, calendar))
@@ -180,12 +197,12 @@ export const ReservationAvailabilityRpcHandlers =
       "ReservationAvailability.officeSeatCapacity": () =>
         readOfficeReservationSeatCapacity().pipe(
           Effect.provide(ContainerDotypos),
-          Effect.mapError(() => new ReservationAvailabilityUnavailable())
+          unavailableAfterLogging("ReservationAvailability.officeSeatCapacity")
         ),
       "ReservationAvailability.faqOccupancy": () =>
         readFaqOccupancyStats().pipe(
           Effect.provide(ContainerDotypos),
-          Effect.mapError(() => new ReservationAvailabilityUnavailable())
+          unavailableAfterLogging("ReservationAvailability.faqOccupancy")
         ),
     })
   );

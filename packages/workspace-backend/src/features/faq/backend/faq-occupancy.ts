@@ -6,7 +6,8 @@ import {
   type DotyposTableId,
 } from "@deskohub/dotypos";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
-import { Data, Effect, Option, Schema } from "effect";
+import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Data, Duration, Effect, Option, Schema } from "effect";
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 
 const coworkTableTagPrefix = "cowork:";
@@ -79,12 +80,19 @@ export const getFaqOccupancyStats = Effect.fn("getFaqOccupancyStats")(
 );
 
 /**
+ * How long the Dotypos reads may run: a month of reservations pages through
+ * Dotypos with only a per-page timeout, and the FAQ page stops waiting at 15
+ * seconds, so the read gives up just before that.
+ */
+const faqOccupancyReadDeadline = Duration.seconds(12);
+
+/**
  * Reads Dotypos tables and the reservations starting in the last complete
  * Prague month, and derives the FAQ's occupancy stats from them.
  */
 export const readFaqOccupancyStats = Effect.fn("FaqOccupancy.read")(
   function* () {
-    const now = Temporal.Now.instant();
+    const now = yield* currentInstant;
     const month = getPreviousCompleteMonth(now);
     const dotypos = yield* DotyposService;
     const [tables, reservations] = yield* Effect.all(
@@ -96,6 +104,17 @@ export const readFaqOccupancyStats = Effect.fn("FaqOccupancy.read")(
         }),
       ],
       { concurrency: "unbounded" }
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: faqOccupancyReadDeadline,
+        orElse: () =>
+          Effect.fail(
+            new FaqOccupancyError({
+              message:
+                "Dotypos reads for the FAQ occupancy outlasted their deadline.",
+            })
+          ),
+      })
     );
 
     return yield* getFaqOccupancyStats({ now, reservations, tables });
