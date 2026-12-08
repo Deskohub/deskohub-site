@@ -367,7 +367,10 @@ function SavedCardRemoveDialog({
 /** Card scheme names for Nexi's circuit codes; brand names stay untranslated. */
 const circuitNames: Partial<Record<string, string>> = {
   AMEX: "American Express",
+  APPLE_PAY: "Apple Pay",
+  BANCOMAT_PAY: "Bancomat Pay",
   DINERS: "Diners Club",
+  GOOGLE_PAY: "Google Pay",
   MAESTRO: "Maestro",
   MC: "Mastercard",
   VISA: "Visa",
