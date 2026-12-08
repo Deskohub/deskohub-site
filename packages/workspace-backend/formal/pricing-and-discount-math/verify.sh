@@ -4,29 +4,29 @@
 #
 #   verify.sh           property tests plus the covered unit tests
 #   verify.sh --faults  also break the real code once per fault and require
-#                       the property tests to catch each break
+#                       the property it targets to catch each break
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../../.." && pwd)
 workspace="$repo_root/apps/deskohub-workspace"
 property_test=./features/discounts/pricing-and-discount-math.property.test.ts
 
-run_properties() {
-  (cd -- "$workspace" && bun run test "$property_test")
-}
-
-if [[ ${1:-} != --faults ]]; then
-  (
+case ${1:-} in
+  "")
     cd -- "$workspace"
-    bun run test \
+    exec bun run test \
       "$property_test" \
       ./features/discounts/calculator.test.ts \
       ./features/discounts/promotion-claim-benefits.test.ts \
       ./features/referrals/referrer-discount.test.ts \
       ./features/referrals/referral-benefits.test.ts
-  )
-  exit 0
-fi
+    ;;
+  --faults) ;;
+  *)
+    echo "Usage: verify.sh [--faults]" >&2
+    exit 2
+    ;;
+esac
 
 domain=packages/workspace-domain/src/features
 backend=packages/workspace-backend/src/features
@@ -46,17 +46,25 @@ if ! git diff --quiet HEAD -- "${covered[@]}"; then
 fi
 
 backup=$(mktemp -d)
+for file in "${covered[@]}"; do
+  cp -- "$file" "$backup/${file//\//__}"
+done
 restore() {
+  [[ -d $backup ]] || return 0
   local file
   for file in "${covered[@]}"; do
     cp -- "$backup/${file//\//__}" "$file"
   done
   rm -rf -- "$backup"
 }
-for file in "${covered[@]}"; do
-  cp -- "$file" "$backup/${file//\//__}"
-done
 trap restore EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+run_properties() {
+  (cd -- "$workspace" && bun run test "$property_test" "$@")
+}
 
 replace_once() {
   # The script is JavaScript; its ${...} are template literals, not shell.
@@ -74,50 +82,67 @@ replace_once() {
 }
 
 missed=()
-# Replaces one exact text in a covered file, runs the property tests, and
-# restores the file. The text must appear exactly once.
+# Replaces one exact text in a covered file and runs the property whose test
+# name contains the pattern. The fault counts as caught only when that test
+# fails with a counterexample. The file is restored afterwards.
 check_fault() {
-  local name=$1 file=$2 output
-  replace_once "$file" "$3" "$4"
-  if output=$(run_properties 2>&1); then
+  local name=$1 pattern=$2 file=$3 output
+  replace_once "$file" "$4" "$5"
+  if output=$(run_properties -t "$pattern" 2>&1); then
     missed+=("$name")
-    echo "MISSED: $name"
-  else
+    echo "MISSED: $name (the property passed)"
+  elif counterexample=$(grep -m 1 -oE 'Counterexample [0-9]+ .*' <<<"$output"); then
     echo "caught: $name"
-    grep -m 1 -oE 'Counterexample [0-9]+ .*' <<<"$output" || true
+    echo "  $counterexample"
+  else
+    missed+=("$name")
+    echo "MISSED: $name (failed without a counterexample)"
+    tail -n 20 <<<"$output"
   fi
   cp -- "$backup/${file//\//__}" "$file"
 }
 
+echo "Baseline: the properties must pass before any fault."
 run_properties
-check_fault "referrer rounds down" "$domain/referrals/referrer-discount.ts" \
+
+check_fault "referrer rounds down" "rounded half up once" \
+  "$domain/referrals/referrer-discount.ts" \
   '(2n * exactMinorUnits + denominator) / (2n * denominator)' \
   'exactMinorUnits / denominator'
-check_fault "percentage keeps trailing zeros" \
+check_fault "percentage keeps trailing zeros" "canonical decimal" \
   "$domain/referrals/referrer-discount.ts" \
   '.replace(/0+$/, "")' '.replace(/^$/, "")'
-check_fault "basis points round down" \
+check_fault "basis points round down" "rounds the share half up" \
   "$domain/discounts/discount-arithmetic.ts" '+ BigInt(5000)' '+ BigInt(0)'
-check_fault "fixed discount exceeds the subtotal" \
+check_fault "consistency allows an overdraw" "tampered application" \
+  "$domain/discounts/discount-arithmetic.ts" \
+  'subtotalBefore.value >= amount.value &&' 'true &&'
+check_fault "fixed discount exceeds the subtotal" "conserves money" \
   "$backend/discounts/calculator.ts" \
   'Math.min(input.remaining.value, fixedAdjustment.amount.value)' \
   'fixedAdjustment.amount.value'
-check_fault "foreign currency applies" "$backend/discounts/calculator.ts" \
+check_fault "foreign currency applies" "in order" \
+  "$backend/discounts/calculator.ts" \
   'fixedAdjustment.amount.currency !== input.remaining.currency' 'false'
-check_fault "zero application kept" "$backend/discounts/calculator.ts" \
+check_fault "zero application kept" "conserves money" \
+  "$backend/discounts/calculator.ts" \
   'input.appliedValue === 0' 'input.appliedValue < 0'
-check_fault "appended phase prices the original subtotal" \
+check_fault "appended phase prices the original subtotal" "pricing in phases" \
   "$backend/discounts/calculator.ts" \
   'discountableSubtotal: input.baseQuote.discountedSubtotal,' \
   'discountableSubtotal: input.baseQuote.discountableSubtotal,'
-check_fault "referrer priced before the invitation" \
+check_fault "invalid subtotal accepted" "refuses a subtotal" \
+  "$backend/discounts/calculator.ts" \
+  'Schema.decodeEffect(nonNegativeMoneyCodec)(input.discountableSubtotal)' \
+  'Effect.succeed(input.discountableSubtotal)'
+check_fault "referrer priced before the invitation" "exact remainder" \
   "$backend/referrals/referral-pricing.ts" \
   'input.referrer(invited.quote.discountedSubtotal)' \
   'input.referrer(input.baseQuote.discountedSubtotal)'
-check_fault "invitation recognized on the wrong subtotal" \
+check_fault "invitation recognized on the wrong subtotal" "committed snapshot" \
   "$backend/referrals/referral-benefit-recognition.ts" \
   'application.subtotalBefore.value,' 'application.subtotalAfter.value,'
-check_fault "quoted voucher refused" \
+check_fault "quoted voucher refused" "quoted voucher" \
   "$backend/discounts/promotion-claim-benefits.ts" \
   'adjustment.kind !== "fixed" ||' 'adjustment.kind !== "percentage" ||'
 

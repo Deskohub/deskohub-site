@@ -4,7 +4,6 @@ import {
   applyBasisPoints,
   isApplicationArithmeticConsistent,
 } from "@deskohub/workspace-domain/features/discounts/discount-arithmetic";
-import { referralInvitationDiscountBasisPoints } from "@deskohub/workspace-domain/features/referrals/program";
 import { Effect, References, Schema } from "effect";
 import type { WorkspaceProductIdentity } from "@/features/checkout/product-identity";
 import {
@@ -70,30 +69,39 @@ const createRandom = (initialSeed: number): Random => {
   return { next, int, pick };
 };
 
-/** Checks the property on every edge case, then on `runs` generated inputs. */
+/** A property returns "vacuous" for an input that exercised nothing. */
+type PropertyOutcome = "vacuous" | undefined;
+
+/**
+ * Checks the property on every edge case, then on `runs` generated inputs.
+ * At least `minimumChecked` inputs must be non-vacuous.
+ */
 const checkProperty = <T>(input: {
   readonly runs: number;
+  readonly minimumChecked?: number;
   readonly edgeCases?: readonly T[];
   readonly generate: (random: Random) => T;
-  readonly property: (value: T) => void;
+  readonly property: (value: T) => PropertyOutcome;
 }) => {
   const random = createRandom(seed);
   const cases = [
     ...(input.edgeCases ?? []),
     ...Array.from({ length: input.runs }, () => input.generate(random)),
   ];
+  let checked = 0;
   for (const [index, value] of cases.entries()) {
     try {
-      input.property(value);
+      if (input.property(value) !== "vacuous") checked += 1;
     } catch (error) {
       throw new Error(
-        `Counterexample ${index} (seed ${seed}): ${JSON.stringify(value)}\n${
+        `Counterexample ${index} (seed ${seed}): ${Bun.inspect(value, { compact: true, depth: 8 })}\n${
           error instanceof Error ? error.message : String(error)
         }`,
         { cause: error }
       );
     }
   }
+  expect(checked).toBeGreaterThanOrEqual(input.minimumChecked ?? 1);
 };
 
 const maxMinorUnits = Number.MAX_SAFE_INTEGER;
@@ -187,15 +195,24 @@ type DiscountSpec =
       readonly exponent: number;
     };
 
-const discountSpec = (random: Random, unit: MoneyUnit): DiscountSpec => {
+/** A fixed amount, half the time within the subtotal it will meet. */
+const fixedValue = (random: Random, subtotal: number) =>
+  random.next() < 0.5
+    ? random.int(1, Math.max(1, subtotal))
+    : Math.max(1, minorUnits(random));
+
+const discountSpec = (
+  random: Random,
+  unit: MoneyUnit,
+  subtotal: number
+): DiscountSpec => {
   const roll = random.next();
   if (roll < 0.5)
     return { kind: "percentage", basisPoints: basisPoints(random) };
-  if (roll < 0.9)
-    return { kind: "fixed", value: Math.max(1, minorUnits(random)) };
+  if (roll < 0.9) return { kind: "fixed", value: fixedValue(random, subtotal) };
   // Another currency at the same exponent, or the same currency at another
   // exponent, so each mismatch check is exercised on its own.
-  const value = Math.max(1, minorUnits(random));
+  const value = fixedValue(random, subtotal);
   return random.next() < 0.5
     ? {
         kind: "foreign-fixed",
@@ -250,11 +267,12 @@ type StackSpec = {
 
 const stackSpec = (random: Random, maxDiscounts = 8): StackSpec => {
   const unit = random.pick(moneyUnits);
+  const subtotal = minorUnits(random);
   return {
     unit,
-    subtotal: minorUnits(random),
+    subtotal,
     discounts: Array.from({ length: random.int(0, maxDiscounts) }, () =>
-      discountSpec(random, unit)
+      discountSpec(random, unit, subtotal)
     ),
   };
 };
@@ -293,6 +311,11 @@ const expectConsistentQuote = (quote: DiscountQuote, unit: MoneyUnit) => {
   for (const application of quote.discounts) {
     expect(application.subtotalBefore).toEqual(remaining);
     expect(application.amount.value).toBeGreaterThan(0);
+    expect(application.amount.value).toBeLessThanOrEqual(remaining.value);
+    expectSameUnit(application.amount, unit);
+    expect(application.subtotalAfter).toEqual(
+      moneyIn(unit, remaining.value - application.amount.value)
+    );
     expect(isApplicationArithmeticConsistent(application)).toBe(true);
     remaining = application.subtotalAfter;
     taken += application.amount.value;
@@ -511,18 +534,22 @@ describe("discount stacking", () => {
     });
   });
 
-  test("adding a discount never raises the price", () => {
+  test("inserting a discount anywhere never raises the price", () => {
     checkProperty({
       runs: 1500,
       generate: (random) => {
         const spec = stackSpec(random, 6);
-        return { spec, extra: discountSpec(random, spec.unit) };
+        return {
+          spec,
+          extra: discountSpec(random, spec.unit, spec.subtotal),
+          at: random.int(0, spec.discounts.length),
+        };
       },
-      property: ({ spec, extra }) => {
+      property: ({ spec, extra, at }) => {
         const before = calculate(spec).quote;
         const after = calculate({
           ...spec,
-          discounts: [...spec.discounts, extra],
+          discounts: spec.discounts.toSpliced(at, 0, extra),
         }).quote;
         expect(after.discountedSubtotal.value).toBeLessThanOrEqual(
           before.discountedSubtotal.value
@@ -534,10 +561,132 @@ describe("discount stacking", () => {
     });
   });
 
+  test("fixed amounts alone take the smaller of the subtotal and their sum", () => {
+    checkProperty({
+      runs: 1500,
+      minimumChecked: 1000,
+      generate: (random) => {
+        const unit = random.pick(moneyUnits);
+        const subtotal = minorUnits(random);
+        return {
+          unit,
+          subtotal,
+          discounts: Array.from(
+            { length: random.int(1, 6) },
+            (): DiscountSpec => ({
+              kind: "fixed",
+              value: fixedValue(random, subtotal),
+            })
+          ),
+        };
+      },
+      property: (spec) => {
+        const { quote } = calculate(spec);
+        const sum = spec.discounts.reduce(
+          (total, discount) =>
+            total + BigInt(discount.kind === "fixed" ? discount.value : 0),
+          0n
+        );
+        const subtotal = BigInt(spec.subtotal);
+        expect(BigInt(quote.totalDiscount.value)).toBe(
+          sum < subtotal ? sum : subtotal
+        );
+        return spec.subtotal === 0 ? "vacuous" : undefined;
+      },
+    });
+  });
+
+  test("percentages alone stay within half a minor unit per discount of the exact product", () => {
+    checkProperty({
+      runs: 1500,
+      generate: (random) => ({
+        unit: random.pick(moneyUnits),
+        subtotal: minorUnits(random),
+        discounts: Array.from(
+          { length: random.int(1, 6) },
+          (): DiscountSpec => ({
+            kind: "percentage",
+            basisPoints: basisPoints(random),
+          })
+        ),
+      }),
+      property: (spec) => {
+        const { quote } = calculate(spec);
+        // Exact price: subtotal · Π (10,000 − bp) / 10,000ᵏ.
+        let numerator = BigInt(spec.subtotal);
+        let denominator = 1n;
+        for (const discount of spec.discounts) {
+          if (discount.kind !== "percentage") continue;
+          numerator *= 10_000n - BigInt(discount.basisPoints);
+          denominator *= 10_000n;
+        }
+        const gap =
+          BigInt(quote.discountedSubtotal.value) * denominator - numerator;
+        const absoluteGap = gap < 0n ? -gap : gap;
+        expect(2n * absoluteGap).toBeLessThanOrEqual(
+          BigInt(spec.discounts.length) * denominator
+        );
+      },
+    });
+  });
+
+  test("the consistency check refuses a tampered application", () => {
+    checkProperty({
+      runs: 800,
+      minimumChecked: 300,
+      generate: (random) => ({
+        spec: stackSpec(random, 4),
+        shift: random.pick([1, random.int(1, 1000)]),
+      }),
+      property: ({ spec, shift }) => {
+        const { quote } = calculate(spec);
+        for (const application of quote.discounts) {
+          const { subtotalBefore, amount, subtotalAfter } = application;
+          const tampered: AppliedDiscount[] = [
+            {
+              ...application,
+              amount: { ...amount, value: amount.value + shift },
+            },
+            {
+              ...application,
+              subtotalAfter: {
+                ...subtotalAfter,
+                value: subtotalAfter.value - shift,
+              },
+            },
+            {
+              ...application,
+              amount: { ...amount, value: subtotalBefore.value + shift },
+              subtotalAfter: { ...subtotalAfter, value: -shift },
+            },
+            {
+              ...application,
+              amount: { ...amount, exponent: amount.exponent + 1 },
+            },
+            { ...application, amount: { ...amount, currency: "XTS" } },
+          ];
+          for (const item of tampered) {
+            expect(isApplicationArithmeticConsistent(item)).toBe(false);
+          }
+        }
+        return quote.discounts.length === 0 ? "vacuous" : undefined;
+      },
+    });
+  });
+
   test("refuses a subtotal that is not whole non-negative money", () => {
     checkProperty({
       runs: 200,
-      edgeCases: [-1, 0.5, -0.5, Number.NaN, Number.POSITIVE_INFINITY],
+      edgeCases: [
+        -1,
+        0.5,
+        -0.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+        maxMinorUnits + 1,
+        2 ** 60,
+      ],
       generate: (random) =>
         random.next() < 0.5
           ? -random.int(1, maxMinorUnits)
@@ -564,7 +713,11 @@ describe("discount stacking", () => {
   });
 });
 
+// The invited customer's first-booking rate, 15% in docs/referrals.md.
+const invitationBasisPoints = 1500;
+
 const customer = dotyposCustomerIdSchema.make("42");
+const otherCustomer = dotyposCustomerIdSchema.make("43");
 const referrer = dotyposCustomerIdSchema.make("1001");
 const promotionCodeId = promotionCodeIdSchema.make("referral-code-id");
 
@@ -607,6 +760,7 @@ describe("referral pricing", () => {
   test("takes the invitation rate first, then the referrer formula on the exact remainder", () => {
     checkProperty({
       runs: 2000,
+      minimumChecked: 1000,
       generate: referralSpec,
       property: (input) => {
         const { baseQuote, priced } = priceReferral(input);
@@ -622,7 +776,7 @@ describe("referral pricing", () => {
         const invitationAmount = input.invited
           ? applyBasisPoints(
               baseQuote.discountedSubtotal.value,
-              referralInvitationDiscountBasisPoints
+              invitationBasisPoints
             )
           : 0;
         const afterInvitation =
@@ -650,34 +804,98 @@ describe("referral pricing", () => {
             amount: application.amount.value,
           }))
         ).toEqual(expected);
+
+        // Within one minor unit of base · (1 − 15%) · (19/20)ⁿ, exactly.
+        const n = BigInt(input.count);
+        const numerator =
+          BigInt(baseQuote.discountedSubtotal.value) *
+          (input.invited ? 85n : 100n) *
+          19n ** n;
+        const denominator = 100n * 20n ** n;
+        const gap =
+          BigInt(priced.quote.discountedSubtotal.value) * denominator -
+          numerator;
+        expect(gap < 0n ? -gap : gap).toBeLessThanOrEqual(denominator);
+        return added.length === 0 ? "vacuous" : undefined;
       },
     });
   });
 
-  test("every priced referral benefit is recognized from its committed snapshot", () => {
+  test("recognizes every priced referral benefit from its committed snapshot, and nothing tampered", () => {
     checkProperty({
       runs: 1500,
+      minimumChecked: 800,
       generate: referralSpec,
       property: (input) => {
         const { priced } = priceReferral(input);
         for (const { application, candidate } of priced.applications) {
-          const recognized = recognizeCommittedReferralBenefit({
-            dotyposCustomerId: customer,
-            application: structuredClone(application),
-            committed: { application, provenance: candidate.provenance },
+          const committed = { application, provenance: candidate.provenance };
+          const recognize = (
+            dotyposCustomerId: typeof customer,
+            shown: AppliedDiscount,
+            snapshot: typeof committed
+          ) =>
+            recognizeCommittedReferralBenefit({
+              dotyposCustomerId,
+              application: shown,
+              committed: snapshot,
+            });
+          // Another amount that still subtracts correctly from the subtotal.
+          const { subtotalBefore, amount } = application;
+          const otherValue =
+            amount.value === subtotalBefore.value
+              ? amount.value - 1
+              : amount.value + 1;
+          const tampered: AppliedDiscount = {
+            ...application,
+            amount: { ...amount, value: otherValue },
+            subtotalAfter: {
+              ...subtotalBefore,
+              value: subtotalBefore.value - otherValue,
+            },
+          };
+          const unrecognized = { kind: "unrecognized" } as const;
+          expect(
+            recognize(otherCustomer, structuredClone(application), committed)
+          ).toEqual(unrecognized);
+          expect(recognize(customer, tampered, committed)).toEqual(
+            unrecognized
+          );
+          expect(
+            recognize(customer, structuredClone(application), {
+              ...committed,
+              application: tampered,
+            })
+          ).toEqual(unrecognized);
+
+          const recognized = recognize(
+            customer,
+            structuredClone(application),
+            committed
+          );
+          const tamperedSnapshot = recognize(customer, tampered, {
+            ...committed,
+            application: tampered,
           });
           if (candidate.claim?.kind === "referral_invitation") {
             expect(recognized).toEqual({
               kind: "invitation",
               matchesProgram: true,
             });
+            expect(tamperedSnapshot).toEqual({
+              kind: "invitation",
+              matchesProgram: false,
+            });
             continue;
           }
-          expect(recognized).toEqual({
+          const referrerBenefit = {
             kind: "referrer",
             eligibleInviteeCount: input.count,
-          });
+          } as const;
+          expect(recognized).toEqual(referrerBenefit);
+          expect(tamperedSnapshot).toEqual(referrerBenefit);
           expect(matchesReferrerFormula(application, input.count)).toBe(true);
+          expect(matchesReferrerFormula(tampered, input.count)).toBe(false);
           for (const other of [input.count - 1, input.count + 1]) {
             if (other < 0) continue;
             const otherAmount = calculateReferrerDiscountAmount({
@@ -689,6 +907,7 @@ describe("referral pricing", () => {
             }
           }
         }
+        return priced.applications.length === 0 ? "vacuous" : undefined;
       },
     });
   });
@@ -702,11 +921,12 @@ describe("voucher admission", () => {
   test("admits a quoted voucher while its credit is unchanged and refuses any change", () => {
     checkProperty({
       runs: 1500,
+      minimumChecked: 1000,
       generate: (random) => {
         const base = stackSpec(random, 4);
         return {
           base,
-          credit: Math.max(1, minorUnits(random)),
+          credit: fixedValue(random, base.subtotal),
           drift: random.pick([-1, 1, random.int(-1000, 1000)]),
         };
       },
@@ -722,31 +942,68 @@ describe("voucher admission", () => {
           ...toCandidate({ kind: "fixed", value: credit }, 99, base.unit),
           claim,
         };
+        const remaining = calculate(base).quote.discountedSubtotal.value;
         const { applications } = calculate(base, [
           ...candidatesOf(base),
           voucher,
         ]);
-        const quoted: AppliedDiscount | undefined = applications.find(
+        const quoted = applications.find(
           ({ candidate }) => candidate === voucher
         )?.application;
-        if (quoted === undefined) return;
-        expect(quoted.amount.value).toBeLessThanOrEqual(credit);
+        if (remaining === 0) {
+          expect(quoted).toBeUndefined();
+          return "vacuous";
+        }
+        if (quoted === undefined) throw new Error("Voucher took nothing");
+        // docs/discount-codes.md: the smaller of the credit and the subtotal.
+        expect(quoted.amount.value).toBe(Math.min(credit, remaining));
+
+        const admits = (
+          application: AppliedDiscount,
+          availableAmount: Money,
+          accepted = claim
+        ) =>
+          !voucherCreditChanged({
+            claim: accepted,
+            application,
+            availableAmount,
+          });
+        expect(admits(quoted, creditMoney)).toBe(true);
+
+        const changed = Math.min(maxMinorUnits, Math.max(1, credit + drift));
+        if (changed !== credit) {
+          const changedMoney = moneyIn(base.unit, changed);
+          // The credit now available differs from the accepted credit.
+          expect(admits(quoted, changedMoney)).toBe(false);
+          // The claim promised another credit than the application shows.
+          expect(
+            admits(quoted, creditMoney, {
+              ...claim,
+              availableAmount: changedMoney,
+            })
+          ).toBe(false);
+        }
+        // The application takes more than the credit.
         expect(
-          voucherCreditChanged({
-            claim,
-            application: quoted,
-            availableAmount: creditMoney,
-          })
+          admits(
+            { ...quoted, amount: { ...quoted.amount, value: credit + 1 } },
+            creditMoney
+          )
         ).toBe(false);
-        const changed = credit + drift;
-        if (drift === 0 || changed < 0) return;
+        // The application is not the voucher's fixed credit.
         expect(
-          voucherCreditChanged({
-            claim,
-            application: quoted,
-            availableAmount: moneyIn(base.unit, changed),
-          })
-        ).toBe(true);
+          admits(
+            {
+              ...quoted,
+              discount: {
+                ...quoted.discount,
+                adjustment: { kind: "percentage", basisPoints: 10_000 },
+              },
+            },
+            creditMoney
+          )
+        ).toBe(false);
+        return undefined;
       },
     });
   });
