@@ -100,6 +100,13 @@ const getPaymentOutcomeLogAnnotations = (input: VerifyPaymentOutcomeInput) => ({
   currency: input.currency,
 });
 
+/**
+ * The customer Nexi binds the order to. An enrollment binds its contract to
+ * the customer the caller lists contracts by, over the cardholder profile.
+ */
+const getHostedPaymentCustomerId = (input: CreateHostedPaymentPageInput) =>
+  input.contractEnrollment?.customerReference ?? input.customer?.id;
+
 const getHostedPaymentPageLogAnnotations = (
   input: CreateHostedPaymentPageInput
 ) => ({
@@ -108,7 +115,7 @@ const getHostedPaymentPageLogAnnotations = (
   amount: input.amount,
   currency: input.currency,
   locale: input.locale,
-  hasCustomerId: Boolean(input.customer?.id ?? input.customerReference),
+  hasCustomerId: Boolean(getHostedPaymentCustomerId(input)),
   hasCustomerEmail: Boolean(input.customer?.email),
   hasCustomerPhone: Boolean(input.customer?.mobilePhone),
   hasContractEnrollment: Boolean(input.contractEnrollment),
@@ -123,7 +130,7 @@ const makeNexiService = Effect.gen(function* () {
         getHostedPaymentPageLogAnnotations(input)
       );
 
-      const customerId = input.customer?.id ?? input.customerReference;
+      const customerId = getHostedPaymentCustomerId(input);
       const request: CreateHostedPaymentPageRequest = {
         order: {
           orderId: input.orderId,
@@ -398,22 +405,24 @@ const makeNexiService = Effect.gen(function* () {
 
   /**
    * The customer's saved cards. Entries of other payment methods are
-   * dropped, and a malformed card entry is skipped with a warning so the
-   * rest stay usable. Nexi omits the list when the customer has none.
+   * dropped. A card entry without a valid contract, or an entry without a
+   * payment method, is skipped with a warning so the rest stay usable. Nexi
+   * omits the list when the customer has none.
    */
   const listCustomerContracts = Effect.fn("NexiService.listCustomerContracts")(
     function* (input: ListNexiCustomerContractsInput) {
       const response = yield* nexiClient
         .listCustomerContracts(input)
         .pipe(retryTransientNexiFailure);
-      const cardEntries = (response.contracts ?? []).filter(
-        (contract) => contract.paymentMethod === CARD_PAYMENT_METHOD
-      );
-      const contracts = cardEntries.flatMap((contract): NexiCardContract[] => {
-        const cardContract = toNexiCardContract(contract);
-        return cardContract ? [cardContract] : [];
-      });
-      const malformedEntryCount = cardEntries.length - contracts.length;
+      const contracts: NexiCardContract[] = [];
+      let malformedEntryCount = 0;
+      for (const entry of response.contracts ?? []) {
+        const paymentMethod = entry.paymentMethod?.trim();
+        if (paymentMethod && paymentMethod !== CARD_PAYMENT_METHOD) continue;
+        const contract = paymentMethod ? toNexiCardContract(entry) : undefined;
+        if (contract) contracts.push(contract);
+        else malformedEntryCount += 1;
+      }
       if (malformedEntryCount > 0) {
         yield* Effect.logWarning(
           "Nexi returned malformed card contract entries",
@@ -428,10 +437,12 @@ const makeNexiService = Effect.gen(function* () {
 
   const deactivateContract = Effect.fn("NexiService.deactivateContract")(
     function* (input: DeactivateNexiContractInput) {
-      // Retried like a read although Nexi documents no idempotency key for
-      // it: a repeated deactivation leaves the contract deactivated. Nexi
-      // does not document its answer for an already deactivated contract,
-      // so a retry after a lost success may still fail, e.g. with a 404.
+      // A deliberate exception to retrying only keyed writes: Nexi documents
+      // no idempotency key here, but a repeated deactivation leaves the
+      // contract deactivated. Nexi does not document its answer for an
+      // already deactivated contract, so a retry after a lost success may
+      // still fail, e.g. with a 404. A failed deactivation is therefore
+      // uncertain; the caller settles it by listing the customer's contracts.
       yield* nexiClient
         .deactivateContract(input)
         .pipe(retryTransientNexiFailure);

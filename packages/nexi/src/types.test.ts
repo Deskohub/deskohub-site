@@ -155,6 +155,8 @@ describe("Nexi card contract types", () => {
   test("reads only the digits of a masked instrument", () => {
     expect(getNexiMaskedInstrumentSuffix("***6152")).toBe("6152");
     expect(getNexiMaskedInstrumentSuffix(" *** 42 ")).toBe("42");
+    expect(getNexiMaskedInstrumentSuffix("411111******1111")).toBe("1111");
+    expect(getNexiMaskedInstrumentSuffix("****-1234")).toBe("1234");
     expect(getNexiMaskedInstrumentSuffix("4111111111111111")).toBeUndefined();
     expect(getNexiMaskedInstrumentSuffix("***12345")).toBeUndefined();
     expect(getNexiMaskedInstrumentSuffix("card ending 1234")).toBeUndefined();
@@ -164,6 +166,7 @@ describe("Nexi card contract types", () => {
     expect(normalizeNexiPaymentCircuit("visa")).toBe("VISA");
     expect(normalizeNexiPaymentCircuit(" MasterCard ")).toBe("MC");
     expect(normalizeNexiPaymentCircuit("MC")).toBe("MC");
+    expect(normalizeNexiPaymentCircuit("amex")).toBe("AMEX");
     expect(normalizeNexiPaymentCircuit("SOME_OTHER_CIRCUIT")).toBeUndefined();
   });
 });

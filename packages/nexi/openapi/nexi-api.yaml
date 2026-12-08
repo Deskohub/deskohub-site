@@ -200,11 +200,11 @@ paths:
           schema:
             type: string
       responses:
-        "200":
+        "2XX":
           description: >-
-            Contract deactivated. Error statuses, including 404 for an unknown
-            contract, carry an ErrorResponse body; no default response is
-            declared so the generator keeps them as failures.
+            Contract deactivated (Nexi documents 200). Error statuses, including
+            404 for an unknown contract, carry an ErrorResponse body; no default
+            response is declared so the generator keeps them as failures.
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -476,16 +476,13 @@ components:
     Contract:
       type: object
       description: >-
-        A contract entry as Nexi reports it. Fields stay loosely typed so one
-        malformed entry is skipped by the service instead of failing the list.
+        The contract entry fields the service reads. They stay loosely typed,
+        and unread fields stay undeclared, so one malformed entry is skipped
+        by the service instead of failing the list.
       properties:
         contractId:
           type: string
         contractType:
-          type: string
-        contractExpiryDate:
-          type: string
-        contractFrequency:
           type: string
         paymentMethod:
           type: string
