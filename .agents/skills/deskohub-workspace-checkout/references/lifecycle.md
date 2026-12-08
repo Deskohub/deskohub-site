@@ -44,7 +44,7 @@ Paths are under `apps/deskohub-workspace/`.
 | Paid fulfillment | `features/checkout/backend/fulfillment/reservation-fulfillment.service.ts`, trigger adapters `paid-fulfillment-triggers.ts` for queue `app/api/queues/workspace/paid-fulfillment` and daily cron `app/api/cron/workspace/paid-fulfillment` |
 | Email delivery webhook | `app/api/webhooks/resend/route.ts` composes the ingress `shared/backend/email/delivery-reports.ts` with the handlers `customerAccessDeliveryReports` (`features/checkout/backend/fulfillment/reservation-delivery-reports.ts`; `ReservationFulfillment.recordDelivery` applies) and `campaignDeliveryReports`. PostHog-sent campaign mail reports through `app/api/webhooks/posthog/route.ts` and the `posthog-email-deliveries` cron, which poll PostHog's status API into the same handlers (`deskohub-workspace-operations` skill, `references/posthog-email-delivery.md`) |
 
-Cron schedules are in `vercel.json`. Queue payloads are versionless; evolve their strict decoders directly and never add `schemaVersion`.
+Cloud Scheduler runs the cron schedules declared in `workspaceScheduleContracts` (`packages/workspace-infrastructure/src/contracts/schedule-contracts.ts`); `vercel.json` has no crons. Queue payloads are versionless; evolve their strict decoders directly and never add `schemaVersion`.
 
 ## Data ownership and PII
 

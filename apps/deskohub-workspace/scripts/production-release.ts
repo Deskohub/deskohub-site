@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { $ } from "bun";
 import { Schema } from "effect";
 import { workspaceSiteConstants } from "@/shared/utils/site-constants";
-import vercelConfig from "@/vercel.json";
 
 const vercelApiOrigin = "https://api.vercel.com";
 
@@ -37,33 +36,6 @@ const productionDeploymentResponse = Schema.Struct({
   target: Schema.String,
   readyState: Schema.String,
   url: Schema.String,
-  crons: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        path: Schema.optional(Schema.String),
-        schedule: Schema.optional(Schema.String),
-      })
-    )
-  ),
-});
-
-const liveProjectCronsResponse = Schema.Struct({
-  id: Schema.String,
-  crons: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        deploymentId: Schema.optional(Schema.NullOr(Schema.String)),
-        definitions: Schema.optional(
-          Schema.Array(
-            Schema.Struct({
-              path: Schema.optional(Schema.String),
-              schedule: Schema.optional(Schema.String),
-            })
-          )
-        ),
-      })
-    )
-  ),
 });
 
 const projectAliasesPageResponse = Schema.Struct({
@@ -352,55 +324,6 @@ export const resolveProductionRollbackTarget = async (
   return { id: alias.deploymentId, url: alias.deploymentUrl };
 };
 
-const missingCronDefinition = (
-  definitions:
-    | readonly {
-        readonly path?: string;
-        readonly schedule?: string;
-      }[]
-    | undefined
-) =>
-  vercelConfig.crons.find(
-    (required) =>
-      !definitions?.some(
-        (definition) =>
-          definition.path === required.path &&
-          definition.schedule === required.schedule
-      )
-  );
-
-const assertRequiredCronDefinitions = (
-  definitions:
-    | readonly {
-        readonly path?: string;
-        readonly schedule?: string;
-      }[]
-    | undefined,
-  subject: string
-) => {
-  const missing = missingCronDefinition(definitions);
-  if (missing) {
-    throw new Error(
-      `${subject} is missing the required cron definition ${missing.path} (${missing.schedule})`
-    );
-  }
-};
-
-export const assertStagedDeploymentCrons = async (
-  stagedUrl: string,
-  projectId: string,
-  token: string,
-  teamId: string | undefined
-): Promise<void> => {
-  const validatedUrl = validateStagedDeploymentUrl(stagedUrl);
-  await resolveStagedDeployment(
-    validatedUrl.toString(),
-    projectId,
-    token,
-    teamId
-  );
-};
-
 const rollbackToDeployment = async (url: string) => {
   const token = requireEnv("VERCEL_TOKEN");
   const deployment =
@@ -490,98 +413,7 @@ const resolveStagedDeployment = async (
     token,
     teamId
   );
-  assertRequiredCronDefinitions(
-    deployment.crons ?? [],
-    "The staged deployment"
-  );
   return { id: deployment.id };
-};
-
-export const assertLiveProjectCrons = async (
-  promotedDeploymentId: string,
-  input: {
-    readonly token: string;
-    readonly projectId: string;
-    readonly teamId: string | undefined;
-  } & PollingOptions,
-  dependencies: PollingDependencies = {}
-): Promise<void> => {
-  if (!/^[A-Za-z0-9_-]+$/.test(promotedDeploymentId)) {
-    throw new Error("The promoted deployment id is invalid");
-  }
-
-  const { sleep, now } = makePolling(dependencies);
-  const deadline =
-    now() + (input.pollDeadlineMilliseconds ?? defaultPollDeadlineMilliseconds);
-  const interval =
-    input.pollIntervalMilliseconds ?? defaultPollIntervalMilliseconds;
-  let lastCondition = "the live cron configuration has not converged";
-
-  while (now() < deadline) {
-    const remaining = deadline - now();
-    const abortController = new AbortController();
-    const deadlineTimer = (dependencies.deadlineTimer ?? createDeadlineTimer)(
-      remaining
-    );
-    const request = vercelApiGet(
-      `/v9/projects/${encodeURIComponent(input.projectId)}${vercelApiQuery({
-        teamId: input.teamId,
-      })}`,
-      input.token,
-      abortController.signal
-    )
-      .then((response) =>
-        Schema.decodeUnknownSync(liveProjectCronsResponse)(response)
-      )
-      .then(
-        (payload) => ({ kind: "response", payload }) as const,
-        () => ({ kind: "unavailable" }) as const
-      );
-    const attempt = await Promise.race([
-      request,
-      deadlineTimer.promise.then(() => ({ kind: "deadline" }) as const),
-    ]).finally(() => deadlineTimer.cancel());
-
-    if (attempt.kind === "deadline") {
-      abortController.abort();
-      lastCondition =
-        "the Vercel project cron response did not complete before the deadline";
-      break;
-    }
-    if (now() >= deadline) {
-      abortController.abort();
-      lastCondition =
-        "the Vercel project cron response completed after the deadline";
-      break;
-    }
-    if (attempt.kind === "unavailable") {
-      lastCondition = "the Vercel project cron response was unavailable";
-    } else {
-      const payload = attempt.payload;
-      if (payload.id !== input.projectId) {
-        throw new Error(
-          `Live cron verification returned a different Vercel project (${payload.id} instead of ${input.projectId})`
-        );
-      }
-
-      const crons = payload.crons ?? undefined;
-      if (crons?.deploymentId !== promotedDeploymentId) {
-        lastCondition = `the live cron configuration still identifies deployment ${crons?.deploymentId ?? "unknown"}`;
-      } else {
-        const missing = missingCronDefinition(crons.definitions);
-        if (!missing) return;
-        lastCondition = `the live cron configuration is missing ${missing.path} (${missing.schedule})`;
-      }
-    }
-
-    const remainingAfterRequest = deadline - now();
-    if (remainingAfterRequest <= 0) break;
-    await sleep(Math.min(interval, remainingAfterRequest));
-  }
-
-  throw new Error(
-    `Live workspace cron verification did not converge before the deadline: ${lastCondition}`
-  );
 };
 
 /**
@@ -632,20 +464,6 @@ export type PollingOptions = {
 export type PollingDependencies = {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
-  readonly deadlineTimer?: (ms: number) => PollingDeadlineTimer;
-};
-
-export type PollingDeadlineTimer = {
-  readonly promise: Promise<void>;
-  readonly cancel: () => void;
-};
-
-const createDeadlineTimer = (milliseconds: number): PollingDeadlineTimer => {
-  let timer: ReturnType<typeof setTimeout>;
-  const promise = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, milliseconds);
-  });
-  return { promise, cancel: () => clearTimeout(timer) };
 };
 
 const makePolling = ({ sleep, now }: PollingDependencies = {}) => ({
@@ -944,7 +762,7 @@ export const promoteStagedDeployment = async (
 const usage = (message?: string): never => {
   if (message) process.stderr.write(`${message}\n`);
   process.stderr.write(
-    "Usage: production-release.ts <resolve-previous|probe|verify-staged-crons|verify-canonical|verify-cutover-inputs|promote|rollback> [--url <url>] [--id <id>] [--baseline-url <url>] [--baseline-id <id>]\n"
+    "Usage: production-release.ts <resolve-previous|probe|verify-canonical|verify-cutover-inputs|promote|rollback> [--url <url>] [--id <id>] [--baseline-url <url>] [--baseline-id <id>]\n"
   );
   process.exit(1);
 };
@@ -1040,8 +858,6 @@ const run = async () => {
       return;
     }
     case "verify-canonical": {
-      const promotedDeploymentId =
-        readOptionValue("--id") ?? usage("--id is required");
       await assertCanonicalLandingReady();
       if (process.env.WORKSPACE_EMAIL_PREFERENCES_TRANSPORT === "rpc") {
         await assertEmailPreferencesRpcReady(
@@ -1049,20 +865,6 @@ const run = async () => {
           undefined
         );
       }
-      await assertLiveProjectCrons(promotedDeploymentId, {
-        token: vercelToken,
-        projectId,
-        teamId,
-      });
-      return;
-    }
-    case "verify-staged-crons": {
-      await assertStagedDeploymentCrons(
-        readUrlOption(),
-        projectId,
-        vercelToken,
-        teamId
-      );
       return;
     }
     case "promote": {

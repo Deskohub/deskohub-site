@@ -109,15 +109,12 @@ describe("deploy-workspace-production workflow", () => {
     const probeIndex = stepIndexOfName(
       "Probe staged deployment auth readiness"
     );
-    const cronsIndex = stepIndexOfName("Verify staged workspace crons");
     const promoteIndex = stepIndexOfName(
       "Promote the staged Vercel deployment"
     );
 
     expect(probeIndex).toBeGreaterThan(migrationIndex);
     expect(probeIndex).toBeLessThan(promoteIndex);
-    expect(cronsIndex).toBeGreaterThan(probeIndex);
-    expect(cronsIndex).toBeLessThan(promoteIndex);
   });
 
   test("blocks promotion when the staged RPC probe fails", () => {
@@ -208,7 +205,7 @@ describe("deploy-workspace-production workflow", () => {
       "Promote the staged Cloud Run release",
       "Verify promoted Cloud Run health before Vercel cutover",
       "Promote the staged Vercel deployment",
-      "Verify canonical Vercel smoke and cron convergence",
+      "Verify canonical Vercel smoke",
       "Verify canonical Cloud Run health",
       "Commit the verified production cutover",
       "Restore and verify the recorded Vercel baseline",

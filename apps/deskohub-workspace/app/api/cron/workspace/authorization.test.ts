@@ -2,11 +2,15 @@ import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import vercelConfig from "@/vercel.json";
 
-const cronPaths = vercelConfig.crons.map(({ path }) => path);
+// The cron routes stay deployed after Cloud Scheduler took over their
+// schedules, so each must still reject a request without the cron secret.
+const cronPaths = Array.from(
+  new Bun.Glob("*/route.ts").scanSync({ cwd: import.meta.dir }),
+  (file) => `/api/cron/workspace/${file.replace(/\/route\.ts$/, "")}`
+).toSorted();
 
-test("schedules cron routes", () => {
+test("finds the cron routes", () => {
   expect(cronPaths).not.toHaveLength(0);
 });
 

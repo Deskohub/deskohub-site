@@ -15,11 +15,11 @@ const inputs = {
   ],
 };
 
-test("builds a production stack with pinned backend secret references and no schedules", async () => {
+test("builds a production stack with pinned backend secret references and its schedules enabled", async () => {
   const config = await Effect.runPromise(productionStackConfig(inputs));
   expect(JSON.parse(config)).toMatchObject({
     stage: "production",
-    schedulesEnabled: false,
+    schedulesEnabled: true,
     alertNotificationChannels: inputs.alertChannels,
     secrets: [
       {

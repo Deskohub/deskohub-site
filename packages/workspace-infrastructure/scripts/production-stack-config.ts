@@ -321,7 +321,7 @@ export const productionStackConfig = Effect.fn("ProductionStackConfig.build")(
         queueMaxConcurrentDispatches: 1,
         queueMaxDispatchesPerSecond: 1,
       },
-      schedulesEnabled: false,
+      schedulesEnabled: true,
       alertNotificationChannels: inputs.alertChannels,
     };
     const backendConfig = inputs.cacheInvalidationEnabled

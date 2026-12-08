@@ -36,48 +36,6 @@
       ]
     }
   ],
-  "crons": [
-    {
-      "path": "/api/cron/workspace/reservation-holds",
-      "schedule": "0 0 * * *"
-    },
-    {
-      "path": "/api/cron/workspace/auth-cleanup",
-      "schedule": "17 3 * * *"
-    },
-    {
-      "path": "/api/cron/workspace/reservation-invitees",
-      "schedule": "47 * * * *"
-    },
-    {
-      "path": "/api/cron/workspace/reservation-invitee-notices",
-      "schedule": "* * * * *"
-    },
-    {
-      "path": "/api/cron/workspace/payment-refunds",
-      "schedule": "30 * * * *"
-    },
-    {
-      "path": "/api/cron/workspace/paid-fulfillment",
-      "schedule": "57 5 * * *"
-    },
-    {
-      "path": "/api/cron/workspace/pass-purchases",
-      "schedule": "*/10 * * * *"
-    },
-    {
-      "path": "/api/cron/workspace/email-automations",
-      "schedule": "*/15 * * * *"
-    },
-    {
-      "path": "/api/cron/workspace/posthog-email-deliveries",
-      "schedule": "*/15 * * * *"
-    },
-    {
-      "path": "/api/cron/workspace/contract-withdrawals",
-      "schedule": "*/10 * * * *"
-    }
-  ],
   "functions": {
     "app/api/queues/workspace/email-campaign-send/route.ts": {
       "experimentalTriggers": [

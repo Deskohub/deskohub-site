@@ -1,7 +1,8 @@
 /**
- * Minutes between email automation engine ticks. The Workspace cron runs the
- * engine on this cadence (its `vercel.json`, held to it by `vercel.test.ts`),
- * and a schedule fires only on the minutes it runs. Every tick wakes the
+ * Minutes between email automation engine ticks. Cloud Scheduler runs the
+ * engine on this cadence (`workspaceScheduleContracts` in
+ * `@deskohub/workspace-infrastructure`, held to it by its contract tests), and
+ * a schedule fires only on the minutes it runs. Every tick wakes the
  * production database, which suspends after five idle minutes, so a shorter
  * interval keeps it awake around the clock.
  */
