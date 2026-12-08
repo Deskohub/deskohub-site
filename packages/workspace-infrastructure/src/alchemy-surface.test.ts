@@ -27,6 +27,7 @@ import {
 } from "./config/stack-config.test-utils";
 import { workspaceQueueContracts } from "./contracts/queue-contracts";
 import { workspaceScheduleContracts } from "./contracts/schedule-contracts";
+import { alchemyStackCommand } from "./release/alchemy-service-apply";
 import { ReleaseServiceReadback } from "./release/release-platform";
 import { workersServing } from "./release/release-readback.test-utils";
 import { promote, settleApply, stage } from "./release/release-reconciler";
@@ -610,6 +611,65 @@ describe("Alchemy beta.87 surface", () => {
       WorkspaceSchedulerWorker: "https://webhooks.workspace.deskohub.cz",
       WorkspaceWebhooks: "https://webhooks.workspace.deskohub.cz",
     });
+  });
+
+  test("keeps exactly the release-owned resources out of the foundation apply", async () => {
+    const config: WorkspaceStackConfig = {
+      ...productionConfig,
+      webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+    };
+    const served = await evaluate(
+      declareWorkspaceServices(config, servingRecord(), now)
+    );
+    expect(served.exit._tag).toBe("Success");
+    const command = alchemyStackCommand(config, {
+      action: "deploy",
+      generation: null,
+      writer: Redacted.make("synthetic-writer"),
+      scope: "foundation",
+    });
+    if (command._tag !== "StandardCommand") {
+      throw new Error("expected an Alchemy CLI command");
+    }
+    const excluded = command.args.filter(
+      (_, index) => command.args[index - 1] === "--exclude"
+    );
+    expect(excluded.toSorted()).toEqual(
+      Object.keys(served.resources).toSorted()
+    );
+  });
+
+  test("a restore to a baseline without the webhooks service declares none of it", async () => {
+    const config: WorkspaceStackConfig = {
+      ...productionConfig,
+      webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+      secrets: [
+        ...productionConfig.secrets,
+        {
+          consumers: ["api", "webhooks"],
+          environmentVariable: "RESEND_WEBHOOK_SECRET",
+          secretId: "workspace-resend-webhook-secret",
+          version: "2",
+        },
+      ],
+    };
+    const served = await evaluate(
+      declareWorkspaceServices(config, servingRecord(), now, {
+        withoutWebhooks: true,
+      })
+    );
+    expect(served.exit._tag).toBe("Success");
+    const ids = Object.keys(served.resources);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "WorkspaceApi",
+        "WorkspaceTasksWorker",
+        "WorkspaceSchedulerWorker",
+        "SecretAccess-workspace-resend-webhook-secret-api",
+      ])
+    );
+    // No service, mapping or secret grant of the webhooks workload.
+    expect(ids.filter((id) => /Webhooks|-webhooks$/.test(id))).toEqual([]);
   });
 
   test("declares services only from the record at the fenced generation", async () => {

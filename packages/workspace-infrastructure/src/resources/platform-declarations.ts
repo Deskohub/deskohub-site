@@ -92,9 +92,12 @@ const serviceResourceName = (
 ) =>
   `projects/${config.projectId}/locations/${config.region}/services/${workloadServiceIds[workload]}`;
 
+/** The services callers reach through `roles/run.invoker`. */
+export type InvokerGatedWorkload = Exclude<WorkspaceWorkload, "webhooks">;
+
 export interface ServiceInvokerGrant {
   readonly id: string;
-  readonly workload: WorkspaceWorkload;
+  readonly workload: InvokerGatedWorkload;
   readonly props: MemberProps;
 }
 
@@ -111,7 +114,7 @@ export const serviceInvokerGrants = (
 ): ReadonlyArray<ServiceInvokerGrant> => {
   const invoker = (
     id: string,
-    workload: WorkspaceWorkload,
+    workload: InvokerGatedWorkload,
     serviceAccount: string
   ): ServiceInvokerGrant => ({
     id,

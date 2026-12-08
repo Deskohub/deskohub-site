@@ -68,8 +68,13 @@ export class ReleaseApplyNotObserved extends Data.TaggedError(
 )<{
   readonly intended: ReleaseId;
   readonly servingRevision: string | null;
-  /** What each release-owned service showed; a missing one reads all null. */
-  readonly observed: Readonly<Record<WorkspaceWorkload, TrafficReadback>>;
+  /**
+   * What each release-owned service showed; a missing one reads all null,
+   * and a service the apply removed on purpose is left out.
+   */
+  readonly observed: Readonly<
+    Partial<Record<WorkspaceWorkload, TrafficReadback>>
+  >;
 }> {}
 
 /** What the platform actually serves, read back after an apply. */
@@ -402,8 +407,12 @@ export interface SettleInput {
   readonly expectedGeneration: number;
   /** The API service's traffic. */
   readonly readback: TrafficReadback;
-  /** Each worker's traffic; workers run the serving release's image. */
-  readonly workers: Readonly<Record<ReleaseWorker, TrafficReadback>>;
+  /**
+   * Each worker's traffic; workers run the serving release's image. A
+   * restore to a baseline without the webhooks service leaves it out once
+   * the service is gone.
+   */
+  readonly workers: Readonly<Partial<Record<ReleaseWorker, TrafficReadback>>>;
   readonly now: DateTime.Utc;
 }
 

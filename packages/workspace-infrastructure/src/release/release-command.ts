@@ -106,6 +106,7 @@ const foundationCommand = Command.make("foundation", {}, () =>
 
 const Baseline = Schema.Struct({
   generation: Schema.Int,
+  webhooksPresent: Schema.Boolean,
   active: Schema.NullOr(
     Schema.Struct({
       releaseId: ReleaseId,

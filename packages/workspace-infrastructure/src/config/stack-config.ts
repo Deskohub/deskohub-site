@@ -168,10 +168,11 @@ export const GcpProjectNumber = Schema.String.check(
 export type GcpProjectNumber = typeof GcpProjectNumber.Type;
 
 /** A lowercase DNS hostname of at least three labels, without a port. */
+const subdomainPattern =
+  "(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,63}";
+
 export const WebhooksCustomDomain = Schema.String.check(
-  Schema.isPattern(
-    /^(?=.{1,64}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z]{2,63}$/
-  )
+  Schema.isPattern(new RegExp(`^(?=.{1,64}$)${subdomainPattern}$`))
 ).annotate({
   identifier: "WebhooksCustomDomain",
   description:
@@ -204,7 +205,7 @@ const BaseStackConfig = Schema.Struct({
    */
   webhooksOrigin: Schema.optionalKey(
     Schema.String.check(
-      Schema.isPattern(/^https:\/\/[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/)
+      Schema.isPattern(new RegExp(`^https://${subdomainPattern}$`))
     )
   ),
   capacity: WorkspaceCapacity,

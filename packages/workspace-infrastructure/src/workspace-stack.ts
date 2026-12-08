@@ -36,6 +36,7 @@ import { CloudRunDomainMapping } from "./resources/cloud-run-domain-mapping";
 import {
   alertPolicyDeclarations,
   artifactRepositoryProps,
+  type InvokerGatedWorkload,
   mobileUpdatesApiReadGrant,
   mobileUpdatesBucketProps,
   mobileUpdatesPublisherGrant,
@@ -208,7 +209,8 @@ export const declareWorkspaceServices = Effect.fn(
 )(function* (
   config: WorkspaceStackConfig,
   record: ReleaseRecord,
-  now: DateTime.Utc
+  now: DateTime.Utc,
+  options: { readonly withoutWebhooks: boolean } = { withoutWebhooks: false }
 ) {
   if (config.stage === "preview") {
     return yield* new PreviewServicesUnprotected();
@@ -218,7 +220,11 @@ export const declareWorkspaceServices = Effect.fn(
   if (api === undefined || serving === null) {
     return undefined;
   }
-  const grantDeclarations = secretAccessorGrants(config);
+  // A restore to a baseline from before the webhooks service removes it,
+  // its domain mapping and its secret grants again.
+  const grantDeclarations = secretAccessorGrants(config).filter(
+    (grant) => !(options.withoutWebhooks && grant.workload === "webhooks")
+  );
   const grants = new Map<string, IAM.Member>();
   for (const grant of grantDeclarations) {
     const member = yield* IAM.Member(grant.id, grant.props);
@@ -246,18 +252,20 @@ export const declareWorkspaceServices = Effect.fn(
     )
   );
 
-  const webhooks = yield* Run.Service(
-    "WorkspaceWebhooks",
-    withSecretGrants(
-      webhooksServiceProps(config, serving.imageDigest),
-      "webhooks",
-      grants
-    )
-  );
+  const webhooks = options.withoutWebhooks
+    ? undefined
+    : yield* Run.Service(
+        "WorkspaceWebhooks",
+        withSecretGrants(
+          webhooksServiceProps(config, serving.imageDigest),
+          "webhooks",
+          grants
+        )
+      );
   // Declared only once the deployer is a verified owner of the domain; the
   // mapping follows the service it routes to.
   const webhooksDomain =
-    config.webhooksCustomDomain === undefined
+    webhooks === undefined || config.webhooksCustomDomain === undefined
       ? undefined
       : yield* CloudRunDomainMapping("WebhooksDomainMapping", {
           project: config.projectId,
@@ -266,13 +274,13 @@ export const declareWorkspaceServices = Effect.fn(
           routeName: webhooks.serviceId,
         });
 
-  // Invoker grants name the declared services, so they follow them.
+  // Invoker grants name the declared services, so they follow them. The
+  // webhooks service has none: its invoker check is off instead.
   const services = {
     api: apiService,
     "tasks-worker": tasksWorker,
     "scheduler-worker": schedulerWorker,
-    webhooks,
-  } satisfies Record<WorkspaceWorkload, typeof apiService>;
+  } satisfies Record<InvokerGatedWorkload, typeof apiService>;
   for (const grant of serviceInvokerGrants(config)) {
     yield* IAM.Member(grant.id, {
       ...grant.props,
@@ -286,7 +294,7 @@ export const declareWorkspaceServices = Effect.fn(
     apiLatestReadyRevision: apiService.latestReadyRevision,
     tasksWorkerUri: tasksWorker.uri,
     schedulerWorkerUri: schedulerWorker.uri,
-    webhooksUri: webhooks.uri,
+    webhooksUri: webhooks?.uri,
     // The DNS records the domain's owner must create for the mapping.
     webhooksDnsRecords: webhooksDomain?.resourceRecords,
   };
@@ -298,6 +306,8 @@ export interface StackRun {
   /** Set only by a fenced release apply; null for a plain run. */
   readonly generation: number | null;
   readonly restoreAbsence?: boolean;
+  /** A restore to a baseline that served without the webhooks service. */
+  readonly withoutWebhooks?: boolean;
 }
 
 /**
@@ -347,5 +357,10 @@ export const declareRecordedWorkspaceServices = Effect.fn(
   yield* requireRecordNamesApiRevisions(record);
   // A plan previews the template decision its deploy would persist.
   const declared = yield* stackRunRecord(config, record, held.lock.operation);
-  return yield* declareWorkspaceServices(config, declared, yield* DateTime.now);
+  return yield* declareWorkspaceServices(
+    config,
+    declared,
+    yield* DateTime.now,
+    { withoutWebhooks: run.withoutWebhooks === true }
+  );
 });

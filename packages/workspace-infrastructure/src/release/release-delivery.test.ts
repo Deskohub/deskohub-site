@@ -126,6 +126,8 @@ interface CloudRunFaults {
   failedTemplate?: boolean;
   /** The stack config the apply declares from, after a config change. */
   config?: WorkspaceStackConfig;
+  /** No webhooks service exists, as in a stack from before it. */
+  webhooksAbsent?: boolean;
 }
 
 /**
@@ -267,6 +269,11 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
               (record.pendingApply?.target ?? record.active)?.imageDigest ??
               null;
           }
+          // A full apply creates the webhooks service, or removes it when
+          // the restore's baseline had none.
+          if (request.scope !== "candidate") {
+            faults.webhooksAbsent = request.withoutWebhooks === true;
+          }
           const declared = (props.traffic ?? []).map((entry) => ({
             revision: entry.revision ?? "",
             percent: entry.percent ?? 0,
@@ -338,6 +345,9 @@ const makeFakeCloudRun = (options: FakeCloudRunOptions = {}) =>
     const readback = ReleaseServiceReadback.of({
       service: (workload) =>
         Effect.sync(() => {
+          if (workload === "webhooks" && faults.webhooksAbsent) {
+            return null;
+          }
           if (workload !== "api") {
             if (missingWorkerReads > 0) {
               missingWorkerReads -= 1;
@@ -2257,6 +2267,59 @@ describe("coordinated release", () => {
         );
         const restored = yield* provide(releaseBaseline);
         expect(restored.active?.releaseId).toBe(baseline.active?.releaseId);
+      })
+    );
+  });
+
+  test("creates the webhooks service at cutover and a restore to a baseline without it removes it", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { provide, faults } = yield* setup();
+        yield* provide(
+          deliverRelease(
+            sandboxConfig,
+            { sha: shaA, imageDigest: digestA },
+            policy
+          )
+        );
+        // The live stack predates the webhooks service.
+        faults.webhooksAbsent = true;
+        const baseline = yield* provide(releaseBaseline);
+        expect(baseline.webhooksPresent).toBe(false);
+        expect(baseline.active?.imageDigest).toBe(digestA);
+        const staged = yield* provide(
+          stageRelease(
+            sandboxConfig,
+            {
+              sha: shaB,
+              imageDigest: digestB,
+              expectedGeneration: baseline.generation,
+            },
+            policy
+          )
+        );
+        // Staging the candidate leaves the webhooks service uncreated.
+        expect(faults.webhooksAbsent).toBe(true);
+        yield* provide(
+          promoteRelease(
+            sandboxConfig,
+            {
+              releaseId: staged.releaseId,
+              expectedGeneration: staged.generation,
+            },
+            policy
+          )
+        );
+        const promoted = yield* provide(releaseBaseline);
+        expect(promoted.webhooksPresent).toBe(true);
+        expect(promoted.active?.imageDigest).toBe(digestB);
+
+        yield* provide(
+          restoreCoordinatedRelease(sandboxConfig, { baseline, staged }, policy)
+        );
+        const restored = yield* provide(releaseBaseline);
+        expect(restored.active?.releaseId).toBe(baseline.active?.releaseId);
+        expect(restored.webhooksPresent).toBe(false);
       })
     );
   });

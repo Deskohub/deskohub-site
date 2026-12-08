@@ -14,6 +14,7 @@ import {
   commandServiceApply,
   releaseApplyGenerationVariable,
   releaseRestoreAbsenceVariable,
+  releaseWithoutWebhooksVariable,
   releaseWriterVariable,
 } from "./alchemy-service-apply";
 import {
@@ -106,6 +107,22 @@ describe("alchemy service apply", () => {
     expect(
       candidate.options.env?.[releaseRestoreAbsenceVariable]
     ).toBeUndefined();
+  });
+
+  test("tells the stack to leave the webhooks service out only when asked", () => {
+    const declared = (withoutWebhooks?: boolean) => {
+      const command = alchemyStackCommand(productionConfig, {
+        ...fenced(9),
+        withoutWebhooks,
+      });
+      if (command._tag !== "StandardCommand") {
+        throw new Error("expected an Alchemy CLI command");
+      }
+      return command.options.env?.[releaseWithoutWebhooksVariable];
+    };
+    expect(declared(true)).toBe("true");
+    expect(declared(false)).toBeUndefined();
+    expect(declared()).toBeUndefined();
   });
 
   test("runs the installed CLI on the config's own stage", () => {
