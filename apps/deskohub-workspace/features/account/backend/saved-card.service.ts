@@ -7,6 +7,11 @@ import { WorkspaceNexiLayer } from "@/shared/backend/config/nexi.config";
 import { CustomerAccountSections } from "./customer-account-sections";
 
 export {
+  decodeNexiWebhookNotification,
+  NexiContractIdSchema,
+  NexiOrderIdSchema,
+} from "@deskohub/nexi";
+export {
   SavedCardError,
   savedCardCancelPath,
   savedCardNotificationPath,

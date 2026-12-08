@@ -1,11 +1,11 @@
 "use server";
 
-import { NexiContractIdSchema } from "@deskohub/nexi";
 import { Effect, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import {
+  NexiContractIdSchema,
   SavedCardError,
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";

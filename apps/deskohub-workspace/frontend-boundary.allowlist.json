@@ -129,6 +129,7 @@
   "features/account/backend/linked-customer-account.ts",
   "features/account/backend/profile-completion.ts",
   "features/account/backend/reservation-author-directory.service.ts",
+  "features/account/backend/saved-card.service.ts",
   "features/account/backend/saved-locale-preference.test-utils.ts",
   "features/account/backend/signup-referral.ts",
   "features/account/backend/verified-customer-session.ts",
