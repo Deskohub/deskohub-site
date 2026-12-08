@@ -3,7 +3,7 @@ export const title = "Production deployment and rollback";
 const labels = {
   prepare: "Prepare candidates and record baselines",
   migrate: "Run production migrations",
-  stageVercel: "Probe staged Vercel and check crons",
+  stageVercel: "Probe staged Vercel readiness",
   promoteGCP: "Promote Cloud Run and update workers",
   checkGCP: "Check promoted Cloud Run health",
   promoteVercel: "Promote Vercel",
