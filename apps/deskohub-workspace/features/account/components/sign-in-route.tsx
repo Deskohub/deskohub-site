@@ -2,8 +2,8 @@ import { connection } from "next/server";
 import { continueEntryPackGiftSignIn } from "@/features/account/actions/continue-entry-pack-gift-sign-in";
 import { SignInCard } from "@/features/account/components/sign-in-card";
 import {
+  parseSignInNotice,
   parseSignInPurpose,
-  signInNoLongerWaitingNotice,
   signInNoticeParam,
   signInPurposeParam,
   signInReturnParam,
@@ -44,7 +44,8 @@ export async function SignInRouteCard({
     <SignInCard
       locale={locale}
       noLongerWaiting={
-        getSearchParam(query, signInNoticeParam) === signInNoLongerWaitingNotice
+        parseSignInNotice(getSearchParam(query, signInNoticeParam)) ===
+        "no-longer-waiting"
       }
       passkeysEnabled={passkeysEnabled}
       purpose={parseSignInPurpose(getSearchParam(query, signInPurposeParam))}
