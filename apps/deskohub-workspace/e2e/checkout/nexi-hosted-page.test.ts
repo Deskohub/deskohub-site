@@ -116,8 +116,22 @@ test("matches Nexi controls by role and accessible name, not substrings", () => 
     findNexiControl(parseNexiSnapshot('- button "Confirm" [ref=e10]'), "pay")
   ).toEqual({ enabled: true, ref: "e10" });
   expect(
+    findNexiControl(parseNexiSnapshot('- button "Conferma" [ref=e12]'), "pay")
+  ).toEqual({ enabled: true, ref: "e12" });
+  expect(
     findNexiControl(parseNexiSnapshot('- button "Verify" [ref=e11]'), "pay")
   ).toEqual({ enabled: true, ref: "e11" });
+  expect(
+    findNexiControl(parseNexiSnapshot('- button "Verifica" [ref=e13]'), "pay")
+  ).toEqual({ enabled: true, ref: "e13" });
+  expect(
+    findNexiControl(
+      parseNexiSnapshot(
+        '- button "Unverified" [ref=e14]\n- button "Reconfirm" [ref=e15]'
+      ),
+      "pay"
+    )
+  ).toBeUndefined();
   expect(
     findNexiControl(
       parseNexiSnapshot(

@@ -126,6 +126,25 @@ test("the actual ownership reader requires complete case, owner, run and pre-cre
       (await readRunOwnership(environment, directory)).intents
     ).toHaveLength(1);
 
+    // Mock payment mode skips account-saved-payment-card, so its journals
+    // are not required when WORKSPACE_E2E_PAYMENT_PROVIDER is "mock".
+    const mockEnvironment = makeTestE2EEnvironment({
+      GITHUB_RUN_ID: "12345",
+      GITHUB_RUN_ATTEMPT: "1",
+      TARGET_SHA: "a".repeat(40),
+      WORKSPACE_E2E_PAYMENT_PROVIDER: "mock",
+    });
+    await rm(
+      join(directory, "account-journals/account-saved-payment-card.json")
+    );
+    await rm(
+      join(directory, "cleanup-journals/account-saved-payment-card.json")
+    );
+    expect(
+      (await readRunOwnership(mockEnvironment, directory)).intents
+    ).toHaveLength(1);
+    await rejected();
+
     // Scoped runs only require journals for the selected flows.
     const scopedEnvironment = makeTestE2EEnvironment({
       GITHUB_RUN_ID: "12345",

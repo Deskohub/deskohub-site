@@ -289,6 +289,11 @@ export const classifyNexiHostedPage = (
 
 // States the provider will not leave on its own; waiting longer only hides the
 // provider failure behind a generic timeout.
+export const isNexiHostedPaymentUrl = (url: string): boolean =>
+  url.includes("nexigroup.com") ||
+  url.includes("/hpp/nexi/") ||
+  url.includes("/phoenix-0.0/");
+
 export const isTerminalNexiHostedPageState = (state: NexiHostedPageState) =>
   state.kind === "provider-error-page" ||
   state.kind === "provider-failure-page" ||
