@@ -22,6 +22,7 @@
     "effect": "4.1.4"
   },
   "devDependencies": {
+    "@deskohub/dotypos": "workspace:*",
     "typescript": "npm:@typescript/typescript6@6.0.2"
   }
 }
