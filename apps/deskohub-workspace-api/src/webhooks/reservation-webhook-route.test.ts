@@ -1,6 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
 import { ReservationAccessStorageError } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.repository";
-import { Cause, ConfigProvider, Effect, Exit, Layer } from "effect";
+import { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
+import {
+  Cause,
+  ConfigProvider,
+  type Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+} from "effect";
 import { call, disposeServers, serve } from "../worker-route.test-utils";
 import {
   ReservationAccessReconciler,
@@ -13,13 +22,18 @@ const path = "/webhooks/reservation";
 
 /** Ids whose reconciliation finished, in completion order. */
 const reconciled: string[] = [];
+/** Whether each reconciliation could queue the website's cache refresh. */
+const invalidations: boolean[] = [];
 const failing = new Set<string>();
+let reconcileDelay: Duration.Input = "5 millis";
 
 const reconciler = Layer.succeed(ReservationAccessReconciler, {
   reconcile: (id) =>
-    Effect.sleep("5 millis").pipe(
-      Effect.andThen(
-        failing.has(id)
+    Effect.sleep(reconcileDelay).pipe(
+      Effect.andThen(Effect.serviceOption(CacheInvalidation)),
+      Effect.flatMap((cache) => {
+        invalidations.push(Option.isSome(cache));
+        return failing.has(id)
           ? Effect.fail(
               new ReservationAccessStorageError({
                 operation: "load",
@@ -28,24 +42,32 @@ const reconciler = Layer.succeed(ReservationAccessReconciler, {
             )
           : Effect.sync(() => {
               reconciled.push(id);
-            })
-      )
+            });
+      })
     ),
+});
+
+const cacheInvalidation = Layer.succeed(CacheInvalidation, {
+  invalidate: () => Effect.void,
 });
 
 const deliver = (
   query: string,
   body = '[{"reservationid":123}]',
-  env: Record<string, string> = environment
+  env: Record<string, string> = environment,
+  init: RequestInit = {}
 ) =>
-  call(`${path}${query}`, serve(reservationWebhookRoutes(reconciler), env), {
-    method: "POST",
-    body,
-  });
+  call(
+    `${path}${query}`,
+    serve(reservationWebhookRoutes(reconciler, cacheInvalidation), env),
+    { method: "POST", body, ...init }
+  );
 
 afterEach(async () => {
   reconciled.length = 0;
+  invalidations.length = 0;
   failing.clear();
+  reconcileDelay = "5 millis";
   await disposeServers();
 });
 
@@ -58,6 +80,44 @@ test("reconciles each named id before it answers 202", async () => {
   expect(response.status).toBe(202);
   expect(await response.text()).toBe("");
   expect(reconciled.toSorted()).toEqual(["123", "9223372036854775807"]);
+  expect(invalidations).toEqual([true, true]);
+});
+
+test("finishes every id when the caller hangs up", async () => {
+  reconcileDelay = "50 millis";
+  const caller = new AbortController();
+  const response = deliver(
+    `?secret=${secret}`,
+    '[{"reservationid":123}]',
+    environment,
+    { signal: caller.signal }
+  );
+  await Bun.sleep(10);
+  caller.abort();
+  await response.catch(() => undefined);
+  await Bun.sleep(80);
+
+  expect(reconciled).toEqual(["123"]);
+});
+
+test("answers 500 when the reconciler cannot be built", async () => {
+  const response = await call(
+    `${path}?secret=${secret}`,
+    serve(
+      reservationWebhookRoutes(
+        Layer.effect(
+          ReservationAccessReconciler,
+          Effect.fail("synthetic missing configuration")
+        ),
+        cacheInvalidation
+      ),
+      environment
+    ),
+    { method: "POST", body: '[{"reservationid":123}]' }
+  );
+
+  expect(response.status).toBe(500);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
 });
 
 test("answers 202 when one id's reconciliation fails", async () => {

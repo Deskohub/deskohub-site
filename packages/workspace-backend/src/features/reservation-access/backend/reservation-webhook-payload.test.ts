@@ -29,6 +29,14 @@ test("deduplicates exponent and decimal spellings without rounding ids", () => {
   ]);
 });
 
+test("bounds a quoted id like a numeric one", () => {
+  expect(
+    ids(
+      '[{"reservationid":"9223372036854775807"},{"reservationid":" 123 "},{"reservationid":123}]'
+    )
+  ).toEqual(["9223372036854775807", "123"]);
+});
+
 test.each([
   "",
   "not json",
@@ -39,6 +47,8 @@ test.each([
   '[{"reservationid":1.01e1}]',
   '[{"reservationid":9.223372036854775808e18}]',
   '[{"reservationid":1e9999}]',
+  '[{"reservationid":"9223372036854775808"}]',
+  '[{"reservationid":"1e3"}]',
 ])("rejects a body that names no valid id list (%s)", (body) => {
   expect(Result.isFailure(decodeReservationWebhookIds(body))).toBe(true);
 });

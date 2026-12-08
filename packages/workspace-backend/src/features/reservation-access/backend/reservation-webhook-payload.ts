@@ -9,17 +9,6 @@ export class ReservationWebhookPayloadInvalid extends Data.TaggedError(
   "ReservationWebhookPayloadInvalid"
 ) {}
 
-const reservationIdPattern = /^-?\d{1,19}$/;
-const decodePayload = Schema.decodeUnknownResult(
-  Schema.NonEmptyArray(
-    Schema.Struct({
-      reservationid: DotyposReservationIdSchema.check(
-        Schema.isPattern(reservationIdPattern)
-      ),
-    })
-  )
-);
-
 const jsonNumberPattern = /^(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
 
 /** The exact signed 64-bit digits of a JSON number token, if it is one. */
@@ -47,6 +36,19 @@ const normalizeReservationId = (token: string) => {
   if (magnitude.length === 19 && magnitude > maxMagnitude) return;
   return sign + magnitude;
 };
+
+const reservationIdPattern = /^-?\d{1,19}$/;
+const decodePayload = Schema.decodeUnknownResult(
+  Schema.NonEmptyArray(
+    Schema.Struct({
+      reservationid: DotyposReservationIdSchema.check(
+        Schema.isPattern(reservationIdPattern),
+        // A quoted id gets the same signed 64-bit bound as a numeric one.
+        Schema.makeFilter((id) => normalizeReservationId(id) !== undefined)
+      ),
+    })
+  )
+);
 
 /**
  * The distinct reservation ids a Dotypos reservation webhook body names.

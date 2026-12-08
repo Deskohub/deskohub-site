@@ -5,6 +5,7 @@ import { ReservationAccessRepository } from "@deskohub/workspace-backend/feature
 import { ReservationAccessService } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
 import { decodeReservationWebhookIds } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-webhook-payload";
 import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backend/config/dotypos.config";
+import type { CacheInvalidation } from "@deskohub/workspace-backend/shared/cache-invalidation";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
 import {
@@ -37,9 +38,9 @@ export class ReservationAccessReconciler extends Context.Service<
   }
 >()("deskohub-workspace-api/webhooks/ReservationAccessReconciler") {
   /**
-   * The deployment's services, as the Next route provides them. Fulfillment
-   * queues the website's cache refresh for each Dotypos reservation write.
-   * Each config is read when a request builds the layer, never at startup.
+   * Over the deployment's database, Dotypos, Igloohome and paid fulfillment,
+   * as the Next route composes them. Each config is read when a request
+   * builds the layer, never at startup.
    */
   static Live = Layer.effect(
     this,
@@ -56,11 +57,7 @@ export class ReservationAccessReconciler extends Context.Service<
         ReservationAccessRepository.WithSecureRandom,
         WorkspaceDotyposLayer,
         WorkerReservationFulfillmentLive
-      ).pipe(
-        Layer.provideMerge(
-          Layer.merge(WorkspaceDatabase.Default, WorkerCacheInvalidation)
-        )
-      )
+      ).pipe(Layer.provideMerge(WorkspaceDatabase.Default))
     )
   );
 }
@@ -97,13 +94,18 @@ const reconcileEach = (ids: ReadonlySet<DotyposReservationId>) =>
  * `POST /webhooks/reservation`: Dotypos reports changed reservations. The
  * caller proves itself with the configured `?secret=`; without one configured
  * every delivery is refused. A valid id list answers 202 once each id's access
- * grant is reconciled.
+ * grant is reconciled. Each Dotypos reservation write during reconciliation
+ * queues the website's cache refresh through `cacheInvalidation`.
  */
 export const reservationWebhookRoutes = (
   reconciler: Layer.Layer<
     ReservationAccessReconciler,
     unknown
-  > = ReservationAccessReconciler.Live
+  > = ReservationAccessReconciler.Live,
+  cacheInvalidation: Layer.Layer<
+    CacheInvalidation,
+    unknown
+  > = WorkerCacheInvalidation
 ) =>
   Layer.unwrap(
     Effect.map(ConfigProvider.ConfigProvider, (configProvider) =>
@@ -113,7 +115,10 @@ export const reservationWebhookRoutes = (
         operation: "dotyposReservationWebhook",
         failureMessage: "Failed to process reservation webhook",
         handle: (request) =>
-          handleDelivery(request, reconciler).pipe(
+          handleDelivery(
+            request,
+            Layer.merge(reconciler, cacheInvalidation)
+          ).pipe(
             Effect.provideService(ConfigProvider.ConfigProvider, configProvider)
           ),
       })
@@ -122,7 +127,10 @@ export const reservationWebhookRoutes = (
 
 const handleDelivery = Effect.fnUntraced(function* (
   request: Request,
-  reconciler: Layer.Layer<ReservationAccessReconciler, unknown>
+  services: Layer.Layer<
+    ReservationAccessReconciler | CacheInvalidation,
+    unknown
+  >
 ) {
   const secret = yield* configuredSecret;
   const provided = new URL(request.url).searchParams.get("secret");
@@ -138,6 +146,10 @@ const handleDelivery = Effect.fnUntraced(function* (
   const ids = decodeReservationWebhookIds(body);
   if (Result.isFailure(ids)) return respond(400);
 
-  yield* reconcileEach(ids.success).pipe(Effect.provide(reconciler));
+  // Finish every id even when the caller hangs up: an interrupted grant
+  // issuance or fulfillment would wait for the next delivery.
+  yield* Effect.uninterruptible(
+    reconcileEach(ids.success).pipe(Effect.provide(services))
+  );
   return respond(202);
 });
