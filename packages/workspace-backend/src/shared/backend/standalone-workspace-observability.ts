@@ -29,13 +29,23 @@ export const setStandaloneWorkspaceObservability = (
   processGlobals[standaloneObservabilityKey] = layer;
 };
 
+const defaultStandaloneObservability: Layer.Layer<never> = Layer.merge(
+  WorkspaceLoggerLive,
+  WorkspaceClockLive
+);
+
+/**
+ * The observability the process set, or the censoring logfmt logger: the
+ * same layer until the process sets another.
+ */
+export const currentStandaloneObservability = (): Layer.Layer<never> => {
+  const processGlobals: GlobalWithStandaloneObservability = globalThis;
+  return (
+    processGlobals[standaloneObservabilityKey] ?? defaultStandaloneObservability
+  );
+};
+
 /** The observability the process set, or the censoring logfmt logger. */
 export const StandaloneObservabilityLive: Layer.Layer<never> = Layer.unwrap(
-  Effect.sync(() => {
-    const processGlobals: GlobalWithStandaloneObservability = globalThis;
-    return (
-      processGlobals[standaloneObservabilityKey] ??
-      Layer.merge(WorkspaceLoggerLive, WorkspaceClockLive)
-    );
-  })
+  Effect.sync(currentStandaloneObservability)
 );

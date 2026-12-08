@@ -3,8 +3,21 @@ import type { PoolConfig } from "pg";
 
 export type DatabasePoolTimeouts = Pick<
   PoolConfig,
-  "connectionTimeoutMillis" | "query_timeout" | "statement_timeout"
+  | "connectionTimeoutMillis"
+  | "idleTimeoutMillis"
+  | "query_timeout"
+  | "statement_timeout"
 >;
+
+/**
+ * How long a released connection stays open. The native pool's reaper closes
+ * it between one and two of these after release; Vercel keeps a function
+ * instance awake for `databaseIdleCloseMillis` after each release so that it
+ * happens before the instance suspends.
+ */
+export const databaseIdleTimeout = Duration.seconds(5);
+export const databaseIdleCloseMillis =
+  2 * Duration.toMillis(databaseIdleTimeout);
 
 const queryTimeoutMillis = 10_000;
 const statementTimeoutMillis = 10_000;
@@ -15,6 +28,7 @@ const connectTimeoutMillis =
 /** Better Auth's `pg.Pool` and raw test pools. */
 export const databasePoolTimeouts = {
   connectionTimeoutMillis: connectTimeoutMillis,
+  idleTimeoutMillis: Duration.toMillis(databaseIdleTimeout),
   query_timeout: queryTimeoutMillis,
   statement_timeout: statementTimeoutMillis,
 } satisfies DatabasePoolTimeouts;
@@ -30,13 +44,3 @@ export const databaseTimeouts = {
   connect: Duration.millis(connectTimeoutMillis),
   statement: Duration.millis(statementTimeoutMillis),
 } as const;
-
-/**
- * How long a released connection stays open. The native pool's reaper closes
- * it between one and two of these after release; Vercel keeps a function
- * instance awake for `databaseIdleCloseMillis` after each release so that it
- * happens before the instance suspends.
- */
-export const databaseIdleTimeout = Duration.seconds(5);
-export const databaseIdleCloseMillis =
-  2 * Duration.toMillis(databaseIdleTimeout);
