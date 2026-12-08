@@ -3,6 +3,7 @@ import {
   classifyNexiFailureStatus,
   getNexiPaymentMetadata,
   isDeclinedNexiPaymentOperation,
+  isNexiRequestRejection,
   NexiCorrelationIdSchema,
   NexiCurrencySchema,
   NexiCustomerReferenceSchema,
@@ -80,15 +81,7 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
                 hostedPage,
               })),
               Effect.mapError((cause) => {
-                const status =
-                  cause._tag === "ExternalAPIError"
-                    ? cause.statusCode
-                    : undefined;
-                const rejected =
-                  status !== undefined &&
-                  status >= 400 &&
-                  status < 500 &&
-                  ![408, 409, 421, 425, 429].includes(status);
+                const rejected = isNexiRequestRejection(cause);
                 const requestNotSent =
                   cause._tag === "NetworkError" && cause.requestNotSent;
                 return new PaymentProviderError({

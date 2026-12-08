@@ -2,7 +2,11 @@ export { getNexiRequestWorstCaseDuration } from "./backend/request-policy";
 export { NexiService } from "./backend/service";
 export type { NexiRuntimeConfigObj } from "./config";
 export { NexiRuntimeConfig } from "./config";
-export { ExternalAPIError, NetworkError } from "./errors";
+export {
+  ExternalAPIError,
+  isNexiRequestRejection,
+  NetworkError,
+} from "./errors";
 export {
   isDeclinedNexiPaymentOperation,
   isFailedNexiPaymentOperation,
