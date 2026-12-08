@@ -356,6 +356,32 @@ describe("saved-card actions in another locale", () => {
     });
   });
 
+  test("word an enrollment refusal in the page's locale", async () => {
+    request.setReferer("https://deskohub.test/cs-CZ/account");
+    standing = testPeekedStandings["signed out"];
+
+    expect(await startSavedCardEnrollment({})).toEqual({
+      serverError: m.accountSessionExpired({}, cs),
+    });
+  });
+
+  test("word a saved-card failure in the page's locale", async () => {
+    request.setReferer("https://deskohub.test/cs-CZ/account");
+    startEnrollment.mockImplementation(() =>
+      Effect.fail(new SavedCardError({ code: "enrollment_limit" }))
+    );
+    removeCard.mockImplementation(() =>
+      Effect.fail(new SavedCardError({ code: "unavailable" }))
+    );
+
+    expect(await startSavedCardEnrollment({})).toEqual({
+      serverError: m.accountSavedCardEnrollmentLimit({}, cs),
+    });
+    expect(await removeSavedCard({ contractId })).toEqual({
+      serverError: m.accountSavedCardRemovalRetry({}, cs),
+    });
+  });
+
   test("revalidate the page locale's account path", async () => {
     request.setReferer("https://deskohub.test/cs-CZ/account");
 
