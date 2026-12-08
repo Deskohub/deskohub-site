@@ -252,7 +252,7 @@ HoldCleanup ==
 \* (reservation/backend/workspace-reservation.repository.ts) first locks the
 \* order's open late_payment_recoveries rows (lockRecoveriesForCancellation in
 \* repositories/late-payment-recovery.repository.ts). A processing row makes
-\* cancel refuse with late_payment_recovery_processing, force or not. Otherwise
+\* cancel refuse with late_payment_recovery_in_progress, force or not. Otherwise
 \* refundRecoveriesForCancellation settles every pending row as
 \* refund_required in the same transaction. A task still queued for that row
 \* only replays its outcome, which the model leaves out.

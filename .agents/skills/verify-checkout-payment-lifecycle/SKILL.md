@@ -1,6 +1,6 @@
 ---
 name: verify-checkout-payment-lifecycle
-description: Workspace checkout public payment window, Nexi card retry, try payment again, hold cleanup, expirePublicPaymentWindow, markPaid, late-payment recovery, Cloud Tasks duplicate task name, operator cancel and force-cancel, late_payment_recovery_processing, refund, TLA+, TLC, statechart.
+description: Workspace checkout public payment window, Nexi card retry, try payment again, hold cleanup, expirePublicPaymentWindow, markPaid, late-payment recovery, Cloud Tasks duplicate task name, operator cancel and force-cancel, late_payment_recovery_in_progress, refund, TLA+, TLC, statechart.
 ---
 
 # Verify checkout payments, holds and late-payment recovery
@@ -19,7 +19,7 @@ Use /statechart to read each shortest counterexample in plain words and to regen
 
 ## Coverage
 
-Code sync commit `c1e9f6a6a86e7eb6b73c276efdb507d235f51e29`.
+Code sync commit `c583005949b71389c1d051018276e999a9413a3a`.
 
 Paths are under `packages/workspace-backend/src/` unless they start with `apps/`.
 
