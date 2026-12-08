@@ -1452,6 +1452,7 @@ const webhooksUrl = fakeServiceUrl("workspace-webhooks");
 const serviceAccount = (name: string) =>
   [name, `${projectId}.iam.gserviceaccount.com`].join("@");
 const deployer = serviceAccount("workspace-deployer");
+const webhooksRuntime = `serviceAccount:${serviceAccount("workspace-webhooks")}`;
 
 const seedServices = (fakes: ProofFakes) =>
   seed(fakes, {
@@ -1669,6 +1670,11 @@ describe("private access", () => {
     JSON.stringify({
       bindings: [{ role: "roles/run.invoker", members }],
     });
+  const grant = (
+    role: string,
+    members: ReadonlyArray<string>,
+    condition?: { readonly expression: string }
+  ) => JSON.stringify({ bindings: [{ role, members, condition }] });
   const status = (pattern: string, code: string): FakeRule => ({
     tool: "curl",
     pattern,
@@ -1723,6 +1729,19 @@ describe("private access", () => {
     },
     {
       tool: "gcloud",
+      pattern: "^tasks queues get-iam-policy workspace-[a-z-]+-r111-1 ",
+      stdout: grant("roles/cloudtasks.enqueuer", [webhooksRuntime]),
+    },
+    {
+      tool: "gcloud",
+      pattern: `^iam service-accounts get-iam-policy ${serviceAccount("workspace-tasks-invoker")} `,
+      stdout: grant("roles/iam.serviceAccountUser", [
+        `serviceAccount:${serviceAccount("workspace-api")}`,
+        webhooksRuntime,
+      ]),
+    },
+    {
+      tool: "gcloud",
       pattern: "^projects get-iam-policy ",
       stdout: JSON.stringify({
         bindings: [
@@ -1731,9 +1750,13 @@ describe("private access", () => {
       }),
     },
   ];
-  const access = (overrides: ReadonlyArray<FakeRule> = []) =>
+  const access = (
+    overrides: ReadonlyArray<FakeRule> = [],
+    files: Record<string, string> = {}
+  ) =>
     withProofFakes({ rules: [...overrides, ...baseRules] }, (fakes) => {
       seedServices(fakes);
+      seed(fakes, { "proof-run.env": "QUEUE_SUFFIX=r111-1\n", ...files });
       return {
         ...runPhase(fakes, "private-access", {
           GCP_SANDBOX_DEPLOY_SA: deployer,
@@ -1765,6 +1788,42 @@ describe("private access", () => {
     // The public webhooks service answers its health check to anyone.
     expect(calls).toContain(
       `curl -sS -o /dev/null -w %{http_code} --max-time 20 -X GET ${webhooksUrl}/health`
+    );
+    // It may publish to its suffixed queues; the sandbox names no frontend
+    // origin, so it has no cache-invalidation queue.
+    for (const queue of ["paid-fulfillment", "late-payment-recovery"]) {
+      expect(calls).toContainEqual(
+        expect.stringMatching(
+          new RegExp(
+            `^gcloud tasks queues get-iam-policy workspace-${queue}-r111-1 `
+          )
+        )
+      );
+    }
+    expect(calls).not.toContainEqual(
+      expect.stringContaining("workspace-cache-invalidation")
+    );
+  });
+
+  test("checks the cache-invalidation queue when the stack names a frontend origin", () => {
+    const { exitCode, output } = access(
+      [
+        {
+          tool: "gcloud",
+          pattern:
+            "^tasks queues get-iam-policy workspace-cache-invalidation-r111-1 ",
+          stdout: grant("roles/cloudtasks.enqueuer", []),
+        },
+      ],
+      {
+        "stack-config.json": JSON.stringify({
+          cacheInvalidationFrontendOrigin: "https://frontend.example",
+        }),
+      }
+    );
+    expect(exitCode).toBe(1);
+    expect(output).toContain(
+      "workspace-webhooks cannot publish to workspace-cache-invalidation-r111-1"
     );
   });
 
@@ -1894,6 +1953,47 @@ describe("private access", () => {
           stdout: policy([`serviceAccount:${deployer}`]),
         },
         "workspace-webhooks does not grant roles/run.invoker unconditionally to exactly []",
+      ],
+      [
+        {
+          tool: "gcloud",
+          pattern:
+            "^tasks queues get-iam-policy workspace-paid-fulfillment-r111-1 ",
+          stdout: grant("roles/cloudtasks.enqueuer", [
+            `serviceAccount:${serviceAccount("workspace-api")}`,
+          ]),
+        },
+        "workspace-webhooks cannot publish to workspace-paid-fulfillment-r111-1",
+      ],
+      [
+        {
+          tool: "gcloud",
+          pattern:
+            "^tasks queues get-iam-policy workspace-late-payment-recovery-r111-1 ",
+          stdout: grant("roles/cloudtasks.enqueuer", [webhooksRuntime], {
+            expression: "request.time < timestamp('2000-01-01T00:00:00Z')",
+          }),
+        },
+        "workspace-webhooks cannot publish to workspace-late-payment-recovery-r111-1",
+      ],
+      [
+        {
+          tool: "gcloud",
+          pattern:
+            "^tasks queues get-iam-policy workspace-paid-fulfillment-r111-1 ",
+          exit: 1,
+        },
+        "the IAM policy of queue workspace-paid-fulfillment-r111-1 is unreadable",
+      ],
+      [
+        {
+          tool: "gcloud",
+          pattern: "^iam service-accounts get-iam-policy ",
+          stdout: grant("roles/iam.serviceAccountUser", [
+            `serviceAccount:${serviceAccount("workspace-api")}`,
+          ]),
+        },
+        "workspace-webhooks cannot publish tasks as workspace-tasks-invoker@",
       ],
       [
         {

@@ -113,6 +113,8 @@ mobile_updates_bucket="${project_id}-mobile-updates"
 frontend_invoker="workspace-frontend-preview@${project_id}.iam.gserviceaccount.com"
 tasks_invoker="workspace-tasks-invoker@${project_id}.iam.gserviceaccount.com"
 scheduler_invoker="workspace-scheduler-invoker@${project_id}.iam.gserviceaccount.com"
+# The webhooks runtime account publishes Cloud Tasks as the tasks invoker.
+webhooks_runtime="workspace-webhooks@${project_id}.iam.gserviceaccount.com"
 # The worker probe's queue contract and the sandbox-only paused job, each
 # suffixed with the run's queue suffix.
 proof_queue=workspace-paid-fulfillment
@@ -1130,6 +1132,46 @@ expect_project_iam_private() {
   echo "the project grants no project-wide invoker or public member"
 }
 
+# The webhooks service may publish its Cloud Tasks: the stack grants its
+# runtime account roles/cloudtasks.enqueuer on each queue it produces to,
+# with the run's suffix (cache invalidation only when the stack names a
+# frontend origin), and roles/iam.serviceAccountUser on the tasks invoker
+# the tasks run as. A refused publish would refuse a payment delivery.
+expect_webhooks_publisher() {
+  load_proof_run_file
+  [[ -n "${QUEUE_SUFFIX:-}" ]] || $dry_run || fail "no recorded queue suffix; foundation records it"
+  local suffix="${QUEUE_SUFFIX:-r${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}}" queue policy
+  local member="serviceAccount:${webhooks_runtime}"
+  local -a queues=(workspace-paid-fulfillment workspace-late-payment-recovery)
+  use_stack_config
+  if jq -e 'has("cacheInvalidationFrontendOrigin")' >/dev/null 2>&1 <"$stack_config_file"; then
+    queues+=(workspace-cache-invalidation)
+  fi
+  for queue in "${queues[@]/%/-${suffix}}"; do
+    policy="$(capture '{"bindings":[]}' gcloud tasks queues get-iam-policy "$queue" \
+      --project="$project_id" --location="$region" --format=json)" ||
+      fail "the IAM policy of queue ${queue} is unreadable"
+    if $dry_run; then
+      echo "  expect ${queue}: roles/cloudtasks.enqueuer for ${member}" >&2
+      continue
+    fi
+    jq -e --arg member "$member" 'any(.bindings[]?; .role == "roles/cloudtasks.enqueuer"
+      and .condition == null and any(.members[]?; . == $member))' >/dev/null 2>&1 <<<"$policy" ||
+      fail "${webhooks_service} cannot publish to ${queue}: no unconditional roles/cloudtasks.enqueuer for ${member}"
+  done
+  policy="$(capture '{"bindings":[]}' gcloud iam service-accounts get-iam-policy "$tasks_invoker" \
+    --project="$project_id" --format=json)" ||
+    fail "the IAM policy of ${tasks_invoker} is unreadable"
+  if $dry_run; then
+    echo "  expect ${tasks_invoker}: roles/iam.serviceAccountUser for ${member}" >&2
+    return
+  fi
+  jq -e --arg member "$member" 'any(.bindings[]?; .role == "roles/iam.serviceAccountUser"
+    and .condition == null and any(.members[]?; . == $member))' >/dev/null 2>&1 <<<"$policy" ||
+    fail "${webhooks_service} cannot publish tasks as ${tasks_invoker}: no unconditional roles/iam.serviceAccountUser for ${member}"
+  echo "${webhooks_service}: may publish to its queues as ${tasks_invoker}"
+}
+
 # A request the service must serve itself, with no credential.
 expect_served() {
   local label="$1" code="$2"
@@ -1144,7 +1186,8 @@ expect_served() {
 # its own routes too: an unauthenticated request gets 403 and a malformed
 # bearer 401, from Cloud Run before the container sees it. Every service
 # keeps the default run.app ingress, so the runner reaches IAM on each. The
-# public webhooks service instead serves an unauthenticated GET /health. The
+# public webhooks service instead serves an unauthenticated GET /health and
+# must be able to publish its Cloud Tasks. The
 # probe serves GET /health beside its startup /healthz: Cloud Run reserves
 # some paths ending in z on the run.app URL.
 phase_private_access() {
@@ -1155,6 +1198,7 @@ phase_private_access() {
       expect_served "unauthenticated GET /health on ${service}" \
         "$(request_status GET "${url}/health")"
       expect_service_iam "$service"
+      expect_webhooks_publisher
       continue
     fi
     expect_refused "unauthenticated GET /health on ${service}" \
