@@ -46,10 +46,10 @@ run_tlc() {
 
 # Rules the code at the sync commit breaks. Each must still break the
 # faithful model, and every other rule must hold on it.
-findings=(OperatorCancellationStands PendingRecoveryResolves)
+findings=()
 is_finding() {
   local finding
-  for finding in "${findings[@]}"; do
+  for finding in ${findings[@]+"${findings[@]}"}; do
     [[ $finding == "$1" ]] && return 0
   done
   return 1
@@ -60,8 +60,8 @@ checks=(
   releaseWithoutLookup:HoldReleasedOnlyAfterLookup:INVARIANT
   skipEarlierPageRefund:OnePaymentKept:INVARIANT
   recoverForcedCancellation:ForcedCancellationStands:INVARIANT
-  recoverForcedCancellation:OperatorCancellationStands:INVARIANT
-  ackFailedRecoveryTask:RecoveryResolvesWithoutOperatorCancel:PROPERTY
+  recoverOperatorCancellation:OperatorCancellationStands:INVARIANT
+  cancelKeepsPendingRecovery:PendingRecoveryResolves:PROPERTY
   ackFailedRecoveryTask:PendingRecoveryResolves:PROPERTY
   deadlock:deadlock:DEADLOCK
 )
@@ -73,7 +73,7 @@ checks=(
     if [[ $kind != DEADLOCK ]] && ! is_finding "$rule"; then
       printf '%s %s\n' "$kind" "$rule"
     fi
-  done
+  done | sort -u
 } > holding.cfg
 if ! run_tlc holding.cfg > holding.log 2>&1 ||
   ! grep -Fq 'Model checking completed. No error has been found.' holding.log; then
@@ -81,7 +81,7 @@ if ! run_tlc holding.cfg > holding.log 2>&1 ||
   printf 'A rule outside the recorded findings breaks the faithful model\n' >&2
   exit 1
 fi
-printf '\nRules outside the findings hold on the faithful model.\n'
+printf '\nEvery rule outside the recorded findings holds on the faithful model.\n'
 grep 'distinct states found' holding.log
 
 expect_break() {

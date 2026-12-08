@@ -8,6 +8,7 @@ const holdLabel = ({ booking, cause, due }) => {
 };
 
 const paymentLabel = ({ payState, active, recovery, task, windowOpen }) => {
+  if (Object.values(recovery).includes("processing")) return "Late payment recovery running";
   const recovering = Object.keys(recovery).filter((attempt) => recovery[attempt] === "pending");
   if (recovering.length > 0) {
     return recovering.some((attempt) => task[attempt] === "queued")
@@ -49,11 +50,15 @@ export function step(action, from, to) {
       return "a recovery run fails and its task is acknowledged";
     case "Done":
       return "nothing left to do";
-    case "OperatorCancels":
-      return to.cause === "forced"
+    case "OperatorCancels": {
+      const cancel = to.cause === "forced"
         ? "an operator force-cancels the pending payment"
         : "an operator cancels the reservation";
-    case "RunRecovery":
+      return changed(from, to, "recovery") ? `${cancel} and marks the pending recovery for refund` : cancel;
+    }
+    case "ClaimRecovery":
+      return "a recovery run claims the late payment";
+    case "FinishRecovery":
       return Object.values(to.recovery).includes("recovered")
         && !Object.values(from.recovery).includes("recovered")
         ? "recovery books the reservation again and keeps the payment"
