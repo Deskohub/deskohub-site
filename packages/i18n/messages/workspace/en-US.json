@@ -35,8 +35,13 @@
   "accountReferralsHowCompound": "For each invitee who visited us in the past {duration}, you get a compounding {discount} discount!",
   "accountReferralsHowBenchmark": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "That means with just {count} referral, you get over {benchmark} off!",
         "countPlural=other": "That means with just {count} referrals, you get over {benchmark} off!"
@@ -583,7 +588,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "Private office - {dayCount} day",
         "dayCountPlural=other": "Private office - {dayCount} days"
@@ -600,8 +607,13 @@
   "reservationOfficeSeatCountLabel": "How many office seats do you need?",
   "reservationOfficeSeatCountOption": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} seat",
         "countPlural=other": "{count} seats"
@@ -696,8 +708,13 @@
   "reservationTableShortBookingLine": "Team Table · {duration}",
   "reservationTableDurationHours": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} hr",
         "countPlural=other": "{count} hrs"
@@ -805,7 +822,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "{dayCount} day",
         "dayCountPlural=other": "{dayCount} days"
@@ -1098,8 +1117,13 @@
   "reservationValidationOfficeMaximumEnd": "The last reservation day must be no later than one month from today.",
   "reservationValidationOfficeMaximumDuration": [
     {
-      "declarations": ["input hours", "local hoursPlural = hours: plural"],
-      "selectors": ["hoursPlural"],
+      "declarations": [
+        "input hours",
+        "local hoursPlural = hours: plural"
+      ],
+      "selectors": [
+        "hoursPlural"
+      ],
       "match": {
         "hoursPlural=one": "An office reservation cannot exceed {hours} hour.",
         "hoursPlural=other": "An office reservation cannot exceed {hours} hours."
@@ -1113,8 +1137,13 @@
   "reservationSecurityInvalidOrigin": "The reservation request could not be verified. Please reload the page and try again.",
   "contactValidationNameMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Name must be at least {min} character.",
         "minPlural=other": "Name must be at least {min} characters."
@@ -1123,8 +1152,13 @@
   ],
   "contactValidationNameMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Name can be at most {max} character.",
         "maxPlural=other": "Name can be at most {max} characters."
@@ -1135,8 +1169,13 @@
   "contactValidationEmailInvalid": "Enter a valid email address.",
   "contactValidationEmailMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Email can be at most {max} character.",
         "maxPlural=other": "Email can be at most {max} characters."
@@ -1149,8 +1188,13 @@
   "contactValidationPhoneInvalid": "Enter a valid phone number. A number in international format starting with + always works.",
   "contactValidationPhoneMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Phone can be at most {max} character.",
         "maxPlural=other": "Phone can be at most {max} characters."
@@ -1160,8 +1204,13 @@
   "contactValidationPhoneRequired": "Phone is required.",
   "contactValidationMessageMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Message must be at least {min} character.",
         "minPlural=other": "Message must be at least {min} characters."
@@ -1170,8 +1219,13 @@
   ],
   "contactValidationMessageMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Message can be at most {max} character.",
         "maxPlural=other": "Message can be at most {max} characters."
@@ -1365,8 +1419,13 @@
   "accountReservationOtherProduct": "Workspace reservation",
   "accountReservationSeats": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} seat",
         "countPlural=other": "{count} seats"
@@ -1600,8 +1659,13 @@
   "bookingWidgetTableSizeRequired": "Choose an offered table size.",
   "bookingWidgetDayCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Choose 1 day.",
         "maxPlural=other": "Choose from 1 to {max} days."
@@ -1610,8 +1674,13 @@
   ],
   "bookingWidgetSeatCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Choose 1 seat.",
         "maxPlural=other": "Choose from 1 to {max} seats."
@@ -1715,8 +1784,13 @@
   "emailContentOfferValidUntil": "Valid until {date}",
   "emailContentOfferUses": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} use",
         "countPlural=other": "{count} uses"
@@ -1726,8 +1800,13 @@
   "emailPassOfferEntryPackBenefit": "Pay less per visit",
   "emailPassOfferUnlimitedBenefit": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Unlimited access for {count} day",
         "countPlural=other": "Unlimited access for {count} days"
@@ -1796,7 +1875,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "The only seat is taken. Remove someone to add another person.",
         "maximumPlural=other": "All {maximum} seats are taken. Remove someone to add another person."
@@ -1811,7 +1892,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "This office has {maximum} seat. Remove someone to continue.",
         "maximumPlural=other": "This office has {maximum} seats. Remove someone to continue."
@@ -1821,8 +1904,13 @@
   "officePeoplePriceLabel": "Price",
   "officePeoplePriceSeatLine": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} person × {seatPrice}",
         "countPlural=other": "{count} people × {seatPrice}"
@@ -1973,8 +2061,13 @@
   "accountUnlimitedAutoRenewalUnavailable": "We couldn't load automatic renewal status. To stop automatic renewal, email <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} day left, including today",
         "countPlural=other": "{count} days left, including today"
@@ -2127,6 +2220,40 @@
   "reservationTableAccessCodeModalBody": "Every participant will obtain their access code via email once the reservation is confirmed.",
   "reservationTableAccessCodeModalBack": "Back",
   "reservationTableAccessCodeModalContinue": "Continue",
+  "reservationTableLetPersonIn": "I will let this person in",
+  "reservationTableGuestLabel": "Guest {number}",
+  "reservationTableAddPerson": "Add person",
+  "reservationTableRemoveGuest": "Remove guest {number}",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "Only visitors with an email address will receive their own access code. You are responsible for letting in {count} guest without an email.",
+        "countPlural=other": "Only visitors with an email address will receive their own access code. You are responsible for letting in {count} guests without an email."
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "You are responsible for letting in {count} guest who does not have an email address on this booking.",
+        "countPlural=other": "You are responsible for letting in {count} guests who do not have an email address on this booking."
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace API, MCP, and dhw CLI",
   "developersMetadataDescription": "Developer documentation for the Deskohub Workspace API, MCP server, WebMCP browser tools, and dhw CLI.",
   "developersLead": "Connect your applications, assistants, and operations tools to Deskohub Workspace.",

@@ -117,7 +117,17 @@ const renderForm = (
         checkoutCustomer={{ status: "signed-out" }}
         initialValues={{
           ...selection,
-          people: { contactAttends: true, invitees },
+          people: {
+            contactAttends: true,
+            visitors:
+              invitees.length > 0
+                ? invitees.map((email, index) => ({
+                    id: `visitor-${index + 1}`,
+                    email,
+                    letInByBooker: false,
+                  }))
+                : [{ id: "visitor-1", email: "", letInByBooker: false }],
+          },
           name: "",
           email: "",
           phone: "",
@@ -202,13 +212,20 @@ test("offers live starts and only the ends for the selected start, and reprices 
     formatMoney(currencyCZK(40_000), locale)
   );
 
-  const emailInput = screen.getByPlaceholderText(
-    m.officePeopleEmailLabel({}, { locale })
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: m.reservationTableAddPerson({}, { locale }),
+    })
   );
-  fireEvent.change(emailInput, {
-    target: { value: testEmailAddress("table-d") },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /Add/ }));
+  const newVisitorInput = document.querySelector<HTMLInputElement>(
+    "[data-table-visitor-email='3']"
+  );
+  expect(newVisitorInput).not.toBeNull();
+  if (newVisitorInput) {
+    fireEvent.change(newVisitorInput, {
+      target: { value: testEmailAddress("table-d") },
+    });
+  }
   await waitFor(() => {
     expect(
       within(start)
@@ -285,4 +302,57 @@ test("shows the appropriate degraded state without booking fields", () => {
     screen.getByText(m.reservationTableNoSizes({}, { locale }))
   ).toBeDefined();
   expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+test("toggles visitor email input with 'I will let this person in' checkbox and keeps seat count and pricing", async () => {
+  globalThis.fetch = stubFetch(async (input) => {
+    const { searchParams } = new URL(
+      String(input),
+      "https://workspace.example"
+    );
+    if (searchParams.get("mode") === "table-slots") {
+      return availableSlots(Number(searchParams.get("seats")), [
+        { startTime: "09:00", endTimes: ["09:30"] },
+      ]);
+    }
+    return availableCalendar();
+  });
+
+  renderForm({ date, startTime: "09:00", endTime: "09:30", seats: 2 });
+
+  // Email input is shown by default and required.
+  const emailInput = document.querySelector<HTMLInputElement>(
+    "[data-table-visitor-email='0']"
+  );
+  expect(emailInput).not.toBeNull();
+  expect(emailInput?.required).toBe(true);
+  expect(
+    document.querySelector("[data-office-people-count]")?.textContent
+  ).toBe(m.officePeopleCount({ count: 2, maximum: 6 }, { locale }));
+
+  // Checking "I will let this person in" hides/removes the email input while keeping seat count at 2.
+  const checkbox = screen.getByRole("checkbox", {
+    name: m.reservationTableLetPersonIn({}, { locale }),
+  });
+  fireEvent.click(checkbox);
+  expect(document.querySelector("[data-table-visitor-email='0']")).toBeNull();
+  expect(
+    document.querySelector("[data-office-people-count]")?.textContent
+  ).toBe(m.officePeopleCount({ count: 2, maximum: 6 }, { locale }));
+
+  // Pricing still reflects 2 seats.
+  const usage = await screen.findByText(
+    m.officePeoplePriceTotal({}, { locale })
+  );
+  expect(usage.nextElementSibling?.textContent).toBe(
+    formatMoney(currencyCZK(20_000), locale)
+  );
+
+  // Unchecking restores the email input and its required attribute.
+  fireEvent.click(checkbox);
+  const restoredInput = document.querySelector<HTMLInputElement>(
+    "[data-table-visitor-email='0']"
+  );
+  expect(restoredInput).not.toBeNull();
+  expect(restoredInput?.required).toBe(true);
 });

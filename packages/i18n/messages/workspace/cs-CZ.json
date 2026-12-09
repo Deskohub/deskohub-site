@@ -35,8 +35,13 @@
   "accountReferralsHowCompound": "Za každého pozvaného, který nás navštívil během posledních {duration}, získáš další slevu {discount}. Slevy se skládají!",
   "accountReferralsHowBenchmark": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "To znamená, že stačí jen {count} doporučení a máš slevu přes {benchmark}!",
         "countPlural=few": "To znamená, že stačí jen {count} doporučení a máš slevu přes {benchmark}!",
@@ -584,7 +589,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "Soukromá kancelář - {dayCount} den",
         "dayCountPlural=few": "Soukromá kancelář - {dayCount} dny",
@@ -602,8 +609,13 @@
   "reservationOfficeSeatCountLabel": "Kolik míst v kanceláři potřebuješ?",
   "reservationOfficeSeatCountOption": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} místo",
         "countPlural=few": "{count} místa",
@@ -699,8 +711,13 @@
   "reservationTableShortBookingLine": "Týmový stůl · {duration}",
   "reservationTableDurationHours": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} h",
         "countPlural=few": "{count} h",
@@ -809,7 +826,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "{dayCount} den",
         "dayCountPlural=few": "{dayCount} dny",
@@ -1103,8 +1122,13 @@
   "reservationValidationOfficeMaximumEnd": "Poslední den rezervace nesmí být později než za měsíc od dneška.",
   "reservationValidationOfficeMaximumDuration": [
     {
-      "declarations": ["input hours", "local hoursPlural = hours: plural"],
-      "selectors": ["hoursPlural"],
+      "declarations": [
+        "input hours",
+        "local hoursPlural = hours: plural"
+      ],
+      "selectors": [
+        "hoursPlural"
+      ],
       "match": {
         "hoursPlural=one": "Rezervace kanceláře nesmí přesáhnout {hours} hodinu.",
         "hoursPlural=few": "Rezervace kanceláře nesmí přesáhnout {hours} hodiny.",
@@ -1119,8 +1143,13 @@
   "reservationSecurityInvalidOrigin": "Rezervační požadavek se nepodařilo ověřit. Načti stránku znovu a zkus to prosím znovu.",
   "contactValidationNameMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Jméno musí mít alespoň {min} znak.",
         "minPlural=few": "Jméno musí mít alespoň {min} znaky.",
@@ -1130,8 +1159,13 @@
   ],
   "contactValidationNameMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Jméno může mít maximálně {max} znak.",
         "maxPlural=few": "Jméno může mít maximálně {max} znaky.",
@@ -1143,8 +1177,13 @@
   "contactValidationEmailInvalid": "Zadej platnou emailovou adresu.",
   "contactValidationEmailMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Email může mít maximálně {max} znak.",
         "maxPlural=few": "Email může mít maximálně {max} znaky.",
@@ -1158,8 +1197,13 @@
   "contactValidationPhoneInvalid": "Zadej platné telefonní číslo. Číslo v mezinárodním formátu s + na začátku projde vždy.",
   "contactValidationPhoneMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Telefon může mít maximálně {max} znak.",
         "maxPlural=few": "Telefon může mít maximálně {max} znaky.",
@@ -1170,8 +1214,13 @@
   "contactValidationPhoneRequired": "Telefon je povinný.",
   "contactValidationMessageMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "Zpráva musí mít alespoň {min} znak.",
         "minPlural=few": "Zpráva musí mít alespoň {min} znaky.",
@@ -1181,8 +1230,13 @@
   ],
   "contactValidationMessageMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Zpráva může mít maximálně {max} znak.",
         "maxPlural=few": "Zpráva může mít maximálně {max} znaky.",
@@ -1377,8 +1431,13 @@
   "accountReservationOtherProduct": "Rezervace ve Workspace",
   "accountReservationSeats": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} místo",
         "countPlural=few": "{count} místa",
@@ -1613,8 +1672,13 @@
   "bookingWidgetTableSizeRequired": "Vyber nabízenou velikost stolu.",
   "bookingWidgetDayCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Zvol 1 den.",
         "maxPlural=few": "Zvol 1 až {max} dny.",
@@ -1624,8 +1688,13 @@
   ],
   "bookingWidgetSeatCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Zvol 1 místo.",
         "maxPlural=few": "Zvol 1 až {max} místa.",
@@ -1730,8 +1799,13 @@
   "emailContentOfferValidUntil": "Platí do {date}",
   "emailContentOfferUses": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} použití",
         "countPlural=few": "{count} použití",
@@ -1742,8 +1816,13 @@
   "emailPassOfferEntryPackBenefit": "Plať méně za každou návštěvu",
   "emailPassOfferUnlimitedBenefit": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Neomezený přístup na {count} den",
         "countPlural=few": "Neomezený přístup na {count} dny",
@@ -1813,7 +1892,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "Jediné místo je obsazené. Chceš-li přidat dalšího člověka, někoho odeber.",
         "maximumPlural=few": "Všechna {maximum} místa jsou obsazená. Chceš-li přidat dalšího člověka, někoho odeber.",
@@ -1829,7 +1910,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "Tato kancelář má {maximum} místo. Chceš-li pokračovat, někoho odeber.",
         "maximumPlural=few": "Tato kancelář má {maximum} místa. Chceš-li pokračovat, někoho odeber.",
@@ -1840,8 +1923,13 @@
   "officePeoplePriceLabel": "Cena",
   "officePeoplePriceSeatLine": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} osoba × {seatPrice}",
         "countPlural=few": "{count} osoby × {seatPrice}",
@@ -1993,8 +2081,13 @@
   "accountUnlimitedAutoRenewalUnavailable": "Stav automatického obnovování se nepodařilo načíst. Pokud ho chceš zrušit, napiš na <emailLink>workspace@deskohub.cz</emailLink>.",
   "accountUnlimitedPassDaysLeft": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "Zbývá {count} den včetně dneška",
         "countPlural=few": "Zbývají {count} dny včetně dneška",
@@ -2148,6 +2241,42 @@
   "reservationTableAccessCodeModalBody": "Každý účastník obdrží svůj přístupový kód e-mailem po potvrzení rezervace.",
   "reservationTableAccessCodeModalBack": "Zpět",
   "reservationTableAccessCodeModalContinue": "Pokračovat",
+  "reservationTableLetPersonIn": "Tuto osobu pustím dovnitř",
+  "reservationTableGuestLabel": "Host {number}",
+  "reservationTableAddPerson": "Přidat osobu",
+  "reservationTableRemoveGuest": "Odebrat hosta {number}",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hosta bez e-mailu odpovídáš ty.",
+        "countPlural=few": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hostů bez e-mailu odpovídáš ty.",
+        "countPlural=other": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hostů bez e-mailu odpovídáš ty."
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "Za vpuštění {count} hosta bez uvedeného e-mailu v této rezervaci odpovídáš ty.",
+        "countPlural=few": "Za vpuštění {count} hostů bez uvedeného e-mailu v této rezervaci odpovídáš ty.",
+        "countPlural=other": "Za vpuštění {count} hostů bez uvedeného e-mailu v této rezervaci odpovídáš ty."
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace API, MCP a CLI dhw",
   "developersMetadataDescription": "Dokumentace API Deskohub Workspace, serveru MCP, nástrojů WebMCP v prohlížeči a příkazového nástroje dhw CLI.",
   "developersLead": "Propoj své aplikace, asistenty a provozní nástroje s Deskohub Workspace.",

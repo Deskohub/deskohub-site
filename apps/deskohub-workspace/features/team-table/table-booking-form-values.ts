@@ -11,13 +11,13 @@ import {
   tableMinimumSeats,
   tableSeatsSchema,
 } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
-import { Match, Result, Schema } from "effect";
+import { Result, Schema } from "effect";
 import type { CanonicalPromotionCode } from "@/features/discounts";
 import { defaultPhoneRegion, type Locale, m } from "@/features/i18n";
 import {
-  getOfficePeopleSeats,
-  officePeopleSchema,
-  validateOfficePeople,
+  checkInviteeEmail,
+  type InviteeEmail,
+  type OfficePeople,
 } from "@/features/office/office-people";
 import { reservationCustomerSchema } from "@/features/reservation/reservation-contact";
 import {
@@ -26,6 +26,85 @@ import {
   isTableReservationSlotTime,
 } from "@/features/reservation/table-reservation-time";
 import type { TableBookingSelection } from "./table-booking-selection";
+
+export const tableBookingVisitorSchema = Schema.Struct({
+  id: Schema.String,
+  email: Schema.String,
+  letInByBooker: Schema.Boolean,
+});
+
+export type TableBookingVisitor = typeof tableBookingVisitorSchema.Type;
+
+export const tableBookingPeopleSchema = Schema.Struct({
+  contactAttends: Schema.Boolean,
+  visitors: Schema.Array(tableBookingVisitorSchema),
+});
+
+export type TableBookingPeople = typeof tableBookingPeopleSchema.Type;
+
+export const getTableBookingPeopleSeats = (people: TableBookingPeople) =>
+  Number(people.contactAttends) + people.visitors.length;
+
+export const getTableBookingUnemailedGuestCount = (
+  people: TableBookingPeople
+) => people.visitors.filter((visitor) => visitor.letInByBooker).length;
+
+export const toSubmittedOfficePeople = (
+  people: TableBookingPeople
+): OfficePeople => ({
+  contactAttends: people.contactAttends,
+  invitees: people.visitors
+    .filter((visitor) => !visitor.letInByBooker)
+    .map((visitor) => visitor.email.trim().toLowerCase())
+    .filter((email) => email.length > 0),
+});
+
+export const createDefaultTableBookingPeople = (
+  seats: number = tableMinimumSeats
+): TableBookingPeople => {
+  const visitorCount = Math.max(tableMinimumSeats - 1, seats - 1);
+  return {
+    contactAttends: true,
+    visitors: Array.from({ length: visitorCount }, (_, index) => ({
+      id: `visitor-${index + 1}`,
+      email: "",
+      letInByBooker: false,
+    })),
+  };
+};
+
+export const restoreTableBookingPeople = (
+  officePeople: OfficePeople,
+  seats: number
+): TableBookingPeople => {
+  const targetSeats = Math.max(
+    tableMinimumSeats,
+    seats,
+    Number(officePeople.contactAttends) + officePeople.invitees.length
+  );
+  const visitors: TableBookingVisitor[] = officePeople.invitees.map(
+    (email, index) => ({
+      id: `visitor-${index + 1}`,
+      email,
+      letInByBooker: false,
+    })
+  );
+  const unemailedCount = Math.max(
+    0,
+    targetSeats - Number(officePeople.contactAttends) - visitors.length
+  );
+  for (let index = 0; index < unemailedCount; index += 1) {
+    visitors.push({
+      id: `visitor-${visitors.length + 1}`,
+      email: "",
+      letInByBooker: true,
+    });
+  }
+  return {
+    contactAttends: officePeople.contactAttends,
+    visitors,
+  };
+};
 
 export const tableBookingFormSchema = (locale: Locale) =>
   Schema.Struct({
@@ -36,7 +115,7 @@ export const tableBookingFormSchema = (locale: Locale) =>
     date: Schema.String,
     startTime: Schema.String,
     endTime: Schema.String,
-    people: officePeopleSchema,
+    people: tableBookingPeopleSchema,
   }).check(
     Schema.makeFilter(({ date, startTime, endTime }) => {
       if (!date) {
@@ -65,31 +144,37 @@ export const tableBookingFormSchema = (locale: Locale) =>
         }
       );
     }),
-    Schema.makeFilter(({ email, people, seats }) => {
-      const peopleCount = getOfficePeopleSeats(people);
+    Schema.makeFilter(({ email, people }) => {
+      const peopleCount = getTableBookingPeopleSeats(people);
       if (peopleCount < tableMinimumSeats) {
         return {
           path: ["people"],
           issue: m.reservationTableMinPeople({}, { locale }),
         };
       }
-      const result = validateOfficePeople(people, {
-        contactEmail: email,
-        seatCapacity: Math.max(seats, peopleCount),
-      });
-      if (Result.isSuccess(result)) return true;
-      const message = Match.valueTags(result.failure, {
-        OverCapacity: () =>
-          m.reservationTablePeopleOverCapacity({}, { locale }),
-        NoPeople: () => m.reservationTableMinPeople({}, { locale }),
-        InviteeRejected: ({ reason }) =>
-          ({
+      const contactEmail = email.trim().toLowerCase() || undefined;
+      const seen: InviteeEmail[] = [];
+      for (let index = 0; index < people.visitors.length; index += 1) {
+        const visitor = people.visitors[index];
+        if (!visitor || visitor.letInByBooker) continue;
+        const checked = checkInviteeEmail(visitor.email, {
+          contactEmail,
+          invitees: seen,
+        });
+        if (Result.isFailure(checked)) {
+          const message = {
             invalid: m.officePeopleInvalidEmail,
             duplicate: m.officePeopleDuplicateEmail,
             contact: m.officePeopleContactEmail,
-          })[reason]({}, { locale }),
-      });
-      return { path: ["people"], issue: message };
+          }[checked.failure]({}, { locale });
+          return {
+            path: ["people", "visitors", index, "email"],
+            issue: message,
+          };
+        }
+        seen.push(checked.success);
+      }
+      return true;
     })
   );
 
@@ -112,7 +197,7 @@ export const getTableBookingOrder = (values: TableBookingFormData) => {
   return normalizedTableReservationOrderSchema.make({
     kind: "table",
     ...interval,
-    seats: values.seats,
+    seats: getTableBookingPeopleSeats(values.people),
     name: values.name,
     email: values.email,
     phone: values.phone,
@@ -148,4 +233,5 @@ export const getTableBookingPriceRequest = (
   } satisfies AdvertisedPriceRequest;
 };
 
-export const defaultTableBookingPeople = { contactAttends: true, invitees: [] };
+export const defaultTableBookingPeople: TableBookingPeople =
+  createDefaultTableBookingPeople(tableMinimumSeats);

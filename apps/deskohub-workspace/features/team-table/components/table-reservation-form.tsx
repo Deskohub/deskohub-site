@@ -10,8 +10,6 @@ import { useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
-import { OfficePeopleField } from "@/features/office/components/office-people-field";
-import { getOfficePeopleSeats } from "@/features/office/office-people";
 import type { ReservationPageForm } from "@/features/reservation/components/create-reservation-page.server";
 import { ReservationAdvertisedPrice } from "@/features/reservation/components/reservation-advertised-price";
 import { ReservationCheckoutForm } from "@/features/reservation/components/reservation-checkout-form";
@@ -57,10 +55,13 @@ import {
 import { withPlainSpaces } from "@/shared/utils/date-time-format";
 import {
   getTableBookingOrder,
+  getTableBookingPeopleSeats,
   getTableBookingPriceRequest,
+  getTableBookingUnemailedGuestCount,
   type TableBookingFormData,
   type TableBookingFormInput,
   tableBookingFormSchema,
+  toSubmittedOfficePeople,
 } from "../table-booking-form-values";
 import {
   allTableSlotTimes,
@@ -69,6 +70,7 @@ import {
   getTableBookingTimes,
   getTableEndTimeOptions,
 } from "../table-booking-selection";
+import { TablePeopleField } from "./table-people-field";
 
 type TableReservationFormProps = Omit<
   ReservationPageForm<readonly number[], TableBookingFormInput>,
@@ -189,7 +191,9 @@ export function TableReservationForm({
   const selection = useWatchedSelection(tableSelectionLink, form.control);
   const { date, startTime, endTime } = selection;
   const maxCapacity = getMaximumTeamTableCapacity(capacities);
-  const seats = getOfficePeopleSeats(people);
+  const seats = getTableBookingPeopleSeats(people);
+  const unemailedGuestCount = getTableBookingUnemailedGuestCount(people);
+  const submittedPeople = toSubmittedOfficePeople(people);
   const hasCapacity = maxCapacity >= tableMinimumSeats;
   const querySeats = hasCapacity
     ? Math.max(tableMinimumSeats, Math.min(seats, maxCapacity))
@@ -292,7 +296,10 @@ export function TableReservationForm({
           marketingConsent: { name: "marketingConsent", value: true },
         }}
         form={form}
-        getOfficeSelection={({ people }) => ({ kind: "people", people })}
+        getOfficeSelection={({ people }) => ({
+          kind: "people",
+          people: toSubmittedOfficePeople(people),
+        })}
         getReservation={getTableBookingOrder}
         locale={locale}
         selection={{
@@ -338,14 +345,13 @@ export function TableReservationForm({
           name="people"
           render={({ field, fieldState }) => (
             <FormItem data-table-reservation-form="">
-              <OfficePeopleField
+              <TablePeopleField
                 contact={email ? { name, email } : undefined}
                 error={fieldState.error?.message}
-                inputRef={field.ref}
                 labelId={peopleLabelId}
                 locale={locale}
                 onChange={(nextPeople) => {
-                  const nextSeats = getOfficePeopleSeats(nextPeople);
+                  const nextSeats = getTableBookingPeopleSeats(nextPeople);
                   field.onChange(nextPeople);
                   if (nextSeats !== seats) {
                     form.setValue("seats", nextSeats);
@@ -355,7 +361,11 @@ export function TableReservationForm({
                 }}
                 people={field.value}
                 seatCapacity={maxCapacity}
-                showNote={false}
+                visitorErrors={
+                  Array.isArray(form.formState.errors.people?.visitors)
+                    ? form.formState.errors.people.visitors
+                    : undefined
+                }
               />
             </FormItem>
           )}
@@ -466,18 +476,23 @@ export function TableReservationForm({
               {m.reservationTableAccessCodeModalTitle({}, { locale })}
             </DialogTitle>
             <DialogDescription>
-              {m.reservationTableAccessCodeModalBody({}, { locale })}
+              {unemailedGuestCount > 0
+                ? m.reservationTableAccessCodeModalUnemailedNote(
+                    { count: unemailedGuestCount },
+                    { locale }
+                  )
+                : m.reservationTableAccessCodeModalBody({}, { locale })}
             </DialogDescription>
           </DialogHeader>
           <ul className="space-y-1 rounded-xl bg-paper px-4 py-3 text-sm text-navy-blue">
-            {people.contactAttends && (
+            {submittedPeople.contactAttends && (
               <li>
                 {email
                   ? `${m.officePeopleYou({}, { locale })} (${email})`
                   : m.officePeopleYou({}, { locale })}
               </li>
             )}
-            {people.invitees.map((invitee) => (
+            {submittedPeople.invitees.map((invitee) => (
               <li key={invitee}>{invitee}</li>
             ))}
           </ul>

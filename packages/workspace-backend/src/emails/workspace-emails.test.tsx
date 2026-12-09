@@ -472,4 +472,42 @@ describe("reservation restoration email", () => {
 
     expect(html).toContain(reservation.id);
   });
+
+  test("notes when the booker is responsible for letting in team table guests without emails", () => {
+    const base = createCustomerReservationPreviewProps();
+    const tableReservation = {
+      ...base.reservation,
+      seats: 4,
+      reservationDetails: { kind: "table" as const },
+    };
+
+    const withTwoUnemailed = reservationEmailDetails(
+      tableReservation,
+      "en-US",
+      {
+        contactName: "Ada",
+        invitees: ["guest@example.com"],
+      }
+    );
+    const seatsWithTwo = withTwoUnemailed.find((d) => d.label === "Seats");
+    expect(seatsWithTwo?.note).toContain("2 guests");
+
+    const withOneUnemailed = reservationEmailDetails(
+      tableReservation,
+      "en-US",
+      {
+        contactName: "Ada",
+        invitees: ["a@example.com", "b@example.com"],
+      }
+    );
+    const seatsWithOne = withOneUnemailed.find((d) => d.label === "Seats");
+    expect(seatsWithOne?.note).toContain("1 guest ");
+
+    const withAllEmailed = reservationEmailDetails(tableReservation, "en-US", {
+      contactName: "Ada",
+      invitees: ["a@example.com", "b@example.com", "c@example.com"],
+    });
+    const seatsAllEmailed = withAllEmailed.find((d) => d.label === "Seats");
+    expect(seatsAllEmailed?.note).toBeUndefined();
+  });
 });

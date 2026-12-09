@@ -35,8 +35,13 @@
   "accountReferralsHowCompound": "पिछले {duration} में हमें विज़िट करने वाले हर आमंत्रित व्यक्ति के लिए आपको {discount} की अतिरिक्त छूट मिलती है। छूटें जुड़ती जाती हैं!",
   "accountReferralsHowBenchmark": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "इसका मतलब है कि सिर्फ़ {count} मान्य रेफ़रल से ही आपको {benchmark} से ज़्यादा की छूट मिल जाती है!",
         "countPlural=other": "इसका मतलब है कि सिर्फ़ {count} मान्य रेफ़रल से ही आपको {benchmark} से ज़्यादा की छूट मिल जाती है!"
@@ -583,7 +588,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "निजी ऑफ़िस – {dayCount} दिन",
         "dayCountPlural=other": "निजी ऑफ़िस – {dayCount} दिन"
@@ -600,8 +607,13 @@
   "reservationOfficeSeatCountLabel": "ऑफ़िस में आपको कितनी सीटें चाहिए?",
   "reservationOfficeSeatCountOption": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} सीट",
         "countPlural=other": "{count} सीटें"
@@ -696,8 +708,13 @@
   "reservationTableShortBookingLine": "टीम टेबल · {duration}",
   "reservationTableDurationHours": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} घंटा",
         "countPlural=other": "{count} घंटे"
@@ -805,7 +822,9 @@
         "input dayCount",
         "local dayCountPlural = dayCount: plural"
       ],
-      "selectors": ["dayCountPlural"],
+      "selectors": [
+        "dayCountPlural"
+      ],
       "match": {
         "dayCountPlural=one": "{dayCount} दिन",
         "dayCountPlural=other": "{dayCount} दिन"
@@ -1098,8 +1117,13 @@
   "reservationValidationOfficeMaximumEnd": "बुकिंग का आख़िरी दिन आज से एक महीने के बाद का नहीं हो सकता।",
   "reservationValidationOfficeMaximumDuration": [
     {
-      "declarations": ["input hours", "local hoursPlural = hours: plural"],
-      "selectors": ["hoursPlural"],
+      "declarations": [
+        "input hours",
+        "local hoursPlural = hours: plural"
+      ],
+      "selectors": [
+        "hoursPlural"
+      ],
       "match": {
         "hoursPlural=one": "ऑफ़िस की बुकिंग {hours} घंटे से ज़्यादा की नहीं हो सकती।",
         "hoursPlural=other": "ऑफ़िस की बुकिंग {hours} घंटे से ज़्यादा की नहीं हो सकती।"
@@ -1113,8 +1137,13 @@
   "reservationSecurityInvalidOrigin": "बुकिंग के अनुरोध की जाँच नहीं हो सकी। कृपया पेज फिर से लोड करें और फिर से कोशिश करें।",
   "contactValidationNameMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "नाम में कम से कम {min} अक्षर होने चाहिए।",
         "minPlural=other": "नाम में कम से कम {min} अक्षर होने चाहिए।"
@@ -1123,8 +1152,13 @@
   ],
   "contactValidationNameMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "नाम में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।",
         "maxPlural=other": "नाम में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।"
@@ -1135,8 +1169,13 @@
   "contactValidationEmailInvalid": "मान्य email पता दर्ज करें।",
   "contactValidationEmailMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "Email में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।",
         "maxPlural=other": "Email में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।"
@@ -1149,8 +1188,13 @@
   "contactValidationPhoneInvalid": "मान्य फ़ोन नंबर दर्ज करें। शुरुआत में + वाला अंतरराष्ट्रीय फ़ॉर्मेट का नंबर हमेशा स्वीकार होता है।",
   "contactValidationPhoneMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "फ़ोन नंबर में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।",
         "maxPlural=other": "फ़ोन नंबर में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।"
@@ -1160,8 +1204,13 @@
   "contactValidationPhoneRequired": "फ़ोन नंबर ज़रूरी है।",
   "contactValidationMessageMinimum": [
     {
-      "declarations": ["input min", "local minPlural = min: plural"],
-      "selectors": ["minPlural"],
+      "declarations": [
+        "input min",
+        "local minPlural = min: plural"
+      ],
+      "selectors": [
+        "minPlural"
+      ],
       "match": {
         "minPlural=one": "संदेश में कम से कम {min} अक्षर होने चाहिए।",
         "minPlural=other": "संदेश में कम से कम {min} अक्षर होने चाहिए।"
@@ -1170,8 +1219,13 @@
   ],
   "contactValidationMessageMaximum": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "संदेश में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।",
         "maxPlural=other": "संदेश में ज़्यादा से ज़्यादा {max} अक्षर हो सकते हैं।"
@@ -1365,8 +1419,13 @@
   "accountReservationOtherProduct": "Workspace में बुकिंग",
   "accountReservationSeats": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} सीट",
         "countPlural=other": "{count} सीटें"
@@ -1600,8 +1659,13 @@
   "bookingWidgetTableSizeRequired": "उपलब्ध आकारों में से एक चुनें।",
   "bookingWidgetDayCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "1 दिन चुनें।",
         "maxPlural=other": "दिनों की संख्या: 1 से {max} तक।"
@@ -1610,8 +1674,13 @@
   ],
   "bookingWidgetSeatCountRange": [
     {
-      "declarations": ["input max", "local maxPlural = max: plural"],
-      "selectors": ["maxPlural"],
+      "declarations": [
+        "input max",
+        "local maxPlural = max: plural"
+      ],
+      "selectors": [
+        "maxPlural"
+      ],
       "match": {
         "maxPlural=one": "1 सीट चुनें।",
         "maxPlural=other": "सीटों की संख्या: 1 से {max} तक।"
@@ -1715,8 +1784,13 @@
   "emailContentOfferValidUntil": "{date} तक मान्य",
   "emailContentOfferUses": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} बार उपयोग",
         "countPlural=other": "{count} बार उपयोग"
@@ -1726,8 +1800,13 @@
   "emailPassOfferEntryPackBenefit": "हर विज़िट पर कम भुगतान करें",
   "emailPassOfferUnlimitedBenefit": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} दिन के लिए असीमित प्रवेश",
         "countPlural=other": "{count} दिनों के लिए असीमित प्रवेश"
@@ -1796,7 +1875,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "एकमात्र सीट भर चुकी है। किसी और को जोड़ने के लिए किसी को हटाएँ।",
         "maximumPlural=other": "सभी {maximum} सीटें भर चुकी हैं। किसी और को जोड़ने के लिए किसी को हटाएँ।"
@@ -1811,7 +1892,9 @@
         "input maximum",
         "local maximumPlural = maximum: plural"
       ],
-      "selectors": ["maximumPlural"],
+      "selectors": [
+        "maximumPlural"
+      ],
       "match": {
         "maximumPlural=one": "इस ऑफ़िस में {maximum} सीट है। आगे बढ़ने के लिए किसी को हटाएँ।",
         "maximumPlural=other": "इस ऑफ़िस में {maximum} सीटें हैं। आगे बढ़ने के लिए किसी को हटाएँ।"
@@ -1821,8 +1904,13 @@
   "officePeoplePriceLabel": "कीमत",
   "officePeoplePriceSeatLine": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "{count} व्यक्ति × {seatPrice}",
         "countPlural=other": "{count} लोग × {seatPrice}"
@@ -1973,8 +2061,13 @@
   "accountUnlimitedAutoRenewalUnavailable": "स्वचालित नवीनीकरण की स्थिति लोड नहीं हो सकी। इसे बंद करने के लिए <emailLink>workspace@deskohub.cz</emailLink> पर ईमेल भेजें।",
   "accountUnlimitedPassDaysLeft": [
     {
-      "declarations": ["input count", "local countPlural = count: plural"],
-      "selectors": ["countPlural"],
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
       "match": {
         "countPlural=one": "आज समेत {count} दिन बाकी है",
         "countPlural=other": "आज समेत {count} दिन बाकी हैं"
@@ -2127,6 +2220,40 @@
   "reservationTableAccessCodeModalBody": "बुकिंग की पुष्टि होने के बाद हर प्रतिभागी को अपना एक्सेस कोड ईमेल से मिलेगा।",
   "reservationTableAccessCodeModalBack": "वापस",
   "reservationTableAccessCodeModalContinue": "जारी रखें",
+  "reservationTableLetPersonIn": "मैं इस व्यक्ति को अंदर आने दूँगा",
+  "reservationTableGuestLabel": "अतिथि {number}",
+  "reservationTableAddPerson": "व्यक्ति जोड़ें",
+  "reservationTableRemoveGuest": "अतिथि {number} हटाएँ",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "केवल ईमेल पते वाले आगंतुकों को ही अपना एक्सेस कोड मिलेगा। बिना ईमेल वाले {count} अतिथि को अंदर आने देने की ज़िम्मेदारी आपकी है।",
+        "countPlural=other": "केवल ईमेल पते वाले आगंतुकों को ही अपना एक्सेस कोड मिलेगा। बिना ईमेल वाले {count} अतिथियों को अंदर आने देने की ज़िम्मेदारी आपकी है।"
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural"
+      ],
+      "selectors": [
+        "countPlural"
+      ],
+      "match": {
+        "countPlural=one": "इस बुकिंग में बिना ईमेल पते वाले {count} अतिथि को अंदर आने देने की ज़िम्मेदारी आपकी है।",
+        "countPlural=other": "इस बुकिंग में बिना ईमेल पते वाले {count} अतिथियों को अंदर आने देने की ज़िम्मेदारी आपकी है।"
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace के API, MCP और dhw CLI",
   "developersMetadataDescription": "Deskohub Workspace के API, MCP सर्वर, ब्राउज़र में WebMCP टूल और dhw CLI के लिए डेवलपर दस्तावेज़।",
   "developersLead": "अपने ऐप्लिकेशन, असिस्टेंट और संचालन के टूल Deskohub Workspace से जोड़ें।",

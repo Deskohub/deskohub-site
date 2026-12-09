@@ -12,8 +12,9 @@ import { tableReservationPath } from "@/features/reservation/routes";
 import { getTableAvailabilityQuery } from "@/features/reservation/workspace-availability";
 import { preloadTeamTableSeatCapacities } from "../backend/team-table-capacity-preload.server";
 import {
-  defaultTableBookingPeople,
+  createDefaultTableBookingPeople,
   getTableBookingPriceRequest,
+  restoreTableBookingPeople,
   type TableBookingFormInput,
 } from "../table-booking-form-values";
 import { getTableBookingSelection } from "../table-booking-selection";
@@ -34,19 +35,24 @@ export const tableReservationPage = createReservationPage({
   loadPageData: () =>
     preloadTeamTableSeatCapacities("reservation.table.load-sizes"),
   prefillsContact: false,
-  read: (searchParams, { pageData, today }) =>
-    Effect.succeed({
-      ...getTableBookingSelection(tableSelectionLink.read(searchParams), {
+  read: (searchParams, { pageData, today }) => {
+    const selection = getTableBookingSelection(
+      tableSelectionLink.read(searchParams),
+      {
         capacities: pageData ?? [],
         today,
-      }),
+      }
+    );
+    return Effect.succeed({
+      ...selection,
       name: "",
       email: "",
       phone: "",
       billing: defaultReservationBillingSelection,
       marketingConsent: false,
-      people: defaultTableBookingPeople,
-    } satisfies TableBookingFormInput),
+      people: createDefaultTableBookingPeople(selection.seats),
+    } satisfies TableBookingFormInput);
+  },
   restore: (
     reservation,
     searchParams,
@@ -79,7 +85,7 @@ export const tableReservationPage = createReservationPage({
         phone: reservation.phone,
         billing: reservation.billing,
         marketingConsent: false,
-        people: defaultTableBookingPeople,
+        people: createDefaultTableBookingPeople(selection.seats),
       },
     };
   },
@@ -114,7 +120,10 @@ export const tableReservationPage = createReservationPage({
             ...form.initialValues,
             people:
               checkoutOfficeSelection?.kind === "people"
-                ? checkoutOfficeSelection.people
+                ? restoreTableBookingPeople(
+                    checkoutOfficeSelection.people,
+                    form.initialValues.seats
+                  )
                 : form.initialValues.people,
           }}
         />
