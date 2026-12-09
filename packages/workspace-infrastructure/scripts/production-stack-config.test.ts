@@ -24,13 +24,13 @@ test("builds a production stack with pinned backend secret references and its sc
     alertNotificationChannels: inputs.alertChannels,
     secrets: [
       {
-        consumers: ["api", "tasks-worker", "scheduler-worker"],
+        consumers: ["api", "tasks-worker", "scheduler-worker", "webhooks"],
         environmentVariable: "DATABASE_URL",
         secretId: "workspace-database-url",
         version: "5",
       },
       {
-        consumers: ["api", "tasks-worker", "scheduler-worker"],
+        consumers: ["api", "tasks-worker", "scheduler-worker", "webhooks"],
         environmentVariable: "BETTER_AUTH_SECRETS",
         secretId: "workspace-better-auth-secrets",
         version: "9",
@@ -42,14 +42,14 @@ test("builds a production stack with pinned backend secret references and its sc
   expect(JSON.parse(config).secrets).toHaveLength(2);
 });
 
-test("binds the pinned email credential to the API and both workers", async () => {
+test("binds the pinned email credential to every backend workload", async () => {
   const config = await Effect.runPromise(
     productionStackConfig({ ...inputs, emailApiKeyVersion: "3" })
   );
   expect(JSON.parse(config)).toMatchObject({
     secrets: [
       {
-        consumers: ["api", "tasks-worker", "scheduler-worker"],
+        consumers: ["api", "tasks-worker", "scheduler-worker", "webhooks"],
         environmentVariable: "EMAIL_API_KEY",
         secretId: "workspace-email-api-key",
         version: "3",
@@ -60,14 +60,14 @@ test("binds the pinned email credential to the API and both workers", async () =
   });
 });
 
-test("binds the pinned reservation access signing secret to the API and both workers", async () => {
+test("binds the pinned reservation access signing secret to every backend workload", async () => {
   const config = await Effect.runPromise(
     productionStackConfig({ ...inputs, reservationAccessVersion: "4" })
   );
   expect(JSON.parse(config)).toMatchObject({
     secrets: [
       {
-        consumers: ["api", "tasks-worker", "scheduler-worker"],
+        consumers: ["api", "tasks-worker", "scheduler-worker", "webhooks"],
         environmentVariable: "RESERVATION_ACCESS_TOKEN_SECRET",
         secretId: "workspace-reservation-access-token-secret",
         version: "4",
@@ -99,7 +99,12 @@ test("binds a pinned review login secret only to the production API", async () =
   });
 });
 
-const backendWorkloads = ["api", "tasks-worker", "scheduler-worker"];
+const backendWorkloads = [
+  "api",
+  "tasks-worker",
+  "scheduler-worker",
+  "webhooks",
+];
 
 test("binds each provisioned worker secret at its pinned version", async () => {
   const config = await Effect.runPromise(
@@ -154,7 +159,7 @@ test("binds each provisioned worker secret at its pinned version", async () => {
   ]);
 });
 
-test("binds versioned email webhook secrets only to the API", async () => {
+test("binds versioned email webhook secrets to the API and the webhooks service", async () => {
   const config = await Effect.runPromise(
     productionStackConfig({
       ...inputs,
@@ -166,13 +171,13 @@ test("binds versioned email webhook secrets only to the API", async () => {
   );
   expect(JSON.parse(config).secrets.slice(0, 2)).toEqual([
     {
-      consumers: ["api"],
+      consumers: ["api", "webhooks"],
       environmentVariable: "RESEND_WEBHOOK_SECRET",
       secretId: "workspace-resend-webhook-secret",
       version: "13",
     },
     {
-      consumers: ["api"],
+      consumers: ["api", "webhooks"],
       environmentVariable: "POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET",
       secretId: "workspace-posthog-email-webhook-signing-secret",
       version: "14",
@@ -329,7 +334,7 @@ test("prints the immutable GitHub and production-only Vercel trust in a dry run"
   ]);
   expect(plan).not.toMatch(
     new RegExp(
-      `add-iam-policy-binding ${tasksInvoker} [^\\n]*--member serviceAccount:workspace-(?:api|tasks-worker|scheduler-worker)@`
+      `add-iam-policy-binding ${tasksInvoker} [^\\n]*--member serviceAccount:workspace-(?:api|tasks-worker|scheduler-worker|webhooks)@`
     )
   );
 });
@@ -426,7 +431,7 @@ test("binds the mobile update secrets only to the API once their versions are pi
   ]);
 });
 
-test("binds the analytics warehouse source token only to the API once its version is pinned", () => {
+test("binds the analytics warehouse source token to the API and the webhooks service once its version is pinned", () => {
   const sourceTokenSecrets = (environment: Record<string, string>) => {
     const result = runEntrypoint(environment);
     expect(result.exitCode).toBe(0);
@@ -448,12 +453,103 @@ test("binds the analytics warehouse source token only to the API once its versio
     })
   ).toEqual([
     {
-      consumers: ["api"],
+      consumers: ["api", "webhooks"],
       environmentVariable: "ANALYTICS_WAREHOUSE_SOURCE_TOKEN",
       secretId: "workspace-analytics-warehouse-source-token",
       version: "2",
     },
   ]);
+});
+
+test("binds the Dotypos reservation webhook secret only to the webhooks service once its version is pinned", () => {
+  const reservationSecrets = (environment: Record<string, string>) => {
+    const result = runEntrypoint(environment);
+    expect(result.exitCode).toBe(0);
+    return JSON.parse(result.stdout.toString()).secrets.filter(
+      ({ environmentVariable }: { environmentVariable: string }) =>
+        environmentVariable === "DOTYPOS_RESERVATION_WEBHOOK_SECRET"
+    );
+  };
+
+  expect(
+    reservationSecrets({
+      GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION: "",
+    })
+  ).toEqual([]);
+  expect(
+    reservationSecrets({
+      GCP_PRODUCTION_DOTYPOS_RESERVATION_WEBHOOK_SECRET_VERSION: "3",
+    })
+  ).toEqual([
+    {
+      consumers: ["webhooks"],
+      environmentVariable: "DOTYPOS_RESERVATION_WEBHOOK_SECRET",
+      secretId: "workspace-dotypos-reservation-webhook-secret",
+      version: "3",
+    },
+  ]);
+});
+
+test("maps the webhooks custom domain only when the deploy job sets it", () => {
+  const configured = (environment: Record<string, string>) => {
+    const result = runEntrypoint(environment);
+    expect(result.exitCode).toBe(0);
+    return JSON.parse(result.stdout.toString()).webhooksCustomDomain;
+  };
+
+  // The deploy job passes an unset repository variable as an empty string.
+  expect(configured({})).toBeUndefined();
+  expect(configured({ WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: "" })).toBeUndefined();
+  expect(
+    configured({
+      WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: "webhooks.workspace.deskohub.cz",
+    })
+  ).toBe("webhooks.workspace.deskohub.cz");
+  expect(
+    runEntrypoint({
+      WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN:
+        "https://webhooks.workspace.deskohub.cz",
+    }).exitCode
+  ).not.toBe(0);
+});
+
+test("advertises the webhooks origin only when the deploy job sets it, apart from the mapping", () => {
+  const configured = (environment: Record<string, string>) => {
+    const result = runEntrypoint(environment);
+    expect(result.exitCode).toBe(0);
+    const { webhooksCustomDomain, webhooksOrigin } = JSON.parse(
+      result.stdout.toString()
+    );
+    return { webhooksCustomDomain, webhooksOrigin };
+  };
+
+  expect(configured({ WORKSPACE_WEBHOOKS_ORIGIN: "" })).toEqual({
+    webhooksCustomDomain: undefined,
+    webhooksOrigin: undefined,
+  });
+  // A mapped domain whose certificate is still pending is not advertised.
+  expect(
+    configured({
+      WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: "webhooks.workspace.deskohub.cz",
+    })
+  ).toEqual({
+    webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+    webhooksOrigin: undefined,
+  });
+  expect(
+    configured({
+      WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: "webhooks.workspace.deskohub.cz",
+      WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.deskohub.cz",
+    })
+  ).toEqual({
+    webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+    webhooksOrigin: "https://webhooks.workspace.deskohub.cz",
+  });
+  expect(
+    runEntrypoint({
+      WORKSPACE_WEBHOOKS_ORIGIN: "http://webhooks.workspace.deskohub.cz",
+    }).exitCode
+  ).not.toBe(0);
 });
 
 test("fails the deploy job on an accounting key ID without its version", () => {
@@ -477,6 +573,8 @@ test("the production deploy job passes every optional secret version and plain s
     ...backendPlainVariables,
     "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
     "GCP_PRODUCTION_ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_VERSION",
+    "WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN",
+    "WORKSPACE_WEBHOOKS_ORIGIN",
   ]) {
     expect({ name, passed: passed(name) }).toEqual({ name, passed: true });
   }

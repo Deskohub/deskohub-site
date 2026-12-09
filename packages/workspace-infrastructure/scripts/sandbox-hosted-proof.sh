@@ -11,9 +11,11 @@
 # SANDBOX_PROOF_DIR (uploaded as a workflow artifact); it never holds a
 # token. Every Alchemy write goes through the release command or the
 # writer-locked helper, so this runner is never a second stack writer.
-# The three Cloud Run services are IAM-private: the runner reaches them
+# workspace-api and both workers are IAM-private: the runner reaches them
 # only with a workspace-api ID token the workflow mints, Cloud Tasks and
-# Cloud Scheduler OIDC, or Cloud Run readback. The run's synthetic marker
+# Cloud Scheduler OIDC, or Cloud Run readback. workspace-webhooks alone has
+# the invoker IAM check disabled and no IAM grant: it serves GET /health to
+# anyone and authenticates every other caller itself. The run's synthetic marker
 # and that token live in SANDBOX_PROOF_PRIVATE_DIR, outside the uploaded
 # proof directory, and are never printed.
 set -euo pipefail
@@ -102,7 +104,8 @@ record_object="workspace-release-record.${stage}.json"
 api_service=workspace-api
 tasks_worker_service=workspace-tasks-worker
 scheduler_worker_service=workspace-scheduler-worker
-release_services=("$api_service" "$tasks_worker_service" "$scheduler_worker_service")
+webhooks_service=workspace-webhooks
+release_services=("$api_service" "$tasks_worker_service" "$scheduler_worker_service" "$webhooks_service")
 artifact_repository=workspace
 probe_image=workspace
 mobile_updates_bucket="${project_id}-mobile-updates"
@@ -110,6 +113,8 @@ mobile_updates_bucket="${project_id}-mobile-updates"
 frontend_invoker="workspace-frontend-preview@${project_id}.iam.gserviceaccount.com"
 tasks_invoker="workspace-tasks-invoker@${project_id}.iam.gserviceaccount.com"
 scheduler_invoker="workspace-scheduler-invoker@${project_id}.iam.gserviceaccount.com"
+# The webhooks runtime account publishes Cloud Tasks as the tasks invoker.
+webhooks_runtime="workspace-webhooks@${project_id}.iam.gserviceaccount.com"
 # The worker probe's queue contract and the sandbox-only paused job, each
 # suffixed with the run's queue suffix.
 proof_queue=workspace-paid-fulfillment
@@ -598,6 +603,7 @@ service_url_key() {
     "$api_service") echo API_URL ;;
     "$tasks_worker_service") echo TASKS_WORKER_URL ;;
     "$scheduler_worker_service") echo SCHEDULER_WORKER_URL ;;
+    "$webhooks_service") echo WEBHOOKS_URL ;;
     *) fail "${1} is no release service" ;;
   esac
 }
@@ -659,8 +665,8 @@ service_serves() {
 }
 
 # Cloud Run readback of a release: every release service is Ready and
-# sends 100% of its traffic to revisions of the given probe build. The
-# services are IAM-private, so this needs no request through them; the
+# sends 100% of its traffic to revisions of the given probe build. This
+# needs no request through the services, IAM-private or not; the
 # RPC probe proves the data path with an ID token where one is minted.
 expect_released() {
   local version="$1" key digest service deadline
@@ -1052,21 +1058,30 @@ expect_refused() {
   [[ "$code" =~ ^(${accepted})$ ]] || fail "${label}: HTTP ${code}, expected ${accepted}"
 }
 
-# The service's expected unconditional roles/run.invoker members and ingress.
+# The service's expected unconditional roles/run.invoker members, none for
+# the public webhooks service.
 service_invokers() {
   case "$1" in
     "$api_service") printf '%s\n' "serviceAccount:${frontend_invoker}" "serviceAccount:${GCP_SANDBOX_DEPLOY_SA:-}" ;;
     "$tasks_worker_service") printf '%s\n' "serviceAccount:${tasks_invoker}" ;;
     "$scheduler_worker_service") printf '%s\n' "serviceAccount:${scheduler_invoker}" ;;
+    "$webhooks_service") ;;
+    *) fail "${1} is no release service" ;;
   esac
+}
+# Whether the service's invoker IAM check is disabled: only the webhooks
+# service is public, and every other service keeps the check on.
+service_invoker_iam_disabled() {
+  if [[ "$1" == "$webhooks_service" ]]; then echo true; else echo false; fi
 }
 # Every service keeps the default run.app ingress; IAM alone keeps it private.
 service_ingress() { echo all; }
 
 # IAM readback: no public member, exactly the expected unconditional
-# invokers, the invoker IAM check on, and the expected ingress.
-expect_iam_private() {
-  local service="$1" policy described invokers ingress
+# invokers, the invoker IAM check on (off only for the webhooks service), and
+# the expected ingress.
+expect_service_iam() {
+  local service="$1" policy described invokers ingress invoker_iam_disabled
   policy="$(capture '{"bindings":[]}' gcloud run services get-iam-policy "$service" \
     --project="$project_id" --region="$region" --format=json)" ||
     fail "the IAM policy of ${service} is unreadable"
@@ -1074,8 +1089,9 @@ expect_iam_private() {
     --project="$project_id" --region="$region" --format=json)" ||
     fail "${service} is unreadable"
   ingress="$(service_ingress "$service")"
+  invoker_iam_disabled="$(service_invoker_iam_disabled "$service")"
   if $dry_run; then
-    echo "  expect ${service}: no public member; invokers exactly $(service_invokers "$service" | paste -sd ' '); invoker IAM check on; ingress ${ingress}" >&2
+    echo "  expect ${service}: no public member; invokers exactly $(service_invokers "$service" | paste -sd ' ' | grep . || echo none); invoker IAM check $([[ "$invoker_iam_disabled" == true ]] && echo off || echo on); ingress ${ingress}" >&2
     return
   fi
   invokers="$(service_invokers "$service" | jq -Rnc '[inputs] | sort')"
@@ -1085,12 +1101,21 @@ expect_iam_private() {
     | ($grants | all(.condition == null))
       and ([$grants[].members[]?] | unique) == ($want | unique)' >/dev/null 2>&1 <<<"$policy" ||
     fail "${service} does not grant roles/run.invoker unconditionally to exactly ${invokers}"
-  jq -e '(.metadata.annotations["run.googleapis.com/invoker-iam-disabled"] // "false") != "true"' \
-    >/dev/null 2>&1 <<<"$described" || fail "${service} has the invoker IAM check disabled"
+  if [[ "$invoker_iam_disabled" == true ]]; then
+    jq -e '.metadata.annotations["run.googleapis.com/invoker-iam-disabled"] == "true"' \
+      >/dev/null 2>&1 <<<"$described" || fail "${service} does not have the invoker IAM check disabled"
+  else
+    jq -e '(.metadata.annotations["run.googleapis.com/invoker-iam-disabled"] // "false") != "true"' \
+      >/dev/null 2>&1 <<<"$described" || fail "${service} has the invoker IAM check disabled"
+  fi
   jq -e --arg ingress "$ingress" '.metadata.annotations["run.googleapis.com/ingress"] == $ingress
       and .metadata.annotations["run.googleapis.com/ingress-status"] == $ingress' \
     >/dev/null 2>&1 <<<"$described" || fail "${service} does not have ingress ${ingress}, requested and active"
-  echo "${service}: IAM-private"
+  if [[ "$invoker_iam_disabled" == true ]]; then
+    echo "${service}: public through its disabled invoker IAM check, with no IAM grant"
+  else
+    echo "${service}: IAM-private"
+  fi
 }
 
 # While the services are live, the project grants no public member and no
@@ -1107,16 +1132,75 @@ expect_project_iam_private() {
   echo "the project grants no project-wide invoker or public member"
 }
 
-# Every service refuses callers without roles/run.invoker, on its own
-# routes too: an unauthenticated request gets 403 and a malformed bearer
-# 401, from Cloud Run before the container sees it. All three keep the
-# default run.app ingress, so the runner reaches IAM on each. The probe
-# serves GET /health beside its startup /healthz: Cloud Run reserves some
-# paths ending in z on the run.app URL.
+# The webhooks service may publish its Cloud Tasks: the stack grants its
+# runtime account roles/cloudtasks.enqueuer on each queue it produces to,
+# with the run's suffix (cache invalidation only when the stack names a
+# frontend origin), and roles/iam.serviceAccountUser on the tasks invoker
+# the tasks run as. A refused publish would refuse a payment delivery.
+expect_webhooks_publisher() {
+  load_proof_run_file
+  [[ -n "${QUEUE_SUFFIX:-}" ]] || $dry_run || fail "no recorded queue suffix; foundation records it"
+  local suffix="${QUEUE_SUFFIX:-r${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}}" queue policy
+  local member="serviceAccount:${webhooks_runtime}"
+  local -a queues=(workspace-paid-fulfillment workspace-late-payment-recovery)
+  use_stack_config
+  if jq -e 'has("cacheInvalidationFrontendOrigin")' >/dev/null 2>&1 <"$stack_config_file"; then
+    queues+=(workspace-cache-invalidation)
+  fi
+  for queue in "${queues[@]/%/-${suffix}}"; do
+    policy="$(capture '{"bindings":[]}' gcloud tasks queues get-iam-policy "$queue" \
+      --project="$project_id" --location="$region" --format=json)" ||
+      fail "the IAM policy of queue ${queue} is unreadable"
+    if $dry_run; then
+      echo "  expect ${queue}: roles/cloudtasks.enqueuer for ${member}" >&2
+      continue
+    fi
+    jq -e --arg member "$member" 'any(.bindings[]?; .role == "roles/cloudtasks.enqueuer"
+      and .condition == null and any(.members[]?; . == $member))' >/dev/null 2>&1 <<<"$policy" ||
+      fail "${webhooks_service} cannot publish to ${queue}: no unconditional roles/cloudtasks.enqueuer for ${member}"
+  done
+  policy="$(capture '{"bindings":[]}' gcloud iam service-accounts get-iam-policy "$tasks_invoker" \
+    --project="$project_id" --format=json)" ||
+    fail "the IAM policy of ${tasks_invoker} is unreadable"
+  if $dry_run; then
+    echo "  expect ${tasks_invoker}: roles/iam.serviceAccountUser for ${member}" >&2
+    return
+  fi
+  jq -e --arg member "$member" 'any(.bindings[]?; .role == "roles/iam.serviceAccountUser"
+    and .condition == null and any(.members[]?; . == $member))' >/dev/null 2>&1 <<<"$policy" ||
+    fail "${webhooks_service} cannot publish tasks as ${tasks_invoker}: no unconditional roles/iam.serviceAccountUser for ${member}"
+  echo "${webhooks_service}: may publish to its queues as ${tasks_invoker}"
+}
+
+# A request the service must serve itself, with no credential.
+expect_served() {
+  local label="$1" code="$2"
+  if $dry_run; then
+    echo "  expect ${label}: HTTP 200" >&2
+    return
+  fi
+  [[ "$code" == 200 ]] || fail "${label}: HTTP ${code}, expected 200; the service is not publicly reachable"
+}
+
+# Every IAM-private service refuses callers without roles/run.invoker, on
+# its own routes too: an unauthenticated request gets 403 and a malformed
+# bearer 401, from Cloud Run before the container sees it. Every service
+# keeps the default run.app ingress, so the runner reaches IAM on each. The
+# public webhooks service instead serves an unauthenticated GET /health and
+# must be able to publish its Cloud Tasks. The
+# probe serves GET /health beside its startup /healthz: Cloud Run reserves
+# some paths ending in z on the run.app URL.
 phase_private_access() {
   local service url
   for service in "${release_services[@]}"; do
     url="$(service_url "$service")"
+    if [[ "$(service_invoker_iam_disabled "$service")" == true ]]; then
+      expect_served "unauthenticated GET /health on ${service}" \
+        "$(request_status GET "${url}/health")"
+      expect_service_iam "$service"
+      expect_webhooks_publisher
+      continue
+    fi
     expect_refused "unauthenticated GET /health on ${service}" \
       "$(request_status GET "${url}/health")" 403
     expect_refused "unauthenticated POST /rpc on ${service}" \
@@ -1133,7 +1217,7 @@ phase_private_access() {
           "$(request_status GET "${url}${proof_schedule_path}")" 403
         ;;
     esac
-    expect_iam_private "$service"
+    expect_service_iam "$service"
   done
   expect_project_iam_private
 }

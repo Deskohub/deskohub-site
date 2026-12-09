@@ -32,6 +32,7 @@ export const workloadServiceIds = {
   api: workspaceApiServiceId,
   "tasks-worker": "workspace-tasks-worker",
   "scheduler-worker": "workspace-scheduler-worker",
+  webhooks: "workspace-webhooks",
 } satisfies Record<WorkspaceWorkload, string>;
 
 /**
@@ -62,6 +63,8 @@ export const workloadRuntimeServiceAccount = (
       return config.serviceAccounts.tasksWorkerRuntime;
     case "scheduler-worker":
       return config.serviceAccounts.schedulerWorkerRuntime;
+    case "webhooks":
+      return config.serviceAccounts.webhooksRuntime;
   }
 };
 

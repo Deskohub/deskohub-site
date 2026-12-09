@@ -525,6 +525,7 @@ export const fakeHashUrl = (service: string) =>
 /**
  * A Ready service sending all its traffic to one live revision, with the
  * hash-based URL as its primary URL and the deterministic one an alias.
+ * Only the public webhooks service has the invoker IAM check disabled.
  */
 const fakeReadyService = (service: string) => {
   const ingress = "all";
@@ -533,6 +534,9 @@ const fakeReadyService = (service: string) => {
       name: service,
       generation: 2,
       annotations: {
+        "run.googleapis.com/invoker-iam-disabled": String(
+          service === "workspace-webhooks"
+        ),
         "run.googleapis.com/ingress": ingress,
         "run.googleapis.com/ingress-status": ingress,
         "run.googleapis.com/urls": JSON.stringify([

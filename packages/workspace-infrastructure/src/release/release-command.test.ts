@@ -147,7 +147,7 @@ describe("workspace release command", () => {
       const stagedPath = join(directory, "staged.json");
       await Bun.write(
         baselinePath,
-        JSON.stringify({ generation: 0, active: null })
+        JSON.stringify({ generation: 0, webhooksPresent: false, active: null })
       );
       await Bun.write(
         stagedPath,
@@ -180,7 +180,7 @@ describe("workspace release command", () => {
       expect(invalid.stored.record).toEqual(record);
       await Bun.write(
         baselinePath,
-        JSON.stringify({ generation: 0, active: null })
+        JSON.stringify({ generation: 0, webhooksPresent: false, active: null })
       );
       const restored = await runRelease(
         ["restore", "--baseline", baselinePath, "--staged", stagedPath],
