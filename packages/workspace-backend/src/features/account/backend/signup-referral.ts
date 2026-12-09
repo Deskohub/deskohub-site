@@ -168,11 +168,22 @@ const resolveUnavailableSignupReferral = Effect.fnUntraced(function* (
   const attributedCode = yield* intents
     .findAttributedCode(account.dotyposCustomerId)
     .pipe(Effect.result);
-  if (Result.isFailure(attributedCode)) return pending;
-  if (attributedCode.success === undefined) return notApplied("code-unusable");
-  return attributedCode.success === intent.promotionCodeId
-    ? applied
-    : notApplied("already-referred");
+  if (Result.isFailure(attributedCode)) {
+    return { outcome: pending, failure: attributedCode.failure } as const;
+  }
+  if (attributedCode.success === undefined) {
+    return {
+      outcome: notApplied("code-unusable"),
+      failure: undefined,
+    } as const;
+  }
+  return {
+    outcome:
+      attributedCode.success === intent.promotionCodeId
+        ? applied
+        : notApplied("already-referred"),
+    failure: undefined,
+  } as const;
 });
 
 /** Retries the stored code's acceptance and logs what it found. */
@@ -189,22 +200,26 @@ const checkSignupReferral = Effect.fnUntraced(function* (
     })
     .pipe(Effect.result);
   let outcome: ProfileCompletionReferralOutcome;
+  let loggedFailure: Parameters<typeof referralFailureLogFields>[0] | undefined;
   if (Result.isSuccess(acceptance)) {
     outcome = applied;
   } else if (
     acceptance.failure._tag === "ReferralError" &&
     acceptance.failure.reason === "unavailable"
   ) {
-    outcome = yield* resolveUnavailableSignupReferral(account, intent);
+    const resolved = yield* resolveUnavailableSignupReferral(account, intent);
+    outcome = resolved.outcome;
+    loggedFailure = resolved.failure ?? acceptance.failure;
   } else {
     outcome = classifyAcceptanceFailure(acceptance.failure);
+    loggedFailure = acceptance.failure;
   }
   yield* Effect.logInfo("Referral signup intent checked").pipe(
     Effect.annotateLogs({
       code: "account.signup-referral",
       outcome: outcome.status,
-      ...(Result.isFailure(acceptance) &&
-        referralFailureLogFields(acceptance.failure)),
+      ...(loggedFailure !== undefined &&
+        referralFailureLogFields(loggedFailure)),
     })
   );
   return outcome;

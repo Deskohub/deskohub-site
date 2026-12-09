@@ -122,7 +122,12 @@ describe("recordSignupReferral", () => {
             }),
             Layer.mock(ReferralSignupIntentRepository, {
               find: () => Effect.succeed(openIntent),
-              findAttributedCode: () => options.attributedCode,
+              findAttributedCode: (invitedDotyposCustomerId) => {
+                expect(invitedDotyposCustomerId).toBe(
+                  testLinkedAccount.dotyposCustomerId
+                );
+                return options.attributedCode;
+              },
               settle: (_accountId, _promotionCodeId, nextOutcome) =>
                 Effect.sync(() => {
                   settled.push(nextOutcome);
@@ -183,6 +188,18 @@ describe("recordSignupReferral", () => {
           }),
         })
       ),
+    });
+
+    expect(outcome).toEqual({ status: "pending" });
+    expect(settled).toEqual([]);
+  });
+
+  test("keeps the intent pending on account_unavailable without settling", async () => {
+    const { outcome, settled } = await runRecord({
+      acceptResult: Effect.fail(
+        new ReferralError({ reason: "account_unavailable" })
+      ),
+      attributedCode: Effect.succeed(intentCodeId),
     });
 
     expect(outcome).toEqual({ status: "pending" });
