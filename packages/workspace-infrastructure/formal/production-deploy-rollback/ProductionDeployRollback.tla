@@ -21,6 +21,9 @@ Init ==
 \* Typecheck, capture baselines, build Vercel staging and the immutable GCP image.
 \* With existing GCP, stage at zero traffic and check candidate health.
 \* A first GCP deployment leaves the service absent until PromoteGCP.
+\* The foundation applied here also creates the Cloud Scheduler jobs. They call
+\* the scheduler worker's service URL, so before PromoteGCP they reach the
+\* baseline worker, or nothing on a first deployment. Restore leaves them as applied.
 Prepare ==
   /\ phase = "prepare"
   /\ phase' = "migrate"
@@ -34,6 +37,7 @@ Migrate ==
   /\ migrated' = TRUE
   /\ UNCHANGED <<mode, staged, attempted, live, healthy, checked, restoreFailed>>
 
+\* After migration, probe the staged deployment's auth and RPC readiness.
 ProbeStagedVercel ==
   /\ phase = "stageVercel"
   /\ phase' = IF mode = "disabled" THEN "promoteVercel" ELSE "promoteGCP"

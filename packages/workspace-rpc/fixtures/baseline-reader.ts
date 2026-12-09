@@ -313,6 +313,11 @@ const PromotionPreview = Schema.NullOr(
   })
 );
 
+const FaqOccupancy = Schema.Struct({
+  averageReservationsPerDay: Schema.Number,
+  coworkSeatCapacity: Schema.Number,
+});
+
 const baselineSchemas = (tag: string) => {
   switch (tag) {
     case "Capabilities.exchange":
@@ -331,6 +336,18 @@ const baselineSchemas = (tag: string) => {
       return {
         requestSchema: Schema.Void,
         successSchema: Schema.Array(Table),
+        rejectedSchema: AvailabilityUnavailable,
+      };
+    case "ReservationAvailability.officeSeatCapacity":
+      return {
+        requestSchema: Schema.Void,
+        successSchema: Schema.Number,
+        rejectedSchema: AvailabilityUnavailable,
+      };
+    case "ReservationAvailability.faqOccupancy":
+      return {
+        requestSchema: Schema.Void,
+        successSchema: FaqOccupancy,
         rejectedSchema: AvailabilityUnavailable,
       };
     case "ReservationAvailability.activeReservations":

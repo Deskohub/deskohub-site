@@ -111,6 +111,11 @@ const schemasFor = (tag: string) => {
           dotyposCustomerId: Schema.NullOr(Schema.String),
         }),
       };
+    case "Account.savedLocalePreference":
+      return {
+        request: Schema.Void,
+        success: Schema.NullOr(Schema.String),
+      };
     default:
       throw new Error(`Unknown account baseline: ${tag}`);
   }

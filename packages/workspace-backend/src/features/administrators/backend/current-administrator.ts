@@ -1,6 +1,9 @@
 import type { AdministratorAccountActor } from "@deskohub/workspace-domain/features/administrators/account-role";
 import { Context, Effect } from "effect";
-import { CustomerAuthentication } from "../../account/backend/customer-authentication.service";
+import {
+  type CustomerAccountSession,
+  CustomerAuthentication,
+} from "../../account/backend/customer-authentication.service";
 import { AccountRoleGrants } from "./account-role-grants.service";
 
 /**
@@ -31,6 +34,38 @@ type AdministratorAccess =
 const signedOut: AdministratorAccess = { kind: "signed-out" };
 const notAdministrator: AdministratorAccess = { kind: "not-administrator" };
 
+/** The session facts the administration access decision reads. */
+type AdministratorAccessSession = Pick<
+  CustomerAccountSession,
+  "accountId" | "email" | "deletionRequested"
+>;
+
+/**
+ * Who a request with `session` acts as in the administration, with no
+ * verified session as `null`. Reads the grant from the database on every
+ * call; a database failure stays in the error channel.
+ */
+export const administratorAccessFor = Effect.fn("Administrators.accessFor")(
+  function* (session: AdministratorAccessSession | null) {
+    if (session === null) {
+      return signedOut;
+    }
+    if (session.deletionRequested) {
+      return notAdministrator;
+    }
+    const isAdministrator = yield* (yield* AccountRoleGrants).has({
+      accountId: session.accountId,
+      role: "administrator",
+    });
+    return isAdministrator
+      ? ({
+          kind: "administrator",
+          actor: { accountId: session.accountId, email: session.email },
+        } satisfies AdministratorAccess)
+      : notAdministrator;
+  }
+);
+
 /**
  * Reads the session and the grant from the database on every call, so a
  * revoked grant or session takes effect on the next request. Session and
@@ -44,20 +79,5 @@ export const currentAdministratorAccess = Effect.gen(function* () {
         : Effect.fail(error)
     )
   );
-  if (session === null) {
-    return signedOut;
-  }
-  if (session.deletionRequested) {
-    return notAdministrator;
-  }
-  const isAdministrator = yield* (yield* AccountRoleGrants).has({
-    accountId: session.accountId,
-    role: "administrator",
-  });
-  return isAdministrator
-    ? ({
-        kind: "administrator",
-        actor: { accountId: session.accountId, email: session.email },
-      } satisfies AdministratorAccess)
-    : notAdministrator;
+  return yield* administratorAccessFor(session);
 }).pipe(Effect.withSpan("Administrators.currentAccess"));

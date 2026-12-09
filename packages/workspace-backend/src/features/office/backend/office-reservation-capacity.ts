@@ -1,4 +1,4 @@
-import type { DotyposTable } from "@deskohub/dotypos";
+import { DotyposService, type DotyposTable } from "@deskohub/dotypos";
 import { Data, Effect } from "effect";
 import {
   getWorkspaceTableCandidates,
@@ -26,4 +26,12 @@ export const getOfficeReservationSeatCapacity = Effect.fn(function* (
   }
 
   return yield* getWorkspaceTableSeatCapacity(candidate);
+});
+
+/** Reads Dotypos tables and returns the office reservation's seat capacity. */
+export const readOfficeReservationSeatCapacity = Effect.fn(
+  "OfficeReservationSeatCapacity.read"
+)(function* () {
+  const dotypos = yield* DotyposService;
+  return yield* getOfficeReservationSeatCapacity(yield* dotypos.getTables());
 });

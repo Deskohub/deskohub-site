@@ -1,4 +1,1 @@
-export type {
-  AnalyticsConsentDecision,
-  AnalyticsConsentMirrorSource,
-} from "@deskohub/workspace-domain/features/legal/analytics-consent-decision";
+export type { AnalyticsConsentDecision } from "@deskohub/workspace-domain/features/legal/analytics-consent-decision";

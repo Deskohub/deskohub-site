@@ -13,6 +13,7 @@ Read the reference for the part you're changing:
 - Tables, PII rules, reservation orders and their database mirror, state machines, checkout keys and key rotation, supersession, Nexi attempts and timeouts, webhook, hold cleanup, late payment, refunds, fulfillment and email delivery: [references/lifecycle.md](references/lifecycle.md).
 - Access PIN disclosure and Igloohome issuance: [references/reservation-access.md](references/reservation-access.md).
 - Accounting snapshots, invoices, billing details, snapshot keys: [references/accounting-documents.md](references/accounting-documents.md).
+- Changes to the public payment window, card retry, hold cleanup, late-payment recovery or its queue, or operator cancellation: run the TLA+ check in the `verify-checkout-payment-lifecycle` skill.
 
 Customer and operator policy lives in the business specifications: [checkout](../../../apps/deskohub-workspace/docs/checkout-lifecycle.md), [discount codes](../../../apps/deskohub-workspace/docs/discount-codes.md), and [accounting documents](../../../apps/deskohub-workspace/docs/accounting-document-snapshots.md). Change the specification when policy changes, and keep its rules out of these references.
 

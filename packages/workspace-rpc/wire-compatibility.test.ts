@@ -180,6 +180,7 @@ import {
   AdminInvoiceNotFound,
   AdminInvoiceReservationCancellationRejected,
   AdminInvoicesUnavailable,
+  AdministrationAccessUnavailable,
   AdministratorAccountNotFound,
   AdministratorRosterUnavailable,
   AdministratorSelfRevocation,
@@ -2525,6 +2526,7 @@ const successValues = {
     { accountId: "synthetic-account", dotyposCustomerId: "synthetic-customer" },
     { accountId: null, dotyposCustomerId: null },
   ],
+  "Account.savedLocalePreference": ["en-US", null],
   "AccountDataExport.availability": [undefined],
   "AccountDataExport.snapshot": [
     {
@@ -3136,6 +3138,11 @@ const successValues = {
       },
     ],
   ],
+  "AdminAccess.currentAccess": [
+    "administrator",
+    "signed-out",
+    "not-administrator",
+  ],
   "AdminAccess.grantAdministrator": [
     { result: { changed: true, email: adminEmail }, invalidated: [] },
   ],
@@ -3474,6 +3481,10 @@ const successValues = {
         enabled: true,
       },
     ],
+  ],
+  "ReservationAvailability.officeSeatCapacity": [12],
+  "ReservationAvailability.faqOccupancy": [
+    { averageReservationsPerDay: 7.5, coworkSeatCapacity: 24 },
   ],
   "ReservationAvailability.activeReservations": [
     [
@@ -3938,6 +3949,11 @@ const getCallSample = (tag: string) => {
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
       };
     case "Account.customerLink":
+      return {
+        request: undefined,
+        rejected: new AccountAccessRefused({ reason: "unavailable" }),
+      };
+    case "Account.savedLocalePreference":
       return {
         request: undefined,
         rejected: new AccountAccessRefused({ reason: "unavailable" }),
@@ -4458,6 +4474,11 @@ const getCallSample = (tag: string) => {
         request: undefined,
         rejected: new AdministratorRosterUnavailable(),
       };
+    case "AdminAccess.currentAccess":
+      return {
+        request: undefined,
+        rejected: new AdministrationAccessUnavailable(),
+      };
     case "AdminAccess.grantAdministrator":
       return {
         request: { email: adminEmail },
@@ -4566,6 +4587,8 @@ const getCallSample = (tag: string) => {
         rejected: new WebMcpCustomerUnauthorized(),
       };
     case "ReservationAvailability.tables":
+    case "ReservationAvailability.officeSeatCapacity":
+    case "ReservationAvailability.faqOccupancy":
       return {
         request: undefined,
         rejected: new ReservationAvailabilityUnavailable(),

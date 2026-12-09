@@ -1,14 +1,14 @@
-import "@/shared/polyfills/temporal";
-
 import { describe, expect, test } from "bun:test";
 import {
   type DotyposReservation,
   DotyposReservationSchema,
+  DotyposService,
   type DotyposTable,
   DotyposTableSchema,
 } from "@deskohub/dotypos";
-import { Effect, Schema } from "effect";
-import { getFaqOccupancyStats } from "./faq-occupancy";
+import { Effect, Fiber, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { getFaqOccupancyStats, readFaqOccupancyStats } from "./faq-occupancy";
 
 const coworkTableId = "cowork-table";
 
@@ -287,5 +287,61 @@ describe("getFaqOccupancyStats", () => {
         ],
       })
     ).toThrow("Confirmed cowork Dotypos reservation has an invalid interval");
+  });
+});
+
+describe("readFaqOccupancyStats", () => {
+  const readAt = (
+    now: string,
+    dotypos: Layer.Layer<DotyposService>,
+    elapsed: `${number} seconds` = "0 seconds"
+  ) =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Temporal.Instant.from(now).epochMilliseconds);
+        const read = yield* Effect.forkChild(
+          readFaqOccupancyStats().pipe(Effect.result, Effect.provide(dotypos))
+        );
+        yield* TestClock.adjust(elapsed);
+        return yield* Fiber.join(read);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+
+  test("reads the reservations that start in the last complete Prague month", async () => {
+    const requests: unknown[] = [];
+    const dotypos = Layer.mock(DotyposService, {
+      getTables: () => Effect.succeed([makeTable()]),
+      listReservations: (bounds) => {
+        requests.push(bounds);
+        return Effect.succeed(makeReservationsAt(31, "2026-03-10T09:00:00Z"));
+      },
+    });
+
+    const result = await readAt("2026-04-02T10:00:00Z", dotypos);
+
+    expect(requests).toEqual([
+      {
+        startsAtOrAfter: "2026-02-28T23:00:00Z",
+        startsBefore: "2026-03-31T22:00:00Z",
+      },
+    ]);
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: { averageReservationsPerDay: 1, coworkSeatCapacity: 4 },
+    });
+  });
+
+  test("gives up when Dotypos paging outlasts the read deadline", async () => {
+    const dotypos = Layer.mock(DotyposService, {
+      getTables: () => Effect.succeed([makeTable()]),
+      listReservations: () => Effect.never,
+    });
+
+    const result = await readAt("2026-04-02T10:00:00Z", dotypos, "12 seconds");
+
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "FaqOccupancyError" },
+    });
   });
 });

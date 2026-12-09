@@ -219,5 +219,12 @@ export class AccountRpcs extends RpcGroup.make(
   Rpc.make("Account.customerLink", {
     success: CustomerLink,
     error: AccountAccessRefused,
+  }),
+  // The saved preference the website's locale chain applies. A pending
+  // deletion keeps it; a guest, an unverified email, or a failed session
+  // read has none, so today's backend never refuses.
+  Rpc.make("Account.savedLocalePreference", {
+    success: Schema.NullOr(Schema.Literals(supportedLocales)),
+    error: AccountAccessRefused,
   })
 ).middleware(CallerContext) {}

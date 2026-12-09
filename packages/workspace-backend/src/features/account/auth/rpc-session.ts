@@ -91,6 +91,19 @@ export const resolveRpcSession = Effect.fnUntraced(function* (
   );
 });
 
+/**
+ * The session the caller context resolved for this call, or `null` without
+ * one. A session it couldn't resolve fails, and so does a call it never
+ * resolved one for.
+ */
+export const callerSession = Effect.gen(function* () {
+  const { session } = yield* Caller;
+  if (session === undefined) {
+    return yield* new CallerAuthenticationUnavailable();
+  }
+  return Option.getOrNull(yield* Effect.fromResult(session));
+});
+
 const requiredSession = Effect.gen(function* () {
   const { session } = yield* Caller;
   if (session === undefined) return yield* new CallerUnauthenticated();

@@ -237,6 +237,16 @@ export const ReservationMeetingDates = Schema.Struct({
   query: Schema.Struct({ from: date, to: date }),
 });
 
+const seatCount = Schema.Int.check(Schema.isGreaterThan(0));
+
+/** Last complete month's cowork occupancy, as the FAQ quotes it. */
+const FaqOccupancy = Schema.Struct({
+  averageReservationsPerDay: Schema.Finite.check(
+    Schema.isGreaterThanOrEqualTo(0)
+  ),
+  coworkSeatCapacity: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+
 export class ReservationAvailabilityRpcs extends RpcGroup.make(
   Rpc.make("ReservationAvailability.query", {
     payload: ReservationAvailabilityQuery,
@@ -270,6 +280,14 @@ export class ReservationAvailabilityRpcs extends RpcGroup.make(
   Rpc.make("ReservationAvailability.calendarLimitations", {
     payload: Schema.Struct({ from: date, to: date }),
     success: Schema.Array(CalendarLimitation),
+    error: ReservationAvailabilityUnavailable,
+  }),
+  Rpc.make("ReservationAvailability.officeSeatCapacity", {
+    success: seatCount,
+    error: ReservationAvailabilityUnavailable,
+  }),
+  Rpc.make("ReservationAvailability.faqOccupancy", {
+    success: FaqOccupancy,
     error: ReservationAvailabilityUnavailable,
   })
 ).middleware(CallerContext) {}

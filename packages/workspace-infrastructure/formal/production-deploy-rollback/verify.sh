@@ -5,7 +5,7 @@ model_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd -- "$model_dir/../../../.." && pwd)
 (
   cd -- "$repo_root/apps/deskohub-workspace"
-  bun test scripts/production-release-workflow.test.ts
+  bun run test ./scripts/production-release-workflow.test.ts
 )
 
 scratch=$(mktemp -d)

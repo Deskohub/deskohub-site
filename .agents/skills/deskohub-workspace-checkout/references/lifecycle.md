@@ -2,6 +2,8 @@
 
 Business policy for holds, payment, recovery, refunds, and fulfillment is in the [checkout specification](../../../../apps/deskohub-workspace/docs/checkout-lifecycle.md). Price affirmation is in [pricing.md](pricing.md).
 
+Changes to Fio QR settlement, or to entry-pack payment, fulfillment or reconciliation: run the TLA+ check in the `verify-pass-and-qr-settlement` skill.
+
 ## Contents
 
 - [Where things live](#where-things-live)
