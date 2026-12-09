@@ -441,28 +441,28 @@ const cardBrandBadges = new Map<
   Object.entries({
     AMEX: {
       className:
-        "border-nexi/20 bg-nexi/10 text-account-2xs font-extrabold tracking-tight text-nexi @xl:text-xs",
-      content: "AMEX",
+        "border-nexi/20 bg-nexi/10 font-extrabold tracking-tight text-nexi",
+      content: <span className="text-account-2xs @xl:text-xs">AMEX</span>,
     },
     APPLE_PAY: {
       className:
-        "border-navy-blue/20 bg-navy-blue text-account-2xs font-semibold tracking-tight text-white @xl:text-xs",
-      content: "Pay",
+        "border-navy-blue/20 bg-navy-blue font-semibold tracking-tight text-white",
+      content: <span className="text-account-2xs @xl:text-xs">Pay</span>,
     },
     BANCOMAT_PAY: {
       className:
-        "border-navy-blue/15 bg-surface-mist text-account-2xs font-bold tracking-tight text-navy-blue @xl:text-xs",
-      content: "BPAY",
+        "border-navy-blue/15 bg-surface-mist font-bold tracking-tight text-navy-blue",
+      content: <span className="text-account-2xs @xl:text-xs">BPAY</span>,
     },
     DINERS: {
       className:
-        "border-navy-blue/15 bg-surface-mist text-account-2xs font-bold tracking-tight text-navy-blue @xl:text-xs",
-      content: "DC",
+        "border-navy-blue/15 bg-surface-mist font-bold tracking-tight text-navy-blue",
+      content: <span className="text-account-2xs @xl:text-xs">DC</span>,
     },
     GOOGLE_PAY: {
       className:
-        "border-line bg-white text-account-2xs font-semibold tracking-tight text-navy-blue @xl:text-xs",
-      content: "GPay",
+        "border-line bg-white font-semibold tracking-tight text-navy-blue",
+      content: <span className="text-account-2xs @xl:text-xs">GPay</span>,
     },
     MAESTRO: {
       className: "border-line bg-white",
@@ -502,8 +502,8 @@ const cardBrandBadges = new Map<
     },
     VISA: {
       className:
-        "border-navy-blue/15 bg-navy-blue/6 text-account-2xs font-extrabold italic tracking-tight text-navy-blue @xl:text-xs",
-      content: "VISA",
+        "border-navy-blue/15 bg-navy-blue/6 font-extrabold italic tracking-tight text-navy-blue",
+      content: <span className="text-account-2xs @xl:text-xs">VISA</span>,
     },
   } satisfies Record<
     NexiPaymentCircuit,
