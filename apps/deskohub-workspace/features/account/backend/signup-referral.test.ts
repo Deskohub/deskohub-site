@@ -4,7 +4,6 @@ import { describe, expect, test } from "bun:test";
 import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { Effect, Exit, Layer } from "effect";
 import { SqlError } from "effect/sql";
-import type { ReferralSignupOutcome } from "@/db/schema/referrals";
 import { promotionCodeIdSchema } from "@/features/discounts/persistence-contracts";
 import { ReferralError } from "@/features/referrals/contracts";
 import { ReferralService } from "@/features/referrals/referral.service";
@@ -112,7 +111,7 @@ describe("recordSignupReferral", () => {
       SqlError.SqlError
     >;
   }) => {
-    const settled: ReferralSignupOutcome[] = [];
+    const settled: string[] = [];
     const outcome = await Effect.runPromise(
       recordSignupReferral(testLinkedAccount).pipe(
         Effect.provide(
