@@ -154,6 +154,27 @@ type StoredSignupIntent = NonNullable<
   Effect.Success<ReturnType<ReferralSignupIntentRepository["Service"]["find"]>>
 >;
 
+/**
+ * An unavailable code may have lapsed after an earlier attempt already
+ * recorded the attribution. Check the permanent attribution before settling
+ * the intent as unusable, so the stored outcome agrees with
+ * `describeSignupReferral`. A failed lookup keeps the intent pending.
+ */
+const resolveUnavailableSignupReferral = Effect.fnUntraced(function* (
+  account: LinkedCustomerAccount,
+  intent: StoredSignupIntent
+) {
+  const intents = yield* ReferralSignupIntentRepository;
+  const attributedCode = yield* intents
+    .findAttributedCode(account.dotyposCustomerId)
+    .pipe(Effect.result);
+  if (Result.isFailure(attributedCode)) return pending;
+  if (attributedCode.success === undefined) return notApplied("code-unusable");
+  return attributedCode.success === intent.promotionCodeId
+    ? applied
+    : notApplied("already-referred");
+});
+
 /** Retries the stored code's acceptance and logs what it found. */
 const checkSignupReferral = Effect.fnUntraced(function* (
   account: LinkedCustomerAccount,
@@ -167,9 +188,17 @@ const checkSignupReferral = Effect.fnUntraced(function* (
       dotyposCustomerId: account.dotyposCustomerId,
     })
     .pipe(Effect.result);
-  const outcome: ProfileCompletionReferralOutcome = Result.isSuccess(acceptance)
-    ? applied
-    : classifyAcceptanceFailure(acceptance.failure);
+  let outcome: ProfileCompletionReferralOutcome;
+  if (Result.isSuccess(acceptance)) {
+    outcome = applied;
+  } else if (
+    acceptance.failure._tag === "ReferralError" &&
+    acceptance.failure.reason === "unavailable"
+  ) {
+    outcome = yield* resolveUnavailableSignupReferral(account, intent);
+  } else {
+    outcome = classifyAcceptanceFailure(acceptance.failure);
+  }
   yield* Effect.logInfo("Referral signup intent checked").pipe(
     Effect.annotateLogs({
       code: "account.signup-referral",
