@@ -3,6 +3,7 @@ import type { AccountUnlimitedPasses } from "@/features/account/account-unlimite
 import { AccountPassesPanel } from "@/features/account/components/account-passes";
 import { AccountSignInRedirect } from "@/features/account/components/account-sign-in-redirect";
 import { InvoiceHistoryPanel } from "@/features/account/components/billing/invoice-history";
+import { SavedPaymentCards } from "@/features/account/components/billing/saved-payment-cards";
 import { ReservationHistory } from "@/features/account/components/reservation-history";
 import { SessionRefresh } from "@/features/account/components/session-refresh";
 import {
@@ -13,6 +14,7 @@ import {
 import type {
   CustomerInvoiceHistory,
   CustomerReservationHistory,
+  CustomerSavedCards,
 } from "@/features/account/contracts";
 import type { CustomerAccountPageState } from "@/features/account/page-data.server";
 import type { Locale } from "@/features/i18n";
@@ -20,6 +22,7 @@ import type { Locale } from "@/features/i18n";
 export function AccountPage({
   loadInvoiceHistory,
   loadPasses,
+  loadSavedCards,
   locale,
   passPurchasesEnabled = true,
   state,
@@ -32,6 +35,12 @@ export function AccountPage({
    */
   readonly loadInvoiceHistory: () => Promise<CustomerInvoiceHistory>;
   readonly loadPasses?: () => Promise<AccountPasses>;
+  /**
+   * Starts loading the account's saved payment cards. Only a linked
+   * account's page calls it, and the cards stream into the Billing section
+   * without holding up the page.
+   */
+  readonly loadSavedCards: () => Promise<CustomerSavedCards>;
   readonly locale: Locale;
   readonly passPurchasesEnabled?: boolean;
   readonly state: CustomerAccountPageState;
@@ -61,6 +70,11 @@ export function AccountPage({
           )
         }
         locale={locale}
+        paymentMethods={
+          state.kind === "linked" && (
+            <SavedPaymentCards cards={loadSavedCards()} locale={locale} />
+          )
+        }
         passes={
           entryPacks && (
             <AccountPassesPanel

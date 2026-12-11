@@ -11,6 +11,7 @@ import {
   WORKSPACE_E2E_FLOW_SHORT_CODES,
 } from "../../../.github/actions/workspace-e2e-flows/flows.mjs";
 import {
+  savedPaymentCardCaseId,
   unlimitedPassAutoRenewalCaseId,
   type WorkspaceE2ECaseId,
 } from "./playwright-checkout/case-catalog";
@@ -103,6 +104,7 @@ export const workspaceE2ECaseFlowById = {
   "payment-late-recovery-refund-required": "payments",
   "checkout-voucher-full-usage": "discounts",
   "checkout-discount-code": "discounts",
+  [savedPaymentCardCaseId]: "account",
   "payment-authentication-failed": "payments",
   "payment-meeting-room-cancelled": "payments",
   "payment-cancelled": "payments",
@@ -265,7 +267,8 @@ export const selectedWorkspaceE2ECheckoutProjects = (
   }
   const hasCheckoutPoolCase =
     needsWorkspaceE2ECheckoutPreparation(selection, options) ||
-    isWorkspaceE2EFlowSelected("public-site", selection);
+    isWorkspaceE2EFlowSelected("public-site", selection) ||
+    isWorkspaceE2EFlowSelected("account", selection);
   if (hasCheckoutPoolCase) {
     projects.push("checkout-cases");
   }

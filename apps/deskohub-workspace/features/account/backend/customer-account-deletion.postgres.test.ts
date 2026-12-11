@@ -174,6 +174,8 @@ describe.skipIf(!testDatabase)(
               order.push(`expire:${customerId}`);
               return expireCustomer(customerId);
             },
+            prepareSavedCardsDeletion: Effect.void,
+            deactivateSavedCards: Effect.void,
             destroyAvatar: (destroyAccountId) => {
               order.push(`destroy-avatar:${destroyAccountId}`);
               return Effect.void;
@@ -226,6 +228,8 @@ describe.skipIf(!testDatabase)(
               providerCalls.push("expire");
               return expireCustomer(customerId);
             },
+            prepareSavedCardsDeletion: Effect.void,
+            deactivateSavedCards: Effect.void,
             destroyAvatar: () => {
               providerCalls.push("destroy-avatar");
               return Effect.void;
@@ -266,6 +270,8 @@ describe.skipIf(!testDatabase)(
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
             expireCustomer,
+            prepareSavedCardsDeletion: Effect.void,
+            deactivateSavedCards: Effect.void,
             destroyAvatar: () =>
               Effect.fail(new CustomerAvatarProviderError({})),
             deleteInvitations: () => Effect.void,
@@ -305,6 +311,8 @@ describe.skipIf(!testDatabase)(
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
             expireCustomer,
+            prepareSavedCardsDeletion: Effect.void,
+            deactivateSavedCards: Effect.void,
             destroyAvatar: () => Effect.void,
             deleteInvitations: () => Effect.void,
             tombstone: accounts.tombstone,
@@ -339,6 +347,8 @@ describe.skipIf(!testDatabase)(
                 providerCalls.push("expire");
                 return expireCustomer(customerId);
               },
+              prepareSavedCardsDeletion: Effect.void,
+              deactivateSavedCards: Effect.void,
               destroyAvatar: () => {
                 providerCalls.push("destroy-avatar");
                 return Effect.void;
@@ -394,6 +404,8 @@ describe.skipIf(!testDatabase)(
               markDeletionRequested: links.markDeletionRequested,
               findLink: links.find,
               expireCustomer,
+              prepareSavedCardsDeletion: Effect.void,
+              deactivateSavedCards: Effect.void,
               destroyAvatar: () => Effect.void,
               deleteInvitations: () => Effect.void,
               tombstone: accounts.tombstone,
@@ -586,6 +598,8 @@ describe.skipIf(!testDatabase)(
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
             expireCustomer,
+            prepareSavedCardsDeletion: Effect.void,
+            deactivateSavedCards: Effect.void,
             destroyAvatar: () => Effect.void,
             deleteInvitations: () => Effect.void,
             tombstone: accounts.tombstone,
@@ -722,6 +736,8 @@ describe.skipIf(!invoiceDatabase)(
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
             expireCustomer,
+            prepareSavedCardsDeletion: Effect.void,
+            deactivateSavedCards: Effect.void,
             destroyAvatar: () => Effect.void,
             deleteInvitations: () => Effect.void,
             tombstone: accounts.tombstone,

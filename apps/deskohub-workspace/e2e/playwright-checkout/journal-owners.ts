@@ -9,6 +9,8 @@ import { signedOutVerificationJournalOwner } from "../cases/signed-out-verificat
 import { workspaceE2ECheckoutBookerJournalOwners } from "../checkout/booker";
 import { workspaceE2EReferralJournalOwners } from "../referrals/journal-owners";
 import {
+  savedPaymentCardCaseId,
+  savedPaymentCardRecipientLabel,
   unlimitedPassAutoRenewalCaseId,
   unlimitedPassAutoRenewalRecipientLabel,
 } from "./case-catalog";
@@ -19,6 +21,11 @@ export const unlimitedPassAutoRenewalJournalOwner: WorkspaceE2EAccountJournalOwn
     recipientLabels: [unlimitedPassAutoRenewalRecipientLabel],
   };
 
+const savedPaymentCardJournalOwner: WorkspaceE2EAccountJournalOwner = {
+  ownerId: savedPaymentCardCaseId,
+  recipientLabels: [savedPaymentCardRecipientLabel],
+};
+
 export const workspaceE2ECheckoutJournalOwners = [
   workspaceE2EAccountLaneJournalOwner,
   ...workspaceE2EReferralJournalOwners,
@@ -26,6 +33,7 @@ export const workspaceE2ECheckoutJournalOwners = [
   signedOutVerificationJournalOwner,
   agentBookingJournalOwner,
   unlimitedPassAutoRenewalJournalOwner,
+  savedPaymentCardJournalOwner,
   ...workspaceE2ECheckoutBookerJournalOwners,
   ...workspaceE2EAdministrationJournalOwners,
 ];

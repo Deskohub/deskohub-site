@@ -55,6 +55,7 @@ const continueAbsentAfterMs = 15_000;
 type NexiHostedPaymentSession = {
   // Card-data rejections already in the session log before this payment.
   readonly cardDataRejectionBaseline: number;
+  readonly isReturnUrl: (url: string | undefined) => boolean;
   readonly session: E2EBrowserSession;
 };
 
@@ -71,6 +72,7 @@ export const completeNexiHostedPayment = ({
   challengeOutcome = "authenticated",
   data,
   hostedPaymentPage,
+  isReturnUrl = isCheckoutStatusUrl,
   onPaymentAuthorizationRequested,
   session,
   timeouts,
@@ -78,6 +80,8 @@ export const completeNexiHostedPayment = ({
   challengeOutcome?: NexiChallengeOutcome;
   data: Pick<CheckoutData, "email" | "name">;
   hostedPaymentPage?: HostedPaymentPage;
+  /** Matches the Workspace URL Nexi redirects back to after completion. */
+  isReturnUrl?: (url: string | undefined) => boolean;
   // Called just before the Pay activation, which is the only step that asks
   // Nexi to authorize the payment.
   onPaymentAuthorizationRequested?: () => void;
@@ -93,6 +97,7 @@ export const completeNexiHostedPayment = ({
       cardDataRejectionBaseline: countNexiCardDataRejections(
         parseNexiBuildResponses(yield* readNetworkLog(session))
       ),
+      isReturnUrl,
       session,
     };
     const required = { required: true, timeoutMs: timeouts.providerTransition };
@@ -174,7 +179,7 @@ const observeNexiHostedPage = (
     // already includes the hosted-field iframes with frame-scoped refs. Only
     // the field fill reaches into an iframe, through a frame locator.
     const url = yield* readPageUrl(page.session);
-    const isReturnUrl = isCheckoutStatusUrl(url);
+    const isReturnUrl = page.isReturnUrl(url);
     const snapshot = isReturnUrl
       ? ""
       : yield* readPageSnapshot(page.session).pipe(

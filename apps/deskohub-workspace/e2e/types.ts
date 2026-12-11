@@ -170,6 +170,13 @@ export type WorkspaceE2ECase = {
     contact: Pick<CheckoutData, "email" | "name" | "phone">
   ) => WorkspaceE2ECase;
   readonly checkoutStates: readonly CheckoutFlowState[];
+  /**
+   * Optional per-case cleanup run during `case-finalization` after `onFailure`
+   * captures artifacts and outside the case watchdog.
+   */
+  readonly cleanup?: (
+    context: Pick<WorkspaceE2ECaseContext, "openSeparateSession">
+  ) => Effect.Effect<void, never, E2EDatabase>;
   readonly id: string;
   readonly timeoutMs: number;
   readonly execute: (

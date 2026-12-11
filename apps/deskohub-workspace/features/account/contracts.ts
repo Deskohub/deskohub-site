@@ -1,4 +1,5 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import type { SavedCardView } from "@deskohub/workspace-backend/features/account/saved-cards";
 import {
   customerInputParseOptions,
   customerProfileSchemas,
@@ -88,4 +89,17 @@ export type CustomerInvoiceHistory =
     }
   | { readonly kind: "empty" }
   | { readonly kind: "unavailable" }
+  | { readonly kind: "failed" };
+
+export type { SavedCardView } from "@deskohub/workspace-backend/features/account/saved-cards";
+
+/**
+ * The account's saved payment cards: `failed` when Nexi or the database
+ * couldn't list them, never an empty list in their place.
+ */
+export type CustomerSavedCards =
+  | {
+      readonly kind: "loaded";
+      readonly cards: readonly SavedCardView[];
+    }
   | { readonly kind: "failed" };

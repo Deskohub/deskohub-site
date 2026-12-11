@@ -29,6 +29,7 @@ import { E2ETelemetryService } from "../services/telemetry";
 import {
   isWorkspaceE2EOfficeCaseId,
   isWorkspaceE2ETableCaseId,
+  savedPaymentCardCaseId,
   unlimitedPassAutoRenewalCaseId,
   workspaceE2ECaseIds,
 } from "./case-catalog";
@@ -178,6 +179,7 @@ test("prepare the workspace checkout run", async ({ browser }) => {
     const expectedCaseIds = workspaceE2ECaseIds.filter(
       (caseId) =>
         caseId !== unlimitedPassAutoRenewalCaseId &&
+        caseId !== savedPaymentCardCaseId &&
         (preparationResult.preparation.office !== undefined ||
           !isWorkspaceE2EOfficeCaseId(caseId)) &&
         (preparationResult.preparation.table !== undefined ||

@@ -22,10 +22,13 @@ import {
 } from "../payment-operations";
 import type {
   CreateHostedPaymentPageInput,
+  DeactivateNexiContractInput,
   GetNexiOperationInput,
   GetNexiOrderInput,
+  ListNexiCustomerContractsInput,
   ListNexiOperationsInput,
   ListNexiOrdersInput,
+  NexiCardContract,
   NexiOperation,
   NexiOrder,
   NexiOrderId,
@@ -33,7 +36,11 @@ import type {
   PaymentVerificationResult,
   VerifyPaymentOutcomeInput,
 } from "../types";
-import { NexiOperationIdSchema, NexiOrderIdSchema } from "../types";
+import {
+  NexiOperationIdSchema,
+  NexiOrderIdSchema,
+  toNexiCardContract,
+} from "../types";
 import { NexiGeneratedClient } from "./api";
 import { toHostedPageLanguage } from "./hosted-page-language";
 import { nexiRetryPolicy } from "./request-policy";
@@ -41,6 +48,8 @@ import { nexiRetryPolicy } from "./request-policy";
 const DEFAULT_PAYMENT_SERVICE = "CARDS";
 const DEFAULT_CAPTURE_TYPE = "IMPLICIT";
 const DEFAULT_ACTION_TYPE = "PAY";
+const CONTRACT_ENROLLMENT_ACTION_TYPE = "VERIFY";
+const CARD_PAYMENT_METHOD = "CARD";
 const AUTHORIZATION_OPERATION_TYPE = "AUTHORIZATION";
 const CAPTURE_OPERATION_TYPE = "CAPTURE";
 const EXECUTED_OPERATION_RESULT = "EXECUTED";
@@ -91,6 +100,13 @@ const getPaymentOutcomeLogAnnotations = (input: VerifyPaymentOutcomeInput) => ({
   currency: input.currency,
 });
 
+/**
+ * The customer Nexi binds the order to. An enrollment binds its contract to
+ * the customer the caller lists contracts by, over the cardholder profile.
+ */
+const getHostedPaymentCustomerId = (input: CreateHostedPaymentPageInput) =>
+  input.contractEnrollment?.customerReference ?? input.customer?.id;
+
 const getHostedPaymentPageLogAnnotations = (
   input: CreateHostedPaymentPageInput
 ) => ({
@@ -99,9 +115,10 @@ const getHostedPaymentPageLogAnnotations = (
   amount: input.amount,
   currency: input.currency,
   locale: input.locale,
-  hasCustomerId: Boolean(input.customer?.id),
+  hasCustomerId: Boolean(getHostedPaymentCustomerId(input)),
   hasCustomerEmail: Boolean(input.customer?.email),
   hasCustomerPhone: Boolean(input.customer?.mobilePhone),
+  hasContractEnrollment: Boolean(input.contractEnrollment),
 });
 
 const makeNexiService = Effect.gen(function* () {
@@ -113,13 +130,14 @@ const makeNexiService = Effect.gen(function* () {
         getHostedPaymentPageLogAnnotations(input)
       );
 
+      const customerId = getHostedPaymentCustomerId(input);
       const request: CreateHostedPaymentPageRequest = {
         order: {
           orderId: input.orderId,
           amount: input.amount,
           currency: input.currency,
+          ...(customerId && { customerId }),
           ...(input.customer && {
-            customerId: input.customer.id,
             customerInfo: {
               cardHolderName: input.customer.name,
               cardHolderEmail: input.customer.email,
@@ -141,7 +159,16 @@ const makeNexiService = Effect.gen(function* () {
           notificationUrl: input.notificationUrl,
           paymentService: DEFAULT_PAYMENT_SERVICE,
           captureType: DEFAULT_CAPTURE_TYPE,
-          actionType: DEFAULT_ACTION_TYPE,
+          actionType: input.contractEnrollment
+            ? CONTRACT_ENROLLMENT_ACTION_TYPE
+            : DEFAULT_ACTION_TYPE,
+          ...(input.contractEnrollment && {
+            recurrence: {
+              action: "CONTRACT_CREATION",
+              contractId: input.contractEnrollment.contractId,
+              contractType: input.contractEnrollment.contractType,
+            },
+          }),
         },
       };
 
@@ -376,10 +403,66 @@ const makeNexiService = Effect.gen(function* () {
       effect.pipe(Effect.annotateLogs({ correlationId: input.correlationId }))
   );
 
+  /**
+   * The customer's saved cards. Entries of other payment methods are
+   * dropped. A card entry without a valid contract, or an entry without a
+   * payment method, is skipped with a warning so the rest stay usable. Nexi
+   * omits the list when the customer has none.
+   */
+  const listCustomerContracts = Effect.fn("NexiService.listCustomerContracts")(
+    function* (input: ListNexiCustomerContractsInput) {
+      const response = yield* nexiClient
+        .listCustomerContracts(input)
+        .pipe(retryTransientNexiFailure);
+      const contracts: NexiCardContract[] = [];
+      let malformedEntryCount = 0;
+      for (const entry of response.contracts ?? []) {
+        const paymentMethod = entry.paymentMethod?.trim();
+        if (paymentMethod && paymentMethod !== CARD_PAYMENT_METHOD) continue;
+        const contract = paymentMethod ? toNexiCardContract(entry) : undefined;
+        if (contract) contracts.push(contract);
+        else malformedEntryCount += 1;
+      }
+      if (malformedEntryCount > 0) {
+        yield* Effect.logWarning(
+          "Nexi returned malformed card contract entries",
+          { malformedEntryCount }
+        );
+      }
+      return contracts;
+    },
+    (effect, input) =>
+      effect.pipe(Effect.annotateLogs({ correlationId: input.correlationId }))
+  );
+
+  const deactivateContract = Effect.fn("NexiService.deactivateContract")(
+    function* (input: DeactivateNexiContractInput) {
+      // A deliberate exception to retrying only keyed writes: Nexi documents
+      // no idempotency key here, but a repeated deactivation leaves the
+      // contract deactivated. Nexi does not document its answer for an
+      // already deactivated contract, so a retry after a lost success may
+      // still fail, e.g. with a 404. A failed deactivation is therefore
+      // uncertain; the caller settles it by listing the customer's contracts.
+      yield* nexiClient
+        .deactivateContract(input)
+        .pipe(retryTransientNexiFailure);
+      yield* Effect.logInfo("Nexi contract deactivation completed");
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.annotateLogs({
+          correlationId: input.correlationId,
+          contractId: input.contractId,
+        })
+      )
+  );
+
   return {
     createHostedPaymentPage,
+    deactivateContract,
     getOperation,
     getOrder,
+    listCustomerContracts,
     listOperations,
     listOrders,
     verifyPaymentOutcome,

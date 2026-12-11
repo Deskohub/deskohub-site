@@ -20,6 +20,7 @@ import {
   isWorkspaceE2ENightlyCaseId,
   isWorkspaceE2EOfficeCaseId,
   isWorkspaceE2ETableCaseId,
+  savedPaymentCardCaseId,
   workspaceE2ECaseIds,
 } from "./playwright-checkout/case-catalog";
 import { workspaceE2ECheckoutJournalOwners } from "./playwright-checkout/journal-owners";
@@ -60,7 +61,10 @@ export const readRunOwnership = async (
       !isWorkspaceE2EOfficeCaseId(caseId)) &&
     (plan.preparation?.table !== undefined ||
       !isWorkspaceE2ETableCaseId(caseId)) &&
-    (nightlyCasesEnabled(environment) || !isWorkspaceE2ENightlyCaseId(caseId));
+    (nightlyCasesEnabled(environment) ||
+      !isWorkspaceE2ENightlyCaseId(caseId)) &&
+    (environment.WORKSPACE_E2E_PAYMENT_PROVIDER !== "mock" ||
+      caseId !== savedPaymentCardCaseId);
   if (
     context.runId !==
       `${environment.GITHUB_RUN_ID}-${environment.GITHUB_RUN_ATTEMPT}` ||

@@ -5,6 +5,7 @@ import {
   isWorkspaceE2ENightlyCaseId,
   isWorkspaceE2EOfficeCaseId,
   isWorkspaceE2ETableCaseId,
+  savedPaymentCardCaseId,
   unlimitedPassAutoRenewalCaseId,
   type WorkspaceE2ECaseId,
 } from "./case-catalog";
@@ -93,6 +94,11 @@ export const registerWorkspaceE2ECases = (
         const { writeWorkspaceE2ECaseJournal } = await import("./run-plan");
         const config = getConfig(environment);
         const datasourceConfig = getDatasourceConfig(environment);
+        test.skip(
+          caseId === savedPaymentCardCaseId &&
+            config.paymentProvider === "mock",
+          "Saved payment card E2E requires Nexi sandbox (not mock payment mode)"
+        );
 
         const planned = await runEffect(
           Effect.gen(function* () {
@@ -104,6 +110,16 @@ export const registerWorkspaceE2ECases = (
               const { allocation, runId } = runPlan.runContext;
               return makeUnlimitedPassAutoRenewalCase({
                 allocation,
+                environment,
+                runId,
+              });
+            }
+            if (caseId === savedPaymentCardCaseId) {
+              const { makeSavedPaymentCardCase } = yield* Effect.promise(
+                () => import("../cases/saved-payment-card")
+              );
+              const { runId } = runPlan.runContext;
+              return makeSavedPaymentCardCase({
                 environment,
                 runId,
               });

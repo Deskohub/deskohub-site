@@ -17,6 +17,16 @@ export {
   contractWithdrawals,
 } from "./contract-withdrawals";
 export { customerAccounts } from "./customer-accounts";
+export {
+  type CustomerCardContractRow,
+  type CustomerCardContractState,
+  type CustomerCardEnrollmentRow,
+  type CustomerCardEnrollmentState,
+  customerCardContractStates,
+  customerCardContracts,
+  customerCardEnrollmentStates,
+  customerCardEnrollments,
+} from "./customer-card-contracts";
 export { customerEventSweeps, customerEvents } from "./customer-events";
 export { customerMarketingConsents } from "./customer-marketing-consents";
 export { customerMarketingManagementTokens } from "./customer-marketing-management-tokens";

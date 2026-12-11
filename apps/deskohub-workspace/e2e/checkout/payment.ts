@@ -46,6 +46,7 @@ import {
   addMockPaymentUrlRedactions,
   readMockHostedPaymentUrl,
 } from "./mock-payment-url";
+import { isNexiHostedPaymentUrl } from "./nexi-hosted-page";
 import type { NexiHostedNavigation } from "./nexi-hosted-page-ownership";
 import { nexiReviewReadyUrl } from "./nexi-review-navigation";
 import { retryPaymentInPlace } from "./payment-retry";
@@ -622,7 +623,7 @@ export const submitPaymentAndWaitForHostedPage = ({
       matches: (url) =>
         paymentProvider === "mock"
           ? readMockHostedPaymentUrl(url, [config.baseUrl]) !== undefined
-          : url.includes("nexigroup.com") || url.includes("/hpp/nexi/"),
+          : isNexiHostedPaymentUrl(url),
       ...(observeHandoffDocument && {
         onDocumentMatch: (isCurrent) => {
           isHandoffDocument = isCurrent;

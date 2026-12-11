@@ -69,6 +69,8 @@ const localePageRoutes = {
 } as const satisfies Record<LocaleRoute<AppPageRoute>, true>;
 
 const localeRouteHandlers = {
+  "/[locale]/account/billing/cards/cancel/[orderId]": true,
+  "/[locale]/account/billing/cards/return/[orderId]": true,
   "/[locale]/account/data-export": true,
   "/[locale]/account/invoices/[invoiceId]/corrective-document": true,
   "/[locale]/account/invoices/[invoiceId]/pdf": true,

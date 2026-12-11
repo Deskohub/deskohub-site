@@ -9,6 +9,7 @@ import { getConfig, getDatasourceConfig } from "../config";
 import { toWorkspaceE2EError } from "../errors";
 import {
   isWorkspaceE2EReferralCaseId,
+  savedPaymentCardCaseId,
   unlimitedPassAutoRenewalCaseId,
   type WorkspaceE2ECaseId,
   workspaceE2ECaseIds,
@@ -48,6 +49,7 @@ const signedOutCaseIds = [
 
 const ownIdentityCaseIds = [
   unlimitedPassAutoRenewalCaseId,
+  savedPaymentCardCaseId,
   "checkout-agent-booking",
   "checkout-referral-someone-else",
   "checkout-signed-out-verification",
