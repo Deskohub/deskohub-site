@@ -68,7 +68,7 @@ describe.each(locales)("saved card rows on a phone in %s", (locale) => {
       await page.setContent(await billingDocument(locale));
 
       const removeButtons = page.getByRole("button", {
-        name: m.accountBillingRemovePaymentCard({}, { locale }),
+        name: m.accountSavedCardRemoveConfirmAction({}, { locale }),
       });
       expect(await removeButtons.count()).toBe(cards.length);
 
@@ -90,6 +90,20 @@ describe.each(locales)("saved card rows on a phone in %s", (locale) => {
         );
         expect(labelBox.width).toBeGreaterThan(rowBox.width / 2);
         expect(buttonBox.width).toBeLessThan(labelBox.width);
+
+        const badge = row.locator('> span[aria-hidden="true"]');
+        const badgeMetrics = await badge.evaluate((el) => ({
+          clientWidth: el.clientWidth,
+          scrollWidth: el.scrollWidth,
+          fontSize: getComputedStyle(el.firstElementChild ?? el).fontSize,
+          hasText: (el.textContent?.trim().length ?? 0) > 0,
+        }));
+        expect(badgeMetrics.scrollWidth).toBeLessThanOrEqual(
+          badgeMetrics.clientWidth
+        );
+        if (badgeMetrics.hasText) {
+          expect(badgeMetrics.fontSize).toBe("10px");
+        }
       }
       await page.close();
     }

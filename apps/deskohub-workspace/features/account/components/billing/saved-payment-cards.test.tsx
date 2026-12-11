@@ -176,9 +176,11 @@ describe("SavedPaymentCards list", () => {
     const list = view.getByRole("list", {
       name: m.accountBillingPaymentMethodsTitle({}, en),
     });
-    const labels = within(list)
-      .getAllByRole("listitem")
-      .map((row) => row.querySelector("p")?.textContent);
+    const rows = within(list).getAllByRole("listitem");
+    const labels = rows.map(
+      (row) =>
+        (row.querySelector("p .sr-only") ?? row.querySelector("p"))?.textContent
+    );
 
     expect(labels).toEqual([
       visaLabel,
@@ -193,6 +195,14 @@ describe("SavedPaymentCards list", () => {
       m.accountSavedCardDisplayWithoutSuffix({}, en),
       m.accountSavedCardDisplayWithoutSuffix({}, en),
     ]);
+    expect(rows[0]?.querySelector('p [aria-hidden="true"]')?.textContent).toBe(
+      "Visa•••• 4242"
+    );
+    expect(rows[1]?.querySelector('p [aria-hidden="true"]')?.textContent).toBe(
+      "Mastercard•••• 5100"
+    );
+    expect(rows[3]?.querySelector("p .sr-only")).toBeNull();
+    expect(rows[4]?.querySelector("p .sr-only")).toBeNull();
   });
 
   test("says when the account has no saved cards", async () => {
@@ -200,6 +210,34 @@ describe("SavedPaymentCards list", () => {
 
     expect(view.getByText(m.accountSavedCardListEmpty({}, en))).toBeTruthy();
     expect(view.queryByRole("list")).toBeNull();
+    expect(
+      view.container.querySelectorAll('[data-slot="saved-card-add"]')
+    ).toHaveLength(1);
+    expect(
+      view.container.querySelector(
+        '[data-slot="saved-cards-empty"] [data-slot="saved-card-add"]'
+      )
+    ).not.toBeNull();
+  });
+
+  test("renders exactly one Add button in loaded and failed states", async () => {
+    const loadedView = await renderCards(loaded([visa]));
+    expect(
+      loadedView.view.container.querySelectorAll('[data-slot="saved-card-add"]')
+    ).toHaveLength(1);
+    cleanup();
+
+    const failedView = await renderCards(Promise.resolve({ kind: "failed" }));
+    const addButtons = failedView.view.container.querySelectorAll(
+      '[data-slot="saved-card-add"]'
+    );
+    expect(addButtons).toHaveLength(1);
+    const failedAddButton = addButtons.item(0);
+    if (failedAddButton === null) {
+      throw new Error("Missing Add button in failed state");
+    }
+    await click(failedAddButton);
+    expect(startSavedCardEnrollment).toHaveBeenCalledTimes(1);
   });
 
   test("says when the cards couldn't be listed, never as an empty list", async () => {
@@ -388,7 +426,7 @@ describe("SavedPaymentCards returned card verification", () => {
 
     await click(
       view.getByRole("button", {
-        name: m.accountBillingRemovePaymentCard({}, en),
+        name: m.accountSavedCardRemoveConfirmAction({}, en),
       })
     );
     const confirmation = dialog();
@@ -425,7 +463,7 @@ describe("SavedPaymentCards removing a card", () => {
     description: string
   ) => {
     const button = view.getByRole("button", {
-      name: m.accountBillingRemovePaymentCard({}, en),
+      name: m.accountSavedCardRemoveConfirmAction({}, en),
       description,
     });
     expect(button.getAttribute("type")).toBe("button");
