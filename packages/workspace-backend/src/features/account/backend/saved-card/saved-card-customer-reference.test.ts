@@ -22,9 +22,9 @@ describe("getSavedCardCustomerReference", () => {
     );
   });
 
-  test("is a prefixed 32-character hex digest that doesn't contain the account id", () => {
+  test("uses the 27-character reference accepted by Nexi hosted verification", () => {
     const reference = getSavedCardCustomerReference(accountId);
-    expect(reference).toMatch(/^dh[0-9a-f]{30}$/);
+    expect(reference).toMatch(/^dh[0-9a-f]{25}$/);
     expect(reference).not.toContain(accountId);
   });
 });
