@@ -6,13 +6,13 @@ import {
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 
 const referencePrefix = "dh";
-const referenceLength = 32;
+const referenceLength = 27;
 
 /**
  * The Nexi customer reference of the account's saved cards: a one-way hash of
  * the account id, so it never names a Dotypos customer, can't be turned back
- * into the account id, and fits Nexi's 32-character bound. Enrollment binds
- * each contract to it, and listing and deactivation find the contracts by it.
+ * into the account id. Nexi hosted verification accepts 27 characters and
+ * rejects 32 (GW0001). Keep this stable across enrollment, listing and removal.
  */
 export const getSavedCardCustomerReference = (
   accountId: CustomerAccountId
