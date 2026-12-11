@@ -22,16 +22,12 @@ type TablePeopleContact = {
   readonly email: string;
 };
 
-type VisitorFieldError = {
-  readonly email?: { readonly message?: string };
-};
-
 type TablePeopleFieldProps = {
   readonly people: TableBookingPeople;
   readonly onChange: (people: TableBookingPeople) => void;
   readonly contact?: TablePeopleContact;
   readonly error?: string;
-  readonly visitorErrors?: readonly (VisitorFieldError | undefined)[];
+  readonly visitorErrors: readonly (string | undefined)[];
   readonly labelId: string;
   readonly locale: Locale;
   readonly seatCapacity: number;
@@ -149,7 +145,7 @@ export function TablePeopleField({
             const emailErrorId = `${baseId}-visitor-error-${index}`;
             const visitorError = visitor.letInByBooker
               ? undefined
-              : visitorErrors?.[index]?.email?.message;
+              : visitorErrors[index];
             const avatarText =
               !visitor.letInByBooker && visitor.email.trim().length > 0
                 ? visitor.email.trim().charAt(0).toUpperCase()
@@ -221,16 +217,14 @@ export function TablePeopleField({
                     </label>
                   </div>
 
-                  {visitorError && (
-                    <p
-                      className="text-sm font-medium text-burned-orange-ink"
-                      data-table-visitor-error={index}
-                      id={emailErrorId}
-                      role="alert"
-                    >
-                      {visitorError}
-                    </p>
-                  )}
+                  <p
+                    className="text-sm font-medium text-burned-orange-ink empty:m-0"
+                    data-table-visitor-error={index}
+                    id={emailErrorId}
+                    role="alert"
+                  >
+                    {visitorError}
+                  </p>
                 </div>
 
                 <Button
@@ -271,11 +265,12 @@ export function TablePeopleField({
         </div>
       </div>
 
-      {error && (
-        <p className="text-sm font-medium text-burned-orange-ink" role="alert">
-          {error}
-        </p>
-      )}
+      <p
+        className="text-sm font-medium text-burned-orange-ink empty:m-0"
+        role="alert"
+      >
+        {error}
+      </p>
     </div>
   );
 }

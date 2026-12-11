@@ -115,7 +115,35 @@ export const tableBookingFormSchema = (locale: Locale) =>
     date: Schema.String,
     startTime: Schema.String,
     endTime: Schema.String,
-    people: tableBookingPeopleSchema,
+    people: tableBookingPeopleSchema.check(
+      Schema.makeFilter((people) => {
+        const peopleCount = getTableBookingPeopleSeats(people);
+        if (peopleCount < tableMinimumSeats) {
+          return m.reservationTableMinPeople({}, { locale });
+        }
+        const seen: InviteeEmail[] = [];
+        for (let index = 0; index < people.visitors.length; index += 1) {
+          const visitor = people.visitors[index];
+          if (!visitor || visitor.letInByBooker) continue;
+          const checked = checkInviteeEmail(visitor.email, {
+            invitees: seen,
+          });
+          if (Result.isFailure(checked)) {
+            const message = {
+              invalid: m.officePeopleInvalidEmail,
+              duplicate: m.officePeopleDuplicateEmail,
+              contact: m.officePeopleContactEmail,
+            }[checked.failure]({}, { locale });
+            return {
+              path: ["visitors", index, "email"],
+              issue: message,
+            };
+          }
+          seen.push(checked.success);
+        }
+        return true;
+      })
+    ),
   }).check(
     Schema.makeFilter(({ date, startTime, endTime }) => {
       if (!date) {
@@ -145,36 +173,17 @@ export const tableBookingFormSchema = (locale: Locale) =>
       );
     }),
     Schema.makeFilter(({ email, people }) => {
-      const peopleCount = getTableBookingPeopleSeats(people);
-      if (peopleCount < tableMinimumSeats) {
-        return {
-          path: ["people"],
-          issue: m.reservationTableMinPeople({}, { locale }),
-        };
-      }
-      const contactEmail = email.trim().toLowerCase() || undefined;
-      const seen: InviteeEmail[] = [];
-      for (let index = 0; index < people.visitors.length; index += 1) {
-        const visitor = people.visitors[index];
-        if (!visitor || visitor.letInByBooker) continue;
-        const checked = checkInviteeEmail(visitor.email, {
-          contactEmail,
-          invitees: seen,
-        });
-        if (Result.isFailure(checked)) {
-          const message = {
-            invalid: m.officePeopleInvalidEmail,
-            duplicate: m.officePeopleDuplicateEmail,
-            contact: m.officePeopleContactEmail,
-          }[checked.failure]({}, { locale });
-          return {
-            path: ["people", "visitors", index, "email"],
-            issue: message,
-          };
+      const index = people.visitors.findIndex(
+        (visitor) =>
+          !visitor.letInByBooker &&
+          visitor.email.trim().toLowerCase() === email.trim().toLowerCase()
+      );
+      return (
+        index < 0 || {
+          path: ["people", "visitors", index, "email"],
+          issue: m.officePeopleContactEmail({}, { locale }),
         }
-        seen.push(checked.success);
-      }
-      return true;
+      );
     })
   );
 

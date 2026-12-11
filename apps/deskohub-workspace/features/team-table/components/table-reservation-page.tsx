@@ -73,7 +73,7 @@ export const tableReservationPage = createReservationPage({
       kind: "restored",
       values: {
         ...selection,
-        ...(!capacities.includes(restoredSize) && {
+        ...(selection.seats !== restoredSize && {
           seats: 0,
           startTime: "",
           endTime: "",

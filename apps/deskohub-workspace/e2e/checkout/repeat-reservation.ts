@@ -209,6 +209,19 @@ export const findRepeatReservationProblem = (
           Number.parseInt(peopleCount?.textContent ?? "", 10) !== expected.seats
         )
           return "people";
+        const visitors = document.querySelectorAll("[data-table-visitor-row]");
+        if (
+          visitors.length !== expected.seats - 1 ||
+          Array.from(visitors).some(
+            (row) =>
+              row.querySelector<HTMLInputElement>("[data-table-visitor-email]")
+                ?.value !== "" ||
+              row
+                .querySelector("[data-table-visitor-let-in]")
+                ?.getAttribute("aria-checked") !== "false"
+          )
+        )
+          return "guest reset";
         break;
       }
     }

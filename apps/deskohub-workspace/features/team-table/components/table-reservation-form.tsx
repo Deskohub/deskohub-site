@@ -291,7 +291,12 @@ export function TableReservationForm({
         checkoutSessionId={checkoutSessionId}
         confirmSelection={confirmSelection}
         fields={{
-          selection: [...tableSelectionLink.params, "people"],
+          // Trigger the array too so React Hook Form retains nested row errors on this single controlled field.
+          selection: [
+            ...tableSelectionLink.params,
+            "people",
+            "people.visitors",
+          ],
           emailConfirmation: "emailConfirmation",
           marketingConsent: { name: "marketingConsent", value: true },
         }}
@@ -304,6 +309,15 @@ export function TableReservationForm({
         locale={locale}
         selection={{
           kind: "table",
+          // A quote cannot supply new guests or decide which existing guests to drop.
+          canApply: (params) => {
+            const requested = tableSelectionLink.read(params).seats;
+            return (
+              requested ===
+                getTableBookingPeopleSeats(form.getValues("people")) &&
+              requested <= maxCapacity
+            );
+          },
           fromSearchParams: (searchParams, visit) => {
             const linked = getTableBookingSelection(
               tableSelectionLink.read(searchParams),
@@ -361,11 +375,11 @@ export function TableReservationForm({
                 }}
                 people={field.value}
                 seatCapacity={maxCapacity}
-                visitorErrors={
-                  Array.isArray(form.formState.errors.people?.visitors)
-                    ? form.formState.errors.people.visitors
-                    : undefined
-                }
+                visitorErrors={field.value.visitors.map(
+                  (_, index) =>
+                    form.getFieldState(`people.visitors.${index}.email`).error
+                      ?.message
+                )}
               />
             </FormItem>
           )}

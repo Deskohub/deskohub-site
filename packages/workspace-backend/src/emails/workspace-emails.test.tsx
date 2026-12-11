@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { locales } from "@deskohub/i18n/paraglide/runtime";
+import { testEmailAddress } from "@deskohub/test-email";
 import { formatReservationDisplayDateTimeRange } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 import { render } from "react-email";
@@ -481,12 +482,17 @@ describe("reservation restoration email", () => {
       reservationDetails: { kind: "table" as const },
     };
 
+    const invitees = [
+      testEmailAddress("table-one"),
+      testEmailAddress("table-two"),
+      testEmailAddress("table-three"),
+    ];
     const withTwoUnemailed = reservationEmailDetails(
       tableReservation,
       "en-US",
       {
         contactName: "Ada",
-        invitees: ["guest@example.com"],
+        invitees: invitees.slice(0, 1),
       }
     );
     const seatsWithTwo = withTwoUnemailed.find((d) => d.label === "Seats");
@@ -510,7 +516,7 @@ describe("reservation restoration email", () => {
       "en-US",
       {
         contactName: "Ada",
-        invitees: ["a@example.com", "b@example.com"],
+        invitees: invitees.slice(0, 2),
       }
     );
     const seatsWithOne = withOneUnemailed.find((d) => d.label === "Seats");
@@ -518,7 +524,7 @@ describe("reservation restoration email", () => {
 
     const withAllEmailed = reservationEmailDetails(tableReservation, "en-US", {
       contactName: "Ada",
-      invitees: ["a@example.com", "b@example.com", "c@example.com"],
+      invitees,
     });
     const seatsAllEmailed = withAllEmailed.find((d) => d.label === "Seats");
     expect(seatsAllEmailed?.note).toBeUndefined();

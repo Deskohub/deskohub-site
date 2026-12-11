@@ -3,6 +3,14 @@ import { testEmailAddress } from "@deskohub/test-email";
 import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect, Schema } from "effect";
+import {
+  getReservationForm,
+  publishQuoteTool,
+} from "@/features/agent-tools/webmcp/site-tool-catalog";
+import {
+  installFakeModelContext,
+  publishedQuoteTool,
+} from "@/features/agent-tools/webmcp/webmcp.test-utils";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import { m } from "@/features/i18n";
@@ -414,5 +422,95 @@ test("keeps all seats through checkout and restoration while excluding opted-out
         },
       })
     ).toThrow();
+  }
+});
+
+const renderAvailableTable = (invitees: string[] = []) => {
+  globalThis.fetch = stubFetch(async (input) => {
+    const { searchParams } = new URL(
+      String(input),
+      "https://workspace.example"
+    );
+    return searchParams.get("mode") === "table-slots"
+      ? availableSlots(Number(searchParams.get("seats")), [
+          { startTime: "09:00", endTimes: ["09:30"] },
+        ])
+      : availableCalendar();
+  });
+  return renderForm(
+    {
+      date,
+      startTime: "09:00",
+      endTime: "09:30",
+      seats: Math.max(2, invitees.length + 1),
+    },
+    false,
+    invitees
+  );
+};
+
+test("signed-out checkout checks guest addresses before asking for access confirmation", async () => {
+  const guest = testEmailAddress("table-first");
+  const { container } = renderAvailableTable([guest, ""]);
+  const next = container.querySelector<HTMLButtonElement>(
+    "#reservation-continue"
+  );
+  const input = container.querySelector<HTMLInputElement>(
+    '[data-table-visitor-email="1"]'
+  );
+  const form = container.querySelector("form");
+  if (!next || !input || !form) throw new Error("Missing selection controls");
+  await waitFor(() => expect(next.disabled).toBe(false), { timeout: 5000 });
+  for (const value of ["", "invalid", guest]) {
+    fireEvent.change(input, { target: { value } });
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(
+      await screen.findByText(
+        (value === guest
+          ? m.officePeopleDuplicateEmail
+          : m.officePeopleInvalidEmail)({}, { locale })
+      )
+    ).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+  const checkbox = screen.getAllByRole("checkbox", {
+    name: m.reservationTableLetPersonIn({}, { locale }),
+  })[1];
+  if (!checkbox) throw new Error("Missing visitor checkbox");
+  fireEvent.click(checkbox);
+  fireEvent.submit(form);
+  expect(
+    await screen.findByText(
+      m.reservationTableAccessCodeModalUnemailedNote({ count: 1 }, { locale })
+    )
+  ).toBeDefined();
+});
+
+test("WebMCP cannot submit a larger quote against an unchanged guest list", async () => {
+  const context = installFakeModelContext();
+  try {
+    renderAvailableTable([testEmailAddress("table-existing")]);
+    act(() => publishQuoteTool(publishedQuoteTool));
+    await waitFor(() => expect(getReservationForm()).toBeDefined());
+    const form = getReservationForm()?.current();
+    if (!form) throw new Error("Team Table form missing");
+    const quote = new URLSearchParams({
+      seats: "4",
+      date,
+      startTime: "09:00",
+      endTime: "09:30",
+    });
+    expect(form.applySelection(quote)).toBe(false);
+    expect(form.captureSelection(quote)()).toBe(false);
+    quote.set("seats", "2");
+    expect(form.captureSelection(quote)()).toBe(true);
+    expect(
+      screen.getByDisplayValue(testEmailAddress("table-existing"))
+    ).toBeDefined();
+  } finally {
+    act(() => publishQuoteTool(undefined));
+    context.uninstall();
   }
 });

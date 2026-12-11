@@ -2115,7 +2115,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=other": "Chỉ những khách có địa chỉ email mới nhận được mã truy cập riêng. Bạn chịu trách nhiệm mở cửa cho {count} khách không có email."
+        "countPlural=other": "Chỉ những khách có địa chỉ email mới nhận được mã ra vào riêng. Bạn chịu trách nhiệm mở cửa cho {count} khách không có email."
       }
     }
   ],

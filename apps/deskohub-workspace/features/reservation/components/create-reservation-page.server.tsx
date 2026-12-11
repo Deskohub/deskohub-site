@@ -596,8 +596,14 @@ const loadReservationPageSelection = Effect.fnUntraced(function* <
   // A signed reservation decides the page even once it can't reopen the
   // form: its fallback reads no public query values, neither a selection
   // nor a contact mode.
+  const fallbackParams = restoredReservation ? {} : request.searchParams;
+  // An expired table slot still has a signed party size, including guests
+  // without an invitation. Only its date and times need replacing.
   const values = yield* definition.read(
-    restoredReservation ? {} : request.searchParams,
+    restoredReservation &&
+      isReservationForKind(restoredReservation.reservation, "table")
+      ? { seats: String(restoredReservation.reservation.seats) }
+      : fallbackParams,
     {
       ...scope,
       lastReservation: getCheckoutAccountLastReservation(
