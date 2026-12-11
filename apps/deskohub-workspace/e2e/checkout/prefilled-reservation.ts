@@ -76,7 +76,6 @@ export type PrefilledReservation = PrefilledContact &
         readonly startsOn: string;
       }
     | {
-        readonly attendeeCount: number;
         readonly date: string;
         readonly endTime: string;
         readonly kind: "table";
@@ -134,10 +133,6 @@ export const toPrefilledReservation = (
     }
     return {
       ...contact,
-      attendeeCount:
-        officePeople === "restored"
-          ? 1 + data.table.checkoutInvitees.length
-          : 1,
       date: data.table.date,
       endTime: data.table.endTime,
       kind: "table",
@@ -279,7 +274,7 @@ export const isPrefilledReservation = (
             document.querySelector("[data-office-people-count]")?.textContent ??
               "",
             10
-          ) === expected.attendeeCount
+          ) === expected.seats
         );
     }
   };

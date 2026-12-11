@@ -806,15 +806,36 @@ export const prepareReservationForm = ({
       select.dispatchEvent(new Event("change", { bubbles: true }));
     };
 
-    for (const invitee of expected.invitees) {
-      setField("[data-office-invitee-email]", invitee);
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const addInvitee = document.querySelector("[data-office-invitee-add]");
-      if (!(addInvitee instanceof HTMLButtonElement)) {
-        throw new Error("Team Table invitee Add button not found");
+    for (let index = 0; index < expected.seats - 1; index += 1) {
+      const row = `[data-table-visitor-row="${index}"]`;
+      if (!document.querySelector(row)) {
+        const add = document.querySelector("[data-table-add-person]");
+        if (!(add instanceof HTMLButtonElement)) {
+          throw new Error("Team Table add person button not found");
+        }
+        add.click();
+        await waitUntil(
+          () => !!document.querySelector(row),
+          "Team Table visitor did not appear",
+          waitTimeoutMs
+        );
       }
-      addInvitee.click();
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const invitee = expected.invitees[index];
+      const checkbox = document.querySelector(
+        `${row} [data-table-visitor-let-in]`
+      );
+      if (!(checkbox instanceof HTMLElement))
+        throw new Error("Team Table visitor checkbox not found");
+      if ((checkbox.getAttribute("aria-checked") === "true") !== !invitee) {
+        checkbox.click();
+      }
+      const input = `${row} [data-table-visitor-email]`;
+      await waitUntil(
+        () => Boolean(document.querySelector(input)) === Boolean(invitee),
+        "Team Table visitor email visibility did not update",
+        waitTimeoutMs
+      );
+      if (invitee) setField(input, invitee);
     }
 
     const dateInput = document.querySelector('input[name="date"]');
@@ -911,7 +932,7 @@ export const prepareReservationForm = ({
       );
     }
 
-    const expectedAttendees = 1 + expected.invitees.length;
+    const expectedAttendees = expected.seats;
     let priceRetryAttempted = false;
     await waitUntil(
       () => {

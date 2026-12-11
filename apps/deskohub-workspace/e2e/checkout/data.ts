@@ -281,7 +281,7 @@ export const makeTableCheckoutData = (
     email: contact.email,
     expectedReservationDetails: {
       kind: "table",
-      seats: 1 + checkoutInvitees.length,
+      seats: slot.seats,
       durationMinutes: getTableReservationDurationMinutes(slot),
     },
     locale,

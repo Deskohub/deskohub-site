@@ -141,7 +141,8 @@ export interface ReservationEmailPeople {
 
 const reservationPeopleDetail = (
   people: ReservationEmailPeople,
-  locale: Locale
+  locale: Locale,
+  unemailedGuestCount = 0
 ): WorkspaceEmailDetail => {
   const [first = "", ...lines] = [
     ...(people.contactName === undefined
@@ -155,9 +156,10 @@ const reservationPeopleDetail = (
     label: m.officeInvitationPeopleLabel({}, { locale }),
     value: first,
     lines,
-    ...(people.invitees.length > 0 && {
-      note: m.officeInvitationPeopleNote({}, { locale }),
-    }),
+    ...(unemailedGuestCount === 0 &&
+      people.invitees.length > 0 && {
+        note: m.officeInvitationPeopleNote({}, { locale }),
+      }),
   };
 };
 
@@ -222,7 +224,9 @@ const productDetails = (
               ),
             }),
           },
-          ...(people ? [reservationPeopleDetail(people, locale)] : []),
+          ...(people
+            ? [reservationPeopleDetail(people, locale, unemailedGuestCount)]
+            : []),
         ];
       },
     })

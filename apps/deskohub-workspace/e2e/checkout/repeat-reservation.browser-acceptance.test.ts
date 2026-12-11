@@ -136,8 +136,7 @@ test.skipIf(!chromiumAvailable)(
         }),
         html: `
           <input name="date" value="2099-08-27" />
-          <input checked name="seats" type="radio" value="4" />
-          <span data-office-people-count>1 of 4</span>`,
+          <span data-office-people-count>4 of 4</span>`,
         path: "/en-US/reservation/table?seats=4",
       },
     ];

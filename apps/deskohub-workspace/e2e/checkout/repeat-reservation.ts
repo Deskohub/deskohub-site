@@ -202,16 +202,12 @@ export const findRepeatReservationProblem = (
         const date = value('input[name="date"]');
         if (date === null) return "date";
         if (date === expected.oldDate) return "fresh table date";
-        const size = document.querySelector('input[name="seats"]:checked');
-        if (
-          !(size instanceof HTMLInputElement) ||
-          size.value !== String(expected.seats)
-        )
-          return "seats";
         const peopleCount = document.querySelector(
           "[data-office-people-count]"
         );
-        if (Number.parseInt(peopleCount?.textContent ?? "", 10) !== 1)
+        if (
+          Number.parseInt(peopleCount?.textContent ?? "", 10) !== expected.seats
+        )
           return "people";
         break;
       }

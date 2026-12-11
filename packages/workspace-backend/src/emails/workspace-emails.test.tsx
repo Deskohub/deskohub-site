@@ -492,6 +492,19 @@ describe("reservation restoration email", () => {
     const seatsWithTwo = withTwoUnemailed.find((d) => d.label === "Seats");
     expect(seatsWithTwo?.note).toContain("2 guests");
 
+    expect(
+      withTwoUnemailed.some(
+        (detail) => detail.note === "Everyone gets their own access email."
+      )
+    ).toBe(false);
+    const bookerOnly = reservationEmailDetails(tableReservation, "en-US", {
+      contactName: "Ada",
+      invitees: [],
+    });
+    expect(
+      bookerOnly.find((detail) => detail.label === "Seats")?.note
+    ).toContain("3 guests");
+
     const withOneUnemailed = reservationEmailDetails(
       tableReservation,
       "en-US",

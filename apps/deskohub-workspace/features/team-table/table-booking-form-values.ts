@@ -232,6 +232,3 @@ export const getTableBookingPriceRequest = (
     }),
   } satisfies AdvertisedPriceRequest;
 };
-
-export const defaultTableBookingPeople: TableBookingPeople =
-  createDefaultTableBookingPeople(tableMinimumSeats);

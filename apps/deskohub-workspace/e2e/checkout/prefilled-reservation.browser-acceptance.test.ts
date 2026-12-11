@@ -383,7 +383,7 @@ test.skipIf(!chromiumAvailable)(
     const selection = ({
       date = "2099-09-01",
       endTime = "12:00",
-      people = "2",
+      people = "4",
       seats = "4",
       startTime = "10:00",
     } = {}) => `
@@ -409,7 +409,7 @@ test.skipIf(!chromiumAvailable)(
       )
     ).toBe(false);
     expect(
-      await isPrefilledOn(selection({ people: "1" }), data, {
+      await isPrefilledOn(selection(), data, {
         includeContact: false,
         officePeople: "contact-only",
       })

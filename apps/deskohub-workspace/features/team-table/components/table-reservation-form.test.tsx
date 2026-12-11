@@ -2,12 +2,19 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import { m } from "@/features/i18n";
 import { mockCheckoutEmailVerification } from "@/features/reservation/components/use-checkout-email-verification.test-utils";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import {
+  createDefaultTableBookingPeople,
+  getTableBookingOrder,
+  restoreTableBookingPeople,
+  tableBookingFormSchema,
+  toSubmittedOfficePeople,
+} from "@/features/team-table/table-booking-form-values";
 import type { TableBookingSelection } from "@/features/team-table/table-booking-selection";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney } from "@/shared/money/money";
@@ -258,7 +265,7 @@ test("offers live starts and only the ends for the selected start, and reprices 
   ).toBeDefined();
 });
 
-test("loads minimum party availability immediately so date and time stay interactive with 1 person", async () => {
+test("loads minimum party availability immediately so date and time stay interactive with the minimum party", async () => {
   const requests: { mode: string | null; seats: string | null }[] = [];
   globalThis.fetch = stubFetch(async (input) => {
     const { searchParams } = new URL(
@@ -355,4 +362,55 @@ test("toggles visitor email input with 'I will let this person in' checkbox and 
   );
   expect(restoredInput).not.toBeNull();
   expect(restoredInput?.required).toBe(true);
+});
+
+test("keeps all seats through checkout and restoration while excluding opted-out addresses", () => {
+  const guest = testEmailAddress("table-invited");
+  const booker = testEmailAddress("table-booker");
+  const people = createDefaultTableBookingPeople(4);
+  const visitors = people.visitors.map((visitor, index) => ({
+    ...visitor,
+    email: index === 1 ? guest : booker,
+    letInByBooker: index !== 1,
+  }));
+  const input = {
+    date,
+    startTime: "09:00",
+    endTime: "09:30",
+    seats: 4,
+    name: "Synthetic Booker",
+    phone: "+420 777 000 000",
+    email: booker,
+    marketingConsent: false,
+    people: { ...people, visitors },
+  };
+  const decode = Schema.decodeUnknownSync(tableBookingFormSchema(locale));
+  const values = decode(input);
+  const recipients = toSubmittedOfficePeople(values.people);
+  expect(recipients).toEqual({ contactAttends: true, invitees: [guest] });
+  const order = getTableBookingOrder(values);
+  expect(order.seats).toBe(4);
+  expect(order.email).toBe(booker);
+  const restored = restoreTableBookingPeople(recipients, order.seats);
+  expect(restored.visitors.map((v) => v.letInByBooker)).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect(toSubmittedOfficePeople(restored)).toEqual(recipients);
+  expect(() => decode({ ...input, email: "" })).toThrow();
+  expect(() => decode({ ...input, people })).toThrow();
+  for (const email of [guest, booker, "invalid"]) {
+    expect(() =>
+      decode({
+        ...input,
+        people: {
+          ...people,
+          visitors: visitors.map((v, i) =>
+            i === 2 ? { ...v, email, letInByBooker: false } : v
+          ),
+        },
+      })
+    ).toThrow();
+  }
 });
