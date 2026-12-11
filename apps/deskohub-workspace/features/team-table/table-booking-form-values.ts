@@ -27,15 +27,15 @@ import {
 } from "@/features/reservation/table-reservation-time";
 import type { TableBookingSelection } from "./table-booking-selection";
 
-export const tableBookingVisitorSchema = Schema.Struct({
+const tableBookingVisitorSchema = Schema.Struct({
   id: Schema.String,
   email: Schema.String,
   letInByBooker: Schema.Boolean,
 });
 
-export type TableBookingVisitor = typeof tableBookingVisitorSchema.Type;
+type TableBookingVisitor = typeof tableBookingVisitorSchema.Type;
 
-export const tableBookingPeopleSchema = Schema.Struct({
+const tableBookingPeopleSchema = Schema.Struct({
   contactAttends: Schema.Boolean,
   visitors: Schema.Array(tableBookingVisitorSchema),
 });

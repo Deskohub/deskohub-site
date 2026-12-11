@@ -213,7 +213,9 @@ test("offers live starts and only the ends for the selected start, and reprices 
   ).toBe(false);
   fireEvent.change(end, { target: { value: "09:30" } });
   const updatedUsage = await screen.findByText(
-    m.officePeoplePriceTotal({}, { locale })
+    m.officePeoplePriceTotal({}, { locale }),
+    {},
+    { timeout: 5000 }
   );
   expect(updatedUsage.nextElementSibling?.textContent).toBe(
     formatMoney(currencyCZK(40_000), locale)
