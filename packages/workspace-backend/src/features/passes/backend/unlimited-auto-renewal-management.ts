@@ -46,8 +46,10 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
           if (!order) return { status: "unavailable" as const };
           const query = yield* ownedUnlimitedAutoRenewals(accountId, orderId);
           const [renewal] = yield* query;
-          if (!renewal) return { status: "unavailable" as const };
-          if (!renewal.cancelledAt && !renewal.prepaidSuccessorOrderId) {
+          // A replacement may have its own renewal. An old dialog cannot stop it.
+          if (!renewal || renewal.prepaidSuccessorOrderId)
+            return { status: "unavailable" as const };
+          if (!renewal.cancelledAt) {
             const cancelledAt = yield* currentInstant;
             const today = getCurrentWorkspaceDate(cancelledAt);
             if (Temporal.PlainDate.compare(renewal.nextRenewalOn, today) <= 0) {

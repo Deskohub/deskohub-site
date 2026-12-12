@@ -94,14 +94,18 @@ export const cancelUnlimitedAutoRenewalAtom = customerDataRuntime.fn(
             Effect.map(
               Result.match({
                 onFailure: () => ({ status: "unconfirmed" as const }),
-                onSuccess: ({ renewals }) =>
-                  renewals.some(
-                    (renewal) =>
-                      renewal.orderId === orderId &&
-                      renewal.status === "cancelled"
-                  )
-                    ? { status: "cancelled" as const }
-                    : { status: "unconfirmed" as const },
+                onSuccess: ({ renewals }) => {
+                  const target = renewals.find(
+                    (renewal) => renewal.orderId === orderId
+                  );
+                  if (target?.status === "cancelled") {
+                    if (target.reason === "customer")
+                      return { status: "cancelled" as const };
+                    if (target.reason === "replaced")
+                      return { status: "replaced" as const };
+                  }
+                  return { status: "unconfirmed" as const };
+                },
               })
             )
           )

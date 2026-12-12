@@ -95,6 +95,13 @@ export function UnlimitedAutoRenewalControls({
         });
         return;
       }
+      if (outcome.value.status === "replaced") {
+        toast.show({
+          message: m.passes_renewal_replaced({}, { locale }),
+          tone: "neutral",
+        });
+        return;
+      }
       if (outcome.value.status === "unconfirmed") {
         toast.show({
           message: m.passes_renewal_cancel_unconfirmed({}, { locale }),

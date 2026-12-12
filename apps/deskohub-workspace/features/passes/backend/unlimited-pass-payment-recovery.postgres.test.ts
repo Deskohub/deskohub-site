@@ -515,6 +515,23 @@ for (const { tier, closesDuring, daysAhead } of [
   });
 }
 
+const accountSectionsFor = (id: typeof customerAccountIdSchema.Type) => {
+  const databaseForRenewal = requireTestDatabase(database);
+  return CustomerAccountSections.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        CustomerAccountLinkRepository.Default.pipe(
+          Layer.provide(databaseForRenewal.layer)
+        ),
+        WorkspaceDatabaseAdvisoryLock.makeLayer(
+          databaseForRenewal.databasePool
+        ),
+        signedInAuthentication(id)
+      )
+    )
+  );
+};
+
 it("binds Unlimited renewal consent to the paid attempt and lets only the owner stop it", async () => {
   const now = Temporal.Instant.from("2033-02-01T12:00:00Z");
   const databaseForRenewal = requireTestDatabase(database);
@@ -659,20 +676,6 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             )
           )
         );
-        const accountSectionsFor = (id: typeof accountId) =>
-          CustomerAccountSections.Default.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                CustomerAccountLinkRepository.Default.pipe(
-                  Layer.provide(databaseForRenewal.layer)
-                ),
-                WorkspaceDatabaseAdvisoryLock.makeLayer(
-                  databaseForRenewal.databasePool
-                ),
-                signedInAuthentication(id)
-              )
-            )
-          );
         const pay = (
           renewalAuthorization: typeof authorization | undefined,
           displayedPriceFingerprint = fingerprint,
@@ -1016,6 +1019,13 @@ it.each([
           expect(
             yield* settlePassPurchase(successor.id, secondAttempt)
           ).toBeUndefined();
+          // A stale dialog for the old pass must not confirm that the successor stopped.
+          expect(
+            yield* cancelUnlimitedAutoRenewal(
+              source.buyerAccountId,
+              source.id
+            ).pipe(Effect.provide(accountSectionsFor(source.buyerAccountId)))
+          ).toBe("unavailable");
           const plans = yield* currentPlans;
           expect(plans.get(source.id)?.status).toBe(
             refunded ? undefined : "cancelled"
