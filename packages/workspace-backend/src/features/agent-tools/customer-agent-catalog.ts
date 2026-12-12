@@ -88,8 +88,7 @@ export const discoveryToolsFor = (checkout: boolean, passes: boolean) =>
   }) satisfies DiscoveryAdapter<CustomerAgentTool>;
 
 /**
- * The customer tools, in the order agents see them. Every client sees every
- * tool; where the client's directory admits no checkout, `start_reservation`
+ * Where a client directory excludes checkout, `start_reservation`
  * books nothing and links the prefilled reservation page instead, and the
  * booking view never starts a booking.
  */
@@ -107,9 +106,9 @@ const listCustomerAgentTools = (
     getReservationStatusTool,
     listMyReservationsTool,
     ...(passes ? [listPassesTool, showPassAccessTool] : []),
-    ...(passes && checkout
-      ? [startPassPurchaseTool, openSubscriptionTool]
-      : []),
+    ...(passes && checkout ? [startPassPurchaseTool] : []),
+    // Existing contracts remain manageable even when sales are closed.
+    ...(checkout ? [openSubscriptionTool] : []),
   ];
 };
 
@@ -214,7 +213,6 @@ const passToolNames = new Set([
   listPassesTool.name,
   showPassAccessTool.name,
   startPassPurchaseTool.name,
-  openSubscriptionTool.name,
 ]);
 
 const isCatalogDiscovery = Schema.is(

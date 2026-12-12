@@ -14,7 +14,7 @@
 
 ## Customer journeys
 
-The MCP column covers remote and browser tools unless distinguished. A gap means no direct operation found for this actor. The [pass gate](../../../../packages/workspace-backend/src/features/passes/backend/cowork-passes-release-gate.ts) applies to pass sales. Check eligibility for existing holdings independently.
+The MCP column covers remote and browser tools unless distinguished. A gap means no direct operation found for this actor. The [pass gate](../../../../packages/workspace-backend/src/features/passes/backend/cowork-passes-release-gate.ts) applies to pass sales. Remote `open_subscription` requires the customer’s `passes:manage` grant and a client that admits checkout. Existing-contract management stays available when sales close. Only enrollment needs both sales gates. Browser WebMCP does not register this tool.
 
 | Core task | Web | App | MCP | CLI |
 | --- | --- | --- | --- | --- |

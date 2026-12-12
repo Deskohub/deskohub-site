@@ -54,6 +54,7 @@ const agentClientId = "https://agent.example/oauth-client.json";
 const testEntryPackId = "11111111-1111-4111-8111-111111111111";
 const testUnlimitedPassId = "22222222-2222-4222-8222-222222222222";
 const browserSession = "deskohub-test-session=holder";
+let renewalEnrollment = false;
 let passRelease: "off" | "open" | "unavailable" = "off";
 let passGateReads = 0;
 let browserSessionReads = 0;
@@ -460,7 +461,9 @@ mock.module("@/features/agent-tools/customer-agent-tools", () => ({
         return passRelease === "open";
       })
     ),
-    CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(Effect.succeed(false)),
+    CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(
+      Effect.sync(() => renewalEnrollment)
+    ),
     testPassLayer,
     // The test passes start purchases without any provider.
     Layer.mock(CustomerPassLayers, {
@@ -705,6 +708,7 @@ describe("cowork passes through agent transports", () => {
     );
   });
   afterEach(() => {
+    renewalEnrollment = false;
     passRelease = "off";
     passToolSessionAccountId = undefined;
   });
@@ -728,11 +732,23 @@ describe("cowork passes through agent transports", () => {
     ]);
     expect((await invoke("status", "other-holder-grant")).renewals).toEqual([]);
     expect((await invoke("start")).error.code).toBe("passes_unavailable");
+    renewalEnrollment = true;
+    const enrollment = await invoke("start");
+    expect(enrollment.status).toBe("customer_action_required");
+    expect(new URL(enrollment.customer_url).pathname).toBe(
+      "/en-US/passes/unlimited"
+    );
+    passRelease = "off";
+    expect((await invoke("start")).error.code).toBe("passes_unavailable");
+    expect((await invoke("status")).renewals).toEqual([
+      { pass_id: testUnlimitedPassId, status: "cancelled" },
+    ]);
     for (const operation of ["cancelRenewal", "changeCard"]) {
       const result = await invoke(operation);
       expect(new URL(result.customer_url).pathname).toBe(
         "/en-US/account/passes"
       );
+      expect(result.status).toBe("customer_action_required");
       expect(result.renewals).toBeUndefined();
     }
     expect(passOperations).toEqual([]);
@@ -1296,6 +1312,7 @@ describe("customer MCP route", () => {
       "start_reservation",
       "get_reservation_status",
       "list_my_reservations",
+      "open_subscription",
       "whoami",
     ]);
     expect(
@@ -1313,6 +1330,7 @@ describe("customer MCP route", () => {
       start_reservation: "signed-in",
       get_reservation_status: "signed-in",
       list_my_reservations: "signed-in",
+      open_subscription: "signed-in",
       whoami: "signed-in",
     });
     // A different selection cancels the earlier unpaid hold; the same one
@@ -2495,7 +2513,11 @@ describe("customer MCP route per client", () => {
   ])("lists every tool to %s", async (_, headers) => {
     const tools = await listToolsAs(headers);
 
-    expect(tools.map(({ name }) => name)).toEqual([...customerTools, "whoami"]);
+    expect(tools.map(({ name }) => name)).toEqual([
+      ...customerTools,
+      ...(headers === chatGpt ? [] : ["open_subscription"]),
+      "whoami",
+    ]);
     for (const tool of tools.filter(({ name }) =>
       customerTools.includes(name)
     )) {
@@ -2601,6 +2623,7 @@ describe("customer MCP route per client", () => {
       "start_reservation",
       "get_reservation_status",
       "list_my_reservations",
+      "open_subscription",
       "whoami",
     ]);
     expect(
@@ -2615,6 +2638,7 @@ describe("customer MCP route per client", () => {
         { type: "oauth2", scopes: ["reservations:read"] },
       ],
       list_my_reservations: [{ type: "oauth2", scopes: ["reservations:read"] }],
+      open_subscription: [{ type: "oauth2", scopes: ["passes:manage"] }],
       whoami: [{ type: "oauth2", scopes: ["reservations:read"] }],
     });
     for (const tool of tools) {
@@ -2647,7 +2671,7 @@ describe("customer MCP route per client", () => {
     ["ChatGPT", "openai-mcp", {}, 8],
     // Claude Code through Anthropic's gateway shares the Claude apps'
     // User-Agent but names itself.
-    ["Claude Code", "claude-code", claudeApp, 8],
+    ["Claude Code", "claude-code", claudeApp, 9],
   ])(
     "identifies %s by the clientInfo a 2026-era request carries",
     async (_, name, headers, count) => {

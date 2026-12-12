@@ -786,6 +786,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         expect(
           (yield* listUnlimitedAutoRenewals(accountId)).get(purchase.id)
         ).toEqual({
+          termsPath: "/en-US/terms-and-conditions#section-16",
           status: "pending",
           canChangeCard: true,
           nextRenewalOn: purchase.validUntil,
@@ -1020,6 +1021,7 @@ it.each([
             refunded ? undefined : "cancelled"
           );
           expect(plans.get(successor.id)).toEqual({
+            termsPath: "/en-US/terms-and-conditions#section-16",
             status: "pending",
             nextRenewalOn: successor.validUntil,
             amount: price,

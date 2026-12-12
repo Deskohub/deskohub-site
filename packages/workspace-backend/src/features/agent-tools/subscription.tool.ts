@@ -28,6 +28,7 @@ const accountHandoff = (request: Request) =>
   Effect.map(workspaceCallbackOriginConfig, (origin) => {
     const { path, instruction } = subscriptionHandoffs[request.operation];
     return {
+      status: "customer_action_required" as const,
       customer_url: new URL(`/${getAgentToolLocale(request)}${path}`, origin)
         .href,
       instruction,
@@ -35,7 +36,8 @@ const accountHandoff = (request: Request) =>
   });
 
 const start = (request: Request) =>
-  CoworkUnlimitedAutoRenewalReleaseGate.isOpen.pipe(
+  requireAgentPassesOpen.pipe(
+    Effect.andThen(CoworkUnlimitedAutoRenewalReleaseGate.isOpen),
     Effect.filterOrFail(
       (enabled) =>
         offersUnlimitedAutoRenewal(getAgentToolLocale(request), enabled),
@@ -80,6 +82,7 @@ export const openSubscriptionTool = defineSignedInAgentTool({
     "Use status to read the customer’s renewal states. Give the signed-in customer the returned link and instructions to review or manage Unlimited renewal personally. Opening the link does not enroll, cancel or change a card. Never report that the operation succeeded based on this link.",
   input,
   output: Schema.Struct({
+    status: Schema.Literal("customer_action_required"),
     customer_url: Schema.String,
     instruction: Schema.String,
     renewals: Schema.optionalKey(
@@ -96,7 +99,6 @@ export const openSubscriptionTool = defineSignedInAgentTool({
   readOnly: true,
   unavailableCode: "passes_unavailable",
   run: Effect.fn("agentTools.openSubscription")(function* (request: Request) {
-    yield* requireAgentPassesOpen;
     return yield* subscriptionActions[request.operation](request);
   }, Effect.mapError(AgentToolError.passesUnavailable)),
 });

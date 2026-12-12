@@ -131,7 +131,7 @@ Read the [remote catalog](../../../../packages/workspace-backend/src/features/ag
 | `start_reservation` | Authorized hold and web checkout, or prefilled link only for ChatGPT | Signed-in remote hold is outside the public site tool set |
 | `prepare_reservation` | No remote registration | Mounted reservation form, prepares customer review |
 | `get_reservation_status`, `list_my_reservations` | Signed-in reservation reads | No equivalent signed-in registration |
-| `open_subscription` | Scoped status read and customer handoffs. Requires the pass catalog and a client that admits checkout | No registration |
+| `open_subscription` | Scoped status read and customer handoffs. Requires a client that admits checkout. Only enrollment requires both sales gates. Handoffs report `customer_action_required` | No registration |
 | `list_passes`, `show_pass_access`, `start_pass_purchase` | Pass gate and grants. Purchase excluded for ChatGPT | Signed-in browser pass tools, conditional on the pass catalog |
 
 ## Customer CLI

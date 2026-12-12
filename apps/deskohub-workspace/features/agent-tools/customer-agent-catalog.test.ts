@@ -42,17 +42,21 @@ const toListedCopy = ({
 }: ListedTool) => ({ name, title, description, access, readOnly, view });
 
 describe("customerAgentCatalog", () => {
-  test.each(clients)("gives %s every customer tool, in order", (client) => {
-    expect(toNames(customerAgentCatalog.forClient(client).tools)).toEqual([
-      "list_offerings",
-      "check_availability",
-      "get_quote",
-      "show_booking",
-      "start_reservation",
-      "get_reservation_status",
-      "list_my_reservations",
-    ]);
-  });
+  test.each(clients)(
+    "lists the customer tools available to %s in order",
+    (client) => {
+      expect(toNames(customerAgentCatalog.forClient(client).tools)).toEqual([
+        "list_offerings",
+        "check_availability",
+        "get_quote",
+        "show_booking",
+        "start_reservation",
+        "get_reservation_status",
+        "list_my_reservations",
+        ...(client === "chatgpt" ? [] : ["open_subscription"]),
+      ]);
+    }
+  );
 
   test("lists no administration tool to any client or in llms.txt", () => {
     for (const tool of [
