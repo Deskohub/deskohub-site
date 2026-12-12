@@ -543,7 +543,9 @@ export class PaymentLifecycleRepository extends Context.Service<
             );
             yield* ReferralInvitationLedger.lockFirstBooking({
               dotyposCustomerId,
-              records: "nothing",
+              records: {
+                admittedInvitation: claimedApplications.referral !== undefined,
+              },
             });
 
             const [reservation] = yield* db
@@ -754,7 +756,17 @@ export class PaymentLifecycleRepository extends Context.Service<
             );
             yield* ReferralInvitationLedger.lockFirstBooking({
               dotyposCustomerId,
-              records: "nothing",
+              // A fresh public window calls admitFirstAttempt inside this
+              // transaction. Take its graph lock before any booking or row lock.
+              records: {
+                admittedInvitation:
+                  input.commitment !== undefined &&
+                  getDiscountCommitmentPayload(
+                    input.commitment
+                  ).applications.some(
+                    ({ claim }) => claim?.kind === "referral_invitation"
+                  ),
+              },
             });
             const [reservation] = yield* db
               .select()
