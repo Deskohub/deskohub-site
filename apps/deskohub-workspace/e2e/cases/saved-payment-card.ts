@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { getAccountSectionPath } from "@/features/account/routes";
@@ -114,6 +114,22 @@ export const availableSavedCardDate = (
           data.expectedReservationDetails.entryTier === "open-space"
       ).length < workspaceE2EMaximumSameDateCoworkReservations["open-space"]
   );
+};
+
+export const expectSavedCardBilling = async (page: Page, timeout: number) => {
+  const configured = await page
+    .locator('meta[name="workspace-saved-payment-methods"]')
+    .getAttribute("content", { timeout });
+  if (configured !== "on" && configured !== "off")
+    throw new Error("Missing saved payment methods preview configuration");
+  const heading = page.getByRole("heading", {
+    exact: true,
+    name: m.accountBillingPaymentMethodsTitle({}, localized),
+  });
+  if (configured === "off") return false;
+  await expect(heading).toBeVisible({ timeout });
+  await expect(page.locator(emptyStateSelector)).toBeVisible({ timeout });
+  return true;
 };
 
 export const makeSavedPaymentCardCase = ({
@@ -268,19 +284,7 @@ export const makeSavedPaymentCardCase = ({
                   state: "visible",
                   timeout: timeouts.uiTransition,
                 });
-              const methodsHeading = page.getByRole("heading", {
-                exact: true,
-                name: m.accountBillingPaymentMethodsTitle({}, localized),
-              });
-              if ((await methodsHeading.count()) === 0) return false;
-              await page
-                .locator(emptyStateSelector)
-                .filter({ visible: true })
-                .waitFor({
-                  state: "visible",
-                  timeout: timeouts.uiTransition,
-                });
-              return true;
+              return await expectSavedCardBilling(page, timeouts.uiTransition);
             }
           );
         }),

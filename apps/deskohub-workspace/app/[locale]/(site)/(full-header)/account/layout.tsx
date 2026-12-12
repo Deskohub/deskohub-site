@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { type ReactNode, Suspense } from "react";
+import { env } from "@/env";
 import { loadAccountPassSection } from "@/features/account/account-pass-section.server";
 import { AccountLayoutShell } from "@/features/account/components/account-layout-shell";
 import { AccountLoading } from "@/features/account/components/account-loading";
 import { arePasskeysEnabled } from "@/features/account/server/account-release-gates.server";
 import { isCustomerSignedIn } from "@/features/account/server/customer-session.server";
+import { getGlobalWorkspaceFeatureFlagValue } from "@/features/feature-flags/backend/feature-flag-evaluation-mode.server";
 import type { Locale } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { homeScreenAppMetadata } from "@/features/mobile-distribution/home-screen-app-metadata";
@@ -66,6 +68,20 @@ async function AccountLayoutContent({
           {modal}
         </PageNavigationBoundary>
       </AccountLayoutShell>
+      {/* Preview tests compare the deployment configuration with Billing
+          independently of whether the account rendered any card controls. */}
+      {env.VERCEL_ENV === "preview" && (
+        <meta
+          name="workspace-saved-payment-methods"
+          content={
+            (await getGlobalWorkspaceFeatureFlagValue(
+              "saved_payment_methods"
+            )) === true
+              ? "on"
+              : "off"
+          }
+        />
+      )}
       <InstallLaunchRedirect />
       {signedIn && <InstallBar locale={locale} placement="page" />}
     </>
