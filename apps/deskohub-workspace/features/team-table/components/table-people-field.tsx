@@ -153,86 +153,78 @@ export function TablePeopleField({
 
             return (
               <li
-                className="flex items-start gap-3 px-4 py-3 sm:gap-4 sm:px-6 sm:py-4"
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-x-4 sm:px-6 sm:py-4"
                 data-table-visitor-row={index}
                 key={visitor.id}
               >
                 <span
                   aria-hidden="true"
-                  className="mt-1 grid size-11 shrink-0 place-items-center rounded-full bg-navy-blue/6 text-base font-semibold text-navy-blue"
+                  className="grid size-11 place-items-center rounded-full bg-navy-blue/6 text-base font-semibold text-navy-blue"
                 >
                   {avatarText}
                 </span>
 
-                <div className="min-w-0 flex-1 space-y-2.5">
-                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-4">
-                    {visitor.letInByBooker ? (
-                      <span className="min-w-0 flex-1 font-medium text-navy-blue">
-                        {guestLabel}
-                      </span>
-                    ) : (
-                      <div className="min-w-0 flex-1">
-                        <label className="sr-only" htmlFor={emailInputId}>
-                          {`${guestLabel} — ${m.officePeopleEmailLabel({}, { locale })}`}
-                        </label>
-                        <Input
-                          aria-describedby={
-                            visitorError ? emailErrorId : undefined
-                          }
-                          aria-invalid={visitorError ? true : undefined}
-                          autoComplete="off"
-                          className="w-full"
-                          data-table-visitor-email={index}
-                          id={emailInputId}
-                          inputMode="email"
-                          onChange={(event) =>
-                            updateVisitor(index, {
-                              email: event.target.value,
-                            })
-                          }
-                          placeholder={m.officePeopleEmailLabel({}, { locale })}
-                          required
-                          value={visitor.email}
-                        />
-                      </div>
-                    )}
-
-                    <label
-                      className="flex shrink-0 cursor-pointer items-center gap-2.5 text-sm text-navy-blue select-none"
-                      htmlFor={checkboxId}
-                    >
-                      <Checkbox
-                        checked={visitor.letInByBooker}
-                        data-table-visitor-let-in={index}
-                        id={checkboxId}
-                        onCheckedChange={(checked) =>
-                          updateVisitor(index, {
-                            letInByBooker: checked === true,
-                          })
-                        }
-                      />
-                      <span>
-                        {m.reservationTableLetPersonIn({}, { locale })}
-                      </span>
+                {visitor.letInByBooker ? (
+                  <span className="min-w-0 font-medium text-navy-blue">
+                    {guestLabel}
+                  </span>
+                ) : (
+                  <div className="min-w-0">
+                    <label className="sr-only" htmlFor={emailInputId}>
+                      {`${guestLabel} — ${m.officePeopleEmailLabel({}, { locale })}`}
                     </label>
+                    <Input
+                      aria-describedby={visitorError ? emailErrorId : undefined}
+                      aria-invalid={visitorError ? true : undefined}
+                      autoComplete="off"
+                      className="w-full"
+                      data-table-visitor-email={index}
+                      id={emailInputId}
+                      inputMode="email"
+                      onChange={(event) =>
+                        updateVisitor(index, {
+                          email: event.target.value,
+                        })
+                      }
+                      placeholder={m.officePeopleEmailLabel({}, { locale })}
+                      required
+                      value={visitor.email}
+                    />
                   </div>
+                )}
 
-                  <p
-                    className="text-sm font-medium text-burned-orange-ink empty:m-0"
-                    data-table-visitor-error={index}
-                    id={emailErrorId}
-                    role="alert"
-                  >
-                    {visitorError}
-                  </p>
-                </div>
+                <label
+                  className="col-span-full mt-2.5 flex cursor-pointer items-center gap-2.5 text-sm text-navy-blue select-none sm:col-span-1 sm:mt-0"
+                  htmlFor={checkboxId}
+                >
+                  <Checkbox
+                    checked={visitor.letInByBooker}
+                    data-table-visitor-let-in={index}
+                    id={checkboxId}
+                    onCheckedChange={(checked) =>
+                      updateVisitor(index, {
+                        letInByBooker: checked === true,
+                      })
+                    }
+                  />
+                  <span>{m.reservationTableLetPersonIn({}, { locale })}</span>
+                </label>
+
+                <p
+                  className="col-span-full mt-2.5 text-sm font-medium text-burned-orange-ink empty:m-0 sm:col-start-2 sm:col-end-4"
+                  data-table-visitor-error={index}
+                  id={emailErrorId}
+                  role="alert"
+                >
+                  {visitorError}
+                </p>
 
                 <Button
                   aria-label={m.reservationTableRemoveGuest(
                     { number: guestNumber },
                     { locale }
                   )}
-                  className="mt-1 shrink-0"
+                  className="col-start-3 row-start-1 sm:col-start-4"
                   disabled={!canRemove}
                   onClick={() => removeVisitor(index)}
                   size="icon"
