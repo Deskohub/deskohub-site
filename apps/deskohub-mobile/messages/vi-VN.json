@@ -1162,5 +1162,23 @@
     }
   ],
   "booking_team_table_access_code_modal_title": "Quyền ra vào của khách",
-  "booking_team_table_access_acknowledge": "Tôi hiểu"
+  "booking_team_table_access_acknowledge": "Tôi hiểu",
+  "payment_methods_add": "Thêm thẻ",
+  "payment_methods_empty": "Chưa có thẻ đã lưu",
+  "payment_methods_remove": "Xóa",
+  "payment_methods_remove_title": "Xóa thẻ này?",
+  "payment_methods_remove_body": "Bạn có thể thêm lại thẻ bất cứ lúc nào.",
+  "payment_methods_add_confirmed": "Đã lưu thẻ",
+  "payment_methods_add_pending": "Thẻ vẫn đang được xác minh. Hãy làm mới để kiểm tra lại.",
+  "payment_methods_add_cancelled": "Đã hủy xác minh thẻ.",
+  "payment_methods_add_failed": "Không thể lưu thẻ. Hãy thử lại.",
+  "payment_methods_remove_success": "Đã xóa thẻ",
+  "payment_methods_remove_failed": "Không thể xóa thẻ. Hãy thử lại.",
+  "payment_methods_card": "Thẻ có số cuối {suffix}",
+  "payment_methods_card_brand": "{brand} có số cuối {suffix}",
+  "payment_methods_card_unknown": "Thẻ đã lưu",
+  "payment_methods_remove_card": "Xóa {card}",
+  "payment_methods_busy": "Hãy chờ…",
+  "booking_review_payment_method_heading": "Phương thức thanh toán",
+  "booking_review_card_payment": "Thanh toán bằng thẻ"
 }

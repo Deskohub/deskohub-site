@@ -9,6 +9,7 @@ import {
   type AccountSection,
   accountDetailSection,
   accountIndexModel,
+  accountSectionHref,
   reservationsAccess,
   type TabGate,
   tabGate,
@@ -22,6 +23,15 @@ describe("accountDetailSection", () => {
     const stack = ["(account)", "(tabs)", "account"];
     expect(accountDetailSection([...stack, "billing"])).toBe("billing");
     expect(accountDetailSection([...stack, "danger"])).toBe("danger");
+    expect(accountDetailSection([...stack, "payment-methods"])).toBe(
+      "payment-methods"
+    );
+  });
+
+  test("links saved payment methods to their own account screen", () => {
+    expect(accountSectionHref["payment-methods"]).toBe(
+      "/account/payment-methods"
+    );
   });
 
   test("keeps the Account root and checkout Profile outside list-detail", () => {

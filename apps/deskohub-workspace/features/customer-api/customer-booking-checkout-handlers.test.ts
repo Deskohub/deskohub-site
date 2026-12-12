@@ -1,3 +1,4 @@
+import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
@@ -1631,6 +1632,37 @@ describe("submitCheckout", () => {
     );
 
   testCustomerEndpointGuards(submit());
+
+  test.each([true, false])(
+    "saved card submission with gate open = %s",
+    async (enabled) => {
+      const checkout = paymentRequired();
+      const api = makeCustomerApiTestServer({
+        savedPaymentMethodsRelease:
+          SavedPaymentMethodsReleaseGate.fromDecision(enabled),
+        bookingCheckout: {
+          operations: operationsWith(),
+          checkout: checkout.layer,
+        },
+      });
+      const selection = {
+        savedCardId: "dh123456789abc",
+        returnTarget: "native-app",
+      } as const;
+      const response = await api.handle(
+        customerApiRequest(submit(submitBody(selection)))
+      );
+      if (!enabled) {
+        expect(response.status).toBe(409);
+        expect(checkout.submissions.count).toBe(0);
+        return;
+      }
+      expect(response.status).toBe(200);
+      expect(checkout.submissions.inputs).toEqual([
+        expect.objectContaining(selection),
+      ]);
+    }
+  );
 
   test("answers the payment gateway to open and the status screen it returns to", async () => {
     const checkout = checkoutAnswering(() =>

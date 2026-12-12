@@ -1173,5 +1173,23 @@
     }
   ],
   "booking_team_table_access_code_modal_title": "Guest access",
-  "booking_team_table_access_acknowledge": "I understand"
+  "booking_team_table_access_acknowledge": "I understand",
+  "payment_methods_add": "Add a card",
+  "payment_methods_empty": "No saved cards",
+  "payment_methods_remove": "Remove",
+  "payment_methods_remove_title": "Remove this card?",
+  "payment_methods_remove_body": "You can add it again any time.",
+  "payment_methods_add_confirmed": "Card saved",
+  "payment_methods_add_pending": "Card verification is still processing. Refresh to check again.",
+  "payment_methods_add_cancelled": "Card verification was cancelled.",
+  "payment_methods_add_failed": "We couldn't save that card. Please try again.",
+  "payment_methods_remove_success": "Card removed",
+  "payment_methods_remove_failed": "We couldn't remove that card. Please try again.",
+  "payment_methods_card": "Card ending in {suffix}",
+  "payment_methods_card_brand": "{brand} ending in {suffix}",
+  "payment_methods_card_unknown": "Saved card",
+  "payment_methods_remove_card": "Remove {card}",
+  "payment_methods_busy": "Please wait…",
+  "booking_review_payment_method_heading": "Payment method",
+  "booking_review_card_payment": "Pay by card"
 }

@@ -1195,5 +1195,23 @@
     }
   ],
   "booking_team_table_access_code_modal_title": "Prístup pre hostí",
-  "booking_team_table_access_acknowledge": "Rozumiem"
+  "booking_team_table_access_acknowledge": "Rozumiem",
+  "payment_methods_add": "Pridať kartu",
+  "payment_methods_empty": "Žiadne uložené karty",
+  "payment_methods_remove": "Odstrániť",
+  "payment_methods_remove_title": "Odstrániť túto kartu?",
+  "payment_methods_remove_body": "Kartu môžeš kedykoľvek znova pridať.",
+  "payment_methods_add_confirmed": "Karta uložená",
+  "payment_methods_add_pending": "Karta sa stále overuje. Stav skontroluješ obnovením stránky.",
+  "payment_methods_add_cancelled": "Overenie karty bolo zrušené.",
+  "payment_methods_add_failed": "Kartu sa nepodarilo uložiť. Skús to znova.",
+  "payment_methods_remove_success": "Karta odstránená",
+  "payment_methods_remove_failed": "Kartu sa nepodarilo odstrániť. Skús to znova.",
+  "payment_methods_card": "Karta končiaca na {suffix}",
+  "payment_methods_card_brand": "{brand} končiaca na {suffix}",
+  "payment_methods_card_unknown": "Uložená karta",
+  "payment_methods_remove_card": "Odstrániť – {card}",
+  "payment_methods_busy": "Počkaj, prosím…",
+  "booking_review_payment_method_heading": "Spôsob platby",
+  "booking_review_card_payment": "Zaplatiť kartou"
 }

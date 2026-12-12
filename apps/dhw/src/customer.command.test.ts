@@ -2,6 +2,21 @@ import { expect, test } from "bun:test";
 import { dhwRunTimeout, runDhw } from "./testing/dhw-process";
 
 test(
+  "customer billing directs the customer to the site without contacting a provider",
+  async () => {
+    const workspace = "https://workspace.example.test";
+    const run = await runDhw(["customer", "billing", "--json"], { workspace });
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      status: "customer_action_required",
+      url: `${workspace}/account/billing`,
+    });
+    expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);
+
+test(
   "leaves stopping renewal to the signed-in customer without making a staff request",
   async () => {
     const requests: string[] = [];

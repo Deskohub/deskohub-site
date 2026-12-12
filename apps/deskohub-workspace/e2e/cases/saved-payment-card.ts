@@ -530,6 +530,111 @@ export const makeSavedPaymentCardCase = ({
         id: "verify-removed-card-persists-after-reload",
         timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
       });
+
+      // The Expo export shares the synthetic customer's session with the
+      // website. Exercise its real customer API and hosted return end to end.
+      const appUrl = new URL("/app/account/payment-methods", config.baseUrl);
+      const isAppReturn = (value: string | undefined) => {
+        if (!value || !URL.canParse(value)) return false;
+        const url = new URL(value);
+        return url.origin === appUrl.origin && url.pathname === appUrl.pathname;
+      };
+      yield* runStep({
+        id: "open-app-payment-methods",
+        timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
+        execute: Effect.gen(function* () {
+          yield* openPage(session, config, appUrl.href, {
+            timeoutMs: timeouts.browserNavigation,
+          });
+          yield* session.use(
+            "wait for the app's empty payment methods",
+            async (page) => {
+              const decline = page.getByRole("button", {
+                name: /^(Decline|Odmítnout)$/,
+              });
+              await page.addLocatorHandler(decline, async (button) => {
+                await button.click({ timeout: timeouts.browserAction });
+              });
+              await expect(
+                page.getByText(/^(No saved cards|Žádné uložené karty)$/)
+              ).toBeVisible({ timeout: timeouts.uiTransition });
+            }
+          );
+        }),
+      });
+      yield* hostedPaymentPermit.withPermit(
+        "saved-card-enrollment",
+        runStep({
+          id: "complete-app-nexi-enrollment",
+          timeoutMs: timeouts.hostedPayment,
+          execute: Effect.gen(function* () {
+            cardRemoved = false;
+            yield* session.use(
+              "open hosted enrollment from the app",
+              async (page) => {
+                await page
+                  .getByRole("button", { name: /^(Add a card|Přidat kartu)$/ })
+                  .click({ timeout: timeouts.browserAction });
+              }
+            );
+            yield* waitForPageUrl({
+              description: "App Nexi hosted enrollment",
+              matches: isNexiHostedPaymentUrl,
+              session,
+              timeoutMs: timeouts.providerTransition,
+            });
+            yield* completeNexiHostedPayment({
+              data: { email: account.email, name: account.name },
+              isReturnUrl: isAppReturn,
+              session,
+              timeouts,
+            });
+            yield* waitForPageUrl({
+              description: "App payment methods return",
+              matches: isAppReturn,
+              session,
+              timeoutMs: timeouts.providerTransition,
+            });
+            yield* session.use(
+              "verify the masked card in the app",
+              async (page) => {
+                await expect(
+                  page.getByRole("button", {
+                    name: new RegExp(expectedCardSuffix),
+                  })
+                ).toBeVisible({ timeout: timeouts.uiTransition });
+              }
+            );
+          }),
+        })
+      );
+      yield* runStep({
+        id: "remove-app-saved-card",
+        timeoutMs: timeouts.browserNavigation + timeouts.providerTransition,
+        execute: session.use(
+          "remove in the app and confirm in Billing",
+          async (page) => {
+            await page
+              .getByRole("button", { name: new RegExp(expectedCardSuffix) })
+              .click({ timeout: timeouts.browserAction });
+            await page
+              .getByRole("alertdialog")
+              .getByRole("button", { name: /^(Remove|Odebrat)$/ })
+              .click({ timeout: timeouts.browserAction });
+            await expect(
+              page.getByText(/^(No saved cards|Žádné uložené karty)$/)
+            ).toBeVisible({ timeout: timeouts.uiTransition });
+            await page.goto(billingUrl, {
+              waitUntil: "domcontentloaded",
+              timeout: timeouts.browserNavigation,
+            });
+            await expect(page.locator(emptyStateSelector)).toBeVisible({
+              timeout: timeouts.uiTransition,
+            });
+            cardRemoved = true;
+          }
+        ),
+      });
     }),
   };
 };

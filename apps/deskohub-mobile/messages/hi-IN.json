@@ -1173,5 +1173,23 @@
     }
   ],
   "booking_team_table_access_code_modal_title": "अतिथियों का प्रवेश",
-  "booking_team_table_access_acknowledge": "समझ लिया"
+  "booking_team_table_access_acknowledge": "समझ लिया",
+  "payment_methods_add": "कार्ड जोड़ें",
+  "payment_methods_empty": "कोई कार्ड सेव नहीं है",
+  "payment_methods_remove": "हटाएँ",
+  "payment_methods_remove_title": "यह कार्ड हटाएँ?",
+  "payment_methods_remove_body": "आप इसे कभी भी दोबारा जोड़ सकते हैं।",
+  "payment_methods_add_confirmed": "कार्ड सेव हो गया",
+  "payment_methods_add_pending": "कार्ड का सत्यापन जारी है। फिर से जाँचने के लिए रीफ़्रेश करें।",
+  "payment_methods_add_cancelled": "कार्ड का सत्यापन रद्द कर दिया गया।",
+  "payment_methods_add_failed": "कार्ड सेव नहीं हो सका। फिर से कोशिश करें।",
+  "payment_methods_remove_success": "कार्ड हटा दिया गया",
+  "payment_methods_remove_failed": "कार्ड हटाया नहीं जा सका। फिर से कोशिश करें।",
+  "payment_methods_card": "{suffix} पर समाप्त होने वाला कार्ड",
+  "payment_methods_card_brand": "{suffix} पर समाप्त होने वाला {brand} कार्ड",
+  "payment_methods_card_unknown": "सेव किया गया कार्ड",
+  "payment_methods_remove_card": "{card} हटाएँ",
+  "payment_methods_busy": "कृपया प्रतीक्षा करें…",
+  "booking_review_payment_method_heading": "भुगतान का तरीका",
+  "booking_review_card_payment": "कार्ड से भुगतान करें"
 }

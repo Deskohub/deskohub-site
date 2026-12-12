@@ -1173,5 +1173,23 @@
     }
   ],
   "booking_team_table_access_code_modal_title": "Zugang für Gäste",
-  "booking_team_table_access_acknowledge": "Verstanden"
+  "booking_team_table_access_acknowledge": "Verstanden",
+  "payment_methods_add": "Karte hinzufügen",
+  "payment_methods_empty": "Keine gespeicherten Karten",
+  "payment_methods_remove": "Entfernen",
+  "payment_methods_remove_title": "Diese Karte entfernen?",
+  "payment_methods_remove_body": "Du kannst sie jederzeit wieder hinzufügen.",
+  "payment_methods_add_confirmed": "Karte gespeichert",
+  "payment_methods_add_pending": "Die Karte wird noch geprüft. Aktualisiere die Ansicht, um den Status zu prüfen.",
+  "payment_methods_add_cancelled": "Kartenprüfung abgebrochen.",
+  "payment_methods_add_failed": "Die Karte konnte nicht gespeichert werden. Versuche es erneut.",
+  "payment_methods_remove_success": "Karte entfernt",
+  "payment_methods_remove_failed": "Die Karte konnte nicht entfernt werden. Versuche es erneut.",
+  "payment_methods_card": "Karte mit den Endziffern {suffix}",
+  "payment_methods_card_brand": "{brand} mit den Endziffern {suffix}",
+  "payment_methods_card_unknown": "Gespeicherte Karte",
+  "payment_methods_remove_card": "{card} entfernen",
+  "payment_methods_busy": "Bitte warten…",
+  "booking_review_payment_method_heading": "Zahlungsmethode",
+  "booking_review_card_payment": "Mit Karte bezahlen"
 }

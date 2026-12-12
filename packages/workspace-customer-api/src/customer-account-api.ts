@@ -21,6 +21,7 @@ import {
   CurrentCustomerSession,
   CustomerAccountId,
   CustomerServiceUnavailable,
+  CustomerSessionRequired,
   customerReferralCodeHeader,
 } from "./customer-session";
 import { responseHeaders } from "./openapi-response-headers";
@@ -59,6 +60,14 @@ export type CustomerAccountFeature = typeof CustomerAccountFeature.Type;
 export class CustomerFeatureUnavailable extends Schema.TaggedError<CustomerFeatureUnavailable>()(
   "CustomerFeatureUnavailable",
   { feature: CustomerAccountFeature }
+) {
+  static schema = this.pipe(HttpApiSchema.status("NotFound"));
+}
+
+/** Saved-card management is hidden while its server release gate is closed. */
+export class CustomerSavedPaymentMethodsUnavailable extends Schema.TaggedError<CustomerSavedPaymentMethodsUnavailable>()(
+  "CustomerSavedPaymentMethodsUnavailable",
+  {}
 ) {
   static schema = this.pipe(HttpApiSchema.status("NotFound"));
 }
@@ -550,6 +559,65 @@ export type CustomerAccountDeletionResult =
 
 // Endpoints
 
+/** Opaque 14-character Nexi card-contract reference. */
+export const CustomerSavedCardId = Schema.String.check(
+  Schema.isPattern(/^dh[a-z0-9]{12}$/)
+).annotate({ identifier: "CustomerSavedCardId" });
+export type CustomerSavedCardId = typeof CustomerSavedCardId.Type;
+
+/** A saved card's provider reference and masked display details. */
+export const CustomerSavedCard = Schema.Struct({
+  contractId: CustomerSavedCardId,
+  circuit: Schema.optionalKey(Schema.String),
+  suffix: Schema.optionalKey(Schema.String),
+}).annotate({ identifier: "CustomerSavedCard" });
+export type CustomerSavedCard = typeof CustomerSavedCard.Type;
+
+/** Saved cards are exposed only while their server release gate is open. */
+export const CustomerSavedCards = Schema.Struct({
+  enabled: Schema.Boolean,
+  cards: Schema.Array(CustomerSavedCard),
+}).annotate({ identifier: "CustomerSavedCards" });
+export type CustomerSavedCards = typeof CustomerSavedCards.Type;
+
+export const CustomerSavedCardEnrollmentStatus = Schema.Literals([
+  "confirmed",
+  "pending",
+  "cancelled",
+  "failed",
+  "not_found",
+]).annotate({ identifier: "CustomerSavedCardEnrollmentStatus" });
+
+export const CustomerSavedCardEnrollment = Schema.Struct({
+  hostedPage: Schema.String,
+  orderId: Schema.String.check(Schema.isPattern(/^dhcard[0-9a-f]{12}$/)),
+}).annotate({ identifier: "CustomerSavedCardEnrollment" });
+
+export const CustomerSavedCardEnrollmentVerification = Schema.Struct({
+  status: CustomerSavedCardEnrollmentStatus,
+}).annotate({ identifier: "CustomerSavedCardEnrollmentVerification" });
+
+export const CustomerSavedCardRemoval = Schema.Struct({
+  status: Schema.Literal("removed"),
+}).annotate({ identifier: "CustomerSavedCardRemoval" });
+
+export const StartSavedCardEnrollment = Schema.Struct({
+  locale: CustomerLocale,
+  returnTarget: Schema.Literals(["native-app", "web-app"]),
+}).annotate({ identifier: "StartSavedCardEnrollment" });
+export type StartSavedCardEnrollment = typeof StartSavedCardEnrollment.Type;
+
+export const VerifySavedCardEnrollment = Schema.Struct({
+  orderId: Schema.String.check(Schema.isPattern(/^dhcard[0-9a-f]{12}$/)),
+  cancelled: Schema.optionalKey(Schema.Boolean),
+}).annotate({ identifier: "VerifySavedCardEnrollment" });
+export type VerifySavedCardEnrollment = typeof VerifySavedCardEnrollment.Type;
+
+export const RemoveSavedCard = Schema.Struct({
+  contractId: CustomerSavedCardId,
+}).annotate({ identifier: "RemoveSavedCard" });
+export type RemoveSavedCard = typeof RemoveSavedCard.Type;
+
 /**
  * The signed-in customer's own account. Sign-out, passkey rename and delete,
  * and assistant disconnect are Better Auth's (`CustomerAuthApi`).
@@ -563,6 +631,68 @@ export const CustomerAccountApi = HttpApiGroup.make("account")
     }).annotate(
       OpenApi.Description,
       "Returns the signed-in customer's account state: profile, billing details and what the account still needs before booking."
+    )
+  )
+  .add(
+    HttpApiEndpoint.get("getSavedCards", "/saved-cards", {
+      success: CustomerSavedCards,
+      error: [
+        CustomerSessionRequired.schema,
+        CustomerAccountLinkRequired.schema,
+        CustomerServiceUnavailable.schema,
+      ],
+    }).annotate(
+      OpenApi.Description,
+      "Lists the signed-in customer's saved cards when the feature is released."
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "startSavedCardEnrollment",
+      "/saved-cards/enrollments",
+      {
+        payload: StartSavedCardEnrollment,
+        success: CustomerSavedCardEnrollment,
+        error: [
+          CustomerSavedPaymentMethodsUnavailable.schema,
+          CustomerAccountLinkRequired.schema,
+          CustomerServiceUnavailable.schema,
+        ],
+      }
+    ).annotate(
+      OpenApi.Description,
+      "Starts a zero-amount hosted verification to save a card for the signed-in customer."
+    )
+  )
+  .add(
+    HttpApiEndpoint.post(
+      "verifySavedCardEnrollment",
+      "/saved-cards/enrollments/verify",
+      {
+        payload: VerifySavedCardEnrollment,
+        success: CustomerSavedCardEnrollmentVerification,
+        error: [
+          CustomerAccountLinkRequired.schema,
+          CustomerServiceUnavailable.schema,
+        ],
+      }
+    ).annotate(
+      OpenApi.Description,
+      "Checks the signed-in customer's card enrollment after the hosted page returns."
+    )
+  )
+  .add(
+    HttpApiEndpoint.post("removeSavedCard", "/saved-cards/remove", {
+      payload: RemoveSavedCard,
+      success: CustomerSavedCardRemoval,
+      error: [
+        CustomerSavedPaymentMethodsUnavailable.schema,
+        CustomerAccountLinkRequired.schema,
+        CustomerServiceUnavailable.schema,
+      ],
+    }).annotate(
+      OpenApi.Description,
+      "Removes one of the signed-in customer's saved cards."
     )
   )
   .add(

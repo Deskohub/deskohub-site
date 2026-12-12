@@ -1184,5 +1184,23 @@
     }
   ],
   "booking_team_table_access_code_modal_title": "Přístup pro hosty",
-  "booking_team_table_access_acknowledge": "Rozumím"
+  "booking_team_table_access_acknowledge": "Rozumím",
+  "payment_methods_add": "Přidat kartu",
+  "payment_methods_empty": "Žádné uložené karty",
+  "payment_methods_remove": "Odebrat",
+  "payment_methods_remove_title": "Odebrat tuto kartu?",
+  "payment_methods_remove_body": "Kartu můžeš kdykoli znovu přidat.",
+  "payment_methods_add_confirmed": "Karta uložena",
+  "payment_methods_add_pending": "Karta se stále ověřuje. Stav zkontroluješ obnovením stránky.",
+  "payment_methods_add_cancelled": "Ověření karty bylo zrušeno.",
+  "payment_methods_add_failed": "Kartu se nepodařilo uložit. Zkus to znovu.",
+  "payment_methods_remove_success": "Karta odebrána",
+  "payment_methods_remove_failed": "Kartu se nepodařilo odebrat. Zkus to znovu.",
+  "payment_methods_card": "Karta končící na {suffix}",
+  "payment_methods_card_brand": "{brand} končící na {suffix}",
+  "payment_methods_card_unknown": "Uložená karta",
+  "payment_methods_remove_card": "Odebrat – {card}",
+  "payment_methods_busy": "Počkej prosím…",
+  "booking_review_payment_method_heading": "Způsob platby",
+  "booking_review_card_payment": "Zaplatit kartou"
 }

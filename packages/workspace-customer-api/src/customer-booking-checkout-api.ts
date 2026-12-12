@@ -5,7 +5,10 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-import { CustomerAccountLinkRequired } from "./customer-account-api";
+import {
+  CustomerAccountLinkRequired,
+  CustomerSavedCardId,
+} from "./customer-account-api";
 import {
   CustomerBookingDateOutOfRange,
   CustomerBookingSelection,
@@ -371,6 +374,8 @@ export type CustomerCheckoutReturnTarget =
 
 export const SubmitCustomerCheckout = Schema.Struct({
   ...PayStateStep,
+  /** Use only this card, owned by the checkout author. */
+  savedCardId: Schema.optionalKey(CustomerSavedCardId),
   /** The customer accepted the terms and operating rules. */
   legalConsent: Schema.Boolean,
   /** Required when the checkout's `earlyPerformanceConsent.required`. */

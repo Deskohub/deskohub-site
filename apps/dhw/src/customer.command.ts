@@ -1,5 +1,6 @@
 import {
   type SubscriptionAdapter,
+  savedCardHandoff,
   subscriptionHandoffs,
 } from "@deskohub/workspace-ports";
 import { Console, Effect } from "effect";
@@ -31,6 +32,8 @@ const handoffCommand = (
     )
   ).pipe(Command.withDescription(instruction));
 
+export const billing = handoffCommand("billing", savedCardHandoff);
+
 export const subscriptions = {
   start: handoffCommand("start", subscriptionHandoffs.start),
   status: handoffCommand("status", subscriptionHandoffs.status),
@@ -47,6 +50,7 @@ export const customerCommand = Command.make("customer").pipe(
   ),
   Command.withSubcommands([
     ...Object.values(discoveryCommands),
+    billing,
     Command.make("subscriptions").pipe(
       Command.withDescription(
         "Continue Unlimited renewal management on the website"

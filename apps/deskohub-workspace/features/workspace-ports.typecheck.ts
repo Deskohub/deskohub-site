@@ -3,6 +3,7 @@ import type {
   SurfaceBindings,
 } from "@deskohub/workspace-ports";
 import type { loadCustomerAccountUnlimitedPasses } from "./account/account-unlimited-passes.server";
+import type { SavedPaymentCards } from "./account/components/billing/saved-payment-cards";
 import type { subscriptionActions } from "./account/subscription-actions";
 import type { dashboard } from "./administration/overview";
 import type { beginUnlimitedCheckout } from "./passes/unlimited-checkout-actions";
@@ -17,6 +18,7 @@ export type WebsitePorts = SurfaceBindings<
       discovery: typeof bookingDiscovery & { offerings: typeof PricingPage };
     };
     customer: {
+      savedCards: { manage: typeof SavedPaymentCards };
       subscriptions: typeof subscriptionActions & {
         start: typeof beginUnlimitedCheckout;
         status: typeof loadCustomerAccountUnlimitedPasses;

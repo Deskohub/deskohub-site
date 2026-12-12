@@ -47,6 +47,11 @@ type Migrated = Bind<{
   "public.discovery.quote":
     | "booking.getQuote"
     | "ReservationPricing.advertisement";
+  "customer.savedCards.manage":
+    | "account.getSavedCards"
+    | "account.startSavedCardEnrollment"
+    | "account.verifySavedCardEnrollment"
+    | "account.removeSavedCard";
   "customer.subscriptions.start": "PassesCheckout.beginUnlimited";
   "customer.subscriptions.status":
     | "Passes.accountUnlimitedPasses"
