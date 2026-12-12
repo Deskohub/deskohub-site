@@ -1,6 +1,9 @@
 import { isMatchingSecret } from "@deskohub/secret-comparison";
 import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
-import { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
+import {
+  logReservationReconciliationFailure,
+  reconcileReservationAccess,
+} from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
 import { ReservationAccessRepository } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.repository";
 import { ReservationAccessService } from "@deskohub/workspace-backend/features/reservation-access/backend/reservation-access.service";
 import { WorkspaceDotyposLayer } from "@deskohub/workspace-backend/shared/backend/config/dotypos.config";
@@ -78,12 +81,7 @@ const reconcileEach = (ids: ReadonlySet<DotyposReservationId>) =>
       ids,
       (id) =>
         reconcile(id, Temporal.Now.instant()).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning(
-              "Dotypos reservation access reconciliation failed",
-              { reason: cause._tag }
-            )
-          )
+          Effect.catch(logReservationReconciliationFailure)
         ),
       { concurrency: 3, discard: true }
     )

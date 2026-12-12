@@ -6,6 +6,7 @@ import { env } from "@/env";
 import { ReservationFulfillment } from "@/features/checkout/backend/fulfillment/reservation-fulfillment.service";
 import { ReservationAccessRepository } from "@/features/reservation-access/backend/reservation-access.repository";
 import {
+  logReservationReconciliationFailure,
   ReservationAccessService,
   reconcileReservationAccess,
 } from "@/features/reservation-access/backend/reservation-access.service";
@@ -29,14 +30,7 @@ const reconcile = defineWorkspaceTask(
       ids,
       (id) =>
         reconcileReservationAccess(id, Temporal.Now.instant()).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning(
-              "Dotypos reservation access reconciliation failed",
-              {
-                reason: cause._tag,
-              }
-            )
-          )
+          Effect.catch(logReservationReconciliationFailure)
         ),
       { concurrency: 3, discard: true }
     ).pipe(Effect.provide(dependencies))
