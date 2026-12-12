@@ -63,32 +63,29 @@ class ReferralClaimHoldEndedError extends Data.TaggedError(
 }> {}
 
 /**
- * The attribution a payment transaction may record, which decides whether it
- * takes the referral graph lock before the first-booking lock.
+ * The attribution a payment transaction checks or records determines whether
+ * it takes the graph lock before the first-booking lock.
  */
 type ReferralLockedAttribution =
-  /** Admission, terminal release or late-recovery start: no attribution. */
+  /** Terminal release or late-recovery start: no attribution. */
   | "nothing"
   /**
    * A paid transition: the attribution the attempt's claim carries, if that
    * claim came from a checkout referral.
    */
   | { readonly claimOf: PaymentAttemptId }
-  /**
-   * A zero-total internal payment, which admits and redeems its claims in one
-   * transaction: the attribution of the invitation it admits, if any.
-   */
+  /** A new payment checks the attribution of any invitation it admits. */
   | { readonly admittedInvitation: boolean };
 
 /**
  * Takes the referral locks of a payment transition, before the caller locks
  * reservation or attempt rows: the referral graph lock when the transition may
- * record an attribution, matching `acceptReferral`'s graph-then-first-booking
- * order, then the customer's first-booking lock, which serializes an invited
+ * check or record an attribution, then the customer's first-booking lock.
+ * This matches `acceptReferral`'s lock order and serializes an invited
  * customer's first booking with acceptance and with every other payment.
  *
- * The internal payment's graph wait is bounded at five seconds and then fails
- * with the lock timeout. A signed-in checkout completes it inside the account
+ * Admission waits at most five seconds for the graph lock before failing
+ * with a lock timeout. Signed-in checkout runs inside the account
  * section, whose account lock is held on another connection; `acceptReferral`
  * takes the graph lock before account locks, so an unbounded wait could hang
  * both, and the bound allows the out-of-order graph lock under that section.
@@ -191,9 +188,8 @@ const admitFirstBooking = Effect.fn(
 
 /**
  * Reserves the accepted invitation for the payment attempt, after re-checking
- * under the first-booking lock that the customer has not meanwhile been
- * attributed to a different referral and that the application still grants
- * the invitation benefit. Returns when the claim was reserved. An active claim
+ * under the graph and first-booking locks that the referral is still valid
+ * and the application still grants the invitation benefit. An active claim
  * that wins the race for the invitation fails this one as a claim conflict;
  * the violation has aborted the caller's transaction, which rolls back.
  */
@@ -237,6 +233,18 @@ const admit = Effect.fn("ReferralInvitationLedger.admit")(function* (input: {
       "reserve",
       "claim_conflict",
       "The customer is attributed to a different referral.",
+      input.claim
+    );
+  }
+
+  if (
+    !attribution &&
+    (yield* checkClaimAttribution(input.claim)).kind === "cycle"
+  ) {
+    return yield* DiscountClaimError.forClaim(
+      "reserve",
+      "claim_conflict",
+      "The referral invitation would create a cycle.",
       input.claim
     );
   }
@@ -684,6 +692,30 @@ const requireReleasedInvitationUnconsumed = Effect.fnUntraced(
   }
 );
 
+/** Evaluate the current chain while holding the referral graph lock. */
+const checkClaimAttribution = Effect.fnUntraced(function* (referral: {
+  readonly invitedDotyposCustomerId: DotyposCustomerId;
+  readonly referrerDotyposCustomerId: DotyposCustomerId;
+}) {
+  const { db } = yield* WorkspaceTransaction;
+  const graph = yield* db
+    .select({
+      invitedDotyposCustomerId: referralAttributions.invitedDotyposCustomerId,
+      referrerDotyposCustomerId: referralAttributions.referrerDotyposCustomerId,
+    })
+    .from(referralAttributions);
+  return evaluateReferralAttribution({
+    invitedCustomerId: referral.invitedDotyposCustomerId,
+    referrerCustomerId: referral.referrerDotyposCustomerId,
+    existingReferrerByInvitee: new Map(
+      graph.map((row) => [
+        row.invitedDotyposCustomerId,
+        row.referrerDotyposCustomerId,
+      ])
+    ),
+  });
+});
+
 /**
  * Records the attribution a checkout referral claim carries, in the
  * transaction that redeems it. The caller holds the referral graph lock. A
@@ -698,22 +730,7 @@ const recordClaimAttribution = Effect.fn(
   readonly promotionCodeId: PromotionCodeId;
 }) {
   const { db } = yield* WorkspaceTransaction;
-  const graph = yield* db
-    .select({
-      invitedDotyposCustomerId: referralAttributions.invitedDotyposCustomerId,
-      referrerDotyposCustomerId: referralAttributions.referrerDotyposCustomerId,
-    })
-    .from(referralAttributions);
-  const decision = evaluateReferralAttribution({
-    invitedCustomerId: referral.invitedDotyposCustomerId,
-    referrerCustomerId: referral.referrerDotyposCustomerId,
-    existingReferrerByInvitee: new Map(
-      graph.map((row) => [
-        row.invitedDotyposCustomerId,
-        row.referrerDotyposCustomerId,
-      ])
-    ),
-  });
+  const decision = yield* checkClaimAttribution(referral);
   if (decision.kind === "already_accepted") return;
   if (decision.kind !== "accepted") {
     yield* Effect.logWarning(
