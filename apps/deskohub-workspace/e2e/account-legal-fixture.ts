@@ -379,6 +379,28 @@ export async function loadCustomerSavedCards() {
 }
 `;
 
+// The account controls import these actions even when no cards or memberships
+// are displayed. Keep the fixture independent of authentication and payments.
+const fixtureSavedCardActions = `
+"use server";
+
+export async function startSavedCardEnrollment(_input: unknown) {
+  return { serverError: "${fixtureUnavailableActionMessage}" };
+}
+
+export async function removeSavedCard(_input: unknown) {
+  return { serverError: "${fixtureUnavailableActionMessage}" };
+}
+
+export async function replaceUnlimitedRenewalCard(_input: unknown) {
+  return { serverError: "${fixtureUnavailableActionMessage}" };
+}
+
+export async function verifyUnlimitedRenewalCardReplacement(_input: unknown) {
+  return { serverError: "${fixtureUnavailableActionMessage}" };
+}
+`;
+
 const fixtureAccountPasses = `
 export async function loadCustomerAccountPasses() {
   return { held: [], boughtForOthers: [] };
@@ -560,6 +582,7 @@ const writeFixture = async (
     "fixture/marketing-preferences.server.ts": fixtureMarketingPreferences,
     "fixture/referral-release-gate.server.ts": fixtureReferralFeatureFlag,
     "fixture/saved-cards.server.ts": fixtureSavedCards,
+    "fixture/saved-card-actions.ts": fixtureSavedCardActions,
     "fixture/site-header-config.ts": fixtureSiteHeaderConfig(
       realCookieConsent
         ? 'localePath + "/consent-waypoint"'
@@ -606,6 +629,9 @@ const writeFixture = async (
         ],
         "@/features/account/invoice-history.server": [
           "./fixture/invoice-history.server.ts",
+        ],
+        "@/features/account/saved-card-actions": [
+          "./fixture/saved-card-actions.ts",
         ],
         "@/features/account/saved-cards.server": [
           "./fixture/saved-cards.server.ts",
