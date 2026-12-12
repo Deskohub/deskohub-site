@@ -1,13 +1,13 @@
 import { Redirect } from "expo-router";
 import { Profiler, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { LaunchMotion } from "../../src/ui/launch-motion";
 import { useReducedMotion } from "../../src/ui/reduced-motion";
 import { Text } from "../../src/ui/text";
 import { color } from "../../src/ui/tokens";
 
 export default function RevealBenchmarkRoute() {
-  if (!__DEV__) return <Redirect href="/" />;
+  if (!__DEV__ || Platform.OS === "web") return <Redirect href="/" />;
   return <RevealBenchmark />;
 }
 

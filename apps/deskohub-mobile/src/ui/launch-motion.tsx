@@ -3,19 +3,17 @@ import {
   loadingDieBox,
   loadingDieSample,
 } from "@deskohub/brand-motion/loading-die";
-import LottieView from "lottie-react-native";
 import {
   useCallback,
   useEffect,
   useEffectEvent,
-  useMemo,
   useRef,
   useState,
 } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { G, Path } from "react-native-svg";
-
-import { launchDieAnchor, revealAnimation } from "./launch-motion-presentation";
+import { launchDieAnchor } from "./launch-motion-presentation";
+import { NativeReveal } from "./launch-reveal";
 import { clampProgress, smoothStep } from "./motion-easing";
 import { useReducedMotion } from "./reduced-motion";
 import { color } from "./tokens";
@@ -76,13 +74,15 @@ export function LaunchMotion({
     return () => clearTimeout(timeout);
   }, [reduced]);
   const animated = reduced === false;
+  const revealing =
+    phase === "revealing" && animated && NativeReveal !== undefined;
   const waiting = reduced === undefined && !timedOut;
   const [frame, setFrame] = useState(rest);
   const current = useRef(rest);
   const finishLanding = useEffectEvent(() => onSettled?.());
   const finishReveal = useEffectEvent(() => onRevealed?.());
   useEffect(() => {
-    if (phase === "revealing" && (waiting || animated)) return;
+    if (phase === "revealing" && (waiting || revealing)) return;
     const start = current.current;
     const publish = (next: MotionFrame) => {
       current.current = next;
@@ -154,9 +154,8 @@ export function LaunchMotion({
     return () => {
       if (request !== undefined) cancelAnimationFrame(request);
     };
-  }, [phase, animated, waiting]);
+  }, [phase, animated, waiting, revealing]);
 
-  const revealing = phase === "revealing" && animated;
   const [ready, setReady] = useState(false);
   const markReady = useCallback(() => setReady(true), []);
   if (!revealing && ready) setReady(false);
@@ -215,48 +214,5 @@ export function LaunchMotion({
         />
       )}
     </View>
-  );
-}
-
-// Keep the resting logo underneath until the native player has a composition.
-// Even a failed load or missing native completion event must release the app.
-function NativeReveal({
-  width,
-  height,
-  onReady,
-  onRevealed,
-}: {
-  readonly width: number;
-  readonly height: number;
-  readonly onReady: () => void;
-  readonly onRevealed: LaunchMotionProps["onRevealed"];
-}) {
-  const animation = useMemo(
-    () => revealAnimation(width, height),
-    [width, height]
-  );
-  const finished = useRef(false);
-  const finish = useCallback(() => {
-    if (finished.current) return;
-    finished.current = true;
-    onRevealed?.();
-  }, [onRevealed]);
-  const timeout = useEffectEvent(finish);
-  useEffect(() => {
-    const timer = setTimeout(() => timeout(), 2500);
-    return () => clearTimeout(timer);
-  }, []);
-  return (
-    <LottieView
-      style={StyleSheet.absoluteFill}
-      source={animation}
-      resizeMode="cover"
-      autoPlay
-      loop={false}
-      renderMode="HARDWARE"
-      onAnimationLoaded={onReady}
-      onAnimationFinish={finish}
-      onAnimationFailure={finish}
-    />
   );
 }
