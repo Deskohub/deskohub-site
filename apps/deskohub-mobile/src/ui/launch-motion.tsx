@@ -3,23 +3,19 @@ import {
   loadingDieBox,
   loadingDieSample,
 } from "@deskohub/brand-motion/loading-die";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
-import Svg, {
-  Defs,
-  FeColorMatrix,
-  FeComposite,
-  FeGaussianBlur,
-  Filter,
-  G,
-  Mask,
-  Path,
-  Rect,
-} from "react-native-svg";
+import LottieView from "lottie-react-native";
 import {
-  launchDieAnchor,
-  launchRevealGeometry,
-} from "./launch-motion-presentation";
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import Svg, { G, Path } from "react-native-svg";
+
+import { launchDieAnchor, revealAnimation } from "./launch-motion-presentation";
 import { clampProgress, smoothStep } from "./motion-easing";
 import { useReducedMotion } from "./reduced-motion";
 import { color } from "./tokens";
@@ -35,20 +31,15 @@ export interface LaunchMotionProps {
 interface MotionFrame {
   readonly cycleMs: number;
   readonly tint: number;
-  readonly elapsedMs: number;
   readonly opacity: number;
-  readonly revealing: boolean;
 }
 const rest: MotionFrame = {
   cycleMs: 0,
   tint: 0,
-  elapsedMs: 0,
   opacity: 1,
-  revealing: false,
 };
 const cycleMs = 1600;
 const hopMs = cycleMs / 2;
-const revealMs = 990;
 const reducedRevealMs = 180;
 const dieBox = loadingDieBox("quickFlip");
 const dieCenterX = dieBox.width / 2;
@@ -76,7 +67,7 @@ export function LaunchMotion({
   onSettled,
   onRevealed,
 }: LaunchMotionProps) {
-  const { width, height, scale } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const reduced = useReducedMotion();
   const [timedOut, setTimedOut] = useState(false);
   useEffect(() => {
@@ -91,7 +82,7 @@ export function LaunchMotion({
   const finishLanding = useEffectEvent(() => onSettled?.());
   const finishReveal = useEffectEvent(() => onRevealed?.());
   useEffect(() => {
-    if (waiting && phase === "revealing") return;
+    if (phase === "revealing" && (waiting || animated)) return;
     const start = current.current;
     const publish = (next: MotionFrame) => {
       current.current = next;
@@ -99,14 +90,10 @@ export function LaunchMotion({
     };
     const restoreMs = 145 * start.tint;
     const landingMs = (hopMs - (start.cycleMs % hopMs)) % hopMs;
-    let elapsed = 0;
-    let last = performance.now();
+    const started = performance.now();
     let request: number | undefined;
     function tick() {
-      const now = performance.now();
-      // Keep the burst visible if the first route blocks the JS thread.
-      elapsed += phase === "revealing" ? Math.min(100, now - last) : now - last;
-      last = now;
+      const elapsed = performance.now() - started;
       switch (phase) {
         case "loading":
           if (!animated) {
@@ -149,16 +136,14 @@ export function LaunchMotion({
           break;
         }
         case "revealing": {
-          const duration = animated ? revealMs : reducedRevealMs;
+          const duration = reducedRevealMs;
           if (elapsed >= duration) {
             finishReveal();
             return;
           }
           publish({
             ...rest,
-            elapsedMs: elapsed,
-            revealing: animated,
-            opacity: animated ? 1 : 1 - smoothStep(elapsed / duration),
+            opacity: 1 - smoothStep(elapsed / duration),
           });
           break;
         }
@@ -171,26 +156,21 @@ export function LaunchMotion({
     };
   }, [phase, animated, waiting]);
 
-  const revealing = frame.revealing;
-  // Cover subpixel rounding at the edges of the scaled mask. Keep the
-  // solid background until the first face starts moving.
-  const maskScale = scale * (1 + 4 / Math.min(width, height));
-  const background =
-    revealing && frame.elapsedMs > 222 ? "transparent" : color.navy;
-  const opacity = frame.opacity;
+  const revealing = phase === "revealing" && animated;
+  const [ready, setReady] = useState(false);
+  const markReady = useCallback(() => setReady(true), []);
+  if (!revealing && ready) setReady(false);
+  const covered = !revealing || !ready;
+  const background = covered ? color.navy : "transparent";
+  const opacity = revealing ? 1 : frame.opacity;
 
   const anchor = launchDieAnchor(width, height);
   const anchorTransform = `translate(${anchor.centerX} ${anchor.centerY}) scale(${anchor.scale}) translate(${-dieCenterX} ${-dieCenterY})`;
-  const dieFrame = revealing
-    ? undefined
-    : loadingDieSample("quickFlip", ((frame.cycleMs % cycleMs) * 60) / 1000);
-  const reveal = revealing
-    ? launchRevealGeometry(frame.elapsedMs, width, height)
-    : undefined;
+  const dieFrame = loadingDieSample(
+    "quickFlip",
+    ((frame.cycleMs % cycleMs) * 60) / 1000
+  );
   const centerFill = interpolateColor(color.white, color.danger, frame.tint);
-  const rounding = revealing
-    ? 13 * smoothStep((frame.elapsedMs - 246) / 155)
-    : 0;
 
   return (
     <View
@@ -202,115 +182,81 @@ export function LaunchMotion({
         { backgroundColor: background, opacity },
       ]}
     >
-      {/* The blur and luminance mask run on a bitmap. Render just that
-       * layer at one sample per dp, keeping the die faces at native density. */}
-      {reveal && (
-        <View
-          style={[
-            styles.mask,
-            {
-              width: width / scale,
-              height: height / scale,
-              left: (width - width / scale) / 2,
-              top: (height - height / scale) / 2,
-              transform: [{ scale: maskScale }],
-            },
-          ]}
+      {covered && (
+        <Svg
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="none"
         >
-          <Svg
-            width={width / scale}
-            height={height / scale}
-            viewBox={`0 0 ${width} ${height}`}
-            preserveAspectRatio="none"
-          >
-            <Defs>
-              <Filter
-                id="launchTearRound"
-                filterUnits="userSpaceOnUse"
-                x={-60}
-                y={-60}
-                width={width + 120}
-                height={height + 120}
-              >
-                <FeGaussianBlur stdDeviation={rounding} />
-                <FeColorMatrix
-                  type="matrix"
-                  values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 36 -17.5"
-                />
-                <FeComposite in2="SourceGraphic" operator="over" />
-              </Filter>
-              <Mask
-                id="launchCanvasTears"
-                x={0}
-                y={0}
-                width={width}
-                height={height}
-                maskUnits="userSpaceOnUse"
-                maskType="luminance"
-              >
-                <Rect x={0} y={0} width={width} height={height} fill="white" />
-                <G filter="url(#launchTearRound)">
-                  {reveal.pieces
-                    .filter((piece) => piece.tear)
-                    .map((piece) => (
-                      <Path
-                        key={`tear-${piece.key}`}
-                        d={piece.tear}
-                        fill="black"
-                      />
-                    ))}
-                </G>
-              </Mask>
-            </Defs>
-            <Rect
-              x={0}
-              y={0}
-              width={width}
-              height={height}
-              fill={color.navy}
-              mask="url(#launchCanvasTears)"
-            />
-          </Svg>
-        </View>
-      )}
-      <Svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
-      >
-        {reveal ? (
-          reveal.pieces.map((piece) => (
-            <Path
-              key={`face-${piece.key}`}
-              d={piece.path}
-              stroke={piece.tear ? color.navy : "none"}
-              strokeLinejoin="round"
-              strokeWidth={piece.tear ? 4 : 0}
-              fill={piece.fill}
-              transform={piece.transform}
-            />
-          ))
-        ) : (
           <G transform={anchorTransform}>
-            <G transform={dieFrame?.transform}>
-              {(dieFrame?.faces ?? restFaces).map(
-                (face: LoadingDieFaceFrame, index) =>
-                  face.visible ? (
-                    <Path
-                      key={restFaces[index]?.path}
-                      d={face.path}
-                      fill={
-                        frame.tint > 0 && index === 0 ? centerFill : color.white
-                      }
-                    />
-                  ) : null
+            <G transform={dieFrame.transform}>
+              {dieFrame.faces.map((face: LoadingDieFaceFrame, index) =>
+                face.visible ? (
+                  <Path
+                    key={restFaces[index]?.path}
+                    d={face.path}
+                    fill={
+                      frame.tint > 0 && index === 0 ? centerFill : color.white
+                    }
+                  />
+                ) : null
               )}
             </G>
           </G>
-        )}
-      </Svg>
+        </Svg>
+      )}
+      {revealing && (
+        <NativeReveal
+          width={Math.ceil(width)}
+          height={Math.ceil(height)}
+          onReady={markReady}
+          onRevealed={onRevealed}
+        />
+      )}
     </View>
   );
 }
-const styles = StyleSheet.create({ mask: { position: "absolute" } });
+
+// Keep the resting logo underneath until the native player has a composition.
+// Even a failed load or missing native completion event must release the app.
+function NativeReveal({
+  width,
+  height,
+  onReady,
+  onRevealed,
+}: {
+  readonly width: number;
+  readonly height: number;
+  readonly onReady: () => void;
+  readonly onRevealed: LaunchMotionProps["onRevealed"];
+}) {
+  const animation = useMemo(
+    () => revealAnimation(width, height),
+    [width, height]
+  );
+  const finished = useRef(false);
+  const finish = useCallback(() => {
+    if (finished.current) return;
+    finished.current = true;
+    onRevealed?.();
+  }, [onRevealed]);
+  const timeout = useEffectEvent(finish);
+  useEffect(() => {
+    const timer = setTimeout(() => timeout(), 2500);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <LottieView
+      style={StyleSheet.absoluteFill}
+      source={animation}
+      resizeMode="cover"
+      autoPlay
+      loop={false}
+      renderMode="HARDWARE"
+      onAnimationLoaded={onReady}
+      onAnimationFinish={finish}
+      onAnimationFailure={finish}
+    />
+  );
+}
