@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Cause, Effect, Exit, Option } from "effect";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
-import { deletePublicSourceMaps } from "./delete-public-source-maps";
+import workspace from "../package.json";
+import turbo from "../turbo.json";
 import type { CommandResult } from "./shared/command";
 import { skippedSourceMapUploadMarker } from "./source-map-upload-failure";
 import { sourceMapUpload, uploadSourceMaps } from "./upload-source-maps";
@@ -374,16 +383,70 @@ Oops! Request error: error sending request for url (https://posthog.example/api/
   });
 });
 
-test("final cleanup removes immutable browser maps left after a successful upload", async () => {
-  const distDir = await buildOutput();
-  const { succeeded } = await runUpload([uploaded], distDir);
-  expect(succeeded).toBe(true);
-  const chunks = join(distDir, "static", "immutable", "chunks");
-  await mkdir(chunks, { recursive: true });
-  await writeFile(join(chunks, "generated.js.map"), "{}");
-  await writeFile(join(chunks, "generated.js"), "app();");
-  expect(await Effect.runPromise(deletePublicSourceMaps(distDir))).toBe(3);
-  expect(await readdir(chunks)).toEqual(["generated.js"]);
-  expect(await readdir(join(distDir, "server"))).toEqual(["page.js.map"]);
-  expect(await Effect.runPromise(deletePublicSourceMaps(distDir))).toBe(0);
+test("the production build cleans immutable maps after generation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "workspace-map-build-"));
+  temporaryDirectories.push(root);
+  const app = join(import.meta.dir, "..");
+  const cleanup = "build:clean-public-maps";
+  expect(turbo.tasks[cleanup].cache).toBe(false);
+  await mkdir(join(root, "scripts"));
+  await Promise.all([
+    copyFile(join(app, "tsconfig.json"), join(root, "tsconfig.json")),
+    copyFile(
+      join(import.meta.dir, "delete-public-source-maps.ts"),
+      join(root, "scripts/delete-public-source-maps.ts")
+    ),
+    symlink(join(app, "shared"), join(root, "shared")),
+    symlink(join(app, "node_modules"), join(root, "node_modules")),
+    writeFile(
+      join(root, "package.json"),
+      JSON.stringify({
+        name: "map-cleanup-test",
+        version: "1.0.0",
+        packageManager: `bun@${Bun.version}`,
+        scripts: {
+          "build:generate": "bun generate.ts",
+          [cleanup]: workspace.scripts[cleanup],
+        },
+      })
+    ),
+    writeFile(
+      join(root, "turbo.json"),
+      JSON.stringify({
+        tasks: {
+          build: turbo.tasks.build,
+          [cleanup]: turbo.tasks[cleanup],
+          "build:generate": { cache: false },
+        },
+      })
+    ),
+    writeFile(
+      join(root, "generate.ts"),
+      `
+      await Bun.write(".next/static/immutable/chunks/app.js.map", "{}");
+      await Bun.write(".next/static/immutable/chunks/app.js", "app();");
+      await Bun.write(".next/server/page.js.map", "{}");
+    `
+    ),
+  ]);
+  const build = Bun.spawn(
+    [join(app, "../../node_modules/.bin/turbo"), "run", "build"],
+    {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        TURBO_TELEMETRY_DISABLED: "1",
+        WORKSPACE_DEPLOYMENT_STAGE: "production",
+      },
+      stdout: "ignore",
+      stderr: "pipe",
+    }
+  );
+  const errors = await build.stderr.text();
+  expect(await build.exited, errors).toBe(0);
+  expect(await readdir(join(root, ".next/static/immutable/chunks"))).toEqual([
+    "app.js",
+  ]);
+  expect(await readdir(join(root, ".next/server"))).toEqual(["page.js.map"]);
 });
