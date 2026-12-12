@@ -23,6 +23,7 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import { unavailableSavedCardActions } from "./saved-card-actions.test-utils";
 import type { SignedInAccountState } from "./signed-in-account";
 
 const adaAddress = testEmailAddress("ada");
@@ -79,6 +80,11 @@ mock.module("@/features/account/actions", () => ({
   deleteCustomerAccount: () => Promise.resolve({ data: { status: "deleted" } }),
   updateCustomerProfile,
 }));
+
+mock.module(
+  "@/features/account/saved-card-actions",
+  unavailableSavedCardActions
+);
 
 mock.module("@/features/account/unlimited-auto-renewal-actions", () => ({
   cancelAccountUnlimitedAutoRenewal: () =>

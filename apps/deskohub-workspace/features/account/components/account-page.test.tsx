@@ -35,6 +35,7 @@ import {
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
 import type { CustomerAccountPageState } from "../page-data.server";
+import { unavailableSavedCardActions } from "./saved-card-actions.test-utils";
 
 registerWorkspaceComponentTestEnv();
 const { act, cleanup, fireEvent, render, waitFor, within } = await import(
@@ -151,6 +152,11 @@ mock.module("@/features/passes/entry-pack-gift-actions", () => ({
   resendEntryPackInvitation: () => Promise.resolve("unavailable"),
 }));
 
+mock.module(
+  "@/features/account/saved-card-actions",
+  unavailableSavedCardActions
+);
+
 mock.module("@/features/account/unlimited-auto-renewal-actions", () => ({
   cancelAccountUnlimitedAutoRenewal: () =>
     Promise.resolve({ data: { status: "unavailable" } }),
@@ -160,14 +166,6 @@ mock.module(
   "@/features/withdrawal/components/reservation-withdrawal-link",
   () => ({ ReservationWithdrawalLink: () => null })
 );
-
-mock.module("@/features/account/saved-card-actions", () => ({
-  startSavedCardEnrollment: () => Promise.resolve({ serverError: "unused" }),
-  removeSavedCard: () => Promise.resolve({ serverError: "unused" }),
-  replaceUnlimitedRenewalCard: () => Promise.resolve({ serverError: "unused" }),
-  verifyUnlimitedRenewalCardReplacement: () =>
-    Promise.resolve({ serverError: "unused" }),
-}));
 
 mock.module("@/features/account/avatar-actions", () => ({
   prepareCustomerAvatarUpload: () => Promise.resolve({ serverError: "unused" }),
