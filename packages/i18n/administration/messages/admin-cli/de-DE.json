@@ -27,6 +27,7 @@
   "adminCliAuthenticateRequestExpiresAt": "Diese Anfrage ist gültig bis <expiresAt/>.",
   "adminCliAuthenticateRestartDescription": "Kehren Sie zur CLI zurück und führen Sie dhw auth erneut aus, um eine neue Anfrage zu erstellen.",
   "adminCliAuthenticateRevokedTitle": "Diese CLI-Sitzung wurde widerrufen",
+  "adminCliAuthenticateStartDescription": "Führen Sie dhw auth im Terminal aus und öffnen Sie den angezeigten privaten Link.",
   "adminCliAuthenticateTitle": "CLI-Anmeldung genehmigen",
   "adminCliRenameCancel": "Abbrechen",
   "adminCliRenameDescription": "Wählen Sie eine Bezeichnung, an der Sie diesen Computer leicht erkennen. Das Umbenennen ändert nichts an seinem Zugang.",

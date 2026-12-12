@@ -1,19 +1,26 @@
+import type { accountHandoffs } from "./account";
+import type { bookingHandoffs } from "./booking";
+import type { Capabilities, passHandoffs, publicHandoffs } from "./handoffs";
 import type { DiscoveryOperation, SubscriptionOperation } from "./index";
+import type { StaffPort } from "./staff";
 
 /**
- * Inbound use cases already migrated to structural enforcement. An audience
+ * Interactive Workspace use cases. An audience
  * is a required set of capabilities, independent of session grants. The
  * latter are checked on each call even if every adapter exists.
  */
-export interface PublicPort {
+export interface PublicPort extends Capabilities<typeof publicHandoffs> {
   readonly discovery: DiscoveryOperation;
 }
 
-export interface CustomerPort {
+export interface CustomerPort
+  extends Capabilities<typeof accountHandoffs>,
+    Capabilities<typeof bookingHandoffs>,
+    Capabilities<typeof passHandoffs> {
   readonly subscriptions: SubscriptionOperation;
 }
 
-export interface AdministrationPort {
+export interface AdministrationPort extends StaffPort {
   readonly dashboard: "overview";
 }
 

@@ -93,6 +93,12 @@ export default function AccountSectionsLayout() {
           options={{ title: m.account_section_billing({}, { locale }) }}
         />
         <Stack.Screen
+          name="payment-methods"
+          options={{
+            title: m.account_section_payment_methods({}, { locale }),
+          }}
+        />
+        <Stack.Screen
           name="invoices"
           options={{ title: m.account_section_invoices({}, { locale }) }}
         />

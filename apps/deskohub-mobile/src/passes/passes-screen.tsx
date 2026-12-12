@@ -3,16 +3,15 @@ import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "expo-router";
-import { openBrowserAsync } from "expo-web-browser";
 import CalendarRange from "lucide-react-native/icons/calendar-range";
 import Mail from "lucide-react-native/icons/mail";
 import Ticket from "lucide-react-native/icons/ticket";
 import { StyleSheet, View } from "react-native";
-import { apiOrigin } from "../auth/auth-client";
 import { AsyncView } from "../customer-api/async-view";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { formatMoney } from "../i18n/money-format";
+import { useWorkspaceHandoff } from "../routing/use-workspace-handoff";
 import { Badge } from "../ui/badge";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
@@ -45,11 +44,10 @@ export function PassesScreen() {
   const refresh = useAtomRefresh(atom);
   const catalog = useAtomValue(passCatalogAtom);
 
+  const openAndRefresh = useWorkspaceHandoff(refresh);
   const openRenewal = async (path: string) => {
     try {
-      const url = new URL(path, apiOrigin);
-      if (url.origin !== new URL(apiOrigin).origin) throw new Error();
-      await openBrowserAsync(url.href);
+      await openAndRefresh(path);
     } catch {
       toast.show({
         message: m.passes_renew_failed({}, { locale }),
@@ -82,6 +80,7 @@ export function PassesScreen() {
           );
           return (
             <>
+              <GiftClaimInstructions />
               <View style={styles.cards}>
                 {current.map((pass) =>
                   pass.kind === "entry-pack" ? (
@@ -195,7 +194,17 @@ export function PassesScreen() {
   );
 }
 
-function PassPurchaseLinks({
+/** The invitation is a private email link, never a secret to paste into the app. */
+export function GiftClaimInstructions() {
+  const locale = useAppLocale();
+  return (
+    <Text variant="caption" tone="muted">
+      {m.passes_claim_gift({}, { locale })}
+    </Text>
+  );
+}
+
+export function PassPurchaseLinks({
   catalog,
 }: {
   readonly catalog: Parameters<typeof cheapestPackDay>[0];
@@ -238,7 +247,7 @@ function PassPurchaseLinks({
   );
 }
 
-function GiftPurchaseCard({
+export function GiftPurchaseCard({
   gift,
 }: {
   readonly gift: CustomerPassList["boughtForOthers"][number];

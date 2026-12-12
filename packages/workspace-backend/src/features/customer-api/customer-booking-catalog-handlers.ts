@@ -25,6 +25,7 @@ import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain
 import { getCoworkDayHours } from "@deskohub/workspace-domain/features/reservation/open-space-hours";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { coworkReservationKind } from "@deskohub/workspace-domain/features/reservation/reservation-kind";
+import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import {
   getMeetingRoomUnavailableDatesQuery,
   parseMeetingRoomStartTimesQuery,
@@ -294,6 +295,16 @@ const quoteSelection = Effect.fn("customerApi.quoteSelection")(function* (
 
   return {
     family: advertised.kind,
+    // An entry-funded quote cannot be carried across as a cash booking.
+    ...(!passId && {
+      websiteSelectionPath: getSelectionPath(
+        locale,
+        selection.reservationSelection.kind === "meeting-room" &&
+          earlySetup === "true"
+          ? { ...selection.reservationSelection, earlySetup: true }
+          : selection.reservationSelection
+      ),
+    }),
     ...customerQuoteFields(advertised, now, summary),
   } satisfies CustomerBookingQuote;
 });

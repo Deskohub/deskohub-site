@@ -1050,7 +1050,7 @@ describe("ReservationHistory", () => {
       document.body.innerHTML = "";
     });
 
-    test("never offers packs and passes while passes aren't released", () => {
+    test("keeps the invited reservations app link without offering passes", () => {
       const view = render(
         <UnsavedChangesProvider>
           <ReservationHistory history={historyOf([paidVisit])} locale="en-US" />
@@ -1058,7 +1058,12 @@ describe("ReservationHistory", () => {
       );
 
       expect(pastFooter(view)).toBeNull();
-      expect(view.queryAllByRole("link")).toHaveLength(0);
+      const links = view.queryAllByRole("link");
+      expect(links).toHaveLength(1);
+      expect(links[0]?.getAttribute("href")).toBe("/app/reservations");
+      expect(links[0]?.textContent).toBe(
+        m.accountInvitedReservationsAppLink({}, { locale: "en-US" })
+      );
     });
 
     test("shows the product marks before the label, hidden from assistive technology", () => {

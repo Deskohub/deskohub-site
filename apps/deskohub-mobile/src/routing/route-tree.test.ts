@@ -45,6 +45,7 @@ describe("app route tree", () => {
         "/account/language",
         "/account/legal",
         "/account/passes",
+        "/account/payment-methods",
         "/account/profile",
         "/account/referrals",
         "/account/security",
@@ -205,6 +206,7 @@ describe("app route tree", () => {
       "deskohub://passes/purchases/synthetic-order?after=payment",
       "deskohub://account/legal",
       "https://workspace.deskohub.cz/app/reservations/synthetic-order?after=payment",
+      "https://workspace.deskohub.cz/app/reservations",
       "https://workspace.deskohub.cz/app/passes/purchases/synthetic-order?after=payment",
       "https://workspace.deskohub.cz/app/account/legal",
       "https://workspace.deskohub.cz/app/account",
@@ -260,8 +262,6 @@ describe("app route tree", () => {
 
   test("every Account section with a screen links to it", () => {
     for (const section of accountSectionOrder) {
-      // Payment methods has no screen yet; its row only shows.
-      if (section === "payment-methods") continue;
       const href = accountSectionHref[section];
       expect({ section, resolves: resolves(href) }).toEqual({
         section,

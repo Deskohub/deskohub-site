@@ -177,12 +177,21 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
     : Option.flatMap(selection, (current) =>
         Option.map(
           Option.filter(quote, ({ family }) => family === current.family),
-          ({ advertisedPriceToken, summary, regularPrice }) => ({
+          ({
+            advertisedPriceToken,
+            summary,
+            regularPrice,
+            websiteSelectionPath,
+          }) => ({
             _tag: "Booking" as const,
             locale,
             selection: current,
             advertisedPriceToken,
-            quote: { summary, regularPrice },
+            quote: {
+              summary,
+              regularPrice,
+              ...(websiteSelectionPath && { websiteSelectionPath }),
+            },
             ...(earlySetup === undefined ? {} : { earlySetup }),
             ...(dayHours === undefined ? {} : { dayHours }),
             ...(overnightStay === undefined ? {} : { overnightStay }),

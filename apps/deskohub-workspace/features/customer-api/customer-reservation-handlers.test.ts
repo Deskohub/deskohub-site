@@ -2,6 +2,8 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { openReservationAccessToken } from "@deskohub/workspace-backend/features/reservation/backend/reservation-access-token";
+import { CustomerReservationInvoiceLink } from "@deskohub/workspace-customer-api";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Deferred, Effect, Layer, Option, Schema } from "effect";
 import {
@@ -62,6 +64,7 @@ import {
   ReservationAuthorizationUnavailableError,
 } from "@/features/reservation/backend/reservation-authorization.service";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
+import { reservationAccessTokenSchema } from "@/features/reservation/reservation-access-token";
 import { reservationInviteeIdSchema } from "@/features/reservation-invitees/reservation-invitee";
 import { contractWithdrawalFixture } from "@/features/withdrawal/backend/contract-withdrawal.test-utils";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
@@ -102,7 +105,8 @@ const queryFailure = (message: string) =>
  * through the authentication the handler provides.
  */
 const ownOrderAuthorization = (
-  authorized: boolean
+  authorized: boolean,
+  permission?: ReservationAuthorizationInput["permission"]
 ): CustomerReservationServiceLayers["authorization"] =>
   Layer.effect(
     ReservationAuthorizationService,
@@ -112,6 +116,7 @@ const ownOrderAuthorization = (
           Effect.map(
             (user) =>
               authorized &&
+              (!permission || input.permission === permission) &&
               input.orderId === orderId &&
               user?.accountId === testCustomerSession.accountId
           ),
@@ -1515,6 +1520,81 @@ describe("getReservationAccess", () => {
     await response.catch(() => undefined);
 
     expect(issued).toEqual(["issued"]);
+  });
+});
+
+describe("getPostOrderInvoiceLink", () => {
+  const getPostOrderInvoiceLink: CustomerApiCall = {
+    method: "GET",
+    path: `/reservations/${orderId}/invoice-access`,
+  };
+
+  testCustomerEndpointGuards(getPostOrderInvoiceLink);
+
+  test("authorizes the account and returns a private path in the reservation's original locale", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: {
+        authorization: ownOrderAuthorization(true, "view-invoice"),
+        orderLocale: () => Effect.succeed("cs-CZ"),
+      },
+    });
+
+    const response = await api.handle(
+      customerApiRequest(getPostOrderInvoiceLink)
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const { locale, path } = Schema.decodeUnknownSync(
+      CustomerReservationInvoiceLink
+    )(await response.json());
+    expect(locale).toBe("cs-CZ");
+    const url = new URL(path, "https://workspace.deskohub.test");
+    expect(url.pathname).toBe(`/cs-CZ/reservation/invoice/${orderId}`);
+    expect(url.searchParams.getAll("accessToken")).toHaveLength(1);
+    const token = url.searchParams.get("accessToken");
+    expect(url.searchParams.size).toBe(1);
+    if (!token) throw new Error("Missing invoice link");
+    await Effect.runPromise(
+      openReservationAccessToken({
+        token: reservationAccessTokenSchema.make(token),
+        orderId,
+        locale: "cs-CZ",
+      })
+    );
+  });
+
+  test.each([null, "unknown"])(
+    "does not issue a link when the order locale is %s",
+    async (locale) => {
+      const api = makeCustomerApiTestServer({
+        reservations: {
+          authorization: ownOrderAuthorization(true, "view-invoice"),
+          orderLocale: () => Effect.succeed(locale),
+        },
+      });
+      const response = await api.handle(
+        customerApiRequest(getPostOrderInvoiceLink)
+      );
+      expect(response.status).toBe(404);
+    }
+  );
+
+  test("does not return a capability for an order the account cannot view", async () => {
+    const api = makeCustomerApiTestServer({
+      reservations: {
+        authorization: ownOrderAuthorization(false),
+        orderLocale: () =>
+          Effect.die("Denied accounts must not load order details"),
+      },
+    });
+
+    const response = await api.handle(
+      customerApiRequest(getPostOrderInvoiceLink)
+    );
+
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toContain("accessToken");
   });
 });
 

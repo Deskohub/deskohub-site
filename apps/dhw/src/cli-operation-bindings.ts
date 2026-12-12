@@ -90,7 +90,26 @@ export const defineDhwAdministrationAdapter = <
       WorkspaceAdminCliOperationReference,
       keyof Root | Operations<Groups[number]>
     >
-) => [
-  ...commandLeaves(root),
-  ...groups.map((group): Groups[number]["command"] => group.command),
-];
+) => {
+  const commandBindings = (group: CommandGroup): ReadonlyArray<Leaves> => {
+    const registration = group[registered];
+    return [
+      registration.leaves,
+      ...registration.children.flatMap(commandBindings),
+    ];
+  };
+  const operationCommands = new Map<string, DhwOperationCommand>();
+  for (const bindings of [root, ...groups.flatMap(commandBindings)]) {
+    for (const [reference, command] of Object.entries(bindings)) {
+      operationCommands.set(reference, command);
+    }
+  }
+
+  return {
+    commands: [
+      ...commandLeaves(root),
+      ...groups.map((group): Groups[number]["command"] => group.command),
+    ],
+    operationCommands,
+  };
+};

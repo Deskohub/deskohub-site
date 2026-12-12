@@ -22,10 +22,7 @@ import { Icon, type IconComponent } from "../ui/icon";
 import { ListGroup, ListRow, SectionHeader } from "../ui/list";
 import { Text } from "../ui/text";
 import { color, space } from "../ui/tokens";
-import {
-  type AccountDetailSection,
-  accountSectionHref,
-} from "./account-gating";
+import { accountSectionHref } from "./account-gating";
 import type { AccountSectionMenu } from "./account-root";
 import type {
   AccountGroup,
@@ -117,11 +114,6 @@ export const accountRowSubtitleText = (
     })
   );
 
-// Payment methods has no screen yet, so its row only shows.
-const opensScreen = (
-  section: AccountRowSection
-): section is AccountDetailSection => section !== "payment-methods";
-
 /**
  * The Account tab's groups of section rows, each after its heading (the
  * first, on the masthead, has none), the Danger zone's row in crimson.
@@ -156,13 +148,11 @@ export function AccountRootGroups({
                   active: section === menu.activeSection,
                   trailing: "none" as const,
                 })}
-                {...(opensScreen(section) && {
-                  onPress: () => {
-                    if (menu === undefined) {
-                      router.push(accountSectionHref[section]);
-                    } else menu.openSection(section);
-                  },
-                })}
+                onPress={() => {
+                  if (menu === undefined) {
+                    router.push(accountSectionHref[section]);
+                  } else menu.openSection(section);
+                }}
               />
             ))}
           </ListGroup>

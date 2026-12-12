@@ -847,6 +847,12 @@ const serverLayer = (workspace: FakeWorkspace) => {
               : Effect.succeed(found.invoice)
           )
         )
+        .handle("getPostOrderInvoiceLink", ({ params: { orderId } }) =>
+          Effect.map(order(orderId), () => ({
+            path: `/en-US/reservation/invoice/${encodeURIComponent(orderId)}?accessToken=synthetic-invoice-access`,
+            locale: "en-US" as const,
+          }))
+        )
         .handle("reopenPaymentPage", ({ params }) =>
           Effect.andThen(
             order(params.orderId),

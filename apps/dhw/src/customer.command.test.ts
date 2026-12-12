@@ -94,3 +94,26 @@ test(
   },
   dhwRunTimeout
 );
+
+test.each([
+  ["resources", "gallery", "/gallery"],
+  ["passes", "resend-gift", "/account/passes"],
+  ["profile", "read", "/account/profile"],
+  ["team-table", "prepare-checkout", "/reservation/table"],
+  ["reservations", "list-invited", "/app/reservations"],
+  ["booking", "choose-payment-method", "/pricing"],
+])(
+  "customer %s %s returns a pending browser action without sending a request",
+  async (group, operation, path) => {
+    const run = await runDhw(["customer", group, operation, "--json"], {
+      workspace: "http://127.0.0.1:3018",
+    });
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      status: "customer_action_required",
+      url: `http://127.0.0.1:3018${path}`,
+    });
+    expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);

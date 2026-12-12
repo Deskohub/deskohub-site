@@ -33,6 +33,7 @@ import { accountRootModel } from "./account-root-model";
 import { AdministrationLink } from "./administration-link";
 import { SignupReferralNotice } from "./profile/signup-referral-notice";
 import { SignOutButton } from "./sign-out-button";
+import { WorkspaceResources } from "./workspace-resources";
 
 const noticeContent: Record<
   // The completion card says it for an account without a profile.
@@ -168,6 +169,7 @@ export function AccountIndexScreen({
               {model.completionCard && <ProfileCompletionCard />}
               <SignupReferralNotice account={loaded} />
               <AccountRootGroups groups={model.groups} menu={menu} />
+              <WorkspaceResources />
               {loaded.kind === "linked" && loaded.administrationAvailable && (
                 <AdministrationLink />
               )}

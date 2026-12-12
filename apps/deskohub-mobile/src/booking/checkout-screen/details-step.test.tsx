@@ -26,6 +26,7 @@ mock.module("expo-router", () =>
 const { m } = await import("../../i18n/messages");
 const { elementTree, find, findAll, flatStyle, hostTree, textOf } =
   await import("../../ui/testing/element-tree");
+const { Button } = await import("../../ui/controls");
 const { BookingBar } = await import("../ui/booking-bar");
 const { priceBreakdown } = await import("../ui/price-breakdown");
 const { describePriceLine } = await import("../ui/price-line-description");
@@ -140,6 +141,24 @@ describe("DetailsStep layout (the company form scrolls, board 30)", () => {
       }
     }
   );
+
+  test("website payment options open before a hold and stay out of entry-funded bookings", async () => {
+    const onWebsiteCheckout = mock(async () => {});
+    const onContinue = mock(ignore);
+    const action = (options: Partial<DetailsStepProps>) =>
+      findAll(scrollOf(screenOf(options)), Button).find(
+        ({ props }) =>
+          props.label === m.booking_website_payment_options({}, { locale })
+      );
+    expect(action({})).toBeUndefined();
+    expect(action({ holderOnly: true, onWebsiteCheckout })).toBeUndefined();
+    expect(action({ busy: true, onWebsiteCheckout })?.props.disabled).toBe(
+      true
+    );
+    await action({ onWebsiteCheckout, onContinue })?.props.onPress();
+    expect(onWebsiteCheckout).toHaveBeenCalledTimes(1);
+    expect(onContinue).not.toHaveBeenCalled();
+  });
 
   test("the whole company form is inside one scroll view that grows with it", () => {
     const screen = screenOf({ draft: business() });

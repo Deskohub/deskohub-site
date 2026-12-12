@@ -10,6 +10,7 @@ import type { AppLocale } from "../../../i18n/app-locale";
 import { useAppLocale } from "../../../i18n/locale-context";
 import { m } from "../../../i18n/messages";
 import { formatMoney } from "../../../i18n/money-format";
+import { useWorkspaceHandoff } from "../../../routing/use-workspace-handoff";
 import { LoadingState, RefreshingIndicator } from "../../../ui/async-states";
 import { Card } from "../../../ui/card";
 import { Button } from "../../../ui/controls";
@@ -60,6 +61,7 @@ export function PassPurchaseStatusScreen({
   readonly onClose: () => void;
 }) {
   const locale = useAppLocale();
+  const [openFailed, setOpenFailed] = useState(false);
   const [atoms] = useState(() =>
     makePassPurchaseStatusAtoms(orderId, locale, afterPayment)
   );
@@ -122,6 +124,7 @@ export function PassPurchaseStatusScreen({
     );
   };
 
+  const openAndRefresh = useWorkspaceHandoff(refresh);
   return (
     <ScrollScreen contentWidth="form">
       {outcome === undefined &&
@@ -162,6 +165,29 @@ export function PassPurchaseStatusScreen({
           onPress={refresh}
           disabled={Boolean(reading) || payment.busy}
         />
+      )}
+      {purchase?.status === "paid" && (
+        <>
+          <Button
+            variant="secondary"
+            label={m.passes_view_order({}, { locale })}
+            onPress={() => {
+              setOpenFailed(false);
+              return openAndRefresh(
+                `/reservation/status/${encodeURIComponent(orderId)}`,
+                locale
+              ).catch(() => setOpenFailed(true));
+            }}
+          />
+          <Notice
+            tone="error"
+            message={
+              openFailed
+                ? m.assistants_help_open_failed({}, { locale })
+                : undefined
+            }
+          />
+        </>
       )}
       {retry && (
         <RetryConsent

@@ -27,6 +27,7 @@
   "adminCliAuthenticateRequestExpiresAt": "Yêu cầu này hết hạn lúc <expiresAt/>.",
   "adminCliAuthenticateRestartDescription": "Vui lòng quay lại CLI và chạy lại dhw auth để tạo yêu cầu mới.",
   "adminCliAuthenticateRevokedTitle": "Phiên CLI này đã bị thu hồi",
+  "adminCliAuthenticateStartDescription": "Chạy dhw auth trong cửa sổ dòng lệnh rồi mở liên kết riêng tư hiện ra.",
   "adminCliAuthenticateTitle": "Phê duyệt đăng nhập CLI",
   "adminCliRenameCancel": "Hủy",
   "adminCliRenameDescription": "Vui lòng chọn một nhãn giúp dễ nhận ra máy tính này. Việc đổi tên không thay đổi quyền truy cập của máy.",

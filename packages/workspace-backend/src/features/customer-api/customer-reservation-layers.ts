@@ -1,4 +1,6 @@
 import type { GoogleCalendarConfigError } from "@deskohub/google-calendar/errors";
+import type { WorkspaceReservationId } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
   type Config,
   Context,
@@ -16,6 +18,7 @@ import type { CheckoutPaymentRetryService } from "../checkout/backend/checkout/c
 import type { CheckoutStatusService } from "../checkout/backend/checkout/checkout-status.service";
 import type { ReservationAccessService } from "../reservation/backend/reservation-access.service";
 import type { ReservationAuthorizationService } from "../reservation/backend/reservation-authorization.service";
+import type { WorkspaceReservationDetailsMalformedError } from "../reservation/backend/stored-reservation-details";
 import type { addAuthorizedReservationInvitees } from "../reservation-invitees/backend/add-reservation-invitees";
 import type { resendAuthorizedReservationInvitation } from "../reservation-invitees/backend/resend-reservation-invitation";
 import type { WithdrawalRepository } from "../withdrawal/backend/withdrawal.repository";
@@ -55,6 +58,13 @@ type InvitationAddServices = Exclude<
  * own wiring and the API container from `CustomerReservationContainerLayers`.
  */
 export type CustomerReservationServiceLayers = {
+  /** The original checkout locale for a customer-authorized reservation. */
+  readonly orderLocale: (
+    orderId: WorkspaceReservationId
+  ) => Effect.Effect<
+    string | null,
+    EffectDrizzleQueryError | WorkspaceReservationDetailsMalformedError
+  >;
   /** The account's standing, whose stored link the history peeks. */
   readonly currentAccount: Layer.Layer<
     CurrentCustomerAccount,

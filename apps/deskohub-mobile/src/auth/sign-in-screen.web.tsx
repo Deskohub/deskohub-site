@@ -1,6 +1,7 @@
 import { Duration, Effect, Exit, Fiber, Option } from "effect";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
+import { SignInResources } from "../account/workspace-resources";
 import { trackSignInStarted } from "../analytics/events";
 import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
@@ -607,6 +608,7 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
           disabled: busy,
           onPendingChange: setPasskeyPending,
         })}
+      {step === "email" && !reauthenticate && <SignInResources />}
       <LiveMessage role="status" message={status} />
       <LiveMessage role="alert" message={alert} />
     </Screen>

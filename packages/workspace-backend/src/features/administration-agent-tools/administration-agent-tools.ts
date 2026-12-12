@@ -21,6 +21,7 @@ import {
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { toClosedStandardJSONSchemaV1 } from "@deskohub/workspace-domain/shared/utils/closed-json-schema";
 import { getFirstInvalidFieldPath } from "@deskohub/workspace-domain/shared/utils/schema-issue";
+import { staffApiReference, staffHandoffs } from "@deskohub/workspace-ports";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import {
   Context,
@@ -39,11 +40,14 @@ import {
   type HttpApiEndpoint,
   type HttpApiGroup,
 } from "effect/http-api";
+import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
 import { AdministratorAgentAuthorization } from "../administrators/backend/administrator-agent-authorization.service";
 import {
   type AgentTool,
   type AgentToolAttachment,
   AgentToolReply,
+  agentToolLocaleField,
+  getAgentToolLocale,
 } from "../agent-tools/agent-tool";
 import type { CustomerAgentCaller } from "../agent-tools/customer-agent-caller";
 import {
@@ -1028,25 +1032,138 @@ const authorizeCaller = (caller: CustomerAgentCaller) =>
     })
   );
 
+const staffWorkflowInput = Schema.Struct({
+  operation: Schema.optionalKey(Schema.String),
+  locale: Schema.optionalKey(agentToolLocaleField),
+});
+const staffWorkflowOutput = Schema.Struct({
+  status: Schema.Literals(["workflow_list", "staff_action_required"]),
+  workflows: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        operation: Schema.String,
+        path: Schema.String,
+        instruction: Schema.String,
+      })
+    )
+  ),
+  operation: Schema.optionalKey(Schema.String),
+  staff_url: Schema.optionalKey(Schema.String),
+  instruction: Schema.optionalKey(Schema.String),
+});
+export const administrationOperationTools =
+  deriveAdministrationOperationTools(WorkspaceAdminApi);
+const directAdministrationReferences: ReadonlySet<string> = new Set(
+  administrationOperationTools.map(({ reference }) => reference)
+);
+const staffWorkflowByName = new Map(
+  Object.entries(staffHandoffs).flatMap(([, actions]) =>
+    Object.entries(actions)
+      .filter(
+        ([operation]) =>
+          !directAdministrationReferences.has(staffApiReference(operation))
+      )
+      .map(([operation, action]) => [operation, action])
+  )
+);
+export const staffWorkflowTool: AgentTool<AdministratorAgentAuthorization> = {
+  access: "administration",
+  name: "admin_open_staff_workflow",
+  title: "Open a Workspace staff workflow",
+  description:
+    "List available staff workflows or request a protected Workspace page for one operation. This action never performs that operation. The browser checks the staff member's own session and role.",
+  readOnly: true,
+  idempotent: true,
+  unavailableCode: "administration_unavailable",
+  input: toClosedStandardJSONSchemaV1(staffWorkflowInput),
+  output: toClosedStandardJSONSchemaV1(
+    Schema.toStandardSchemaV1(
+      Schema.Union([
+        staffWorkflowOutput,
+        administrationAgentToolErrorResultSchema,
+      ])
+    )
+  ),
+  call: (args, caller = Option.none<CustomerAgentCaller>()) =>
+    Option.match(caller, {
+      onNone: () => Effect.fail(AgentToolError.serviceUnavailable()),
+      onSome: (agentCaller) =>
+        authorizeCaller(agentCaller).pipe(
+          Effect.andThen(
+            Schema.decodeUnknownEffect(staffWorkflowInput)(args).pipe(
+              Effect.mapError(() => AgentToolError.invalidInput("operation"))
+            )
+          ),
+          Effect.andThen((request) => {
+            if (request.operation === undefined) {
+              const workflows = [...staffWorkflowByName].map(
+                ([operation, action]) => ({
+                  operation,
+                  path: action.path,
+                  instruction: action.instruction,
+                })
+              );
+              return Effect.succeed(
+                new AgentToolReply({
+                  result: { status: "workflow_list", workflows },
+                  attachments: [],
+                })
+              );
+            }
+            const action = staffWorkflowByName.get(request.operation);
+            if (action === undefined) {
+              return Effect.fail(AgentToolError.invalidInput("operation"));
+            }
+            const locale =
+              request.locale === undefined
+                ? "en-US"
+                : getAgentToolLocale(request);
+            return workspaceCallbackOriginConfig.pipe(
+              Effect.map(
+                (origin) =>
+                  new AgentToolReply({
+                    result: {
+                      status: "staff_action_required",
+                      operation: request.operation,
+                      staff_url: new URL(`/${locale}${action.path}`, origin)
+                        .href,
+                      instruction: action.instruction,
+                    },
+                    attachments: [],
+                  })
+              ),
+              Effect.mapError(
+                AgentToolError.unavailable("administration_unavailable")
+              )
+            );
+          })
+        ),
+    }),
+};
+
 /**
  * The administration operations as agent tools, called for the agent whose
  * token the request carried. Each call checks the token and the
  * administrator grant first, and an operation it runs goes through the
  * administration API, which authenticates them again.
  */
-export const makeAdministrationAgentTools = (
+const bindAdministrationAgentOperationTools = (
   operationTools: ReadonlyArray<AdministrationOperationTool>
-): ReadonlyArray<
-  AgentTool<
+) => {
+  type AgentRequirements =
     | AdministrationApiClient
     | AdministrationAgentDocuments
-    | AdministratorAgentAuthorization
-  >
-> => {
+    | AdministratorAgentAuthorization;
   const byReference = new Map(
     operationTools.map((tool) => [tool.reference, tool])
   );
-  return operationTools.map((tool) => ({
+  const tools: Array<
+    AgentTool<
+      | AdministrationApiClient
+      | AdministrationAgentDocuments
+      | AdministratorAgentAuthorization
+    >
+  > = operationTools.map((tool) => ({
     access: "administration",
     name: tool.name,
     title: tool.title,
@@ -1088,8 +1205,32 @@ export const makeAdministrationAgentTools = (
         )
       ),
   }));
+  const calls = new Map<string, AgentTool<AgentRequirements>["call"]>();
+  tools.forEach((tool, index) => {
+    const operationTool = operationTools[index];
+    if (operationTool !== undefined) {
+      calls.set(operationTool.reference, tool.call);
+    }
+  });
+  return { tools, calls };
 };
 
-/** The tool of every operation `WorkspaceAdminApi` serves to agents. */
-export const administrationOperationTools =
-  deriveAdministrationOperationTools(WorkspaceAdminApi);
+const standardAdministrationAgentOperations =
+  bindAdministrationAgentOperationTools(administrationOperationTools);
+
+export const makeAdministrationAgentTools = (
+  operationTools: ReadonlyArray<AdministrationOperationTool>
+): ReadonlyArray<
+  AgentTool<
+    | AdministrationApiClient
+    | AdministrationAgentDocuments
+    | AdministratorAgentAuthorization
+  >
+> =>
+  operationTools === administrationOperationTools
+    ? standardAdministrationAgentOperations.tools
+    : bindAdministrationAgentOperationTools(operationTools).tools;
+
+/** The actual registered API-operation handlers, keyed by their contract reference. */
+export const administrationOperationAgentCalls =
+  standardAdministrationAgentOperations.calls;

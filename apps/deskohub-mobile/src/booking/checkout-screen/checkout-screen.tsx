@@ -24,6 +24,7 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { StackHeader } from "../../navigation/navigation";
 import { openSitePage } from "../../routing/open-site-page";
+import { openWorkspacePage } from "../../routing/open-workspace-page";
 import { LoadingState } from "../../ui/async-states";
 import { Button } from "../../ui/controls";
 import { Notice } from "../../ui/notice";
@@ -452,6 +453,7 @@ function DetailsWithProfile({
   const [draft, setDraft] = useDetailsDraft(() =>
     initialDetailsDraft(profile.saved, deviceCountry)
   );
+  const websitePath = request.quote.websiteSelectionPath;
   const consentLocale = isAppLocale(request.locale) ? request.locale : locale;
   return (
     <DetailsStep
@@ -463,6 +465,13 @@ function DetailsWithProfile({
       }
       draft={draft}
       holderOnly={isEntryPassBooking(request.selection)}
+      {...(websitePath &&
+        !isEntryPassBooking(request.selection) && {
+          onWebsiteCheckout: async () => {
+            await openWorkspacePage(websitePath);
+            router.dismissTo(bookHref);
+          },
+        })}
       onDraftChange={setDraft}
       notice={notice}
       busy={busy}

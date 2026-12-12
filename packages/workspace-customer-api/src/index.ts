@@ -205,6 +205,7 @@ export {
   CustomerReservationHistory,
   CustomerReservationInvitee,
   CustomerReservationInviteeId,
+  CustomerReservationInvoiceLink,
   CustomerReservationKind,
   CustomerReservationNotFound,
   CustomerReservationOrderId,

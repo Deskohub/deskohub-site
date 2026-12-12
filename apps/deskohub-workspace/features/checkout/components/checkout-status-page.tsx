@@ -53,6 +53,7 @@ import {
 } from "./checkout-status-payment-methods";
 import { CheckoutStatusPaymentPageReopening } from "./checkout-status-payment-page-reopening";
 import { CheckoutStatusPaymentRetry } from "./checkout-status-payment-retry";
+import { ReservationCalendarDownload } from "./reservation-calendar-download";
 import { WorkspaceTableMapView } from "./workspace-table-map-view";
 
 type CheckoutStatusPageProps = {
@@ -454,6 +455,23 @@ export function CheckoutStatusPage({
           withdrawalOffered={withdrawalOffered}
         />
       )}
+
+      {!withdrawn &&
+        (status.status === "fulfilled" ||
+          status.status === "paid_delivery_delayed") &&
+        status.summary &&
+        !reviewSandbox &&
+        summaryPresentation?.reservationTitle && (
+          <ReservationCalendarDownload
+            event={{
+              uid: status.orderId,
+              title: summaryPresentation.reservationTitle,
+              start: status.summary.reservedFrom.toString(),
+              end: status.summary.reservedUntil.toString(),
+            }}
+            label={m.checkoutStatusAddToCalendar({}, { locale })}
+          />
+        )}
 
       {/* Phone: the withdrawal link sits centred right above the actions. */}
       {withdrawalOffered && (

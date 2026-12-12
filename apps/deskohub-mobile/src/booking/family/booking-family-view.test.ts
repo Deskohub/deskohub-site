@@ -61,6 +61,19 @@ describe("checkoutRequestOf", () => {
     );
   });
 
+  test("preserves the server's prefilled website selection separately from the signed quote", () => {
+    const websiteSelectionPath =
+      "/cs-CZ/reservation/office?startsOn=2026-11-20&dayCount=2&seats=2";
+    const request = Option.getOrThrow(
+      checkoutRequestOf({
+        ...complete,
+        quote: Option.some({ ...quote, websiteSelectionPath }),
+      })
+    );
+    expect(request.quote.websiteSelectionPath).toBe(websiteSelectionPath);
+    expect(request.advertisedPriceToken).toBe(quote.advertisedPriceToken);
+  });
+
   test("carries early setup only when the family has it", () => {
     expect(
       Option.map(

@@ -258,6 +258,9 @@ test.each(["pending", "paid"] as const)(
     expect(labels.includes(m.reservations_invoice_row({}, { locale }))).toBe(
       paymentStatus === "paid"
     );
+    expect(labels.includes(m.reservations_invoice_manage({}, { locale }))).toBe(
+      paymentStatus === "paid"
+    );
   }
 );
 

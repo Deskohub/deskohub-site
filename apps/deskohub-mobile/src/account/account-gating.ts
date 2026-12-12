@@ -29,13 +29,13 @@ export const accountSectionOrder = [
 export type AccountSection = (typeof accountSectionOrder)[number];
 
 /** The sections whose row opens a screen of its own. */
-export type AccountScreenSection = Exclude<AccountSection, "payment-methods">;
+export type AccountScreenSection = AccountSection;
 
 export type AccountDetailSection = Exclude<AccountScreenSection, "complete">;
 
 /**
- * Where each section's row on the Account tab leads. Payment methods has no
- * screen yet: its row only shows, behind its release.
+ * Where each section's row on the Account tab leads. Payment methods opens
+ * a browser handoff that is itself protected by the same release flag.
  */
 export const accountSectionHref = {
   referrals: "/account/referrals",
@@ -47,6 +47,7 @@ export const accountSectionHref = {
   security: "/account/security",
   assistants: "/account/assistants",
   billing: "/account/billing",
+  "payment-methods": "/account/payment-methods",
   invoices: "/account/invoices",
   legal: "/account/legal",
   danger: "/account/danger",
@@ -60,9 +61,7 @@ export const accountDetailSection = (segments: readonly string[]) => {
   }
   return accountSectionOrder.find(
     (section): section is AccountDetailSection =>
-      section === detail &&
-      section !== "complete" &&
-      section !== "payment-methods"
+      section === detail && section !== "complete"
   );
 };
 

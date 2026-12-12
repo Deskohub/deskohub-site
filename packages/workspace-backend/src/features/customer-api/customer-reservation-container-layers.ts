@@ -313,6 +313,13 @@ const containerLayers = (
   const alongside = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
     layer.pipe(Layer.provideMerge(shared));
   return {
+    orderLocale: (orderId) =>
+      Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
+        reservations.findById(orderId)
+      ).pipe(
+        Effect.map((reservation) => reservation?.locale ?? null),
+        Effect.provide(over(WorkspaceReservationRepository.Default))
+      ),
     currentAccount: over(CurrentCustomerAccount.ForProvidedAuthentication),
     history: (authorization) =>
       over(

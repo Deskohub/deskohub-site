@@ -291,6 +291,7 @@ const unusedInvitationServices = Layer.mergeAll(
 );
 
 const unusedReservationServices: CustomerReservationServiceLayers = {
+  orderLocale: () => Effect.succeed(null),
   invitedReservations: () => Layer.mock(CustomerInvitedReservationsService, {}),
   invitationResend: unusedInvitationServices,
   invitationAdd: Layer.mergeAll(

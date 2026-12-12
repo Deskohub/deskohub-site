@@ -61,6 +61,20 @@ describe("CliAuthenticationRequest", () => {
   });
   afterAll(() => unregisterWorkspaceComponentTestEnv());
 
+  test("a generic handoff explains how to start without offering approval", async () => {
+    const { CliAuthenticationRequest } = await import(
+      "./cli-authentication-screen"
+    );
+    const view = render(
+      await CliAuthenticationRequest({
+        locale: "en-US",
+        searchParams: Promise.resolve({}),
+      })
+    );
+    expect(view.getByText(/Run dhw auth in your terminal/)).toBeTruthy();
+    expect(view.queryByRole("button")).toBeNull();
+  });
+
   test("names the authenticated administrator while approval is pending", async () => {
     const { CliAuthenticationRequest } = await import(
       "./cli-authentication-screen"

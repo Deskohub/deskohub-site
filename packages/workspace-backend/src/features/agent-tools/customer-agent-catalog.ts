@@ -17,6 +17,10 @@ import {
 } from "./agent-tool";
 import { getToolCalls } from "./agent-tool-mcp-authorization";
 import { checkAvailabilityTool } from "./check-availability.tool";
+import {
+  customerActionTools,
+  openPassActionTool,
+} from "./customer-actions.tool";
 import type { SignedInAgentToolRequirements } from "./customer-agent-caller";
 import { getOrdinaryQuoteTool, getQuoteTool } from "./get-quote.tool";
 import { getReservationStatusTool } from "./get-reservation-status.tool";
@@ -106,9 +110,9 @@ const listCustomerAgentTools = (
     getReservationStatusTool,
     listMyReservationsTool,
     ...(passes ? [listPassesTool, showPassAccessTool] : []),
-    ...(passes && checkout ? [startPassPurchaseTool] : []),
+    ...(passes && checkout ? [startPassPurchaseTool, openPassActionTool] : []),
     // Existing contracts remain manageable even when sales are closed.
-    ...(checkout ? [openSubscriptionTool] : []),
+    ...(checkout ? [openSubscriptionTool, ...customerActionTools] : []),
   ];
 };
 
@@ -210,6 +214,7 @@ const passCheckoutListing = makeListing(true, true);
 const passWebsiteHandoffListing = makeListing(false, true);
 
 const passToolNames = new Set([
+  openPassActionTool.name,
   listPassesTool.name,
   showPassAccessTool.name,
   startPassPurchaseTool.name,

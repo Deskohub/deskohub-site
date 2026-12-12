@@ -27,6 +27,7 @@
   "adminCliAuthenticateRequestExpiresAt": "This request expires at <expiresAt/>.",
   "adminCliAuthenticateRestartDescription": "Return to the CLI and run dhw auth again to create a fresh request.",
   "adminCliAuthenticateRevokedTitle": "This CLI session has been revoked",
+  "adminCliAuthenticateStartDescription": "Run dhw auth in your terminal, then open the private link it displays.",
   "adminCliAuthenticateTitle": "Approve CLI authentication",
   "adminCliRenameCancel": "Cancel",
   "adminCliRenameDescription": "Choose a label that makes this machine easy to recognize. Renaming does not change its access.",

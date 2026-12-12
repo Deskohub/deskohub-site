@@ -221,6 +221,11 @@ export function ReservationHistory({
 
   return (
     <div className="min-w-0 space-y-8">
+      <Button asChild size="sm" variant="secondary">
+        <a href="/app/reservations">
+          {m.accountInvitedReservationsAppLink({}, { locale })}
+        </a>
+      </Button>
       {((groups?.current.length ?? 0) > 0 || currentPasses.length > 0) && (
         <CurrentReservationGroup
           locale={locale}

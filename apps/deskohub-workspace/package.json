@@ -75,6 +75,7 @@
     "@deskohub/analytics-posthog": "workspace:*",
     "@deskohub/brand-motion": "workspace:*",
     "@deskohub/qr-code": "workspace:*",
+    "@deskohub/reservation": "workspace:*",
     "@deskohub/secret-comparison": "workspace:*",
     "@deskohub/standard-schema": "workspace:*",
     "@deskohub/test-email": "workspace:*",

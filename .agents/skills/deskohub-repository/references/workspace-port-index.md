@@ -78,6 +78,7 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `reservations.withdrawFromReservation` | `POST /api/customer/reservations/:orderId/withdrawal` | [`withdrawal-screen-state.ts`](../../../../apps/deskohub-mobile/src/account/reservations/withdrawal-screen-state.ts) |
 | `reservations.getReservationAccess` | `GET /api/customer/reservations/:orderId/access` | [`access-screen-state.ts`](../../../../apps/deskohub-mobile/src/account/reservations/access-screen-state.ts) |
 | `reservations.resendInvitation` | `POST /api/customer/reservations/:orderId/invitees/:inviteeId/invitation` | [`order-people.ts`](../../../../apps/deskohub-mobile/src/account/reservations/order-people.ts) |
+| `reservations.getPostOrderInvoiceLink` | `GET /api/customer/reservations/:orderId/invoice-access` | [`post-order-invoice.ts`](../../../../apps/deskohub-mobile/src/account/reservations/post-order-invoice.ts) |
 | `reservations.getReservationInvoice` | `GET /api/customer/reservations/:orderId/invoice` | [`invoice-share.ts`](../../../../apps/deskohub-mobile/src/account/reservations/invoice-share.ts) |
 | `booking.listOfferings` | `GET /api/customer/booking/offerings` | [`booking-queries.ts`](../../../../apps/deskohub-mobile/src/booking/data/booking-queries.ts) |
 | `booking.getAvailability` | `GET /api/customer/booking/availability` | [`booking-queries.ts`](../../../../apps/deskohub-mobile/src/booking/data/booking-queries.ts) |
@@ -131,16 +132,25 @@ Read the [remote catalog](../../../../packages/workspace-backend/src/features/ag
 | `start_reservation` | Authorized hold and web checkout, or prefilled link only for ChatGPT | Signed-in remote hold is outside the public site tool set |
 | `prepare_reservation` | No remote registration | Mounted reservation form, prepares customer review |
 | `get_reservation_status`, `list_my_reservations` | Signed-in reservation reads | No equivalent signed-in registration |
+| `open_account_action` | Public navigation only. Returns a localized static link and instructions for public resources and account settings. No session data | Public read registration |
+| `open_booking_action`, `open_reservation_action` | Scoped navigation with `reservations:create` or `reservations:read` respectively. The website checks ownership and requires confirmation | No registration |
+| `open_pass_action` | Pass management grant, pass availability and checkout-capable clients. Returns guidance without accepting invitations, spending entries or charging a card | No registration |
 | `open_subscription` | Scoped status read and customer handoffs. Requires a client that admits checkout. Only enrollment requires both sales gates. Handoffs report `customer_action_required` | No registration |
 | `list_passes`, `show_pass_access`, `start_pass_purchase` | Pass gate and grants. Purchase excluded for ChatGPT | Signed-in browser pass tools, conditional on the pass catalog |
 
+All `open_*` actions above are limited to clients admitting checkout. The [tool dispatcher](../../../../packages/workspace-backend/src/features/agent-tools/customer-actions.tool.ts) takes the operation names from the [account](../../../../packages/workspace-ports/src/account.ts), [booking](../../../../packages/workspace-ports/src/booking.ts), [pass and public resource](../../../../packages/workspace-ports/src/handoffs.ts) bindings. Read the advertised input schema for the allowed names.
+
 ## Customer CLI
+
+Use `dhw customer --help` and `dhw customer <group> --help` to discover the same browser actions. For example, `dhw customer passes resend-gift --json` returns `customer_action_required`, the destination and an instruction. The customer's session remains in their browser. Staff authentication is separate.
 
 [Discovery](../../../../apps/dhw/src/discovery.command.ts) calls the public MCP endpoint with `customer offerings`, `customer availability` and `customer quote`. Use `--schema` for the argument contract and `--input` for a JSON object.
 
 [Subscription commands](../../../../apps/dhw/src/customer.command.ts) return a browser handoff for `customer subscriptions start`, `customer subscriptions status`, `customer subscriptions cancel-renewal` and `customer subscriptions change-card`. None use the staff session or report a successful change.
 
 ## Staff operations, MCP and CLI
+
+For protected website workflows use `admin_open_staff_workflow` after administrator verification or `dhw staff <group> <operation>`. The resulting instructions require further action. A direct tool or command in the table below still uses its existing staff API. See the [administration matrix](workspace-admin-parity.md) for workflow destinations and boundaries.
 
 The operation reference identifies the [shared administration contract](../../../../packages/workspace-admin-api/src/workspace-admin-http-api.ts). Tool names come from [administrationOperationTools](../../../../packages/workspace-backend/src/features/administration-agent-tools/administration-agent-tools.ts). The final column gives the matching [dhw command](../../../../apps/dhw/src/command.ts) without the `dhw` prefix. A slash separates alternatives. Read the [CLI client](../../../../apps/dhw/src/api/workspace-admin-api-client.service.ts) for flags, prerequisites and follow-up reads. Paths omit `/api/v1/cli`.
 

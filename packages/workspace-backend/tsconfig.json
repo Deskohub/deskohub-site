@@ -1,4 +1,9 @@
 {
   "extends": "../../tsconfig.json",
+  "files": [
+    "src/features/administration-agent-tools/workspace-ports.typecheck.ts",
+    "src/features/ports/transport-migration.ts",
+    "src/features/ports/subscription-projections.ts"
+  ],
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

@@ -1,8 +1,13 @@
 import {
+  accountHandoffs,
+  bindActions,
+  bookingHandoffs,
+  passHandoffs,
+  publicHandoffs,
   type SubscriptionAdapter,
   subscriptionHandoffs,
 } from "@deskohub/workspace-ports";
-import { Console, Effect } from "effect";
+import { Console, Effect, String as Strings } from "effect";
 import { Command } from "effect/cli";
 import { runCommand } from "./command-runtime";
 import { DhwConfig } from "./config/dhw-config.service";
@@ -31,7 +36,7 @@ const handoffCommand = (
     )
   ).pipe(Command.withDescription(instruction));
 
-export const subscriptions = {
+const subscriptions = {
   start: handoffCommand("start", subscriptionHandoffs.start),
   status: handoffCommand("status", subscriptionHandoffs.status),
   cancelRenewal: handoffCommand(
@@ -41,17 +46,44 @@ export const subscriptions = {
   changeCard: handoffCommand("change-card", subscriptionHandoffs.changeCard),
 } satisfies SubscriptionAdapter<ReturnType<typeof handoffCommand>>;
 
-export const customerCommand = Command.make("customer").pipe(
-  Command.withDescription(
-    "Browse Workspace and manage subscriptions without using staff credentials"
-  ),
-  Command.withSubcommands([
-    ...Object.values(discoveryCommands),
-    Command.make("subscriptions").pipe(
-      Command.withDescription(
-        "Continue Unlimited renewal management on the website"
-      ),
-      Command.withSubcommands(Object.values(subscriptions))
-    ),
-  ])
+const customerActions = bindActions(
+  {
+    ...publicHandoffs,
+    ...accountHandoffs,
+    ...bookingHandoffs,
+    ...passHandoffs,
+  },
+  (_, operation, action) => handoffCommand(Strings.kebabCase(operation), action)
 );
+
+/** Both the executable command and the typechecked port come from this same tree. */
+function registerCustomer<
+  const Groups extends Record<
+    string,
+    Record<string, ReturnType<typeof handoffCommand>>
+  >,
+>(groups: Groups) {
+  const commands = Object.entries(groups).map(([capability, operations]) =>
+    Command.make(Strings.kebabCase(capability)).pipe(
+      Command.withDescription(
+        `Continue ${Strings.kebabCase(capability)} actions on the Workspace website`
+      ),
+      Command.withSubcommands(Object.values(operations))
+    )
+  );
+  return {
+    groups,
+    command: Command.make("customer").pipe(
+      Command.withDescription(
+        "Browse Workspace and continue customer actions without using staff credentials"
+      ),
+      Command.withSubcommands([
+        ...Object.values(discoveryCommands),
+        ...commands,
+      ])
+    ),
+  };
+}
+const registered = registerCustomer({ ...customerActions, subscriptions });
+export type CustomerCommands = typeof registered.groups;
+export const customerCommand = registered.command;

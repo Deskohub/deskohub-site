@@ -17,6 +17,7 @@
       "@/*": ["./*"]
     }
   },
+  "files": ["features/workspace-ports.typecheck.ts"],
   "include": [
     "next-env.d.ts",
     "postcss.config.mjs",

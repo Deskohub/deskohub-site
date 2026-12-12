@@ -10,6 +10,7 @@ import {
   expect,
   jest,
   mock,
+  spyOn,
   test,
 } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
@@ -305,6 +306,43 @@ describe("CheckoutStatusPage", () => {
     await unregisterWorkspaceComponentTestEnv();
   });
 
+  test.each(["page", "modal"] as const)(
+    "offers the confirmed booking as one iCalendar event in %s",
+    async (presentation) => {
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          presentation={presentation}
+          status={reconstructedCoworkStatus}
+        />
+      );
+      const create = spyOn(URL, "createObjectURL").mockReturnValue(
+        "blob:calendar"
+      );
+      const click = spyOn(
+        window.HTMLAnchorElement.prototype,
+        "click"
+      ).mockImplementation(() => {});
+      try {
+        fireEvent.click(
+          view.getByRole("button", {
+            name: m.checkoutStatusAddToCalendar({}, { locale: "en-US" }),
+          })
+        );
+        expect(click).toHaveBeenCalledTimes(1);
+        const file = create.mock.calls[0]?.[0];
+        if (!(file instanceof Blob)) throw new Error("Missing calendar file");
+        const event = await file.text();
+        expect(event).toContain("DTSTART:20260619T220000Z");
+        expect(event).toContain("DTEND:20260620T220000Z");
+        expect(event).toContain("SUMMARY:Profi Workstation");
+      } finally {
+        create.mockRestore();
+        click.mockRestore();
+      }
+    }
+  );
+
   test("renders reconstructed reservation summary rows", () => {
     const view = render(
       <CheckoutStatusPage locale="en-US" status={reconstructedCoworkStatus} />
@@ -427,6 +465,11 @@ describe("CheckoutStatusPage", () => {
       })
     ).toBeDefined();
     expect(withdrawalLinks(withdrawn)).toEqual([]);
+    expect(
+      withdrawn.queryByRole("button", {
+        name: m.checkoutStatusAddToCalendar({}, { locale: "en-US" }),
+      })
+    ).toBeNull();
     expect(
       withdrawn.queryByRole("link", {
         name: m.reservationShowPinCode({}, { locale: "en-US" }),

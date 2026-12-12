@@ -2251,6 +2251,95 @@
         "description": "Resends a reservation invitation email to one invitee."
       }
     },
+    "/api/customer/reservations/{orderId}/invoice-access": {
+      "get": {
+        "tags": ["reservations"],
+        "operationId": "reservations.getPostOrderInvoiceLink",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/CustomerReservationOrderId"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "CustomerReservationInvoiceLink",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerReservationInvoiceLink"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "description": "private, no-store because the response contains an access capability.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CustomerReservationNotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerReservationNotFoundEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Returns a private, no-store website path for the signed-in customer to create or resend an eligible reservation invoice. The path contains a reservation access capability and must not be logged or shared."
+      }
+    },
     "/api/customer/reservations/{orderId}/invoice": {
       "get": {
         "tags": ["reservations"],
@@ -7115,6 +7204,16 @@
       "CustomerTeamTableQuote": {
         "type": "object",
         "properties": {
+          "websiteSelectionPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "family": {
             "type": "string",
             "enum": ["table"]
@@ -9315,6 +9414,16 @@
       "CustomerBookingQuote": {
         "type": "object",
         "properties": {
+          "websiteSelectionPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "family": {
             "$ref": "#/components/schemas/CustomerReservationFamily"
           },
@@ -9810,6 +9919,19 @@
           }
         },
         "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerReservationInvoiceLink": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "locale": {
+            "$ref": "#/components/schemas/CustomerLocale"
+          }
+        },
+        "required": ["path", "locale"],
         "additionalProperties": false
       },
       "CustomerInvitationResendRefusedEncoded": {

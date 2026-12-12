@@ -2216,5 +2216,7 @@
   "developersCliBody": "dhw is the command-line interface for Deskohub Workspace administration. Released binaries connect to {origin} by default. Set {variable} to use a different base URL.",
   "developersCliAuth": "Run this command, then approve the sign-in in Workspace administration while signed in as an administrator. This creates a named session for that device.",
   "developersCliCommands": "Commands cover reservations, table bookings, the calendar, access codes, customers, orders, invoices, discounts, vouchers, sales, campaigns, administrators, sessions, and CLI updates.",
-  "developersCliPlatforms": "Native binaries are available for macOS and Linux. Windows is unsupported."
+  "developersCliPlatforms": "Native binaries are available for macOS and Linux. Windows is unsupported.",
+  "checkoutStatusAddToCalendar": "Add to calendar",
+  "accountInvitedReservationsAppLink": "View invited reservations in the app"
 }

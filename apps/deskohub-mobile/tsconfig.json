@@ -8,6 +8,7 @@
     "types": ["bun"],
     "customConditions": ["react-native"]
   },
+  "files": ["src/workspace-ports.typecheck.ts"],
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": ["node_modules", "dist"]
 }

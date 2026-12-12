@@ -7,6 +7,7 @@ import type { AdministrationAgentDocuments } from "./administration-agent-docume
 import {
   administrationOperationTools,
   makeAdministrationAgentTools,
+  staffWorkflowTool,
 } from "./administration-agent-tools";
 import type { AdministrationApiClient } from "./administration-api-client";
 
@@ -55,7 +56,10 @@ export class AdministrationAgentAccess extends Context.Service<
     this,
     Effect.gen(function* () {
       const authorization = yield* AdministratorAgentAuthorization;
-      const tools = makeAdministrationAgentTools(administrationOperationTools);
+      const tools = [
+        ...makeAdministrationAgentTools(administrationOperationTools),
+        staffWorkflowTool,
+      ];
       const none: AdministrationAgentTools = [];
 
       return {

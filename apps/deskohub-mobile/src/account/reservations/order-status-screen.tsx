@@ -88,6 +88,7 @@ import {
 } from "./order-status-state";
 import { orderTicketView, reservationOfOrderAtom } from "./order-ticket-view";
 import { bookedSelectionOf } from "./payment-recovery";
+import { PostOrderInvoiceAction } from "./post-order-invoice-action";
 import {
   canRefreshManually,
   type ReservationOrder,
@@ -167,6 +168,9 @@ function MoreActions({
             disabled={invoice.waiting}
             onPress={() => shareInvoice()}
           />
+        )}
+        {invoiceAllowed && offersInvoice(order) && (
+          <PostOrderInvoiceAction orderId={order.orderId} />
         )}
         <ListRow
           kind="action"

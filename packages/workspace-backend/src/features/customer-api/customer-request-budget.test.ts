@@ -90,7 +90,7 @@ describe("customer request budget classes", () => {
         (budgetClass: CustomerRequestBudgetClass) =>
           budgetClass === "dotypos-read"
       )
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(
       Object.values(customerRequestBudgetClasses.booking).filter(
         (budgetClass: CustomerRequestBudgetClass) =>
@@ -142,7 +142,10 @@ describe("customer request budget classes", () => {
         getMarketingPreferences: "dotypos-read",
         getReferrals: "dotypos-read",
       },
-      reservations: { getReservationInvoice: "dotypos-read" },
+      reservations: {
+        getReservationInvoice: "dotypos-read",
+        getPostOrderInvoiceLink: "dotypos-read",
+      },
       invoices: {
         listInvoices: "dotypos-read",
         getInvoicePdf: "dotypos-read",

@@ -135,6 +135,7 @@ import {
   formatProviderOrderRow,
 } from "./payment-provider-output";
 import { pollUntil } from "./polling";
+import { createStaffAdapter } from "./staff-ports";
 import { updateCommand } from "./update.command";
 
 const versionCommand = Command.make("version", {}, () =>
@@ -2879,6 +2880,7 @@ const staffCommands = defineDhwAdministrationAdapter(
   sessionsCommand,
   vouchersCommand
 );
+const staffAdapter = createStaffAdapter(staffCommands.operationCommands);
 
 export const dhwCommand = rootCommand.pipe(
   Command.withSubcommands([
@@ -2886,7 +2888,8 @@ export const dhwCommand = rootCommand.pipe(
     apiCommand,
     authCommand,
     customerCommand,
-    ...staffCommands,
+    staffAdapter.command,
+    ...staffCommands.commands,
     updateCommand,
   ])
 );
