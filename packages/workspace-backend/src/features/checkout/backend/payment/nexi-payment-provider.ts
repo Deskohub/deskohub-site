@@ -37,9 +37,11 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
     prepareSession: Effect.fn("NexiPaymentProvider.prepareSession")(
       function* (input) {
         const providerOrderId = NexiOrderIdSchema.make(
-          `D${BigInt(`0x${randomUUID().replaceAll("-", "")}`)
-            .toString(36)
-            .toUpperCase()}`
+          input.scheduledContract
+            ? `us${randomUUID().replaceAll("-", "").slice(0, 16)}`
+            : `D${BigInt(`0x${randomUUID().replaceAll("-", "")}`)
+                .toString(36)
+                .toUpperCase()}`
         );
         const { amount, currency } = yield* encodeAmount(
           currencyOverride
@@ -59,6 +61,9 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
           nexi
             .createHostedPaymentPage({
               orderId: providerOrderId,
+              ...(input.scheduledContract && {
+                scheduledContractEnrollment: input.scheduledContract,
+              }),
               correlationId: NexiCorrelationIdSchema.make(input.correlationId),
               amount,
               currency,

@@ -64,7 +64,7 @@ const invoiceDeliveryOverDatabase = InvoiceEmailDeliveryService.Default.pipe(
 export const invoiceDelivery = invoiceDeliveryOverDatabase.pipe(
   Layer.provide(database)
 );
-const passTerms = passPaymentTerms(
+export const passTerms = passPaymentTerms(
   CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
     Layer.provide(StandaloneFeatureFlagSourcesLayer)
   )
@@ -82,7 +82,7 @@ class PassPurchaseFulfillmentError extends Data.TaggedError(
   "PassPurchaseFulfillmentError"
 )<{ readonly cause: unknown }> {}
 
-const passRecoveryCalendar = Layer.succeed(
+export const passRecoveryCalendar = Layer.succeed(
   GoogleCalendarWorkspaceLimitationsService,
   {
     listLimitations: (query) =>

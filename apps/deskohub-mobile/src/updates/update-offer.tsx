@@ -1,9 +1,13 @@
 import { useFocusEffect } from "expo-router";
 import { createContext, useCallback, useContext, useId } from "react";
+import type { UpdateActivity } from "./update-activity";
 import type { UpdatePrompt } from "./update-prompt";
 
 /** The one update offer the app shows, and what pressing its buttons does. */
 export interface UpdateOffer {
+  readonly requirement?: "native" | "js" | undefined;
+  readonly activity?: UpdateActivity | undefined;
+  readonly fallback?: (() => void) | undefined;
   readonly prompt: UpdatePrompt | undefined;
   readonly accept: () => void;
   readonly dismiss: () => void;
@@ -30,14 +34,11 @@ export const UpdateOfferContext = createContext<UpdateOfferState>({
   host: () => undefined,
 });
 
-const useUpdateOfferState = (): UpdateOfferState =>
+export const useUpdateOfferState = (): UpdateOfferState =>
   useContext(UpdateOfferContext);
 
 /** The update offer to show, or `undefined` while there is none. */
-export const useUpdateOffer = (): UpdateOffer => {
-  const { prompt, accept, dismiss, hostedByScreen } = useUpdateOfferState();
-  return { prompt, accept, dismiss, hostedByScreen };
-};
+export const useUpdateOffer = (): UpdateOffer => useUpdateOfferState();
 
 /**
  * Marks the focused screen as the place for the update offer, so the bottom

@@ -5062,6 +5062,48 @@ describe("EdgeGateway.forwardStream SchemaBinary contract", () => {
   }
 });
 
+test("Unlimited card replacement survives the account exit and older clients can read the pass", () => {
+  const tag = "Passes.accountUnlimitedPasses";
+  const rpc = WorkspaceRpcs.requests.get(tag);
+  if (!rpc) throw new Error("Missing Unlimited account RPC");
+  const pass = successValues[tag]
+    .flatMap(({ result }) => [...result])
+    .find(
+      (item) => "autoRenewal" in item && item.autoRenewal?.status === "pending"
+    );
+  if (!pass || !("autoRenewal" in pass))
+    throw new Error("Missing pending renewal fixture");
+  const baselineResponse = { result: [pass], invalidated: [] };
+  const response = {
+    result: [
+      {
+        ...pass,
+        autoRenewal: {
+          ...pass.autoRenewal,
+          canChangeCard: true,
+          latestCardOrderId: "dhswap-test-order",
+        },
+      },
+    ],
+    invalidated: [],
+  };
+  const { codecFor } = Effect.runSync(
+    RpcSerialization.RpcSerialization.pipe(
+      Effect.provide(WorkspaceRpcSerialization)
+    )
+  );
+  const exitCodec = codecFor(Rpc.exitSchema(rpc));
+  const encoded = Schema.encodeUnknownSync(exitCodec)(Exit.succeed(response));
+  const decoded = Schema.decodeUnknownSync(exitCodec)(encoded);
+  expect<unknown>(Exit.isSuccess(decoded) && decoded.value).toEqual(response);
+  const bytes = binary(
+    Schema.encodeUnknownSync(codecFor(rpc.successSchema))(response)
+  );
+  expect<unknown>(readPassesReadsBaseline(tag, "success", bytes)).toEqual(
+    baselineResponse
+  );
+});
+
 describe("Workspace RPC initial SchemaBinary contract", () => {
   test("has a baseline for every sample", () => {
     expect([...WorkspaceRpcs.requests.keys()].sort()).toEqual(

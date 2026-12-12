@@ -28,6 +28,7 @@ import {
   type PaymentCustomer,
   type PaymentProvider,
   PaymentProviders,
+  type PaymentSessionInput,
   type RetriedPaymentAttempt,
   type SavedCardPayment,
 } from "./payment-provider";
@@ -67,6 +68,7 @@ export const makeStartPaymentSession = (
           }
       ) & {
         readonly kind: Kind;
+        readonly scheduledContract?: PaymentSessionInput["scheduledContract"];
         readonly passReturnTarget?: PaymentReturnTarget;
         readonly correlationId: string;
         readonly customer: PaymentCustomer;
@@ -79,6 +81,16 @@ export const makeStartPaymentSession = (
         >;
       }
   ) {
+    // Nexi's hosted session has one recurrence slot. Reject this combination
+    // before payment-attempt admission so a CIT charge can't be stranded
+    // while trying to create a separate MIT renewal contract.
+    if (input.savedCard && input.scheduledContract) {
+      return yield* new CheckoutError({
+        code: "checkout_failed",
+        message: "A saved-card payment cannot enroll a scheduled contract.",
+      });
+    }
+
     const { byKind } = yield* OrderPaymentHandlers;
     const providers = yield* PaymentProviders;
     const provider = yield* providers.selectForCustomer(
@@ -118,6 +130,9 @@ export const makeStartPaymentSession = (
       passReturnTarget
     );
     const prepared = yield* adapter.prepareSession({
+      ...(input.scheduledContract && {
+        scheduledContract: input.scheduledContract,
+      }),
       ...(input.savedCard && { savedCard: input.savedCard }),
       amount: input.amount,
       customer: input.customer,

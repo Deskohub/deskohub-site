@@ -4,9 +4,9 @@ import { contactEmail } from "../operator-details";
 export const unlimitedAutoRenewalSection: LegalSection = {
   heading: "16. Automatické obnovování neomezeného členství",
   body: [
-    "16.1 Automatické obnovování si může zvolit pouze Klient, který si neomezené členství kupuje pro sebe. Členství poskytuje sjednané služby v navazujících obdobích po 30 kalendářních dnech v časovém pásmu Europe/Prague. Smlouva při zvoleném obnovování trvá na dobu neurčitou bez dalšího minimálního závazku. Bez této volby přístup skončí s koncem zaplaceného období.",
+    "16.1 Automatické obnovování může zvolit jen Klient, který si kupuje neomezené členství pro sebe. Smlouva pak trvá na dobu neurčitou bez dalšího minimálního závazku. Každé období trvá 30 kalendářních dnů podle pražského času. Bez obnovení končí přístup uplynutím zaplaceného období.",
     <>
-      16.2 Aktuální ceny jsou uvedeny v{" "}
+      16.2 Aktuální nabídku členství, zahrnuté služby a ceny najde Klient v{" "}
       <a
         className="text-burned-orange underline underline-offset-4"
         href="/cs-CZ/pricing"
@@ -14,59 +14,34 @@ export const unlimitedAutoRenewalSection: LegalSection = {
       >
         ceníku
       </a>
-      . Podle bodu 5.2 je pro každé obnovení závazná konečná částka uvedená v
-      souhrnu objednávky bezprostředně před jejím odesláním, včetně zvolených
-      pravidelných doplňků. Varianty s vyhrazeným místem mají kávu v ceně. Ke
-      sdílenému místu lze kávu zvolit jako pravidelný doplněk. Akční nabídky,
-      slevové kódy a slevy za doporučení platí pouze pro první období. Členství
-      s první objednávkou zlevněnou o 100 % na nulovou cenu nelze automaticky
-      obnovovat.
+      . Pro obnovení platí částka uvedená v souhrnu objednávky za každé další
+      období včetně zvolených pravidelných doplňků. Změna ceníku sama o sobě
+      tuto částku nemění. Slevy platí jen pro první období. Je-li první období
+      zdarma, automatické obnovování nelze zvolit.
     </>,
-    "16.3 První období Klient hradí při objednávce. Před jejím odesláním se mu zobrazí vybraná varianta a služby, první den přístupu, částka k úhradě, datum příští platby a částka za obnovení. Platba za obnovení připadá na začátek dalšího období v 00:00 pražského času. Například období od 1. prosince zahrnuje 1. až 30. prosince a další období začne 31. prosince. Při nákupu na firmu vystaví Poskytovatel po každém zaplaceném obnovení automaticky fakturu podle uložených fakturačních údajů. Aby se změna projevila na příští faktuře, Klient musí údaje upravit v části Fakturace a faktury ve svém účtu před 00:00 pražského času v plánovaný den obnovení.",
-    "16.4 Klient povoluje budoucí platby z karty samostatným zaškrtávacím políčkem, které je ve výchozím stavu prázdné. Souhlas umožňuje Poskytovateli strhávat sjednanou částku každých 30 kalendářních dnů do zrušení obnovování. První karetní platba a případné ověření probíhají u Nexi. Poskytovatel použije pro další platby platební referenci. Potvrzení na trvalém nosiči obsahuje přijaté podmínky, udělený souhlas, částku, termíny a postup zrušení.",
-    "16.5 Sedm kalendářních dnů před každou plánovanou platbou Poskytovatel pošle Klientovi e-mail s datem a částkou platby, dalším obdobím služby, lhůtou pro zrušení do 00:00 pražského času v den obnovení a přímým odkazem na správu obnovování. Jde o provozní zprávu, jejíž zasílání nezávisí na souhlasu s marketingem.",
+    "16.3 Při objednávce Klient zaplatí první období. Před odesláním objednávky uvidí zvolené služby, začátek členství, první platbu, částku za obnovení a datum další platby. Za každé další období Poskytovatel účtuje sjednanou částku na začátku období. Podnikatelům vystaví za každé zaplacené obnovení fakturu podle uložených údajů. Pro příští fakturu je třeba údaje upravit před 00:00 pražského času v den obnovení.",
+    "16.4 Automatické obnovování vyžaduje samostatný výslovný souhlas Klienta s tím, aby Poskytovatel až do zrušení obnovování účtoval z karty sjednanou částku každých 30 kalendářních dnů. E-mailem Klient obdrží přijaté VOP, potvrzení souhlasu, částky, termíny plateb a postup zrušení.",
+    "16.5 Sedm kalendářních dnů před každou plánovanou platbou Poskytovatel e-mailem připomene její datum a částku, další období členství a lhůtu pro zrušení. Připojí přímý odkaz na správu obnovování. Připomínka nezávisí na souhlasu s marketingem.",
     <>
-      16.6 Klient může obnovování bezplatně zrušit v části Balíčky a členství ve
-      svém účtu nebo jednoznačným oznámením na{" "}
+      16.6 Klient může obnovování zdarma zrušit ve svém účtu nebo jednoznačným
+      oznámením na{" "}
       <a
         className="text-burned-orange underline underline-offset-4"
         href={`mailto:${contactEmail}`}
       >
         {contactEmail}
       </a>
-      . Aby neproběhla další platba, musí zrušení nastat před 00:00 pražského
-      času (Europe/Prague) v plánovaný den obnovení. V účtu je zrušení účinné
-      okamžikem odeslání; u e-mailu na {contactEmail} je rozhodující čas jeho
-      doručení v časovém pásmu Europe/Prague. Smazání účtu rovněž okamžitě ruší
-      aktivní automatické obnovování. Pokud je včasné oznámení zpracováno až po
-      zahájení platby za obnovení, Poskytovatel obnovené období zruší a tuto
-      platbu vrátí v plné výši bez zbytečného odkladu. Poskytovatel zrušení
-      potvrdí bez zbytečného odkladu, po zrušení už nezahájí žádnou další platbu
-      za obnovení a přístup trvá do konce zaplaceného období.
+      . Pro zrušení nejbližšího obnovení musí Klient zrušení v účtu odeslat nebo
+      Poskytovatel e-mail obdržet před 00:00 pražského času v den obnovení.
+      Zrušení je účinné okamžikem odeslání v účtu nebo doručení e-mailu.
+      Smazáním účtu se obnovování ihned ruší. Poskytovatel zrušení bez
+      zbytečného odkladu potvrdí a další platby neúčtuje. Přístup trvá do konce
+      zaplaceného období. Pokud i přes včasné zrušení platba proběhne,
+      Poskytovatel nové období zruší a bez zbytečného odkladu vrátí celou
+      platbu.
     </>,
-    "16.7 Poskytovatel před platbou zajistí kapacitu na celé další období. Pokud nemůže poskytnout sjednanou službu nebo konkrétní vyhrazené místo (Reserved Desk), požádá Klienta o souhlas s vhodnou alternativou nebo obnovování ukončí bez platby za další období. Jiná cena, změna pravidelného doplňku nebo podstatná změna služby vyžadují nový souhlas Klienta před platbou. Pokud si Klient pro sebe koupí další neomezené členství nebo obdrží darované neomezené členství, které pokrývá plánovaný den obnovení, původní členství se přestane obnovovat. Balíčky vstupů ani členství, která Klient koupí jako dárek pro jinou osobu, původní obnovování Klienta neukončí. Pokud přesto proběhne platba za obnovení původního členství, Poskytovatel duplicitní období zruší a platbu vrátí v plné výši bez zbytečného odkladu. Nové členství se obnovuje automaticky jen tehdy, když k tomu Klient při nákupu udělí samostatný souhlas.",
-    <>
-      16.8 Pokud se platba za obnovení nezdaří, Poskytovatel Klienta vyrozumí a
-      nabídne mu novou objednávku. Neúspěšnou platbu nebude automaticky
-      opakovat. Bez úhrady dalšího období přístup skončí s koncem zaplaceného
-      období. Při výměně karty, včetně výměny kvůli končící platnosti, musí
-      Klient zrušit obnovování a zadat novou objednávku s novou kartou. Během
-      zaplaceného období členství je sdílené místo (Open Space) i vyhrazené
-      místo (Reserved Desk) dostupné nepřetržitě. Klient použije aktuální
-      přístupový PIN, který se mění každý den. Na přiděleném vyhrazeném místě
-      může Klient ponechat své věci přes noc, dokud trvá zaplacený přístup. Při
-      skončení přístupu věci odnese, i když se obnovení nezdařilo. Pokud na
-      místě něco zůstane, může si Klient domluvit vyzvednutí na adrese{" "}
-      <a
-        className="text-burned-orange underline underline-offset-4"
-        href={`mailto:${contactEmail}`}
-      >
-        {contactEmail}
-      </a>
-      . Za ztrátu nebo poškození ponechaných věcí Poskytovatel nepřebírá
-      odpovědnost nad rámec povinnosti náležité péče a odpovědnosti podle
-      českých právních předpisů.
-    </>,
-    "16.9 Právo Spotřebitele odstoupit od smlouvy se řídí článkem 9 a platnými právními předpisy. Vztahuje-li se na smlouvu zákonné právo na odstoupení, zahájení služby před uplynutím lhůty pro odstoupení vyžaduje samostatnou výslovnou žádost. Platným odstoupením podle zákona se automatické obnovování ukončí. Pokud jsou splněny zákonné podmínky pro úhradu poměrné části ceny podle bodu 9.7, Poskytovatel vrátí skutečně zaplacenou cenu za období vynásobenou počtem celých nevyužitých kalendářních dnů a vydělenou 30, zaokrouhlenou dolů na celé koruny. Po zahájení služby se den odstoupení počítá jako využitý a Spotřebitel má přístup až do jeho konce.",
+    "16.7 Před platbou Poskytovatel zajistí kapacitu na celé další období. Nemůže-li zajistit sjednanou službu nebo konkrétní vyhrazené místo, dohodne s Klientem náhradu, nebo obnovování bez platby ukončí. Jiná cena, změna pravidelných doplňků nebo podstatná změna služby vyžaduje před platbou nový souhlas Klienta. Koupí-li si Klient pro sebe nebo dostane-li darem jiné neomezené členství platné v den obnovení, původní obnovování končí. Balíčky vstupů ani dárky pro jiné osoby je neovlivní. Případné duplicitní obnovení Poskytovatel zruší a bez zbytečného odkladu vrátí celou platbu. Nové členství se obnovuje jen se samostatným souhlasem při objednávce.",
+    "16.8 Pokud se platba za obnovení nezdaří, Poskytovatel ji automaticky neopakuje. Klienta o tom informuje a nabídne mu novou objednávku. Bez další úhrady přístup skončí uplynutím zaplaceného období. Klient může v účtu změnit kartu bez zrušení obnovování. Do potvrzení změny v účtu se používá dosavadní karta. Pro nejbližší obnovení musí být změna potvrzena před 00:00 pražského času v den obnovení. Změna karty nemění sjednanou částku ani datum obnovení.",
+    "16.9 Právo Spotřebitele odstoupit od smlouvy a vypořádání platby upravuje článek 9. Platným odstoupením od smlouvy končí i automatické obnovování.",
   ],
 };

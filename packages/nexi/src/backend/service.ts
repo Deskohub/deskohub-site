@@ -12,6 +12,7 @@ import { FetchHttpClient } from "effect/http";
 import { ExternalAPIError, NetworkError } from "../errors";
 import type {
   CreateHostedPaymentPageRequest,
+  CreateMerchantInitiatedPaymentRequest,
   Operation,
   OrderResponse,
   OrderStatus,
@@ -22,6 +23,7 @@ import {
 } from "../payment-operations";
 import type {
   CreateHostedPaymentPageInput,
+  CreateMerchantInitiatedPaymentInput,
   DeactivateNexiContractInput,
   GetNexiOperationInput,
   GetNexiOrderInput,
@@ -37,6 +39,8 @@ import type {
   VerifyPaymentOutcomeInput,
 } from "../types";
 import {
+  NexiAmountSchema,
+  NexiContractFrequencyDaysSchema,
   NexiOperationIdSchema,
   NexiOrderIdSchema,
   toNexiCardContract,
@@ -105,7 +109,42 @@ const getPaymentOutcomeLogAnnotations = (input: VerifyPaymentOutcomeInput) => ({
  * the customer the caller lists contracts by, over the cardholder profile.
  */
 const getHostedPaymentCustomerId = (input: CreateHostedPaymentPageInput) =>
-  input.contract?.customerReference ?? input.customer?.id;
+  input.contract?.customerReference ??
+  input.scheduledContractEnrollment?.customerReference ??
+  input.customer?.id;
+
+const getHostedPaymentRecurrence = (
+  input: CreateHostedPaymentPageInput,
+  contractFrequency: string | undefined
+) => {
+  if (input.contract) {
+    return {
+      action: input.contract.action,
+      contractId: input.contract.contractId,
+      contractType: input.contract.contractType,
+    };
+  }
+  if (input.scheduledContractEnrollment) {
+    return {
+      action: "CONTRACT_CREATION" as const,
+      contractId: input.scheduledContractEnrollment.contractId,
+      contractType: "MIT_SCHEDULED" as const,
+      contractFrequency,
+      ...(input.scheduledContractEnrollment.contractExpiryDate && {
+        contractExpiryDate:
+          input.scheduledContractEnrollment.contractExpiryDate,
+      }),
+    };
+  }
+  return undefined;
+};
+
+const invalidHostedPaymentContractFlow = (message: string) =>
+  new ExternalAPIError({
+    service: "Nexi",
+    operation: "Create hosted payment page",
+    message,
+  });
 
 const getHostedPaymentPageLogAnnotations = (
   input: CreateHostedPaymentPageInput
@@ -118,7 +157,8 @@ const getHostedPaymentPageLogAnnotations = (
   hasCustomerId: Boolean(getHostedPaymentCustomerId(input)),
   hasCustomerEmail: Boolean(input.customer?.email),
   hasCustomerPhone: Boolean(input.customer?.mobilePhone),
-  hasContractEnrollment: input.contract?.action === "CONTRACT_CREATION",
+  hasContractEnrollment: Boolean(input.contract),
+  hasScheduledContractEnrollment: Boolean(input.scheduledContractEnrollment),
 });
 
 const makeNexiService = Effect.gen(function* () {
@@ -130,7 +170,48 @@ const makeNexiService = Effect.gen(function* () {
         getHostedPaymentPageLogAnnotations(input)
       );
 
+      const contractFlowCount = [
+        input.contract,
+        input.scheduledContractEnrollment,
+      ].filter(Boolean).length;
+      if (contractFlowCount > 1) {
+        return yield* invalidHostedPaymentContractFlow(
+          "Select only one Nexi contract enrollment flow."
+        );
+      }
+
+      if (
+        input.scheduledContractEnrollment?.purpose === "initial" &&
+        !/^[1-9][0-9]*$/.test(input.amount)
+      ) {
+        return yield* invalidHostedPaymentContractFlow(
+          "Initial scheduled contract enrollment requires a paid hosted payment."
+        );
+      }
+
+      if (
+        input.scheduledContractEnrollment?.purpose === "replacement" &&
+        input.amount !== "0"
+      ) {
+        return yield* invalidHostedPaymentContractFlow(
+          "Scheduled contract replacement requires a zero-amount verification."
+        );
+      }
+
+      const contractFrequency = input.scheduledContractEnrollment
+        ? yield* Schema.decodeEffect(NexiContractFrequencyDaysSchema)(
+            input.scheduledContractEnrollment.contractFrequencyDays
+          ).pipe(
+            Effect.map(String),
+            Effect.mapError((cause) =>
+              invalidHostedPaymentContractFlow(
+                `Scheduled contract frequency is invalid: ${String(cause)}`
+              )
+            )
+          )
+        : undefined;
       const customerId = getHostedPaymentCustomerId(input);
+      const recurrence = getHostedPaymentRecurrence(input, contractFrequency);
       const request: CreateHostedPaymentPageRequest = {
         order: {
           orderId: input.orderId,
@@ -160,16 +241,11 @@ const makeNexiService = Effect.gen(function* () {
           paymentService: DEFAULT_PAYMENT_SERVICE,
           captureType: DEFAULT_CAPTURE_TYPE,
           actionType:
-            input.contract?.action === "CONTRACT_CREATION"
+            input.contract?.action === "CONTRACT_CREATION" ||
+            input.scheduledContractEnrollment?.purpose === "replacement"
               ? CONTRACT_ENROLLMENT_ACTION_TYPE
               : DEFAULT_ACTION_TYPE,
-          ...(input.contract && {
-            recurrence: {
-              action: input.contract.action,
-              contractId: input.contract.contractId,
-              contractType: input.contract.contractType,
-            },
-          }),
+          ...(recurrence && { recurrence }),
         },
       };
 
@@ -211,6 +287,87 @@ const makeNexiService = Effect.gen(function* () {
     (effect, input) =>
       effect.pipe(
         Effect.annotateLogs(getHostedPaymentPageLogAnnotations(input)),
+        Effect.scoped
+      )
+  );
+
+  const createMerchantInitiatedPayment = Effect.fn(
+    "createMerchantInitiatedPayment"
+  )(
+    function* (input: CreateMerchantInitiatedPaymentInput) {
+      yield* Effect.annotateLogsScoped({
+        correlationId: input.correlationId,
+        orderId: input.orderId,
+      });
+
+      const amount = yield* Schema.decodeEffect(NexiAmountSchema)(
+        input.amount
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ExternalAPIError({
+              service: "Nexi",
+              operation: "Create merchant-initiated payment",
+              message: "Merchant-initiated payment amount is invalid.",
+              cause,
+            })
+        )
+      );
+
+      const payload: CreateMerchantInitiatedPaymentRequest = {
+        contractId: input.contractId,
+        order: {
+          orderId: input.orderId,
+          amount: amount.amount,
+          currency: amount.currency,
+          ...(input.customerReference && {
+            customerId: input.customerReference,
+          }),
+          ...(input.customField && { customField: input.customField }),
+        },
+        captureType: DEFAULT_CAPTURE_TYPE,
+      };
+
+      // Nexi documents neither an idempotency key nor a safe POST retry.
+      // A 201 may have no body, and a 200 operation may still be PENDING.
+      // Callers reconcile this order through getOrder before fulfillment or
+      // sending another MIT request for it.
+      const response = yield* nexiClient.createMerchantInitiatedPayment({
+        correlationId: input.correlationId,
+        payload,
+      });
+      const reportedOrderId = response?.orderId;
+      if (reportedOrderId && reportedOrderId !== input.orderId) {
+        return yield* new ExternalAPIError({
+          service: "Nexi",
+          operation: "Create merchant-initiated payment",
+          message: "Nexi returned a different order identifier.",
+        });
+      }
+      const operation = response?.operation
+        ? yield* toNexiOperation(response.operation, input.orderId)
+        : undefined;
+      if (operation?.orderId && operation.orderId !== input.orderId) {
+        return yield* new ExternalAPIError({
+          service: "Nexi",
+          operation: "Create merchant-initiated payment",
+          message: "Nexi returned an operation for a different order.",
+        });
+      }
+
+      yield* Effect.logInfo("Nexi merchant-initiated payment submitted");
+      return {
+        status: "submitted" as const,
+        orderId: input.orderId,
+        ...(operation && { operation }),
+      };
+    },
+    (effect, input) =>
+      effect.pipe(
+        Effect.annotateLogs({
+          correlationId: input.correlationId,
+          orderId: input.orderId,
+        }),
         Effect.scoped
       )
   );
@@ -460,6 +617,7 @@ const makeNexiService = Effect.gen(function* () {
 
   return {
     createHostedPaymentPage,
+    createMerchantInitiatedPayment,
     deactivateContract,
     getOperation,
     getOrder,
@@ -477,7 +635,7 @@ export class NexiService extends Context.Service<
   static Default = Layer.effect(this, makeNexiService);
 
   static Live = this.Default.pipe(
-    Layer.provide(NexiGeneratedClient.SingleDispatchHostedPayment),
+    Layer.provide(NexiGeneratedClient.SingleDispatchPaymentWrites),
     Layer.provide(FetchHttpClient.layer)
   );
 }

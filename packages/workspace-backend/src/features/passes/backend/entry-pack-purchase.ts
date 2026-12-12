@@ -45,6 +45,7 @@ import {
   discountApplications,
   orders,
   passPurchases,
+  unlimitedAutoRenewalAuthorizations,
 } from "../../../db/schema";
 import { CurrentCustomerAccount } from "../../account/backend/current-customer-account";
 import {
@@ -96,6 +97,7 @@ import {
   readUnlimitedAutoRenewalDisclosure,
 } from "./unlimited-auto-renewal";
 import { reconfirmUnlimitedPassHolds } from "./unlimited-pass-holds";
+import { newUnlimitedRenewalContract } from "./unlimited-renewal-contract";
 
 export class EntryPackPurchaseError extends Data.TaggedError(
   "EntryPackPurchaseError"
@@ -770,6 +772,16 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           : order.paymentState !== "not_started")
       )
         return { status: "pending" as const, statusUrl };
+      if (purchase.renewsPassId) {
+        const [scheduled] = yield* db
+          .select({ id: unlimitedAutoRenewalAuthorizations.paymentAttemptId })
+          .from(unlimitedAutoRenewalAuthorizations)
+          .where(
+            eq(unlimitedAutoRenewalAuthorizations.scheduledOrderId, order.id)
+          )
+          .limit(1);
+        if (scheduled) return { status: "pending" as const, statusUrl };
+      }
       yield* requireOpenUnlimitedPassQuote(purchase);
       const accepted = yield* Schema.decodeEffect(passPurchaseQuoteCodec)(
         purchase.quote
@@ -972,6 +984,9 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
           billing,
           customerName: contact.name,
         }) ?? { kind: "person" as const, legalName: contact.name };
+      const scheduledContract = renewal
+        ? newUnlimitedRenewalContract(session.accountId, "initial")
+        : undefined;
       const admission = {
         orderId: order.id,
         amount: withPassPurchaseCoffee(
@@ -982,12 +997,14 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
         details: {
           approvedAfterAttemptId,
           commitment,
-          ...(renewal && {
-            renewal: {
-              disclosure: renewal,
-              quoteFingerprint: acceptedFingerprint,
-            },
-          }),
+          ...(renewal &&
+            scheduledContract && {
+              renewal: {
+                providerContractId: scheduledContract.contractId,
+                disclosure: renewal,
+                quoteFingerprint: acceptedFingerprint,
+              },
+            }),
           recordConsent: yield* prepareEntryPackPaymentConsent(
             input,
             purchase.locale,
@@ -1034,6 +1051,7 @@ export const payForEntryPack = Effect.fn("payForEntryPack")(function* (
       const payment = yield* sessions
         .start({
           ...admission,
+          ...(scheduledContract && { scheduledContract }),
           kind: "pass-purchase",
           ...(input.returnTarget && { passReturnTarget: input.returnTarget }),
           correlationId: order.correlationId,

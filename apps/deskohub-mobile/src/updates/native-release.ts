@@ -3,17 +3,22 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 
 /**
  * The fields of the Workspace's `GET /api/mobile/releases/latest` reply the
- * app compares against. The reply carries more (APK URL, size, hashes); the
- * app ignores them and downloads the offered version through the
- * Workspace's `/android/download` instead.
+ * app compares against. The APK comes from the Workspace origin. Older manifests without
+ * verification metadata can still be opened in the browser.
  */
 const LatestNativeRelease = Schema.Struct({
-  versionName: Schema.String,
+  versionName: Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+$/)),
+  apkSha256: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-fA-F0-9]{64}$/))
+  ),
+  apkSizeBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   versionCode: Schema.Int,
 });
 
 export type NativeUpdateOffer = {
   readonly versionName: string;
+  readonly apkSha256?: string;
+  readonly sizeBytes?: number;
   readonly versionCode: number;
 };
 
@@ -36,7 +41,7 @@ const nativeUpdateOffer = (
 ): NativeUpdateOffer | undefined => {
   const installed = readVersionCode(installedBuildVersion);
   return installed !== undefined && release.versionCode > installed
-    ? { versionName: release.versionName, versionCode: release.versionCode }
+    ? release
     : undefined;
 };
 
@@ -79,7 +84,13 @@ export const checkNativeRelease = ({
         const release = yield* HttpClientResponse.filterStatusOk(response).pipe(
           Effect.flatMap(HttpClientResponse.schemaBodyJson(LatestNativeRelease))
         );
-        const offer = nativeUpdateOffer(installedBuildVersion, release);
+        const offer = nativeUpdateOffer(installedBuildVersion, {
+          versionName: release.versionName,
+          versionCode: release.versionCode,
+          ...(release.apkSha256 && release.apkSizeBytes
+            ? { apkSha256: release.apkSha256, sizeBytes: release.apkSizeBytes }
+            : {}),
+        });
         return offer === undefined ? current : newer(offer);
       }).pipe(
         Effect.timeout("15 seconds"),

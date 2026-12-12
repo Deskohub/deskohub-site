@@ -72,6 +72,8 @@ const unlimitedSummary = {
     Schema.Union([
       Schema.Struct({
         status: Schema.Literal("pending"),
+        canChangeCard: Schema.optionalKey(Schema.Literal(true)),
+        latestCardOrderId: Schema.optionalKey(Schema.String),
         nextRenewalOn: plainDate,
         amount: Schema.Struct({
           value: Schema.Int,

@@ -1,4 +1,5 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
+import type { NexiOrderId } from "@deskohub/nexi";
 import { Option } from "effect";
 import {
   type AccountSection,
@@ -236,6 +237,26 @@ export const getSavedCardFlowPath = (locale: Locale, flow?: SavedCardFlow) => {
   return flow
     ? `${path}?${new URLSearchParams({ [savedCardFlowParam]: flow })}`
     : path;
+};
+
+/** The signed-in Account continuation naming a card replacement to verify. */
+export const unlimitedRenewalCardReplacementOrderParam = "renewalCardOrderId";
+
+/** Order ids for the subscription card replacement flow. */
+export const isUnlimitedRenewalCardReplacementOrderId = (orderId: string) =>
+  orderId.startsWith("dhswap");
+
+/** The membership section, optionally carrying a replacement to verify. */
+export const getUnlimitedRenewalCardReplacementPath = (
+  locale: Locale,
+  orderId?: NexiOrderId
+) => {
+  const path = getAccountSectionPath(locale, "passes");
+  return orderId === undefined
+    ? path
+    : `${path}?${new URLSearchParams({
+        [unlimitedRenewalCardReplacementOrderParam]: orderId,
+      })}`;
 };
 
 const withoutTrailingSlashes = (pathname: string) =>

@@ -20,6 +20,7 @@ import type {
   CustomerAccountId,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import { getProviderOrderAbandonment } from "@deskohub/workspace-domain/features/checkout/provider-order-abandonment";
+import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import { appendVercelPreviewProtectionBypass } from "@deskohub/workspace-domain/shared/deployment/vercel-preview-protection-bypass";
 import { Context, Data, Duration, Effect, Layer, Match, Result } from "effect";
 import type { CustomerCardEnrollmentRow } from "../../../../db/schema";
@@ -30,6 +31,7 @@ import {
 } from "../../../../shared/deployment/workspace-url.config";
 import { nexiCurrencyOverride } from "../../../checkout/backend/payment/nexi-currency";
 import { getNexiRequestTimeoutMilliseconds } from "../../../checkout/backend/payment/nexi-request-timeout";
+import { newUnlimitedRenewalContract } from "../../../passes/backend/unlimited-renewal-contract";
 import type {
   SavedCardEnrollmentOutcome,
   SavedCardView,
@@ -143,8 +145,10 @@ const matchesDigest = (presentedToken: string, storedDigest: string) => {
 const randomHex = () => randomUUID().replaceAll("-", "");
 
 /** A fresh Nexi order id: 18 characters, Nexi's limit. */
-const newOrderId = () =>
-  NexiOrderIdSchema.make(`dhcard${randomHex().slice(0, 12)}`);
+const newOrderId = (replacement: boolean) =>
+  NexiOrderIdSchema.make(
+    `${replacement ? "dhswap" : "dhcard"}${randomHex().slice(0, 12)}`
+  );
 
 /** A fresh Nexi contract id, well inside Nexi's 18-character limit. */
 const newContractId = () =>
@@ -326,7 +330,8 @@ interface ISavedCardService {
    */
   readonly startEnrollment: (
     accountId: CustomerAccountId,
-    locale: SupportedLocale
+    locale: SupportedLocale,
+    renewalOrderId?: OrderId
   ) => Effect.Effect<{ readonly hostedPage: string }, SavedCardFailure>;
   /**
    * Checks an enrollment the customer returned from. Another account's order
@@ -495,10 +500,11 @@ const makeSavedCardService = Effect.gen(function* () {
       enrollment.createdAt,
       checkedAt
     );
+    const replacement = enrollment.orderId.startsWith("dhswap");
     const contract = contracts.find(
       (entry) =>
         entry.contractId === enrollment.providerContractId &&
-        entry.contractType === "CIT"
+        entry.contractType === (replacement ? "MIT_SCHEDULED" : "CIT")
     );
     const applyInconclusive = (inconclusive: InconclusiveVerdict) =>
       Match.value(inconclusive).pipe(
@@ -509,12 +515,40 @@ const makeSavedCardService = Effect.gen(function* () {
       );
     return Match.value(verdict).pipe(
       Match.discriminatorsExhaustive("kind")({
-        authorized: () =>
-          contract
-            ? saveConfirmedContract(enrollment, contract)
-            : applyInconclusive(
-                unresolvedUnlessExpired(enrollment.createdAt, checkedAt)
-              ),
+        authorized: () => {
+          if (!contract)
+            return applyInconclusive(
+              unresolvedUnlessExpired(enrollment.createdAt, checkedAt)
+            );
+          if (!replacement) return saveConfirmedContract(enrollment, contract);
+          return Effect.gen(function* () {
+            const prior = yield* stored(
+              repository.activateReplacement(enrollment)
+            );
+            // An obsolete verification must never displace a later card.
+            const unused = prior ?? contract.contractId;
+            yield* nexi
+              .deactivateContract({
+                contractId: unused,
+                correlationId: newCorrelationId(),
+              })
+              .pipe(
+                Effect.catch(() =>
+                  Effect.logWarning(
+                    "Unused renewal contract deactivation unconfirmed",
+                    { code: "renewal.card-deactivation-unconfirmed" }
+                  )
+                )
+              );
+            if (!prior)
+              return yield* closePending(enrollment, {
+                kind: "settled",
+                state: "failed",
+                failureCode: "renewal.superseded",
+              });
+            return "confirmed" as const;
+          });
+        },
         settled: applyInconclusive,
         unresolved: applyInconclusive,
       })
@@ -582,7 +616,11 @@ const makeSavedCardService = Effect.gen(function* () {
   );
 
   const startEnrollment = Effect.fn("SavedCardService.startEnrollment")(
-    (accountId: CustomerAccountId, locale: SupportedLocale) =>
+    (
+      accountId: CustomerAccountId,
+      locale: SupportedLocale,
+      renewalOrderId?: OrderId
+    ) =>
       inSection(
         accountId,
         Effect.gen(function* () {
@@ -592,13 +630,40 @@ const makeSavedCardService = Effect.gen(function* () {
           if (pending >= pendingEnrollmentLimit) {
             return yield* new SavedCardError({ code: "enrollment_limit" });
           }
-          const orderId = newOrderId();
-          const contractEnrollment = {
-            action: "CONTRACT_CREATION" as const,
-            customerReference: getSavedCardCustomerReference(accountId),
-            contractId: newContractId(),
-            contractType: "CIT" as const,
-          };
+          const customerReference = getSavedCardCustomerReference(accountId);
+          const existing = renewalOrderId
+            ? yield* stored(
+                repository.renewalContract(accountId, renewalOrderId)
+              )
+            : undefined;
+          if (renewalOrderId && !existing)
+            return yield* unavailable("renewal_unavailable");
+          if (existing) {
+            const contracts = yield* listProviderContracts(customerReference);
+            if (
+              !contracts.some(
+                (c) =>
+                  c.contractId === existing &&
+                  c.contractType === "MIT_SCHEDULED"
+              )
+            )
+              return yield* unavailable("renewal_contract_unavailable");
+          }
+          const orderId = newOrderId(Boolean(existing));
+          const scheduled = existing
+            ? newUnlimitedRenewalContract(accountId, "replacement")
+            : undefined;
+          const contractId = scheduled?.contractId ?? newContractId();
+          const enrollment = scheduled
+            ? { scheduledContractEnrollment: scheduled }
+            : {
+                contract: {
+                  action: "CONTRACT_CREATION" as const,
+                  customerReference,
+                  contractId,
+                  contractType: "CIT" as const,
+                },
+              };
           const urls = yield* stored(enrollmentCallbackUrls(locale, orderId));
           const currency = (yield* nexiCurrencyOverride) ?? "CZK";
           // Hosted page creation has no idempotency key and is never
@@ -613,15 +678,22 @@ const makeSavedCardService = Effect.gen(function* () {
               currency,
               locale,
               ...urls,
-              contract: contractEnrollment,
+              ...enrollment,
             })
             .pipe(Effect.mapError(fromHostedPageFailure));
           yield* stored(
             repository.createEnrollment({
               customerAccountId: accountId,
               orderId,
-              providerCustomerId: contractEnrollment.customerReference,
-              providerContractId: contractEnrollment.contractId,
+              providerCustomerId: customerReference,
+              providerContractId: contractId,
+              ...(existing &&
+                renewalOrderId && {
+                  replacement: {
+                    contractId: existing,
+                    orderId: renewalOrderId,
+                  },
+                }),
               securityTokenDigest: sha256Hex(page.securityToken),
             })
           );
@@ -637,10 +709,23 @@ const makeSavedCardService = Effect.gen(function* () {
 
   const cancelEnrollment = Effect.fn("SavedCardService.cancelEnrollment")(
     (accountId: CustomerAccountId, orderId: NexiOrderId) =>
-      verifyEnrollment(accountId, orderId).pipe(
-        Effect.map((outcome) =>
-          outcome === "pending" ? ("cancelled" as const) : outcome
-        )
+      inSection(
+        accountId,
+        Effect.gen(function* () {
+          const outcome = yield* settleOwnEnrollment(accountId, orderId);
+          if (outcome !== "pending") return outcome;
+          if (orderId.startsWith("dhswap")) {
+            yield* stored(
+              repository.closeEnrollment({
+                customerAccountId: accountId,
+                orderId,
+                state: "cancelled",
+                failureCode: "renewal.change_cancelled",
+              })
+            );
+          }
+          return "cancelled" as const;
+        })
       )
   );
 
@@ -811,7 +896,12 @@ const makeSavedCardService = Effect.gen(function* () {
     ]);
     // Contracts exist only through enrollments bound to the account's
     // reference, so an account that never enrolled has none at Nexi.
-    if (enrollments.length === 0 && active.length === 0) return;
+    if (
+      enrollments.length === 0 &&
+      active.length === 0 &&
+      !(yield* stored(repository.hasRenewalContracts(accountId)))
+    )
+      return;
     const customerId = getSavedCardCustomerReference(accountId);
     const listed = yield* listProviderContracts(customerId);
     const known = new Set<NexiContractId>([

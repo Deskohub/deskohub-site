@@ -14,6 +14,7 @@ import {
   passAdministrationChanges,
   passPurchases,
   paymentAttempts,
+  unlimitedAutoRenewalAuthorizations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
 import { SealedStateKeys } from "../../../shared/sealed-state-keys.service";
@@ -181,7 +182,32 @@ export const makePassPurchaseFulfillment = Effect.gen(function* () {
               orderId,
               purchase.product
             )) === true;
+          const [renewal] = purchase.autoRenew
+            ? yield* db
+                .select({
+                  termsHash: unlimitedAutoRenewalAuthorizations.termsHash,
+                  acceptedAt: unlimitedAutoRenewalAuthorizations.acceptedAt,
+                  nextRenewalOn:
+                    unlimitedAutoRenewalAuthorizations.nextRenewalOn,
+                  value: unlimitedAutoRenewalAuthorizations.amountValue,
+                  exponent: unlimitedAutoRenewalAuthorizations.amountExponent,
+                  currency: unlimitedAutoRenewalAuthorizations.currency,
+                })
+                .from(unlimitedAutoRenewalAuthorizations)
+                .where(
+                  and(
+                    eq(
+                      unlimitedAutoRenewalAuthorizations.paymentAttemptId,
+                      activePaymentAttemptId
+                    ),
+                    isNotNull(
+                      unlimitedAutoRenewalAuthorizations.providerContractId
+                    )
+                  )
+                )
+            : [];
           yield* sendEntryPackPurchaseEmail({
+            renewal,
             purchase: { ...purchase, holderAccountId, validFrom, validUntil },
             price: snapshot,
             paymentAttemptId: activePaymentAttemptId,

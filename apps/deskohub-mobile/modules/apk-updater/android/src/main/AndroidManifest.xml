@@ -1,0 +1,20 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <queries>
+    <package android:name="dev.imranr.obtainium" />
+    <package android:name="dev.imranr.obtainium.fdroid" />
+    <package android:name="dev.imranr.obtainium.debug" />
+    <package android:name="org.fdroid.fdroid" />
+    <package android:name="org.fdroid.basic" />
+    <package android:name="org.fdroid.fdroid.privileged" />
+    <package android:name="com.looker.droidify" />
+    <package android:name="com.machiav3lli.fdroid" />
+    <package android:name="nya.kitsunyan.foxydroid" />
+    <package android:name="eu.bubu1.fdroidclassic" />
+    <package android:name="com.android.vending" />
+    <package android:name="com.aurora.store" />
+    <package android:name="com.sec.android.app.samsungapps" />
+  </queries>
+</manifest>

@@ -65,11 +65,13 @@ describe("forwardedExchangeRequestHeaders", () => {
       forwardedExchangeRequestHeaders("customer-api", [
         ["cookie", callerCookie],
         ["x-deskohub-client", "mobile"],
+        ["x-deskohub-app-version", "1002003/4"],
         ["authorization", "Bearer synthetic"],
       ])
     ).toEqual([
       ["cookie", session],
       ["x-deskohub-client", "mobile"],
+      ["x-deskohub-app-version", "1002003/4"],
     ]);
   });
 

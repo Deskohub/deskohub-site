@@ -79,6 +79,13 @@ const entryPacks: AccountEntryPackHoldings = {
   ],
 };
 const unlimitedPass: AccountUnlimitedPassHolding = {
+  autoRenewal: {
+    status: "pending",
+    nextRenewalOn: day("2026-07-01"),
+    amount: { value: 599000, currency: "CZK", exponent: 2 },
+    canChangeCard: true,
+    latestCardOrderId: "dhswap-test-order",
+  },
   orderId,
   tier: "reserved-desk",
   boughtForYou: false,

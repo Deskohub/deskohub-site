@@ -13,18 +13,14 @@ export interface UpdateOfferCopy {
 export const updateOfferCopy = (
   prompt: UpdatePrompt,
   locale: AppLocale
-): UpdateOfferCopy =>
-  prompt.kind === "native-release"
-    ? {
-        message: m.native_update_available(
+): UpdateOfferCopy => ({
+  message:
+    prompt.kind === "native-release"
+      ? m.native_update_available(
           { versionName: prompt.versionName },
           { locale }
-        ),
-        acceptLabel: m.native_update_download({}, { locale }),
-        dismissLabel: m.update_prompt_dismiss({}, { locale }),
-      }
-    : {
-        message: m.update_ready({}, { locale }),
-        acceptLabel: m.update_ready_restart({}, { locale }),
-        dismissLabel: m.update_prompt_dismiss({}, { locale }),
-      };
+        )
+      : m.update_ready({}, { locale }),
+  acceptLabel: m.update_accept({}, { locale }),
+  dismissLabel: m.update_prompt_dismiss({}, { locale }),
+});

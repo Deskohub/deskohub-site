@@ -19,6 +19,7 @@ import {
 import { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { getAccountPath } from "@/features/account/routes";
 import { m } from "@/features/i18n";
+import { orderIdSchema } from "@/features/order";
 import { mockWorkspaceActionRequest } from "@/shared/testing/workspace-action-request.test-utils";
 
 const revalidatePath = mock(
@@ -38,6 +39,8 @@ const en = { locale: "en-US" } as const;
 const { accountId } = testLinkedAccount;
 const contractId = "dhcardcontract0001";
 const hostedPage = "https://nexi.invalid/hosted/card-verification";
+const renewalOrderId = orderIdSchema.make(crypto.randomUUID());
+const replacementOrderId = "dhswap-test-order";
 
 type SavedCards = SavedCardService["Service"];
 
@@ -53,9 +56,14 @@ Object.defineProperty(CurrentCustomerAccount, "Live", {
 const startEnrollment = mock<SavedCards["startEnrollment"]>(() =>
   Effect.succeed({ hostedPage })
 );
+const verifyEnrollment = mock<SavedCards["verifyEnrollment"]>(() =>
+  Effect.succeed("confirmed")
+);
 const removeCard = mock<SavedCards["removeCard"]>(() => Effect.void);
 const savedCardsLayer = Layer.mock(SavedCardService, {
   startEnrollment: (...args) => Effect.suspend(() => startEnrollment(...args)),
+  verifyEnrollment: (...args) =>
+    Effect.suspend(() => verifyEnrollment(...args)),
   removeCard: (...args) => Effect.suspend(() => removeCard(...args)),
 });
 class SyntheticConfigurationError extends Data.TaggedError(
@@ -114,9 +122,12 @@ mock.module("./server/account-release-gates.server", () => ({
   SavedPaymentMethodsReleaseGateRequest:
     SavedPaymentMethodsReleaseGate.fromEvaluation(Effect.sync(() => enabled)),
 }));
-const { startSavedCardEnrollment, removeSavedCard } = await import(
-  "./saved-card-actions"
-);
+const {
+  replaceUnlimitedRenewalCard,
+  startSavedCardEnrollment,
+  verifyUnlimitedRenewalCardReplacement,
+  removeSavedCard,
+} = await import("./saved-card-actions");
 
 beforeEach(() => {
   enabled = true;
@@ -124,6 +135,7 @@ beforeEach(() => {
   standing = testPeekedStandings.linked;
   savedCardsLive = savedCardsLayer;
   startEnrollment.mockClear();
+  verifyEnrollment.mockClear();
   startEnrollment.mockImplementation(() => Effect.succeed({ hostedPage }));
   removeCard.mockClear();
   removeCard.mockImplementation(() => Effect.void);
@@ -136,6 +148,94 @@ test("disabled saved cards refuse both actions before contacting Nexi", async ()
   expect((await removeSavedCard({ contractId }))?.serverError).toBeTruthy();
   expect(startEnrollment).not.toHaveBeenCalled();
   expect(removeCard).not.toHaveBeenCalled();
+});
+
+test("disabling Billing cards preserves scheduled renewal replacement and verification", async () => {
+  enabled = false;
+  expect(
+    await replaceUnlimitedRenewalCard({ orderId: renewalOrderId })
+  ).toEqual({ data: { hostedPage } });
+  expect(startEnrollment.mock.calls).toEqual([
+    [accountId, "en-US", renewalOrderId],
+  ]);
+  expect(
+    await verifyUnlimitedRenewalCardReplacement({ orderId: replacementOrderId })
+  ).toEqual({ data: { status: "confirmed" } });
+  expect(verifyEnrollment.mock.calls).toEqual([
+    [accountId, replacementOrderId],
+  ]);
+});
+
+describe("replaceUnlimitedRenewalCard", () => {
+  test("starts hosted replacement for the linked account's renewal order", async () => {
+    const result = await replaceUnlimitedRenewalCard({
+      orderId: renewalOrderId,
+    });
+
+    expect(result).toEqual({ data: { hostedPage } });
+    expect(startEnrollment.mock.calls).toEqual([
+      [accountId, "en-US", renewalOrderId],
+    ]);
+  });
+
+  test("rejects extra or malformed input before reaching the service", async () => {
+    const extra = await replaceUnlimitedRenewalCard({
+      orderId: renewalOrderId,
+      accountId: "attacker-selected-account",
+    });
+    const malformed = await replaceUnlimitedRenewalCard({
+      orderId: "not-an-id",
+    });
+
+    expect(extra.validationErrors).toBeDefined();
+    expect(malformed.validationErrors).toBeDefined();
+    expect(startEnrollment).not.toHaveBeenCalled();
+  });
+
+  test("does not reach the service for an account that is not linked", async () => {
+    standing = testPeekedStandings["signed out"];
+
+    expect(
+      await replaceUnlimitedRenewalCard({ orderId: renewalOrderId })
+    ).toEqual({
+      serverError: m.accountSessionExpired({}, en),
+    });
+    expect(startEnrollment).not.toHaveBeenCalled();
+  });
+
+  test("words provider failure as a replacement error", async () => {
+    startEnrollment.mockImplementation(() =>
+      Effect.fail(new SavedCardError({ code: "card_failed" }))
+    );
+
+    expect(
+      await replaceUnlimitedRenewalCard({ orderId: renewalOrderId })
+    ).toEqual({
+      serverError: m.accountUnlimitedAutoRenewalCardReplacementError({}, en),
+    });
+  });
+});
+
+describe("verifyUnlimitedRenewalCardReplacement", () => {
+  test("rechecks the authenticated account's replacement order", async () => {
+    const result = await verifyUnlimitedRenewalCardReplacement({
+      orderId: replacementOrderId,
+    });
+
+    expect(result).toEqual({ data: { status: "confirmed" } });
+    expect(verifyEnrollment.mock.calls).toEqual([
+      [accountId, replacementOrderId],
+    ]);
+  });
+
+  test("treats a non-replacement order as not found", async () => {
+    const result = await verifyUnlimitedRenewalCardReplacement({
+      orderId: "dhcard-not-replacement",
+    });
+
+    expect(result).toEqual({ data: { status: "not_found" } });
+    expect(verifyEnrollment).not.toHaveBeenCalled();
+  });
 });
 
 describe("startSavedCardEnrollment", () => {

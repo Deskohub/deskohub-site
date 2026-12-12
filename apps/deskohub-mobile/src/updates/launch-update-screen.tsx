@@ -1,29 +1,30 @@
 import { StatusBar } from "expo-status-bar";
-import { StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  Animated,
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
+import { Button } from "../ui/controls";
+import { LaunchMotion } from "../ui/launch-motion";
 import { useLiveRegionAnnouncement } from "../ui/live-announcement";
 import { LoadingIndicator } from "../ui/loading-indicator";
 import { loadingIndicatorLayout } from "../ui/loading-indicator-presentation";
+import { useReducedMotion } from "../ui/reduced-motion";
 import { Text } from "../ui/text";
-import { color, space } from "../ui/tokens";
+import { space } from "../ui/tokens";
+import type { LaunchStage } from "./launch-flow";
+import type { UpdateOffer } from "./update-offer";
+import { UpdateProgress, updateStatus } from "./update-status";
 
-/**
- * Alignment metrics that keep the `splash` loading die's resting silhouette at
- * the exact centre of the full window, matching the native splash screen:
- * `translateY` cancels the hop headroom above frame 0, and `statusTopOffset`
- * places the status text cleanly below the resting die without pushing the
- * logo upward.
- */
-export const splashLogoAlignment = () => {
-  const layout = loadingIndicatorLayout("splash");
-  return {
-    translateY: layout.height / 2 - layout.dieCenterY,
-    statusTopOffset: layout.dieHeight / 2 + space.xxl,
-  };
-};
-
+const statusTopOffset =
+  loadingIndicatorLayout("splash").dieHeight / 2 + space.xxl;
 /**
  * The animated white Deskohub die and status line shown on navy for inline
  * previews (such as the design-system gallery).
@@ -48,77 +49,165 @@ export function LaunchUpdateStatus({ message }: { readonly message: string }) {
   );
 }
 
-/**
- * Full-screen navy surface replacing the static splash screen while an
- * over-the-air update is downloading at launch. The resting die stays locked
- * to the exact centre and size of the native splash logo, while the status
- * line sits beneath it without shifting the logo.
- */
-export function LaunchUpdateScreen() {
+type VisibleStage = Exclude<LaunchStage, "pending" | "done">;
+
+export function LaunchUpdateScreen({
+  stage,
+  offer,
+  onSettled,
+  onRevealed,
+}: {
+  readonly stage: VisibleStage;
+  readonly offer: UpdateOffer;
+  readonly onSettled: () => void;
+  readonly onRevealed: () => void;
+}) {
   const locale = useAppLocale();
   const insets = useSafeAreaInsets();
-  const message = m.update_launching({}, { locale });
-  const { translateY, statusTopOffset } = splashLogoAlignment();
-
-  useLiveRegionAnnouncement(message, "polite");
-
+  const blocking = offer.requirement !== undefined;
+  useEffect(() => {
+    if (!blocking) return;
+    const handler = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => true
+    );
+    return () => handler.remove();
+  }, [blocking]);
+  const reduced = useReducedMotion();
+  const [opacity] = useState(() => new Animated.Value(1));
+  const status = stage === "required" ? offer.activity?.kind : stage;
+  useEffect(() => {
+    if (
+      reduced !== false ||
+      !status ||
+      status === "settling" ||
+      status === "landing" ||
+      status === "revealing"
+    ) {
+      opacity.setValue(1);
+      return;
+    }
+    opacity.setValue(0);
+    const fade = Animated.timing(opacity, {
+      toValue: 1,
+      duration: 185,
+      useNativeDriver: true,
+    });
+    fade.start();
+    return () => fade.stop();
+  }, [opacity, status, reduced]);
+  const motion = (
+    {
+      landing: "settling",
+      required: "loading",
+      settling: "settling",
+      loading: "loading",
+      error: "error",
+      revealing: "revealing",
+    } as const
+  )[stage];
+  const gate = stage === "required" || stage === "error";
+  const caption =
+    stage === "loading" ? m.update_launching({}, { locale }) : undefined;
+  useLiveRegionAnnouncement(caption, "polite");
   return (
-    <View style={styles.screen}>
-      <StatusBar style="light" />
-      <View style={styles.logoAnchor}>
-        <View style={{ transform: [{ translateY }] }}>
-          {/* The status below says what's under way. */}
-          <LoadingIndicator size="splash" tone="white" />
-        </View>
-      </View>
-      <View
-        style={[
-          styles.statusAnchor,
-          {
-            paddingTop: statusTopOffset,
+    <View accessibilityViewIsModal style={styles.screen}>
+      {stage !== "revealing" && <StatusBar style="light" />}
+      <LaunchMotion
+        phase={motion}
+        onSettled={onSettled}
+        onRevealed={onRevealed}
+      />
+      {(gate || caption) && (
+        <ScrollView
+          style={[styles.statusAnchor, { marginTop: statusTopOffset }]}
+          contentContainerStyle={{
             paddingBottom: insets.bottom + space.lg,
             paddingLeft: insets.left + space.xxl,
             paddingRight: insets.right + space.xxl,
-          },
-        ]}
-      >
+          }}
+        >
+          <Animated.View style={{ opacity }}>
+            {gate ? (
+              <RequiredUpdate offer={offer} />
+            ) : (
+              <Text
+                variant="title"
+                tone="inverse"
+                role="status"
+                aria-live="polite"
+                accessibilityLiveRegion="polite"
+                style={styles.status}
+              >
+                {caption}
+              </Text>
+            )}
+          </Animated.View>
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+function RequiredUpdate({ offer }: { readonly offer: UpdateOffer }) {
+  const locale = useAppLocale();
+  const activity = offer.activity ?? { kind: "idle" };
+  const { message, action } = updateStatus(activity, locale);
+  const heading = m.update_required({}, { locale });
+  useLiveRegionAnnouncement(message ?? heading, "polite");
+  return (
+    <View style={styles.content}>
+      <Text variant="title" role="heading" tone="inverse" style={styles.status}>
+        {heading}
+      </Text>
+      {message && (
         <Text
-          variant="title"
           tone="inverse"
+          variant="body"
           role="status"
           aria-live="polite"
-          accessibilityLiveRegion="polite"
           style={styles.status}
         >
           {message}
         </Text>
-      </View>
+      )}
+      {activity.kind === "downloading" && (
+        <UpdateProgress
+          fraction={activity.fraction}
+          label={m.update_downloading({}, { locale })}
+        />
+      )}
+      {action && (
+        <View style={styles.actions}>
+          <Button label={action} onPress={offer.accept} />
+          {offer.fallback && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={offer.fallback}
+              style={styles.fallback}
+            >
+              <Text variant="button" tone="inverse" style={styles.status}>
+                {m.update_browser({}, { locale })}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    backgroundColor: color.navy,
-    flex: 1,
-  },
-  logoAnchor: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  screen: { ...StyleSheet.absoluteFill },
   statusAnchor: {
-    alignItems: "center",
-    left: 0,
     position: "absolute",
-    right: 0,
     top: "50%",
+    bottom: 0,
+    left: 0,
+    right: 0,
   },
-  content: {
-    alignItems: "center",
-    gap: space.xl,
-  },
-  status: {
-    textAlign: "center",
-  },
+  content: { alignItems: "center", gap: space.xl },
+  actions: { alignSelf: "stretch", gap: space.sm },
+  fallback: { minHeight: 48, justifyContent: "center" },
+  status: { textAlign: "center" },
 });

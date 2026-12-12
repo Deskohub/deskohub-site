@@ -67,6 +67,8 @@ export type UnlimitedAutoRenewalStopReason = "customer" | "replaced";
 
 export type UnlimitedAutoRenewal = {
   readonly status: "pending" | "cancelled";
+  readonly canChangeCard?: true;
+  readonly latestCardOrderId?: string;
   readonly reason?: UnlimitedAutoRenewalStopReason;
   readonly nextRenewalOn: PlainDate;
   readonly amount: Money;
@@ -89,6 +91,8 @@ export const ownedUnlimitedAutoRenewals = Effect.fnUntraced(function* (
       validUntil: passPurchases.validUntil,
       accessEndsOn: passPurchases.accessEndsOn,
       paymentAttemptId: authorizations.paymentAttemptId,
+      providerContractId: authorizations.providerContractId,
+      latestCardOrderId: authorizations.latestCardOrderId,
       nextRenewalOn: authorizations.nextRenewalOn,
       amountValue: authorizations.amountValue,
       amountExponent: authorizations.amountExponent,
@@ -140,6 +144,11 @@ export const listUnlimitedAutoRenewals = Effect.fn("listUnlimitedAutoRenewals")(
           {
             status: reason ? "cancelled" : "pending",
             ...(reason && { reason }),
+            ...(!reason &&
+              row.providerContractId && { canChangeCard: true as const }),
+            ...(row.latestCardOrderId && {
+              latestCardOrderId: row.latestCardOrderId,
+            }),
             nextRenewalOn: row.nextRenewalOn,
             amount: {
               value: row.amountValue,

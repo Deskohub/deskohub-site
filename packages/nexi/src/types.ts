@@ -57,6 +57,23 @@ export const NexiCurrencySchema = Schema.Literals(["CZK", "EUR"]).annotate({
 });
 export type NexiCurrency = Schema.Schema.Type<typeof NexiCurrencySchema>;
 
+export const NexiContractFrequencyDaysSchema = Schema.Int.check(
+  Schema.isGreaterThan(0)
+)
+  .check(Schema.isLessThanOrEqualTo(9999))
+  .pipe(Schema.brand("NexiContractFrequencyDays"))
+  .annotate({
+    identifier: "NexiContractFrequencyDays",
+    description:
+      "Positive number of days between merchant-initiated scheduled payments, capped at Nexi's four-digit contract frequency limit.",
+  });
+export type NexiContractFrequencyDays = Schema.Schema.Type<
+  typeof NexiContractFrequencyDaysSchema
+>;
+export const nexiContractFrequencyDays = Schema.decodeUnknownSync(
+  NexiContractFrequencyDaysSchema
+);
+
 export const NexiAmountSchema = Schema.Struct({
   amount: Schema.String.check(
     Schema.isPattern(/^[1-9][0-9]*$/, {
@@ -367,6 +384,19 @@ export interface NexiHostedCardContract {
   readonly contractType: "CIT";
 }
 
+/** A scheduled MIT contract created alongside a paid customer checkout. */
+export interface NexiScheduledContractEnrollment {
+  /** Initial paid membership enrollment or zero-value replacement verification. */
+  readonly purpose: "initial" | "replacement";
+  /** Customer reference passed to Nexi contract listing and payment APIs. */
+  readonly customerReference: NexiCustomerReference;
+  readonly contractId: NexiContractId;
+  /** Nexi requires scheduled charge intervals to be at least this many days. */
+  readonly contractFrequencyDays: NexiContractFrequencyDays;
+  /** Optional ISO 8601 contract expiry timestamp supplied by Nexi. */
+  readonly contractExpiryDate?: string;
+}
+
 export interface CreateHostedPaymentPageInput {
   readonly orderId: NexiOrderId;
   readonly correlationId: NexiCorrelationId;
@@ -380,6 +410,26 @@ export interface CreateHostedPaymentPageInput {
   readonly customer?: HostedPaymentCustomer;
   /** Verify a new card or pay with one the customer explicitly selected. */
   readonly contract?: NexiHostedCardContract;
+  /** Creates an MIT_SCHEDULED contract during a paid hosted payment. */
+  readonly scheduledContractEnrollment?: NexiScheduledContractEnrollment;
+}
+
+export interface CreateMerchantInitiatedPaymentInput {
+  readonly correlationId: NexiCorrelationId;
+  readonly contractId: NexiContractId;
+  readonly orderId: NexiOrderId;
+  /** Positive amount and currency for the new MIT order. */
+  readonly amount: NexiAmount;
+  readonly customerReference?: NexiCustomerReference;
+  readonly customField?: string;
+}
+
+/** An accepted MIT request may still be pending and must be reconciled by order ID. */
+export interface CreateMerchantInitiatedPaymentResult {
+  /** Accepted for processing, which still requires order reconciliation. */
+  readonly status: "submitted";
+  readonly orderId: NexiOrderId;
+  readonly operation?: NexiOperation;
 }
 
 export interface HostedPaymentCustomer {

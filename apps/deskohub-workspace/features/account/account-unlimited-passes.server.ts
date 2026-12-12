@@ -28,6 +28,8 @@ import { workspaceSiteConstants } from "@/shared/utils/site-constants";
 export type AccountUnlimitedAutoRenewal =
   | {
       readonly status: "pending";
+      readonly canChangeCard?: true;
+      readonly latestCardOrderId?: string;
       readonly nextRenewalOn: string;
       readonly amount: string;
     }
@@ -78,6 +80,10 @@ const formatAccountAutoRenewal = (
       nextRenewalOn: formatPlainDate({
         date: Temporal.PlainDate.from(autoRenewal.nextRenewalOn),
         locale,
+      }),
+      ...(autoRenewal.canChangeCard && { canChangeCard: true as const }),
+      ...(autoRenewal.latestCardOrderId && {
+        latestCardOrderId: autoRenewal.latestCardOrderId,
       }),
       amount: formatMoney(autoRenewal.amount, locale),
     };

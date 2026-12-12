@@ -75,3 +75,20 @@ export const findReadyUpdate = (
       )
     )
   );
+
+/** The native request continues when a launch timeout expires. A required
+ * update or a foreground check joins it until Expo actually finishes. */
+export function sharedOtaRequests(source: OtaUpdateSource): OtaUpdateSource {
+  let download: ReturnType<OtaUpdateSource["fetchUpdateAsync"]> | undefined;
+  let check: ReturnType<OtaUpdateSource["checkForUpdateAsync"]> | undefined;
+  return {
+    checkForUpdateAsync: () =>
+      (check ??= source.checkForUpdateAsync().finally(() => {
+        check = undefined;
+      })),
+    fetchUpdateAsync: () =>
+      (download ??= source.fetchUpdateAsync().finally(() => {
+        download = undefined;
+      })),
+  };
+}

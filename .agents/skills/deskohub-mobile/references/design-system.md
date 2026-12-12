@@ -73,6 +73,11 @@ shows something none of them draws.
   the offer while focused and the banner stays away; the booking and
   onboarding stack layouts host it for their whole flow, loading and error
   states included. Never list routes.
+- Launch motion lives in `src/updates/launch-motion.tsx`. Match the native
+  splash at rest, finish the active quick flip before a restart or failure,
+  and keep the error die still with only its center face in danger red.
+  The tumbling faces tear the navy overlay away from the mounted routes.
+  Reduced motion uses a short fade. Web skips the native launch overlay.
 - Loading: `LoadingIndicator` (the logo die) is the only spinner; never
   `ActivityIndicator`.
 - Keyboard: `useKeyboardShown` and `keyboard-viewport.ts`; the focused field

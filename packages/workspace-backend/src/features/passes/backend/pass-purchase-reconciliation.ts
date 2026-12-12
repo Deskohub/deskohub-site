@@ -23,6 +23,7 @@ import {
   orders,
   passPurchases,
   paymentAttempts,
+  unlimitedAutoRenewalAuthorizations,
   workspaceReservations,
 } from "../../../db/schema";
 import { WorkspaceLockSections } from "../../../db/workspace-locks";
@@ -81,6 +82,20 @@ export const reconcilePassPurchases = Effect.fn("reconcilePassPurchases")(
             and(
               eq(orders.kind, "pass-purchase"),
               eq(orders.paymentState, "pending"),
+              // Hosted-session abandonment cannot decide an ambiguous MIT.
+              notExists(
+                db
+                  .select({
+                    id: unlimitedAutoRenewalAuthorizations.paymentAttemptId,
+                  })
+                  .from(unlimitedAutoRenewalAuthorizations)
+                  .where(
+                    eq(
+                      unlimitedAutoRenewalAuthorizations.scheduledOrderId,
+                      orders.id
+                    )
+                  )
+              ),
               inArray(paymentAttempts.provider, providers.activeProviders),
               inArray(paymentAttempts.state, ["created", "pending"]),
               lte(orders.updatedAt, retryBefore),

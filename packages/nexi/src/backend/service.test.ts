@@ -21,6 +21,7 @@ import {
   NexiCustomerReferenceSchema,
   NexiOperationIdSchema,
   NexiOrderIdSchema,
+  nexiContractFrequencyDays,
   type PaymentOutcomeStatus,
   type PaymentVerificationResult,
 } from "../types";
@@ -120,6 +121,29 @@ const createHostedPageAgainst = (baseUrl: string) =>
     )
   );
 
+const createMerchantInitiatedPaymentAgainst = (baseUrl: string) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const nexi = yield* NexiService;
+      return yield* Effect.flip(
+        nexi.createMerchantInitiatedPayment({
+          correlationId: nexiCorrelationId("mit-socket-test-correlation"),
+          contractId: nexiContractId("scheduled-contract"),
+          orderId: nexiOrderId("mit-socket-test-order"),
+          amount: { amount: "349000", currency: "CZK" },
+        })
+      );
+    }).pipe(
+      Effect.provide(
+        NexiService.Live.pipe(
+          Layer.provide(
+            Layer.succeed(NexiRuntimeConfig, { ...config, baseUrl })
+          )
+        )
+      )
+    )
+  );
+
 const tcpAddress = Schema.decodeUnknownSync(
   Schema.Struct({ port: Schema.Number })
 );
@@ -161,6 +185,47 @@ describe("Nexi hosted payment single-dispatch transport", () => {
       try {
         const address = tcpAddress(server.address());
         const error = await createHostedPageAgainst(
+          `http://127.0.0.1:${address.port}`
+        );
+        expect(requests).toBe(1);
+        if (outcome === "reset") {
+          expect(error._tag).toBe("NetworkError");
+          expect(error).not.toHaveProperty("requestNotSent");
+        } else {
+          expect(error).toMatchObject({
+            _tag: "ExternalAPIError",
+            statusCode: outcome,
+          });
+        }
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    }
+  );
+
+  test.each([302, 421, "reset"] as const)(
+    "does not replay a dispatched MIT payment after %s",
+    async (outcome) => {
+      let requests = 0;
+      const server = createServer((request, response) => {
+        requests++;
+        request.resume();
+        request.on("end", () => {
+          if (outcome === "reset") {
+            request.socket.destroy();
+            return;
+          }
+          response.writeHead(outcome, {
+            location: "http://127.0.0.1:1",
+            connection: "close",
+          });
+          response.end();
+        });
+      });
+      await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+      try {
+        const address = tcpAddress(server.address());
+        const error = await createMerchantInitiatedPaymentAgainst(
           `http://127.0.0.1:${address.port}`
         );
         expect(requests).toBe(1);
@@ -352,6 +417,54 @@ const createEnrollmentPage = (
     });
   });
 
+const createMerchantInitiatedPayment = (
+  overrides: Partial<
+    Parameters<NexiService["Service"]["createMerchantInitiatedPayment"]>[0]
+  > = {}
+) =>
+  Effect.gen(function* () {
+    const nexi = yield* NexiService;
+    return yield* nexi.createMerchantInitiatedPayment({
+      correlationId: nexiCorrelationId("mit-correlation-id"),
+      contractId: nexiContractId("scheduled-contract"),
+      orderId: nexiOrderId("mit-order-id"),
+      amount: { amount: "349000", currency: "CZK" },
+      customerReference: nexiCustomerReference("customer-reference"),
+      customField: "unlimited-renewal",
+      ...overrides,
+    });
+  });
+
+const createScheduledEnrollmentPage = (
+  purpose: "initial" | "replacement",
+  overrides: Partial<
+    Parameters<NexiService["Service"]["createHostedPaymentPage"]>[0]
+  > = {}
+) =>
+  Effect.gen(function* () {
+    const nexi = yield* NexiService;
+    return yield* nexi.createHostedPaymentPage({
+      orderId: nexiOrderId("scheduled-order-id"),
+      correlationId: nexiCorrelationId("scheduled-correlation-id"),
+      amount: purpose === "initial" ? "349000" : "0",
+      currency: "CZK",
+      locale: "en-US",
+      resultUrl: "https://example.test/result",
+      cancelUrl: "https://example.test/cancel",
+      notificationUrl: "https://example.test/webhook",
+      scheduledContractEnrollment: {
+        purpose,
+        customerReference: nexiCustomerReference("customer-reference"),
+        contractId: nexiContractId(
+          purpose === "initial" ? "new-contract" : "replace-1"
+        ),
+        contractFrequencyDays: nexiContractFrequencyDays(30),
+        contractExpiryDate: "2030-01-01T00:00:00.000+01:00",
+      },
+      ...overrides,
+    });
+  });
+
 const captureLogs = () => {
   const lines: string[] = [];
   const layer = Logger.layer([
@@ -485,6 +598,199 @@ describe("NexiService hosted card contracts", () => {
     );
 
     expect(Predicate.isTagged(result, "Failure")).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("rejects combining a saved-card contract and scheduled enrollment", async () => {
+    const fetchMock = mockNexiFetch(hostedPageResponse());
+
+    const result = await runWithService(
+      createEnrollmentPage({
+        scheduledContractEnrollment: {
+          purpose: "initial",
+          customerReference: nexiCustomerReference("customer-reference"),
+          contractId: nexiContractId("scheduled-contract"),
+          contractFrequencyDays: nexiContractFrequencyDays(30),
+        },
+      }).pipe(Effect.flip),
+      fetchMock
+    );
+
+    expect(result).toMatchObject({ _tag: "ExternalAPIError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("creates a scheduled contract with a paid first period", async () => {
+    const fetchMock = mockNexiFetch(hostedPageResponse());
+
+    await runWithService(createScheduledEnrollmentPage("initial"), fetchMock);
+
+    expect(await readJsonBody(firstFetchCall(fetchMock))).toEqual({
+      order: {
+        orderId: "scheduled-order-id",
+        amount: "349000",
+        currency: "CZK",
+        customerId: "customer-reference",
+      },
+      paymentSession: {
+        amount: "349000",
+        language: "ENG",
+        resultUrl: "https://example.test/result",
+        cancelUrl: "https://example.test/cancel",
+        notificationUrl: "https://example.test/webhook",
+        paymentService: "CARDS",
+        captureType: "IMPLICIT",
+        actionType: "PAY",
+        recurrence: {
+          action: "CONTRACT_CREATION",
+          contractId: "new-contract",
+          contractType: "MIT_SCHEDULED",
+          contractFrequency: "30",
+          contractExpiryDate: "2030-01-01T00:00:00.000+01:00",
+        },
+      },
+    });
+  });
+
+  test("verifies a replacement as a new scheduled contract without charging", async () => {
+    const fetchMock = mockNexiFetch(hostedPageResponse());
+
+    await runWithService(
+      createScheduledEnrollmentPage("replacement"),
+      fetchMock
+    );
+
+    expect(await readJsonBody(firstFetchCall(fetchMock))).toEqual({
+      order: {
+        orderId: "scheduled-order-id",
+        amount: "0",
+        currency: "CZK",
+        customerId: "customer-reference",
+      },
+      paymentSession: {
+        amount: "0",
+        language: "ENG",
+        resultUrl: "https://example.test/result",
+        cancelUrl: "https://example.test/cancel",
+        notificationUrl: "https://example.test/webhook",
+        paymentService: "CARDS",
+        captureType: "IMPLICIT",
+        actionType: "VERIFY",
+        recurrence: {
+          action: "CONTRACT_CREATION",
+          contractId: "replace-1",
+          contractType: "MIT_SCHEDULED",
+          contractFrequency: "30",
+          contractExpiryDate: "2030-01-01T00:00:00.000+01:00",
+        },
+      },
+    });
+  });
+
+  test.each([
+    ["initial", "0"],
+    ["replacement", "349000"],
+  ] as const)(
+    "rejects a %s scheduled-contract amount mismatch before contacting Nexi",
+    async (purpose, amount) => {
+      const fetchMock = mockNexiFetch(hostedPageResponse());
+      const result = await runWithService(
+        createScheduledEnrollmentPage(purpose, { amount }).pipe(Effect.flip),
+        fetchMock
+      );
+
+      expect(result).toMatchObject({ _tag: "ExternalAPIError" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe("NexiService merchant-initiated payments", () => {
+  test("submits one scheduled charge and exposes an order for reconciliation", async () => {
+    const fetchMock = mockNexiFetch(
+      Response.json({
+        orderId: "mit-order-id",
+        operation: {
+          orderId: "mit-order-id",
+          operationId: "mit-operation-id",
+          operationType: "AUTHORIZATION",
+          operationResult: "PENDING",
+          operationAmount: "349000",
+          operationCurrency: "CZK",
+        },
+      })
+    );
+
+    const result = await runWithService(
+      createMerchantInitiatedPayment(),
+      fetchMock
+    );
+
+    expect(result).toMatchObject({
+      status: "submitted",
+      orderId: "mit-order-id",
+      operation: {
+        orderId: "mit-order-id",
+        operationId: "mit-operation-id",
+        operationType: "AUTHORIZATION",
+        operationResult: "PENDING",
+        amount: "349000",
+        currency: "CZK",
+      },
+    });
+    expect(getMethod(firstFetchCall(fetchMock))).toBe("POST");
+    expect(getUrl(firstFetchCall(fetchMock))).toBe(
+      "https://nexi.example.test/api/phoenix-0.0/psp/api/v1/orders/mit"
+    );
+    expect(getHeader(firstFetchCall(fetchMock), "X-API-KEY")).toBe("api-key");
+    expect(getHeader(firstFetchCall(fetchMock), "Correlation-Id")).toBe(
+      "mit-correlation-id"
+    );
+    expect(await readJsonBody(firstFetchCall(fetchMock))).toEqual({
+      contractId: "scheduled-contract",
+      order: {
+        orderId: "mit-order-id",
+        amount: "349000",
+        currency: "CZK",
+        customerId: "customer-reference",
+        customField: "unlimited-renewal",
+      },
+      captureType: "IMPLICIT",
+    });
+  });
+
+  test("accepts the documented bodyless 201 response as submitted", async () => {
+    const fetchMock = mockFetch(
+      async () => new Response(null, { status: 201 })
+    );
+
+    const result = await runWithService(
+      createMerchantInitiatedPayment(),
+      fetchMock
+    );
+
+    expect(result).toEqual({
+      status: "submitted",
+      orderId: nexiOrderId("mit-order-id"),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not retry a server failure because the charge outcome is uncertain", async () => {
+    const fetchMock = mockFetch(async () =>
+      Response.json({ errors: [{ code: "GW0001" }] }, { status: 503 })
+    );
+
+    const result = await runWithService(
+      createMerchantInitiatedPayment().pipe(Effect.flip),
+      fetchMock
+    );
+
+    expect(result).toMatchObject({
+      _tag: "ExternalAPIError",
+      operation: "Create merchant-initiated payment",
+      statusCode: 503,
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
