@@ -1124,7 +1124,7 @@
   "booking_team_table_end": "खत्म होने का समय",
   "booking_team_table_next_day": "अगले दिन {time}",
   "booking_team_table_unavailable": "अभी बुकिंग के लिए कोई टीम टेबल उपलब्ध नहीं है।",
-  "booking_cowork_open_space_description": "खाली सीट चुनें। अगर कोई समूह टेबल बुक करता है, तो हम आपसे सीट बदलने को कह सकते हैं।",
+  "booking_cowork_open_space_description": "खाली सीट चुनें।",
   "reservations_table_assigned": "बुक की गई टेबल",
   "reservations_table_add_invitee": "मेहमान जोड़ें",
   "reservations_table_invitee_added": "बुकिंग में {email} जोड़ दिया गया है।",

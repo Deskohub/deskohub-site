@@ -1144,7 +1144,7 @@
   "booking_team_table_end": "Čas konca",
   "booking_team_table_next_day": "{time} nasledujúci deň",
   "booking_team_table_unavailable": "Žiadny tímový stôl sa teraz nedá rezervovať.",
-  "booking_cowork_open_space_description": "Vyber si voľné miesto. Ak stôl rezervuje skupina, môžeme ťa požiadať o presadnutie.",
+  "booking_cowork_open_space_description": "Vyber si voľné miesto.",
   "reservations_table_assigned": "Rezervovaný stôl",
   "reservations_table_add_invitee": "Pridať hosťa",
   "reservations_table_invitee_added": "Adresa {email} bola pridaná k rezervácii.",

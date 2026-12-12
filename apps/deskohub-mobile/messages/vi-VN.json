@@ -1114,7 +1114,7 @@
   "booking_team_table_end": "Giờ kết thúc",
   "booking_team_table_next_day": "{time} ngày hôm sau",
   "booking_team_table_unavailable": "Hiện không có bàn nhóm nào để đặt.",
-  "booking_cowork_open_space_description": "Chọn chỗ trống. Nếu có nhóm đặt bàn, chúng tôi có thể nhờ bạn đổi chỗ.",
+  "booking_cowork_open_space_description": "Chọn chỗ trống.",
   "reservations_table_assigned": "Bàn đã đặt",
   "reservations_table_add_invitee": "Thêm khách mời",
   "reservations_table_invitee_added": "Đã thêm {email} vào đặt chỗ.",
