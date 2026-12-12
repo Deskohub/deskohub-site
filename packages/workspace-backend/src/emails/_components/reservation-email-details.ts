@@ -141,7 +141,8 @@ export interface ReservationEmailPeople {
 
 const reservationPeopleDetail = (
   people: ReservationEmailPeople,
-  locale: Locale
+  locale: Locale,
+  unemailedGuestCount = 0
 ): WorkspaceEmailDetail => {
   const [first = "", ...lines] = [
     ...(people.contactName === undefined
@@ -155,9 +156,10 @@ const reservationPeopleDetail = (
     label: m.officeInvitationPeopleLabel({}, { locale }),
     value: first,
     lines,
-    ...(people.invitees.length > 0 && {
-      note: m.officeInvitationPeopleNote({}, { locale }),
-    }),
+    ...(unemailedGuestCount === 0 &&
+      people.invitees.length > 0 && {
+        note: m.officeInvitationPeopleNote({}, { locale }),
+      }),
   };
 };
 
@@ -190,25 +192,43 @@ const productDetails = (
               value: String(reservation.seats),
             },
       ],
-      table: () => [
-        {
-          label: m.reservationEmailReservationLabel({}, { locale }),
-          value: getWorkspaceTableProductTitle(locale),
-        },
-        {
-          label: m.reservationEmailTimeLabel({}, { locale }),
-          value: formatReservationDisplayDateTimeRange(
-            reservation.reservedFrom,
-            reservation.reservedUntil,
-            locale
-          ),
-        },
-        {
-          label: m.reservationEmailSeatsLabel({}, { locale }),
-          value: String(reservation.seats),
-        },
-        ...(people ? [reservationPeopleDetail(people, locale)] : []),
-      ],
+      table: () => {
+        const unemailedGuestCount = people
+          ? Math.max(
+              0,
+              reservation.seats -
+                Number(people.contactName !== undefined) -
+                people.invitees.length
+            )
+          : 0;
+        return [
+          {
+            label: m.reservationEmailReservationLabel({}, { locale }),
+            value: getWorkspaceTableProductTitle(locale),
+          },
+          {
+            label: m.reservationEmailTimeLabel({}, { locale }),
+            value: formatReservationDisplayDateTimeRange(
+              reservation.reservedFrom,
+              reservation.reservedUntil,
+              locale
+            ),
+          },
+          {
+            label: m.reservationEmailSeatsLabel({}, { locale }),
+            value: String(reservation.seats),
+            ...(unemailedGuestCount > 0 && {
+              note: m.reservationEmailTableLetInNote(
+                { count: unemailedGuestCount },
+                { locale }
+              ),
+            }),
+          },
+          ...(people
+            ? [reservationPeopleDetail(people, locale, unemailedGuestCount)]
+            : []),
+        ];
+      },
     })
   );
 

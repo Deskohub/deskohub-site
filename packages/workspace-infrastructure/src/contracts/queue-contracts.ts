@@ -115,9 +115,10 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-late-payment-recovery",
-    // The reservation-holds sweep on the scheduler worker, and the API's
-    // status refresh and administrator restorations, publish it too.
-    producers: ["tasks-worker", "scheduler-worker", "api"],
+    // The reservation-holds sweep on the scheduler worker, the API's status
+    // refresh and administrator restorations, and the payment webhooks on
+    // the webhooks service publish it too.
+    producers: ["tasks-worker", "scheduler-worker", "api", "webhooks"],
     queueId: "workspace-late-payment-recovery",
     handlerPath: "/api/queues/workspace/late-payment-recovery",
     transportLifetime: bounded(Duration.days(7)),
@@ -127,9 +128,10 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-paid-fulfillment",
-    // The reservation-holds sweep on the scheduler worker and administrator
-    // restorations through the API publish it too.
-    producers: ["tasks-worker", "scheduler-worker", "api"],
+    // The reservation-holds sweep on the scheduler worker, administrator
+    // restorations through the API and the payment webhooks on the webhooks
+    // service publish it too.
+    producers: ["tasks-worker", "scheduler-worker", "api", "webhooks"],
     queueId: "workspace-paid-fulfillment",
     handlerPath: "/api/queues/workspace/paid-fulfillment",
     transportLifetime: bounded(Duration.hours(24)),
@@ -157,7 +159,8 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   },
   {
     topic: "workspace-cache-invalidation",
-    producers: ["api", "tasks-worker", "scheduler-worker"],
+    // The Cloudinary webhook on the webhooks service invalidates media tags.
+    producers: ["api", "tasks-worker", "scheduler-worker", "webhooks"],
     queueId: "workspace-cache-invalidation",
     handlerPath: "/api/queues/workspace/cache-invalidation",
     transportLifetime: bounded(Duration.hours(1)),

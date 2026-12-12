@@ -31,6 +31,7 @@ export const releaseWorkloads: ReadonlyArray<WorkspaceWorkload> = [
   "api",
   "tasks-worker",
   "scheduler-worker",
+  "webhooks",
 ];
 
 /** Every release-owned service as Cloud Run reports it now. */
@@ -44,8 +45,8 @@ export const observeReleaseServices = Effect.gen(function* () {
 });
 
 /**
- * Refuse a record without a serving release while the API service or
- * either worker exists. Callers run it on the record version they are about
+ * Refuse a record without a serving release while any release-owned
+ * service exists. Callers run it on the record version they are about
  * to write over, so no newer record slips in between check and write.
  */
 export const requireRecordCoversLiveService = Effect.fn(

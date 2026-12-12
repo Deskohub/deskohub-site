@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
 import { locales } from "@deskohub/i18n/paraglide/runtime";
+import { testEmailAddress } from "@deskohub/test-email";
 import { formatReservationDisplayDateTimeRange } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import { staffLocale } from "@deskohub/workspace-domain/shared/staff-locale";
 import { render } from "react-email";
@@ -471,5 +472,61 @@ describe("reservation restoration email", () => {
     );
 
     expect(html).toContain(reservation.id);
+  });
+
+  test("notes when the booker is responsible for letting in team table guests without emails", () => {
+    const base = createCustomerReservationPreviewProps();
+    const tableReservation = {
+      ...base.reservation,
+      seats: 4,
+      reservationDetails: { kind: "table" as const },
+    };
+
+    const invitees = [
+      testEmailAddress("table-one"),
+      testEmailAddress("table-two"),
+      testEmailAddress("table-three"),
+    ];
+    const withTwoUnemailed = reservationEmailDetails(
+      tableReservation,
+      "en-US",
+      {
+        contactName: "Ada",
+        invitees: invitees.slice(0, 1),
+      }
+    );
+    const seatsWithTwo = withTwoUnemailed.find((d) => d.label === "Seats");
+    expect(seatsWithTwo?.note).toContain("2 guests");
+
+    expect(
+      withTwoUnemailed.some(
+        (detail) => detail.note === "Everyone gets their own access email."
+      )
+    ).toBe(false);
+    const bookerOnly = reservationEmailDetails(tableReservation, "en-US", {
+      contactName: "Ada",
+      invitees: [],
+    });
+    expect(
+      bookerOnly.find((detail) => detail.label === "Seats")?.note
+    ).toContain("3 guests");
+
+    const withOneUnemailed = reservationEmailDetails(
+      tableReservation,
+      "en-US",
+      {
+        contactName: "Ada",
+        invitees: invitees.slice(0, 2),
+      }
+    );
+    const seatsWithOne = withOneUnemailed.find((d) => d.label === "Seats");
+    expect(seatsWithOne?.note).toContain("1 guest ");
+
+    const withAllEmailed = reservationEmailDetails(tableReservation, "en-US", {
+      contactName: "Ada",
+      invitees,
+    });
+    const seatsAllEmailed = withAllEmailed.find((d) => d.label === "Seats");
+    expect(seatsAllEmailed?.note).toBeUndefined();
   });
 });

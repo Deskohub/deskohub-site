@@ -44,6 +44,33 @@ export type FioStaffSettlement = FioPaymentSettlement & {
   readonly refundTargetValue: number | null;
 };
 
+/**
+ * Gives the Fio receipt a late-payment recovery settled its outcome, in the
+ * settling transaction.
+ */
+export const resolveFioRecoverySettlement = Effect.fn(
+  "fioPaymentSettlements.resolveRecovery"
+)(function* (input: {
+  readonly paymentAttemptId: PaymentAttemptId;
+  readonly movementId: string;
+  readonly disposition: Extract<
+    FioSettlementDisposition,
+    "winner" | "refund_required" | "review_required"
+  >;
+}) {
+  const { db } = yield* WorkspaceTransaction;
+  yield* db
+    .update(fioPaymentSettlements)
+    .set({ disposition: input.disposition })
+    .where(
+      and(
+        eq(fioPaymentSettlements.paymentAttemptId, input.paymentAttemptId),
+        eq(fioPaymentSettlements.movementId, input.movementId),
+        eq(fioPaymentSettlements.disposition, "recovery_pending")
+      )
+    );
+});
+
 interface IFioPaymentSettlementRepository {
   readonly claimMovement: (
     input: NewSettlement
@@ -62,14 +89,6 @@ interface IFioPaymentSettlementRepository {
     DatabaseQueryError,
     WorkspaceTransaction
   >;
-  readonly resolveRecovery: (input: {
-    readonly paymentAttemptId: PaymentAttemptId;
-    readonly movementId: string;
-    readonly disposition: Extract<
-      FioSettlementDisposition,
-      "winner" | "refund_required" | "review_required"
-    >;
-  }) => Effect.Effect<void, DatabaseQueryError, WorkspaceTransaction>;
   readonly listForAccount: (
     input: FioAccountSettlementPage
   ) => Effect.Effect<readonly FioPaymentSettlement[], DatabaseQueryError>;
@@ -172,21 +191,6 @@ export class FioPaymentSettlementRepository extends Context.Service<
                 new Error("Claimed Fio movement disappeared.")
               );
             return settlement;
-          }
-        ),
-        resolveRecovery: Effect.fn("fioPaymentSettlements.resolveRecovery")(
-          function* ({ paymentAttemptId, movementId, disposition }) {
-            const { db } = yield* WorkspaceTransaction;
-            yield* db
-              .update(fioPaymentSettlements)
-              .set({ disposition })
-              .where(
-                and(
-                  eq(fioPaymentSettlements.paymentAttemptId, paymentAttemptId),
-                  eq(fioPaymentSettlements.movementId, movementId),
-                  eq(fioPaymentSettlements.disposition, "recovery_pending")
-                )
-              );
           }
         ),
         listForAccount: ({ accountKey, beforeId, unlinkedOnly }) =>

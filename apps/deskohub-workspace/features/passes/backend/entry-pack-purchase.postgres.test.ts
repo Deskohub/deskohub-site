@@ -37,7 +37,13 @@ import { ConfigProvider, Context, Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
-import { orders, passPurchases, promotionCodes, vouchers } from "@/db/schema";
+import {
+  orders,
+  passPurchases,
+  promotionCodes,
+  referralCodes,
+  vouchers,
+} from "@/db/schema";
 import { WorkspaceLockSections } from "@/db/workspace-locks";
 import { env } from "@/env";
 import {
@@ -89,6 +95,7 @@ import { deriveOpaqueDiscountId } from "@/features/discounts/opaque-discount-id"
 import type { DiscountCandidate } from "@/features/discounts/provider";
 import { m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
+import { makeReferralInvitationCandidate } from "@/features/referrals/referral-benefits";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { deliveryReportHandlers } from "@/shared/backend/email/delivery-report-handlers";
 import { ingestDeliveryReport } from "@/shared/backend/email/delivery-reports";
@@ -101,6 +108,10 @@ import { ResendWebhookConfig } from "@/shared/backend/email/resend-webhook.confi
 import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
 import { fixtureReservationAuthorId as accountId } from "@/shared/testing/workspace-fixtures.test-utils";
+import {
+  holdPostgresTransaction,
+  waitForAdvisoryLockWaiter,
+} from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
@@ -152,14 +163,18 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
   "Entry pack purchase",
   () => {
     let database: WorkspacePostgresSuiteDatabase | null;
-    beforeAll(async () => {
-      database = await createWorkspacePostgresSuiteDatabase(
+    const createBuyerDatabase = async () => {
+      const db = await createWorkspacePostgresSuiteDatabase(
         "entry_pack_purchase"
       );
-      await database?.pool.query(
+      await db?.pool.query(
         'insert into auth."user" (id, name, email, email_verified) values ($1, $2, $3, true)',
         [accountId, "", email]
       );
+      return db;
+    };
+    beforeAll(async () => {
+      database = await createBuyerDatabase();
     });
     afterAll(async () => {
       await database?.close();
@@ -1095,6 +1110,59 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         },
       };
     };
+
+    test("waits for the referral graph before admitting an Entry pack card invitation", async () => {
+      // The buyer must have no earlier payments from other purchase tests.
+      const db = requireTestDatabase(await createBuyerDatabase());
+      try {
+        const [promotion] = await Effect.runPromise(
+          db.db
+            .insert(promotionCodes)
+            .values({
+              kind: "referral",
+              code: canonicalPromotionCodeSchema.make("RFLPASSBUYER"),
+              enabled: true,
+            })
+            .returning()
+        );
+        assert(promotion);
+        const referral = {
+          promotionCodeId: promotion.id,
+          referrerDotyposCustomerId:
+            DotyposCustomerIdSchema.make("pass-referrer"),
+        };
+        await Effect.runPromise(db.db.insert(referralCodes).values(referral));
+        const payment = await integration(
+          db,
+          2_000,
+          undefined,
+          undefined,
+          makeReferralInvitationCandidate({
+            dotyposCustomerId,
+            locale: "en-US",
+            referral,
+          })
+        );
+        const graph = await holdPostgresTransaction(
+          db.pool,
+          "select pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+          ["referral-attribution", "graph"]
+        );
+        const pending = payment.pay();
+        try {
+          await waitForAdvisoryLockWaiter(db.pool, [
+            "referral-attribution",
+            "graph",
+          ]);
+          expect(payment.providerOrders).toHaveLength(0);
+        } finally {
+          await graph.commit();
+        }
+        expect(await pending).toMatchObject({ status: "hosted" });
+      } finally {
+        await db.close();
+      }
+    });
 
     const requestedInvoice = {
       purpose: "personal",

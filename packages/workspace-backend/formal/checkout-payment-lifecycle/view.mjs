@@ -3,11 +3,13 @@ export const title = "Checkout payment, hold and late-payment recovery";
 const holdLabel = ({ booking, cause, due }) => {
   if (booking === "held") return due ? "Hold past its deadline" : "Hold kept";
   if (booking === "released") return "Hold released";
+  if (booking === "releaseFailed") return "Dotypos kept the hold, left for an operator";
   if (booking === "confirmed") return "Booking confirmed";
   return cause === "forced" ? "Force-cancelled by an operator" : "Cancelled by an operator";
 };
 
 const paymentLabel = ({ payState, active, recovery, task, windowOpen }) => {
+  if (Object.values(recovery).includes("processing")) return "Late payment recovery running";
   const recovering = Object.keys(recovery).filter((attempt) => recovery[attempt] === "pending");
   if (recovering.length > 0) {
     return recovering.some((attempt) => task[attempt] === "queued")
@@ -49,11 +51,19 @@ export function step(action, from, to) {
       return "a recovery run fails and its task is acknowledged";
     case "Done":
       return "nothing left to do";
-    case "OperatorCancels":
-      return to.cause === "forced"
+    case "OperatorCancels": {
+      const cancel = to.cause === "forced"
         ? "an operator force-cancels the pending payment"
-        : "an operator cancels the reservation";
-    case "RunRecovery":
+        : from.booking === "releaseFailed"
+          ? to.cause === "operator"
+            ? "an operator cancels the hold Dotypos kept"
+            : "an operator cancels the hold Dotypos kept, but the release's cause stays recorded"
+          : "an operator cancels the reservation";
+      return changed(from, to, "recovery") ? `${cancel} and marks the pending recovery for refund` : cancel;
+    }
+    case "ClaimRecovery":
+      return "a recovery run claims the late payment";
+    case "FinishRecovery":
       return Object.values(to.recovery).includes("recovered")
         && !Object.values(from.recovery).includes("recovered")
         ? "recovery books the reservation again and keeps the payment"
@@ -65,6 +75,7 @@ export function step(action, from, to) {
   const outcome = attempt && to.seen[attempt];
   if (action === "HoldCleanup") {
     if (to.booking === "released") return "cleanup releases the hold";
+    if (to.booking === "releaseFailed") return "cleanup tries to release the hold, but Dotypos keeps it";
     if (!attempt) return "cleanup queues the recovery again";
   }
   if (outcome === "kept") return "the payment confirms the booking";

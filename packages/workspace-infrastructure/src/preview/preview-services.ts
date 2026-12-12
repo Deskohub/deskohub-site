@@ -25,6 +25,11 @@ export const previewCommitLabel = "workspace-preview-commit";
 export const previewNeonBranchLabel = "workspace-preview-neon-branch";
 export const previewImageRepository = `${previewRegion}-docker.pkg.dev/${previewProject}/workspace-backend-preview/backend`;
 
+/**
+ * The preview backend's services. The public webhooks service has no
+ * preview counterpart: providers keep calling the preview's Vercel webhook
+ * routes, and no preview service ever turns its invoker IAM check off.
+ */
 export const previewServices = {
   api: "workspace-api-preview",
   "tasks-worker": "workspace-tasks-preview",

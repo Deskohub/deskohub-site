@@ -24,10 +24,17 @@ const anaBookingsLabel = ({ pay }) => {
     : "Ana has no paid booking";
 };
 
+const anaCheckoutLabel = ({ pc, holder }) => {
+  if (holder["acct:Ana"] === "section:cardAna") return "Ana's card checkout holds her account lock";
+  if (pc.cardAna === "timedOut") return "Ana's card checkout timed out";
+  return "Ana's card checkout holds no account lock";
+};
+
 const benLabel = ({ pay, pc, holder }) => {
   if (pay.freeBen === "paid") return "Ben's free booking paid";
   if (pc.freeBen === "timedOut") return "Ben's free booking failed on the lock timeout";
-  if (holder["acct:Ben"] === "freeBen section") return "Ben's checkout holds his account lock";
+  if (pc.freeBen === "rejected") return "Ben's free booking refused";
+  if (holder["acct:Ben"] === "section:freeBen") return "Ben's checkout holds his account lock";
   return "Ben's free booking not started";
 };
 
@@ -35,7 +42,9 @@ export const state = (v) => ({
   Referrals: `${referredBy("Ana", v.referrer.Ana)}, ${referredBy("Ben", v.referrer.Ben)}`,
   Invitation: invitationLabel(v),
   "Ana's bookings": anaBookingsLabel(v),
+  "Ana's card checkout": anaCheckoutLabel(v),
   "Ben's checkout": benLabel(v),
+  "Referral graph": v.holder.graph === "none" ? "Unlocked" : `Locked by ${actor[v.holder.graph]}`,
 });
 
 export const group = (v) => (v.pay.cardAna === "paid" || v.pay.otherAna === "paid" || v.pay.freeBen === "paid" ? "paid" : "open");
@@ -104,9 +113,9 @@ export function step(action, from, to) {
         ? "Ana starts another checkout with Ben's code"
         : "Ana starts an ordinary checkout";
     case "EnterSection":
-      return "Ben's signed-in checkout takes his account lock";
+      return `${actor[mover(from, to)]} takes the account lock`;
     case "GraphWaitTimesOut":
-      return "Ben's free checkout gives up waiting for the referral graph lock";
+      return `${actor[mover(from, to)]} gives up waiting for the referral graph lock`;
     case "LatePayment":
       return "Nexi captures Ana's card after the hold was released";
     case "Settle": {

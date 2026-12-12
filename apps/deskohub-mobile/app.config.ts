@@ -216,8 +216,17 @@ export default (
   updates: {
     enabled: true,
     url: updatesManifestUrl(env.EXPO_PUBLIC_API_ORIGIN),
-    checkAutomatically: "ON_ERROR_RECOVERY",
-    fallbackToCacheTimeout: 0,
+    // Keep OTA exports compatible with the native settings embedded in
+    // the published 0.2.8 APK. The next APK can use JS-led startup.
+    ...(config.version === "0.2.8"
+      ? {
+          checkAutomatically: "ON_LOAD" as const,
+          fallbackToCacheTimeout: 15_000,
+        }
+      : {
+          checkAutomatically: "ON_ERROR_RECOVERY" as const,
+          fallbackToCacheTimeout: 0,
+        }),
     ...updatesCodeSigning(env.MOBILE_UPDATES_CODE_SIGNING),
   },
 });

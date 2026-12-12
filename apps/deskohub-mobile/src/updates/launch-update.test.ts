@@ -105,9 +105,21 @@ const makeSource = ({
 };
 
 describe("shouldCheckLaunchUpdate", () => {
+  test("skips a second blocking check when the APK checks on launch", () => {
+    expect(
+      shouldCheckLaunchUpdate({
+        platform: "android",
+        checkAutomatically: "ON_LOAD",
+        otaUpdatesEnabled: true,
+        restartCount: 0,
+      })
+    ).toBeFalse();
+  });
+
   test("checks on a native cold start when expo-updates is enabled", () => {
     expect(
       shouldCheckLaunchUpdate({
+        checkAutomatically: "ON_ERROR_RECOVERY",
         platform: "android",
         otaUpdatesEnabled: true,
         restartCount: 0,
@@ -115,6 +127,7 @@ describe("shouldCheckLaunchUpdate", () => {
     ).toBeTrue();
     expect(
       shouldCheckLaunchUpdate({
+        checkAutomatically: "ON_ERROR_RECOVERY",
         platform: "ios",
         otaUpdatesEnabled: true,
         restartCount: 0,
@@ -125,6 +138,7 @@ describe("shouldCheckLaunchUpdate", () => {
   test("skips after a reload so a freshly applied update launches straight in", () => {
     expect(
       shouldCheckLaunchUpdate({
+        checkAutomatically: "ON_ERROR_RECOVERY",
         platform: "android",
         otaUpdatesEnabled: true,
         restartCount: 1,
@@ -135,6 +149,7 @@ describe("shouldCheckLaunchUpdate", () => {
   test("skips on web and when expo-updates is disabled", () => {
     expect(
       shouldCheckLaunchUpdate({
+        checkAutomatically: "ON_ERROR_RECOVERY",
         platform: "web",
         otaUpdatesEnabled: true,
         restartCount: 0,
@@ -142,6 +157,7 @@ describe("shouldCheckLaunchUpdate", () => {
     ).toBeFalse();
     expect(
       shouldCheckLaunchUpdate({
+        checkAutomatically: "ON_ERROR_RECOVERY",
         platform: "android",
         otaUpdatesEnabled: false,
         restartCount: 0,

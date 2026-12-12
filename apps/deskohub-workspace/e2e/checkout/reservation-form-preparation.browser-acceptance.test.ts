@@ -592,8 +592,6 @@ describe("Team Table reservation preparation in Chromium", () => {
       assert(data.table, "expected table checkout data");
       const html = `
         <form>
-          <label><input id="team-table-size-2" name="seats" type="radio" value="2" checked /></label>
-          <label><input id="team-table-size-4" name="seats" type="radio" value="4" /></label>
           <div>
             <input name="date" value="2099-09-01" />
             <button aria-haspopup="dialog" id="date-trigger" type="button"></button>
@@ -606,9 +604,8 @@ describe("Team Table reservation preparation in Chromium", () => {
             <option value="">End time</option>
           </select>
           <ul data-office-people><li>You</li></ul>
-          <span data-office-people-count>1 of 4</span>
-          <input data-office-invitee-email type="email" value="" />
-          <button data-office-invitee-add type="button">Add</button>
+          <span data-office-people-count></span>
+          <button data-table-add-person type="button">Add</button>
           <button id="reservation-continue" type="button" disabled></button>
         </form>
         <script>
@@ -638,15 +635,17 @@ describe("Team Table reservation preparation in Chromium", () => {
           endSelect.addEventListener("change", () => {
             submit.disabled = false;
           });
-          document.querySelector("[data-office-invitee-add]").addEventListener("click", () => {
-            const input = document.querySelector("[data-office-invitee-email]");
-            const person = document.createElement("li");
-            person.textContent = input.value;
-            document.querySelector("[data-office-people]").append(person);
-            input.value = "";
-            const count = document.querySelectorAll("[data-office-people] li").length;
-            document.querySelector("[data-office-people-count]").textContent = count + " of 4";
-          });
+          const people = document.querySelector("[data-office-people]");
+          const add = () => {
+            const row = document.createElement("li");
+            row.dataset.tableVisitorRow = people.children.length - 1;
+            row.innerHTML = '<input data-table-visitor-email /><button type="button" data-table-visitor-let-in aria-checked="false"></button>';
+            row.querySelector("button").onclick = () => row.querySelector("input").remove();
+            people.append(row);
+            document.querySelector("[data-office-people-count]").textContent = people.children.length + " of 4";
+          };
+          document.querySelector("[data-table-add-person]").onclick = add;
+          add();
         </script>
       `;
 
@@ -664,12 +663,13 @@ describe("Team Table reservation preparation in Chromium", () => {
             'select[name="endTime"]'
           )?.value,
           people: Array.from(
-            document.querySelectorAll("[data-office-people] li"),
-            (person) => person.textContent
-          ).slice(1),
-          seats: document.querySelector<HTMLInputElement>(
-            'input[name="seats"]:checked'
-          )?.value,
+            document.querySelectorAll<HTMLInputElement>(
+              "[data-table-visitor-email]"
+            ),
+            (input) => input.value
+          ),
+          seats: document.querySelector("[data-office-people-count]")
+            ?.textContent,
           startTime: document.querySelector<HTMLSelectElement>(
             'select[name="startTime"]'
           )?.value,
@@ -678,7 +678,7 @@ describe("Team Table reservation preparation in Chromium", () => {
         date: "2099-09-02",
         endTime: "12:00",
         people: [...data.table.checkoutInvitees],
-        seats: "2",
+        seats: "4 of 4",
         startTime: "10:00",
       });
     }

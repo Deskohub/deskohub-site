@@ -100,7 +100,12 @@ rollback stays hidden for the session and applies at the next cold start.
 
 ## Client
 
-`app.config.ts` sets `checkAutomatically: "ON_ERROR_RECOVERY"` and
+The published Android 0.2.8 APK uses `ON_LOAD` with a 15-second native wait.
+Keep those settings for exports targeting 0.2.8 so its fingerprint matches.
+When `Updates.checkAutomatically` is `ON_LOAD`, skip the JavaScript launch
+check because the native loader already checked. Foreground checks still run.
+
+For subsequent APKs, `app.config.ts` sets `checkAutomatically: "ON_ERROR_RECOVERY"` and
 `fallbackToCacheTimeout: 0`: a cold start boots the cached bundle immediately
 so JS (`src/updates/launch-update.ts` and `use-launch-update.ts`, mounted in
 `app/_layout.tsx`) can check for a new update or rollback while keeping the

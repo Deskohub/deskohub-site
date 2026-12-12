@@ -42,8 +42,10 @@ import {
   readReservationOrderMirror,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
 import {
+  LatePaymentRecoveryCancelledError,
   LatePaymentRecoveryRepository,
   LatePaymentRecoveryStateError,
+  latePaymentAfterAdministrationCancellationFailureCode,
   reusableHoldMinimumRemaining,
 } from "./late-payment-recovery.repository";
 
@@ -804,6 +806,69 @@ describe.skipIf(!testDatabase)(
       expect(attempt?.state).toBe("paid");
       expect(recoveries[0]?.state).toBe("recovered");
       expect(recoveries[0]?.recoveredDotyposReservationId).toBe(replacementId);
+    });
+
+    test("settlement refuses to recover a reservation an operator cancelled, which still settles as a refund", async () => {
+      const checkout = await insertLatePaidCheckout({
+        reservationState: "cancelled",
+        holdExpiresAt: Temporal.Now.instant().subtract({ minutes: 30 }),
+      });
+      await startAndClaim({ ...checkout, webhookEventId: "webhook-operator" });
+      // An operator cancellation that reached the reservation after the run
+      // checked it.
+      await Effect.runPromise(
+        testDatabase.db
+          .update(workspaceReservations)
+          .set({ cancellationCause: "operator" })
+          .where(eq(workspaceReservations.id, checkout.reservationId))
+      );
+
+      const refused = await runResult((repository) =>
+        repository.completeWithReplacement({
+          paymentAttemptId: checkout.paymentAttemptId,
+          workspaceReservationId: checkout.reservationId,
+          recoveredDotyposReservationId: DotyposReservationIdSchema.make(
+            `dotypos-replacement-${checkout.id}`
+          ),
+          reservationState: "confirmed",
+          completedAt: Temporal.Now.instant(),
+        })
+      );
+
+      expect(refused._tag).toBe("Failure");
+      if (refused._tag === "Failure") {
+        expect(refused.failure).toBeInstanceOf(
+          LatePaymentRecoveryCancelledError
+        );
+      }
+      const before = await readRows(checkout);
+      expect(before.reservation).toMatchObject({
+        reservationState: "cancelled",
+        dotyposReservationId: checkout.dotyposReservationId,
+        paymentState: "expired",
+      });
+      expect(before.attempt?.state).toBe("expired");
+      expect(before.recoveries[0]?.state).toBe("processing");
+
+      await run((repository) =>
+        repository.requireRefund({
+          paymentAttemptId: checkout.paymentAttemptId,
+          workspaceReservationId: checkout.reservationId,
+          failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+          completedAt: Temporal.Now.instant(),
+        })
+      );
+
+      const after = await readRows(checkout);
+      expect(after.reservation?.reservationState).toBe("cancelled");
+      expect(after.attempt).toMatchObject({
+        state: "paid",
+        refundState: "required",
+      });
+      expect(after.recoveries[0]).toMatchObject({
+        state: "refund_required",
+        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+      });
     });
 
     const readCustomerEvents = (reservationId: WorkspaceReservationId) =>

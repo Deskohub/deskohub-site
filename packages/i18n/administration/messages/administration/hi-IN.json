@@ -574,6 +574,7 @@
   "administrationReservationCancellationErrorDetailsUnavailable": "बुकिंग का मौजूदा विवरण लोड नहीं किया जा सका।",
   "administrationReservationCancellationErrorDotyposFailed": "Dotypos बुकिंग रद्द नहीं कर सका।",
   "administrationReservationCancellationErrorInvalidState": "मौजूदा स्थिति में बुकिंग रद्द नहीं की जा सकती।",
+  "administrationReservationCancellationErrorLatePaymentRecoveryInProgress": "इस बुकिंग के देर से हुए भुगतान की बहाली जारी है। बहाली पूरी होने के बाद फिर से कोशिश करें।",
   "administrationReservationCancellationErrorNotFound": "यह बुकिंग नहीं मिली।",
   "administrationReservationCancellationErrorPendingPayment": "इस बुकिंग का एक भुगतान अभी अधूरा है। रद्द करने से पहले Nexi में भुगतान की जाँच करें।",
   "administrationReservationCancellationErrorRecordFailed": "पूरा हुआ रद्दीकरण दर्ज नहीं किया जा सका।",

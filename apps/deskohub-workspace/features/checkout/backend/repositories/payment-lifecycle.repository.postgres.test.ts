@@ -649,9 +649,11 @@ const makeOrdinaryAdmission = (
 const admit = (
   repository: IPaymentLifecycleRepository,
   reservation: Reservation,
-  input: ReturnType<typeof makeOrdinaryAdmission>
+  input: ReturnType<typeof makeOrdinaryAdmission>,
+  publicPayment?: { readonly accountKey: string }
 ) =>
   repository.createPendingProviderAttempt({
+    publicPayment,
     provider: "nexi",
     orderId: standaloneReservationOrderId(reservation.id),
     providerOrderId: NexiOrderIdSchema.make(`order-${uniqueId()}`),
@@ -2999,6 +3001,71 @@ describe.skipIf(!testDatabase)(
         }
       }
     });
+
+    for (const path of ["card", "public"] as const) {
+      test(`rejects a cycle committed while ${path} invitation admission waits for the graph`, async () => {
+        const repository = await makeRepository();
+        const fixture = await createInvitedCustomer(false);
+        const reverse = await createReferralCode(
+          fixture.invitedDotyposCustomerId
+        );
+        const holder = await testDatabase.pool.connect();
+        try {
+          const reservation = await createHeldReservation(
+            fixture.invitedDotyposCustomerId
+          );
+          const quote = makeReferralAdmission({ reservation, ...fixture });
+          await holder.query("begin");
+          await holder.query(
+            "select pg_advisory_xact_lock(hashtext('referral-attribution'), hashtext('graph'))"
+          );
+          const pending = Effect.runPromise(
+            Effect.result(
+              admit(
+                repository,
+                reservation,
+                quote,
+                path === "public"
+                  ? { accountKey: "synthetic-nexi-account" }
+                  : undefined
+              )
+            )
+          );
+          await waitForAdvisoryLockWaiter(testDatabase.pool, [
+            "referral-attribution",
+            "graph",
+          ]);
+          const booking = await testDatabase.pool.query<{ locked: boolean }>(
+            "select pg_try_advisory_xact_lock(hashtext('referral-first-booking'), hashtext($1)) as locked",
+            [fixture.invitedDotyposCustomerId]
+          );
+          expect(booking.rows[0]?.locked).toBe(true);
+          await holder.query(
+            "insert into referral_attributions (invited_dotypos_customer_id, referrer_dotypos_customer_id, promotion_code_id) values ($1, $2, $3)",
+            [
+              fixture.referrerDotyposCustomerId,
+              fixture.invitedDotyposCustomerId,
+              reverse.promotionCodeId,
+            ]
+          );
+          await holder.query("commit");
+          expect(await pending).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "DiscountClaimError", reason: "claim_conflict" },
+          });
+          const mirror = await readReservationOrderMirror(
+            testDatabase.pool,
+            reservation.id
+          );
+          expect(mirror.attemptOrderIds).toEqual([]);
+        } finally {
+          await holder.query("rollback");
+          holder.release();
+          await reverse.cleanup();
+          await fixture.cleanup();
+        }
+      });
+    }
 
     test("refuses admission when the customer was attributed to a different referrer since pricing", async () => {
       const repository = await makeRepository();

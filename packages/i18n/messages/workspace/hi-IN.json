@@ -2147,6 +2147,30 @@
   "reservationTableAccessCodeModalBody": "बुकिंग की पुष्टि होने के बाद हर प्रतिभागी को अपना एक्सेस कोड ईमेल से मिलेगा।",
   "reservationTableAccessCodeModalBack": "वापस",
   "reservationTableAccessCodeModalContinue": "जारी रखें",
+  "reservationTableLetPersonIn": "इस व्यक्ति को अंदर आने देना मेरी ज़िम्मेदारी है",
+  "reservationTableGuestLabel": "अतिथि {number}",
+  "reservationTableAddPerson": "व्यक्ति जोड़ें",
+  "reservationTableRemoveGuest": "अतिथि {number} हटाएँ",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "केवल email पते वाले आगंतुकों को ही अपना प्रवेश कोड मिलेगा। बिना email वाले {count} अतिथि को अंदर आने देने की ज़िम्मेदारी आपकी है।",
+        "countPlural=other": "केवल email पते वाले आगंतुकों को ही अपना प्रवेश कोड मिलेगा। बिना email वाले {count} अतिथियों को अंदर आने देने की ज़िम्मेदारी आपकी है।"
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "इस बुकिंग में बिना email पते वाले {count} अतिथि को अंदर आने देने की ज़िम्मेदारी आपकी है।",
+        "countPlural=other": "इस बुकिंग में बिना email पते वाले {count} अतिथियों को अंदर आने देने की ज़िम्मेदारी आपकी है।"
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace के API, MCP और dhw CLI",
   "developersMetadataDescription": "Deskohub Workspace के API, MCP सर्वर, ब्राउज़र में WebMCP टूल और dhw CLI के लिए डेवलपर दस्तावेज़।",
   "developersLead": "अपने ऐप्लिकेशन, असिस्टेंट और संचालन के टूल Deskohub Workspace से जोड़ें।",

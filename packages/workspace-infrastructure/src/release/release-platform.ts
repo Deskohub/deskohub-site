@@ -104,6 +104,11 @@ export class ReleaseImagePins extends Context.Service<
 export interface StackApplyRequest {
   readonly action: "deploy" | "plan";
   readonly scope?: "foundation" | "candidate" | "absence";
+  /**
+   * Declare no webhooks service or domain mapping: a restore to a baseline
+   * that served before the webhooks service existed removes it again.
+   */
+  readonly withoutWebhooks?: boolean;
   readonly generation: number | null;
   /** The writer's secret token; the stack refuses to run without it. */
   readonly writer: Redacted.Redacted<string>;

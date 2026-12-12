@@ -1,4 +1,4 @@
-import type { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
+import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
 import * as Config from "effect/Config";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -69,15 +69,9 @@ export type ServiceAccountEmail = typeof ServiceAccountEmail.Type;
  * A Secret Manager reference. It names a secret and pins one numeric
  * version; the value itself never enters configuration or Alchemy state.
  */
-// The image serves the `webhooks` role before the stack declares its service:
-// a release may restore only to images that already mount that role.
-export const WorkspaceWorkload = Schema.Literals([
-  "api",
-  "tasks-worker",
-  "scheduler-worker",
-] satisfies ReadonlyArray<WorkspaceServiceRole>).annotate({
+export const WorkspaceWorkload = WorkspaceServiceRole.annotate({
   identifier: "WorkspaceWorkload",
-  description: "One of the three Cloud Run services built from the image.",
+  description: "One of the Cloud Run services built from the image.",
 });
 export type WorkspaceWorkload = typeof WorkspaceWorkload.Type;
 
@@ -110,6 +104,11 @@ export const WorkspaceServiceAccounts = Schema.Struct({
   tasksWorkerRuntime: ServiceAccountEmail,
   /** Runtime identity of the private Cloud Scheduler worker. */
   schedulerWorkerRuntime: ServiceAccountEmail,
+  /**
+   * Runtime identity of the public webhooks service, the one service whose
+   * invoker IAM check is off; every route on it authenticates its caller.
+   */
+  webhooksRuntime: ServiceAccountEmail,
   /** OIDC identity Cloud Tasks presents to the tasks worker. */
   tasksInvoker: ServiceAccountEmail,
   /** OIDC identity Cloud Scheduler presents to the scheduler worker. */
@@ -125,6 +124,8 @@ const positiveInt = (maximum: number) =>
 export const WorkspaceCapacity = Schema.Struct({
   apiMaxInstances: positiveInt(100),
   workerMaxInstances: positiveInt(100),
+  /** Caps the public webhooks service, whose callers are not IAM-gated. */
+  webhooksMaxInstances: positiveInt(100),
   queueMaxConcurrentDispatches: positiveInt(1000),
   queueMaxDispatchesPerSecond: positiveInt(500),
 }).annotate({ identifier: "WorkspaceCapacity" });
@@ -166,6 +167,18 @@ export const GcpProjectNumber = Schema.String.check(
 );
 export type GcpProjectNumber = typeof GcpProjectNumber.Type;
 
+/** A lowercase DNS hostname of at least three labels, without a port. */
+const subdomainPattern =
+  "(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){2,}[a-z]{2,63}";
+
+export const WebhooksCustomDomain = Schema.String.check(
+  Schema.isPattern(new RegExp(`^(?=.{1,64}$)${subdomainPattern}$`))
+).annotate({
+  identifier: "WebhooksCustomDomain",
+  description:
+    "A subdomain mapped to the webhooks service; Cloud Run limits it to 64 characters.",
+});
+
 const BaseStackConfig = Schema.Struct({
   projectId: GcpProjectId,
   projectNumber: GcpProjectNumber,
@@ -178,6 +191,22 @@ const BaseStackConfig = Schema.Struct({
   secrets: Schema.Array(SecretReference),
   cacheInvalidationFrontendOrigin: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^https:\/\/[a-z0-9.-]+$/))
+  ),
+  /**
+   * The custom hostname mapped to the webhooks service, such as
+   * `webhooks.workspace.deskohub.cz`. Unset, no domain mapping is declared;
+   * set it only once the deployer is a verified owner of the domain.
+   */
+  webhooksCustomDomain: Schema.optionalKey(WebhooksCustomDomain),
+  /**
+   * The origin providers are told to call, handed to every backend workload
+   * as `WORKSPACE_WEBHOOKS_ORIGIN`. It is set apart from the mapping because
+   * the mapped domain serves TLS only once Google issues its certificate.
+   */
+  webhooksOrigin: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isPattern(new RegExp(`^https://${subdomainPattern}$`))
+    )
   ),
   capacity: WorkspaceCapacity,
   /** Cloud Scheduler jobs stay paused unless the environment is authorized. */

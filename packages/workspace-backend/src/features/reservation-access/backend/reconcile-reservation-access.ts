@@ -10,7 +10,10 @@ import { ReservationFulfillment } from "../../checkout/backend/fulfillment/reser
 import { decodeBookedReservation } from "../../reservation/backend/booked-reservation";
 import { getIgloohomeAccessEnd } from "./igloohome-access-window";
 import { ReservationAccessRepository } from "./reservation-access.repository";
-import { ReservationAccessService } from "./reservation-access.service";
+import {
+  ReservationAccessIssuanceError,
+  ReservationAccessService,
+} from "./reservation-access.service";
 
 /** Reconcile the current grant against the authoritative Dotypos booking. */
 export const reconcileReservationAccess = Effect.fn(
@@ -125,3 +128,30 @@ export const reconcileReservationAccess = Effect.fn(
     yield* fulfillment.run(row.reservationId);
   }
 });
+
+/** Keep provider errors and credentials out of webhook logs. */
+export const logReservationReconciliationFailure = (
+  cause: Effect.Error<ReturnType<typeof reconcileReservationAccess>>
+) => {
+  if (cause instanceof ReservationAccessIssuanceError) {
+    const details = {
+      reason: cause._tag,
+      outcome: cause.outcome,
+      provisioning: cause.provisioning,
+      refusal: cause.refusal,
+    };
+    if (cause.provisioning === "in_progress") {
+      return Effect.logInfo(
+        "Dotypos reservation access issuance already in progress",
+        details
+      );
+    }
+    return Effect.logWarning(
+      "Dotypos reservation access reconciliation failed",
+      details
+    );
+  }
+  return Effect.logWarning("Dotypos reservation access reconciliation failed", {
+    reason: cause._tag,
+  });
+};

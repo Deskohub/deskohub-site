@@ -2,12 +2,27 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { AdvertisedPriceRequest } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
+import {
+  getReservationForm,
+  publishQuoteTool,
+} from "@/features/agent-tools/webmcp/site-tool-catalog";
+import {
+  installFakeModelContext,
+  publishedQuoteTool,
+} from "@/features/agent-tools/webmcp/webmcp.test-utils";
 import { getTableCheckoutSummary } from "@/features/checkout/checkout-summary-table";
 import { buildTableReservationQuote } from "@/features/checkout/reservation-quote-table";
 import { m } from "@/features/i18n";
 import { mockCheckoutEmailVerification } from "@/features/reservation/components/use-checkout-email-verification.test-utils";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
+import {
+  createDefaultTableBookingPeople,
+  getTableBookingOrder,
+  restoreTableBookingPeople,
+  tableBookingFormSchema,
+  toSubmittedOfficePeople,
+} from "@/features/team-table/table-booking-form-values";
 import type { TableBookingSelection } from "@/features/team-table/table-booking-selection";
 import { currencyCZK } from "@/shared/money/currencies";
 import { formatMoney } from "@/shared/money/money";
@@ -117,7 +132,17 @@ const renderForm = (
         checkoutCustomer={{ status: "signed-out" }}
         initialValues={{
           ...selection,
-          people: { contactAttends: true, invitees },
+          people: {
+            contactAttends: true,
+            visitors:
+              invitees.length > 0
+                ? invitees.map((email, index) => ({
+                    id: `visitor-${index + 1}`,
+                    email,
+                    letInByBooker: false,
+                  }))
+                : [{ id: "visitor-1", email: "", letInByBooker: false }],
+          },
           name: "",
           email: "",
           phone: "",
@@ -196,19 +221,28 @@ test("offers live starts and only the ends for the selected start, and reprices 
   ).toBe(false);
   fireEvent.change(end, { target: { value: "09:30" } });
   const updatedUsage = await screen.findByText(
-    m.officePeoplePriceTotal({}, { locale })
+    m.officePeoplePriceTotal({}, { locale }),
+    {},
+    { timeout: 5000 }
   );
   expect(updatedUsage.nextElementSibling?.textContent).toBe(
     formatMoney(currencyCZK(40_000), locale)
   );
 
-  const emailInput = screen.getByPlaceholderText(
-    m.officePeopleEmailLabel({}, { locale })
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: m.reservationTableAddPerson({}, { locale }),
+    })
   );
-  fireEvent.change(emailInput, {
-    target: { value: testEmailAddress("table-d") },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /Add/ }));
+  const newVisitorInput = document.querySelector<HTMLInputElement>(
+    "[data-table-visitor-email='3']"
+  );
+  expect(newVisitorInput).not.toBeNull();
+  if (newVisitorInput) {
+    fireEvent.change(newVisitorInput, {
+      target: { value: testEmailAddress("table-d") },
+    });
+  }
   await waitFor(() => {
     expect(
       within(start)
@@ -241,7 +275,7 @@ test("offers live starts and only the ends for the selected start, and reprices 
   ).toBeDefined();
 });
 
-test("loads minimum party availability immediately so date and time stay interactive with 1 person", async () => {
+test("loads minimum party availability immediately so date and time stay interactive with the minimum party", async () => {
   const requests: { mode: string | null; seats: string | null }[] = [];
   globalThis.fetch = stubFetch(async (input) => {
     const { searchParams } = new URL(
@@ -285,4 +319,198 @@ test("shows the appropriate degraded state without booking fields", () => {
     screen.getByText(m.reservationTableNoSizes({}, { locale }))
   ).toBeDefined();
   expect(screen.queryByRole("combobox")).toBeNull();
+});
+
+test("toggles visitor email input with 'I will let this person in' checkbox and keeps seat count and pricing", async () => {
+  globalThis.fetch = stubFetch(async (input) => {
+    const { searchParams } = new URL(
+      String(input),
+      "https://workspace.example"
+    );
+    if (searchParams.get("mode") === "table-slots") {
+      return availableSlots(Number(searchParams.get("seats")), [
+        { startTime: "09:00", endTimes: ["09:30"] },
+      ]);
+    }
+    return availableCalendar();
+  });
+
+  renderForm({ date, startTime: "09:00", endTime: "09:30", seats: 2 });
+
+  // Email input is shown by default and required.
+  const emailInput = document.querySelector<HTMLInputElement>(
+    "[data-table-visitor-email='0']"
+  );
+  expect(emailInput).not.toBeNull();
+  expect(emailInput?.required).toBe(true);
+  expect(
+    document.querySelector("[data-office-people-count]")?.textContent
+  ).toBe(m.officePeopleCount({ count: 2, maximum: 6 }, { locale }));
+
+  // Checking "I will let this person in" hides/removes the email input while keeping seat count at 2.
+  const checkbox = screen.getByRole("checkbox", {
+    name: m.reservationTableLetPersonIn({}, { locale }),
+  });
+  fireEvent.click(checkbox);
+  expect(document.querySelector("[data-table-visitor-email='0']")).toBeNull();
+  expect(
+    document.querySelector("[data-office-people-count]")?.textContent
+  ).toBe(m.officePeopleCount({ count: 2, maximum: 6 }, { locale }));
+
+  // Pricing still reflects 2 seats.
+  const usage = await screen.findByText(
+    m.officePeoplePriceTotal({}, { locale })
+  );
+  expect(usage.nextElementSibling?.textContent).toBe(
+    formatMoney(currencyCZK(20_000), locale)
+  );
+
+  // Unchecking restores the email input and its required attribute.
+  fireEvent.click(checkbox);
+  const restoredInput = document.querySelector<HTMLInputElement>(
+    "[data-table-visitor-email='0']"
+  );
+  expect(restoredInput).not.toBeNull();
+  expect(restoredInput?.required).toBe(true);
+});
+
+test("keeps all seats through checkout and restoration while excluding opted-out addresses", () => {
+  const guest = testEmailAddress("table-invited");
+  const booker = testEmailAddress("table-booker");
+  const people = createDefaultTableBookingPeople(4);
+  const visitors = people.visitors.map((visitor, index) => ({
+    ...visitor,
+    email: index === 1 ? guest : booker,
+    letInByBooker: index !== 1,
+  }));
+  const input = {
+    date,
+    startTime: "09:00",
+    endTime: "09:30",
+    seats: 4,
+    name: "Synthetic Booker",
+    phone: "+420 777 000 000",
+    email: booker,
+    marketingConsent: false,
+    people: { ...people, visitors },
+  };
+  const decode = Schema.decodeUnknownSync(tableBookingFormSchema(locale));
+  const values = decode(input);
+  const recipients = toSubmittedOfficePeople(values.people);
+  expect(recipients).toEqual({ contactAttends: true, invitees: [guest] });
+  const order = getTableBookingOrder(values);
+  expect(order.seats).toBe(4);
+  expect(order.email).toBe(booker);
+  const restored = restoreTableBookingPeople(recipients, order.seats);
+  expect(restored.visitors.map((v) => v.letInByBooker)).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect(toSubmittedOfficePeople(restored)).toEqual(recipients);
+  expect(() => decode({ ...input, email: "" })).toThrow();
+  expect(() => decode({ ...input, people })).toThrow();
+  for (const email of [guest, booker, "invalid"]) {
+    expect(() =>
+      decode({
+        ...input,
+        people: {
+          ...people,
+          visitors: visitors.map((v, i) =>
+            i === 2 ? { ...v, email, letInByBooker: false } : v
+          ),
+        },
+      })
+    ).toThrow();
+  }
+});
+
+const renderAvailableTable = (invitees: string[] = []) => {
+  globalThis.fetch = stubFetch(async (input) => {
+    const { searchParams } = new URL(
+      String(input),
+      "https://workspace.example"
+    );
+    return searchParams.get("mode") === "table-slots"
+      ? availableSlots(Number(searchParams.get("seats")), [
+          { startTime: "09:00", endTimes: ["09:30"] },
+        ])
+      : availableCalendar();
+  });
+  return renderForm(
+    {
+      date,
+      startTime: "09:00",
+      endTime: "09:30",
+      seats: Math.max(2, invitees.length + 1),
+    },
+    false,
+    invitees
+  );
+};
+
+test("signed-out checkout checks guest addresses before asking for access confirmation", async () => {
+  const guest = testEmailAddress("table-first");
+  const { container } = renderAvailableTable([guest, ""]);
+  const next = container.querySelector<HTMLButtonElement>(
+    "#reservation-continue"
+  );
+  const input = container.querySelector<HTMLInputElement>(
+    '[data-table-visitor-email="1"]'
+  );
+  const form = container.querySelector("form");
+  if (!next || !input || !form) throw new Error("Missing selection controls");
+  await waitFor(() => expect(next.disabled).toBe(false), { timeout: 5000 });
+  for (const value of ["", "invalid", guest]) {
+    fireEvent.change(input, { target: { value } });
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(
+      await screen.findByText(
+        (value === guest
+          ? m.officePeopleDuplicateEmail
+          : m.officePeopleInvalidEmail)({}, { locale })
+      )
+    ).toBeDefined();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+  const checkbox = screen.getAllByRole("checkbox", {
+    name: m.reservationTableLetPersonIn({}, { locale }),
+  })[1];
+  if (!checkbox) throw new Error("Missing visitor checkbox");
+  fireEvent.click(checkbox);
+  fireEvent.submit(form);
+  expect(
+    await screen.findByText(
+      m.reservationTableAccessCodeModalUnemailedNote({ count: 1 }, { locale })
+    )
+  ).toBeDefined();
+});
+
+test("WebMCP cannot submit a larger quote against an unchanged guest list", async () => {
+  const context = installFakeModelContext();
+  try {
+    renderAvailableTable([testEmailAddress("table-existing")]);
+    act(() => publishQuoteTool(publishedQuoteTool));
+    await waitFor(() => expect(getReservationForm()).toBeDefined());
+    const form = getReservationForm()?.current();
+    if (!form) throw new Error("Team Table form missing");
+    const quote = new URLSearchParams({
+      seats: "4",
+      date,
+      startTime: "09:00",
+      endTime: "09:30",
+    });
+    expect(form.applySelection(quote)).toBe(false);
+    expect(form.captureSelection(quote)()).toBe(false);
+    quote.set("seats", "2");
+    expect(form.captureSelection(quote)()).toBe(true);
+    expect(
+      screen.getByDisplayValue(testEmailAddress("table-existing"))
+    ).toBeDefined();
+  } finally {
+    act(() => publishQuoteTool(undefined));
+    context.uninstall();
+  }
 });

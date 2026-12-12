@@ -2147,6 +2147,30 @@
   "reservationTableAccessCodeModalBody": "Every participant will obtain their access code via email once the reservation is confirmed.",
   "reservationTableAccessCodeModalBack": "Back",
   "reservationTableAccessCodeModalContinue": "Continue",
+  "reservationTableLetPersonIn": "I will let this person in",
+  "reservationTableGuestLabel": "Guest {number}",
+  "reservationTableAddPerson": "Add person",
+  "reservationTableRemoveGuest": "Remove guest {number}",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Only visitors with an email address will receive their own access code. You are responsible for letting in {count} guest without an email.",
+        "countPlural=other": "Only visitors with an email address will receive their own access code. You are responsible for letting in {count} guests without an email."
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "You are responsible for letting in {count} guest who does not have an email address on this booking.",
+        "countPlural=other": "You are responsible for letting in {count} guests who do not have an email address on this booking."
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace API, MCP, and dhw CLI",
   "developersMetadataDescription": "Developer documentation for the Deskohub Workspace API, MCP server, WebMCP browser tools, and dhw CLI.",
   "developersLead": "Connect your applications, assistants, and operations tools to Deskohub Workspace.",
