@@ -283,7 +283,8 @@ describe("AccountPage states", () => {
   const renderState = async (
     state: CustomerAccountPageState,
     locale: "en-US" | "cs-CZ" = "en-US",
-    unlimitedPasses?: AccountUnlimitedPasses
+    unlimitedPasses?: AccountUnlimitedPasses,
+    savedCardsEnabled = true
   ) => {
     const { AccountPage } = await import("./account-page");
     if (state.kind === "unauthenticated") {
@@ -310,7 +311,7 @@ describe("AccountPage states", () => {
       >
         <AccountPage
           loadInvoiceHistory={loadInvoiceHistory}
-          loadSavedCards={loadSavedCards}
+          loadSavedCards={savedCardsEnabled ? loadSavedCards : undefined}
           locale={locale}
           state={state}
           unlimitedPasses={unlimitedPasses}
@@ -568,6 +569,12 @@ describe("AccountPage states", () => {
     expect(
       invoicePanel?.querySelector('[data-slot="invoice-history-empty"]')
     ).toBeTruthy();
+  });
+
+  test("a linked account with saved cards disabled does not load or render them", async () => {
+    const view = await renderState(linkedState, "en-US", undefined, false);
+    expect(loadSavedCards).not.toHaveBeenCalled();
+    expect(view.container.querySelector('[data-slot="saved-card"]')).toBeNull();
   });
 
   test("streams a linked account's saved cards into the Billing panel", async () => {

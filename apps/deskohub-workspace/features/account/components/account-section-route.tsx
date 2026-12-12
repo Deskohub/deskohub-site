@@ -19,7 +19,10 @@ import {
   isAccountPageSection,
   isAccountSectionReleased,
 } from "@/features/account/sections";
-import { arePasskeysEnabled } from "@/features/account/server/account-release-gates.server";
+import {
+  arePasskeysEnabled,
+  areSavedPaymentMethodsEnabled,
+} from "@/features/account/server/account-release-gates.server";
 import { type Locale, m } from "@/features/i18n";
 import { getRequestLocale } from "@/features/i18n/server/request-locale";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
@@ -91,7 +94,11 @@ async function AccountSectionsContent({ locale }: { readonly locale: Locale }) {
     <AccountPage
       loadInvoiceHistory={() => loadCustomerInvoiceHistory(locale)}
       loadPasses={loadPasses}
-      loadSavedCards={() => loadCustomerSavedCards()}
+      loadSavedCards={
+        state.kind === "linked" && (await areSavedPaymentMethodsEnabled())
+          ? () => loadCustomerSavedCards()
+          : undefined
+      }
       locale={locale}
       passPurchasesEnabled={purchasesEnabled}
       state={state}

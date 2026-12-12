@@ -5,5 +5,6 @@ export {
   AccountAvatarReleaseGate,
   accountReleaseRunPolicy,
   PasskeyReleaseGate,
+  SavedPaymentMethodsReleaseGate,
   SignInCodeReleaseGate,
 } from "@deskohub/workspace-backend/features/account/backend/account-release-gates";

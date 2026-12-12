@@ -251,14 +251,28 @@ export const makeSavedPaymentCardCase = ({
 
       const session = yield* openSession;
 
-      yield* runStep({
+      const savedPaymentMethodsEnabled = yield* runStep({
         execute: Effect.gen(function* () {
           yield* openPage(session, config, billingUrl, {
             timeoutMs: timeouts.browserNavigation,
           });
-          yield* session.use(
-            "wait for empty saved cards state",
+          return yield* session.use(
+            "read saved payment methods availability",
             async (page) => {
+              await page
+                .getByRole("heading", {
+                  exact: true,
+                  name: m.accountBillingDetailsTitle({}, localized),
+                })
+                .waitFor({
+                  state: "visible",
+                  timeout: timeouts.uiTransition,
+                });
+              const methodsHeading = page.getByRole("heading", {
+                exact: true,
+                name: m.accountBillingPaymentMethodsTitle({}, localized),
+              });
+              if ((await methodsHeading.count()) === 0) return false;
               await page
                 .locator(emptyStateSelector)
                 .filter({ visible: true })
@@ -266,14 +280,37 @@ export const makeSavedPaymentCardCase = ({
                   state: "visible",
                   timeout: timeouts.uiTransition,
                 });
+              return true;
             }
           );
-          yield* waitForReactHandler(session, addCardSelector, "onClick", {
-            timeoutMs: timeouts.uiTransition,
-          });
         }),
         id: "open-account-billing",
         timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
+      });
+
+      if (!savedPaymentMethodsEnabled) {
+        yield* runStep({
+          execute: session.use(
+            "verify saved payment methods are hidden",
+            async (page) => {
+              await expect(
+                page.getByRole("heading", {
+                  exact: true,
+                  name: m.accountBillingPaymentMethodsTitle({}, localized),
+                })
+              ).toHaveCount(0);
+              await expect(page.locator(addCardSelector)).toHaveCount(0);
+              await expect(page.locator(savedCardSelector)).toHaveCount(0);
+            }
+          ),
+          id: "verify-saved-payment-methods-hidden",
+          timeoutMs: timeouts.uiTransition,
+        });
+        return;
+      }
+
+      yield* waitForReactHandler(session, addCardSelector, "onClick", {
+        timeoutMs: timeouts.uiTransition,
       });
 
       const hostedPaymentPermit = yield* WorkspaceE2EHostedPaymentPermitService;

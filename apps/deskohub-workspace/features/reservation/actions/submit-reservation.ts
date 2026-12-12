@@ -1,6 +1,7 @@
 "use server";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { SavedPaymentMethodsReleaseGateRequest } from "@/features/account/server/account-release-gates.server";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout";
 import { submitReservationRemotely } from "@/features/checkout/backend/checkout/reservation-payment-transport.server";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
@@ -22,7 +23,7 @@ const submitReservationAction = defineWorkspaceAction(
   },
   (input) =>
     withReservationSubmitVerification(
-      input.locale,
+      input,
       Effect.gen(function* () {
         const { transport, preview } = yield* checkoutBackend;
         return transport === "local"
@@ -31,7 +32,14 @@ const submitReservationAction = defineWorkspaceAction(
             )
           : yield* submitReservationRemotely(input, preview);
       })
-    ).pipe(Effect.provide(ReferralReleaseGateRequest))
+    ).pipe(
+      Effect.provide(
+        Layer.merge(
+          ReferralReleaseGateRequest,
+          SavedPaymentMethodsReleaseGateRequest
+        )
+      )
+    )
 );
 
 export const submitReservation: typeof submitReservationAction = async (

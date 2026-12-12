@@ -3,15 +3,17 @@
 import { Effect, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
+import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { peekLinkedCustomerAccount } from "@/features/account/backend/linked-customer-account";
 import {
   NexiContractIdSchema,
-  type SavedCardError,
+  SavedCardError,
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";
 import type { CustomerAccountAccessError } from "@/features/account/customer-account";
 import { getAccountPath } from "@/features/account/routes";
+import { SavedPaymentMethodsReleaseGateRequest } from "@/features/account/server/account-release-gates.server";
 import { type Locale, m } from "@/features/i18n";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
@@ -70,10 +72,13 @@ const savedCardActionErrors = (
     ),
 });
 
-/** The signed-in linked account, from its stored link only. */
-const linkedAccountId = peekLinkedCustomerAccount.pipe(
-  Effect.map((account) => account.accountId)
-);
+/** Admit only linked accounts with saved payment methods enabled. */
+const linkedAccountId = Effect.gen(function* () {
+  const account = yield* peekLinkedCustomerAccount;
+  if (!(yield* SavedPaymentMethodsReleaseGate.isOpen))
+    return yield* new SavedCardError({ code: "unavailable" });
+  return account.accountId;
+}).pipe(Effect.provide(SavedPaymentMethodsReleaseGateRequest));
 
 /**
  * Starts a card enrollment for the signed-in linked account and answers Nexi's

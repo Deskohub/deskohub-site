@@ -40,7 +40,7 @@ export function AccountPage({
    * account's page calls it, and the cards stream into the Billing section
    * without holding up the page.
    */
-  readonly loadSavedCards: () => Promise<CustomerSavedCards>;
+  readonly loadSavedCards?: () => Promise<CustomerSavedCards>;
   readonly locale: Locale;
   readonly passPurchasesEnabled?: boolean;
   readonly state: CustomerAccountPageState;
@@ -71,7 +71,8 @@ export function AccountPage({
         }
         locale={locale}
         paymentMethods={
-          state.kind === "linked" && (
+          state.kind === "linked" &&
+          loadSavedCards && (
             <SavedPaymentCards cards={loadSavedCards()} locale={locale} />
           )
         }

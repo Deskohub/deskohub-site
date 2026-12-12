@@ -35,6 +35,22 @@ import type { SearchParamsRecord } from "@/shared/utils";
 import { instantStringSchema } from "@/shared/utils/temporal";
 
 mock.module("server-only", () => ({}));
+const areSavedPaymentMethodsEnabled = mock(async () => false);
+const loadCheckoutCards = mock(async () => []);
+const accountGates = await import(
+  "@/features/account/server/account-release-gates.server"
+);
+mock.module("@/features/account/server/account-release-gates.server", () => ({
+  ...accountGates,
+  areSavedPaymentMethodsEnabled,
+}));
+const savedCards = await import(
+  "@/features/account/backend/saved-card.service"
+);
+mock.module("@/features/account/backend/saved-card.service", () => ({
+  ...savedCards,
+  loadCheckoutCards,
+}));
 
 /** Configures the page's key ring as a value that doesn't parse. */
 let keyRingMalformed = false;
@@ -351,6 +367,19 @@ describe("LocalizedCheckoutPayPage", () => {
     expect(otherMarkup).not.toContain(officeCheckout.inviteeEmail);
     expect(attributeOf(otherMarkup, "data-booker-email")).toBeUndefined();
   });
+
+  test.each([false, true])(
+    "loads saved cards only when released=%s",
+    async (enabled) => {
+      reservationPayable = true;
+      const token = await sealCoworkPayState({ date: distantDate });
+      loadCheckoutCards.mockClear();
+      areSavedPaymentMethodsEnabled.mockResolvedValueOnce(enabled);
+      const markup = await renderPayPage({ [payStateTokenQueryParam]: token });
+      expect(attributeOf(markup, "data-variant")).toBe("pay");
+      expect(loadCheckoutCards).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    }
+  );
 
   test("lets a customer pay for a held reservation", async () => {
     reservationPayable = true;

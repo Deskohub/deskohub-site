@@ -9,9 +9,8 @@ import {
 } from "./account-gating";
 
 /**
- * The PostHog flag that shows the Payment methods row. No such flag exists
- * yet, so the row stays off everywhere until saved cards (issue #412) ship
- * and decide their real release; an unknown or unloaded flag reads as off.
+ * Workspace evaluates this key on the server for web checkout and Billing.
+ * The mobile row remains off while PostHog omits it from client evaluations.
  * The screen reads it; the model only takes `AccountRelease`.
  */
 export const paymentMethodsFeatureFlag = "saved_payment_methods";
