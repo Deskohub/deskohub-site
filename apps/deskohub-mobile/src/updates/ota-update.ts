@@ -25,7 +25,7 @@ export type ReadyUpdate =
  */
 export const updateReloadScreenOptions: Updates.ReloadScreenOptions = {
   backgroundColor: color.navy,
-  fade: true,
+  fade: false,
   spinner: { enabled: false },
 };
 
