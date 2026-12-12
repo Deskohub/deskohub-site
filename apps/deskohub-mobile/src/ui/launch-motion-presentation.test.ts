@@ -1,16 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { loadingDieBox } from "@deskohub/brand-motion/loading-die";
 import {
+  canvasOpening,
   launchDieAnchor,
   launchRevealGeometry,
+  revealAnimation,
 } from "./launch-motion-presentation";
 import { loadingIndicatorLayout } from "./loading-indicator-presentation";
-
-const translate = (transform: string) => {
-  const match = /^translate\(([-\d.]+) ([-\d.]+)\)/.exec(transform);
-  if (!match) throw new Error(`Missing face translation: ${transform}`);
-  return { x: Number(match[1]), y: Number(match[2]) };
-};
 
 describe("launch die geometry", () => {
   test("keeps the native splash mark centered at 120 dp across viewport sizes", () => {
@@ -40,45 +36,55 @@ describe("S5 reveal geometry", () => {
 
     expect(geometry.frame).toBe(0);
     expect(geometry.pieces).toHaveLength(10);
-    expect(geometry.pieces.every((piece) => piece.tear === "")).toBe(true);
-    expect(geometry.pieces.every((piece) => piece.path.length > 0)).toBe(true);
+    expect(
+      canvasOpening(geometry).v.every(([x, y]) => x === 195 && y === 422)
+    ).toBe(true);
+    const animation = revealAnimation(390, 844);
+    expect(animation.layers).toHaveLength(11);
+    expect(animation.op / animation.fr).toBeCloseTo(0.99);
+    expect(JSON.stringify(animation)).not.toContain("null");
   });
 
-  test("cuts curved tears that follow each face and reaches the S4 end time", () => {
-    const geometry = launchRevealGeometry(800, 390, 844);
+  test("cuts a curved opening with one tip at each moving face", () => {
+    const geometry = launchRevealGeometry(500, 390, 844);
+    const opening = canvasOpening(geometry);
+    expect(opening.v).toHaveLength(20);
+    for (const piece of geometry.pieces) {
+      expect(
+        opening.v.some(([x, y]) => Math.hypot(x - piece.x, y - piece.y) < 0.001)
+      ).toBe(true);
+    }
+    for (const [index, [x, y]] of opening.i.entries()) {
+      expect(Math.hypot(x, y)).toBeGreaterThan(0);
+      expect(opening.o[index]).toEqual([-x, -y]);
+    }
+  });
 
-    expect(geometry.pieces).toHaveLength(10);
-    expect(
-      geometry.pieces.every(
-        (piece) => piece.tear.startsWith("M") && piece.tear.includes("Q")
-      )
-    ).toBe(true);
-    expect(
-      geometry.pieces.every(
-        (piece) =>
-          !piece.tear.includes("NaN") &&
-          !piece.transform.includes("NaN") &&
-          piece.path.length > 0
-      )
-    ).toBe(true);
-    expect(launchRevealGeometry(990, 390, 844).frame).toBe(1);
+  test("clears every corner by the end on phones, tablets and landscape", () => {
+    for (const [width, height] of [
+      [390, 844],
+      [360, 900],
+      [840, 1180],
+      [900, 390],
+    ] as const) {
+      const geometry = launchRevealGeometry(990, width, height);
+      expect(geometry.frame).toBe(1);
+      const opening = canvasOpening(geometry);
+      for (const [x, y] of opening.v) {
+        expect(Math.hypot(x - width / 2, y - height / 2)).toBeGreaterThan(
+          Math.hypot(width, height) / 2
+        );
+      }
+    }
   });
 
   test("scales outward travel without scaling the resting mark", () => {
     const compactAnchor = launchDieAnchor(390, 844);
     const largeAnchor = launchDieAnchor(780, 1688);
-    const compactStart = translate(
-      launchRevealGeometry(0, 390, 844).pieces[0]!.transform
-    );
-    const largeStart = translate(
-      launchRevealGeometry(0, 780, 1688).pieces[0]!.transform
-    );
-    const compactEnd = translate(
-      launchRevealGeometry(800, 390, 844).pieces[0]!.transform
-    );
-    const largeEnd = translate(
-      launchRevealGeometry(800, 780, 1688).pieces[0]!.transform
-    );
+    const compactStart = launchRevealGeometry(0, 390, 844).pieces[0]!;
+    const largeStart = launchRevealGeometry(0, 780, 1688).pieces[0]!;
+    const compactEnd = launchRevealGeometry(800, 390, 844).pieces[0]!;
+    const largeEnd = launchRevealGeometry(800, 780, 1688).pieces[0]!;
 
     expect(largeAnchor.scale).toBe(compactAnchor.scale);
     expect(largeEnd.x - largeStart.x).toBeCloseTo(

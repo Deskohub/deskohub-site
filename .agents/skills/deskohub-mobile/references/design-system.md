@@ -73,11 +73,27 @@ shows something none of them draws.
   the offer while focused and the banner stays away; the booking and
   onboarding stack layouts host it for their whole flow, loading and error
   states included. Never list routes.
-- Launch motion lives in `src/updates/launch-motion.tsx`. Match the native
+- Launch motion lives in `src/ui/launch-motion.tsx`. Match the native
   splash at rest, finish the active quick flip before a restart or failure,
   and keep the error die still with only its center face in danger red.
   The tumbling faces tear the navy overlay away from the mounted routes.
   Reduced motion uses a short fade. Web skips the native launch overlay.
+  The native Lottie player interpolates the flight and one even-odd opening.
+  Keep the resting logo visible through composition loading.
+- To profile the reveal, open `deskohub://dev/reveal-benchmark` in the
+  Android development client using the device panel. Let startup settle.
+  From `apps/deskohub-mobile`, reset the app counters with
+  `adb -s <serial> shell dumpsys gfxinfo cz.deskohub.workspace reset`.
+  Press “Run five reveals” and wait for the button to return. Then run
+  `adb -s <serial> shell dumpsys gfxinfo cz.deskohub.workspace framestats | bun scripts/reveal-frames.ts`.
+  Compare the same device, resolution, refresh rate and build mode without
+  recording. Repeat for warm results. The screen measures first React commit
+  to completion and React render cost. Commits are not displayed frames.
+  Android reports whole-run jank (including controls), plus a bounded ring
+  of recent frames for draw recording (DrawStart to SyncQueued) and latency
+  (IntendedVsync to FrameCompleted). Check playback visually in a separate
+  run. A skipped or failed animation can look cheap. This isolates the reveal
+  from route startup and does not measure a cold launch or physical GPU.
 - Loading: `LoadingIndicator` (the logo die) is the only spinner; never
   `ActivityIndicator`.
 - Keyboard: `useKeyboardShown` and `keyboard-viewport.ts`; the focused field
