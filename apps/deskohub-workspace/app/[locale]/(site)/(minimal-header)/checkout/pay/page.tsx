@@ -2,7 +2,7 @@ import { Effect, Layer, Option } from "effect";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { loadCheckoutCards } from "@/features/account/checkout-cards.server";
+import { loadCheckoutCards } from "@/features/account/backend/saved-card.service";
 import {
   CheckoutUnavailableError,
   discountCodeErrorIdQueryParam,

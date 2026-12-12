@@ -11,7 +11,7 @@ import {
   peeking,
   testPeekedStandings,
 } from "./backend/current-customer-account.test-utils";
-import { loadCheckoutCards } from "./checkout-cards.server";
+import { loadCheckoutCards } from "./backend/saved-card.service";
 import { customerAccountIdSchema } from "./customer-account";
 
 describe("saved cards on a reservation Pay link", () => {
