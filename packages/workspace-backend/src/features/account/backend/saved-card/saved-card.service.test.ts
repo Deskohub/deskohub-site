@@ -225,7 +225,11 @@ describe("SavedCardService.startEnrollment", () => {
       resultUrl: `${callbackOrigin}/${locale}/account/billing/cards/return/${input.orderId}`,
       cancelUrl: `${callbackOrigin}/${locale}/account/billing/cards/cancel/${input.orderId}`,
       notificationUrl: `${callbackOrigin}/api/webhooks/nexi/cards`,
-      contractEnrollment: { customerReference, contractType: "CIT" },
+      contract: {
+        action: "CONTRACT_CREATION",
+        customerReference,
+        contractType: "CIT",
+      },
     });
     expect(input.customer).toBeUndefined();
     expect(harness.sections.entries).toEqual([
@@ -241,7 +245,7 @@ describe("SavedCardService.startEnrollment", () => {
 
     const [input] = harness.nexi.calls.createHostedPaymentPage;
     const [token] = harness.nexi.issuedTokens;
-    if (!input?.contractEnrollment || !token) {
+    if (!input?.contract || !token) {
       throw new Error("No enrollment page was requested");
     }
     expect(harness.nexi.calls.sequence).toEqual(["createHostedPaymentPage"]);
@@ -251,7 +255,7 @@ describe("SavedCardService.startEnrollment", () => {
         customerAccountId: accountId,
         orderId: input.orderId,
         providerCustomerId: customerReference,
-        providerContractId: input.contractEnrollment.contractId,
+        providerContractId: input.contract.contractId,
         securityTokenDigest: sha256Hex(token),
         state: "pending",
       }),
@@ -821,7 +825,7 @@ describe("SavedCardService security token privacy", () => {
     await harness.run((service) => service.startEnrollment(accountId, locale));
     const [input] = harness.nexi.calls.createHostedPaymentPage;
     const [token] = harness.nexi.issuedTokens;
-    const contractId = input?.contractEnrollment?.contractId;
+    const contractId = input?.contract?.contractId;
     if (!input || !token || !contractId) {
       throw new Error("No enrollment page was requested");
     }

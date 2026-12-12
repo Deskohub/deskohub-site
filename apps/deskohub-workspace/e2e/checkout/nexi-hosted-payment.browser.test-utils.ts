@@ -10,6 +10,8 @@ import { nexiSandboxTestCard } from "./nexi-sandbox-test-card";
 import type { HostedPaymentPage } from "./payment";
 
 export type HostedScenario = {
+  readonly savedCard?: true;
+  readonly savedCardCvv?: boolean;
   readonly fallback?: boolean;
   readonly continueOutcome?: "reject" | "error" | "failure" | "stall";
   readonly directReturn?: boolean;
@@ -124,6 +126,9 @@ export const hostedPaymentServer = Bun.serve({
           `<iframe title="${field}" src="/field${query}&field=${field}"></iframe>`
       )
       .join("");
+    const savedCardCvvFrame = state.options.savedCardCvv
+      ? `<iframe title="security_code" src="/field${query}&field=security_code"></iframe>`
+      : "";
     const view = url.pathname.split("/").at(-1);
     const heading =
       new Map([
@@ -134,6 +139,10 @@ export const hostedPaymentServer = Bun.serve({
       [
         "card",
         `${frameMarkup}<button data-action="continue">Continue</button>`,
+      ],
+      [
+        "saved",
+        `<h1>Visa ending in 5006</h1>${savedCardCvvFrame}<button data-action="${state.options.savedCardCvv ? "continue" : "pay"}">${state.options.savedCardCvv ? "Continue" : "Pay"}</button>`,
       ],
       ["pay", '<button data-action="pay">Pay</button>'],
       [
@@ -214,7 +223,9 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
           `${hostedOrigin}/reservation/status/synthetic${query}&checkout=true`
         );
       } else {
-        await page.goto(`${hostedOrigin}/hpp/nexi/card${query}`);
+        await page.goto(
+          `${hostedOrigin}/hpp/nexi/${options.savedCard ? "saved" : "card"}${query}`
+        );
       }
       for (const frame of page.frames().slice(1)) {
         await frame
@@ -279,7 +290,9 @@ export const prepareHostedPayment = (id: string, options: HostedScenario) => {
       } = {}
     ) =>
       completeNexiHostedPayment({
-        data: checkoutData,
+        data: state.options.savedCard
+          ? { ...checkoutData, savedCard: true }
+          : checkoutData,
         hostedPaymentPage,
         challengeOutcome: options.challengeOutcome,
         onPaymentAuthorizationRequested: options.onPaymentAuthorizationRequested

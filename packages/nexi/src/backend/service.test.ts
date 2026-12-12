@@ -325,6 +325,7 @@ const hostedPageResponse = () =>
   });
 
 const contractEnrollment = {
+  action: "CONTRACT_CREATION",
   customerReference: nexiCustomerReference("customer-reference"),
   contractId: nexiContractId("contract-1"),
   contractType: "CIT",
@@ -346,7 +347,7 @@ const createEnrollmentPage = (
       resultUrl: "https://example.test/result",
       cancelUrl: "https://example.test/cancel",
       notificationUrl: "https://example.test/webhook",
-      contractEnrollment,
+      contract: contractEnrollment,
       ...overrides,
     });
   });
@@ -380,7 +381,37 @@ const withInstantSleeps = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     return yield* Fiber.join(fiber);
   }).pipe(Effect.provide(TestClock.layer()));
 
-describe("NexiService contract enrollment", () => {
+describe("NexiService hosted card contracts", () => {
+  test("pays the order amount with the selected customer contract", async () => {
+    const fetchMock = mockNexiFetch(hostedPageResponse());
+    const logs = captureLogs();
+    await runWithService(
+      createEnrollmentPage({
+        amount: "4250",
+        customer: {
+          name: "Test buyer",
+          id: nexiCustomerReference("profile-customer"),
+        },
+        contract: { ...contractEnrollment, action: "SUBSEQUENT_PAYMENT" },
+      }).pipe(Effect.provide(logs.layer)),
+      fetchMock
+    );
+    expect(await readJsonBody(firstFetchCall(fetchMock))).toMatchObject({
+      order: { amount: "4250", customerId: "customer-reference" },
+      paymentSession: {
+        amount: "4250",
+        actionType: "PAY",
+        recurrence: {
+          action: "SUBSEQUENT_PAYMENT",
+          contractId: "contract-1",
+          contractType: "CIT",
+        },
+      },
+    });
+    expect(logs.lines.join(" ")).not.toContain("contract-1");
+    expect(logs.lines.join(" ")).not.toContain("customer-reference");
+  });
+
   test("verifies the card and creates the contract for the customer reference", async () => {
     const fetchMock = mockNexiFetch(hostedPageResponse());
     const logs = captureLogs();

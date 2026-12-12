@@ -89,6 +89,7 @@ export const requireProviderSessionRowAfterRedirect = (
   orderId: WorkspaceReservationId,
   options: {
     readonly onRow?: (row: CheckoutRow) => void;
+    readonly savedCard?: boolean | undefined;
     readonly paymentProvider: E2EPaymentProvider;
     readonly timeoutMs: number;
   }
@@ -125,6 +126,7 @@ export const waitForProviderSessionRowAfterRedirect = (
     readonly initialIntervalMs?: number;
     readonly intervalMs: number;
     readonly onRow?: (row: CheckoutRow) => void;
+    readonly savedCard?: boolean | undefined;
     readonly timeoutMs: number;
   }
 ): Effect.Effect<ProviderSessionRow, WorkspaceE2EError> => {
@@ -139,7 +141,9 @@ export const waitForProviderSessionRowAfterRedirect = (
             })
           : Effect.void
       ),
-      Effect.map((row) => (isProviderSessionRow(row) ? row : undefined))
+      Effect.map((row) =>
+        isProviderSessionRow(row, options.savedCard) ? row : undefined
+      )
     ),
     {
       initialIntervalMs: options.initialIntervalMs,
@@ -154,7 +158,7 @@ export const waitForProviderSessionRowAfterRedirect = (
         : new WorkspaceE2EError({
             cause: error,
             diagnosticCode:
-              getProviderSessionRowDiagnosticCode(lastRow) ??
+              getProviderSessionRowDiagnosticCode(lastRow, options.savedCard) ??
               "provider_session_reservation_missing_after_redirect",
             message:
               "Provider session row did not satisfy the hosted redirect persistence invariant.",
@@ -165,8 +169,16 @@ export const waitForProviderSessionRowAfterRedirect = (
   );
 };
 
+// A saved-card URL is handed directly to the author and must never be
+// available for reopening via a shared Pay link or a reservation recipient.
+const hasExpectedPaymentPage = (row: CheckoutRow, savedCard = false) =>
+  savedCard
+    ? row.provider === "nexi" && row.provider_redirect_url === null
+    : Boolean(row.provider_redirect_url);
+
 export const getProviderSessionRowDiagnosticCode = (
-  row: CheckoutRow | undefined
+  row: CheckoutRow | undefined,
+  savedCard = false
 ): WorkspaceE2EDiagnosticCode | undefined => {
   if (!row) return "provider_session_reservation_missing_after_redirect";
   if (!row.payment_attempt_id) {
@@ -177,7 +189,7 @@ export const getProviderSessionRowDiagnosticCode = (
     !row.security_token ||
     row.amount_value === null ||
     !row.currency ||
-    !row.provider_redirect_url
+    !hasExpectedPaymentPage(row, savedCard)
   ) {
     return "provider_session_fields_missing_after_redirect";
   }
@@ -189,7 +201,6 @@ type ProviderSessionRow = CheckoutRow & {
   readonly currency: string;
   readonly payment_attempt_id: NonNullable<CheckoutRow["payment_attempt_id"]>;
   readonly provider_order_id: NonNullable<CheckoutRow["provider_order_id"]>;
-  readonly provider_redirect_url: string;
   readonly security_token: string;
 };
 
@@ -198,9 +209,11 @@ export type HostedProviderSessionRow = ProviderSessionRow & {
 };
 
 const isProviderSessionRow = (
-  row: CheckoutRow | undefined
+  row: CheckoutRow | undefined,
+  savedCard = false
 ): row is ProviderSessionRow =>
-  row !== undefined && getProviderSessionRowDiagnosticCode(row) === undefined;
+  row !== undefined &&
+  getProviderSessionRowDiagnosticCode(row, savedCard) === undefined;
 
 export const replayPaymentWebhook = (
   config: WorkspaceE2EConfig,
@@ -1600,7 +1613,10 @@ const assertPostgresRow = (
       row.currency === config.expectedCurrency,
       `expected ${config.expectedCurrency} currency`
     );
-    assert(row.provider_redirect_url, "provider redirect URL missing");
+    assert(
+      hasExpectedPaymentPage(row, data.savedCard),
+      "unexpected provider redirect URL persistence"
+    );
     assert(row.last_webhook_event_id, "last webhook event id missing");
     assert(
       row.last_provider_operation_id,

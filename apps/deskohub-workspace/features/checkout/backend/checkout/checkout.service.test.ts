@@ -16,6 +16,8 @@ import {
 } from "@deskohub/dotypos";
 import { ExternalAPIError, NetworkError, NexiService } from "@deskohub/nexi";
 import { testEmailAddress } from "@deskohub/test-email";
+import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
+import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
 import { getCheckoutSubmitDeadline } from "@deskohub/workspace-backend/features/checkout/backend/checkout/checkout-submit-deadline";
 import type { IWorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import {
@@ -40,6 +42,7 @@ import { TestClock } from "effect/testing";
 import {
   type CustomerAccountSectionsFixture,
   makeCustomerAccountSections,
+  sectionAccountId,
 } from "@/features/account/backend/customer-account-sections.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { makeAccountingDocumentSnapshot } from "@/features/accounting/accounting-document-snapshot";
@@ -647,6 +650,8 @@ type CheckoutHarnessOptions = {
   readonly connectionFallback?: boolean;
   readonly run?: Mock<ReservationFulfillment["Service"]["run"]>;
   readonly accountAuthority?: CustomerAccountSectionsFixture;
+  readonly savedCardId?: string;
+  readonly findContract?: SavedCardContractRepository["Service"]["findContract"];
   readonly returnTarget?: PaymentReturnTarget;
   readonly resumePayment?: "card" | "qr";
   readonly concurrentCardAdmission?: boolean;
@@ -913,6 +918,7 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
       legalConsent: options.legalConsent ?? true,
       earlyPerformanceConsent: options.earlyPerformanceConsent ?? true,
       ...(options.returnTarget && { returnTarget: options.returnTarget }),
+      ...(options.savedCardId && { savedCardId: options.savedCardId }),
     };
     if (options.resumePayment) {
       return yield* service.resumeReservationPayment(
@@ -937,6 +943,11 @@ const createCheckoutHarness = async (options: CheckoutHarnessOptions) => {
         Layer.provide(
           Layer.mergeAll(
             accountAuthority.layer,
+            Layer.mock(SavedCardContractRepository, {
+              findContract:
+                options.findContract ??
+                (() => Effect.die("unexpected contract lookup")),
+            }),
             CheckoutPricingServiceMock(paymentPricing),
             Layer.mock(DotyposService, dotypos),
             Layer.effect(
@@ -4039,6 +4050,112 @@ describe("CheckoutService", () => {
       PayState.open(freshToken ?? "").pipe(Effect.provide(TestSealedStateKeys))
     );
     expect(freshState.requestedDiscountCode).toBe(requestedCode);
+  });
+
+  describe("payment with a saved card", () => {
+    const orderId = "0198c1a2-99b1-754d-8a98-8177431f4513";
+    const savedCardId = "dhcheckout1234";
+    const reservationOverrides = { authorAccountId: sectionAccountId };
+    const reference = getSavedCardCustomerReference(sectionAccountId);
+    const contract =
+      (
+        state: "active" | "removed"
+      ): SavedCardContractRepository["Service"]["findContract"] =>
+      ({ customerAccountId, providerContractId }) =>
+        Effect.succeed({
+          id: "card-row",
+          customerAccountId,
+          providerContractId,
+          providerCustomerId: reference,
+          displayCircuit: "VISA",
+          displaySuffix: "1234",
+          state,
+          createdAt: testInstant(),
+          updatedAt: testInstant(),
+        });
+
+    test("binds the author's active card under lock and keeps its page out of shared links", async () => {
+      const lockProbe = { held: false };
+      const findContract = mock<
+        SavedCardContractRepository["Service"]["findContract"]
+      >((key) => {
+        expect(lockProbe.held).toBe(true);
+        return contract("active")(key);
+      });
+      const harness = await createCheckoutHarness({
+        orderId,
+        savedCardId,
+        reservationOverrides,
+        accountAuthority: { session: {}, lockProbe },
+        findContract,
+        startPayment: {
+          method: "card",
+          fio: { accountKey: "receiving-account" },
+        },
+      });
+      expect(await Effect.runPromise(harness.effect)).toMatchObject({
+        status: "redirect",
+        redirectUrl: "https://payments.example/hosted",
+      });
+      expect(findContract).toHaveBeenCalledWith({
+        customerAccountId: sectionAccountId,
+        providerContractId: savedCardId,
+      });
+      expect(harness.createHostedPaymentPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contract: {
+            action: "SUBSEQUENT_PAYMENT",
+            contractId: savedCardId,
+            contractType: "CIT",
+            customerReference: reference,
+          },
+        })
+      );
+      expect(harness.attachHostedPaymentPage).toHaveBeenCalledWith(
+        expect.objectContaining({ providerRedirectUrl: null })
+      );
+    });
+
+    test.each([
+      ["signed out", { accountAuthority: { session: null } }],
+      [
+        "another author's link",
+        {
+          reservationOverrides: {
+            authorAccountId: customerAccountIdSchema.make("another-author"),
+          },
+        },
+      ],
+      [
+        "deleted account",
+        {
+          accountAuthority: {
+            session: {},
+            activityState: "deletion-requested",
+          },
+        },
+      ],
+      ["unknown card", { findContract: () => Effect.succeed(null) }],
+      ["removed card", { findContract: contract("removed") }],
+      ["QR transfer", { startPayment: { method: "qr" } }],
+    ] as const)(
+      "refuses %s before recording evidence or starting payment",
+      async (_reason, overrides) => {
+        const harness = await createCheckoutHarness({
+          orderId,
+          savedCardId,
+          reservationOverrides,
+          accountAuthority: { session: {} },
+          ...overrides,
+        });
+        expect(
+          await Effect.runPromise(Effect.flip(harness.effect))
+        ).toMatchObject({ code: "checkout_failed" });
+        expect(harness.recordLegalEvidence).not.toHaveBeenCalled();
+        expect(harness.createPendingProviderAttempt).not.toHaveBeenCalled();
+        expect(harness.createHostedPaymentPage).not.toHaveBeenCalled();
+      }
+    );
   });
 
   test("starts its author's checkout after the session ended without consulting account activity", async () => {

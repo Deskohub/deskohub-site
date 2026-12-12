@@ -402,7 +402,7 @@ describe("flow selection planning", () => {
     });
 
     const accountOnly = resolveWorkspaceE2EFlowSelection("account");
-    expect(needsWorkspaceE2ECheckoutPreparation(accountOnly)).toBe(false);
+    expect(needsWorkspaceE2ECheckoutPreparation(accountOnly)).toBe(true);
     expect(selectedWorkspaceE2ECheckoutProjects(accountOnly)).toEqual([
       "account-auth",
       "checkout-cases",

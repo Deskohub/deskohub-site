@@ -1,5 +1,6 @@
 import { Effect, Exit, Scope } from "effect";
 import { runUntracedE2EEffect } from "../effect-edge";
+import { workspaceE2EError } from "../errors";
 import { isWorkspaceE2ECaseSelected } from "../flows";
 import {
   isWorkspaceE2ENightlyCaseId,
@@ -114,16 +115,6 @@ export const registerWorkspaceE2ECases = (
                 runId,
               });
             }
-            if (caseId === savedPaymentCardCaseId) {
-              const { makeSavedPaymentCardCase } = yield* Effect.promise(
-                () => import("../cases/saved-payment-card")
-              );
-              const { runId } = runPlan.runContext;
-              return makeSavedPaymentCardCase({
-                environment,
-                runId,
-              });
-            }
             const { preparation } = runPlan;
             const cases = preparation
               ? yield* makeWorkspaceE2ECases({
@@ -135,6 +126,28 @@ export const registerWorkspaceE2ECases = (
                   traceConstruction: false,
                 })
               : makePublicSiteWorkspaceE2ECases(config);
+            if (caseId === savedPaymentCardCaseId) {
+              const { makeSavedPaymentCardCase, availableSavedCardDate } =
+                yield* Effect.promise(
+                  () => import("../cases/saved-payment-card")
+                );
+              const { runId } = runPlan.runContext;
+              const checkoutDate = availableSavedCardDate(
+                preparation?.discounts.availableBasicDates ?? [],
+                cases
+              );
+              if (!checkoutDate) {
+                return yield* workspaceE2EError(
+                  "Saved-card payment date was not planned",
+                  { operation: "plan saved-card payment case" }
+                );
+              }
+              return makeSavedPaymentCardCase({
+                checkoutDate,
+                environment,
+                runId,
+              });
+            }
             return cases.find((testCase) => testCase.id === caseId);
           })
         );

@@ -87,6 +87,37 @@ const expectFailure = (
 };
 const actions = ["continue", "pay", "challenge", "return"];
 
+for (const withCvv of [false, true]) {
+  browserTest(
+    withCvv
+      ? "pays with a saved card after asking only for its CVV"
+      : "pays with a saved card without entering card data",
+    async () => {
+      const result = await exercise(withCvv ? "saved-card-cvv" : "saved-card", {
+        savedCard: true,
+        savedCardCvv: withCvv,
+      });
+      expectSuccess(result);
+      expect([...result.state.fields.keys()].sort()).toEqual(
+        withCvv ? ["security_code"] : []
+      );
+      if (withCvv) {
+        expect(result.state.fields.get("security_code")).toEqual({
+          nonempty: true,
+          typed: false,
+          correct: true,
+        });
+      }
+      expect(result.state.actions).toEqual(
+        withCvv
+          ? ["continue", "pay", "challenge", "return"]
+          : ["pay", "challenge", "return"]
+      );
+    },
+    60_000
+  );
+}
+
 browserTest(
   "fills each card field iframe and returns in the same tab exactly once",
   async () => {

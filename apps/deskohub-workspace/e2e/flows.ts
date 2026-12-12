@@ -126,6 +126,8 @@ const checkoutPreparationFlows: ReadonlySet<WorkspaceE2EFlowId> =
     "discounts",
     "referrals",
     "agent-booking",
+    // The account flow's saved-card case finishes with a paid cowork checkout.
+    "account",
   ]);
 
 /**

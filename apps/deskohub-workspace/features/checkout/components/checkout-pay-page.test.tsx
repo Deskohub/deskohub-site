@@ -330,6 +330,197 @@ describe("CheckoutPayPage payment navigation", () => {
     expect(openPaymentWindow).not.toHaveBeenCalled();
   });
 
+  test.each(["en-US", "cs-CZ"] as const)(
+    "offers accessible saved-card choices in %s and defaults to a new card",
+    async (locale) => {
+      const { CheckoutPayPage } = await import("./checkout-pay-page");
+      const execute = mock<WorkspaceActionExecute>();
+      workspaceUseAction.mockReturnValue({
+        execute,
+        isExecuting: false,
+        result: {},
+      });
+      const card = {
+        contractId: "dhcard001",
+        circuit: "VISA",
+        suffix: "4242",
+      } as const;
+      const quote = buildCoworkReservationQuote({
+        entryTier: "basic",
+        coffee: false,
+      });
+      const view = render(
+        <CheckoutPayPage
+          locale={locale}
+          payStateToken="signed-summary"
+          savedCards={[card]}
+          summary={quote.summary}
+          variant="pay"
+        />
+      );
+
+      const newCard = view.getByRole("radio", {
+        name: m.checkoutPayNewCard({}, { locale }),
+      });
+      const savedCardLabel = m.accountSavedCardDisplayWithSuffix(
+        { circuit: "Visa", suffix: card.suffix },
+        { locale }
+      );
+      const savedCard = view.getByRole("radio", { name: savedCardLabel });
+      expect(newCard).toHaveProperty("checked", true);
+      expect(savedCard).toHaveProperty("checked", false);
+      expect(savedCard.getAttribute("data-slot")).toBe("checkout-saved-card");
+      expect(savedCard.getAttribute("value")).toBeNull();
+      expect(view.container.innerHTML).not.toContain(card.contractId);
+
+      fireEvent.click(savedCard);
+      expect(savedCard).toHaveProperty("checked", true);
+      expect(newCard).toHaveProperty("checked", false);
+      fireEvent.click(view.getByRole("checkbox"));
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.checkoutPayOrderAndPayAmountButton(
+            { amount: formatMoney(quote.summary.total, locale) },
+            { locale }
+          ),
+        })
+      );
+      expect(execute).toHaveBeenCalledWith({
+        locale,
+        payStateToken: "signed-summary",
+        legalConsent: true,
+        savedCardId: card.contractId,
+        earlyPerformanceConsent: true,
+      });
+    }
+  );
+
+  test("drops a saved-card choice when the available card list changes", async () => {
+    const { CheckoutPayPage } = await import("./checkout-pay-page");
+    const execute = mock<WorkspaceActionExecute>();
+    workspaceUseAction.mockReturnValue({
+      execute,
+      isExecuting: false,
+      result: {},
+    });
+    const quote = buildCoworkReservationQuote({
+      entryTier: "basic",
+      coffee: false,
+    });
+    const view = render(
+      <CheckoutPayPage
+        locale="en-US"
+        payStateToken="signed-summary"
+        savedCards={[
+          { contractId: "dhcard001", circuit: "VISA", suffix: "4242" },
+        ]}
+        summary={quote.summary}
+        variant="pay"
+      />
+    );
+    fireEvent.click(
+      view.getByRole("radio", { name: /Visa card ending in 4242/ })
+    );
+
+    view.rerender(
+      <CheckoutPayPage
+        locale="en-US"
+        payStateToken="signed-summary"
+        savedCards={[
+          { contractId: "dhcard002", circuit: "MC", suffix: "1111" },
+        ]}
+        summary={quote.summary}
+        variant="pay"
+      />
+    );
+    expect(
+      view.getByRole("radio", {
+        name: m.checkoutPayNewCard({}, { locale: "en-US" }),
+      })
+    ).toHaveProperty("checked", true);
+    fireEvent.click(view.getByRole("checkbox"));
+    fireEvent.click(
+      view.getByRole("button", {
+        name: m.checkoutPayOrderAndPayAmountButton(
+          { amount: formatMoney(quote.summary.total, "en-US") },
+          { locale: "en-US" }
+        ),
+      })
+    );
+    expect(execute).toHaveBeenCalledWith({
+      locale: "en-US",
+      payStateToken: "signed-summary",
+      legalConsent: true,
+      earlyPerformanceConsent: true,
+    });
+  });
+
+  test("does not send a saved-card choice with QR payment", async () => {
+    const { CheckoutPayPage } = await import("./checkout-pay-page");
+    const execute = mock<WorkspaceActionExecute>();
+    workspaceUseAction.mockReturnValue({
+      execute,
+      isExecuting: false,
+      result: {},
+    });
+    const quote = buildCoworkReservationQuote({
+      entryTier: "basic",
+      coffee: false,
+    });
+    const view = render(
+      <CheckoutPayPage
+        locale="en-US"
+        payStateToken="signed-summary"
+        savedCards={[
+          { contractId: "dhcard001", circuit: "VISA", suffix: "4242" },
+        ]}
+        startPaymentAction={mock(async () => ({}))}
+        summary={quote.summary}
+        variant="pay"
+      />
+    );
+    fireEvent.click(
+      view.getByRole("radio", { name: /Visa card ending in 4242/ })
+    );
+    fireEvent.click(view.getByRole("checkbox"));
+    fireEvent.click(view.getByRole("button", { name: "Pay by QR" }));
+    expect(execute).toHaveBeenCalledWith({
+      locale: "en-US",
+      payStateToken: "signed-summary",
+      legalConsent: true,
+      earlyPerformanceConsent: true,
+      method: "qr",
+    });
+  });
+
+  test("disables saved-card choices while payment is being submitted", async () => {
+    const { CheckoutPayPage } = await import("./checkout-pay-page");
+    workspaceUseAction.mockReturnValue({
+      execute: mock<WorkspaceActionExecute>(),
+      isExecuting: true,
+      result: {},
+    });
+    const quote = buildCoworkReservationQuote({
+      entryTier: "basic",
+      coffee: false,
+    });
+    const view = render(
+      <CheckoutPayPage
+        locale="en-US"
+        payStateToken="signed-summary"
+        savedCards={[
+          { contractId: "dhcard001", circuit: "VISA", suffix: "4242" },
+        ]}
+        summary={quote.summary}
+        variant="pay"
+      />
+    );
+
+    expect(
+      view.getByRole("radio", { name: /Visa card ending in 4242/ })
+    ).toHaveProperty("disabled", true);
+  });
+
   test.each([false, true])(
     "shows the Entry pack Pay path with coffee selected: %s",
     async (coffee) => {

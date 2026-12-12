@@ -101,11 +101,11 @@ const getPaymentOutcomeLogAnnotations = (input: VerifyPaymentOutcomeInput) => ({
 });
 
 /**
- * The customer Nexi binds the order to. An enrollment binds its contract to
+ * The customer Nexi binds the order to. A card contract belongs to
  * the customer the caller lists contracts by, over the cardholder profile.
  */
 const getHostedPaymentCustomerId = (input: CreateHostedPaymentPageInput) =>
-  input.contractEnrollment?.customerReference ?? input.customer?.id;
+  input.contract?.customerReference ?? input.customer?.id;
 
 const getHostedPaymentPageLogAnnotations = (
   input: CreateHostedPaymentPageInput
@@ -118,7 +118,7 @@ const getHostedPaymentPageLogAnnotations = (
   hasCustomerId: Boolean(getHostedPaymentCustomerId(input)),
   hasCustomerEmail: Boolean(input.customer?.email),
   hasCustomerPhone: Boolean(input.customer?.mobilePhone),
-  hasContractEnrollment: Boolean(input.contractEnrollment),
+  hasContractEnrollment: input.contract?.action === "CONTRACT_CREATION",
 });
 
 const makeNexiService = Effect.gen(function* () {
@@ -159,14 +159,15 @@ const makeNexiService = Effect.gen(function* () {
           notificationUrl: input.notificationUrl,
           paymentService: DEFAULT_PAYMENT_SERVICE,
           captureType: DEFAULT_CAPTURE_TYPE,
-          actionType: input.contractEnrollment
-            ? CONTRACT_ENROLLMENT_ACTION_TYPE
-            : DEFAULT_ACTION_TYPE,
-          ...(input.contractEnrollment && {
+          actionType:
+            input.contract?.action === "CONTRACT_CREATION"
+              ? CONTRACT_ENROLLMENT_ACTION_TYPE
+              : DEFAULT_ACTION_TYPE,
+          ...(input.contract && {
             recurrence: {
-              action: "CONTRACT_CREATION",
-              contractId: input.contractEnrollment.contractId,
-              contractType: input.contractEnrollment.contractType,
+              action: input.contract.action,
+              contractId: input.contract.contractId,
+              contractType: input.contract.contractType,
             },
           }),
         },

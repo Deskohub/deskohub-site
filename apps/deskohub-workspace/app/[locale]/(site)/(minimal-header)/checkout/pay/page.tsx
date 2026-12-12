@@ -2,6 +2,7 @@ import { Effect, Layer, Option } from "effect";
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { loadCheckoutCards } from "@/features/account/checkout-cards.server";
 import {
   CheckoutUnavailableError,
   discountCodeErrorIdQueryParam,
@@ -26,6 +27,7 @@ import {
 } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
 import { getPublicReservationPaymentAccount } from "@/features/checkout/backend/checkout/public-reservation-payment-account";
 import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
+import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment/payment-provider-selection";
 import {
   checkoutReferralAppliedQueryParam,
   hasCheckoutReferralAppliedNotice,
@@ -251,8 +253,22 @@ async function CheckoutPayContent({
       runWorkspaceEffect("checkout.pay.payment-methods")
     ));
 
+  const savedCards =
+    reservation.authorAccountId &&
+    !reservation.agentClientId &&
+    !state.changedKeys &&
+    total.value > 0 &&
+    (!reservation.activePaymentAttemptId ||
+      payableCheckout.checkout.retriedAttempt) &&
+    (await checkoutPaymentProviderMode.pipe(
+      runWorkspaceEffect("checkout.pay.provider")
+    )) !== "mock"
+      ? await loadCheckoutCards(reservation.authorAccountId)
+      : [];
+
   return runWithRequestLocale(() =>
     renderCheckoutPay({
+      savedCards,
       locale,
       offersQrPayment,
       payableCheckout,
@@ -265,6 +281,7 @@ async function CheckoutPayContent({
 }
 
 type CheckoutPayRenderInput = {
+  readonly savedCards: Awaited<ReturnType<typeof loadCheckoutCards>>;
   readonly locale: Locale;
   readonly offersQrPayment: boolean;
   readonly payableCheckout: PayableCheckoutPage;
@@ -345,6 +362,7 @@ function renderCheckoutPay(input: CheckoutPayRenderInput) {
             },
           }
         }
+        savedCards={input.savedCards}
         startPaymentAction={
           input.offersQrPayment ? submitReservation : undefined
         }

@@ -832,6 +832,8 @@
   "checkoutPayOrderAndPayAmountButton": "Đặt và thanh toán ({amount})",
   "checkoutPayMethodsTitle": "Đặt và thanh toán",
   "checkoutPayByCard": "Thanh toán bằng thẻ",
+  "checkoutPayCardChoiceLegend": "Chọn thẻ để thanh toán",
+  "checkoutPayNewCard": "Dùng thẻ mới",
   "checkoutPayByQr": "Thanh toán bằng mã QR",
   "checkoutPayMethodQr": "Chuyển khoản qua mã QR",
   "checkoutQrInstructions": "Quét mã QR trong ứng dụng ngân hàng hoặc dùng thông tin bên dưới. Bạn chỉ cần thanh toán một lần.",

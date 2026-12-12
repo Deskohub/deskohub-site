@@ -13,6 +13,7 @@ interface SubmitReservationInput {
   readonly payStateToken: string;
   readonly legalConsent?: boolean;
   readonly earlyPerformanceConsent?: boolean;
+  readonly savedCardId?: string;
   readonly method?: "card" | "qr";
 }
 
@@ -29,6 +30,9 @@ export const submitReservation = Effect.fn("submitWorkspaceReservation")(
     yield* Effect.annotateLogsScoped({ locale });
     const service = yield* CheckoutService;
     const payment = {
+      ...(input.savedCardId !== undefined && {
+        savedCardId: input.savedCardId,
+      }),
       payStateToken: input.payStateToken,
       legalConsent: input.legalConsent,
       earlyPerformanceConsent: input.earlyPerformanceConsent,

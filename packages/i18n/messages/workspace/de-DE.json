@@ -837,6 +837,8 @@
   "checkoutPayOrderAndPayAmountButton": "Zahlungspflichtig bestellen",
   "checkoutPayMethodsTitle": "Bestellen und bezahlen",
   "checkoutPayByCard": "Zahlungspflichtig per Karte bestellen",
+  "checkoutPayCardChoiceLegend": "Zahlungskarte zum Bezahlen auswählen",
+  "checkoutPayNewCard": "Eine neue Zahlungskarte verwenden",
   "checkoutPayByQr": "Zahlungspflichtig per QR-Code bestellen",
   "checkoutPayMethodQr": "QR-Überweisung",
   "checkoutQrInstructions": "Scanne den QR-Code in deiner Banking-App oder verwende die Angaben unten. Bezahle nur einmal.",

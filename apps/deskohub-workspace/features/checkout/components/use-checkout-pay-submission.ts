@@ -67,11 +67,13 @@ export function useCheckoutPaySubmission({
   earlyPerformanceRequestRequired,
   locale,
   payStateToken,
+  savedCardId,
   startPaymentAction,
 }: {
   readonly earlyPerformanceRequestRequired: boolean;
   readonly locale: Locale;
   readonly payStateToken: string | undefined;
+  readonly savedCardId?: string;
   readonly startPaymentAction?: StartCheckoutPaymentAction;
 }) {
   const router = useRouter();
@@ -129,6 +131,7 @@ export function useCheckoutPaySubmission({
       payStateToken,
       legalConsent,
       ...(startPaymentAction && { method }),
+      ...(method === "card" && savedCardId && { savedCardId }),
     };
     execute(
       earlyPerformanceRequestRequired

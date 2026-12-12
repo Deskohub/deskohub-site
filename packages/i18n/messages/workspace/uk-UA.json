@@ -847,6 +847,8 @@
   "checkoutPayOrderAndPayAmountButton": "Замовити й оплатити {amount}",
   "checkoutPayMethodsTitle": "Замовити й оплатити",
   "checkoutPayByCard": "Оплатити карткою",
+  "checkoutPayCardChoiceLegend": "Виберіть картку для оплати",
+  "checkoutPayNewCard": "Використати нову картку",
   "checkoutPayByQr": "Оплатити за QR-кодом",
   "checkoutPayMethodQr": "Переказ за QR-кодом",
   "checkoutQrInstructions": "Відскануйте QR-код у банківському застосунку або скористайтеся реквізитами нижче. Сплатіть лише один раз.",

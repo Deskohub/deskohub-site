@@ -837,6 +837,8 @@
   "checkoutPayOrderAndPayAmountButton": "ऑर्डर करें और {amount} का भुगतान करें",
   "checkoutPayMethodsTitle": "ऑर्डर करें और भुगतान करें",
   "checkoutPayByCard": "कार्ड से भुगतान करें",
+  "checkoutPayCardChoiceLegend": "भुगतान के लिए कार्ड चुनें",
+  "checkoutPayNewCard": "नया कार्ड इस्तेमाल करें",
   "checkoutPayByQr": "QR कोड से भुगतान करें",
   "checkoutPayMethodQr": "QR कोड से बैंक ट्रांसफ़र",
   "checkoutQrInstructions": "अपने बैंकिंग ऐप में QR कोड स्कैन करें या नीचे दी गई जानकारी का इस्तेमाल करें। सिर्फ़ एक बार भुगतान करें।",

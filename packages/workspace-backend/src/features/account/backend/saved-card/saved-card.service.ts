@@ -594,6 +594,7 @@ const makeSavedCardService = Effect.gen(function* () {
           }
           const orderId = newOrderId();
           const contractEnrollment = {
+            action: "CONTRACT_CREATION" as const,
             customerReference: getSavedCardCustomerReference(accountId),
             contractId: newContractId(),
             contractType: "CIT" as const,
@@ -612,7 +613,7 @@ const makeSavedCardService = Effect.gen(function* () {
               currency,
               locale,
               ...urls,
-              contractEnrollment,
+              contract: contractEnrollment,
             })
             .pipe(Effect.mapError(fromHostedPageFailure));
           yield* stored(

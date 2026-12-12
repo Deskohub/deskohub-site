@@ -211,7 +211,7 @@ export interface IPaymentLifecycleRepository {
   readonly attachProviderSession: (input: {
     readonly id: PaymentAttemptId;
     readonly securityToken: string;
-    readonly providerRedirectUrl: string;
+    readonly providerRedirectUrl: string | null;
   }) => Effect.Effect<
     PaymentAttempt,
     EffectDrizzleQueryError | PaymentLifecycleStateError

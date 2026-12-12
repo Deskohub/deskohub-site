@@ -108,6 +108,8 @@ export type CheckoutData = {
   readonly name: string;
   readonly orderIdHint: string;
   readonly phone: string;
+  /** Checkout pays with a tokenized card enrolled by this same account case. */
+  readonly savedCard?: true;
 };
 
 export type CheckoutFlow = {

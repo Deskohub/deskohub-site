@@ -837,6 +837,8 @@
   "checkoutPayOrderAndPayAmountButton": "Order and pay {amount}",
   "checkoutPayMethodsTitle": "Order and pay",
   "checkoutPayByCard": "Pay by card",
+  "checkoutPayCardChoiceLegend": "Choose a card to pay with",
+  "checkoutPayNewCard": "Use a new card",
   "checkoutPayByQr": "Pay by QR",
   "checkoutPayMethodQr": "QR bank transfer",
   "checkoutQrInstructions": "Scan the QR code in your banking app or use the details below. Pay only once.",

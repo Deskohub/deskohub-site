@@ -1,3 +1,4 @@
+import { SavedCardContractRepository } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-contract.repository";
 import {
   CheckoutService as BackendCheckoutService,
   makeCheckoutServiceLayer,
@@ -43,6 +44,7 @@ export class CheckoutService extends BackendCheckoutService {
   static Live = checkoutService.pipe(
     Layer.provide(CoworkPassesReleaseGateForRun),
     Layer.provide(CustomerAccountSections.Live),
+    Layer.provide(SavedCardContractRepository.Default),
     Layer.provide(payableCheckoutFromReservations),
     Layer.provide(LegalEvidenceEventRepository.Default),
     Layer.provide(CheckoutAnalytics.Live),

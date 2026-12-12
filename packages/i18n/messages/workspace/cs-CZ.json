@@ -842,6 +842,8 @@
   "checkoutPayOrderAndPayAmountButton": "Objednat a zaplatit {amount}",
   "checkoutPayMethodsTitle": "Objednat a zaplatit",
   "checkoutPayByCard": "Zaplatit kartou",
+  "checkoutPayCardChoiceLegend": "Vyber kartu k platbě",
+  "checkoutPayNewCard": "Použít novou kartu",
   "checkoutPayByQr": "Zaplatit QR kódem",
   "checkoutPayMethodQr": "QR platbou",
   "checkoutQrInstructions": "Naskenujte QR kód v bankovní aplikaci nebo použijte údaje níže. Platbu proveďte pouze jednou.",
