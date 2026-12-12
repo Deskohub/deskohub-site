@@ -8,7 +8,7 @@ import {
 import { env } from "@/env";
 
 /** Floors in this deployment. Both default to zero in the environment schema. */
-export const mobileCompatibilityFloors: MobileCompatibilityFloors = {
+const mobileCompatibilityFloors: MobileCompatibilityFloors = {
   minSupportedVersionCode: env.MOBILE_MIN_SUPPORTED_VERSION_CODE,
   minSupportedJsApiVersion: env.MOBILE_MIN_SUPPORTED_JS_API_VERSION,
 };
