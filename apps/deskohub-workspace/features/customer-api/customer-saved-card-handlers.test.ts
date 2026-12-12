@@ -2,13 +2,24 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, describe, expect, test } from "bun:test";
 import { NexiOrderIdSchema } from "@deskohub/nexi";
+import {
+  cardContract,
+  makeHarness,
+  seedEnrollment,
+  verificationOrder,
+} from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service.test-utils";
+import { getSavedCardCustomerReference } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card-customer-reference";
 import { Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
 import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import { SavedCardService } from "@/features/account/backend/saved-card.service";
+import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import {
+  answerInEachReleaseCohort,
   type CustomerApiCall,
   customerApiRequest,
+  expectEachCohortAnsweredAlone,
+  inReleaseCohort,
   linkedAccountServices,
   makeCustomerApiTestServer,
   testCustomerEndpointGuards,
@@ -94,6 +105,85 @@ describe("GET /account/saved-cards", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ enabled: true, cards: [card] });
     expect(listCalls).toEqual([testLinkedAccount.accountId]);
+  });
+
+  test("answers overlapping reads as their own saved-card release cohort decides", async () => {
+    expectEachCohortAnsweredAlone(
+      await answerInEachReleaseCohort({
+        serve: (featureFlags) =>
+          makeCustomerApiTestServer({
+            services: { ...linkedAccountServices, savedCards: savedCards() },
+            savedPaymentMethodsRelease: releaseGateForRunOverFlags(
+              SavedPaymentMethodsReleaseGate,
+              featureFlags
+            ),
+          }),
+        send: (cohort) => customerApiRequest(inReleaseCohort(getCards, cohort)),
+      })
+    );
+  });
+
+  test("answers overlapping enrollment and removal requests by their own release cohort", async () => {
+    for (const call of [startEnrollment, removeCard]) {
+      expectEachCohortAnsweredAlone(
+        await answerInEachReleaseCohort({
+          serve: (featureFlags) =>
+            makeCustomerApiTestServer({
+              services: { ...linkedAccountServices, savedCards: savedCards() },
+              savedPaymentMethodsRelease: releaseGateForRunOverFlags(
+                SavedPaymentMethodsReleaseGate,
+                featureFlags
+              ),
+            }),
+          send: (cohort) => customerApiRequest(inReleaseCohort(call, cohort)),
+        })
+      );
+    }
+  });
+
+  test("finishes provider reconciliation when a saved-card read disconnects", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const harness = makeHarness();
+    const enrollment = seedEnrollment(harness.repository, {
+      orderId,
+      providerContractId: "dh123456789abc",
+      customerAccountId: testLinkedAccount.accountId,
+      providerCustomerId: getSavedCardCustomerReference(
+        testLinkedAccount.accountId
+      ),
+    });
+    harness.nexi.orders.set(
+      enrollment.orderId,
+      verificationOrder(enrollment.orderId, "AUTHORIZED")
+    );
+    harness.nexi.contracts = [cardContract(enrollment.providerContractId)];
+    harness.nexi.beforeRead = Effect.promise(() => {
+      started.resolve();
+      return release.promise;
+    });
+    const service = Layer.effect(
+      SavedCardService,
+      harness.provide(Effect.service(SavedCardService))
+    );
+    const api = makeCustomerApiTestServer({
+      services: { ...linkedAccountServices, savedCards: service },
+      savedPaymentMethodsRelease:
+        SavedPaymentMethodsReleaseGate.fromDecision(true),
+    });
+    const client = new AbortController();
+    const responsePromise = api.handle(
+      customerApiRequest({ ...getCards, signal: client.signal })
+    );
+
+    await started.promise;
+    client.abort();
+    release.resolve();
+    const response = await responsePromise;
+
+    expect(response.status).toBe(499);
+    expect(harness.repository.enrollments[0]?.state).toBe("confirmed");
+    expect(harness.repository.contracts).toHaveLength(1);
   });
 });
 

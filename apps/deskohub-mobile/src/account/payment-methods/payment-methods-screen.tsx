@@ -64,6 +64,13 @@ function LinkedPaymentMethodsScreen({
     { readonly text: string; readonly tone: "error" | "info" } | undefined
   >();
 
+  const showUnconfirmedChange = useCallback(() => {
+    setMessage({
+      text: m.payment_methods_change_unconfirmed({}, { locale }),
+      tone: "info",
+    });
+  }, [locale]);
+
   const showEnrollmentOutcome = useCallback(
     (outcome: SavedCardEnrollmentOutcome) => {
       switch (outcome) {
@@ -72,6 +79,9 @@ function LinkedPaymentMethodsScreen({
           toast.show({
             message: m.payment_methods_add_confirmed({}, { locale }),
           });
+          break;
+        case "unconfirmed":
+          showUnconfirmedChange();
           break;
         case "pending":
           setMessage({
@@ -94,7 +104,7 @@ function LinkedPaymentMethodsScreen({
           break;
       }
     },
-    [locale, toast]
+    [locale, toast, showUnconfirmedChange]
   );
 
   const actions = useSavedCardActions(showEnrollmentOutcome);
@@ -106,9 +116,11 @@ function LinkedPaymentMethodsScreen({
 
   const removeCard = async () => {
     if (target === undefined) return;
-    const removed = await actions.remove(target.contractId);
+    const outcome = await actions.remove(target.contractId);
     setTarget(undefined);
-    if (removed) {
+    if (outcome === "unconfirmed") {
+      showUnconfirmedChange();
+    } else if (outcome === "removed") {
       setMessage(undefined);
       toast.show({ message: m.payment_methods_remove_success({}, { locale }) });
     } else {

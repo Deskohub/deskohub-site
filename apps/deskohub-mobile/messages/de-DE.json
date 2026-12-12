@@ -1180,6 +1180,7 @@
   "payment_methods_remove_title": "Diese Karte entfernen?",
   "payment_methods_remove_body": "Du kannst sie jederzeit wieder hinzufügen.",
   "payment_methods_add_confirmed": "Karte gespeichert",
+  "payment_methods_change_unconfirmed": "Wir konnten die Änderung nicht bestätigen. Aktualisiere und prüfe die Kartenliste, bevor du es erneut versuchst.",
   "payment_methods_add_pending": "Die Karte wird noch geprüft. Aktualisiere die Ansicht, um den Status zu prüfen.",
   "payment_methods_add_cancelled": "Kartenprüfung abgebrochen.",
   "payment_methods_add_failed": "Die Karte konnte nicht gespeichert werden. Versuche es erneut.",

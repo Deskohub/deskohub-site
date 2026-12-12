@@ -1202,6 +1202,7 @@
   "payment_methods_remove_title": "Видалити цю картку?",
   "payment_methods_remove_body": "Ви можете додати її знову будь-коли.",
   "payment_methods_add_confirmed": "Картку збережено",
+  "payment_methods_change_unconfirmed": "Не вдалося підтвердити зміну. Оновіть і перевірте список карток перед повторною спробою.",
   "payment_methods_add_pending": "Перевірка картки ще триває. Оновіть сторінку, щоб перевірити стан.",
   "payment_methods_add_cancelled": "Перевірку картки скасовано.",
   "payment_methods_add_failed": "Не вдалося зберегти картку. Спробуйте ще раз.",

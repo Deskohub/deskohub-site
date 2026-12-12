@@ -37,6 +37,7 @@ import { Effect, Layer, Match, Option } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { providePerRequest } from "../../shared/backend/provide-per-request";
+import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { currentRequestHeaders } from "../../shared/backend/workspace-request-context";
 import { AccountDataExportService } from "../account/backend/account-data-export.service";
 import { SavedPaymentMethodsReleaseGate } from "../account/backend/account-release-gates";
@@ -194,7 +195,9 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
       }
       const cards = yield* Effect.gen(function* () {
         const saved = yield* SavedCardService;
-        return yield* saved.listCards(standing.account.accountId);
+        return yield* runToCompletion(
+          saved.listCards(standing.account.accountId)
+        );
       }).pipe(Effect.provide(services.savedCards));
       return { enabled: true, cards };
     });

@@ -1664,6 +1664,42 @@ describe("submitCheckout", () => {
     }
   );
 
+  test("submits saved cards within each request's own release cohort", async () => {
+    const checkout = paymentRequired();
+    const selection = {
+      savedCardId: "dh123456789abc",
+      returnTarget: "native-app",
+    } as const;
+    const answers = await readInEachReleaseCohort({
+      serve: (flags) =>
+        makeCustomerApiTestServer({
+          savedPaymentMethodsRelease: releaseGateForRunOverFlags(
+            SavedPaymentMethodsReleaseGate,
+            flags
+          ),
+          bookingCheckout: checkoutWith({
+            operations: operationsWith(),
+            checkout: checkout.layer,
+          }),
+        }),
+      send: (cohort) =>
+        customerApiRequest(
+          inReleaseCohort(submit(submitBody(selection)), cohort)
+        ),
+      answer: async (response) => ({ status: response.status }),
+    });
+
+    expect(answers.alone).toEqual({
+      open: { status: 200 },
+      closed: { status: 409 },
+    });
+    expectEachCohortAnsweredAlone(answers);
+    expect(checkout.submissions.count).toBe(2);
+    expect(checkout.submissions.inputs).toEqual(
+      Array.from({ length: 2 }, () => expect.objectContaining(selection))
+    );
+  });
+
   test("answers the payment gateway to open and the status screen it returns to", async () => {
     const checkout = checkoutAnswering(() =>
       Effect.succeed({

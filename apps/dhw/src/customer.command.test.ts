@@ -109,3 +109,29 @@ test(
   },
   dhwRunTimeout
 );
+
+test.each([
+  ["cowork", "/reservation/cowork"],
+  ["meeting-room", "/reservation/meeting-room"],
+  ["office", "/reservation/office"],
+  ["table", "/reservation/table"],
+  ["status", "/account/reservations"],
+] as const)(
+  "customer checkout %s leaves consent, saved-card selection and status with the signed-in customer",
+  async (operation, path) => {
+    const workspace = "https://workspace.example.test";
+    const run = await runDhw(["customer", "checkout", operation, "--json"], {
+      workspace,
+    });
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({
+      status: "customer_action_required",
+      url: new URL(path, workspace).href,
+      instruction: expect.stringContaining(
+        operation === "status" ? "payment status" : "saved card"
+      ),
+    });
+    expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);

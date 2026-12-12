@@ -74,3 +74,46 @@ test("the code sign-in goes through the fetch BotID installs after creation", as
   expect(botProtectedAuthRequests).toContainEqual(request);
   expect(requests).toEqual([{ fetch: "after creation", ...request }]);
 });
+
+test.each([200, 429])(
+  "a throttled session read on hosted return retries once and preserves the next answer (%s)",
+  async (nextStatus) => {
+    const client = createWebAuthClient("https://workspace.test");
+    const reads: string[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: string | Request | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        reads.push(request.method);
+        const status = reads.length === 1 ? 429 : nextStatus;
+        return Response.json(
+          status === 429
+            ? { message: "rate limited" }
+            : { user: { id: "synthetic" }, session: { id: "sample" } },
+          { status, headers: { "x-retry-after": "0" } }
+        );
+      },
+      { preconnect: realFetch.preconnect }
+    );
+    const result = await client.getSession();
+    expect(reads).toEqual(["GET", "GET"]);
+    if (nextStatus === 200) expect(result.data?.user.id).toBe("synthetic");
+    else expect(result.error?.status).toBe(429);
+  }
+);
+
+test("a throttled sign-in request is never replayed", async () => {
+  const client = createWebAuthClient("https://workspace.test");
+  let calls = 0;
+  globalThis.fetch = Object.assign(
+    async () => {
+      calls += 1;
+      return Response.json(
+        { message: "rate limited" },
+        { status: 429, headers: { "x-retry-after": "0" } }
+      );
+    },
+    { preconnect: realFetch.preconnect }
+  );
+  await client.signIn.magicLink({ email: testEmailAddress("customer") });
+  expect(calls).toBe(1);
+});

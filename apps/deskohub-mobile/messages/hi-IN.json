@@ -1180,6 +1180,7 @@
   "payment_methods_remove_title": "यह कार्ड हटाएँ?",
   "payment_methods_remove_body": "आप इसे कभी भी दोबारा जोड़ सकते हैं।",
   "payment_methods_add_confirmed": "कार्ड सेव हो गया",
+  "payment_methods_change_unconfirmed": "बदलाव की पुष्टि नहीं हो सकी। फिर से कोशिश करने से पहले कार्ड की सूची रीफ़्रेश करके जाँच लें।",
   "payment_methods_add_pending": "कार्ड का सत्यापन जारी है। फिर से जाँचने के लिए रीफ़्रेश करें।",
   "payment_methods_add_cancelled": "कार्ड का सत्यापन रद्द कर दिया गया।",
   "payment_methods_add_failed": "कार्ड सेव नहीं हो सका। फिर से कोशिश करें।",

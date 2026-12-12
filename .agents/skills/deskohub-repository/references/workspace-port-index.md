@@ -143,7 +143,7 @@ Read the [remote catalog](../../../../packages/workspace-backend/src/features/ag
 
 [Discovery](../../../../apps/dhw/src/discovery.command.ts) calls the public MCP endpoint with `customer offerings`, `customer availability` and `customer quote`. Use `--schema` for the argument contract and `--input` for a JSON object.
 
-`dhw customer billing` links to the signed-in Billing page. [Subscription commands](../../../../apps/dhw/src/customer.command.ts) return a browser handoff for `customer subscriptions start`, `customer subscriptions status`, `customer subscriptions cancel-renewal` and `customer subscriptions change-card`. None use the staff session or report a successful change.
+`dhw customer billing` links to the signed-in Billing page. `dhw customer checkout <space>` starts a browser handoff for a reservation, and `dhw customer checkout status` opens reservation history. [Subscription commands](../../../../apps/dhw/src/customer.command.ts) return a browser handoff for `customer subscriptions start`, `customer subscriptions status`, `customer subscriptions cancel-renewal` and `customer subscriptions change-card`. None use the staff session or report a successful change.
 
 ## Staff operations, MCP and CLI
 

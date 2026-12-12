@@ -6,9 +6,11 @@ import {
   enrollSavedCard,
   removeSavedCardAtom,
   savedCardsAtom,
+  verifySavedCardAtom,
 } from "./saved-cards";
 import {
   makeFakeCustomerData,
+  remainingAccountReads,
   settle,
 } from "./testing/customer-data-test-registry";
 import {
@@ -100,4 +102,78 @@ test("removing a saved card refreshes the account's masked card list", async () 
     unmount();
     registry.dispose();
   }
+});
+
+test.each([true, false])(
+  "reading cards preserves the payment polling budget when enabled is %s",
+  async (enabled) => {
+    const { workspace, registry } = makeFakeCustomerData();
+    workspace.savedCards = { enabled, cards: [] };
+    try {
+      const before = await remainingAccountReads(registry);
+      await settle(registry, savedCardsAtom);
+      expect(await remainingAccountReads(registry)).toBe(before);
+    } finally {
+      registry.dispose();
+    }
+  }
+);
+
+test("lost enrollment and removal replies refresh cards without repeating writes or reporting failure", async () => {
+  const { workspace, registry } = makeFakeCustomerData();
+  workspace.savedCards = { enabled: true, cards: [] };
+  const stop = registry.mount(savedCardsAtom);
+  try {
+    await settle(registry, savedCardsAtom);
+    workspace.fail("verifySavedCardEnrollment", "transport-failure");
+    registry.set(verifySavedCardAtom, {
+      orderId: "dhcard123456789abc",
+      cancelled: false,
+    });
+    expect(await settle(registry, verifySavedCardAtom)).toMatchObject({
+      success: "unconfirmed",
+    });
+    const contractId = "dh123456789abc";
+    expect(await settle(registry, savedCardsAtom)).toMatchObject({
+      success: { cards: [{ contractId }] },
+    });
+    workspace.fail("removeSavedCard", "transport-failure");
+    registry.set(removeSavedCardAtom, contractId);
+    expect(await settle(registry, removeSavedCardAtom)).toMatchObject({
+      success: "unconfirmed",
+    });
+    expect(await settle(registry, savedCardsAtom)).toMatchObject({
+      success: { cards: [] },
+    });
+    expect(workspace.calls).toEqual([
+      "getSavedCards",
+      "verifySavedCardEnrollment",
+      "getSavedCards",
+      "removeSavedCard",
+      "getSavedCards",
+    ]);
+  } finally {
+    stop();
+    registry.dispose();
+  }
+});
+
+test("a lost hosted verification response preserves the unconfirmed outcome", async () => {
+  const workspace = FakeWorkspace.forKind("linked");
+  workspace.savedCards = { enabled: true, cards: [] };
+  workspace.fail("verifySavedCardEnrollment", "transport-failure");
+  const exit = await enroll(workspace, "returned").operation;
+  expect(Exit.isSuccess(exit) && exit.value).toBe("unconfirmed");
+  expect(workspace.savedCards.cards).toHaveLength(1);
+});
+
+test("a lost enrollment start response never starts a second enrollment", async () => {
+  const workspace = FakeWorkspace.forKind("linked");
+  workspace.savedCards = { enabled: true, cards: [] };
+  workspace.fail("startSavedCardEnrollment", "transport-failure");
+  const { opened, operation } = enroll(workspace, "returned");
+  const exit = await operation;
+  expect(Exit.isSuccess(exit) && exit.value).toBe("unconfirmed");
+  expect(opened).toEqual([]);
+  expect(workspace.calls).toEqual(["startSavedCardEnrollment"]);
 });

@@ -1202,6 +1202,7 @@
   "payment_methods_remove_title": "Odstrániť túto kartu?",
   "payment_methods_remove_body": "Kartu môžeš kedykoľvek znova pridať.",
   "payment_methods_add_confirmed": "Karta uložená",
+  "payment_methods_change_unconfirmed": "Zmenu sa nepodarilo potvrdiť. Pred ďalším pokusom obnovte a skontrolujte zoznam kariet.",
   "payment_methods_add_pending": "Karta sa stále overuje. Stav skontroluješ obnovením stránky.",
   "payment_methods_add_cancelled": "Overenie karty bolo zrušené.",
   "payment_methods_add_failed": "Kartu sa nepodarilo uložiť. Skús to znova.",

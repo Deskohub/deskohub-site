@@ -79,6 +79,9 @@ export const useSavedCardActions = (
         return Exit.isSuccess(result) ? result.value : "failed";
       }, "failed"),
     remove: (contractId: string) =>
-      run(async () => Exit.isSuccess(await removeCard(contractId)), false),
+      run(async () => {
+        const result = await removeCard(contractId);
+        return Exit.isSuccess(result) ? result.value : "failed";
+      }, "failed"),
   };
 };

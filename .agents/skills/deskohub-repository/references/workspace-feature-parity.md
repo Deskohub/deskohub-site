@@ -33,9 +33,9 @@ Read cells as evidence of what a user can do. **Direct** means a surface impleme
 | --- | --- | --- |
 | Manage automatic renewal | App users can check and stop renewal. Enrollment and verified replacement use a website handoff. MCP can check status. CLI hands off all subscription operations. | [Passes and subscriptions](workspace-pass-parity.md) and [implementation plan](workspace-port-migration.md) |
 | Find bookings as an invitee | The app lists invitations. On the web, invitees can follow individual links. | [Booking and invitations](workspace-booking-parity.md) and the account reservation list |
-| Select a payment method | The website and app offer eligible saved cards through Nexi. QR transfers are available only on the website. | [Booking and payment](workspace-booking-parity.md) and the customer checkout request |
+| Select a payment method | The website and app offer eligible saved cards through Nexi. MCP and CLI customers choose and verify cards in the signed-in website. QR transfers are available only on the website. | [Booking and payment](workspace-booking-parity.md) and the customer checkout request |
 | Export invoice history | The app has no customer invoice CSV export. Staff invoice commands use a different identity. | [Account matrix](workspace-account-parity.md) and the account navigation and request layers |
-| Use an assistant or terminal as a customer | Both support public discovery. Remote tools have scoped customer reads and purchase flows. The CLI has no customer login and only offers browser handoffs for subscription management. | [Customer tools and staff operations](workspace-port-index.md) and their caller policies |
+| Use an assistant or terminal as a customer | Both support public discovery. Remote tools have scoped customer reads and purchase flows. The CLI has no customer login. It offers browser handoffs for Billing, reservation checkout and status, and subscription management. | [Customer tools and staff operations](workspace-port-index.md) and their caller policies |
 | Operate passes, settlement and reports as staff | The web administrator has capabilities absent from the shared staff API. The app opens the protected website for administrators without a native console. | [Administration matrix](workspace-admin-parity.md) and the staff operation declarations |
 
 ## Ports and adapters

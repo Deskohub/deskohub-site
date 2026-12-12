@@ -1,8 +1,10 @@
+import { CustomerCheckoutStart } from "@deskohub/workspace-customer-api";
 import { expect, type Page } from "@playwright/test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { getAccountSectionPath } from "@/features/account/routes";
 import { m } from "@/features/i18n";
+import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   makeWorkspaceE2ECaseIdentities,
   type WorkspaceE2ECaseLinkedAccount,
@@ -25,12 +27,23 @@ import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-p
 import type { WorkspaceE2EEnvironment } from "../e2e-env";
 import { toWorkspaceE2EError, workspaceE2EError } from "../errors";
 import {
+  markPreviewFulfillmentDeliveredForE2E,
+  replayPaymentWebhook,
+  requireProviderSessionRowAfterRedirect,
+  validatePostgres,
+} from "../integrations/database";
+import {
   savedPaymentCardCaseId,
   savedPaymentCardRecipientLabel,
 } from "../playwright-checkout/case-catalog";
 import { bindCheckoutContact } from "../referrals/checkout";
 import type { WorkspaceE2ERunId } from "../run-identifiers";
-import type { WorkspaceE2ECase, WorkspaceE2ECaseContext } from "../types";
+import { workspaceE2ESavedPaymentCardCaseTimeout } from "../timeouts";
+import type {
+  CheckoutFlowState,
+  WorkspaceE2ECase,
+  WorkspaceE2ECaseContext,
+} from "../types";
 import { executeCheckoutFlow } from "./checkout";
 
 const locale = "en-US";
@@ -72,6 +85,25 @@ export const isSavedCardBillingUrl = (
   }
 };
 
+/** The app's order-status page after its hosted card payment returns. */
+export const isAppReservationPaymentReturnUrl = (
+  url: string | undefined,
+  baseUrl: string
+): boolean => {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    const expected = new URL("/app/reservations/", baseUrl);
+    return (
+      parsed.origin === expected.origin &&
+      /^\/app\/reservations\/[^/]+$/.test(parsed.pathname) &&
+      parsed.searchParams.get("after") === "payment"
+    );
+  } catch {
+    return false;
+  }
+};
+
 const removeSavedCardInUi = Effect.fn("E2E.removeSavedCardInUi")(function* ({
   session,
   timeoutMs,
@@ -106,7 +138,7 @@ const removeSavedCardInUi = Effect.fn("E2E.removeSavedCardInUi")(function* ({
 // Use a date with capacity left after the other planned open-space bookings.
 export const availableSavedCardDate = (
   dates: readonly string[],
-  cases: readonly WorkspaceE2ECase[]
+  cases: readonly Pick<WorkspaceE2ECase, "checkoutStates">[]
 ) => {
   const bookings = cases.flatMap(({ checkoutStates }) => checkoutStates);
   return dates.findLast(
@@ -116,7 +148,8 @@ export const availableSavedCardDate = (
           data.date === date &&
           data.expectedReservationDetails.kind === "cowork" &&
           data.expectedReservationDetails.entryTier === "open-space"
-      ).length < workspaceE2EMaximumSameDateCoworkReservations["open-space"]
+      ).length <
+      workspaceE2EMaximumSameDateCoworkReservations["open-space"] - 1
   );
 };
 
@@ -178,9 +211,12 @@ export const makeSavedPaymentCardCase = ({
   let cardEnrollmentStarted = false;
   let cardRemoved = false;
   const paymentState = { data: checkoutData };
+  const appPaymentState: CheckoutFlowState = {
+    data: checkoutData,
+  };
 
   return {
-    checkoutStates: [paymentState],
+    checkoutStates: [paymentState, appPaymentState],
     // Best-effort fail-fast cleanup run during case-finalization (after
     // onFailure captures artifacts and outside the case watchdog): if
     // enrollment started and UI removal did not complete, open a separate
@@ -247,7 +283,7 @@ export const makeSavedPaymentCardCase = ({
         effect.pipe(Effect.timeoutOption(timeouts.cleanupAction), Effect.asVoid)
     ),
     id: savedPaymentCardCaseId,
-    timeoutMs: timeouts.savedPaymentCardCase + timeouts.checkoutCase,
+    timeoutMs: workspaceE2ESavedPaymentCardCaseTimeout(timeouts),
     execute: Effect.fn("E2E.savedPaymentCard")(function* ({
       openSeparateSession,
       openSession,
@@ -308,7 +344,61 @@ export const makeSavedPaymentCardCase = ({
           : "verify-saved-payment-methods-hidden",
         timeoutMs: timeouts.uiTransition,
       });
-      if (!enabled) return;
+      if (!enabled) {
+        const appAccountUrl = new URL("/app/account", config.baseUrl);
+        yield* runStep({
+          execute: Effect.gen(function* () {
+            yield* openPage(session, config, appAccountUrl.href, {
+              timeoutMs: timeouts.browserNavigation,
+            });
+            yield* session.use(
+              "verify saved payment methods are hidden in the app account",
+              async (page) => {
+                await expect(
+                  page.getByText(/^(Billing details|Fakturační údaje)$/).first()
+                ).toBeVisible({ timeout: timeouts.uiTransition });
+                await expect(
+                  page.getByText(/^(Payment methods|Platební metody)$/, {
+                    exact: true,
+                  })
+                ).toHaveCount(0, { timeout: timeouts.uiTransition });
+              }
+            );
+            yield* openPage(
+              session,
+              config,
+              new URL("/app/account/payment-methods", config.baseUrl).href,
+              { timeoutMs: timeouts.browserNavigation }
+            );
+            yield* session.use(
+              "verify direct app payment-method access returns to Account",
+              async (page) => {
+                await expect
+                  .poll(() => new URL(page.url()).pathname, {
+                    timeout: timeouts.uiTransition,
+                  })
+                  .toBe("/app/account");
+                await expect(
+                  page.getByText(/^(Billing details|Fakturační údaje)$/).first()
+                ).toBeVisible({ timeout: timeouts.uiTransition });
+                await expect(
+                  page.getByText(/^(Payment methods|Platební metody)$/, {
+                    exact: true,
+                  })
+                ).toHaveCount(0);
+                await expect(
+                  page.getByRole("button", {
+                    name: /^(Add a card|Přidat kartu)$/,
+                  })
+                ).toHaveCount(0);
+              }
+            );
+          }),
+          id: "verify-saved-payment-methods-hidden-in-app",
+          timeoutMs: 2 * timeouts.browserNavigation + timeouts.uiTransition,
+        });
+        return;
+      }
 
       yield* waitForReactHandler(session, addCardSelector, "onClick", {
         timeoutMs: timeouts.uiTransition,
@@ -608,32 +698,206 @@ export const makeSavedPaymentCardCase = ({
           }),
         })
       );
+      // Use the app's Book again route to select the allocated date even
+      // when the checkout shard falls outside the current calendar month.
+      const appBookUrl = new URL("/app/book/cowork", config.baseUrl);
+      appBookUrl.searchParams.set("date", checkoutDate);
+      appBookUrl.searchParams.set("tier", "open-space");
+      yield* runStep({
+        id: "prepare-app-saved-card-checkout",
+        timeoutMs: timeouts.browserNavigation + 3 * timeouts.uiTransition,
+        execute: Effect.gen(function* () {
+          yield* openPage(session, config, appBookUrl.href, {
+            timeoutMs: timeouts.browserNavigation,
+          });
+          yield* session.use(
+            "review an app booking on the allocated date",
+            async (page) => {
+              await page
+                .getByRole("button", { name: /^(Continue|Pokračovat)$/ })
+                .click({ timeout: timeouts.uiTransition });
+              appPaymentState.startedAt = new Date();
+              const [response] = await Promise.all([
+                page.waitForResponse(
+                  (response) => {
+                    const url = new URL(response.url());
+                    return (
+                      url.origin === appBookUrl.origin &&
+                      url.pathname.endsWith("/checkouts") &&
+                      response.request().method() === "POST"
+                    );
+                  },
+                  { timeout: timeouts.uiTransition }
+                ),
+                page
+                  .getByRole("button", {
+                    name: /^(Continue to review|Pokračovat ke shrnutí)$/,
+                  })
+                  .click({ timeout: timeouts.uiTransition }),
+              ]);
+              const checkout = Schema.decodeUnknownOption(
+                CustomerCheckoutStart
+              )(await response.json());
+              if (checkout._tag === "None" || checkout.value.status !== "ready")
+                throw new Error("App checkout did not reach payment review");
+              appPaymentState.orderId = workspaceReservationIdSchema.make(
+                checkout.value.orderId
+              );
+              const savedCard = page.getByRole("radio", {
+                name: new RegExp(expectedCardSuffix),
+              });
+              await expect(savedCard).toBeVisible({
+                timeout: timeouts.uiTransition,
+              });
+              await savedCard.click({ timeout: timeouts.browserAction });
+              await expect(savedCard).toBeChecked();
+              const agreement = page.getByRole("checkbox", {
+                name: /^(I agree|Souhlasím)/,
+              });
+              await agreement.click({ timeout: timeouts.browserAction });
+              await expect(agreement).toBeChecked();
+            }
+          );
+        }),
+      });
+      const appOrderId = appPaymentState.orderId;
+      if (!appOrderId)
+        return yield* workspaceE2EError(
+          "App order missing after reservation review"
+        );
+      const appPaymentUrl = (value: string | undefined) =>
+        isAppReservationPaymentReturnUrl(value, config.baseUrl) &&
+        value !== undefined &&
+        new URL(value).pathname ===
+          `/app/reservations/${encodeURIComponent(appOrderId)}`;
+      const providerRow = yield* hostedPaymentPermit.withPermit(
+        "saved-card-payment",
+        runStep({
+          id: "pay-app-reservation-with-saved-card",
+          timeoutMs: timeouts.hostedPayment,
+          execute: Effect.gen(function* () {
+            yield* session.use(
+              "submit saved-card payment in the app",
+              async (page) => {
+                await page
+                  .getByRole("button", {
+                    name: /^(Order and pay|Objednat a zaplatit)/,
+                  })
+                  .click({ timeout: timeouts.browserAction });
+              }
+            );
+            yield* waitForPageUrl({
+              description: "Nexi saved-card payment from the app",
+              matches: isNexiHostedPaymentUrl,
+              session,
+              timeoutMs: timeouts.providerTransition,
+            });
+            const row = yield* requireProviderSessionRowAfterRedirect(
+              appOrderId,
+              {
+                paymentProvider: "nexi",
+                savedCard: true,
+                timeoutMs: timeouts.browserAction,
+                onRow: (value) => {
+                  appPaymentState.checkoutRow = value;
+                },
+              }
+            );
+            yield* completeNexiHostedPayment({
+              data: {
+                email: account.email,
+                name: account.name,
+                savedCard: true,
+              },
+              isReturnUrl: appPaymentUrl,
+              session,
+              timeouts,
+            });
+            yield* waitForPageUrl({
+              description: "app reservation after saved-card payment",
+              matches: appPaymentUrl,
+              session,
+              timeoutMs: timeouts.providerTransition,
+            });
+            return row;
+          }),
+        })
+      );
+      yield* runStep({
+        id: "verify-app-nexi-payment",
+        permit: "provider-verification",
+        execute: replayPaymentWebhook(config, providerRow).pipe(
+          Effect.provide(FetchHttpClient.layer)
+        ),
+        timeoutMs: timeouts.providerTransition,
+      });
+      yield* runStep({
+        id: "confirm-app-reservation",
+        timeoutMs: 2 * timeouts.datasource + timeouts.uiTransition,
+        execute: Effect.gen(function* () {
+          yield* markPreviewFulfillmentDeliveredForE2E(
+            datasourceConfig,
+            appOrderId
+          );
+          appPaymentState.checkoutRow = yield* validatePostgres(
+            { ...datasourceConfig, paymentProvider: "nexi" },
+            appPaymentState.data,
+            appOrderId
+          );
+          yield* session.use(
+            "verify the paid reservation in the app",
+            async (page) => {
+              await expect(
+                page
+                  .getByText(/^(Confirmed|Potvrzeno|Potvrzená)$/)
+                  .filter({ visible: true })
+                  .first()
+              ).toBeVisible({ timeout: timeouts.uiTransition });
+            }
+          );
+        }),
+      });
       yield* runStep({
         id: "remove-app-saved-card",
         timeoutMs: timeouts.browserNavigation + timeouts.providerTransition,
-        execute: session.use(
-          "remove in the app and confirm in Billing",
-          async (page) => {
-            await page
-              .getByRole("button", { name: new RegExp(expectedCardSuffix) })
-              .click({ timeout: timeouts.browserAction });
-            await page
-              .getByRole("alertdialog")
-              .getByRole("button", { name: /^(Remove|Odebrat)$/ })
-              .click({ timeout: timeouts.browserAction });
-            await expect(
-              page.getByText(/^(No saved cards|Žádné uložené karty)$/)
-            ).toBeVisible({ timeout: timeouts.uiTransition });
-            await page.goto(billingUrl, {
-              waitUntil: "domcontentloaded",
-              timeout: timeouts.browserNavigation,
-            });
-            await expect(page.locator(emptyStateSelector)).toBeVisible({
-              timeout: timeouts.uiTransition,
-            });
-            cardRemoved = true;
-          }
-        ),
+        execute: Effect.gen(function* () {
+          yield* openPage(session, config, appUrl.href, {
+            timeoutMs: timeouts.browserNavigation,
+          });
+          yield* session.use(
+            "verify card remains available after app checkout",
+            async (page) => {
+              await expect(
+                page.getByRole("button", {
+                  name: new RegExp(expectedCardSuffix),
+                })
+              ).toBeVisible({ timeout: timeouts.uiTransition });
+            }
+          );
+          yield* session.use(
+            "remove in the app and confirm in Billing",
+            async (page) => {
+              await page
+                .getByRole("button", { name: new RegExp(expectedCardSuffix) })
+                .click({ timeout: timeouts.browserAction });
+              await page
+                .getByRole("alertdialog")
+                .getByRole("button", { name: /^(Remove|Odebrat)$/ })
+                .click({ timeout: timeouts.browserAction });
+              await expect(
+                page.getByText(/^(No saved cards|Žádné uložené karty)$/)
+              ).toBeVisible({ timeout: timeouts.uiTransition });
+              await page.goto(billingUrl, {
+                waitUntil: "domcontentloaded",
+                timeout: timeouts.browserNavigation,
+              });
+              await expect(page.locator(emptyStateSelector)).toBeVisible({
+                timeout: timeouts.uiTransition,
+              });
+              cardRemoved = true;
+            }
+          );
+        }),
       });
     }),
   };

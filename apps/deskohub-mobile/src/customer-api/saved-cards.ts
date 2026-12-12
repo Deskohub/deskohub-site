@@ -14,15 +14,24 @@ const account = Effect.map(Effect.service(CustomerApi), (api) => api.account);
 
 export const savedCardsAtom = customerDataRuntime.atom(
   Effect.flatMap(account, (api) => api.getSavedCards()).pipe(
-    customerRead({ accountRead: true })
+    customerRead({ accountRead: false })
   )
 );
+
+// The server may already have applied the change. Refresh the masked list
+// for reconciliation without retrying the mutation or claiming failure.
+const unconfirmed = () => Effect.succeed("unconfirmed" as const);
 
 export const removeSavedCardAtom = customerDataRuntime.fn(
   (contractId: string, get) =>
     Effect.flatMap(account, (api) =>
       api.removeSavedCard({ payload: { contractId } })
-    ).pipe(customerWrite, refreshAfterWrite(get, [savedCardsAtom]))
+    ).pipe(
+      customerWrite,
+      Effect.map((result) => result.status),
+      Effect.catchTag("CustomerWriteUnconfirmed", unconfirmed),
+      refreshAfterWrite(get, [savedCardsAtom])
+    )
 );
 
 type EnrollmentReturn = {
@@ -35,7 +44,8 @@ const verifyEnrollment = (payload: EnrollmentReturn) =>
     api.verifySavedCardEnrollment({ payload })
   ).pipe(
     customerWrite,
-    Effect.map((result) => result.status)
+    Effect.map((result) => result.status),
+    Effect.catchTag("CustomerWriteUnconfirmed", unconfirmed)
   );
 
 export type SavedCardEnrollmentOutcome = Effect.Success<
@@ -53,14 +63,19 @@ export const enrollSavedCard = Effect.fn("mobile.enrollSavedCard")(function* (
   locale: CustomerLocale
 ) {
   const api = yield* account;
-  const { orderId, hostedPage } = yield* api
+  const enrollment = yield* api
     .startSavedCardEnrollment({
       payload: {
         locale,
         returnTarget: Platform.OS === "web" ? "web-app" : "native-app",
       },
     })
-    .pipe(customerWrite);
+    .pipe(
+      customerWrite,
+      Effect.catchTag("CustomerWriteUnconfirmed", unconfirmed)
+    );
+  if (enrollment === "unconfirmed") return enrollment;
+  const { orderId, hostedPage } = enrollment;
   const browser = yield* PaymentBrowser;
   const returnUrl = `deskohub://account/payment-methods?enrollment=${encodeURIComponent(orderId)}`;
   const result = yield* browser.open(
