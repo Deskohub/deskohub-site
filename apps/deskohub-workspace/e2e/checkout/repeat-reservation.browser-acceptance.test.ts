@@ -137,7 +137,7 @@ test.skipIf(!chromiumAvailable)(
         html: `
           <input name="date" value="2099-08-27" />
           <span data-office-people-count>4 of 4</span>
-          ${'<li data-table-visitor-row><input data-table-visitor-email /><button data-table-visitor-let-in aria-checked="false"></button></li>'.repeat(3)}`,
+          ${'<li data-table-visitor-row><input data-table-visitor-email /><button data-table-visitor-needs-pin aria-checked="true"></button></li>'.repeat(3)}`,
         path: "/en-US/reservation/table?seats=4",
       },
     ];

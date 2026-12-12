@@ -639,8 +639,11 @@ describe("Team Table reservation preparation in Chromium", () => {
           const add = () => {
             const row = document.createElement("li");
             row.dataset.tableVisitorRow = people.children.length - 1;
-            row.innerHTML = '<input data-table-visitor-email /><button type="button" data-table-visitor-let-in aria-checked="false"></button>';
-            row.querySelector("button").onclick = () => row.querySelector("input").remove();
+            row.innerHTML = '<button type="button" role="checkbox" data-table-visitor-needs-pin aria-checked="true"></button><input data-table-visitor-email />';
+            row.querySelector("button").onclick = (event) => {
+              event.currentTarget.setAttribute("aria-checked", "false");
+              row.querySelector("input").remove();
+            };
             people.append(row);
             document.querySelector("[data-office-people-count]").textContent = people.children.length + " of 4";
           };

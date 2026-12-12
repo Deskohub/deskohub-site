@@ -1150,7 +1150,7 @@
   "booking_cowork_team_table_from_price": "od {price}",
   "booking_cowork_team_table_seats_label": "Počet míst: {seats}",
   "booking_team_table_min_people": "Pro rezervaci týmového stolu přidejte alespoň 2 lidi.",
-  "booking_team_table_let_person_in": "Tato osoba nepotřebuje vstup (pustím jí)",
+  "booking_team_table_needs_pin": "Tato osoba potřebuje vlastní přístupový PIN",
   "booking_team_table_guest_label": "Host {number}",
   "booking_team_table_add_person": "Přidat osobu",
   "booking_team_table_remove_guest": "Odebrat hosta {number}",
@@ -1159,12 +1159,12 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hosta bez e-mailu odpovídáš ty.",
-        "countPlural=few": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hostů bez e-mailu odpovídáš ty.",
-        "countPlural=other": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hostů bez e-mailu odpovídáš ty."
+        "countPlural=one": "Přístupový kód musíš předat {count} hostovi, který nedostane PIN e-mailem.",
+        "countPlural=few": "Přístupový kód musíš předat {count} hostům, kteří nedostanou PIN e-mailem.",
+        "countPlural=other": "Přístupový kód musíš předat {count} hostům, kteří nedostanou PIN e-mailem."
       }
     }
   ],
-  "booking_team_table_access_code_modal_title": "Přístupové kódy pošleme e-mailem",
-  "booking_team_table_access_code_modal_body": "Každý účastník obdrží svůj přístupový kód e-mailem po potvrzení rezervace."
+  "booking_team_table_access_code_modal_title": "Přístup pro hosty",
+  "booking_team_table_access_acknowledge": "Rozumím"
 }

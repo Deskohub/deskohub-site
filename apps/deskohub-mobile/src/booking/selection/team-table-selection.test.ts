@@ -177,8 +177,8 @@ test("restart restores paid seats without inventing invitees, repeat booking ask
 test("only active email fields participate in validation and at least one recipient remains", () => {
   const email = testEmailAddress("invited");
   const guests = [
-    { id: 0, email, letInByBooker: false },
-    { id: 1, email: email.toUpperCase(), letInByBooker: false },
+    { id: 0, email, needsOwnPin: true },
+    { id: 1, email: email.toUpperCase(), needsOwnPin: true },
   ];
   const people = { contactAttends: false, guests };
   expect(tableInvitations(people).errors.get(1)).toBe("duplicate");
@@ -186,13 +186,13 @@ test("only active email fields participate in validation and at least one recipi
   expect(
     tableInvitations({
       ...people,
-      guests: guests.map((g) => ({ ...g, letInByBooker: true })),
+      guests: guests.map((g) => ({ ...g, needsOwnPin: false })),
     }).valid
   ).toBe(false);
   expect(
     tableInvitations({
       ...people,
-      guests: guests.map((g) => ({ ...g, letInByBooker: g.id === 1 })),
+      guests: guests.map((g) => ({ ...g, needsOwnPin: g.id !== 1 })),
     })
   ).toMatchObject({
     valid: true,

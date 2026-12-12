@@ -403,7 +403,7 @@ test.skipIf(!chromiumAvailable)(
       ${[0, 1, 2]
         .map(
           (index) => `<li data-table-visitor-row>
-        <button data-table-visitor-let-in aria-checked="${!fresh && index > 0}"></button>
+        <button data-table-visitor-needs-pin aria-checked="${fresh || index === 0}"></button>
         ${fresh || index === 0 ? `<input data-table-visitor-email value="${fresh ? "" : address}" />` : ""}
       </li>`
         )

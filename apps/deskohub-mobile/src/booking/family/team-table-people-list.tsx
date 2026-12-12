@@ -92,7 +92,12 @@ export function TeamTablePeopleList({
                 }
               />
             </View>
-            {!guest.letInByBooker && (
+            <CheckboxRow
+              label={m.booking_team_table_needs_pin({}, { locale })}
+              checked={guest.needsOwnPin}
+              onChange={(needsOwnPin) => update({ ...guest, needsOwnPin })}
+            />
+            {guest.needsOwnPin && (
               <TextField
                 label={`${label} — ${m.booking_office_person_email_label({}, { locale })}`}
                 labelHidden
@@ -111,11 +116,6 @@ export function TeamTablePeopleList({
                 error={message}
               />
             )}
-            <CheckboxRow
-              label={m.booking_team_table_let_person_in({}, { locale })}
-              checked={guest.letInByBooker}
-              onChange={(letInByBooker) => update({ ...guest, letInByBooker })}
-            />
           </View>
         );
       })}
@@ -133,7 +133,7 @@ export function TeamTablePeopleList({
                   {
                     id: (people.guests.at(-1)?.id ?? -1) + 1,
                     email: "",
-                    letInByBooker: false,
+                    needsOwnPin: true,
                   },
                 ],
               })

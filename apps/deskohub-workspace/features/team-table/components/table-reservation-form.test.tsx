@@ -86,6 +86,7 @@ const queries = new QueryClient({
 afterEach(() => {
   cleanup();
   queries.clear();
+  window.history.replaceState(null, "", "/");
   globalThis.fetch = fetchBefore;
 });
 afterAll(unregisterWorkspaceComponentTestEnv);
@@ -139,9 +140,9 @@ const renderForm = (
                 ? invitees.map((email, index) => ({
                     id: `visitor-${index + 1}`,
                     email,
-                    letInByBooker: false,
+                    needsOwnPin: true,
                   }))
-                : [{ id: "visitor-1", email: "", letInByBooker: false }],
+                : [{ id: "visitor-1", email: "", needsOwnPin: true }],
           },
           name: "",
           email: "",
@@ -321,7 +322,7 @@ test("shows the appropriate degraded state without booking fields", () => {
   expect(screen.queryByRole("combobox")).toBeNull();
 });
 
-test("toggles visitor email input with 'I will let this person in' checkbox and keeps seat count and pricing", async () => {
+test("defaults to an individual PIN above the visitor email and keeps seat count and pricing", async () => {
   globalThis.fetch = stubFetch(async (input) => {
     const { searchParams } = new URL(
       String(input),
@@ -341,16 +342,20 @@ test("toggles visitor email input with 'I will let this person in' checkbox and 
   const emailInput = document.querySelector<HTMLInputElement>(
     "[data-table-visitor-email='0']"
   );
-  expect(emailInput).not.toBeNull();
+  if (!emailInput) throw new Error("Missing guest email");
   expect(emailInput?.required).toBe(true);
   expect(
     document.querySelector("[data-office-people-count]")?.textContent
   ).toBe(m.officePeopleCount({ count: 2, maximum: 6 }, { locale }));
 
-  // Checking "I will let this person in" hides/removes the email input while keeping seat count at 2.
   const checkbox = screen.getByRole("checkbox", {
-    name: m.reservationTableLetPersonIn({}, { locale }),
+    name: m.reservationTableNeedsPin({}, { locale }),
   });
+  expect(checkbox.getAttribute("aria-checked")).toBe("true");
+  expect(
+    checkbox.compareDocumentPosition(emailInput) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
   fireEvent.click(checkbox);
   expect(document.querySelector("[data-table-visitor-email='0']")).toBeNull();
   expect(
@@ -365,7 +370,7 @@ test("toggles visitor email input with 'I will let this person in' checkbox and 
     formatMoney(currencyCZK(20_000), locale)
   );
 
-  // Unchecking restores the email input and its required attribute.
+  // Rechecking restores the required email input.
   fireEvent.click(checkbox);
   const restoredInput = document.querySelector<HTMLInputElement>(
     "[data-table-visitor-email='0']"
@@ -381,7 +386,7 @@ test("keeps all seats through checkout and restoration while excluding opted-out
   const visitors = people.visitors.map((visitor, index) => ({
     ...visitor,
     email: index === 1 ? guest : booker,
-    letInByBooker: index !== 1,
+    needsOwnPin: index === 1,
   }));
   const input = {
     date,
@@ -402,10 +407,10 @@ test("keeps all seats through checkout and restoration while excluding opted-out
   expect(order.seats).toBe(4);
   expect(order.email).toBe(booker);
   const restored = restoreTableBookingPeople(recipients, order.seats);
-  expect(restored.visitors.map((v) => v.letInByBooker)).toEqual([
+  expect(restored.visitors.map((v) => v.needsOwnPin)).toEqual([
+    true,
     false,
-    true,
-    true,
+    false,
   ]);
   expect(toSubmittedOfficePeople(restored)).toEqual(recipients);
   expect(() => decode({ ...input, email: "" })).toThrow();
@@ -417,7 +422,7 @@ test("keeps all seats through checkout and restoration while excluding opted-out
         people: {
           ...people,
           visitors: visitors.map((v, i) =>
-            i === 2 ? { ...v, email, letInByBooker: false } : v
+            i === 2 ? { ...v, email, needsOwnPin: true } : v
           ),
         },
       })
@@ -476,7 +481,7 @@ test("signed-out checkout checks guest addresses before asking for access confir
     expect(screen.queryByRole("dialog")).toBeNull();
   }
   const checkbox = screen.getAllByRole("checkbox", {
-    name: m.reservationTableLetPersonIn({}, { locale }),
+    name: m.reservationTableNeedsPin({}, { locale }),
   })[1];
   if (!checkbox) throw new Error("Missing visitor checkbox");
   fireEvent.click(checkbox);
@@ -513,4 +518,69 @@ test("WebMCP cannot submit a larger quote against an unchanged guest list", asyn
     act(() => publishQuoteTool(undefined));
     context.uninstall();
   }
+});
+
+test("all guests receiving PINs go straight to contact details", async () => {
+  const { container } = renderAvailableTable([testEmailAddress("invited")]);
+  const form = container.querySelector("form");
+  if (!form) throw new Error("Missing form");
+  await waitFor(() =>
+    expect(
+      container.querySelector<HTMLButtonElement>("#reservation-continue")
+        ?.disabled
+    ).toBe(false)
+  );
+  fireEvent.submit(form);
+  await waitFor(() =>
+    expect(new URL(window.location.href).searchParams.get("step")).toBe(
+      "contact"
+    )
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("acknowledgment counts unchecked guests and Back preserves their choices", async () => {
+  const { container } = renderAvailableTable(["", ""]);
+  const form = container.querySelector("form");
+  if (!form) throw new Error("Missing form");
+  await waitFor(() =>
+    expect(
+      container.querySelector<HTMLButtonElement>("#reservation-continue")
+        ?.disabled
+    ).toBe(false)
+  );
+  const boxes = screen.getAllByRole("checkbox", {
+    name: m.reservationTableNeedsPin({}, { locale }),
+  });
+  for (const box of boxes) fireEvent.click(box);
+  fireEvent.submit(form);
+  const note = m.reservationTableAccessCodeModalUnemailedNote(
+    { count: 2 },
+    { locale }
+  );
+  expect(await screen.findByText(note)).toBeDefined();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: m.reservationTableAccessCodeModalBack({}, { locale }),
+    })
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(new URL(window.location.href).searchParams.get("step")).not.toBe(
+    "contact"
+  );
+  expect(boxes.map((box) => box.getAttribute("aria-checked"))).toEqual([
+    "false",
+    "false",
+  ]);
+  fireEvent.submit(form);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: m.reservationTableAccessAcknowledge({}, { locale }),
+    })
+  );
+  await waitFor(() =>
+    expect(new URL(window.location.href).searchParams.get("step")).toBe(
+      "contact"
+    )
+  );
 });

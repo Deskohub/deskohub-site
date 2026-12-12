@@ -2147,11 +2147,10 @@
   "unlimitedRenewalPaymentFailedAmountLabel": "Số tiền",
   "unlimitedRenewalPaymentFailedCheckoutLink": "Bắt đầu thanh toán mới",
   "reservationTableMinPeople": "Hãy thêm ít nhất 2 người để đặt Bàn nhóm.",
-  "reservationTableAccessCodeModalTitle": "Mã truy cập sẽ được gửi qua email",
-  "reservationTableAccessCodeModalBody": "Mỗi người tham gia sẽ nhận được mã truy cập qua email sau khi đặt chỗ được xác nhận.",
+  "reservationTableAccessCodeModalTitle": "Quyền ra vào của khách",
   "reservationTableAccessCodeModalBack": "Quay lại",
-  "reservationTableAccessCodeModalContinue": "Tiếp tục",
-  "reservationTableLetPersonIn": "Tôi sẽ mở cửa cho người này",
+  "reservationTableAccessAcknowledge": "Tôi hiểu",
+  "reservationTableNeedsPin": "Người này cần mã PIN ra vào riêng",
   "reservationTableGuestLabel": "Khách {number}",
   "reservationTableAddPerson": "Thêm người",
   "reservationTableRemoveGuest": "Xóa khách {number}",
@@ -2160,7 +2159,7 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=other": "Chỉ những khách có địa chỉ email mới nhận được mã ra vào riêng. Bạn chịu trách nhiệm mở cửa cho {count} khách không có email."
+        "countPlural=other": "Bạn cần cung cấp mã ra vào cho {count} khách không nhận được mã PIN qua email."
       }
     }
   ],

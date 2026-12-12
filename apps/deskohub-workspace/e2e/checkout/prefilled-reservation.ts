@@ -283,8 +283,8 @@ export const isPrefilledReservation = (
             );
             return (
               row
-                .querySelector("[data-table-visitor-let-in]")
-                ?.getAttribute("aria-checked") === String(optedOut) &&
+                .querySelector("[data-table-visitor-needs-pin]")
+                ?.getAttribute("aria-checked") === String(!optedOut) &&
               (optedOut ? input === null : input?.value === (address ?? ""))
             );
           }) &&

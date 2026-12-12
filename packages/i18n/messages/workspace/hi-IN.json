@@ -2168,11 +2168,10 @@
   "unlimitedRenewalPaymentFailedAmountLabel": "राशि",
   "unlimitedRenewalPaymentFailedCheckoutLink": "नया चेकआउट शुरू करें",
   "reservationTableMinPeople": "टीम टेबल बुक करने के लिए कम से कम 2 लोगों को जोड़ें।",
-  "reservationTableAccessCodeModalTitle": "एक्सेस कोड ईमेल से भेजे जाएंगे",
-  "reservationTableAccessCodeModalBody": "बुकिंग की पुष्टि होने के बाद हर प्रतिभागी को अपना एक्सेस कोड ईमेल से मिलेगा।",
+  "reservationTableAccessCodeModalTitle": "अतिथियों का प्रवेश",
   "reservationTableAccessCodeModalBack": "वापस",
-  "reservationTableAccessCodeModalContinue": "जारी रखें",
-  "reservationTableLetPersonIn": "इस व्यक्ति को अंदर आने देना मेरी ज़िम्मेदारी है",
+  "reservationTableAccessAcknowledge": "समझ लिया",
+  "reservationTableNeedsPin": "इस व्यक्ति को प्रवेश के लिए अपना PIN चाहिए",
   "reservationTableGuestLabel": "अतिथि {number}",
   "reservationTableAddPerson": "व्यक्ति जोड़ें",
   "reservationTableRemoveGuest": "अतिथि {number} हटाएँ",
@@ -2181,8 +2180,8 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "केवल email पते वाले आगंतुकों को ही अपना प्रवेश कोड मिलेगा। बिना email वाले {count} अतिथि को अंदर आने देने की ज़िम्मेदारी आपकी है।",
-        "countPlural=other": "केवल email पते वाले आगंतुकों को ही अपना प्रवेश कोड मिलेगा। बिना email वाले {count} अतिथियों को अंदर आने देने की ज़िम्मेदारी आपकी है।"
+        "countPlural=one": "आपको {count} अतिथि को प्रवेश कोड देना होगा। इस अतिथि को email से PIN नहीं मिलेगा।",
+        "countPlural=other": "आपको {count} अतिथियों को प्रवेश कोड देना होगा। इन अतिथियों को email से PIN नहीं मिलेगा।"
       }
     }
   ],

@@ -1130,7 +1130,7 @@
   "booking_cowork_team_table_from_price": "từ {price}",
   "booking_cowork_team_table_seats_label": "Số chỗ: {seats}",
   "booking_team_table_min_people": "Hãy thêm ít nhất 2 người để đặt Bàn nhóm.",
-  "booking_team_table_let_person_in": "Tôi sẽ mở cửa cho người này",
+  "booking_team_table_needs_pin": "Người này cần mã PIN ra vào riêng",
   "booking_team_table_guest_label": "Khách {number}",
   "booking_team_table_add_person": "Thêm người",
   "booking_team_table_remove_guest": "Xóa khách {number}",
@@ -1139,10 +1139,10 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=other": "Chỉ những khách có địa chỉ email mới nhận được mã ra vào riêng. Bạn chịu trách nhiệm mở cửa cho {count} khách không có email."
+        "countPlural=other": "Bạn cần cung cấp mã ra vào cho {count} khách không nhận được mã PIN qua email."
       }
     }
   ],
-  "booking_team_table_access_code_modal_title": "Mã truy cập sẽ được gửi qua email",
-  "booking_team_table_access_code_modal_body": "Mỗi người tham gia sẽ nhận được mã truy cập qua email sau khi đặt chỗ được xác nhận."
+  "booking_team_table_access_code_modal_title": "Quyền ra vào của khách",
+  "booking_team_table_access_acknowledge": "Tôi hiểu"
 }

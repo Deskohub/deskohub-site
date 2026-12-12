@@ -274,6 +274,11 @@ function TeamTableSelectionStep({
     quote: refreshQuoteOnReady ? Option.none() : freshValue(quoteRead),
     people: invitations.recipients,
   });
+  const openCheckout = () => {
+    if (Option.isNone(checkout)) return;
+    setCheckoutRequest(checkout);
+    router.push(bookCheckoutHref);
+  };
   const name = initialOffering.name;
   const tracks = useChooseTracks(2);
   const dateLabel = m.booking_date_heading({}, { locale });
@@ -307,9 +312,8 @@ function TeamTableSelectionStep({
               : {
                   label: m.booking_continue({}, { locale }),
                   onPress: () => {
-                    if (Option.isSome(checkout)) {
-                      setAccessCodeModalOpen(true);
-                    }
+                    if (invitations.unemailed > 0) setAccessCodeModalOpen(true);
+                    else openCheckout();
                   },
                   disabled: bar.disabled,
                 }
@@ -505,26 +509,27 @@ function TeamTableSelectionStep({
       <Dialog
         visible={accessCodeModalOpen}
         title={m.booking_team_table_access_code_modal_title({}, { locale })}
-        body={
-          invitations.unemailed > 0
-            ? m.booking_team_table_unemailed_note(
-                { count: invitations.unemailed },
-                { locale }
-              )
-            : m.booking_team_table_access_code_modal_body({}, { locale })
-        }
+        body={m.booking_team_table_unemailed_note(
+          { count: invitations.unemailed },
+          { locale }
+        )}
         onDismiss={() => setAccessCodeModalOpen(false)}
         actions={
-          <Button
-            label={m.booking_continue({}, { locale })}
-            onPress={() => {
-              setAccessCodeModalOpen(false);
-              Option.map(checkout, (value) => {
-                setCheckoutRequest(Option.some(value));
-                router.push(bookCheckoutHref);
-              });
-            }}
-          />
+          <>
+            <Button
+              variant="secondary"
+              label={m.navigation_back({}, { locale })}
+              onPress={() => setAccessCodeModalOpen(false)}
+            />
+            <Button
+              label={m.booking_team_table_access_acknowledge({}, { locale })}
+              disabled={Option.isNone(checkout)}
+              onPress={() => {
+                setAccessCodeModalOpen(false);
+                openCheckout();
+              }}
+            />
+          </>
         }
       />
     </BookingStepLayout>

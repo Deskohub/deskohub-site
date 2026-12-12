@@ -2189,11 +2189,10 @@
   "unlimitedRenewalPaymentFailedAmountLabel": "Částka",
   "unlimitedRenewalPaymentFailedCheckoutLink": "Zahájit nový nákup",
   "reservationTableMinPeople": "Pro rezervaci týmového stolu přidejte alespoň 2 lidi.",
-  "reservationTableAccessCodeModalTitle": "Přístupové kódy pošleme e-mailem",
-  "reservationTableAccessCodeModalBody": "Každý účastník obdrží svůj přístupový kód e-mailem po potvrzení rezervace.",
+  "reservationTableAccessCodeModalTitle": "Přístup pro hosty",
   "reservationTableAccessCodeModalBack": "Zpět",
-  "reservationTableAccessCodeModalContinue": "Pokračovat",
-  "reservationTableLetPersonIn": "Tato osoba nepotřebuje vstup (pustím jí)",
+  "reservationTableAccessAcknowledge": "Rozumím",
+  "reservationTableNeedsPin": "Tato osoba potřebuje vlastní přístupový PIN",
   "reservationTableGuestLabel": "Host {number}",
   "reservationTableAddPerson": "Přidat osobu",
   "reservationTableRemoveGuest": "Odebrat hosta {number}",
@@ -2202,9 +2201,9 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hosta bez e-mailu odpovídáš ty.",
-        "countPlural=few": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hostů bez e-mailu odpovídáš ty.",
-        "countPlural=other": "Vlastní přístupový kód dostanou jen návštěvníci s e-mailem. Za vpuštění {count} hostů bez e-mailu odpovídáš ty."
+        "countPlural=one": "Přístupový kód musíš předat {count} hostovi, který nedostane PIN e-mailem.",
+        "countPlural=few": "Přístupový kód musíš předat {count} hostům, kteří nedostanou PIN e-mailem.",
+        "countPlural=other": "Přístupový kód musíš předat {count} hostům, kteří nedostanou PIN e-mailem."
       }
     }
   ],
