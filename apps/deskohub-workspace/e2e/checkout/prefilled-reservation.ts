@@ -76,10 +76,10 @@ export type PrefilledReservation = PrefilledContact &
         readonly startsOn: string;
       }
     | {
-        readonly attendeeCount: number;
         readonly date: string;
         readonly endTime: string;
         readonly kind: "table";
+        readonly invitees?: readonly string[];
         readonly seats: number;
         readonly startTime: string;
       }
@@ -134,13 +134,11 @@ export const toPrefilledReservation = (
     }
     return {
       ...contact,
-      attendeeCount:
-        officePeople === "restored"
-          ? 1 + data.table.checkoutInvitees.length
-          : 1,
       date: data.table.date,
       endTime: data.table.endTime,
       kind: "table",
+      invitees:
+        officePeople === "restored" ? data.table.checkoutInvitees : undefined,
       seats: data.table.seats,
       startTime: data.table.startTime,
     };
@@ -270,8 +268,26 @@ export const isPrefilledReservation = (
             10
           ) === expected.seats
         );
-      case "table":
+      case "table": {
+        const rows = Array.from(
+          document.querySelectorAll("[data-table-visitor-row]")
+        );
+        if (rows.length !== expected.seats - 1) return false;
         return (
+          rows.every((row, index) => {
+            const address = expected.invitees?.[index];
+            const optedOut =
+              expected.invitees !== undefined && address === undefined;
+            const input = row.querySelector<HTMLInputElement>(
+              "[data-table-visitor-email]"
+            );
+            return (
+              row
+                .querySelector("[data-table-visitor-let-in]")
+                ?.getAttribute("aria-checked") === String(optedOut) &&
+              (optedOut ? input === null : input?.value === (address ?? ""))
+            );
+          }) &&
           value('input[name="date"]') === expected.date &&
           value('select[name="startTime"]') === expected.startTime &&
           value('select[name="endTime"]') === expected.endTime &&
@@ -279,8 +295,9 @@ export const isPrefilledReservation = (
             document.querySelector("[data-office-people-count]")?.textContent ??
               "",
             10
-          ) === expected.attendeeCount
+          ) === expected.seats
         );
+      }
     }
   };
 

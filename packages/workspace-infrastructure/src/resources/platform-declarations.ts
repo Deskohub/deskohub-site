@@ -108,24 +108,29 @@ const serviceResourceName = (
 ) =>
   `projects/${config.projectId}/locations/${config.region}/services/${workloadServiceIds[workload]}`;
 
+/** The services callers reach through `roles/run.invoker`. */
+export type InvokerGatedWorkload = Exclude<WorkspaceWorkload, "webhooks">;
+
 export interface ServiceInvokerGrant {
   readonly id: string;
-  readonly workload: WorkspaceWorkload;
+  readonly workload: InvokerGatedWorkload;
   readonly props: MemberProps;
 }
 
 /**
  * Who may invoke each service, and nothing else: Cloud Tasks and Cloud
  * Scheduler each reach only their own worker, the frontend reaches only the
- * API, and the release deployer reaches the API for authenticated readback. No service grants `allUsers` or
- * `allAuthenticatedUsers`.
+ * API, and the release deployer reaches the API for authenticated readback.
+ * No service grants `allUsers` or `allAuthenticatedUsers`. The webhooks
+ * service gets no grant at all: its invoker IAM check is disabled instead
+ * (`webhooksServiceProps`), and each of its routes authenticates callers.
  */
 export const serviceInvokerGrants = (
   config: WorkspaceStackConfig
 ): ReadonlyArray<ServiceInvokerGrant> => {
   const invoker = (
     id: string,
-    workload: WorkspaceWorkload,
+    workload: InvokerGatedWorkload,
     serviceAccount: string
   ): ServiceInvokerGrant => ({
     id,
@@ -200,8 +205,9 @@ export const secretAccessorGrants = (
   );
 
 const workloadServiceFilter = (config: WorkspaceStackConfig) =>
-  `resource.labels.service_name = one_of("${workloadServiceIds.api}", "${workloadServiceIds["tasks-worker"]}", "${workloadServiceIds["scheduler-worker"]}")` +
-  ` AND resource.labels.location = "${config.region}"`;
+  `resource.labels.service_name = one_of(${Object.values(workloadServiceIds)
+    .map((serviceId) => `"${serviceId}"`)
+    .join(", ")})` + ` AND resource.labels.location = "${config.region}"`;
 
 const apiRevisionFilter =
   'resource.type = "cloud_run_revision" AND resource.labels.service_name = "workspace-api"';

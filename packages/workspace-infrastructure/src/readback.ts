@@ -72,7 +72,19 @@ const expectedIngress = {
   api: "INGRESS_TRAFFIC_ALL",
   "tasks-worker": "INGRESS_TRAFFIC_ALL",
   "scheduler-worker": "INGRESS_TRAFFIC_ALL",
+  webhooks: "INGRESS_TRAFFIC_ALL",
 } satisfies Record<WorkspaceWorkload, string>;
+
+/**
+ * Only the webhooks service skips the invoker IAM check: providers call it
+ * without Google credentials and each route authenticates them itself.
+ */
+const expectedInvokerIamDisabled = {
+  api: false,
+  "tasks-worker": false,
+  "scheduler-worker": false,
+  webhooks: true,
+} satisfies Record<WorkspaceWorkload, boolean>;
 
 /**
  * The release-relevant view of live traffic: the single revision holding
@@ -104,7 +116,8 @@ export const trafficReadback = (observed: ObservedService): TrafficReadback => {
 
 /**
  * Drift between a live service and its declaration's fixed contract:
- * ingress, invoker IAM (required on every service), and the deterministic
+ * ingress, invoker IAM (required on every service but the webhooks one,
+ * whose routes authenticate callers themselves), and the deterministic
  * URL that the frontend, queues and schedules target and mint ID tokens for.
  */
 export const serviceReadbackDrift = (
@@ -123,7 +136,7 @@ export const serviceReadbackDrift = (
     ),
     ...drift(
       "invokerIamDisabled",
-      "false",
+      String(expectedInvokerIamDisabled[observed.workload]),
       String(observed.invokerIamDisabled)
     ),
     ...drift(

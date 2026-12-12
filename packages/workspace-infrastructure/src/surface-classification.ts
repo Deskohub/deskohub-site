@@ -44,6 +44,15 @@ export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [
   },
   {
     capability:
+      "Cloud Run public webhooks service with its invoker IAM check disabled",
+    owner: alchemy("GCP.Run.Service"),
+  },
+  {
+    capability: "Webhooks custom domain mapping",
+    owner: alchemy("DeskohubWorkspace.CloudRunDomainMapping"),
+  },
+  {
+    capability:
       "API and worker invoker, tasks invoker actAs and secret accessor IAM grants",
     owner: alchemy("GCP.IAM.Member"),
   },
@@ -73,6 +82,14 @@ export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [
     owner: bootstrap,
   },
   { capability: "Versioned Alchemy state bucket", owner: bootstrap },
+  {
+    capability: "Webhooks domain ownership verification and DNS records",
+    owner: {
+      kind: "deferred",
+      reason:
+        "The domain's DNS host is outside the stack; the owner verifies the domain for the deployer and creates the records the mapping reports.",
+    },
+  },
   {
     capability: "Secret Manager secrets and versions",
     owner: {

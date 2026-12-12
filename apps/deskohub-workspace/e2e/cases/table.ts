@@ -248,10 +248,7 @@ const assertTablePayPage = (
     const table = yield* getTableSlot(data);
     const expectedTexts = [
       m.reservationTableBookingLine({}, { locale: data.locale }),
-      formatMoney(
-        getTableBaseAmount(1 + table.checkoutInvitees.length),
-        data.locale
-      ),
+      formatMoney(getTableBaseAmount(table.seats), data.locale),
     ].map((text) => normalizeBrowserText(text));
 
     yield* waitForPageText({
@@ -273,11 +270,7 @@ const assertHeldTableSlotUnavailable = (
   Effect.gen(function* () {
     const table = yield* getTableSlot(data);
     yield* pollUntil(
-      loadTableSlots(
-        config,
-        table.date,
-        1 + table.checkoutInvitees.length
-      ).pipe(
+      loadTableSlots(config, table.date, table.seats).pipe(
         Effect.map((availability) => {
           const entry = availability.availableEndsByStart.find(
             (candidate) => candidate.startTime === table.startTime

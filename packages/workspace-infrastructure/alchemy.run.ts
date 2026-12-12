@@ -12,6 +12,7 @@ import { workspaceGoogleApiAccess } from "./src/gcp-access";
 import {
   releaseApplyGenerationVariable,
   releaseRestoreAbsenceVariable,
+  releaseWithoutWebhooksVariable,
   releaseWriterVariable,
 } from "./src/release/alchemy-service-apply";
 import { cloudRunServiceReadbackLayer } from "./src/release/cloud-run-readback";
@@ -20,6 +21,7 @@ import {
   releaseRecordLocation,
 } from "./src/release/gcs-release-store";
 import { requireStackWriter } from "./src/release/release-writer";
+import { cloudRunDomainMappingProviders } from "./src/resources/cloud-run-domain-mapping";
 import { retiredEdgeProviders } from "./src/resources/retired-edge-providers";
 import { verifyStackTarget } from "./src/stack-target";
 import {
@@ -64,15 +66,21 @@ const releasePlatform = (config: WorkspaceStackConfig) =>
  * only the release command's own runs touch the stack. Preview declares no
  * release-owned services and stays lock-free (#1455).
  *
- * The services are IAM-private: no load balancer, CDN or Cloud Armor sits
- * in front of them, and only granted identities reach their `run.app` URLs.
+ * No load balancer, CDN or Cloud Armor sits in front of the services. The
+ * API and workers are IAM-private: only granted identities reach their
+ * `run.app` URLs. The webhooks service alone has its invoker check off, and
+ * its routes authenticate their callers.
  */
 export default Alchemy.Stack(
   "DeskohubWorkspace",
   {
-    // Deletion-only providers for pre-rename edge rows so locked cleanup-only
-    // destroys can drain a stack deployed before the edge removal.
-    providers: retiredEdgeProviders.pipe(Layer.provideMerge(GCP.providers())),
+    // The custom domain mapping provider, plus deletion-only providers for
+    // pre-rename edge rows so locked cleanup-only destroys can drain a stack
+    // deployed before the edge removal.
+    providers: Layer.mergeAll(
+      cloudRunDomainMappingProviders,
+      retiredEdgeProviders
+    ).pipe(Layer.provideMerge(GCP.providers())),
     state: Layer.unwrap(
       stackConfig.pipe(
         Effect.map((config) =>
@@ -104,6 +112,9 @@ export default Alchemy.Stack(
       restoreAbsence: yield* Config.Boolean(releaseRestoreAbsenceVariable).pipe(
         Config.withDefault(false)
       ),
+      withoutWebhooks: yield* Config.Boolean(
+        releaseWithoutWebhooksVariable
+      ).pipe(Config.withDefault(false)),
     }).pipe(
       Effect.provide(releasePlatform(config)),
       // A missing lock, stale fence, lost or unreadable record or unprotected

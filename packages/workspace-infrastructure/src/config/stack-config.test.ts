@@ -51,6 +51,51 @@ describe("workspace stack configuration", () => {
     expect(sandboxConfig.stage).toBe("sandbox");
   });
 
+  test("accepts only a bare lowercase subdomain as the webhooks custom domain", () => {
+    for (const domain of [
+      "https://webhooks.workspace.deskohub.cz",
+      "deskohub.cz",
+      "Webhooks.Workspace.Deskohub.cz",
+      "webhooks.workspace.deskohub.cz:443",
+      `${"a".repeat(60)}.deskohub.cz`,
+    ]) {
+      expect(
+        decodeFailure({ ...sandboxConfigInput, webhooksCustomDomain: domain })
+          .paths
+      ).toContain("webhooksCustomDomain");
+    }
+    expect(
+      Effect.runSync(
+        decodeWorkspaceStackConfig({
+          ...sandboxConfigInput,
+          webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+        })
+      ).webhooksCustomDomain
+    ).toBe("webhooks.workspace.deskohub.cz");
+  });
+
+  test("accepts only a bare https subdomain origin as the webhooks origin", () => {
+    for (const origin of [
+      "http://webhooks.workspace.deskohub.cz",
+      "https://webhooks.workspace.deskohub.cz/",
+      "https://webhooks..deskohub.cz",
+      "https://localhost",
+      "webhooks.workspace.deskohub.cz",
+    ]) {
+      expect(
+        decodeFailure({ ...sandboxConfigInput, webhooksOrigin: origin }).paths
+      ).toContain("webhooksOrigin");
+    }
+    expect(
+      Effect.runSync(
+        decodeWorkspaceStackConfig({
+          ...sandboxConfigInput,
+          webhooksOrigin: "https://webhooks.workspace.deskohub.cz",
+        })
+      ).webhooksOrigin
+    ).toBe("https://webhooks.workspace.deskohub.cz");
+  });
+
   test("requires approved spend and teardown on a sandbox", () => {
     const { budget: _budget, ...withoutBudget } = sandboxConfigInput;
     expect(decodeFailure(withoutBudget).paths).toContain("budget");

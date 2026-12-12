@@ -8,8 +8,10 @@ import {
   HttpClientRequest,
   type HttpClientResponse,
 } from "effect/http";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 
 /** How long one attempt may take and how a transient failure retries. */
 export interface GoogleApiRetryPolicy {
@@ -30,6 +32,23 @@ export type GoogleApiNoAnswer =
   | "unreachable"
   | "no-answer-in-time"
   | "credentials-stalled";
+
+const decodeErrorBody = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      error: Schema.Struct({ message: Schema.String }),
+    })
+  )
+);
+
+/** The message of a Google API error body, or a generic refusal. */
+export const googleApiErrorMessage = (body: string) =>
+  decodeErrorBody(body).pipe(
+    Option.match({
+      onNone: () => "request refused",
+      onSome: ({ error }) => error.message,
+    })
+  );
 
 /** Rate limiting or a server error: a later attempt can succeed. */
 export const isTransientGoogleApiStatus = (status: number) =>
