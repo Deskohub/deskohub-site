@@ -45,6 +45,12 @@ export class ReservationAccessIssuanceError extends Data.TaggedError(
   readonly outcome: ReservationAccessIssuanceOutcome;
   readonly message: string;
   readonly refusal?: ReservationAccessIssuanceRefusal;
+  readonly provisioning?:
+    | "in_progress"
+    | "stale"
+    | "missing_start"
+    | "different_request"
+    | "claim_changed";
   readonly cause?: unknown;
 }> {}
 
@@ -317,11 +323,12 @@ export class ReservationAccessService extends Context.Service<
         const staleBefore = Temporal.Now.instant().subtract({
           milliseconds: reservationAccessProvisioningStaleAfterMilliseconds,
         });
-        if (
-          grant.provisioningStartedAt &&
-          Temporal.Instant.compare(grant.provisioningStartedAt, staleBefore) <=
-            0
-        ) {
+        const startedAt = grant.provisioningStartedAt;
+        let provisioning: ReservationAccessIssuanceError["provisioning"];
+        if (!startedAt) {
+          provisioning = "missing_start";
+        } else if (Temporal.Instant.compare(startedAt, staleBefore) <= 0) {
+          provisioning = "stale";
           yield* repository
             .markUncertain({
               id: grant.id,
@@ -330,10 +337,20 @@ export class ReservationAccessService extends Context.Service<
               failedAt: Temporal.Now.instant(),
             })
             .pipe(Effect.ignore);
+        } else {
+          const sameRequest =
+            grant.deviceId === deviceId &&
+            hasReservationAccessBounds(grant, {
+              scheduledAccessStartsAt: input.reservedFrom,
+              accessStartsAt: input.reservedFrom,
+              accessEndsAt: input.reservedUntil,
+            });
+          provisioning = sameRequest ? "in_progress" : "different_request";
         }
         return yield* new ReservationAccessIssuanceError({
           reservationId: input.reservationId,
           outcome: "uncertain",
+          provisioning,
           message:
             "Reservation access issuance is in progress or has an unknown outcome.",
         });
@@ -409,6 +426,7 @@ export class ReservationAccessService extends Context.Service<
           return yield* new ReservationAccessIssuanceError({
             reservationId: input.reservationId,
             outcome: "uncertain",
+            provisioning: "claim_changed",
             message: "Reservation access grant was claimed concurrently.",
           });
         }

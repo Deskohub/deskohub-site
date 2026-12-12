@@ -8,7 +8,7 @@ import {
   IgloohomeRequestError,
   IgloohomeService,
 } from "@deskohub/igloohome";
-import { Effect, Layer, Result, Schema } from "effect";
+import { Effect, Layer, Logger, Result, Schema } from "effect";
 import { workspaceReservationIdSchema } from "@/features/reservation/persistence-contracts";
 import {
   reservationAccessGrantIdSchema,
@@ -17,6 +17,7 @@ import {
 import { ReservationAccessRepository } from "./reservation-access.repository";
 import {
   getReservationAccessInterval,
+  logReservationReconciliationFailure,
   ReservationAccessService,
 } from "./reservation-access.service";
 
@@ -858,7 +859,8 @@ describe("ReservationAccessService", () => {
       prepared: Omit<typeof grant, "state" | "provisioningStartedAt"> & {
         readonly state: "provisioning" | "uncertain";
         readonly provisioningStartedAt: Temporal.Instant | null;
-      }
+      },
+      provisioning: string | undefined
     ) => {
       const markUncertain = mock(
         (
@@ -871,23 +873,33 @@ describe("ReservationAccessService", () => {
       const issueHourlyAlgoPin = mock(() =>
         Effect.die("Igloohome must not be called")
       );
+      const logs: { level: string; message: unknown }[] = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        logs.push({ level: logLevel, message });
+      });
       const result = await Effect.gen(function* () {
         const service = yield* ReservationAccessService;
         return yield* service
           .issueForReservation(reservation)
-          .pipe(Effect.result);
+          .pipe(
+            Effect.tapError(logReservationReconciliationFailure),
+            Effect.result
+          );
       }).pipe(
         Effect.provide(
-          ReservationAccessService.Default.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                Layer.mock(ReservationAccessRepository, {
-                  findByReservationId: mock(() => Effect.succeed(null)),
-                  ensure: mock(() => Effect.succeed(prepared)),
-                  claim,
-                  markUncertain,
-                }),
-                Layer.mock(IgloohomeService, { issueHourlyAlgoPin })
+          Layer.merge(
+            Logger.layer([logger]),
+            ReservationAccessService.Default.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.mock(ReservationAccessRepository, {
+                    findByReservationId: mock(() => Effect.succeed(null)),
+                    ensure: mock(() => Effect.succeed(prepared)),
+                    claim,
+                    markUncertain,
+                  }),
+                  Layer.mock(IgloohomeService, { issueHourlyAlgoPin })
+                )
               )
             )
           )
@@ -896,33 +908,69 @@ describe("ReservationAccessService", () => {
       );
       expect(claim).not.toHaveBeenCalled();
       expect(issueHourlyAlgoPin).not.toHaveBeenCalled();
+      const active = provisioning === "in_progress";
+      expect(logs).toEqual([
+        {
+          level: active ? "Info" : "Warn",
+          message: [
+            active
+              ? "Dotypos reservation access issuance already in progress"
+              : "Dotypos reservation access reconciliation failed",
+            {
+              provisioning,
+              refusal: undefined,
+              reason: "ReservationAccessIssuanceError",
+              outcome: "uncertain",
+            },
+          ],
+        },
+      ]);
       return {
         outcome: Result.isFailure(result) ? result.failure.outcome : undefined,
         markedUncertain: markUncertain.mock.calls.map(([input]) => input),
       };
     };
 
-    const fresh = await issueFor({
-      ...grant,
-      state: "provisioning",
-      provisioningStartedAt: now.subtract({ seconds: 1 }),
-    });
+    const fresh = await issueFor(
+      {
+        ...grant,
+        state: "provisioning",
+        provisioningStartedAt: now.subtract({ seconds: 1 }),
+      },
+      "in_progress"
+    );
     expect(fresh).toEqual({ outcome: "uncertain", markedUncertain: [] });
 
-    const unstarted = await issueFor({
-      ...grant,
-      state: "provisioning",
-      provisioningStartedAt: null,
-    });
+    await issueFor(
+      {
+        ...grant,
+        state: "provisioning",
+        provisioningStartedAt: now,
+        accessEndsAt: grant.accessEndsAt.add({ hours: 1 }),
+      },
+      "different_request"
+    );
+
+    const unstarted = await issueFor(
+      {
+        ...grant,
+        state: "provisioning",
+        provisioningStartedAt: null,
+      },
+      "missing_start"
+    );
     expect(unstarted).toEqual({ outcome: "uncertain", markedUncertain: [] });
 
-    const stale = await issueFor({
-      ...grant,
-      state: "provisioning",
-      provisioningStartedAt: now.subtract({
-        milliseconds: reservationAccessProvisioningStaleAfterMilliseconds + 1,
-      }),
-    });
+    const stale = await issueFor(
+      {
+        ...grant,
+        state: "provisioning",
+        provisioningStartedAt: now.subtract({
+          milliseconds: reservationAccessProvisioningStaleAfterMilliseconds + 1,
+        }),
+      },
+      "stale"
+    );
     expect(stale).toEqual({
       outcome: "uncertain",
       markedUncertain: [
@@ -934,11 +982,14 @@ describe("ReservationAccessService", () => {
       ],
     });
 
-    const uncertain = await issueFor({
-      ...grant,
-      state: "uncertain",
-      provisioningStartedAt: now.subtract({ seconds: 1 }),
-    });
+    const uncertain = await issueFor(
+      {
+        ...grant,
+        state: "uncertain",
+        provisioningStartedAt: now.subtract({ seconds: 1 }),
+      },
+      undefined
+    );
     expect(uncertain).toEqual({ outcome: "uncertain", markedUncertain: [] });
   });
 
