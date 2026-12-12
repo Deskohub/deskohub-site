@@ -46,7 +46,7 @@ export const subscriptions = {
 
 export const customerCommand = Command.make("customer").pipe(
   Command.withDescription(
-    "Browse Workspace and manage subscriptions without using staff credentials"
+    "Browse Workspace, open Billing and manage subscriptions without staff credentials"
   ),
   Command.withSubcommands([
     ...Object.values(discoveryCommands),
