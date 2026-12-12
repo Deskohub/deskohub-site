@@ -126,6 +126,7 @@ export function CoworkTierCards({
             <TierCardTop artwork={card.artwork} disabled={disabled}>
               <Text
                 variant="title"
+                balanced
                 style={[styles.name, disabled && styles.mutedInk]}
               >
                 {card.name}
@@ -145,7 +146,7 @@ export function CoworkTierCards({
                   <Text variant="subhead">{card.entryPrice}</Text>
                 ))}
             </View>
-            <Text variant="bodySmall" style={styles.description}>
+            <Text variant="bodySmall" style={styles.description} balanced>
               <Text style={styles.highlight}>{card.description}</Text>
             </Text>
           </Pressable>

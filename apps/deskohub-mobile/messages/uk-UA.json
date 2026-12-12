@@ -1144,7 +1144,7 @@
   "booking_team_table_end": "Час завершення",
   "booking_team_table_next_day": "{time} наступного дня",
   "booking_team_table_unavailable": "Зараз немає командних столів, доступних для бронювання.",
-  "booking_cowork_open_space_description": "Оберіть вільне місце й залиште простір іншим. Якщо група забронює стіл, ми можемо попросити вас пересісти.",
+  "booking_cowork_open_space_description": "Оберіть вільне місце.",
   "reservations_table_assigned": "Заброньований стіл",
   "reservations_table_add_invitee": "Додати гостя",
   "reservations_table_invitee_added": "Адресу {email} додано до бронювання.",
