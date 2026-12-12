@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Cause, Effect, Exit, Option } from "effect";
 import { withInstantSleeps } from "@/shared/testing/workspace-test-clock.test-utils";
+import { deletePublicSourceMaps } from "./delete-public-source-maps";
 import type { CommandResult } from "./shared/command";
 import { skippedSourceMapUploadMarker } from "./source-map-upload-failure";
 import { sourceMapUpload, uploadSourceMaps } from "./upload-source-maps";
@@ -371,4 +372,18 @@ Oops! Request error: error sending request for url (https://posthog.example/api/
       expect.objectContaining({ _tag: "SourceMapCleanupFailed" })
     );
   });
+});
+
+test("final cleanup removes immutable browser maps left after a successful upload", async () => {
+  const distDir = await buildOutput();
+  const { succeeded } = await runUpload([uploaded], distDir);
+  expect(succeeded).toBe(true);
+  const chunks = join(distDir, "static", "immutable", "chunks");
+  await mkdir(chunks, { recursive: true });
+  await writeFile(join(chunks, "generated.js.map"), "{}");
+  await writeFile(join(chunks, "generated.js"), "app();");
+  expect(await Effect.runPromise(deletePublicSourceMaps(distDir))).toBe(3);
+  expect(await readdir(chunks)).toEqual(["generated.js"]);
+  expect(await readdir(join(distDir, "server"))).toEqual(["page.js.map"]);
+  expect(await Effect.runPromise(deletePublicSourceMaps(distDir))).toBe(0);
 });
