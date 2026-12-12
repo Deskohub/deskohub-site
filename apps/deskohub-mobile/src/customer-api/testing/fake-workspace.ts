@@ -40,6 +40,8 @@ import {
   CustomerServiceUnavailable,
   CustomerSessionAuthentication,
   CustomerSessionRequired,
+  type CustomerUnlimitedAutoRenewal,
+  type CustomerUnlimitedAutoRenewals,
   CustomerWithdrawalNameRequired,
   type CustomerWithdrawalQuote,
   type CustomerWithdrawalReceipt,
@@ -120,7 +122,9 @@ type EndpointName =
       | HttpApiGroup.Endpoints<typeof CustomerInvoicesApi>
       | HttpApiGroup.Endpoints<typeof CustomerCompaniesApi>
       | HttpApiGroup.Endpoints<typeof CustomerAuthEndpoints>
-    >;
+    >
+  | "getUnlimitedAutoRenewals"
+  | "cancelUnlimitedAutoRenewal";
 
 const requestOutcomes: ReadonlyArray<FakeRequestOutcome> = [
   "session-required",
@@ -223,6 +227,12 @@ export class FakeWorkspace {
   withdrawalQuoteDelay: Promise<void> | undefined;
   /** Awaited before a withdrawal is recorded, as a slow response. */
   withdrawalDelay: Promise<void> | undefined;
+  /** Synthetic renewal state for app subscription controls. */
+  autoRenewals: CustomerUnlimitedAutoRenewals = {
+    enrollmentAvailable: false,
+    renewalEveryDays: 30,
+    renewals: [],
+  };
   private readonly outcomes = new Map<EndpointName, FakeRequestOutcome[]>();
 
   constructor(data: FakeWorkspaceData = sampleWorkspaceData("linked")) {
@@ -1023,6 +1033,31 @@ const serverLayer = (workspace: FakeWorkspace) => {
         .handle("getUnlimitedAccess", passesUnavailable)
         .handle("getReservationPassFunding", passesUnavailable)
         .handle("resendPassInvitation", passesUnavailable)
+        .handle("getUnlimitedAutoRenewals", () =>
+          Effect.succeed(workspace.autoRenewals)
+        )
+        .handle("cancelUnlimitedAutoRenewal", ({ params }) =>
+          Effect.sync(() => {
+            const renewal = workspace.autoRenewals.renewals.find(
+              ({ orderId }) => orderId === params.orderId
+            );
+            if (renewal === undefined || renewal.status !== "pending")
+              return { status: "unavailable" as const };
+            const cancelled: CustomerUnlimitedAutoRenewal = {
+              orderId: renewal.orderId,
+              status: "cancelled",
+              reason: "customer",
+              termsPath: renewal.termsPath,
+            };
+            workspace.autoRenewals = {
+              ...workspace.autoRenewals,
+              renewals: workspace.autoRenewals.renewals.map((entry) =>
+                entry.orderId === renewal.orderId ? cancelled : entry
+              ),
+            };
+            return { status: "cancelled" as const };
+          })
+        )
         .handle("getUnlimitedStartDates", passesUnavailable)
         .handle("beginPassPurchase", passesUnavailable)
         .handle("getPassPurchaseStatus", passesUnavailable)

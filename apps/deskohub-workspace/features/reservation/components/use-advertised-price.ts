@@ -9,7 +9,7 @@ import {
 } from "@deskohub/workspace-domain/features/checkout/advertised-price";
 import { useQueries } from "@tanstack/react-query";
 import { Array as EffectArray } from "effect";
-import { getAdvertisedPrices } from "@/features/reservation/actions/get-advertised-price";
+import { bookingDiscovery } from "@/features/reservation/discovery";
 
 type PendingAdvertisedPrice = {
   readonly reject: (error: Error) => void;
@@ -60,7 +60,7 @@ const loadAdvertisedPriceBatch = async (
   );
 
   try {
-    const result = await getAdvertisedPrices(requests);
+    const result = await bookingDiscovery.quote(requests);
     if (!result.data) {
       throw new Error(
         result.serverError ?? "Advertised price could not be loaded"

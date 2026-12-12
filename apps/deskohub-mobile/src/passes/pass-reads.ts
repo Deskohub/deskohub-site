@@ -29,6 +29,15 @@ export const heldPassesAtom = Atom.family((locale: CustomerLocale) =>
   )
 );
 
+/** Automatic-renewal details for the signed-in customer. */
+export const unlimitedAutoRenewalsAtom = Atom.family((locale: CustomerLocale) =>
+  customerDataRuntime.atom(
+    Effect.flatMap(passes, (api) =>
+      api.getUnlimitedAutoRenewals({ query: { locale } })
+    ).pipe(customerRead({ accountRead: true }))
+  )
+);
+
 export const passBookingOptionsAtom = Atom.family(
   (key: {
     readonly date: PragueDate;
@@ -62,4 +71,21 @@ export const resendPassInvitationAtom = customerDataRuntime.fn(
     Effect.flatMap(passes, (api) =>
       api.resendPassInvitation({ params: { passId } })
     ).pipe(customerWrite, refreshAfterWrite(get, [heldPassesAtom(locale)]))
+);
+
+/** Stops future charges and refreshes the customer's displayed schedule. */
+export const cancelUnlimitedAutoRenewalAtom = customerDataRuntime.fn(
+  (
+    {
+      orderId,
+      locale,
+    }: { readonly orderId: string; readonly locale: CustomerLocale },
+    get
+  ) =>
+    Effect.flatMap(passes, (api) =>
+      api.cancelUnlimitedAutoRenewal({ params: { orderId } })
+    ).pipe(
+      customerWrite,
+      refreshAfterWrite(get, [unlimitedAutoRenewalsAtom(locale)])
+    )
 );

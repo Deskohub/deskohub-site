@@ -30,6 +30,7 @@ import {
   ProfileCompletionCard,
 } from "./account-root-groups";
 import { accountRootModel } from "./account-root-model";
+import { AdministrationLink } from "./administration-link";
 import { SignupReferralNotice } from "./profile/signup-referral-notice";
 import { SignOutButton } from "./sign-out-button";
 
@@ -167,6 +168,9 @@ export function AccountIndexScreen({
               {model.completionCard && <ProfileCompletionCard />}
               <SignupReferralNotice account={loaded} />
               <AccountRootGroups groups={model.groups} menu={menu} />
+              {loaded.kind === "linked" && loaded.administrationAvailable && (
+                <AdministrationLink />
+              )}
             </>
           );
         }}

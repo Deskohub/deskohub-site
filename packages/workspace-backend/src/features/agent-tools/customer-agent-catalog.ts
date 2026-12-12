@@ -1,6 +1,7 @@
 import type { AgentToolClient } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-client";
 import type { McpRequest } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-mcp-messages";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import type { DiscoveryAdapter } from "@deskohub/workspace-ports";
 import { Schema } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import {
@@ -29,6 +30,8 @@ import {
 } from "./start-reservation.tool";
 import { startReservationOnWebsiteTool } from "./start-reservation-on-website.tool";
 
+import { openSubscriptionTool } from "./subscription.tool";
+
 /** The services a tool of type `T` needs to answer a call. */
 type ToolServices<T> = T extends AgentTool<infer R> ? R : never;
 
@@ -46,6 +49,7 @@ export type CustomerAgentToolServices = ToolServices<
   | typeof listMyReservationsTool
   | typeof listPassesTool
   | typeof showPassAccessTool
+  | typeof openSubscriptionTool
   | typeof startPassPurchaseTool
 >;
 
@@ -76,6 +80,13 @@ const startReservationOnWebsite = withoutPassFunding(
  */
 const admitsCheckout = (client: AgentToolClient) => client !== "chatgpt";
 
+export const discoveryToolsFor = (checkout: boolean, passes: boolean) =>
+  ({
+    offerings: listOfferingsTool,
+    availability: checkAvailabilityTool,
+    quote: passes && checkout ? getQuoteTool : getOrdinaryQuoteTool,
+  }) satisfies DiscoveryAdapter<CustomerAgentTool>;
+
 /**
  * The customer tools, in the order agents see them. Every client sees every
  * tool; where the client's directory admits no checkout, `start_reservation`
@@ -90,15 +101,15 @@ const listCustomerAgentTools = (
     ? startReservationTool
     : startOrdinaryReservationTool;
   return [
-    listOfferingsTool,
-    checkAvailabilityTool,
-    passes && checkout ? getQuoteTool : getOrdinaryQuoteTool,
+    ...Object.values(discoveryToolsFor(checkout, passes)),
     makeShowBookingTool({ admitsCheckout: checkout }),
     checkout ? startReservation : startReservationOnWebsite,
     getReservationStatusTool,
     listMyReservationsTool,
     ...(passes ? [listPassesTool, showPassAccessTool] : []),
-    ...(passes && checkout ? [startPassPurchaseTool] : []),
+    ...(passes && checkout
+      ? [startPassPurchaseTool, openSubscriptionTool]
+      : []),
   ];
 };
 
@@ -203,6 +214,7 @@ const passToolNames = new Set([
   listPassesTool.name,
   showPassAccessTool.name,
   startPassPurchaseTool.name,
+  openSubscriptionTool.name,
 ]);
 
 const isCatalogDiscovery = Schema.is(

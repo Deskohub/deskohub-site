@@ -47,6 +47,7 @@ import {
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
 import { ReservationInvoicePdfService } from "@/features/accounting/backend/reservation-invoice-pdf.service";
+import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CheckoutService } from "@/features/checkout/backend/checkout";
 import { CheckoutPaymentPageService } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
 import { CheckoutPaymentRetryService } from "@/features/checkout/backend/checkout/checkout-payment-retry.service";
@@ -266,6 +267,9 @@ const unusedAccountServices: CustomerAccountServiceLayers = {
   signupIntents: Layer.mock(ReferralSignupIntentRepository, {}),
   marketingPreferences: Layer.mock(MarketingPreferences, {}),
   consentLedger: Layer.mock(MarketingConsentLedger, {}),
+  roleGrants: Layer.mock(AccountRoleGrants, {
+    has: () => Effect.succeed(false),
+  }),
   accountDeletion: Layer.mock(CustomerAccountDeletionEndpoint, {}),
   analyticsConsentLedger: Layer.mock(AnalyticsConsentLedger, {}),
   analyticsPersonAnonymisation: Layer.mock(AnalyticsPersonAnonymisation, {}),

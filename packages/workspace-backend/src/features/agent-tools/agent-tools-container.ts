@@ -58,6 +58,7 @@ import { CustomerPassContainerLayers } from "../customer-api/customer-pass-conta
 import { ContainerCheckoutStatusService } from "../customer-api/customer-reservation-container-layers";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { CoworkPassesReleaseGateForRun } from "../passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
 import { RememberedReferral } from "../referrals/remembered-referral.service";
 import { ReservationRecords } from "../reservation/backend/reservation-records";
@@ -275,6 +276,9 @@ export const AgentToolsGatewayContainer = Layer.effect(
       Layer.orDie
     );
     const services = Layer.mergeAll(
+      CoworkUnlimitedAutoRenewalReleaseGateForRun.pipe(
+        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+      ),
       CoworkPassesReleaseGateForRun.pipe(
         Layer.provide(StandaloneFeatureFlagSourcesLayer)
       ),

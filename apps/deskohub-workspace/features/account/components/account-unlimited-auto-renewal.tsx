@@ -8,11 +8,8 @@ import {
   isUnlimitedRenewalCardReplacementOrderId,
   unlimitedRenewalCardReplacementOrderParam,
 } from "@/features/account/routes";
-import {
-  replaceUnlimitedRenewalCard,
-  verifyUnlimitedRenewalCardReplacement,
-} from "@/features/account/saved-card-actions";
-import { cancelAccountUnlimitedAutoRenewal } from "@/features/account/unlimited-auto-renewal-actions";
+import { verifyUnlimitedRenewalCardReplacement } from "@/features/account/saved-card-actions";
+import { subscriptionActions } from "@/features/account/subscription-actions";
 import { type Locale, m } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
 import { Button } from "@/shared/components/ui/button";
@@ -73,7 +70,7 @@ export function AccountUnlimitedAutoRenewalControls({
   const [replacementOrderId, setReplacementOrderId] = useState<string>();
   const [replacementError, setReplacementError] = useState<string>();
   const { execute, hasErrored, isPending, result } = useWorkspaceAction(
-    cancelAccountUnlimitedAutoRenewal,
+    subscriptionActions.cancelRenewal,
     {
       onSuccess: ({ data }) => {
         if (data.status === "cancelled") {
@@ -105,7 +102,7 @@ export function AccountUnlimitedAutoRenewalControls({
   const checkReplacement = useEffectEvent((orderId: string) =>
     replacementCheck.execute({ orderId })
   );
-  const replacementStart = useWorkspaceAction(replaceUnlimitedRenewalCard, {
+  const replacementStart = useWorkspaceAction(subscriptionActions.changeCard, {
     onSuccess: ({ data }) => window.location.assign(data.hostedPage),
     onError: ({ error }) =>
       setReplacementError(

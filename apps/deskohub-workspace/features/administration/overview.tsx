@@ -28,8 +28,10 @@ import { ReservationLookup } from "./reservation-lookup";
  * The administration landing screen. It awaits only the route locale, which
  * prerendering knows, and streams each data section through its own boundary.
  */
+export const dashboard = { overview: loadAdministrationOverview };
+
 export async function AdministrationOverview() {
-  const customerOverview = loadAdministrationOverview();
+  const customerOverview = dashboard.overview();
   const reservationOverview = loadAdministrationReservationOverview();
   const refundAttention = loadAdministrationRefundAttention();
   const reservationActivity = loadAdministrationReservationActivity();

@@ -4589,6 +4589,194 @@
         "description": "Queues the invitation email for a pass given to someone else again, or reports that it can't be sent."
       }
     },
+    "/api/customer/passes/auto-renewals": {
+      "get": {
+        "tags": ["passes"],
+        "operationId": "passes.getUnlimitedAutoRenewals",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/CustomerLocale"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "CustomerUnlimitedAutoRenewals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerUnlimitedAutoRenewals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CustomerPassesUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPassesUnavailableEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CustomerAccountLinkRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountLinkRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Returns the signed-in customer's Unlimited renewal status and whether enrollment is available for the requested locale."
+      }
+    },
+    "/api/customer/passes/{orderId}/auto-renewal/cancel": {
+      "post": {
+        "tags": ["passes"],
+        "operationId": "passes.cancelUnlimitedAutoRenewal",
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/CustomerPassId"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": ["cancelled", "unavailable"]
+                    }
+                  },
+                  "required": ["status"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CustomerPassesUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPassesUnavailableEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CustomerAccountLinkRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountLinkRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Stops future automatic charges for the signed-in customer's Unlimited pass while preserving the paid period."
+      }
+    },
     "/api/customer/passes/unlimited/start-dates": {
       "get": {
         "tags": ["passes"],
@@ -7920,6 +8108,60 @@
           }
         },
         "required": ["today", "lastStartDate", "starts"],
+        "additionalProperties": false
+      },
+      "CustomerUnlimitedAutoRenewals": {
+        "type": "object",
+        "properties": {
+          "enrollmentAvailable": {
+            "type": "boolean"
+          },
+          "renewalEveryDays": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          },
+          "enrollmentTermsPath": {
+            "type": "string"
+          },
+          "renewals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerUnlimitedAutoRenewal"
+            }
+          }
+        },
+        "required": ["enrollmentAvailable", "renewalEveryDays", "renewals"],
+        "additionalProperties": false
+      },
+      "CustomerUnlimitedAutoRenewal": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "$ref": "#/components/schemas/CustomerPassId"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "cancelled"]
+          },
+          "reason": {
+            "type": "string",
+            "enum": ["customer", "replaced"]
+          },
+          "nextRenewalOn": {
+            "$ref": "#/components/schemas/CustomerPlainDate"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "canChangeCard": {
+            "type": "boolean"
+          },
+          "termsPath": {
+            "type": "string"
+          }
+        },
+        "required": ["orderId", "status", "termsPath"],
         "additionalProperties": false
       },
       "CustomerUnlimitedAccess": {
@@ -11985,6 +12227,10 @@
                   }
                 ],
                 "description": "The account's saved locale tag, or null when none is saved. Clients ignore tags they don't support."
+              },
+              "administrationAvailable": {
+                "type": "boolean",
+                "enum": [true]
               },
               "profile": {
                 "$ref": "#/components/schemas/CustomerProfile"

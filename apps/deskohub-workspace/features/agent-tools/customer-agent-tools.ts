@@ -6,6 +6,7 @@ import { CheckoutStatusService } from "@/features/checkout/backend/checkout/chec
 import { CustomerPassLayers } from "@/features/customer-api/customer-pass-layers";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { CustomerPasses } from "@/features/passes/backend/customer-passes.service";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
@@ -28,6 +29,7 @@ import { SealedStateKeys } from "@/shared/backend/sealed-state-keys.service";
  * no referral code.
  */
 export const CustomerAgentToolsLive = Layer.mergeAll(
+  CoworkUnlimitedAutoRenewalReleaseGateForRun,
   CoworkPassesReleaseGateForRun,
   CustomerPasses.Default,
   WorkspaceAvailabilityService.Live,

@@ -10,6 +10,7 @@ import type {
   CustomerPassList,
   CustomerReservationOrderId,
   CustomerUnlimitedAccess,
+  CustomerUnlimitedAutoRenewal,
 } from "@deskohub/workspace-customer-api";
 import {
   type BookableEntryPack,
@@ -23,6 +24,7 @@ import {
   entryPackOffers,
   getEntryPackLastUsableDate,
   unlimitedPassCoffeePrice,
+  unlimitedPassDays,
   unlimitedPassOffers,
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import {
@@ -51,6 +53,7 @@ import { getHeldEntryPackStatus, listHeldEntryPacks } from "./held-entry-packs";
 import { listHeldUnlimitedPasses } from "./held-unlimited-passes";
 import { readBoughtPassGifts, readHeldPassGiftBuyers } from "./pass-gift-reads";
 import { loadCurrentCustomerUnlimitedAccess } from "./unlimited-access";
+import { listUnlimitedAutoRenewals } from "./unlimited-auto-renewals";
 import { getUnlimitedPassCoverageTiers } from "./unlimited-pass-window";
 
 export class CustomerPassesClosed extends Data.TaggedError(
@@ -84,6 +87,35 @@ export const listCustomerPassOffers = Effect.fn("CustomerPasses.catalog")(
     return catalog;
   }
 );
+
+/**
+ * Lists only the signed-in customer's safe subscription facts. This read has
+ * no sales-release dependency, so customers can still inspect an existing
+ * agreement after enrollment closes.
+ */
+export const listCurrentCustomerUnlimitedAutoRenewals = Effect.fn(
+  "CustomerPasses.listCurrentCustomerUnlimitedAutoRenewals"
+)(function* () {
+  const account = yield* CurrentCustomerAccount;
+  const session = yield* account.requireActive;
+  const renewals = yield* listUnlimitedAutoRenewals(session.accountId);
+  return {
+    renewalEveryDays: unlimitedPassDays,
+    renewals: [...renewals].map(
+      ([orderId, renewal]): CustomerUnlimitedAutoRenewal => ({
+        orderId,
+        status: renewal.status,
+        termsPath: renewal.termsPath,
+        ...(renewal.reason && { reason: renewal.reason }),
+        ...(renewal.status === "pending" && {
+          nextRenewalOn: renewal.nextRenewalOn,
+          amount: renewal.amount,
+          ...(renewal.canChangeCard && { canChangeCard: true }),
+        }),
+      })
+    ),
+  };
+});
 
 export const listCustomerPasses = Effect.fn("CustomerPasses.list")(function* (
   locale: Locale

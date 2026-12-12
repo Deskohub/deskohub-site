@@ -85,6 +85,7 @@
     "@deskohub/workspace-customer-api": "workspace:*",
     "@deskohub/workspace-domain": "workspace:*",
     "@deskohub/workspace-email-body": "workspace:*",
+    "@deskohub/workspace-ports": "workspace:*",
     "@deskohub/workspace-rpc": "workspace:*",
     "@deskohub/workspace-telemetry": "workspace:*",
     "@doist/react-interpolate": "^2.2.1",

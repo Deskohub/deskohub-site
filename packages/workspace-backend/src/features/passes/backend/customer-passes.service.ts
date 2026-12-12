@@ -12,6 +12,7 @@ import {
   getCustomerReservationPassFunding,
   getCustomerUnlimitedAccess,
   getCustomerUnlimitedAccessPath,
+  listCurrentCustomerUnlimitedAutoRenewals,
   listCustomerPasses,
   listCustomerPassOffers,
   requireCustomerPassAccount,
@@ -40,6 +41,7 @@ type CustomerPassPurchases = typeof purchases;
 interface ICustomerPasses extends CustomerPassPurchases {
   readonly catalog: typeof listCustomerPassOffers;
   readonly list: typeof listCustomerPasses;
+  readonly listAutoRenewals: typeof listCurrentCustomerUnlimitedAutoRenewals;
   readonly options: typeof getCustomerPassBookingOptions;
   readonly todayCode: typeof getCustomerUnlimitedAccess;
   readonly accessPath: typeof getCustomerUnlimitedAccessPath;
@@ -54,6 +56,7 @@ export class CustomerPasses extends Context.Service<
     ...purchases,
     catalog: listCustomerPassOffers,
     list: listCustomerPasses,
+    listAutoRenewals: listCurrentCustomerUnlimitedAutoRenewals,
     options: getCustomerPassBookingOptions,
     todayCode: getCustomerUnlimitedAccess,
     accessPath: getCustomerUnlimitedAccessPath,

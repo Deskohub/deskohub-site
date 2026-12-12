@@ -2,6 +2,8 @@
 
 **Every feature must work across the web frontend, the app frontend, MCP and the CLI.** The same authorized user should be able to discover it, perform it, inspect the result and manage it afterwards. Interactions can differ. The outcome, business rules and protections must agree. Check the website and the Expo app separately, including the installed app and its PWA build.
 
+See the [capability port migration plan](workspace-port-migration.md) for implementation order, acceptance and rollback.
+
 ## Start with the user’s goal
 
 1. Name the actor and the complete use case. List prerequisites, changes of state, cancellation, failure recovery, notifications and what the user sees next. Find the affected rows below and add any missing ones.
@@ -11,7 +13,7 @@
 
 ## Inventory
 
-Source baseline [ad4c76f683](https://github.com/Deskohub/deskohub-site/commit/ad4c76f683). This is a source audit of Deskohub Workspace, including its staff operations. The separate Boardgame Bar and portal products are outside this service. Rows describe implementation, not a live availability guarantee. A flag, audience restriction, client policy or deployed version can narrow availability.
+Pre-migration source baseline [ad4c76f683](https://github.com/Deskohub/deskohub-site/commit/ad4c76f683). The rows include the changes in the [migration plan](workspace-port-migration.md). This is a source audit of Deskohub Workspace, including its staff operations. The separate Boardgame Bar and portal products are outside this service. Rows describe implementation, not a live availability guarantee. A flag, audience restriction, client policy or deployed version can narrow availability.
 
 | Use cases | Where to check |
 | --- | --- |
@@ -29,12 +31,12 @@ Read cells as evidence of what a user can do. **Direct** means a surface impleme
 
 | User goal | Where the path breaks | First boundary to inspect |
 | --- | --- | --- |
-| Manage automatic renewal | Only the gated website carries consent, amount, dates, cancellation and verified replacement through the full journey. Mobile advertises a one-time purchase. | [Passes and subscriptions](workspace-pass-parity.md) and the customer HTTP contract |
+| Manage automatic renewal | App users can check and stop renewal. Enrollment and verified replacement use a website handoff. MCP can check status. CLI hands off all subscription operations. | [Passes and subscriptions](workspace-pass-parity.md) and [implementation plan](workspace-port-migration.md) |
 | Find bookings as an invitee | The app lists invitations. On the web, invitees can follow individual links. | [Booking and invitations](workspace-booking-parity.md) and the account reservation list |
 | Select a payment method | Web checkout offers eligible saved cards and QR transfers. The mobile checkout contract supports a hosted gateway but lacks these choices. | [Booking and payment](workspace-booking-parity.md) and the customer checkout request |
 | Manage a card or export invoice history | The app has no equivalent saved-card screen or customer invoice CSV export. Staff invoice commands use a different identity. | [Account matrix](workspace-account-parity.md) and the account navigation and request layers |
-| Use an assistant or terminal as a customer | Remote tools cover selected booking and pass tasks with client-specific restrictions. The CLI authenticates staff. | [Customer tools and staff operations](workspace-port-index.md) and their caller policies |
-| Operate passes, settlement and reports as staff | The web administrator has capabilities absent from the shared staff API. The customer app has no staff console. | [Administration matrix](workspace-admin-parity.md) and the staff operation declarations |
+| Use an assistant or terminal as a customer | Both support public discovery. Remote tools have scoped customer reads and purchase flows. The CLI has no customer login and only offers browser handoffs for subscription management. | [Customer tools and staff operations](workspace-port-index.md) and their caller policies |
+| Operate passes, settlement and reports as staff | The web administrator has capabilities absent from the shared staff API. The app opens the protected website for administrators without a native console. | [Administration matrix](workspace-admin-parity.md) and the staff operation declarations |
 
 ## Ports and adapters
 
@@ -42,7 +44,7 @@ Read cells as evidence of what a user can do. **Direct** means a surface impleme
 Website pages and actions ── local calls or Workspace RPC ─────┐
 Expo native and PWA ──────── customer HTTP API and Better Auth ┤
 Remote MCP and WebMCP ────── tool handlers and caller scopes ──┼→ application ports → use cases → domain rules
-dhw CLI and admin MCP ────── administration operations ────────┤                         │
+dhw CLI and admin MCP ────── public reads or staff API ────────┤                         │
 Provider callbacks, jobs ─── authenticated event handlers ─────┘                         ↓
                                                               outbound ports → persistence, payments,
                                                               capacity, access, accounting and delivery
@@ -64,8 +66,8 @@ This is a map of responsibilities. The implementation includes local calls, RPC 
 
 | Capability and core source | Web | App | Customer MCP and WebMCP | dhw CLI |
 | --- | --- | --- | --- | --- |
-| Venue name, location and opening hours · [offering data](../../../../packages/workspace-backend/src/features/agent-tools/list-offerings.tool.ts) | [Public pages](../../../../apps/deskohub-workspace/features/public-pages), map and contact | [Establishment](../../../../apps/deskohub-mobile/src/account/reservations/establishment.ts) supplies address and map links | `list_offerings` includes address and hours | Gap for customer discovery |
-| Browse services, prices, sales, add-ons and limits · [pricing](../../../../apps/deskohub-workspace/features/pricing) | Pricing and product pages | [Booking selection](../../../../apps/deskohub-mobile/src/booking) and [pass offers](../../../../apps/deskohub-mobile/src/passes/pass-offers.ts) | `list_offerings` and `get_quote` cover bookings. See separate pass catalog gap | Gap for customer quotes |
+| Venue name, location and opening hours · [offering data](../../../../packages/workspace-backend/src/features/agent-tools/list-offerings.tool.ts) | [Public pages](../../../../apps/deskohub-workspace/features/public-pages), map and contact | [Establishment](../../../../apps/deskohub-mobile/src/account/reservations/establishment.ts) supplies address and map links | `list_offerings` includes address and hours | Public `customer offerings` |
+| Browse services, prices, sales, add-ons and limits · [pricing](../../../../apps/deskohub-workspace/features/pricing) | Pricing and product pages | [Booking selection](../../../../apps/deskohub-mobile/src/booking) and [pass offers](../../../../apps/deskohub-mobile/src/passes/pass-offers.ts) | `list_offerings` and `get_quote` cover bookings. See separate pass catalog gap | Public `customer quote` |
 | Venue pages, gallery, team, TTRPG room and FAQs · [gallery](../../../../packages/workspace-backend/src/features/gallery), [occupancy](../../../../packages/workspace-backend/src/features/faq/backend/faq-occupancy.ts) | [Site routes](../../../../apps/deskohub-workspace/app/%5Blocale%5D/%28site%29/%28full-header%29) and [FAQ entries](../../../../apps/deskohub-workspace/features/faq/faq-entries.ts) | No equivalent public content collection found | Booking availability covers part of the underlying data. No matching content tools found | Gap |
 | Contact and confirmation · [Contact service](../../../../packages/workspace-backend/src/features/contact/backend/contact.service.ts) | [Form and actions](../../../../apps/deskohub-workspace/features/contact) | [Prefilled website handoff](../../../../apps/deskohub-mobile/src/routing/open-contact-page.ts) | No submission tool found | Gap |
 | Public legal documents, house rules and localized versions · [legal](../../../../apps/deskohub-workspace/features/legal) | HTML, in-app pages and Markdown | Booking disclosures and [in-app documents](../../../../apps/deskohub-workspace/app/%5Blocale%5D/in-app) | Checkout handoff for personal acceptance | Gap for customer acceptance |

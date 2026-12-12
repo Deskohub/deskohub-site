@@ -70,6 +70,7 @@ const DIRECT_RUNTIME_PREFIXES = [
   "packages/standard-schema/src/",
   "packages/test-email/src/",
   "packages/workspace-customer-api/src/",
+  "packages/workspace-ports/src/",
 ] as const;
 
 const DIRECT_RUNTIME_EXACT_FILES = new Set<string>([
@@ -88,6 +89,7 @@ const DIRECT_RUNTIME_EXACT_FILES = new Set<string>([
   "packages/standard-schema/package.json",
   "packages/test-email/package.json",
   "packages/workspace-customer-api/package.json",
+  "packages/workspace-ports/package.json",
 ]);
 
 const EXCLUDED_EXACT_FILES = new Set<string>([

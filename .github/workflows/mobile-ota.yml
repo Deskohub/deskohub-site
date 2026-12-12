@@ -55,6 +55,8 @@ on:
       - "packages/test-email/package.json"
       - "packages/workspace-customer-api/src/**"
       - "packages/workspace-customer-api/package.json"
+      - "packages/workspace-ports/src/**"
+      - "packages/workspace-ports/package.json"
       - "bun.lock"
       - "package.json"
       - "patches/**"

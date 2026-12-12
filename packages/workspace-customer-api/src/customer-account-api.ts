@@ -274,6 +274,8 @@ export const CustomerAccountState = Schema.Union([
     referralCode: Schema.optional(ReferralCode),
   }),
   accountState("linked", {
+    /** Navigation hint only. The administration always checks its own session and grant. */
+    administrationAvailable: Schema.optionalKey(Schema.Literal(true)),
     profile: CustomerProfile,
     avatar: CustomerAvatarPresentation,
     /** Whether the referral program is released and has a section. */

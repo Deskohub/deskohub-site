@@ -54,6 +54,10 @@ describe("customer request budget classes", () => {
     expect(customerRequestBudgetClasses.companies).toMatchObject({
       lookupCompany: "workspace-only",
     });
+    expect(customerRequestBudgetClasses.passes).toMatchObject({
+      getUnlimitedAutoRenewals: "workspace-only",
+      cancelUnlimitedAutoRenewal: "workspace-only",
+    });
   });
 
   test("give each Dotypos-backed endpoint the budget of its method: GET reads, every other method mutates", () => {

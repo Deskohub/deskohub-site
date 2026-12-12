@@ -2,8 +2,8 @@ import "server-only";
 
 import { cache } from "react";
 import { loadCustomerAccountPasses } from "@/features/account/account-passes.server";
-import { loadCustomerAccountUnlimitedPasses } from "@/features/account/account-unlimited-passes.server";
 import { loadCustomerAccountPage } from "@/features/account/page-data.server";
+import { subscriptions } from "@/features/account/subscriptions.server";
 import type { Locale } from "@/features/i18n";
 
 export const loadAccountPassSection = cache(
@@ -12,7 +12,7 @@ export const loadAccountPassSection = cache(
     if (purchasesEnabled) {
       return {
         loadPasses,
-        unlimitedPasses: await loadCustomerAccountUnlimitedPasses(locale),
+        unlimitedPasses: await subscriptions.status(locale),
       };
     }
 
@@ -27,7 +27,7 @@ export const loadAccountPassSection = cache(
 
     const [packs, unlimitedPasses] = await Promise.all([
       loadPasses(),
-      loadCustomerAccountUnlimitedPasses(locale),
+      subscriptions.status(locale),
     ]);
     if (
       unlimitedPasses === "unavailable" ||

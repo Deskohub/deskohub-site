@@ -235,6 +235,9 @@ const { decodeCustomerAccountSession } = await import(
 const { CoworkPassesReleaseGate } = await import(
   "@/features/passes/backend/cowork-passes-release-gate"
 );
+const { CoworkUnlimitedAutoRenewalReleaseGate } = await import(
+  "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate"
+);
 const { CustomerPasses } = await import(
   "@/features/passes/backend/customer-passes.service"
 );
@@ -266,6 +269,20 @@ const signedFundedQuote = "synthetic-advertised-funding-proof";
 let purchaseNeedsDetails = false;
 let passToolSessionAccountId: string | undefined;
 const testPassLayer = Layer.mock(CustomerPasses, {
+  listAutoRenewals: () =>
+    Effect.map(readPassAccount, ({ accountId }) => ({
+      renewalEveryDays: 30,
+      renewals:
+        accountId === agentAccountId
+          ? [
+              {
+                orderId: testUnlimitedPassId,
+                termsPath: "/private-terms",
+                status: "cancelled" as const,
+              },
+            ]
+          : [],
+    })),
   list: () =>
     readPassAccount.pipe(
       Effect.map(({ accountId }) => {
@@ -443,6 +460,7 @@ mock.module("@/features/agent-tools/customer-agent-tools", () => ({
         return passRelease === "open";
       })
     ),
+    CoworkUnlimitedAutoRenewalReleaseGate.fromEvaluation(Effect.succeed(false)),
     testPassLayer,
     // The test passes start purchases without any provider.
     Layer.mock(CustomerPassLayers, {
@@ -689,6 +707,35 @@ describe("cowork passes through agent transports", () => {
   afterEach(() => {
     passRelease = "off";
     passToolSessionAccountId = undefined;
+  });
+
+  test("limits subscription reads to the grant and leaves cancellation with the customer when enrollment closes", async () => {
+    const call = (operation: string, grant: string) =>
+      postRpc(
+        "tools/call",
+        {
+          name: "open_subscription",
+          arguments: { operation, locale: "en-US" },
+        },
+        { authorization: `Bearer ${grant}` }
+      );
+    expect((await call("status", "reservation-grant")).status).toBe(403);
+    const invoke = async (operation: string, grant = "pass-grant") =>
+      (await readJsonRpc(await call(operation, grant))).result
+        .structuredContent;
+    expect((await invoke("status")).renewals).toEqual([
+      { pass_id: testUnlimitedPassId, status: "cancelled" },
+    ]);
+    expect((await invoke("status", "other-holder-grant")).renewals).toEqual([]);
+    expect((await invoke("start")).error.code).toBe("passes_unavailable");
+    for (const operation of ["cancelRenewal", "changeCard"]) {
+      const result = await invoke(operation);
+      expect(new URL(result.customer_url).pathname).toBe(
+        "/en-US/account/passes"
+      );
+      expect(result.renewals).toBeUndefined();
+    }
+    expect(passOperations).toEqual([]);
   });
 
   test("keeps ordinary quotes public and challenges a funded quote before reading account data", async () => {

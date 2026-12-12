@@ -60,6 +60,7 @@ import {
   CustomerAccountAccessError,
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
+import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import {
   type AnalyticsConsentDecisionRecord,
   AnalyticsConsentLedger,
@@ -131,6 +132,28 @@ describe("getAccount", () => {
       referralsEnabled: false,
       locale: null,
     });
+  });
+
+  test("shows the administration entry only while the signed-in customer holds the grant", async () => {
+    let granted = true;
+    const api = makeCustomerApiTestServer({
+      services: {
+        ...linkedAccountServices,
+        roleGrants: Layer.mock(AccountRoleGrants, {
+          has: ({ accountId, role }) =>
+            Effect.succeed(
+              granted &&
+                accountId === testCustomerSession.accountId &&
+                role === "administrator"
+            ),
+        }),
+      },
+    });
+    const read = async () =>
+      (await api.handle(customerApiRequest(getAccount))).json();
+    expect(await read()).toMatchObject({ administrationAvailable: true });
+    granted = false;
+    expect(await read()).not.toHaveProperty("administrationAvailable");
   });
 
   test("carries the account's saved locale in every signed-in state", async () => {

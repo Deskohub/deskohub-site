@@ -70,7 +70,10 @@ import {
 } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { AccessCodeAttemptStore } from "./access-codes/access-code-attempt-store.service";
-import { administratorsCommand } from "./administrators/administrators.command";
+import {
+  administratorOperationBindings,
+  administratorsCommand,
+} from "./administrators/administrators.command";
 import { WorkspaceAdminApiClient } from "./api/workspace-admin-api-client.service";
 import { AuthenticationService } from "./authentication/authentication.service";
 import {
@@ -79,10 +82,29 @@ import {
   reportAuthenticationStarted,
 } from "./authentication/authentication-output";
 import { ClientIdentity } from "./authentication/client-identity.service";
-import { automationsCommand } from "./automations/automations.command";
-import { calendarCommand } from "./automations/calendar.command";
+import {
+  automationOperationBindings,
+  automationsCommand,
+  automationsFlowOperationBindings,
+  automationsRunsOperationBindings,
+  automationsVersionOperationBindings,
+} from "./automations/automations.command";
+import {
+  calendarCommand,
+  calendarOperationBindings,
+} from "./automations/calendar.command";
 import { DHW_BUILD_TARGET, DHW_VERSION } from "./build-info";
-import { campaignsCommand } from "./campaigns/campaigns.command";
+import { campaignAudienceOperationBindings } from "./campaigns/campaign-audiences.command";
+import { campaignTemplateOperationBindings } from "./campaigns/campaign-templates.command";
+import {
+  campaignOperationBindings,
+  campaignsCommand,
+} from "./campaigns/campaigns.command";
+import {
+  commandLeaves,
+  defineDhwAdministrationAdapter,
+  defineDhwOperationBindings,
+} from "./cli-operation-bindings";
 import { presentFlagValues } from "./command-flags";
 import {
   AuthenticationRequiredError,
@@ -97,6 +119,7 @@ import {
   runCommand,
 } from "./command-runtime";
 import { DhwConfig } from "./config/dhw-config.service";
+import { customerCommand } from "./customer.command";
 import {
   formatCustomerContact,
   formatCustomerSummaryRow,
@@ -195,6 +218,10 @@ const overviewCommand = Command.make("overview", {}, () =>
     })
   )
 ).pipe(Command.withDescription("Show the administration overview"));
+
+export const overviewOperationBindings = defineDhwOperationBindings({
+  "administration.getOverview": overviewCommand,
+});
 
 const reservationsListCommand = Command.make(
   "list",
@@ -753,22 +780,28 @@ const reservationsAuditCommand = Command.make(
   Command.withDescription("Read the reservation's administration audit trail")
 );
 
+const reservationsOperationBindings = defineDhwOperationBindings({
+  "administration.listReservations": reservationsListCommand,
+  "administration.getReservationActivity": reservationsActivityCommand,
+  "administration.getReservation": reservationsGetCommand,
+  "administration.getReservationAudit": reservationsAuditCommand,
+  "administration.findReservation": reservationsFindCommand,
+  "administration.cancelReservation": reservationsCancelCommand,
+  "administration.restoreReservation": reservationsRestoreCommand,
+  "administration.retryReservationWithdrawal":
+    reservationsRetryWithdrawalCommand,
+  "administration.backfillReservationProductDetails":
+    reservationsBackfillProductDetailsCommand,
+  "administration.mutateReservationAccess.retry-failed":
+    reservationsRetryAccessCommand,
+  "administration.mutateReservationAccess.reissue":
+    reservationsRefreshAccessCommand,
+  "administration.mutateReservationAccess.confirm-provider-credential-removed":
+    reservationsReconcileAccessCommand,
+});
 const reservationsCommand = Command.make("reservations").pipe(
   Command.withDescription("Inspect, cancel and restore Workspace reservations"),
-  Command.withSubcommands([
-    reservationsListCommand,
-    reservationsActivityCommand,
-    reservationsGetCommand,
-    reservationsAuditCommand,
-    reservationsFindCommand,
-    reservationsCancelCommand,
-    reservationsRestoreCommand,
-    reservationsRetryWithdrawalCommand,
-    reservationsBackfillProductDetailsCommand,
-    reservationsRetryAccessCommand,
-    reservationsRefreshAccessCommand,
-    reservationsReconcileAccessCommand,
-  ])
+  Command.withSubcommands(commandLeaves(reservationsOperationBindings))
 );
 
 const bookingsListCommand = Command.make(
@@ -852,9 +885,13 @@ const bookingsGetCommand = Command.make(
     )
 ).pipe(Command.withDescription("Show a Dotypos booking"));
 
+const bookingsOperationBindings = defineDhwOperationBindings({
+  "administration.listBookings": bookingsListCommand,
+  "administration.getBooking": bookingsGetCommand,
+});
 const bookingsCommand = Command.make("bookings").pipe(
   Command.withDescription("Inspect Dotypos bookings"),
-  Command.withSubcommands([bookingsListCommand, bookingsGetCommand])
+  Command.withSubcommands(commandLeaves(bookingsOperationBindings))
 );
 
 const administrationDateRangeFlags = {
@@ -916,9 +953,13 @@ const ordersGetCommand = Command.make(
     )
 ).pipe(Command.withDescription("Show a payment provider order"));
 
+const ordersOperationBindings = defineDhwOperationBindings({
+  "administration.listOrders": ordersListCommand,
+  "administration.getOrder": ordersGetCommand,
+});
 const ordersCommand = Command.make("orders").pipe(
   Command.withDescription("Inspect payment provider orders"),
-  Command.withSubcommands([ordersListCommand, ordersGetCommand])
+  Command.withSubcommands(commandLeaves(ordersOperationBindings))
 );
 
 const invoicesListCommand = Command.make(
@@ -1351,19 +1392,21 @@ const invoicesArchiveCommand = Command.make(
   )
 );
 
+const invoicesOperationBindings = defineDhwOperationBindings({
+  "administration.listInvoices": invoicesListCommand,
+  "administration.getInvoice": invoicesGetCommand,
+  "administration.getInvoicePdf": invoicesDownloadCommand,
+  "administration.getInvoiceCorrectiveDocumentPdf": invoicesDownloadCommand,
+  "administration.getInvoiceCreationDefaults": invoicesDefaultsCommand,
+  "administration.previewInvoice": invoicesPreviewCommand,
+  "administration.createInvoice": invoicesCreateCommand,
+  "administration.resendInvoice": invoicesResendCommand,
+  "administration.cancelInvoice": invoicesCancelCommand,
+  "administration.archiveInvoice": invoicesArchiveCommand,
+});
 const invoicesCommand = Command.make("invoices").pipe(
   Command.withDescription("Create and manage invoices"),
-  Command.withSubcommands([
-    invoicesListCommand,
-    invoicesGetCommand,
-    invoicesDefaultsCommand,
-    invoicesPreviewCommand,
-    invoicesCreateCommand,
-    invoicesDownloadCommand,
-    invoicesResendCommand,
-    invoicesCancelCommand,
-    invoicesArchiveCommand,
-  ])
+  Command.withSubcommands(commandLeaves(invoicesOperationBindings))
 );
 
 const operationsListCommand = Command.make(
@@ -1430,9 +1473,13 @@ const operationsGetCommand = Command.make(
     )
 ).pipe(Command.withDescription("Show a payment provider operation"));
 
+const providerOperationBindings = defineDhwOperationBindings({
+  "administration.listOperations": operationsListCommand,
+  "administration.getOperation": operationsGetCommand,
+});
 const operationsCommand = Command.make("operations").pipe(
   Command.withDescription("Inspect payment provider operations"),
-  Command.withSubcommands([operationsListCommand, operationsGetCommand])
+  Command.withSubcommands(commandLeaves(providerOperationBindings))
 );
 
 const customersListCommand = Command.make(
@@ -1648,17 +1695,20 @@ const customersClearDiscountGroupCommand = Command.make(
     })
 ).pipe(Command.withDescription("Clear a customer's Dotypos discount group"));
 
-const customersCommand = Command.make("customers").pipe(
-  Command.withDescription("Inspect Workspace customers"),
-  Command.withSubcommands([
-    customersListCommand,
-    customersSearchCommand,
-    customersGetCommand,
-    customersActivityCommand,
-    customersReservationsCommand,
+const customersOperationBindings = defineDhwOperationBindings({
+  "administration.listCustomers": customersListCommand,
+  "administration.searchCustomers": customersSearchCommand,
+  "administration.getCustomer": customersGetCommand,
+  "administration.getCustomerReservationActivity": customersActivityCommand,
+  "administration.listCustomerReservations": customersReservationsCommand,
+  "administration.mutateDiscounts.set-customer-discount-group": [
     customersSetDiscountGroupCommand,
     customersClearDiscountGroupCommand,
-  ])
+  ],
+});
+const customersCommand = Command.make("customers").pipe(
+  Command.withDescription("Inspect Workspace customers"),
+  Command.withSubcommands(commandLeaves(customersOperationBindings))
 );
 
 const discountDefinitionFlags = {
@@ -1777,12 +1827,15 @@ const discountsCreateFixedCommand = Command.make(
     })
 ).pipe(Command.withDescription("Create a fixed-amount discount definition"));
 
-const discountsCreateCommand = Command.make("create").pipe(
-  Command.withDescription("Create a managed discount definition"),
-  Command.withSubcommands([
+const discountsCreateOperationBindings = defineDhwOperationBindings({
+  "administration.mutateDiscounts.create-discount": [
     discountsCreatePercentageCommand,
     discountsCreateFixedCommand,
-  ])
+  ],
+});
+const discountsCreateCommand = Command.make("create").pipe(
+  Command.withDescription("Create a managed discount definition"),
+  Command.withSubcommands(commandLeaves(discountsCreateOperationBindings))
 );
 
 const discountsUpdatePercentageCommand = Command.make(
@@ -1833,12 +1886,15 @@ const discountsUpdateFixedCommand = Command.make(
     })
 ).pipe(Command.withDescription("Replace a discount with fixed-amount values"));
 
-const discountsUpdateCommand = Command.make("update").pipe(
-  Command.withDescription("Replace a managed discount definition"),
-  Command.withSubcommands([
+const discountsUpdateOperationBindings = defineDhwOperationBindings({
+  "administration.mutateDiscounts.update-discount": [
     discountsUpdatePercentageCommand,
     discountsUpdateFixedCommand,
-  ])
+  ],
+});
+const discountsUpdateCommand = Command.make("update").pipe(
+  Command.withDescription("Replace a managed discount definition"),
+  Command.withSubcommands(commandLeaves(discountsUpdateOperationBindings))
 );
 
 const discountsDeleteCommand = Command.make(
@@ -1892,14 +1948,22 @@ const discountsGroupsCommand = Command.make("groups", {}, () =>
   )
 ).pipe(Command.withDescription("List the Dotypos discount groups"));
 
+const discountsRootOperationBindings = defineDhwOperationBindings({
+  "administration.getDiscountDashboard": discountsListCommand,
+  "administration.listDiscountGroups": discountsGroupsCommand,
+  "administration.mutateDiscounts.delete-discount": discountsDeleteCommand,
+});
+const discountsOperationBindings = defineDhwOperationBindings({
+  ...discountsRootOperationBindings,
+  ...discountsCreateOperationBindings,
+  ...discountsUpdateOperationBindings,
+});
 const discountsCommand = Command.make("discounts").pipe(
   Command.withDescription("Inspect and manage discounts"),
   Command.withSubcommands([
-    discountsListCommand,
-    discountsGroupsCommand,
+    ...commandLeaves(discountsRootOperationBindings),
     discountsCreateCommand,
     discountsUpdateCommand,
-    discountsDeleteCommand,
   ])
 );
 
@@ -2083,13 +2147,21 @@ const vouchersCreateCommand = Command.make(
     })
 ).pipe(Command.withDescription("Create a promotional credit voucher"));
 
-const codesCreateCommand = Command.make("create").pipe(
-  Command.withDescription("Create a managed discount code"),
-  Command.withSubcommands([
+const codesCreateOperationBindings = defineDhwOperationBindings({
+  "administration.mutateDiscounts.create-code": [
     codesCreateExistingCommand,
     codesCreatePercentageCommand,
     codesCreateFixedCommand,
-  ])
+  ],
+  "administration.mutateDiscounts.create-customer-code": [
+    codesCreateExistingCommand,
+    codesCreatePercentageCommand,
+    codesCreateFixedCommand,
+  ],
+});
+const codesCreateCommand = Command.make("create").pipe(
+  Command.withDescription("Create a managed discount code"),
+  Command.withSubcommands(commandLeaves(codesCreateOperationBindings))
 );
 
 const codesUpdateCommand = Command.make(
@@ -2291,17 +2363,26 @@ const codesGetCommand = Command.make(
     )
 ).pipe(Command.withDescription("Show a discount code and its claims"));
 
+const codesRootOperationBindings = defineDhwOperationBindings({
+  "administration.getDiscountDashboard": codesListCommand,
+  "administration.getDiscountCode": codesGetCommand,
+  "administration.mutateDiscounts.update-code": codesUpdateCommand,
+  "administration.mutateDiscounts.delete-code": codesDeleteCommand,
+  "administration.mutateDiscounts.add-code-customer": codesAddCustomerCommand,
+  "administration.mutateDiscounts.remove-code-customer":
+    codesRemoveCustomerCommand,
+  "administration.mutateDiscounts.make-code-unrestricted":
+    codesMakeUnrestrictedCommand,
+});
+const codesOperationBindings = defineDhwOperationBindings({
+  ...codesRootOperationBindings,
+  ...codesCreateOperationBindings,
+});
 const codesCommand = Command.make("codes").pipe(
   Command.withDescription("Inspect and manage discount codes"),
   Command.withSubcommands([
-    codesListCommand,
-    codesGetCommand,
+    ...commandLeaves(codesRootOperationBindings),
     codesCreateCommand,
-    codesUpdateCommand,
-    codesDeleteCommand,
-    codesAddCustomerCommand,
-    codesRemoveCustomerCommand,
-    codesMakeUnrestrictedCommand,
   ])
 );
 
@@ -2409,18 +2490,24 @@ const vouchersGetCommand = Command.make(
     )
 ).pipe(Command.withDescription("Show a voucher and its claims"));
 
+const vouchersOperationBindings = defineDhwOperationBindings({
+  "administration.getDiscountDashboard": vouchersListCommand,
+  "administration.getVoucher": vouchersGetCommand,
+  "administration.mutateDiscounts.create-voucher": vouchersCreateCommand,
+  "administration.mutateDiscounts.create-customer-voucher":
+    vouchersCreateCommand,
+  "administration.mutateDiscounts.update-voucher": vouchersUpdateCommand,
+  "administration.mutateDiscounts.delete-voucher": vouchersDeleteCommand,
+  "administration.mutateDiscounts.add-voucher-customer":
+    vouchersAddCustomerCommand,
+  "administration.mutateDiscounts.remove-voucher-customer":
+    vouchersRemoveCustomerCommand,
+  "administration.mutateDiscounts.make-voucher-unrestricted":
+    vouchersMakeUnrestrictedCommand,
+});
 const vouchersCommand = Command.make("vouchers").pipe(
   Command.withDescription("Inspect and manage promotional vouchers"),
-  Command.withSubcommands([
-    vouchersListCommand,
-    vouchersGetCommand,
-    vouchersCreateCommand,
-    vouchersUpdateCommand,
-    vouchersDeleteCommand,
-    vouchersAddCustomerCommand,
-    vouchersRemoveCustomerCommand,
-    vouchersMakeUnrestrictedCommand,
-  ])
+  Command.withSubcommands(commandLeaves(vouchersOperationBindings))
 );
 
 const accessCodesCreateCommand = Command.make(
@@ -2577,9 +2664,12 @@ const formatStandaloneAccessCodeConfirmation = (
 ) =>
   `Create access code ${request.name} from ${request.startsAt} to ${request.endsAt} (${WORKSPACE_SITE_TIME_ZONE})? Creation is irreversible remotely and the PIN is shown only once.`;
 
+const accessCodesOperationBindings = defineDhwOperationBindings({
+  "administration.createStandaloneAccessCode": accessCodesCreateCommand,
+});
 const accessCodesCommand = Command.make("access-codes").pipe(
   Command.withDescription("Create standalone door access codes"),
-  Command.withSubcommands([accessCodesCreateCommand])
+  Command.withSubcommands(commandLeaves(accessCodesOperationBindings))
 );
 
 const salesListCommand = Command.make("list", {}, () =>
@@ -2609,9 +2699,12 @@ const salesListCommand = Command.make("list", {}, () =>
   )
 ).pipe(Command.withDescription("List calendar-managed sales"));
 
+const salesOperationBindings = defineDhwOperationBindings({
+  "administration.getDiscountDashboard": salesListCommand,
+});
 const salesCommand = Command.make("sales").pipe(
   Command.withDescription("Inspect calendar-managed sales"),
-  Command.withSubcommands([salesListCommand])
+  Command.withSubcommands(commandLeaves(salesOperationBindings))
 );
 
 const sessionsListCommand = Command.make("list", {}, () =>
@@ -2712,13 +2805,14 @@ const sessionsRevokeCommand = Command.make(
     )
 ).pipe(Command.withDescription("Revoke an issued CLI session"));
 
+const sessionsOperationBindings = defineDhwOperationBindings({
+  "administration.listSessions": sessionsListCommand,
+  "administration.renameSession": sessionsRenameCommand,
+  "administration.revokeSession": sessionsRevokeCommand,
+});
 const sessionsCommand = Command.make("sessions").pipe(
   Command.withDescription("Inspect and manage CLI sessions"),
-  Command.withSubcommands([
-    sessionsListCommand,
-    sessionsRenameCommand,
-    sessionsRevokeCommand,
-  ])
+  Command.withSubcommands(commandLeaves(sessionsOperationBindings))
 );
 
 const authCommand = Command.make(
@@ -2781,29 +2875,98 @@ const authCommand = Command.make(
     )
 ).pipe(Command.withDescription("Authenticate this CLI through the admin UI"));
 
+const dhwAdministrationCommandGroups = {
+  accessCodes: {
+    command: accessCodesCommand,
+    operations: accessCodesOperationBindings,
+  },
+  administrators: {
+    command: administratorsCommand,
+    operations: administratorOperationBindings,
+  },
+  automations: {
+    command: automationsCommand,
+    operations: {
+      ...automationOperationBindings,
+      ...automationsFlowOperationBindings,
+      ...automationsVersionOperationBindings,
+      ...automationsRunsOperationBindings,
+    },
+  },
+  bookings: {
+    command: bookingsCommand,
+    operations: bookingsOperationBindings,
+  },
+  calendar: {
+    command: calendarCommand,
+    operations: calendarOperationBindings,
+  },
+  campaigns: {
+    command: campaignsCommand,
+    operations: {
+      ...campaignOperationBindings,
+      ...campaignAudienceOperationBindings,
+      ...campaignTemplateOperationBindings,
+    },
+  },
+  codes: {
+    command: codesCommand,
+    operations: codesOperationBindings,
+  },
+  customers: {
+    command: customersCommand,
+    operations: customersOperationBindings,
+  },
+  discounts: {
+    command: discountsCommand,
+    operations: discountsOperationBindings,
+  },
+  invoices: {
+    command: invoicesCommand,
+    operations: invoicesOperationBindings,
+  },
+  operations: {
+    command: operationsCommand,
+    operations: providerOperationBindings,
+  },
+  orders: {
+    command: ordersCommand,
+    operations: ordersOperationBindings,
+  },
+  overview: {
+    command: overviewCommand,
+    operations: overviewOperationBindings,
+  },
+  reservations: {
+    command: reservationsCommand,
+    operations: reservationsOperationBindings,
+  },
+  sales: {
+    command: salesCommand,
+    operations: salesOperationBindings,
+  },
+  sessions: {
+    command: sessionsCommand,
+    operations: sessionsOperationBindings,
+  },
+  vouchers: {
+    command: vouchersCommand,
+    operations: vouchersOperationBindings,
+  },
+} as const;
+
+const dhwAdministrationAdapter = defineDhwAdministrationAdapter(
+  dhwAdministrationCommandGroups
+);
+
 export const dhwCommand = rootCommand.pipe(
   Command.withSubcommands([
     versionCommand,
-    accessCodesCommand,
-    administratorsCommand,
     apiCommand,
     authCommand,
-    automationsCommand,
-    bookingsCommand,
-    calendarCommand,
-    campaignsCommand,
-    codesCommand,
-    customersCommand,
-    discountsCommand,
-    invoicesCommand,
-    operationsCommand,
-    ordersCommand,
-    overviewCommand,
-    reservationsCommand,
-    salesCommand,
-    sessionsCommand,
+    customerCommand,
+    ...Object.values(dhwAdministrationAdapter).map(({ command }) => command),
     updateCommand,
-    vouchersCommand,
   ])
 );
 

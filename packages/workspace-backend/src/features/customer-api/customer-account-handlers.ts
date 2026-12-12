@@ -52,6 +52,7 @@ import {
   updateCurrentCustomerProfile,
 } from "../account/backend/customer-profile-saving";
 import { acknowledgeCurrentSignupReferral } from "../account/backend/signup-referral";
+import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import type {
   AccountAnalyticsDecisionForDevice,
   DeviceAnalyticsChoice,
@@ -161,7 +162,8 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
                 releases
               )
             ),
-            Effect.flatMap(answerAccountState)
+            Effect.flatMap(answerAccountState),
+            Effect.provide(services.roleGrants)
           )
         )
         .handle("updateProfile", ({ payload }) =>
@@ -518,7 +520,26 @@ const answerAccountState = (state: LoadedAccountState) =>
         "completion-required": (state) => signedIn(session, state),
         // The contract omits an absent overview rather than sending null.
         linked: ({ referrals, ...state }) =>
-          signedIn(session, { ...state, ...(referrals && { referrals }) }),
+          Effect.flatMap(AccountRoleGrants, (roles) =>
+            roles
+              .has({ accountId: session.accountId, role: "administrator" })
+              .pipe(
+                // A grant lookup failure hides the staff link without breaking a customer's account.
+                Effect.orElseSucceed(() => false),
+                Effect.flatMap((available) =>
+                  signedIn(session, {
+                    ...state,
+                    ...(referrals && { referrals }),
+                  }).pipe(
+                    Effect.map((account) =>
+                      available
+                        ? { ...account, administrationAvailable: true as const }
+                        : account
+                    )
+                  )
+                )
+              )
+          ),
         "support-required": (state) => signedIn(session, state),
         "review-account": (state) => signedIn(session, state),
         "deletion-pending": (state) => signedIn(session, state),

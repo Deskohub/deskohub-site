@@ -95,6 +95,8 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | `invoices.getCorrectiveDocumentPdf` | `GET /api/customer/invoices/:invoiceId/corrective-document/pdf` | [`invoices-state.ts`](../../../../apps/deskohub-mobile/src/account/invoices/invoices-state.ts) |
 | `companies.lookupCompany` | `GET /api/customer/companies/:companyId` | [`company-lookup-request.ts`](../../../../apps/deskohub-mobile/src/company-lookup/company-lookup-request.ts) |
 | `passes.listPassOffers` | `GET /api/customer/passes/catalog` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
+| `passes.getUnlimitedAutoRenewals` | `GET /api/customer/passes/auto-renewals` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
+| `passes.cancelUnlimitedAutoRenewal` | `POST /api/customer/passes/:orderId/auto-renewal/cancel` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
 | `passes.listPasses` | `GET /api/customer/passes` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
 | `passes.getPassBookingOptions` | `GET /api/customer/passes/options` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
 | `passes.getUnlimitedAccess` | `GET /api/customer/passes/:passId/access` | [`pass-reads.ts`](../../../../apps/deskohub-mobile/src/passes/pass-reads.ts) |
@@ -129,7 +131,14 @@ Read the [remote catalog](../../../../packages/workspace-backend/src/features/ag
 | `start_reservation` | Authorized hold and web checkout, or prefilled link only for ChatGPT | Signed-in remote hold is outside the public site tool set |
 | `prepare_reservation` | No remote registration | Mounted reservation form, prepares customer review |
 | `get_reservation_status`, `list_my_reservations` | Signed-in reservation reads | No equivalent signed-in registration |
+| `open_subscription` | Scoped status read and customer handoffs. Requires the pass catalog and a client that admits checkout | No registration |
 | `list_passes`, `show_pass_access`, `start_pass_purchase` | Pass gate and grants. Purchase excluded for ChatGPT | Signed-in browser pass tools, conditional on the pass catalog |
+
+## Customer CLI
+
+[Discovery](../../../../apps/dhw/src/discovery.command.ts) calls the public MCP endpoint with `customer offerings`, `customer availability` and `customer quote`. Use `--schema` for the argument contract and `--input` for a JSON object.
+
+[Subscription commands](../../../../apps/dhw/src/customer.command.ts) return a browser handoff for `customer subscriptions start`, `customer subscriptions status`, `customer subscriptions cancel-renewal` and `customer subscriptions change-card`. None use the staff session or report a successful change.
 
 ## Staff operations, MCP and CLI
 
@@ -208,7 +217,7 @@ The operation reference identifies the [shared administration contract](../../..
 | `campaigns.previewCampaignTemplate` | `POST /campaign-templates/:templateKey/preview` | `admin_preview_campaign_template` | `campaigns templates preview` |
 | `campaigns.listCampaigns` | `GET /campaigns` | `admin_list_campaigns` | `campaigns list` |
 | `campaigns.getCampaign` | `GET /campaigns/:campaignId` | `admin_get_campaign` | `campaigns show` |
-| `campaigns.getCampaignEditorContent` | `GET /campaigns/:campaignId/editor-content` | `admin_get_campaign_editor_content` | No command found |
+| `campaigns.getCampaignEditorContent` | `GET /campaigns/:campaignId/editor-content` | `admin_get_campaign_editor_content` | `campaigns content` |
 | `campaigns.createCampaign` | `POST /campaigns` | `admin_create_campaign` | `campaigns create` |
 | `campaigns.updateCampaign` | `PATCH /campaigns/:campaignId` | `admin_update_campaign` | `campaigns update` |
 | `campaigns.duplicateCampaign` | `POST /campaigns/:campaignId/duplicate` | `admin_duplicate_campaign` | `campaigns duplicate` |
