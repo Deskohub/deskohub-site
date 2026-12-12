@@ -1,0 +1,96 @@
+import { expect, test } from "bun:test";
+import { dhwRunTimeout, runDhw } from "./testing/dhw-process";
+
+test(
+  "leaves stopping renewal to the signed-in customer without making a staff request",
+  async () => {
+    const requests: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        requests.push(new URL(request.url).pathname);
+        return new Response(null, { status: 403 });
+      },
+    });
+    try {
+      const run = await runDhw(
+        ["customer", "subscriptions", "cancel-renewal", "--json"],
+        { workspace: server.url.origin }
+      );
+      expect(run.exitCode).toBe(0);
+      expect(JSON.parse(run.stdout)).toMatchObject({
+        status: "customer_action_required",
+        url: new URL("/account/passes", server.url).href,
+      });
+      expect(requests).toEqual([]);
+      expect(run.egress).toEqual([]);
+    } finally {
+      server.stop(true);
+    }
+  },
+  dhwRunTimeout
+);
+
+test(
+  "reads public offerings at the selected Workspace without staff authorization",
+  async () => {
+    const calls: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        if (
+          request.method !== "POST" ||
+          new URL(request.url).pathname !== "/api/mcp" ||
+          request.headers.has("authorization")
+        )
+          return new Response(null, { status: 403 });
+        const { id, method, params } = await request.json();
+        if (id === undefined) return new Response(null, { status: 202 });
+        if (method === "initialize")
+          return Response.json({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: params.protocolVersion,
+              capabilities: { tools: {} },
+              serverInfo: { name: "workspace", version: "1" },
+            },
+          });
+        if (method === "tools/list")
+          return Response.json({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              tools: [
+                { name: "list_offerings", inputSchema: { type: "object" } },
+              ],
+            },
+          });
+        if (method !== "tools/call") return new Response(null, { status: 400 });
+        calls.push(params.name);
+        return Response.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [],
+            structuredContent: { venue: "Test Workspace" },
+          },
+        });
+      },
+    });
+    try {
+      const run = await runDhw(["customer", "offerings", "--json"], {
+        workspace: server.url.origin,
+      });
+      expect(run.exitCode).toBe(0);
+      expect(JSON.parse(run.stdout)).toEqual({ venue: "Test Workspace" });
+      expect(calls).toEqual(["list_offerings"]);
+      expect(run.egress).toEqual([]);
+    } finally {
+      server.stop(true);
+    }
+  },
+  dhwRunTimeout
+);

@@ -1,0 +1,66 @@
+/** A capability is adopted as a unit. Keep the concrete signatures with satisfies. */
+export type CapabilityAdapter<Operations extends string, Handler> = {
+  readonly [Operation in Operations]: Handler;
+};
+
+export const subscriptionOperations = [
+  "start",
+  "status",
+  "cancelRenewal",
+  "changeCard",
+] as const;
+export type SubscriptionOperation = (typeof subscriptionOperations)[number];
+export type SubscriptionAdapter<Handler> = CapabilityAdapter<
+  SubscriptionOperation,
+  Handler
+>;
+
+/** The browser owns sign-in, terms, final confirmation and payment-provider authentication.
+ * A handoff is never evidence that a customer consented or that an operation succeeded.
+ */
+export const subscriptionHandoffs = {
+  start: {
+    path: "/passes/unlimited",
+    instruction:
+      "Select automatic renewal if offered, then review the amount and terms before confirming.",
+  },
+  status: {
+    path: "/account/passes",
+    instruction:
+      "Sign in and check the renewal status on the Unlimited membership.",
+  },
+  cancelRenewal: {
+    path: "/account/passes",
+    instruction:
+      "Sign in, choose the membership and confirm stopping renewal. Check the resulting status.",
+  },
+  changeCard: {
+    path: "/account/passes",
+    instruction:
+      "Sign in, choose Change card on an eligible membership and complete verification. Check the result after returning.",
+  },
+} as const satisfies SubscriptionAdapter<{
+  readonly path: `/${string}`;
+  readonly instruction: string;
+}>;
+
+export type DiscoveryOperation = "offerings" | "availability" | "quote";
+export type DiscoveryAdapter<Handler> = CapabilityAdapter<
+  DiscoveryOperation,
+  Handler
+>;
+
+export const discoveryTools = {
+  offerings: "list_offerings",
+  availability: "check_availability",
+  quote: "get_quote",
+} as const satisfies DiscoveryAdapter<string>;
+
+export type {
+  AdministrationPort,
+  CustomerPort,
+  InteractiveHandler,
+  PublicPort,
+  SurfaceBindings,
+  WorkspaceAdapter,
+} from "./audiences";

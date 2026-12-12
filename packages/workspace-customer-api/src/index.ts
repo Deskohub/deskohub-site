@@ -160,6 +160,10 @@ export {
   CustomerUnlimitedAccess,
 } from "./customer-pass-reads-api";
 export {
+  CustomerUnlimitedAutoRenewal,
+  CustomerUnlimitedAutoRenewals,
+} from "./customer-pass-renewals-api";
+export {
   accountPhoneRegion,
   accountProfileSchemas,
   CustomerProfile,

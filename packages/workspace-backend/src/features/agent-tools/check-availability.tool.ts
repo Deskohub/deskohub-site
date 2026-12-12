@@ -36,6 +36,7 @@ import {
   currentInstant,
   temporalInstantToLocalDateTimeString,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { discoveryTools } from "@deskohub/workspace-ports";
 import { Effect, Match, Option, Schema } from "effect";
 import { loadAdvisoryOfficeSeatCapacity } from "../office/backend/office-advisory-seat-capacity";
 import {
@@ -76,7 +77,7 @@ type AvailabilityResult = Omit<
 > & { readonly reservationSelection: ReservationSelection };
 
 export const checkAvailabilityTool = defineAgentTool({
-  name: "check_availability",
+  name: discoveryTools.availability,
   title: "Check Deskohub Workspace availability",
   description:
     "Checks whether a Deskohub Workspace product looks free. For a Team Table, pass the date and an offered seat count to see available starts and ends, or include both times to check an exact interval. Answers are advisory; availability is confirmed when the customer books.",

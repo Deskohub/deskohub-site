@@ -131,6 +131,8 @@ export const customerRequestBudgetClasses = {
     getPassBookingOptions: "workspace-only",
     getUnlimitedAccess: "account-read",
     getReservationPassFunding: "workspace-only",
+    getUnlimitedAutoRenewals: "workspace-only",
+    cancelUnlimitedAutoRenewal: "workspace-only",
     resendPassInvitation: "workspace-only",
     getUnlimitedStartDates: "catalog-read",
     beginPassPurchase: "dotypos-mutation",

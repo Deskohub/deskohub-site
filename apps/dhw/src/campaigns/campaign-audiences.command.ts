@@ -5,6 +5,10 @@ import {
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
+  commandGroup,
+  defineDhwOperationBindings,
+} from "../cli-operation-bindings";
+import {
   confirmationFlag,
   confirmChange,
   InvalidMutationInputError,
@@ -236,15 +240,18 @@ const audiencesDeleteCommand = Command.make(
     )
 ).pipe(Command.withDescription("Delete a campaign audience no campaign uses"));
 
-export const campaignAudiencesCommand = Command.make("audiences").pipe(
-  Command.withDescription("Manage saved campaign audiences"),
-  Command.withSubcommands([
-    audiencesListCommand,
-    audiencesShowCommand,
-    audiencesCreateCommand,
-    audiencesUpdateCommand,
-    audiencesArchiveCommand,
-    audiencesUnarchiveCommand,
-    audiencesDeleteCommand,
-  ])
+const campaignAudienceOperationBindings = defineDhwOperationBindings({
+  "campaigns.listCampaignAudiences": audiencesListCommand,
+  "campaigns.getCampaignAudience": audiencesShowCommand,
+  "campaigns.createCampaignAudience": audiencesCreateCommand,
+  "campaigns.updateCampaignAudience": audiencesUpdateCommand,
+  "campaigns.archiveCampaignAudience": audiencesArchiveCommand,
+  "campaigns.unarchiveCampaignAudience": audiencesUnarchiveCommand,
+  "campaigns.deleteCampaignAudience": audiencesDeleteCommand,
+});
+
+export const campaignAudiencesCommand = commandGroup(
+  "audiences",
+  "Manage saved campaign audiences",
+  campaignAudienceOperationBindings
 );

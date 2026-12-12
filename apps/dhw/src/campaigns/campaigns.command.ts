@@ -2,6 +2,7 @@ import {
   AdministrationCampaignAudienceId,
   AdministrationCampaignDelivery,
   type AdministrationCampaignDetailType,
+  type AdministrationCampaignEditorContentType,
   AdministrationCampaignId,
   type AdministrationCampaignLocaleType,
   AdministrationCampaignPurpose,
@@ -15,6 +16,10 @@ import {
 } from "@deskohub/workspace-admin-api";
 import { Console, Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import {
+  commandGroup,
+  defineDhwOperationBindings,
+} from "../cli-operation-bindings";
 import {
   confirmationFlag,
   confirmChange,
@@ -126,6 +131,38 @@ const campaignsShowCommand = Command.make(
     )
 ).pipe(
   Command.withDescription("Show a campaign and export its Markdown bodies")
+);
+
+const campaignsContentCommand = Command.make(
+  "content",
+  { campaignId: campaignIdArgument },
+  ({ campaignId }) =>
+    runAuthenticatedCommand((api, accessToken, json) =>
+      Effect.gen(function* () {
+        const content: AdministrationCampaignEditorContentType =
+          yield* api.getCampaignEditorContent(accessToken, campaignId);
+        yield* Console.log(
+          json
+            ? JSON.stringify(content)
+            : content.locales
+                .map((locale) => {
+                  const value = content.content[locale];
+                  return value === undefined
+                    ? `${locale}: no content`
+                    : [
+                        `${locale} — ${content.title}`,
+                        `Subject: ${value.subject}`,
+                        `Preheader: ${value.preheader}`,
+                        `Operational reason: ${value.operationalReason ?? "None"}`,
+                        JSON.stringify(value.bodyDocument, null, 2),
+                      ].join("\n");
+                })
+                .join("\n\n")
+        );
+      })
+    )
+).pipe(
+  Command.withDescription("Read lossless email editor content for a campaign")
 );
 
 type ExportedBodies = ReadonlyMap<AdministrationCampaignLocaleType, string>;
@@ -644,22 +681,26 @@ const formatSendStatus = (send: AdministrationCampaignSendStatusType) =>
     ),
   ].join("\n");
 
-export const campaignsCommand = Command.make("campaigns").pipe(
-  Command.withDescription("Manage and send email campaigns"),
-  Command.withSubcommands([
-    campaignsListCommand,
-    campaignsShowCommand,
-    campaignsCreateCommand,
-    campaignsUpdateCommand,
-    campaignsDuplicateCommand,
-    campaignsDeleteCommand,
-    campaignsRecipientsCommand,
-    campaignsSettingsCommand,
-    campaignsTestSendCommand,
-    campaignsSendCommand,
-    campaignsRetryCommand,
-    campaignsStatusCommand,
-    campaignAudiencesCommand,
-    campaignTemplatesCommand,
-  ])
+const campaignOperationBindings = defineDhwOperationBindings({
+  "campaigns.listCampaigns": campaignsListCommand,
+  "campaigns.getCampaign": campaignsShowCommand,
+  "campaigns.getCampaignEditorContent": campaignsContentCommand,
+  "campaigns.createCampaign": campaignsCreateCommand,
+  "campaigns.updateCampaign": campaignsUpdateCommand,
+  "campaigns.duplicateCampaign": campaignsDuplicateCommand,
+  "campaigns.deleteCampaign": campaignsDeleteCommand,
+  "campaigns.previewCampaignRecipients": campaignsRecipientsCommand,
+  "campaigns.getCampaignSettings": campaignsSettingsCommand,
+  "campaigns.testSendCampaign": campaignsTestSendCommand,
+  "campaigns.sendCampaign": campaignsSendCommand,
+  "campaigns.retryCampaign": campaignsRetryCommand,
+  "campaigns.getCampaignSendStatus": campaignsStatusCommand,
+});
+
+export const campaignsCommand = commandGroup(
+  "campaigns",
+  "Manage and send email campaigns",
+  campaignOperationBindings,
+  campaignAudiencesCommand,
+  campaignTemplatesCommand
 );

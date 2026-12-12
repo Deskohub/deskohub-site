@@ -8,6 +8,10 @@ import {
   campaignLocaleFlag,
   campaignLocaleShortNames,
 } from "../campaigns/campaign-input";
+import {
+  commandGroup,
+  defineDhwOperationBindings,
+} from "../cli-operation-bindings";
 import { runAuthenticatedCommand } from "../command-runtime";
 import { decodeJsonInput } from "../json-input";
 
@@ -64,7 +68,12 @@ const calendarDescribeCommand = Command.make(
   )
 );
 
-export const calendarCommand = Command.make("calendar").pipe(
-  Command.withDescription("Check calendar expressions for automations"),
-  Command.withSubcommands([calendarDescribeCommand])
+const calendarOperationBindings = defineDhwOperationBindings({
+  "automations.previewCalendarExpression": calendarDescribeCommand,
+});
+
+export const calendarCommand = commandGroup(
+  "calendar",
+  "Check calendar expressions for automations",
+  calendarOperationBindings
 );

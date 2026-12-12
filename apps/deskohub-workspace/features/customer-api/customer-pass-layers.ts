@@ -8,6 +8,7 @@ import { CurrentCustomerAccount } from "@/features/account/backend/current-custo
 import { CustomerAccountSections } from "@/features/account/backend/customer-account-sections";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
 import { CoworkPassesReleaseGateForRun } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGateForRun } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { customerPassPurchaseLayers } from "@/features/passes/backend/customer-pass-purchase-layers";
 import { CustomerPasses } from "@/features/passes/backend/customer-passes.service";
 import { SharedAvailabilityInventoryLive } from "@/features/reservation/backend/availability-inventory-cache.server";
@@ -29,6 +30,25 @@ const livePassLayers: CustomerPassLayerSet = {
   giftInvitation: CustomerAccountSections.ForProvidedAuthentication,
   passes: CustomerPasses.Default,
   release: CoworkPassesReleaseGateForRun,
+  unlimitedAutoRenewalRelease: CoworkUnlimitedAutoRenewalReleaseGateForRun,
+  renewalManagement: Layer.unwrap(
+    Effect.promise(async () => {
+      const [{ WorkspaceEmailLayer }, { WorkspaceServerAnalyticsLayer }] =
+        await Promise.all([
+          import(
+            "@deskohub/workspace-backend/shared/backend/config/email.config"
+          ),
+          import(
+            "@deskohub/workspace-backend/shared/backend/analytics/workspace-server-analytics"
+          ),
+        ]);
+      return Layer.mergeAll(
+        WorkspaceDatabase.Default,
+        WorkspaceEmailLayer.pipe(Layer.provide(WorkspaceServerAnalyticsLayer)),
+        CustomerAccountSections.ForProvidedAuthentication
+      );
+    })
+  ),
   database: WorkspaceDatabase.Default,
   inventory: SharedAvailabilityInventoryLive,
   accessCodes: ReservationAccessService.Live,

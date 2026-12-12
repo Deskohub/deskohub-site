@@ -29,6 +29,7 @@ import { CustomerInvoiceRecords } from "../account/backend/customer-invoice-reco
 import { CustomerLocalePreference } from "../account/backend/customer-locale-preference.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
+import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
 import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
 import { MarketingManagementService } from "../legal/backend/marketing-management.service";
@@ -154,6 +155,7 @@ export const CustomerAccountContainerLayers = Layer.effect(
         consentLedger: PublishedMarketingConsentLedger.Default.pipe(
           Layer.provide(container)
         ),
+        roleGrants: AccountRoleGrants.Default.pipe(Layer.provide(container)),
         accountDeletion: Layer.succeedContext(accountDeletion),
         analyticsConsentLedger: AnalyticsConsentLedger.Default.pipe(
           Layer.provide(container)

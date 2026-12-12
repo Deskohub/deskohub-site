@@ -14,6 +14,7 @@ import {
   type AdministrationCampaignAudienceUpdateType,
   type AdministrationCampaignCreateInputType,
   type AdministrationCampaignDetailType,
+  type AdministrationCampaignEditorContentType,
   type AdministrationCampaignEmailPreviewType,
   type AdministrationCampaignIdType,
   type AdministrationCampaignRecipientPreviewType,
@@ -646,6 +647,13 @@ interface IWorkspaceAdminApiClient {
     accessToken: Redacted.Redacted<CliAccessTokenType>,
     campaignId: AdministrationCampaignIdType
   ) => Effect.Effect<AdministrationCampaignDetailType, CampaignRequestError>;
+  readonly getCampaignEditorContent: (
+    accessToken: Redacted.Redacted<CliAccessTokenType>,
+    campaignId: AdministrationCampaignIdType
+  ) => Effect.Effect<
+    AdministrationCampaignEditorContentType,
+    CampaignRequestError
+  >;
   /** Retries under `requestId` replay the first creation. */
   readonly createCampaign: (
     accessToken: Redacted.Redacted<CliAccessTokenType>,
@@ -1621,6 +1629,22 @@ const makeWorkspaceAdminApiClient = Effect.gen(function* () {
         makeClient(accessToken).pipe(
           Effect.flatMap((authorized) =>
             authorized.campaigns.getCampaign({ params: { campaignId } })
+          ),
+          Effect.mapError(sanitizeCampaignError)
+        )
+    ),
+    getCampaignEditorContent: Effect.fn(
+      "WorkspaceAdminApiClient.getCampaignEditorContent"
+    )(
+      (
+        accessToken: Redacted.Redacted<CliAccessTokenType>,
+        campaignId: AdministrationCampaignIdType
+      ) =>
+        makeClient(accessToken).pipe(
+          Effect.flatMap((authorized) =>
+            authorized.campaigns.getCampaignEditorContent({
+              params: { campaignId },
+            })
           ),
           Effect.mapError(sanitizeCampaignError)
         )

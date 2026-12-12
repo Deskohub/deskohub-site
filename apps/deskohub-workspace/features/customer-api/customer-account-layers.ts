@@ -14,6 +14,7 @@ import { avatarUploadsDirectly } from "@/features/account/backend/avatar-transpo
 import { CompanyLookupService } from "@/features/account/backend/company-lookup.service";
 import { CustomerInvoiceService } from "@/features/account/backend/customer-invoice.service";
 import { CustomerLocalePreference } from "@/features/account/backend/customer-locale-preference.service";
+import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
 import { MarketingPreferences } from "@/features/legal/backend/marketing-preferences.service";
@@ -37,6 +38,7 @@ export class CustomerAccountLayers extends Layers {
       ...liveAccountServiceLayers,
       marketingPreferences: MarketingPreferences.AccountScoped,
       consentLedger: MarketingConsentLedger.Live,
+      roleGrants: AccountRoleGrants.Live,
       accountDeletion: CustomerAccountDeletionEndpoint.Default,
       analyticsConsentLedger: AnalyticsConsentLedger.Live,
       analyticsPersonAnonymisation: AnalyticsPersonAnonymisation.Live,
