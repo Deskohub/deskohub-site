@@ -49,6 +49,7 @@ test("switches from card to QR and reopens card on the same reservation", () => 
     "658d5a17-1ccc-4d97-baab-6cbb015125ca"
   );
   const checkout = {
+    cardAvailable: true,
     continuePaymentAction,
     expiresAt: "2026-11-19T14:30:00Z",
     headline: null,
@@ -107,10 +108,53 @@ test("switches from card to QR and reopens card on the same reservation", () => 
   open.mockRestore();
 });
 
+test("a private saved-card page leaves only QR actions available", () => {
+  jest.useFakeTimers({ now: new Date("2026-11-19T14:29:59Z") });
+  const execute = mock<WorkspaceActionExecute>();
+  workspaceUseAction.mockReturnValue({ execute, isExecuting: false });
+  const checkout = {
+    cardAvailable: false,
+    continuePaymentAction: mock(async () => ({})),
+    expiresAt: "2026-11-19T14:30:00Z",
+    headline: null,
+    locale: "en-US",
+    orderId: workspaceReservationIdSchema.make(
+      "658d5a17-1ccc-4d97-baab-6cbb015125ca"
+    ),
+  } as const;
+  const view = render(<CheckoutStatusPaymentMethods {...checkout} />);
+  expect(view.queryByRole("button", { name: /card/i })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Show QR payment" }));
+  expect(execute).toHaveBeenCalledWith({
+    locale: checkout.locale,
+    method: "qr",
+    orderId: checkout.orderId,
+  });
+  view.rerender(
+    <CheckoutStatusPaymentMethods
+      {...checkout}
+      qrWait={{
+        supportHref: "/en-US/contact",
+        payment: {
+          accountNumber: "123/0600",
+          amount: "CZK 450.50",
+          deadline: "Nov 19, 2026, 3:30 PM",
+          expiresAt: checkout.expiresAt,
+          qrCodeSource: "data:image/png;base64,iVBORw0KGgo=",
+          variableSymbol: "0012345678",
+        },
+      }}
+    />
+  );
+  expect(view.queryByRole("button", { name: /card/i })).toBeNull();
+  expect(view.getByRole("button", { name: "Payment sent" })).toBeTruthy();
+});
+
 test("stops showing payment instructions and both methods at expiry while the status refresh is pending", () => {
   const expiresAt = "2026-11-20T14:30:00.000Z";
   jest.useFakeTimers({ now: new Date("2026-11-20T14:29:59.000Z") });
   const checkout = {
+    cardAvailable: true,
     continuePaymentAction: mock(async () => ({})),
     expiresAt,
     headline: null,
@@ -163,6 +207,7 @@ test("restores a sent transfer for only its order and payment window", () => {
   const execute = mock<WorkspaceActionExecute>();
   workspaceUseAction.mockReturnValue({ execute, isExecuting: false });
   const checkout = {
+    cardAvailable: true,
     continuePaymentAction: mock(async () => ({})),
     expiresAt: "2026-11-20T14:30:00Z",
     headline: <h1>Waiting for payment</h1>,

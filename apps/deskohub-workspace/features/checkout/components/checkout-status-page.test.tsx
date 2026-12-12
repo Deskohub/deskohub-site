@@ -157,6 +157,7 @@ describe("CheckoutStatusPage", () => {
         <CheckoutStatusPage
           locale="en-US"
           paymentMethods={{
+            cardAvailable: true,
             continuePaymentAction: mock(async () => ({})),
             expiresAt: "2026-11-20T14:30:00Z",
           }}
@@ -172,6 +173,7 @@ describe("CheckoutStatusPage", () => {
     jest.useFakeTimers({ now: new Date("2026-11-20T14:00:00Z") });
     const expiresAt = "2026-11-20T14:30:00Z";
     const paymentMethods = {
+      cardAvailable: true,
       continuePaymentAction: mock(async () => ({})),
       expiresAt,
       qrPayment: {
