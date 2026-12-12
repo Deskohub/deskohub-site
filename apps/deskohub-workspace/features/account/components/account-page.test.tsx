@@ -164,6 +164,9 @@ mock.module(
 mock.module("@/features/account/saved-card-actions", () => ({
   startSavedCardEnrollment: () => Promise.resolve({ serverError: "unused" }),
   removeSavedCard: () => Promise.resolve({ serverError: "unused" }),
+  replaceUnlimitedRenewalCard: () => Promise.resolve({ serverError: "unused" }),
+  verifyUnlimitedRenewalCardReplacement: () =>
+    Promise.resolve({ serverError: "unused" }),
 }));
 
 mock.module("@/features/account/avatar-actions", () => ({
