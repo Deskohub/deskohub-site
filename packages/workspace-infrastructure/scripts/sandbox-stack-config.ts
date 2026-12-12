@@ -55,6 +55,7 @@ export const sandboxProofStackConfigInput = (
         identity.projectId,
         "workspace-scheduler-worker"
       ),
+      webhooksRuntime: serviceAccount(identity.projectId, "workspace-webhooks"),
       tasksInvoker: serviceAccount(
         identity.projectId,
         "workspace-tasks-invoker"
@@ -72,6 +73,7 @@ export const sandboxProofStackConfigInput = (
     capacity: {
       apiMaxInstances: 1,
       workerMaxInstances: 1,
+      webhooksMaxInstances: 1,
       queueMaxConcurrentDispatches: 1,
       queueMaxDispatchesPerSecond: 1,
     },

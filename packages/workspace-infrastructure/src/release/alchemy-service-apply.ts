@@ -34,6 +34,13 @@ export const releaseRestoreAbsenceVariable =
 
 export const releaseWriterVariable = "WORKSPACE_RELEASE_WRITER";
 
+/**
+ * Set when a restore returns to a baseline that served without the webhooks
+ * service: the stack then declares neither it nor its domain mapping.
+ */
+export const releaseWithoutWebhooksVariable =
+  "WORKSPACE_RELEASE_WITHOUT_WEBHOOKS";
+
 const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 /** The Alchemy CLI this package installs, never one resolved at run time. */
@@ -64,6 +71,8 @@ export const alchemyStackCommand = (
             "WorkspaceApi",
             "WorkspaceTasksWorker",
             "WorkspaceSchedulerWorker",
+            "WorkspaceWebhooks",
+            "WebhooksDomainMapping",
             ...serviceInvokerGrants(config).map(({ id }) => id),
             ...secretAccessorGrants(config).map(({ id }) => id),
           ].flatMap((id) => ["--exclude", id])
@@ -75,6 +84,9 @@ export const alchemyStackCommand = (
         [releaseWriterVariable]: request.writer,
         [releaseRestoreAbsenceVariable]:
           request.scope === "absence" ? "true" : undefined,
+        [releaseWithoutWebhooksVariable]: request.withoutWebhooks
+          ? "true"
+          : undefined,
         [releaseApplyGenerationVariable]:
           request.generation === null ? undefined : String(request.generation),
       },

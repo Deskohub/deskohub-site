@@ -203,10 +203,7 @@ export const validateDotypos = (
           "Dotypos customer mismatch"
         );
         assert(result.reservation._tableId, "Dotypos table id missing");
-        const expectedSeats =
-          data.office?.seats ??
-          (data.table ? 1 + data.table.checkoutInvitees.length : undefined) ??
-          1;
+        const expectedSeats = data.office?.seats ?? data.table?.seats ?? 1;
         assert(
           result.reservation.seats === String(expectedSeats),
           "Dotypos reservation seats do not match the checkout"
@@ -271,8 +268,7 @@ export const validateDotypos = (
             "Dotypos reservation is not assigned to a Team Table"
           );
           assert(
-            Number(assignedTable.seats) >=
-              1 + data.table.checkoutInvitees.length,
+            Number(assignedTable.seats) >= data.table.seats,
             "Dotypos Team Table seat capacity does not fit the booked party"
           );
           return assignedTable.name?.trim() || undefined;

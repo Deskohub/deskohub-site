@@ -24,7 +24,14 @@ import {
   observeReleaseServices,
   requireRecordCoversLiveService,
 } from "./live-release-services";
-import { ReleaseServiceReadback } from "./release-platform";
+import {
+  pinReleaseImages,
+  unpinStaleReleaseImages,
+} from "./release-image-pins";
+import {
+  ReleaseServiceReadback,
+  type StackApplyRequest,
+} from "./release-platform";
 import {
   CandidateNotVerified,
   promote,
@@ -51,6 +58,7 @@ import { ReleaseRecordStore } from "./release-record-store";
 import {
   applyAsWriter,
   clearReleaseRecoveryNeeded,
+  readHeldReleaseRecord,
   runLockedReleaseStep,
   withReleaseWriter,
 } from "./release-writer";
@@ -172,7 +180,11 @@ const contractDrift = (
  * before the record changes.
  */
 const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
-  function* (config: WorkspaceStackConfig, expectedGeneration: number) {
+  function* (
+    config: WorkspaceStackConfig,
+    expectedGeneration: number,
+    { withoutWebhooks }: ReleaseApplyOptions
+  ) {
     const observed = yield* observeReleaseServices;
     const drift = observed.flatMap(({ service }) =>
       contractDrift(config, service)
@@ -185,10 +197,26 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
         observed.find((entry) => entry.workload === workload)?.service ?? null;
       return service === null ? unavailableTraffic : trafficReadback(service);
     };
-    const workers = {
+    const privateWorkers = {
       "tasks-worker": readbackOf("tasks-worker"),
       "scheduler-worker": readbackOf("scheduler-worker"),
-    } satisfies Record<ReleaseWorker, TrafficReadback>;
+    } satisfies Record<Exclude<ReleaseWorker, "webhooks">, TrafficReadback>;
+    // An apply that removes the webhooks service settles only once it is
+    // gone; one that declares it settles once it runs the target image.
+    const webhooksGone =
+      withoutWebhooks &&
+      observed.every(
+        ({ workload, service }) => workload !== "webhooks" || service === null
+      );
+    const workers: Partial<Record<ReleaseWorker, TrafficReadback>> =
+      webhooksGone
+        ? privateWorkers
+        : {
+            ...privateWorkers,
+            webhooks: withoutWebhooks
+              ? unavailableTraffic
+              : readbackOf("webhooks"),
+          };
     const now = yield* DateTime.now;
     return yield* runLockedReleaseStep((record) =>
       settleApply(record, {
@@ -201,6 +229,12 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
   }
 );
 
+/** How a release apply treats the webhooks service. */
+interface ReleaseApplyOptions {
+  /** Remove it, as the baseline a restore returns to served without it. */
+  readonly withoutWebhooks: boolean;
+}
+
 /**
  * Apply the record persisted at `generation`, then settle its pending
  * traffic change once readback shows the target serving. Readback that
@@ -209,19 +243,59 @@ const settleFromReadback = Effect.fn("WorkspaceRelease.settleFromReadback")(
 const applyAndSettle = Effect.fn("WorkspaceRelease.applyAndSettle")(function* (
   config: WorkspaceStackConfig,
   generation: number,
-  policy: ReleaseReadbackPolicy
+  policy: ReleaseReadbackPolicy,
+  options: ReleaseApplyOptions = { withoutWebhooks: false }
 ) {
   yield* requireDeclarableTemplate(config);
-  yield* applyAsWriter({ action: "deploy", generation });
-  const settled = yield* settleFromReadback(config, generation).pipe(
+  yield* applyWithPinnedImages({
+    action: "deploy",
+    generation,
+    withoutWebhooks: options.withoutWebhooks,
+  });
+  const settled = yield* settleFromReadback(config, generation, options).pipe(
     Effect.retry(retryWhile(policy, "ReleaseApplyNotObserved"))
   );
   const serving = servingReleaseOf(settled);
   if (serving === null) {
     return yield* Effect.die("A settled release record has no active release");
   }
+  yield* unpinStaleReleaseImages();
   return serving;
 });
+
+/**
+ * Apply as the writer once every image the stored record may still run is
+ * pinned against registry cleanup. A plan runs nothing and an absence
+ * apply runs no image, so neither pins.
+ */
+const applyWithPinnedImages = (request: Omit<StackApplyRequest, "writer">) =>
+  (request.action === "deploy" && request.scope !== "absence"
+    ? readHeldReleaseRecord.pipe(Effect.flatMap(pinReleaseImages))
+    : Effect.void
+  ).pipe(Effect.andThen(applyAsWriter(request)));
+
+/**
+ * A locked step that may decide a traffic change. It pins the images of
+ * the record it decided before writing it, so a target whose image is gone
+ * fails with the record unchanged instead of leaving an intent no apply
+ * can run.
+ */
+const runPinnedReleaseStep = <A, E, R>(
+  step: (
+    record: ReleaseRecord
+  ) => Effect.Effect<
+    { readonly record: ReleaseRecord; readonly result: A },
+    E,
+    R
+  >
+) =>
+  runLockedReleaseStep((record) =>
+    step(record).pipe(
+      Effect.tap(({ record: next }) =>
+        next.pendingApply === null ? Effect.void : pinReleaseImages(next)
+      )
+    )
+  );
 
 /** The API service's live template as Cloud Run reports it now. */
 const readLiveTemplate = Effect.gen(function* () {
@@ -365,7 +439,7 @@ const deliver = Effect.fn("WorkspaceRelease.deliver")(function* (
 ) {
   const liveTemplate = yield* readLiveTemplate;
   const now = yield* DateTime.now;
-  const staged = yield* runLockedReleaseStep((record) =>
+  const staged = yield* runPinnedReleaseStep((record) =>
     // The lost-record guard reads the very version this step replaces.
     requireRecordCoversLiveService(record).pipe(
       Effect.andThen(
@@ -401,12 +475,12 @@ const deliver = Effect.fn("WorkspaceRelease.deliver")(function* (
   const candidateReadback =
     active === null
       ? null
-      : yield* applyAsWriter({
+      : yield* applyWithPinnedImages({
           action: "deploy",
           generation: staged.generation,
         }).pipe(Effect.andThen(observeCandidate(candidate, active, policy)));
   const promotedAt = yield* DateTime.now;
-  const promotedGeneration = yield* runLockedReleaseStep((record) =>
+  const promotedGeneration = yield* runPinnedReleaseStep((record) =>
     promote(record, {
       expectedGeneration: staged.generation,
       releaseId: staged.releaseId,
@@ -447,7 +521,7 @@ export const restoreRelease = Effect.fn("WorkspaceRelease.restore")(function* (
   return yield* Effect.gen(function* () {
     const now = yield* DateTime.now;
     const liveTemplate = yield* readLiveTemplate;
-    const generation = yield* runLockedReleaseStep((record) =>
+    const generation = yield* runPinnedReleaseStep((record) =>
       restore(record, {
         ...input,
         now,
@@ -540,7 +614,10 @@ export const runStack = Effect.fn("WorkspaceRelease.runStack")(function* (
         )
       );
     }
-    yield* applyAsWriter({ action, generation: null });
+    yield* applyWithPinnedImages({ action, generation: null });
+    if (action === "deploy") {
+      yield* unpinStaleReleaseImages();
+    }
   }).pipe(withReleaseWriter(config, action));
 });
 
@@ -567,33 +644,53 @@ export const releaseBaseline = Effect.gen(function* () {
     workload,
     traffic: service === null ? null : trafficReadback(service),
   }));
+  // A stack from before the webhooks service serves without it; the next
+  // cutover creates it, and a restore to this baseline removes it again.
+  const webhooksPresent = observed.some(
+    ({ workload, service }) => workload === "webhooks" && service !== null
+  );
   if (
-    observed.some(({ service }, index) => {
+    observed.some(({ workload, service }, index) => {
       const traffic = readback[index]?.traffic;
       return active === null
         ? service !== null
-        : service === null ||
-            service.reconciling ||
-            service.terminalConditionState !== "CONDITION_SUCCEEDED" ||
-            traffic?.servingImageDigest !== active.imageDigest ||
-            (service.workload === "api" &&
-              (traffic.servingRevision !== active.revision ||
-                traffic.trafficGeneration !== record.trafficGeneration));
+        : (service === null && workload !== "webhooks") ||
+            (service !== null &&
+              (service.reconciling ||
+                service.terminalConditionState !== "CONDITION_SUCCEEDED" ||
+                traffic?.servingImageDigest !== active.imageDigest ||
+                (service.workload === "api" &&
+                  (traffic.servingRevision !== active.revision ||
+                    traffic.trafficGeneration !== record.trafficGeneration))));
     })
   ) {
     return yield* new CoordinatedReleaseState({
       reason: "Live services differ from the active release",
     });
   }
-  return { generation: record.generation, active, readback };
+  return {
+    generation: record.generation,
+    active,
+    webhooksPresent,
+    readback,
+  };
 });
 
+/**
+ * Apply the foundation as the writer. A release runs it before its image
+ * is built and pushed, so it pins the active and previous images first:
+ * the first release with pins protects the existing rollback target before
+ * its own push can push that target out of retention.
+ */
 export const applyReleaseFoundation = (config: WorkspaceStackConfig) =>
-  applyAsWriter({
+  applyWithPinnedImages({
     action: "deploy",
     generation: null,
     scope: "foundation",
-  }).pipe(withReleaseWriter(config, "foundation"));
+  }).pipe(
+    Effect.andThen(unpinStaleReleaseImages()),
+    withReleaseWriter(config, "foundation")
+  );
 
 export const stageRelease = Effect.fn("WorkspaceRelease.stageRelease")(
   function* (
@@ -603,7 +700,7 @@ export const stageRelease = Effect.fn("WorkspaceRelease.stageRelease")(
   ) {
     const liveTemplate = yield* readLiveTemplate;
     const now = yield* DateTime.now;
-    const next = yield* runLockedReleaseStep(
+    const next = yield* runPinnedReleaseStep(
       Effect.fn("WorkspaceRelease.stageRecord")(function* (
         record: ReleaseRecord
       ) {
@@ -628,7 +725,7 @@ export const stageRelease = Effect.fn("WorkspaceRelease.stageRelease")(
     let candidateUrl: string | null = null;
     if (next.active !== null) {
       yield* requireDeclarableTemplate(config);
-      yield* applyAsWriter({
+      yield* applyWithPinnedImages({
         action: "deploy",
         generation: next.generation,
         scope: "candidate",
@@ -672,7 +769,7 @@ export const promoteRelease = Effect.fn("WorkspaceRelease.promoteRelease")(
         ? yield* observeCandidate(record.candidate, record.active, policy)
         : null;
     const now = yield* DateTime.now;
-    const generation = yield* runLockedReleaseStep((current) =>
+    const generation = yield* runPinnedReleaseStep((current) =>
       promote(current, { ...input, now, candidateReadback }).pipe(
         Effect.map((next) => ({ record: next, result: next.generation }))
       )
@@ -685,6 +782,8 @@ export const promoteRelease = Effect.fn("WorkspaceRelease.promoteRelease")(
 export interface CoordinatedRestoreInput {
   readonly baseline: {
     readonly generation: number;
+    /** Whether the webhooks service existed when the baseline was taken. */
+    readonly webhooksPresent: boolean;
     readonly active: Pick<
       ServingRelease,
       "releaseId" | "revision" | "imageDigest"
@@ -736,7 +835,7 @@ export const restoreCoordinatedRelease = Effect.fn(
     }
     if (baseline.active === null) {
       if (!stagedOnly) {
-        yield* applyAsWriter({
+        yield* applyWithPinnedImages({
           action: "deploy",
           generation: record.generation,
           scope: "absence",
@@ -764,12 +863,13 @@ export const restoreCoordinatedRelease = Effect.fn(
       if (!stagedOnly) {
         yield* clearReleaseRecoveryNeeded;
       }
+      yield* unpinStaleReleaseImages();
       return null;
     }
     const now = yield* DateTime.now;
     const liveTemplate = yield* readLiveTemplate;
     const releaseId = baseline.active.releaseId;
-    const generation = yield* runLockedReleaseStep((current) =>
+    const generation = yield* runPinnedReleaseStep((current) =>
       restore(current, {
         releaseId,
         expectedGeneration: record.generation,
@@ -779,7 +879,11 @@ export const restoreCoordinatedRelease = Effect.fn(
           apiTemplateSpecFingerprint(config, digest),
       }).pipe(Effect.map((next) => ({ record: next, result: next.generation })))
     );
-    return yield* applyAndSettle(config, generation, policy);
+    // A baseline from before the webhooks service had none: the restore
+    // removes it with its mapping, whatever the failed cutover left.
+    return yield* applyAndSettle(config, generation, policy, {
+      withoutWebhooks: !baseline.webhooksPresent,
+    });
   },
   (effect, config) => effect.pipe(withReleaseWriter(config, "restore"))
 );

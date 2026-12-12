@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import * as ArtifactRegistry from "@alchemy.run/gcp/ArtifactRegistry";
 import * as CloudScheduler from "@alchemy.run/gcp/CloudScheduler";
 import * as CloudTasks from "@alchemy.run/gcp/CloudTasks";
@@ -27,6 +28,7 @@ import {
 } from "./config/stack-config.test-utils";
 import { workspaceQueueContracts } from "./contracts/queue-contracts";
 import { workspaceScheduleContracts } from "./contracts/schedule-contracts";
+import { alchemyStackCommand } from "./release/alchemy-service-apply";
 import { ReleaseServiceReadback } from "./release/release-platform";
 import { workersServing } from "./release/release-readback.test-utils";
 import { promote, settleApply, stage } from "./release/release-reconciler";
@@ -45,6 +47,7 @@ import {
   runAsHolder,
   testWriterToken,
 } from "./release/release-writer.test-utils";
+import { CloudRunDomainMapping } from "./resources/cloud-run-domain-mapping";
 import {
   alertPolicyDeclarations,
   artifactRepositoryProps,
@@ -59,9 +62,10 @@ import {
   apiServiceProps,
   apiTemplateSpecFingerprint,
   templateSpecAnnotation,
+  webhooksServiceProps,
   workerServiceProps,
 } from "./resources/service-declarations";
-import { workloadUrl } from "./resources/workload-names";
+import { workloadUrl, workspaceImagePinTag } from "./resources/workload-names";
 import { evaluate } from "./stack-evaluation.test-utils";
 import { workspaceSurfaceClassification } from "./surface-classification";
 import {
@@ -154,6 +158,8 @@ describe("Alchemy beta.87 surface", () => {
         "GCP.Logging.Metric": Logging.Metric,
         "GCP.Monitoring.AlertPolicy": Monitoring.AlertPolicy,
         "GCP.Storage.Bucket": Storage.Bucket,
+        // The package's own provider, registered in alchemy.run.ts.
+        "DeskohubWorkspace.CloudRunDomainMapping": CloudRunDomainMapping,
       })
     );
     const alchemyOwned = workspaceSurfaceClassification.flatMap((item) =>
@@ -190,8 +196,12 @@ describe("Alchemy beta.87 surface", () => {
         )
       );
     };
-    const { apiRuntime, tasksWorkerRuntime, schedulerWorkerRuntime } =
-      sandboxConfig.serviceAccounts;
+    const {
+      apiRuntime,
+      tasksWorkerRuntime,
+      schedulerWorkerRuntime,
+      webhooksRuntime,
+    } = sandboxConfig.serviceAccounts;
     const dormant = await enqueuers(sandboxConfig);
     expect(
       Object.fromEntries(
@@ -207,9 +217,11 @@ describe("Alchemy beta.87 surface", () => {
       WorkspaceLatePaymentRecoveryEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
       WorkspaceLatePaymentRecoveryEnqueuerApi: `serviceAccount:${apiRuntime}`,
+      WorkspaceLatePaymentRecoveryEnqueuerWebhooks: `serviceAccount:${webhooksRuntime}`,
       WorkspacePaidFulfillmentEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspacePaidFulfillmentEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspacePaidFulfillmentEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
+      WorkspacePaidFulfillmentEnqueuerWebhooks: `serviceAccount:${webhooksRuntime}`,
       WorkspaceReservationHoldCleanupEnqueuerApi: `serviceAccount:${apiRuntime}`,
       WorkspaceReservationHoldCleanupEnqueuerTasksWorker: `serviceAccount:${tasksWorkerRuntime}`,
       WorkspaceReservationHoldCleanupEnqueuerSchedulerWorker: `serviceAccount:${schedulerWorkerRuntime}`,
@@ -227,12 +239,13 @@ describe("Alchemy beta.87 surface", () => {
       ["Api", apiRuntime],
       ["TasksWorker", tasksWorkerRuntime],
       ["SchedulerWorker", schedulerWorkerRuntime],
+      ["Webhooks", webhooksRuntime],
     ]) {
       expect(
         enabled[`WorkspaceCacheInvalidationEnqueuer${workload}`]?.Props.member
       ).toBe(`serviceAccount:${account}`);
     }
-    expect(Object.keys(enabled)).toHaveLength(Object.keys(dormant).length + 3);
+    expect(Object.keys(enabled)).toHaveLength(Object.keys(dormant).length + 4);
   });
 
   test("lets each queue publisher act as the tasks invoker", async () => {
@@ -272,6 +285,12 @@ describe("Alchemy beta.87 surface", () => {
           member: `serviceAccount:${serviceAccounts.schedulerWorkerRuntime}`,
         },
       }),
+      TasksInvokerActAsWebhooks: expect.objectContaining({
+        Props: {
+          ...tasksInvoker,
+          member: `serviceAccount:${serviceAccounts.webhooksRuntime}`,
+        },
+      }),
     });
   });
 
@@ -286,7 +305,7 @@ describe("Alchemy beta.87 surface", () => {
       "GCP.Storage.Bucket": 1,
       // Mobile updates grants, one enqueuer grant per queue producer and one
       // tasks invoker actAs grant per queue publisher.
-      "GCP.IAM.Member": 21,
+      "GCP.IAM.Member": 24,
       "GCP.CloudTasks.Queue": 7,
       "GCP.CloudScheduler.Job": 10,
       "GCP.Monitoring.AlertPolicy": 4,
@@ -418,9 +437,9 @@ describe("Alchemy beta.87 surface", () => {
     expect(
       countBy(Object.values(resources).map((entry) => entry.Type))
     ).toMatchObject({
-      "GCP.Run.Service": 3,
-      // Twenty foundation grants, four invokers and two secret accessors.
-      "GCP.IAM.Member": 27,
+      "GCP.Run.Service": 4,
+      // Twenty-four foundation grants, four invokers and two secret accessors.
+      "GCP.IAM.Member": 30,
     });
     for (const id of [
       "TasksWorkerInvoker",
@@ -484,12 +503,174 @@ describe("Alchemy beta.87 surface", () => {
       "FrontendApiInvoker",
       "DeployerApiInvoker",
     ]);
-    // No service is public.
+    // No service is public through IAM, and no grant names the webhooks
+    // service: its invoker check is off instead.
+    const grants = [...(await invokersOf(sandboxConfig)), ...production];
     expect(
-      [...(await invokersOf(sandboxConfig)), ...production].filter((grant) =>
+      grants.filter((grant) =>
         /allUsers|allAuthenticatedUsers/.test(grant.member)
       )
     ).toEqual([]);
+    expect(
+      grants.filter((grant) => grant.service.includes("WorkspaceWebhooks"))
+    ).toEqual([]);
+  });
+
+  test("turns the invoker IAM check off for the webhooks service alone", async () => {
+    for (const config of [sandboxConfig, productionConfig]) {
+      const served = await evaluate(
+        declareWorkspaceServices(config, servingRecord(), now)
+      );
+      expect(served.exit._tag).toBe("Success");
+      const services = Object.entries(served.resources).filter(
+        ([, entry]) => entry.Type === "GCP.Run.Service"
+      );
+      expect(
+        Object.fromEntries(
+          services.map(([id, entry]) => [id, entry.Props.invokerIamDisabled])
+        )
+      ).toEqual({
+        WorkspaceApi: false,
+        WorkspaceTasksWorker: false,
+        WorkspaceSchedulerWorker: false,
+        WorkspaceWebhooks: true,
+      });
+      // Nothing anywhere in the stack names a public principal.
+      expect(Bun.inspect(served.resources)).not.toMatch(
+        /allUsers|allAuthenticatedUsers/
+      );
+    }
+  });
+
+  test("maps the webhooks custom domain and advertises its origin only when each is configured", async () => {
+    const declared = async (config: WorkspaceStackConfig) => {
+      const served = await evaluate(
+        declareWorkspaceServices(config, servingRecord(), now)
+      );
+      expect(served.exit._tag).toBe("Success");
+      return served;
+    };
+    const webhooksOrigins = (
+      resources: Awaited<ReturnType<typeof declared>>["resources"]
+    ) =>
+      Object.fromEntries(
+        Object.entries(resources)
+          .filter(([, entry]) => entry.Type === "GCP.Run.Service")
+          .map(([id, entry]) => [
+            id,
+            entry.Props.template.containers[0].env.find(
+              (env: { name: string }) =>
+                env.name === "WORKSPACE_WEBHOOKS_ORIGIN"
+            )?.value,
+          ])
+      );
+
+    const unmapped = await declared(productionConfig);
+    expect(
+      Object.values(unmapped.resources).filter(
+        (entry) => entry.Type === "DeskohubWorkspace.CloudRunDomainMapping"
+      )
+    ).toEqual([]);
+    expect(Object.values(webhooksOrigins(unmapped.resources))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    const mapped = await declared({
+      ...productionConfig,
+      webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+    });
+    const mapping = mapped.resources.WebhooksDomainMapping;
+    expect(mapping?.Type).toBe("DeskohubWorkspace.CloudRunDomainMapping");
+    expect(mapping?.Props).toMatchObject({
+      project: productionConfig.projectId,
+      region: productionConfig.region,
+      domain: "webhooks.workspace.deskohub.cz",
+    });
+    // The mapping routes to the declared service, so it follows it.
+    expect(Bun.inspect(mapping?.Props.routeName)).toBe(
+      "WorkspaceWebhooks.serviceId"
+    );
+    // The mapped domain is advertised only once its origin is configured,
+    // after its certificate is issued.
+    expect(Object.values(webhooksOrigins(mapped.resources))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const advertised = await declared({
+      ...productionConfig,
+      webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+      webhooksOrigin: "https://webhooks.workspace.deskohub.cz",
+    });
+    expect(webhooksOrigins(advertised.resources)).toEqual({
+      WorkspaceApi: "https://webhooks.workspace.deskohub.cz",
+      WorkspaceTasksWorker: "https://webhooks.workspace.deskohub.cz",
+      WorkspaceSchedulerWorker: "https://webhooks.workspace.deskohub.cz",
+      WorkspaceWebhooks: "https://webhooks.workspace.deskohub.cz",
+    });
+  });
+
+  test("keeps exactly the release-owned resources out of the foundation apply", async () => {
+    const config: WorkspaceStackConfig = {
+      ...productionConfig,
+      webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+    };
+    const served = await evaluate(
+      declareWorkspaceServices(config, servingRecord(), now)
+    );
+    expect(served.exit._tag).toBe("Success");
+    const command = alchemyStackCommand(config, {
+      action: "deploy",
+      generation: null,
+      writer: Redacted.make("synthetic-writer"),
+      scope: "foundation",
+    });
+    if (command._tag !== "StandardCommand") {
+      throw new Error("expected an Alchemy CLI command");
+    }
+    const excluded = command.args.filter(
+      (_, index) => command.args[index - 1] === "--exclude"
+    );
+    expect(excluded.toSorted()).toEqual(
+      Object.keys(served.resources).toSorted()
+    );
+  });
+
+  test("a restore to a baseline without the webhooks service declares none of it", async () => {
+    const config: WorkspaceStackConfig = {
+      ...productionConfig,
+      webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
+      secrets: [
+        ...productionConfig.secrets,
+        {
+          consumers: ["api", "webhooks"],
+          environmentVariable: "RESEND_WEBHOOK_SECRET",
+          secretId: "workspace-resend-webhook-secret",
+          version: "2",
+        },
+      ],
+    };
+    const served = await evaluate(
+      declareWorkspaceServices(config, servingRecord(), now, {
+        withoutWebhooks: true,
+      })
+    );
+    expect(served.exit._tag).toBe("Success");
+    const ids = Object.keys(served.resources);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "WorkspaceApi",
+        "WorkspaceTasksWorker",
+        "WorkspaceSchedulerWorker",
+        "SecretAccess-workspace-resend-webhook-secret-api",
+      ])
+    );
+    // No service, mapping or secret grant of the webhooks workload.
+    expect(ids.filter((id) => /Webhooks|-webhooks$/.test(id))).toEqual([]);
   });
 
   test("declares services only from the record at the fenced generation", async () => {
@@ -520,7 +701,7 @@ describe("Alchemy beta.87 surface", () => {
         Object.values(applied.resources).filter(
           (entry) => entry.Type === "GCP.Run.Service"
         )
-      ).toHaveLength(3);
+      ).toHaveLength(4);
     }
   });
 
@@ -881,6 +1062,41 @@ describe("Alchemy beta.87 surface", () => {
     });
   });
 
+  test("plans the public webhooks service from the serving image without an audience", () => {
+    const webhooks = webhooksServiceProps(sandboxConfig, digest);
+    expect(webhooks).toMatchObject({
+      serviceId: "workspace-webhooks",
+      ingress: "INGRESS_TRAFFIC_ALL",
+      invokerIamDisabled: true,
+      defaultUriDisabled: false,
+      template: {
+        serviceAccount: sandboxConfig.serviceAccounts.webhooksRuntime,
+        timeout: "300s",
+        scaling: { minInstanceCount: 0, maxInstanceCount: 1 },
+      },
+    });
+    expect(webhooks.customAudiences).toBeUndefined();
+    expect(webhooks.template?.containers?.[0]).toMatchObject({
+      image: `europe-west1-docker.pkg.dev/deskohub-ws-sandbox/workspace/workspace@${digest}`,
+      env: [
+        { name: "WORKSPACE_SERVICE_ROLE", value: "webhooks" },
+        { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "sandbox" },
+        // Payment webhooks enqueue fulfillment and recovery tasks.
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: sandboxConfig.projectId },
+        { name: "WORKSPACE_TASKS_LOCATION", value: sandboxConfig.region },
+        {
+          name: "WORKSPACE_TASKS_AUDIENCE",
+          value:
+            "https://workspace-tasks-worker-123456789012.europe-west1.run.app",
+        },
+        {
+          name: "WORKSPACE_TASKS_INVOKER_EMAIL",
+          value: sandboxConfig.serviceAccounts.tasksInvoker,
+        },
+      ],
+    });
+  });
+
   test("workers accept the invokers their queues and schedules sign as", () => {
     const record = servingRecord();
     const [queueContract] = workspaceQueueContracts;
@@ -1058,6 +1274,7 @@ describe("Alchemy beta.87 surface", () => {
       apiServiceProps(productionConfig, servingRecord(), now),
       workerServiceProps(productionConfig, "tasks-worker", digest),
       workerServiceProps(productionConfig, "scheduler-worker", digest),
+      webhooksServiceProps(productionConfig, digest),
     ]) {
       expect(origin(props)).toEqual({
         name: "WORKSPACE_PUBLIC_ORIGIN",
@@ -1140,19 +1357,54 @@ describe("Alchemy beta.87 surface", () => {
     });
   });
 
+  test("cleanup keeps every image the release flow pins, whatever its age", () => {
+    const policies = Object.values(
+      artifactRepositoryProps(sandboxConfig).cleanupPolicies ?? {}
+    );
+    const pinTag = workspaceImagePinTag(digest);
+    // A version a KEEP policy matches is kept even when DELETE matches it.
+    const keepsPinned = policies.filter(
+      (policy) =>
+        policy?.action === "KEEP" &&
+        policy.condition?.tagState === "TAGGED" &&
+        policy.condition.olderThan === undefined &&
+        policy.condition.packageNamePrefixes === undefined &&
+        policy.condition.versionNamePrefixes === undefined &&
+        (policy.condition.tagPrefixes ?? []).some((prefix) =>
+          pinTag.startsWith(prefix)
+        )
+    );
+    expect(keepsPinned).toHaveLength(1);
+    const pinOwner = workspaceSurfaceClassification.find(({ capability }) =>
+      capability.includes("rollback pin")
+    )?.owner;
+    expect(pinOwner?.kind).toBe("release-flow");
+    for (const { owner } of workspaceSurfaceClassification) {
+      if (owner.kind === "release-flow" || owner.kind === "owner-bootstrap") {
+        expect(
+          existsSync(new URL(`../../../${owner.path}`, import.meta.url))
+        ).toBe(true);
+      }
+    }
+  });
+
   test("plans platform resources with least-privilege grants", () => {
     expect(artifactRepositoryProps(sandboxConfig)).toMatchObject({
       format: "DOCKER",
       dockerConfig: { immutableTags: false },
       cleanupPolicyDryRun: false,
       cleanupPolicies: {
+        "keep-pinned": {
+          action: "KEEP",
+          condition: { tagState: "TAGGED", tagPrefixes: ["pinned-"] },
+        },
         "keep-recent": {
           action: "KEEP",
           mostRecentVersions: { keepCount: 10 },
         },
         "delete-old": {
           action: "DELETE",
-          condition: { olderThan: "1209600s" },
+          condition: { tagState: "ANY", olderThan: "1209600s" },
         },
       },
     });

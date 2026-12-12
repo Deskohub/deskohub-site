@@ -202,17 +202,26 @@ export const findRepeatReservationProblem = (
         const date = value('input[name="date"]');
         if (date === null) return "date";
         if (date === expected.oldDate) return "fresh table date";
-        const size = document.querySelector('input[name="seats"]:checked');
-        if (
-          !(size instanceof HTMLInputElement) ||
-          size.value !== String(expected.seats)
-        )
-          return "seats";
         const peopleCount = document.querySelector(
           "[data-office-people-count]"
         );
-        if (Number.parseInt(peopleCount?.textContent ?? "", 10) !== 1)
+        if (
+          Number.parseInt(peopleCount?.textContent ?? "", 10) !== expected.seats
+        )
           return "people";
+        const visitors = document.querySelectorAll("[data-table-visitor-row]");
+        if (
+          visitors.length !== expected.seats - 1 ||
+          Array.from(visitors).some(
+            (row) =>
+              row.querySelector<HTMLInputElement>("[data-table-visitor-email]")
+                ?.value !== "" ||
+              row
+                .querySelector("[data-table-visitor-let-in]")
+                ?.getAttribute("aria-checked") !== "false"
+          )
+        )
+          return "guest reset";
         break;
       }
     }

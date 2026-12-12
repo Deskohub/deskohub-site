@@ -93,6 +93,31 @@ describe("stack readback", () => {
     ).toEqual(["invokerIamDisabled", "url"]);
   });
 
+  test("expects the invoker check off on the webhooks service alone", () => {
+    const webhooks = {
+      ...healthyWorker,
+      workload: "webhooks" as const,
+      uri: workloadUrl(sandboxConfig, "webhooks"),
+      urls: [workloadUrl(sandboxConfig, "webhooks")],
+      invokerIamDisabled: true,
+    };
+    expect(serviceReadbackDrift(sandboxConfig, webhooks)).toEqual([]);
+    // Turning the check back on is drift too: the providers would be refused.
+    expect(
+      serviceReadbackDrift(sandboxConfig, {
+        ...webhooks,
+        invokerIamDisabled: false,
+      })
+    ).toEqual([
+      {
+        workload: "webhooks",
+        field: "invokerIamDisabled",
+        expected: "true",
+        observed: "false",
+      },
+    ]);
+  });
+
   test("flags api traffic that differs from the release record", () => {
     const active = {
       releaseId: ReleaseId.make("r1-aaaaaaa"),

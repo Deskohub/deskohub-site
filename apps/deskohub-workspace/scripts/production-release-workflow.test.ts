@@ -71,6 +71,14 @@ describe("deploy-workspace-production workflow", () => {
     expect(stepByName("Verify zero-traffic candidate health").if).toBe(
       "steps.stage.outputs.candidate_url != ''"
     );
+    // The foundation pins the serving and rollback images before the new
+    // image is pushed, so the push can never age either out of retention.
+    expect(stepByName("Apply the foundation").run).toContain(
+      "release foundation"
+    );
+    expect(stepIndexOfName("Apply the foundation")).toBeLessThan(
+      stepIndexOfName("Build and push the checked-out commit")
+    );
     expect(
       stepIndexOfName("Verify zero-traffic candidate health")
     ).toBeLessThan(stepIndexOfName("Migrate production database"));
@@ -204,6 +212,7 @@ describe("deploy-workspace-production workflow", () => {
       "Verify the Vercel inputs before any promotion",
       "Promote the staged Cloud Run release",
       "Verify promoted Cloud Run health before Vercel cutover",
+      "Verify public webhooks service health",
       "Promote the staged Vercel deployment",
       "Verify canonical Vercel smoke",
       "Verify canonical Cloud Run health",
@@ -215,6 +224,10 @@ describe("deploy-workspace-production workflow", () => {
     const positions = ordered.map(stepIndexOfName);
     expect(positions.every((index) => index >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    // Providers reach the webhooks service without Google credentials.
+    expect(
+      stepByName("Verify public webhooks service health").env
+    ).toBeUndefined();
     const commit = stepByName("Commit the verified production cutover");
     expect(commit.if).toContain("steps.smoke-vercel.outcome == 'success'");
     expect(commit.if).toContain("steps.smoke-gcp.outcome == 'success'");

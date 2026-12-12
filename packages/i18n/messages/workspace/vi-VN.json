@@ -2106,6 +2106,28 @@
   "reservationTableAccessCodeModalBody": "Mỗi người tham gia sẽ nhận được mã truy cập qua email sau khi đặt chỗ được xác nhận.",
   "reservationTableAccessCodeModalBack": "Quay lại",
   "reservationTableAccessCodeModalContinue": "Tiếp tục",
+  "reservationTableLetPersonIn": "Tôi sẽ mở cửa cho người này",
+  "reservationTableGuestLabel": "Khách {number}",
+  "reservationTableAddPerson": "Thêm người",
+  "reservationTableRemoveGuest": "Xóa khách {number}",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "Chỉ những khách có địa chỉ email mới nhận được mã ra vào riêng. Bạn chịu trách nhiệm mở cửa cho {count} khách không có email."
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "Bạn chịu trách nhiệm mở cửa cho {count} khách không có địa chỉ email trong đặt chỗ này."
+      }
+    }
+  ],
   "developersTitle": "API, MCP và dhw CLI của Deskohub Workspace",
   "developersMetadataDescription": "Tài liệu dành cho nhà phát triển về API, máy chủ MCP, công cụ WebMCP trong trình duyệt và dhw CLI của Deskohub Workspace.",
   "developersLead": "Kết nối ứng dụng, trợ lý và công cụ vận hành của bạn với Deskohub Workspace.",

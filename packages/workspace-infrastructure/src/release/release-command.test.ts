@@ -23,7 +23,9 @@ import {
   releaseCommand,
   releaseRuntime,
 } from "./release-command";
+import { makeFakeImageRegistry } from "./release-image-pins.test-utils";
 import {
+  ReleaseImagePins,
   ReleaseServiceApply,
   ReleaseServiceReadback,
 } from "./release-platform";
@@ -67,6 +69,7 @@ const runRelease = (
           Layer.mergeAll(
             Layer.succeed(ReleaseStack, sandboxConfig),
             Layer.succeed(ReleaseRecordStore, store),
+            Layer.succeed(ReleaseImagePins, makeFakeImageRegistry().registry),
             Layer.succeed(
               ReleaseServiceApply,
               ReleaseServiceApply.of({
@@ -144,7 +147,7 @@ describe("workspace release command", () => {
       const stagedPath = join(directory, "staged.json");
       await Bun.write(
         baselinePath,
-        JSON.stringify({ generation: 0, active: null })
+        JSON.stringify({ generation: 0, webhooksPresent: false, active: null })
       );
       await Bun.write(
         stagedPath,
@@ -177,7 +180,7 @@ describe("workspace release command", () => {
       expect(invalid.stored.record).toEqual(record);
       await Bun.write(
         baselinePath,
-        JSON.stringify({ generation: 0, active: null })
+        JSON.stringify({ generation: 0, webhooksPresent: false, active: null })
       );
       const restored = await runRelease(
         ["restore", "--baseline", baselinePath, "--staged", stagedPath],

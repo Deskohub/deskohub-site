@@ -23,6 +23,7 @@ export const sandboxConfigInput = {
     frontendInvoker: sandboxServiceAccount("workspace-frontend-preview"),
     tasksWorkerRuntime: sandboxServiceAccount("workspace-tasks-worker"),
     schedulerWorkerRuntime: sandboxServiceAccount("workspace-scheduler-worker"),
+    webhooksRuntime: sandboxServiceAccount("workspace-webhooks"),
     tasksInvoker: sandboxServiceAccount("workspace-tasks-invoker"),
     schedulerInvoker: sandboxServiceAccount("workspace-scheduler-invoker"),
     mobileUpdatesPublisher: sandboxServiceAccount("workspace-mobile-publisher"),
@@ -38,6 +39,7 @@ export const sandboxConfigInput = {
   capacity: {
     apiMaxInstances: 2,
     workerMaxInstances: 1,
+    webhooksMaxInstances: 1,
     queueMaxConcurrentDispatches: 2,
     queueMaxDispatchesPerSecond: 1,
   },

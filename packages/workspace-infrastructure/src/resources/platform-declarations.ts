@@ -12,10 +12,16 @@ import {
   workloadRuntimeServiceAccount,
   workloadServiceIds,
   workspaceArtifactRepositoryId,
+  workspaceImagePinTagPrefix,
   workspaceLabels,
 } from "./workload-names";
 
-/** Workspace deploys by digest. Cleanup must be able to delete tagged images. */
+/**
+ * Workspace deploys by digest. Cleanup deletes every image older than 14
+ * days, tagged or not, except the 10 newest and every image the release
+ * flow pinned for a rollback (`pinReleaseImages`); a KEEP policy wins over
+ * DELETE. Tags stay mutable so the release flow can delete a stale pin.
+ */
 export const artifactRepositoryProps = (
   config: WorkspaceStackConfig
 ): RepositoryProps => ({
@@ -27,8 +33,18 @@ export const artifactRepositoryProps = (
   dockerConfig: { immutableTags: false },
   cleanupPolicyDryRun: false,
   cleanupPolicies: {
+    "keep-pinned": {
+      action: "KEEP",
+      condition: {
+        tagState: "TAGGED",
+        tagPrefixes: [workspaceImagePinTagPrefix],
+      },
+    },
     "keep-recent": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
-    "delete-old": { action: "DELETE", condition: { olderThan: "1209600s" } },
+    "delete-old": {
+      action: "DELETE",
+      condition: { tagState: "ANY", olderThan: "1209600s" },
+    },
   },
 });
 
@@ -92,24 +108,29 @@ const serviceResourceName = (
 ) =>
   `projects/${config.projectId}/locations/${config.region}/services/${workloadServiceIds[workload]}`;
 
+/** The services callers reach through `roles/run.invoker`. */
+export type InvokerGatedWorkload = Exclude<WorkspaceWorkload, "webhooks">;
+
 export interface ServiceInvokerGrant {
   readonly id: string;
-  readonly workload: WorkspaceWorkload;
+  readonly workload: InvokerGatedWorkload;
   readonly props: MemberProps;
 }
 
 /**
  * Who may invoke each service, and nothing else: Cloud Tasks and Cloud
  * Scheduler each reach only their own worker, the frontend reaches only the
- * API, and the release deployer reaches the API for authenticated readback. No service grants `allUsers` or
- * `allAuthenticatedUsers`.
+ * API, and the release deployer reaches the API for authenticated readback.
+ * No service grants `allUsers` or `allAuthenticatedUsers`. The webhooks
+ * service gets no grant at all: its invoker IAM check is disabled instead
+ * (`webhooksServiceProps`), and each of its routes authenticates callers.
  */
 export const serviceInvokerGrants = (
   config: WorkspaceStackConfig
 ): ReadonlyArray<ServiceInvokerGrant> => {
   const invoker = (
     id: string,
-    workload: WorkspaceWorkload,
+    workload: InvokerGatedWorkload,
     serviceAccount: string
   ): ServiceInvokerGrant => ({
     id,
@@ -184,8 +205,9 @@ export const secretAccessorGrants = (
   );
 
 const workloadServiceFilter = (config: WorkspaceStackConfig) =>
-  `resource.labels.service_name = one_of("${workloadServiceIds.api}", "${workloadServiceIds["tasks-worker"]}", "${workloadServiceIds["scheduler-worker"]}")` +
-  ` AND resource.labels.location = "${config.region}"`;
+  `resource.labels.service_name = one_of(${Object.values(workloadServiceIds)
+    .map((serviceId) => `"${serviceId}"`)
+    .join(", ")})` + ` AND resource.labels.location = "${config.region}"`;
 
 const apiRevisionFilter =
   'resource.type = "cloud_run_revision" AND resource.labels.service_name = "workspace-api"';
