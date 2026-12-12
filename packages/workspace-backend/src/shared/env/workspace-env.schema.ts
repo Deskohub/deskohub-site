@@ -31,6 +31,12 @@ import {
   vercelEnvironmentSchema,
 } from "./feature-flag-overrides.schema";
 
+const mobileMinimumVersionSchema = toEnvSchema(
+  Schema.FiniteFromString.check(Schema.isInt())
+    .check(Schema.isGreaterThanOrEqualTo(0))
+    .check(Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER))
+    .pipe(Schema.withDecodingDefaultType(Effect.succeed(0)))
+);
 const nonEmptyStringSchema = toEnvSchema(Schema.NonEmptyString);
 const urlEnvSchema = toEnvSchema(urlStringSchema);
 
@@ -329,6 +335,10 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     MOBILE_UPDATES_PUBLISH_TOKEN: toEnvSchema(
       Schema.optional(MobileUpdatePublishToken)
     ),
+    // Compatibility floors default to zero so existing clients remain
+    // supported until a deployment deliberately configures a minimum.
+    MOBILE_MIN_SUPPORTED_VERSION_CODE: mobileMinimumVersionSchema,
+    MOBILE_MIN_SUPPORTED_JS_API_VERSION: mobileMinimumVersionSchema,
     // PEM RSA key that signs mobile update manifests; the app embeds its
     // certificate, features/mobile-updates/code-signing-certificate.pem.
     MOBILE_UPDATES_SIGNING_PRIVATE_KEY: toEnvSchema(

@@ -1,13 +1,18 @@
 import { Effect, Fiber } from "effect";
+import { FetchHttpClient } from "effect/http";
 import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
+import { androidVersion } from "./android-version";
+import { checkCompatibility } from "./app-version";
 import {
   type LaunchUpdatePhase,
   runLaunchUpdate,
   shouldCheckLaunchUpdate,
 } from "./launch-update";
 import type { ReadyUpdate } from "./ota-update";
+import { launchUpdates } from "./reload-source";
+import { configuredWorkspaceUpdateUrls } from "./workspace-update-urls";
 
 export interface LaunchUpdateState {
   readonly phase: LaunchUpdatePhase;
@@ -30,6 +35,24 @@ export function useLaunchUpdate(): LaunchUpdateState {
       restartCount,
     })
   );
+  const [checkingConfig, setCheckingConfig] = useState(Boolean(androidVersion));
+  useEffect(() => {
+    if (!androidVersion) return;
+    const check = checkCompatibility(
+      configuredWorkspaceUpdateUrls.configUrl,
+      androidVersion
+    ).pipe(Effect.provide(FetchHttpClient.layer));
+    const initial = Effect.runFork(
+      check.pipe(Effect.ensuring(Effect.sync(() => setCheckingConfig(false))))
+    );
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") Effect.runFork(check);
+    });
+    return () => {
+      subscription.remove();
+      Effect.runFork(Fiber.interrupt(initial));
+    };
+  }, []);
   const [phase, setPhase] = useState<LaunchUpdatePhase>(() =>
     checks ? "checking" : "done"
   );
@@ -39,7 +62,7 @@ export function useLaunchUpdate(): LaunchUpdateState {
     if (!checks) return;
     const fiber = Effect.runFork(
       runLaunchUpdate({
-        updates: Updates,
+        updates: launchUpdates,
         onPhase: setPhase,
         onLateReadyUpdate: setLateReadyUpdate,
       })
@@ -49,5 +72,8 @@ export function useLaunchUpdate(): LaunchUpdateState {
     };
   }, [checks]);
 
-  return { phase, lateReadyUpdate };
+  return {
+    phase: checkingConfig && phase === "done" ? "checking" : phase,
+    lateReadyUpdate,
+  };
 }

@@ -6,6 +6,7 @@ import { useFloatingBottomOffset } from "../ui/toast";
 import { color, radius, space, typeScale } from "../ui/tokens";
 import { useUpdateOffer } from "./update-offer";
 import { updateOfferCopy } from "./update-offer-copy";
+import { UpdateFeedback } from "./update-status";
 
 /**
  * The prominent update offer, laid over the bottom of every screen outside
@@ -18,7 +19,8 @@ export function UpdateBanner() {
   const locale = useAppLocale();
   const insets = useSafeAreaInsets();
   const bottom = useFloatingBottomOffset();
-  const { prompt, accept, dismiss, hostedByScreen } = useUpdateOffer();
+  const { activity, fallback, prompt, accept, dismiss, hostedByScreen } =
+    useUpdateOffer();
 
   return (
     <View
@@ -32,13 +34,23 @@ export function UpdateBanner() {
         },
       ]}
     >
-      {prompt && !hostedByScreen && (
-        <UpdateBannerCard
-          {...updateOfferCopy(prompt, locale)}
-          onAccept={accept}
-          onDismiss={dismiss}
-        />
-      )}
+      {prompt &&
+        !hostedByScreen &&
+        (activity && activity.kind !== "idle" ? (
+          <UpdateFeedback
+            activity={activity}
+            fallback={fallback}
+            accept={accept}
+            dismiss={dismiss}
+            inverse
+          />
+        ) : (
+          <UpdateBannerCard
+            {...updateOfferCopy(prompt, locale)}
+            onAccept={accept}
+            onDismiss={dismiss}
+          />
+        ))}
     </View>
   );
 }
@@ -107,7 +119,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: space.lg,
   },
-  acceptAction: { backgroundColor: color.action },
+  acceptAction: { backgroundColor: color.white, borderRadius: radius.pill },
   dismissLabel: { color: color.paper, ...typeScale.body },
-  acceptLabel: { color: color.paper, ...typeScale.bodyStrong },
+  acceptLabel: { color: color.navy, ...typeScale.bodyStrong },
 });

@@ -1,5 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { StatusBar } from "expo-status-bar";
+import { describe, expect, mock, test } from "bun:test";
+
+mock.module("../ui/launch-motion", () => ({ LaunchMotion: () => null }));
+
+import { ScrollView } from "react-native";
 import { AppLocaleProvider } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { LoadingIndicator } from "../ui/loading-indicator";
@@ -9,83 +12,63 @@ import {
   find,
   findAll,
   flatStyle,
+  hostTree,
   textOf,
 } from "../ui/testing/element-tree";
 import { Text } from "../ui/text";
-import { color, space } from "../ui/tokens";
-import {
-  LaunchUpdateScreen,
-  LaunchUpdateStatus,
-  splashLogoAlignment,
-} from "./launch-update-screen";
+import { space } from "../ui/tokens";
 
-const renderedScreen = (locale: "en-US" | "cs-CZ" = "en-US") =>
-  elementTree(LaunchUpdateScreen, {}, (node) => (
-    <AppLocaleProvider locale={locale}>{node}</AppLocaleProvider>
-  ));
+const { LaunchMotion } = await import("../ui/launch-motion");
+const { LaunchUpdateScreen, LaunchUpdateStatus } = await import(
+  "./launch-update-screen"
+);
 
-describe("splashLogoAlignment", () => {
-  test("centres the resting splash die at the window midpoint and places status below it", () => {
-    const layout = loadingIndicatorLayout("splash");
-    const { translateY, statusTopOffset } = splashLogoAlignment();
-    const windowHeight = 800;
+const renderedScreen = (
+  locale: "en-US" | "cs-CZ" = "en-US",
+  stage: "loading" | "landing" | "error" = "loading"
+) =>
+  elementTree(
+    LaunchUpdateScreen,
+    {
+      stage,
+      offer: {
+        requirement: "js",
+        activity: { kind: stage === "loading" ? "working" : "error" },
+        fallback: () => undefined,
+        prompt: undefined,
+        accept: () => undefined,
+        dismiss: () => undefined,
+        hostedByScreen: false,
+      },
+      onSettled: () => undefined,
+      onRevealed: () => undefined,
+    },
+    (node) => <AppLocaleProvider locale={locale}>{node}</AppLocaleProvider>
+  );
 
-    // A box of `layout.height` centred in the window starts at `windowHeight/2 - layout.height/2`.
-    const boxTop = windowHeight / 2 - layout.height / 2 + translateY;
-    const restingDieCenterY = boxTop + layout.dieCenterY;
-    expect(restingDieCenterY).toBeCloseTo(windowHeight / 2, 6);
-
-    // Status starts `space.xxl` below the resting die's bottom edge.
-    const restingDieBottom = restingDieCenterY + layout.dieHeight / 2;
-    expect(windowHeight / 2 + statusTopOffset).toBeCloseTo(
-      restingDieBottom + space.xxl,
-      6
-    );
-  });
+test("anchors status below the resting die without displacing it", () => {
+  const style = flatStyle(find(renderedScreen(), ScrollView)?.props.style);
+  expect(style.top).toBe("50%");
+  expect(style.marginTop).toBe(
+    loadingIndicatorLayout("splash").dieHeight / 2 + space.xxl
+  );
 });
-
+test("waits for landing before showing retry and browser actions on a still die", () => {
+  const landing = renderedScreen("en-US", "landing");
+  expect(find(landing, LaunchMotion)?.props.phase).toBe("settling");
+  expect(find(landing, ScrollView)).toBeUndefined();
+  const error = renderedScreen("en-US", "error");
+  expect(find(error, LaunchMotion)?.props.phase).toBe("error");
+  const content = hostTree(error, (node) => (
+    <AppLocaleProvider locale="en-US">{node}</AppLocaleProvider>
+  ));
+  const text = findAll(content, "Text").map(textOf);
+  expect(text).toContain(m.account_retry({}, { locale: "en-US" }));
+  expect(text).toContain(m.update_browser({}, { locale: "en-US" }));
+});
 describe("LaunchUpdateScreen", () => {
-  test("locks the white splash-sized loading die to window centre with status anchored below", () => {
+  test("announces the loading caption on the launch overlay", () => {
     const tree = renderedScreen("en-US");
-    const views = findAll(tree, "View");
-    const root = views[0];
-    expect(flatStyle(root?.props.style).backgroundColor).toBe(color.navy);
-    // No vertical safe-area padding on the root that would offset the logo from the splash.
-    expect(flatStyle(root?.props.style).paddingTop).toBeUndefined();
-    expect(flatStyle(root?.props.style).paddingBottom).toBeUndefined();
-
-    const statusBar = find(tree, StatusBar);
-    expect(statusBar?.props.style).toBe("light");
-
-    const indicator = find(tree, LoadingIndicator);
-    expect(indicator?.props).toEqual({
-      size: "splash",
-      tone: "white",
-    });
-
-    const { translateY, statusTopOffset } = splashLogoAlignment();
-    const translated = views.find((view) => {
-      const transform = flatStyle(view.props.style).transform;
-      return (
-        Array.isArray(transform) &&
-        transform.some(
-          (entry) =>
-            typeof entry === "object" &&
-            entry !== null &&
-            "translateY" in entry &&
-            entry.translateY === translateY
-        )
-      );
-    });
-    expect(translated).toBeDefined();
-
-    const statusAnchor = views.find(
-      (view) =>
-        flatStyle(view.props.style).top === "50%" &&
-        flatStyle(view.props.style).paddingTop === statusTopOffset
-    );
-    expect(statusAnchor).toBeDefined();
-
     const status = find(tree, Text);
     if (status === undefined) throw new Error("Expected status text.");
     expect(status.props.variant).toBe("title");

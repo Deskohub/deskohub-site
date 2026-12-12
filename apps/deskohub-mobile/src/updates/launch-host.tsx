@@ -1,0 +1,89 @@
+import { SplashScreen } from "expo-router";
+import {
+  type ReactNode,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Platform, StyleSheet, View } from "react-native";
+import {
+  type LaunchStage,
+  landed,
+  launchStage,
+  mountRoutes,
+  revealed,
+} from "./launch-flow";
+import { launchRestart } from "./launch-restart";
+import type { LaunchUpdatePhase } from "./launch-update";
+import { LaunchUpdateScreen } from "./launch-update-screen";
+import { useUpdateOfferState } from "./update-offer";
+
+export function LaunchHost({
+  phase,
+  restored,
+  children,
+}: {
+  readonly phase: LaunchUpdatePhase;
+  readonly restored: boolean;
+  readonly children: ReactNode;
+}) {
+  const offer = useUpdateOfferState();
+  const [previous, setStage] = useState<LaunchStage>("pending");
+  const stage = launchStage(previous, {
+    restored,
+    phase,
+    web: Platform.OS === "web",
+    requirement: offer.requirement,
+    activity: offer.activity?.kind ?? "idle",
+  });
+  if (stage !== previous) setStage(stage);
+  const restart = useSyncExternalStore(
+    launchRestart.subscribe,
+    launchRestart.get,
+    () => undefined
+  );
+  const restarting = restart !== undefined && stage === "loading";
+  // A reload can reject after the die has landed. Reuse that landing for
+  // the error or reveal, even if React batches both changes into one render.
+  const [atRest, setAtRest] = useState(false);
+  if (atRest && !restarting) {
+    setAtRest(false);
+    if (landed(stage) !== stage) setStage(landed(stage));
+  }
+  const covered = stage !== "done";
+  const visible = stage !== "pending";
+  useEffect(() => {
+    if (visible) SplashScreen.hide();
+  }, [visible]);
+  if (!visible) return null;
+  return (
+    <View style={styles.root}>
+      {mountRoutes(stage) && (
+        <View
+          style={styles.root}
+          pointerEvents={covered ? "none" : "auto"}
+          accessibilityElementsHidden={covered}
+          importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+        >
+          {children}
+        </View>
+      )}
+      {stage !== "done" && (
+        <LaunchUpdateScreen
+          stage={restarting ? "settling" : stage}
+          offer={offer}
+          onSettled={
+            restarting
+              ? () => {
+                  setAtRest(true);
+                  restart();
+                }
+              : () => setStage(landed)
+          }
+          onRevealed={() => setStage(revealed)}
+        />
+      )}
+    </View>
+  );
+}
+const styles = StyleSheet.create({ root: { flex: 1 } });

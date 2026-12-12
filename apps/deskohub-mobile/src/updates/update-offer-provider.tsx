@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useState } from "react";
+import type { LaunchUpdatePhase } from "./launch-update";
 import type { ReadyUpdate } from "./ota-update";
 import { UpdateOfferContext } from "./update-offer";
 import { useUpdatePrompt } from "./use-update-prompt";
@@ -10,12 +11,14 @@ import { useUpdatePrompt } from "./use-update-prompt";
  */
 export function UpdateOfferProvider({
   initialReadyUpdate,
+  phase,
   children,
 }: {
-  readonly initialReadyUpdate?: ReadyUpdate;
+  readonly initialReadyUpdate?: ReadyUpdate | undefined;
+  readonly phase?: LaunchUpdatePhase;
   readonly children: ReactNode;
 }) {
-  const { prompt, accept, dismiss } = useUpdatePrompt(initialReadyUpdate);
+  const offer = useUpdatePrompt(initialReadyUpdate, phase);
   const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set());
   const host = useCallback(
     (key: string, hosting: boolean) =>
@@ -30,7 +33,7 @@ export function UpdateOfferProvider({
   );
   return (
     <UpdateOfferContext
-      value={{ prompt, accept, dismiss, hostedByScreen: hosts.size > 0, host }}
+      value={{ ...offer, hostedByScreen: hosts.size > 0, host }}
     >
       {children}
     </UpdateOfferContext>

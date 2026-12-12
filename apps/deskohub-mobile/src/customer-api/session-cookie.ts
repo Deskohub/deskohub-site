@@ -8,7 +8,7 @@ const nativeAuthOrigin = "deskohub://";
 
 // The typed clients run caller transforms before they prepend the base URL,
 // so a relative URL here is one the client will send to the API origin.
-const isForApiOrigin = (
+export const isForApiOrigin = (
   request: HttpClientRequest.HttpClientRequest,
   apiOrigin: string
 ) =>

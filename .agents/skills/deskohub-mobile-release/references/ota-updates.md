@@ -105,23 +105,26 @@ Keep those settings for exports targeting 0.2.8 so its fingerprint matches.
 When `Updates.checkAutomatically` is `ON_LOAD`, skip the JavaScript launch
 check because the native loader already checked. Foreground checks still run.
 
-For subsequent APKs, `app.config.ts` sets `checkAutomatically: "ON_ERROR_RECOVERY"` and
-`fallbackToCacheTimeout: 0`: a cold start boots the cached bundle immediately
-so JS (`src/updates/launch-update.ts` and `use-launch-update.ts`, mounted in
-`app/_layout.tsx`) can check for a new update or rollback while keeping the
-native splash up (up to 5 seconds on a stalled connection). When nothing is
-available, or the device is offline, the app opens with no extra UI. When an
-update or rollback needs to be fetched and applied, `app/_layout.tsx` hides the
-static splash and renders `LaunchUpdateScreen` (splash navy, the animated white
-logo die, and `"Updating…"`), downloads for up to 15 seconds, and reloads
-straight into it over a solid navy reload backdrop (`reloadIntoUpdate`, no
-native system spinner). The restarted bundle sees `restartCount > 0` and opens
-directly without re-checking. A download that outlasts the 15-second wait lets
-the app open and finishes in the background, handing the ready update to
-`UpdateOfferProvider` so the Restart banner offers it (and applying at the next
-cold start otherwise). `ON_ERROR_RECOVERY` keeps native error recovery active
-after a failed launch. Both settings in `app.config.ts` are part of the native
-runtime fingerprint, so they reach installed apps only with a new APK.
+For subsequent APKs, `app.config.ts` sets `checkAutomatically: "ON_ERROR_RECOVERY"`
+and `fallbackToCacheTimeout: 0`. The app boots the cached bundle immediately.
+On a cold start, JS checks the OTA manifest behind the native splash for up
+to 5 seconds. A new bundle or rollback gets up to 15 seconds to download
+behind the animated die. The die lands before Expo restarts with a matching
+reload image. `restartCount > 0` skips the OTA launch check. A late download
+or a failed reload passes the ready update to the in-app prompt. When the
+session is restored, `LaunchHost` reveals the mounted navigator once.
+
+Android release builds also read `GET /api/v1/config` on startup and foreground
+and send `x-deskohub-app-version: <versionCode>/<jsApiVersion>` on customer
+requests. Workspace returns HTTP 426 for unsupported versioned clients.
+`MOBILE_MIN_SUPPORTED_VERSION_CODE` and `MOBILE_MIN_SUPPORTED_JS_API_VERSION`
+default to zero. Missing headers keep legacy clients working. Keep the
+minimums at zero until a compatible signed update is available. The JS API
+version lives in `src/updates/app-version.ts`. Native requirements take
+priority. A JS requirement gets one automatic attempt after launch checks
+settle, with manual retry on failure and escalation to an available APK
+if no compatible bundle is offered. Required failures keep routes closed.
+A fresh APK is necessary for the installer module and its manifest permissions.
 
 `app/_layout.tsx` mounts `UpdateBanner`. `use-update-prompt.ts` records an
 applied update on launch, and `scheduleUpdateChecks` (`update-check.ts`) plans
@@ -130,9 +133,7 @@ the foreground at least 15 minutes after launch or the previous check runs
 every planned check, so the OTA banner offers an update or rollback
 published while the app ran, including while it waited in the background. On Android it also reads
 `GET /api/mobile/releases/latest` and compares its `versionCode` with the
-installed build: a newer APK takes precedence and opens that version's
-`/android/download/deskohub-X.Y.Z.apk`, an OTA update restarts the app on
-accept, and dismissing lasts for the session. An app that an updater or store
+installed build: a newer APK takes precedence. The Android installer can prefetch on unmetered networks and verifies the size and SHA-256 from the release manifest. Granting install permission resumes the pending eligible install. Older builds can use the browser download. An OTA update restarts the app on accept, and dismissal lasts for the session. An app that an updater or store
 installed (`src/updates/updater-install.ts`: Obtainium, F-Droid clients,
 Google Play) skips the APK check and leaves new versions to that installer;
 one installed from a browser or file manager keeps it. A rollback offers the

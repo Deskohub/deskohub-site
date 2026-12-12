@@ -64,12 +64,19 @@ if (firstRollAxis === undefined || secondRollAxis === undefined) {
 }
 const afterFirstRoll = axisRotation(firstRollAxis, rollDegrees);
 
+const rollMilliseconds = {
+  quickFlip: 432,
+  tumble: tumbleRollMilliseconds,
+  inPlace: halfCycleMilliseconds,
+} satisfies Record<LoadingDieMotion, number>;
+
 /**
  * The pose `milliseconds` into the cycle (0 to 1600 inclusive). Each half
  * cycle rolls the die 72 degrees about a five-fold axis, which lands it on
  * the logo again: first about vertex 4's axis, then back about vertex 10's.
  * "tumble" rolls in 600 ms under a hop, then squashes for 200 ms on landing;
- * "inPlace" spreads each roll over its whole half cycle and stays put.
+ * "quickFlip" finishes the roll in 432 ms while keeping that same hop and
+ * landing; "inPlace" spreads each roll over its whole half cycle and stays put.
  */
 export const loadingDiePose = (
   motion: LoadingDieMotion,
@@ -77,9 +84,7 @@ export const loadingDiePose = (
 ): DiePose => {
   const secondHalf = milliseconds >= halfCycleMilliseconds;
   const elapsed = milliseconds - (secondHalf ? halfCycleMilliseconds : 0);
-  const rollMilliseconds =
-    motion === "tumble" ? tumbleRollMilliseconds : halfCycleMilliseconds;
-  const progress = Math.min(elapsed / rollMilliseconds, 1);
+  const progress = Math.min(elapsed / rollMilliseconds[motion], 1);
   const rotation = secondHalf
     ? composeRotations(
         axisRotation(secondRollAxis, -rollDegrees * rollEasing(progress)),
@@ -89,6 +94,7 @@ export const loadingDiePose = (
   if (motion === "inPlace") {
     return { rotation, lift: 0, scaleX: 1, scaleY: 1 };
   }
+  const hopProgress = Math.min(elapsed / tumbleRollMilliseconds, 1);
   const settle =
     elapsed > tumbleRollMilliseconds
       ? (elapsed - tumbleRollMilliseconds) /
@@ -100,7 +106,7 @@ export const loadingDiePose = (
       : 0;
   return {
     rotation,
-    lift: -hopHeight * Math.sin(Math.PI * progress),
+    lift: -hopHeight * Math.sin(Math.PI * hopProgress),
     scaleX: 1 + squash * squashWidening,
     scaleY: 1 - squash,
   };

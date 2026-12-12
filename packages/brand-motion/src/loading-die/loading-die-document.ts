@@ -267,8 +267,11 @@ const layerTiming = (index: number, name: string) =>
     bm: 0,
   }) as const;
 
-const loadingDieDocumentName = (motion: LoadingDieMotion) =>
-  motion === "tumble" ? "loading-die-tumble" : "loading-die-in-place";
+const loadingDieDocumentName = {
+  tumble: "loading-die-tumble",
+  quickFlip: "loading-die-quick-flip",
+  inPlace: "loading-die-in-place",
+} as const satisfies Record<LoadingDieMotion, string>;
 
 export const buildLoadingDieDocument = (
   motion: LoadingDieMotion
@@ -323,7 +326,7 @@ export const buildLoadingDieDocument = (
 
   return {
     v: "5.12.2",
-    nm: loadingDieDocumentName(motion),
+    nm: loadingDieDocumentName[motion],
     fr: loadingDieTiming.framesPerSecond,
     ip: 0,
     op: loadingDieTiming.frameCount,
