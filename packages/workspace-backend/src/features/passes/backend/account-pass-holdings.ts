@@ -68,6 +68,8 @@ export type AccountEntryPackHoldings =
 export type AccountUnlimitedAutoRenewalHolding =
   | {
       readonly status: "pending";
+      readonly canChangeCard?: true;
+      readonly latestCardOrderId?: string;
       readonly nextRenewalOn: PlainDate;
       readonly amount: Money;
     }
@@ -258,6 +260,10 @@ function autoRenewalOf(
       autoRenewal: {
         status: "pending",
         nextRenewalOn: autoRenewal.nextRenewalOn,
+        ...(autoRenewal.canChangeCard && { canChangeCard: true as const }),
+        ...(autoRenewal.latestCardOrderId && {
+          latestCardOrderId: autoRenewal.latestCardOrderId,
+        }),
         amount: autoRenewal.amount,
       },
     };

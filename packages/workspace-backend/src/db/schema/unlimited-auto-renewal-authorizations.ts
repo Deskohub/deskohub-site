@@ -1,3 +1,4 @@
+import type { NexiContractId, NexiOrderId } from "@deskohub/nexi";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type { OrderId } from "@deskohub/workspace-domain/features/order/order";
 import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
@@ -14,6 +15,15 @@ export const unlimitedAutoRenewalAuthorizations = pgTable(
       .primaryKey()
       .$type<PaymentAttemptId>()
       .references(() => paymentAttempts.id, { onDelete: "cascade" }),
+    // Null on historic consent-only purchases. Those never authorize a charge.
+    providerContractId: text("provider_contract_id").$type<NexiContractId>(),
+    latestCardOrderId: text("latest_card_order_id").$type<NexiOrderId>(),
+    // A committed successor is never submitted again, even after a timeout.
+    scheduledOrderId: text("scheduled_order_id")
+      .unique()
+      .$type<OrderId>()
+      .references(() => orders.id),
+    failureNoticeSentAt: instant("failure_notice_sent_at"),
     holderVersion: integer("holder_version").notNull(),
     nextRenewalOn: date("next_renewal_on", { mode: "string" })
       .notNull()

@@ -81,7 +81,9 @@ const termsAndConditionsSections = (
       "5.4 A discount applies only if shown in the order summary. If the price or an applicable discount changes before payment starts, the Provider will show a new summary and obtain the Client's renewed confirmation.",
       "5.5 The price of an individually arranged event space is stated in the offer according to the nature of the event.",
       "5.6 The Team Table price is charged once per booking based on the number of seats at the table. There is no hourly charge. The price excludes coffee.",
-      "5.7 The price of a Pass depends on the selected tier, on the number of entries for an Entry pack, and on the selected add-ons for an Unlimited membership. It is paid in full at checkout. A Booking paid with an Entry pack entry requires no further payment for the seat or for add-ons included in the pack’s tier. The Client pays for any other add-ons selected for the Booking when booking. Reserved Desk Unlimited memberships include coffee. Coffee for the whole period can be added to an Open Space Unlimited membership at checkout.",
+      includesUnlimitedAutoRenewal
+        ? "5.7 The Pass price depends on the selected tier, number of entries and add-ons. The pricing page and order summary list the included services. The Client pays for the full Pass at checkout or, for a renewing membership, for the first period only. When using an entry from a pack for a Booking, the Client pays extra only for selected add-ons outside the pack."
+        : "5.7 The price of a Pass depends on the selected tier, on the number of entries for an Entry pack, and on the selected add-ons for an Unlimited membership. It is paid in full at checkout. A Booking paid with an Entry pack entry requires no further payment for the seat or for add-ons included in the pack’s tier. The Client pays for any other add-ons selected for the Booking when booking. Reserved Desk Unlimited memberships include coffee. Coffee for the whole period can be added to an Open Space Unlimited membership at checkout.",
     ],
   },
   {
@@ -225,7 +227,7 @@ const termsAndConditionsSections = (
       "15.1 The Provider may amend these GTC for contracts concluded after a new version takes effect. The version accepted at checkout governs an existing contract unless a later amendment is more favorable to the Client or the Client expressly accepts it.",
       "15.2 An individual agreement takes precedence over these GTC. If one provision is invalid or ineffective, the remaining provisions are unaffected.",
       includesUnlimitedAutoRenewal
-        ? "15.3 This version applies to contracts concluded once it takes effect. The automatic renewal terms in section 16 apply when automatic renewal is offered and the Client separately authorizes it."
+        ? "15.3 These GTC take effect upon publication and apply to contracts concluded from that point onward. Section 16 applies only if the Client separately agrees to automatic renewal."
         : "15.3 These GTC become effective on December 7, 2026.",
     ],
   },
@@ -778,7 +780,9 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "7 December 2026",
+    updatedAt: includesUnlimitedAutoRenewal
+      ? "12 December 2026"
+      : "7 December 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {

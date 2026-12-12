@@ -1,3 +1,4 @@
+import type { NexiContractId } from "@deskohub/nexi";
 import {
   eligibleUnlimitedRenewalSource,
   unlimitedRenewalIntentOpen,
@@ -24,11 +25,13 @@ export const recordUnlimitedAutoRenewalAuthorization = Effect.fn(
   holderVersion: number,
   disclosure: UnlimitedAutoRenewalDisclosure,
   quoteFingerprint: string,
-  acceptedAt: Temporal.Instant
+  acceptedAt: Temporal.Instant,
+  providerContractId?: NexiContractId
 ) {
   const { db } = yield* WorkspaceTransaction;
   yield* db.insert(authorizations).values({
     paymentAttemptId,
+    providerContractId,
     holderVersion,
     nextRenewalOn: disclosure.nextRenewalOn,
     amountValue: disclosure.amount.value,

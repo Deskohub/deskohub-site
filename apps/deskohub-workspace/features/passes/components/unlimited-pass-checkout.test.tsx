@@ -168,6 +168,9 @@ test("auto renewal carries the choice through Details and requires each applicab
   });
   expect(requests[0]).toMatchObject({ autoRenew: true, buyerEmail });
   expect(requests[0]).not.toHaveProperty("holderEmail");
+  expect(
+    view.getByText(/per month over a 365-day year/i).textContent
+  ).toContain("4,045.42");
   expect(view.getByText(/first renewal on Dec 1, 2026/i).textContent).toContain(
     "3,990"
   );

@@ -78,7 +78,9 @@ const termsAndConditionsSections = (
       "5.4 Slevy se uplatní pouze tehdy, jsou-li uvedeny v souhrnu objednávky. Změní-li se před zahájením platby cena nebo použitelná sleva, Poskytovatel zobrazí nový souhrn a vyžádá nové potvrzení Klienta.",
       "5.5 Cena prostoru pro individuálně sjednanou akci je stanovena v nabídce podle charakteru akce.",
       "5.6 Cena Týmového stolu se účtuje jednou za rezervaci podle počtu míst u stolu. Za dobu rezervace se nic nepřiplácí. Cena nezahrnuje kávu.",
-      "5.7 Cena Balíčku závisí na zvolené variantě, u balíčku vstupů na počtu vstupů a u neomezeného členství na zvolených doplňcích. Hradí se celá při objednávce. Rezervace uhrazená vstupem z balíčku vstupů nevyžaduje další platbu za místo ani za doplňky zahrnuté ve variantě balíčku. Ostatní doplňky, které Klient k Rezervaci zvolí, uhradí při jejím objednání. Varianty neomezeného členství s vyhrazeným místem mají kávu v ceně. K neomezenému členství pro Open Space lze kávu na celé období přikoupit při objednávce.",
+      includesUnlimitedAutoRenewal
+        ? "5.7 Cena Balíčku závisí na variantě, počtu vstupů a zvolených doplňcích. Zahrnuté služby uvádí ceník a souhrn objednávky. Při objednávce Klient hradí celý Balíček, u automaticky obnovovaného členství pouze první období. Při Rezervaci hrazené vstupem z balíčku platí navíc jen za vybrané doplňky, které balíček nezahrnuje."
+        : "5.7 Cena Balíčku závisí na zvolené variantě, u balíčku vstupů na počtu vstupů a u neomezeného členství na zvolených doplňcích. Hradí se celá při objednávce. Rezervace uhrazená vstupem z balíčku vstupů nevyžaduje další platbu za místo ani za doplňky zahrnuté ve variantě balíčku. Ostatní doplňky, které Klient k Rezervaci zvolí, uhradí při jejím objednání. Varianty neomezeného členství s vyhrazeným místem mají kávu v ceně. K neomezenému členství pro Open Space lze kávu na celé období přikoupit při objednávce.",
     ],
   },
   {
@@ -221,7 +223,7 @@ const termsAndConditionsSections = (
       "15.1 Poskytovatel může tyto VOP měnit pro smlouvy uzavřené po účinnosti nového znění. Pro již uzavřenou smlouvu platí znění přijaté při objednávce, ledaže je pozdější změna pro Klienta výhodnější nebo ji Klient výslovně přijme.",
       "15.2 Odchylné individuální ujednání má přednost před těmito VOP. Neplatnost nebo neúčinnost jednoho ustanovení nemá vliv na ostatní ustanovení.",
       includesUnlimitedAutoRenewal
-        ? "15.3 Toto znění se použije na smlouvy uzavřené ode dne jeho účinnosti. Ustanovení článku 16 o automatickém obnovování platí, pokud je obnovování nabízeno a Klient k němu udělí samostatný souhlas."
+        ? "15.3 Tyto VOP nabývají účinnosti zveřejněním a vztahují se na smlouvy uzavřené od tohoto okamžiku. Článek 16 se použije pouze se samostatným souhlasem Klienta s automatickým obnovováním."
         : "15.3 Tyto VOP nabývají účinnosti dne 7. 12. 2026.",
     ],
   },
@@ -780,7 +782,9 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "7. prosince 2026",
+    updatedAt: includesUnlimitedAutoRenewal
+      ? "12. prosince 2026"
+      : "7. prosince 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {

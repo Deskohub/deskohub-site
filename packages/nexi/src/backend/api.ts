@@ -10,6 +10,8 @@ import { ExternalAPIError, NetworkError } from "../errors";
 import {
   type CreateHostedPaymentPageRequest,
   type CreateHostedPaymentPageResponse,
+  type CreateMerchantInitiatedPaymentRequest,
+  type CreateMerchantInitiatedPaymentResponse,
   type CustomerContractsResponse,
   ErrorResponse,
   make,
@@ -66,6 +68,14 @@ interface INexiGeneratedClient {
     CreateHostedPaymentPageResponse,
     ExternalAPIError | NetworkError
   >;
+  readonly createMerchantInitiatedPayment: (input: {
+    readonly correlationId: NexiCorrelationId;
+    readonly payload: CreateMerchantInitiatedPaymentRequest;
+  }) => Effect.Effect<
+    // biome-ignore lint/suspicious/noConfusingVoidType: Nexi documents 201 as a successful response without a body.
+    CreateMerchantInitiatedPaymentResponse | void,
+    ExternalAPIError | NetworkError
+  >;
   readonly getOrder: (input: {
     readonly correlationId: NexiCorrelationId;
     readonly orderId: NexiOrderId;
@@ -103,7 +113,7 @@ interface INexiGeneratedClient {
 type NexiClientFailure = HttpClientError.HttpClientError | Schema.SchemaError;
 
 const makeNexiGeneratedClient = Effect.fnUntraced(function* (
-  hostedPaymentClient?: HttpClient.HttpClient
+  singleDispatchClient?: HttpClient.HttpClient
 ) {
   const config = yield* NexiRuntimeConfig;
   const httpClient = yield* HttpClient.HttpClient;
@@ -137,11 +147,20 @@ const makeNexiGeneratedClient = Effect.fnUntraced(function* (
   return {
     createHostedPaymentPage: ({ correlationId, payload }) =>
       runNexiRequest(
-        clientFor(correlationId, hostedPaymentClient).createHostedPaymentPage({
+        clientFor(correlationId, singleDispatchClient).createHostedPaymentPage({
           payload,
         }),
         "Create hosted payment page",
-        hostedPaymentClient !== undefined
+        singleDispatchClient !== undefined
+      ),
+    createMerchantInitiatedPayment: ({ correlationId, payload }) =>
+      runNexiRequest(
+        clientFor(
+          correlationId,
+          singleDispatchClient
+        ).createMerchantInitiatedPayment({ payload }),
+        "Create merchant-initiated payment",
+        singleDispatchClient !== undefined
       ),
     getOrder: ({ correlationId, orderId }) =>
       runNexiRequest(
@@ -182,9 +201,9 @@ export class NexiGeneratedClient extends Context.Service<
 >()("NexiGeneratedClient") {
   static Default = Layer.effect(this, makeNexiGeneratedClient());
 
-  // Fetch can transparently replay a POST after a 421 response. Use a single
-  // node:http dispatch for HPP so a connection error describes the first send.
-  static SingleDispatchHostedPayment = Layer.effect(
+  // Fetch can transparently replay a POST after a 421 response. Use one
+  // node:http dispatch for payment writes so errors describe the first send.
+  static SingleDispatchPaymentWrites = Layer.effect(
     this,
     Effect.flatMap(NodeHttpClient.makeNodeHttp, makeNexiGeneratedClient)
   ).pipe(Layer.provide(NodeHttpClient.layerAgent));

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { acceptedUnlimitedTerms } from "@deskohub/workspace-backend/features/passes/backend/accepted-unlimited-terms";
 import { renderToStaticMarkup } from "react-dom/server";
 import { locales, m } from "@/features/i18n";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
@@ -79,12 +80,23 @@ describe.each([
       previewEnabled = true;
       const options = { unlimitedAutoRenewalEnabled: previewEnabled };
       const served = getServedLegalDocument(locale, key, options);
+      if (key === documentKey)
+        expect(
+          JSON.stringify(acceptedUnlimitedTerms(hashLegalDocument(served)))
+        ).toBe(getCanonicalLegalDocument(served));
       const canonical: CanonicalSections = JSON.parse(
         getCanonicalLegalDocument(served)
       );
       const updatedAt = dates[key];
+      const servedUpdatedAt =
+        key === documentKey
+          ? {
+              "cs-CZ": "12. prosince 2026",
+              "en-US": "12 December 2026",
+            }[locale]
+          : updatedAt;
       expect(published.updatedAt).toBe(updatedAt);
-      expect(served.updatedAt).toBe(updatedAt);
+      expect(served.updatedAt).toBe(servedUpdatedAt);
       expect(served.translationNotice).toBe(published.translationNotice);
       const site = renderToStaticMarkup(
         await LegalPage({ locale, documentKey: key })
@@ -200,6 +212,41 @@ describe.each([
     expect(
       getOrderClause(getServedLegalDocument(locale, documentKey, options))
     ).toBe(getOrderClause(getLegalDocument(locale, documentKey)));
+  });
+
+  test("allows verified card replacement without changing the renewal amount or date", () => {
+    const options = { unlimitedAutoRenewalEnabled: true } as const;
+    const canonical: CanonicalSections = JSON.parse(
+      getCanonicalLegalDocument(
+        getServedLegalDocument(locale, documentKey, options)
+      )
+    );
+    const renewalFailureClause = canonical.sections
+      .find(({ heading }) => heading.startsWith("16."))
+      ?.body.find((paragraph) => paragraph.startsWith("16.8 "));
+
+    expect(renewalFailureClause).toBeString();
+    if (locale === "cs-CZ") {
+      expect(renewalFailureClause).toContain("bez zrušení obnovování");
+      expect(renewalFailureClause).toContain("změna potvrzena před 00:00");
+      expect(renewalFailureClause).toContain(
+        "Do potvrzení změny v účtu se používá dosavadní karta"
+      );
+      expect(renewalFailureClause).toContain(
+        "Změna karty nemění sjednanou částku ani datum obnovení."
+      );
+    } else {
+      expect(renewalFailureClause).toContain("without stopping renewal");
+      expect(renewalFailureClause).toContain(
+        "confirmation must come before 00:00"
+      );
+      expect(renewalFailureClause).toContain(
+        "The existing card remains in use until the Account confirms the change"
+      );
+      expect(renewalFailureClause).toContain(
+        "does not change the agreed amount or renewal date."
+      );
+    }
   });
 
   test("keeps recurring payment references in privacy section 6 gated", () => {

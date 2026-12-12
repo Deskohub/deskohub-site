@@ -1,6 +1,9 @@
 import { runPassPurchaseReconciliation } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { WorkerCacheInvalidation } from "@deskohub/workspace-backend/workers/cache-invalidation";
-import { WorkerPassPurchaseReconciliationLive } from "@deskohub/workspace-backend/workers/pass-purchase-reconciliation-live";
+import {
+  runWorkerUnlimitedRenewals,
+  WorkerPassPurchaseReconciliationLive,
+} from "@deskohub/workspace-backend/workers/pass-purchase-reconciliation-live";
 import { Effect } from "effect";
 import { schedulerCronRoute } from "./worker-routes";
 
@@ -13,7 +16,8 @@ type ReconciliationInput = {
 
 const reconcileWithWorkerServices = (input: ReconciliationInput) =>
   runPassPurchaseReconciliation(input).pipe(
-    Effect.provide(WorkerPassPurchaseReconciliationLive)
+    Effect.provide(WorkerPassPurchaseReconciliationLive),
+    Effect.tap(() => runWorkerUnlimitedRenewals(input))
   );
 
 /**

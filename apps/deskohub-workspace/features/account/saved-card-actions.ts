@@ -7,12 +7,17 @@ import { CurrentCustomerAccount } from "@/features/account/backend/current-custo
 import { peekLinkedCustomerAccount } from "@/features/account/backend/linked-customer-account";
 import {
   NexiContractIdSchema,
+  NexiOrderIdSchema,
   type SavedCardError,
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";
 import type { CustomerAccountAccessError } from "@/features/account/customer-account";
-import { getAccountPath } from "@/features/account/routes";
+import {
+  getAccountPath,
+  isUnlimitedRenewalCardReplacementOrderId,
+} from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
+import { orderIdSchema } from "@/features/order";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { PublicSafeActionError } from "@/shared/utils/safe-action-client";
 
@@ -30,6 +35,16 @@ const removeSavedCardSchema = Schema.toStandardSchemaV1(
   parseOptions
 );
 
+const replaceUnlimitedRenewalCardSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({ orderId: orderIdSchema }),
+  parseOptions
+);
+
+const verifyUnlimitedRenewalCardReplacementSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({ orderId: Schema.NonEmptyString }),
+  parseOptions
+);
+
 type SavedCardFailureMessages = Record<
   SavedCardError["code"],
   (inputs: Record<string, never>, options: { locale: Locale }) => string
@@ -42,11 +57,25 @@ const startFailureMessages: SavedCardFailureMessages = {
   unavailable: m.accountSavedCardGenericError,
 };
 
+const replacementStartFailureMessages: SavedCardFailureMessages = {
+  card_failed: m.accountUnlimitedAutoRenewalCardReplacementError,
+  enrollment_limit: m.accountUnlimitedAutoRenewalCardReplacementError,
+  enrollment_unresolved: m.accountUnlimitedAutoRenewalCardReplacementError,
+  unavailable: m.accountUnlimitedAutoRenewalCardReplacementError,
+};
+
 const removalFailureMessages: SavedCardFailureMessages = {
   card_failed: m.accountSavedCardRemovalFailed,
   enrollment_limit: m.accountSavedCardRemovalFailed,
   enrollment_unresolved: m.accountSavedCardRemovalFailed,
   unavailable: m.accountSavedCardRemovalRetry,
+};
+
+const replacementVerificationFailureMessages: SavedCardFailureMessages = {
+  card_failed: m.accountUnlimitedAutoRenewalCardReplacementError,
+  enrollment_limit: m.accountUnlimitedAutoRenewalCardReplacementError,
+  enrollment_unresolved: m.accountUnlimitedAutoRenewalCardReplacementError,
+  unavailable: m.accountUnlimitedAutoRenewalCardReplacementError,
 };
 
 /**
@@ -95,6 +124,50 @@ const startEnrollment = Effect.fn("account.saved-card.start-enrollment")(
     )
 );
 
+/** Starts hosted verification for the card tied to one pending renewal. */
+const startUnlimitedRenewalCardReplacement = Effect.fn(
+  "account.saved-card.replace-unlimited-renewal-card"
+)(
+  function* (orderId: typeof orderIdSchema.Type, locale: Locale) {
+    const accountId = yield* linkedAccountId;
+    return yield* Effect.flatMap(SavedCardService, (savedCards) =>
+      savedCards.startEnrollment(accountId, locale, orderId)
+    ).pipe(Effect.provide(SavedCardService.Live));
+  },
+  (effect, _orderId, locale) =>
+    effect.pipe(
+      Effect.provide(CurrentCustomerAccount.Live),
+      Effect.catchTags(
+        savedCardActionErrors(locale, replacementStartFailureMessages)
+      )
+    )
+);
+
+/** Rechecks an owned replacement order before Account announces its outcome. */
+const verifyUnlimitedRenewalCardReplacementForAccount = Effect.fn(
+  "account.saved-card.verify-unlimited-renewal-card-replacement"
+)(
+  function* (orderId: string, _locale: Locale) {
+    const accountId = yield* linkedAccountId;
+    if (!isUnlimitedRenewalCardReplacementOrderId(orderId)) {
+      return { status: "not_found" } as const;
+    }
+    return yield* Effect.flatMap(SavedCardService, (savedCards) =>
+      savedCards.verifyEnrollment(accountId, NexiOrderIdSchema.make(orderId))
+    ).pipe(
+      Effect.map((status) => ({ status })),
+      Effect.provide(SavedCardService.Live)
+    );
+  },
+  (effect, _orderId, locale) =>
+    effect.pipe(
+      Effect.provide(CurrentCustomerAccount.Live),
+      Effect.catchTags(
+        savedCardActionErrors(locale, replacementVerificationFailureMessages)
+      )
+    )
+);
+
 /**
  * Removes one of the signed-in linked account's saved cards and revalidates the
  * account pages, so the billing section lists the cards that remain.
@@ -135,6 +208,28 @@ const removeSavedCardAction = defineWorkspaceAction(
   ({ contractId }, { locale }) => removeCard(contractId, locale)
 );
 
+const replaceUnlimitedRenewalCardAction = defineWorkspaceAction(
+  {
+    operation: "account.saved-card.replace-unlimited-renewal-card",
+    schema: replaceUnlimitedRenewalCardSchema,
+    logInput: false,
+    fallback: m.accountSavedCardGenericError,
+  },
+  ({ orderId }, { locale }) =>
+    startUnlimitedRenewalCardReplacement(orderId, locale)
+);
+
+const verifyUnlimitedRenewalCardReplacementAction = defineWorkspaceAction(
+  {
+    operation: "account.saved-card.verify-unlimited-renewal-card-replacement",
+    schema: verifyUnlimitedRenewalCardReplacementSchema,
+    logInput: false,
+    fallback: m.accountUnlimitedAutoRenewalCardReplacementError,
+  },
+  ({ orderId }, { locale }) =>
+    verifyUnlimitedRenewalCardReplacementForAccount(orderId, locale)
+);
+
 export const startSavedCardEnrollment: typeof startSavedCardEnrollmentAction =
   async (...args: Parameters<typeof startSavedCardEnrollmentAction>) => {
     "use server";
@@ -147,3 +242,17 @@ export const removeSavedCard: typeof removeSavedCardAction = async (
   "use server";
   return await removeSavedCardAction(...args);
 };
+
+export const replaceUnlimitedRenewalCard: typeof replaceUnlimitedRenewalCardAction =
+  async (...args: Parameters<typeof replaceUnlimitedRenewalCardAction>) => {
+    "use server";
+    return await replaceUnlimitedRenewalCardAction(...args);
+  };
+
+export const verifyUnlimitedRenewalCardReplacement: typeof verifyUnlimitedRenewalCardReplacementAction =
+  async (
+    ...args: Parameters<typeof verifyUnlimitedRenewalCardReplacementAction>
+  ) => {
+    "use server";
+    return await verifyUnlimitedRenewalCardReplacementAction(...args);
+  };

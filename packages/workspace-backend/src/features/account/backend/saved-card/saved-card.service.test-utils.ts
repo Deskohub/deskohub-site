@@ -177,6 +177,8 @@ export const verificationOrder = (
 type RepositoryMethod = keyof SavedCardContractRepository["Service"];
 
 export type RepositoryState = {
+  renewal?: NexiContractId;
+  latest?: NexiOrderId;
   readonly enrollments: CustomerCardEnrollmentRow[];
   readonly contracts: CustomerCardContractRow[];
   /** The write methods called, in order. */
@@ -223,6 +225,20 @@ const repositoryLayer = (state: RepositoryState) => {
         row.customerAccountId === key.customerAccountId
     );
   return Layer.mock(SavedCardContractRepository, {
+    hasRenewalContracts: () => Effect.succeed(false),
+    renewalContract: () => Effect.succeed(state.renewal),
+    activateReplacement: (row) =>
+      Effect.sync(() => {
+        if (row.orderId !== state.latest || row.state !== "pending")
+          return undefined;
+        const prior = state.renewal;
+        if (prior) {
+          state.renewal = row.providerContractId;
+          row.state = "confirmed";
+          state.latest = undefined;
+        }
+        return prior;
+      }),
     countRecentPendingEnrollments: (customerAccountId) =>
       read("countRecentPendingEnrollments", () => {
         const windowStart = minutesAgo(30);
@@ -251,6 +267,7 @@ const repositoryLayer = (state: RepositoryState) => {
     createEnrollment: (input) =>
       write("createEnrollment", () => {
         const now = Temporal.Now.instant();
+        if (input.replacement) state.latest = input.orderId;
         state.enrollments.push({
           id: randomUUID(),
           ...input,
