@@ -701,7 +701,7 @@ describe.skipIf(!testDatabase)(
           })
         );
 
-      test("records an administrator's cause on a new cancellation and keeps the cause of one it resumes", async () => {
+      test("records an administrator's cause on every cancellation it claims, except a customer withdrawal it resumes", async () => {
         const booked = await insertReservation(confirmedPaid);
         const expiryFailed = await insertReservation(
           { reservation: "cancellation_failed" },
@@ -710,17 +710,27 @@ describe.skipIf(!testDatabase)(
         const unknownFailed = await insertReservation({
           reservation: "cancellation_failed",
         });
+        const withdrawalFailed = await insertReservation(
+          { reservation: "cancellation_failed" },
+          { cancellationCause: "customer_withdrawal" }
+        );
+        const claims = [booked, expiryFailed, unknownFailed, withdrawalFailed];
 
-        for (const id of [booked, expiryFailed, unknownFailed]) {
-          await claimCancellation(id);
+        for (const id of claims) {
+          expect((await claimCancellation(id))?.id).toBe(id);
         }
 
         const causes = await Promise.all(
-          [booked, expiryFailed, unknownFailed].map(
+          claims.map(
             async (id) => (await readReservation(id))?.cancellationCause
           )
         );
-        expect(causes).toEqual(["operator", "hold_expired", null]);
+        expect(causes).toEqual([
+          "operator",
+          "operator",
+          "operator",
+          "customer_withdrawal",
+        ]);
       });
 
       test("claims a confirmed paid booking for cancellation", async () => {

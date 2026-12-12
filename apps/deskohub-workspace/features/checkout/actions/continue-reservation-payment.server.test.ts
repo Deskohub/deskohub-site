@@ -7,6 +7,7 @@ import { customerAccountIdSchema } from "@/features/account/customer-account";
 import { CheckoutService } from "@/features/checkout/backend/checkout/checkout.service";
 import { readAuthorPaymentStatus } from "@/features/checkout/backend/checkout/public-reservation-payment-status.server";
 import { FioAccounts } from "@/features/checkout/backend/fio/fio-accounts.service";
+import { nexiWebhookAttemptFixture } from "@/features/checkout/backend/payment/nexi-webhook.test-utils";
 import { QrPaymentRepository } from "@/features/checkout/backend/repositories/qr-payment.repository";
 import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { workspaceReservationFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
@@ -23,12 +24,14 @@ const pinnedKey = "synthetic-pinned";
 
 const scenario = ({
   accountId = author,
+  card,
   expired = false,
   paid = false,
   qrStarted = false,
   windowExpiresAt,
 }: {
   readonly accountId?: typeof author;
+  readonly card?: "private" | "reusable";
   readonly expired?: boolean;
   readonly paid?: boolean;
   readonly qrStarted?: boolean;
@@ -50,7 +53,7 @@ const scenario = ({
       orderId: standaloneReservationOrderId(orderId),
       accountKey: pinnedKey,
       expiresAt,
-      cardAttemptId: null,
+      cardAttemptId: card ? nexiWebhookAttemptFixture().id : null,
       qrAttemptId: qrStarted ? qrAttemptId : null,
     })
   );
@@ -74,6 +77,11 @@ const scenario = ({
     }),
     Layer.mock(QrPaymentRepository, {
       findPaymentWindow,
+      findCardAttempt: () =>
+        Effect.succeed({
+          ...nexiWebhookAttemptFixture(),
+          ...(card === "private" && { providerRedirectUrl: null }),
+        }),
       findForReservation: () =>
         Effect.succeed(
           qrStarted
@@ -117,6 +125,17 @@ const scenario = ({
     resumeReservationPayment,
   };
 };
+
+for (const qrStarted of [false, true]) {
+  test(`author status offers only usable card actions with QR started=${qrStarted}`, async () => {
+    for (const card of [undefined, "private", "reusable"] as const) {
+      const { readStatus } = scenario({ card, qrStarted });
+      const status = await Effect.runPromise(readStatus);
+      expect(status?.cardAvailable).toBe(card !== "private");
+      expect(Boolean(status?.qrPayment)).toBe(qrStarted);
+    }
+  });
+}
 
 test("projects the pinned QR amount, reference, account and shared deadline", async () => {
   const { readStatus, expiresAt } = scenario({ qrStarted: true });

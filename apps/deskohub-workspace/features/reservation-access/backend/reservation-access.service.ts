@@ -1,4 +1,7 @@
-export { reconcileReservationAccess } from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
+export {
+  logReservationReconciliationFailure,
+  reconcileReservationAccess,
+} from "@deskohub/workspace-backend/features/reservation-access/backend/reconcile-reservation-access";
 export {
   getReservationAccessInterval,
   ReservationAccessIssuanceError,

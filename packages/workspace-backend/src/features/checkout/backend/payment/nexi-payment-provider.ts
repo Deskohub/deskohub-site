@@ -71,6 +71,13 @@ export const makeNexiPaymentProvider = Effect.fnUntraced(function* (
               notificationUrl: input.notificationUrl,
               resultUrl: input.resultUrl,
               cancelUrl: input.cancelUrl,
+              ...(input.savedCard && {
+                contract: {
+                  ...input.savedCard,
+                  action: "SUBSEQUENT_PAYMENT" as const,
+                  contractType: "CIT" as const,
+                },
+              }),
               customer: {
                 ...input.customer,
                 id:

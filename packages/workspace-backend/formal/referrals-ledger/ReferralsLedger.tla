@@ -9,11 +9,12 @@
 \*   auto-linked sign-in or a stored signup intent): Ben's, Cyr's or her own.
 \*   features/referrals/referral.service.ts acceptReferral.
 \* - acceptBen: Ben's account accepts Ana's or Cyr's code.
-\* - cardAna: Ana's card checkout carrying Ben's code. Admission reserves the
-\*   invitation claim; Nexi then pays it, or the hold expires and the claim is
-\*   released, after which a late payment can enter late-payment recovery.
-\* - otherAna: a second card checkout of Ana's, ordinary or also carrying
-\*   Ben's code; it pays or expires.
+\* - cardAna: Ana's signed-in card checkout carrying Ben's code. Its optional
+\*   account section spans admission; admission reserves the invitation claim.
+\*   Nexi then pays it, or the hold expires and the claim is released, after
+\*   which a late payment can enter late-payment recovery.
+\* - otherAna: a second public card checkout for Ana, ordinary or also
+\*   carrying Ben's code; it pays or expires.
 \* - freeBen: Ben's signed-in zero-total checkout carrying Ana's code. The
 \*   optional account section holds Ben's account lock on its own connection
 \*   while the internal payment admits and redeems in one transaction.
@@ -23,8 +24,10 @@
 \* - accept: acceptReferral, graph, accounts, first booking, then
 \*   evaluateReferral (referral-verdict.ts) and the attribution insert.
 \* - admit: payment-lifecycle.repository.ts admitFirstAttempt and
-\*   admitPublicAttempt: lockFirstBooking("nothing"), admitFirstBookingPayment
-\*   (admitFirstBooking), reserveCommittedClaims (admit).
+\*   admitPublicAttempt: signed-in checkout enters withOptionalAccount, while
+\*   a public attempt does not. Both use lockFirstBooking({admittedInvitation}),
+\*   admitFirstBookingPayment (admitFirstBooking), and reserveCommittedClaims
+\*   (admit).
 \* - pay: markPaid: lockFirstBooking({claimOf}), ensureFirstPaid, redeem.
 \* - expire: expirePublicPaymentWindow and markTerminal (also
 \*   payment-terminal-transitions.ts): lockFirstBooking("nothing"), release.
@@ -57,7 +60,7 @@ Orders == {"cardAna", "otherAna", "freeBen"}
 Acceptances == {"acceptAna", "acceptBen"}
 Procs == Acceptances \cup Orders
 Locks == {"graph", "acct:Ana", "acct:Ben", "acct:Cyr", "fb:Ana", "fb:Ben"}
-Section == "freeBen section"
+AccountSection(p) == "section:" \o p
 Active == {"reserved", "redeemed"}
 None == "none"
 
@@ -87,7 +90,7 @@ Init ==
   /\ pc = [p \in Procs |->
             CASE p = "acceptAna" -> "choose"
               [] p = "acceptBen" -> "choose"
-              [] p = "cardAna" -> "admit"
+              [] p = "cardAna" -> "section"
               [] p = "otherAna" -> "choose"
               [] p = "freeBen" -> "section"]
   /\ got = [p \in Procs |-> 0]
@@ -133,9 +136,12 @@ FirstBookingAdmits(c, o, admitsInvitation) ==
       ELSE IF activeClaim THEN FALSE
       ELSE PendingOthers(c, o) = {} \/ Fault = "admitSkipsPendingCheck"
 
-\* referral-invitation-ledger.ts admit: the customer is not attributed to a
-\* different referrer. The hold is current at admission here.
-ClaimAdmits(c, o) == referrer[c] \in {None, ClaimReferrer(o)}
+\* referral-invitation-ledger.ts admit: rechecks both a different attribution
+\* and whether the current referrer chain would close a cycle. The graph lock
+\* is held, and the reservation hold is current at admission here.
+ClaimAdmits(c, o) ==
+  /\ referrer[c] \in {None, ClaimReferrer(o)}
+  /\ (Fault = "admitSkipsCycleCheck" \/ ~Cycle(ClaimReferrer(o), c))
 
 \* referral-invitation-ledger.ts ensureFirstPaid.
 FirstPaidHolds(c, o) ==
@@ -184,8 +190,10 @@ PaymentLocks(c, recordsReferral) ==
   (IF recordsReferral /\ Fault # "paidSkipsGraphLock" THEN <<"graph">> ELSE <<>>)
   \o <<FB(c)>>
 
-AdmitLocks(c) ==
-  IF Fault = "admitWithoutLockOrIndex" THEN <<>> ELSE <<FB(c)>>
+AdmitLocks(p) ==
+  IF Fault = "admitWithoutLockOrIndex" THEN <<>>
+  ELSE (IF CarriesReferral(p) THEN <<"graph">> ELSE <<>>)
+       \o <<FB(Booker(p))>>
 
 \* late-payment-recovery.repository.ts settle locks through
 \* lockSettlementRecovery: lockFirstBooking with the attempt's claim.
@@ -194,7 +202,7 @@ RecoveryLocks(c) ==
 
 TxLocks(p) ==
   CASE p \in Acceptances -> AcceptLocks(Invitee(p), code[p])
-    [] pc[p] = "admit" -> AdmitLocks(Booker(p))
+    [] pc[p] = "admit" -> AdmitLocks(p)
     [] pc[p] = "expire" -> PaymentLocks(Booker(p), FALSE)
     [] pc[p] = "recover" -> RecoveryLocks(Booker(p))
     [] OTHER -> PaymentLocks(Booker(p), CarriesReferral(p))
@@ -205,6 +213,11 @@ InTx(p) ==
 
 Release(p) ==
   [l \in Locks |-> IF holder[l] = p THEN None ELSE holder[l]]
+
+ReleaseSection(p) ==
+  IF holder[Acct(Booker(p))] = AccountSection(p)
+  THEN [Release(p) EXCEPT ![Acct(Booker(p))] = None]
+  ELSE Release(p)
 
 \* ---------------------------------------------------------------------------
 \* Actions.
@@ -228,13 +241,14 @@ ChooseCheckout ==
   /\ UNCHANGED <<referrer, claim, pay, code, holder, got, verdict,
                  firstPaid, changed, late, stale>>
 
-\* The signed-in checkout's withOptionalAccount enters Ben's account section
-\* on its own connection before the internal payment's transaction.
-EnterSection ==
-  /\ pc["freeBen"] = "section"
-  /\ holder[Acct("Ben")] = None
-  /\ holder' = [holder EXCEPT ![Acct("Ben")] = Section]
-  /\ pc' = [pc EXCEPT !["freeBen"] = "free"]
+\* Signed-in card and zero-total checkouts hold their account section on its
+\* own connection before the payment transaction.
+EnterSection(p) ==
+  /\ p \in {"cardAna", "freeBen"}
+  /\ pc[p] = "section"
+  /\ holder[Acct(Booker(p))] = None
+  /\ holder' = [holder EXCEPT ![Acct(Booker(p))] = AccountSection(p)]
+  /\ pc' = [pc EXCEPT ![p] = IF p = "freeBen" THEN "free" ELSE "admit"]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, got, verdict,
                  firstPaid, changed, late, stale>>
 
@@ -248,17 +262,21 @@ TakeLock(p) ==
   /\ UNCHANGED <<referrer, claim, pay, kind, code, pc, verdict,
                  firstPaid, changed, late, stale>>
 
-\* The zero-total payment's graph wait is bounded at five seconds
-\* (lockFirstBooking's boundedWait). Past it the transaction fails with a
-\* lock timeout, rolls back, and the checkout leaves the account section.
+\* Invitation admission waits at most five seconds for the graph lock
+\* (lockFirstBooking's boundedWait). A timeout rolls back the transaction.
+\* Signed-in checkout also leaves its account section; a public attempt has
+\* no section to release.
 GraphWaitTimesOut ==
-  /\ Fault # "graphWaitWithoutBound"
-  /\ pc["freeBen"] = "free"
-  /\ got["freeBen"] < Len(TxLocks("freeBen"))
-  /\ TxLocks("freeBen")[got["freeBen"] + 1] = "graph"
-  /\ holder["graph"] \notin {None, "freeBen"}
-  /\ holder' = [Release("freeBen") EXCEPT ![Acct("Ben")] = None]
-  /\ pc' = [pc EXCEPT !["freeBen"] = "timedOut"]
+  /\ \E p \in {"cardAna", "otherAna", "freeBen"} :
+       /\ Fault # "graphWaitWithoutBound"
+       /\ pc[p] \in {"admit", "free"}
+       /\ got[p] < Len(TxLocks(p))
+       /\ TxLocks(p)[got[p] + 1] = "graph"
+       /\ holder["graph"] \notin {None, p}
+       /\ holder' = IF p = "otherAna"
+                    THEN Release(p)
+                    ELSE [Release(p) EXCEPT ![Acct(Booker(p))] = None]
+       /\ pc' = [pc EXCEPT ![p] = "timedOut"]
   /\ UNCHANGED <<referrer, claim, pay, kind, code, got, verdict,
                  firstPaid, changed, late, stale>>
 
@@ -374,14 +392,13 @@ Commit(p) ==
                        \/ v = "paidAttributes" /\ AttributionInsertFails(c, ClaimReferrer(p))
                        \/ ActiveClaimIndexFails(p),
                        "rejected")
-  /\ holder' = IF p = "freeBen"
-               THEN [Release(p) EXCEPT ![Acct("Ben")] = None]
+  /\ holder' = IF p \in {"cardAna", "freeBen"}
+               THEN ReleaseSection(p)
                ELSE Release(p)
   /\ got' = [got EXCEPT ![p] = 0]
   /\ verdict' = [verdict EXCEPT ![p] = None]
-  \* Admission (and the internal payment, which admits) reserves a claim
-  \* whose referral now closes a cycle: admit rechecks only a different
-  \* referrer, and checkout's fresh quote ran before the transaction.
+  \* The deliberate admission fault omits the cycle recheck under the graph
+  \* lock, allowing a referral that became cyclic after checkout pricing.
   /\ stale' = \/ stale
               \/ /\ pc[p] \in {"admit", "free"}
                  /\ claim[p] = None /\ claim'[p] \in Active
@@ -411,7 +428,7 @@ Done ==
   /\ UNCHANGED vars
 
 Next ==
-  \/ ChooseCheckout \/ EnterSection
+  \/ ChooseCheckout \/ \E p \in Procs : EnterSection(p)
   \/ \E p \in Procs : ChooseCode(p) \/ TakeLock(p) \/ Check(p) \/ Commit(p) \/ Settle(p)
   \/ GraphWaitTimesOut
   \/ LatePayment

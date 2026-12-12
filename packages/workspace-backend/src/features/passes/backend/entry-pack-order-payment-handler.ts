@@ -253,12 +253,9 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
     const claims = yield* providerAdmission === undefined
       ? validateInternalPaymentCommitment(commitment, input.amount)
       : validateDiscountCommitment(commitment);
-    const order = yield* lockOrder(
-      input.orderId,
-      providerAdmission === undefined
-        ? { admittedInvitation: claims.referral !== undefined }
-        : "nothing"
-    );
+    const order = yield* lockOrder(input.orderId, {
+      admittedInvitation: claims.referral !== undefined,
+    });
     const [pack] = yield* db
       .select()
       .from(passPurchases)

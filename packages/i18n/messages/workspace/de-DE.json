@@ -837,6 +837,8 @@
   "checkoutPayOrderAndPayAmountButton": "Zahlungspflichtig bestellen",
   "checkoutPayMethodsTitle": "Bestellen und bezahlen",
   "checkoutPayByCard": "Zahlungspflichtig per Karte bestellen",
+  "checkoutPayCardChoiceLegend": "Zahlungskarte zum Bezahlen auswählen",
+  "checkoutPayNewCard": "Eine neue Zahlungskarte verwenden",
   "checkoutPayByQr": "Zahlungspflichtig per QR-Code bestellen",
   "checkoutPayMethodQr": "QR-Überweisung",
   "checkoutQrInstructions": "Scanne den QR-Code in deiner Banking-App oder verwende die Angaben unten. Bezahle nur einmal.",
@@ -2169,6 +2171,30 @@
   "reservationTableAccessCodeModalBody": "Jede teilnehmende Person erhält ihren Zugangscode nach Bestätigung der Buchung per E-Mail.",
   "reservationTableAccessCodeModalBack": "Zurück",
   "reservationTableAccessCodeModalContinue": "Weiter",
+  "reservationTableLetPersonIn": "Ich lasse diese Person hinein",
+  "reservationTableGuestLabel": "Gast {number}",
+  "reservationTableAddPerson": "Person hinzufügen",
+  "reservationTableRemoveGuest": "Gast {number} entfernen",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Nur Besucher mit E-Mail-Adresse erhalten einen eigenen Zugangscode. Du bist dafür verantwortlich, {count} Gast ohne E-Mail hineinzulassen.",
+        "countPlural=other": "Nur Besucher mit E-Mail-Adresse erhalten einen eigenen Zugangscode. Du bist dafür verantwortlich, {count} Gäste ohne E-Mail hineinzulassen."
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Du bist dafür verantwortlich, {count} Gast ohne angegebene E-Mail-Adresse bei dieser Buchung hineinzulassen.",
+        "countPlural=other": "Du bist dafür verantwortlich, {count} Gäste ohne angegebene E-Mail-Adresse bei dieser Buchung hineinzulassen."
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace API, MCP und dhw CLI",
   "developersMetadataDescription": "Dokumentation zur API von Deskohub Workspace, zum MCP-Server, zu den WebMCP-Tools im Browser und zur dhw CLI.",
   "developersLead": "Verbinde deine Anwendungen, Assistenten und Betriebstools mit Deskohub Workspace.",

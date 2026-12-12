@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build:generate": "MIMALLOC_PURGE_DELAY=0 next build --turbo --experimental-build-mode=generate",
+    "build:clean-public-maps": "bun scripts/delete-public-source-maps.ts",
     "build:compile": "rm -rf .next/cache/turbopack && MIMALLOC_PURGE_DELAY=0 next build --turbo --experimental-build-mode=compile",
     "build:source-maps": "bun scripts/upload-source-maps.ts",
     "vercel-build": "turbo build",

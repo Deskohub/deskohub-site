@@ -30,6 +30,7 @@ import {
   PaymentProviders,
   type PaymentSessionInput,
   type RetriedPaymentAttempt,
+  type SavedCardPayment,
 } from "./payment-provider";
 
 type AdmitHostedAttempt = (input: {
@@ -71,6 +72,7 @@ export const makeStartPaymentSession = (
         readonly passReturnTarget?: PaymentReturnTarget;
         readonly correlationId: string;
         readonly customer: PaymentCustomer;
+        readonly savedCard?: SavedCardPayment;
         readonly retriedAttempt?: RetriedPaymentAttempt | undefined;
         readonly beforeAttempt: Effect.Effect<
           void,
@@ -79,12 +81,28 @@ export const makeStartPaymentSession = (
         >;
       }
   ) {
+    // Nexi's hosted session has one recurrence slot. Reject this combination
+    // before payment-attempt admission so a CIT charge can't be stranded
+    // while trying to create a separate MIT renewal contract.
+    if (input.savedCard && input.scheduledContract) {
+      return yield* new CheckoutError({
+        code: "checkout_failed",
+        message: "A saved-card payment cannot enroll a scheduled contract.",
+      });
+    }
+
     const { byKind } = yield* OrderPaymentHandlers;
     const providers = yield* PaymentProviders;
     const provider = yield* providers.selectForCustomer(
       input.customer,
       input.retriedAttempt
     );
+    if (input.savedCard && provider !== "nexi") {
+      return yield* new CheckoutError({
+        code: "checkout_failed",
+        message: "Saved cards require Nexi.",
+      });
+    }
     const adapter = providers.forAttempt(provider);
     const analytics = yield* CheckoutAnalytics;
     const handler = byKind[input.kind];
@@ -115,6 +133,7 @@ export const makeStartPaymentSession = (
       ...(input.scheduledContract && {
         scheduledContract: input.scheduledContract,
       }),
+      ...(input.savedCard && { savedCard: input.savedCard }),
       amount: input.amount,
       customer: input.customer,
       locale: input.locale,
@@ -155,6 +174,7 @@ export const makeStartPaymentSession = (
           attempt.providerOrderId !== prepared.providerOrderId
         ) {
           if (
+            !input.savedCard &&
             attempt.state === "pending" &&
             attempt.providerRedirectUrl &&
             attempt.securityToken
@@ -262,7 +282,11 @@ export const makeStartPaymentSession = (
           .attachProviderSession({
             id: attempt.id,
             securityToken: hostedPaymentPage.securityToken,
-            providerRedirectUrl: hostedPaymentPage.hostedPage,
+            // Shared Pay links and reservation recipients can reopen stored
+            // pages. Only the authenticated payer may receive this card's URL.
+            providerRedirectUrl: input.savedCard
+              ? null
+              : hostedPaymentPage.hostedPage,
           })
           .pipe(
             Effect.tapError((cause) =>

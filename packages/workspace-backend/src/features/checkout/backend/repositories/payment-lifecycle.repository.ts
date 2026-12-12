@@ -101,6 +101,20 @@ export type PaymentLifecycleRepositoryError =
 export const administrationForcedPaymentCancellationFailureCode =
   "admin_forced_payment_cancellation";
 
+/**
+ * Whether an operator cancelled the reservation, with or without force. Its
+ * late payment is never recovered into a booking.
+ */
+export const isOperatorCancelled = (
+  reservation: Pick<
+    WorkspaceReservationRow,
+    "cancellationCause" | "failureCode"
+  >
+) =>
+  reservation.cancellationCause === "operator" ||
+  reservation.failureCode ===
+    administrationForcedPaymentCancellationFailureCode;
+
 const ensureEntryPackPayment = Effect.fnUntraced(function* (input: {
   readonly reservationId: WorkspaceReservationId;
   readonly snapshot: AccountingDocumentSnapshot;
@@ -211,7 +225,7 @@ export interface IPaymentLifecycleRepository {
   readonly attachProviderSession: (input: {
     readonly id: PaymentAttemptId;
     readonly securityToken: string;
-    readonly providerRedirectUrl: string;
+    readonly providerRedirectUrl: string | null;
   }) => Effect.Effect<
     PaymentAttempt,
     EffectDrizzleQueryError | PaymentLifecycleStateError
@@ -293,10 +307,8 @@ const canRecoverPublicReservation = (
   windowIncludesAttempt(window, reservation.activePaymentAttemptId) &&
   reservation.paymentState !== "paid" &&
   reservation.reservationState !== "confirmed" &&
-  reservation.failureCode !==
-    administrationForcedPaymentCancellationFailureCode &&
+  !isOperatorCancelled(reservation) &&
   reservation.cancellationCause !== "checkout_superseded" &&
-  reservation.cancellationCause !== "operator" &&
   reservation.cancellationCause !== "customer_withdrawal";
 
 const admitLatePublicSettlement = Effect.fnUntraced(function* (
@@ -531,7 +543,9 @@ export class PaymentLifecycleRepository extends Context.Service<
             );
             yield* ReferralInvitationLedger.lockFirstBooking({
               dotyposCustomerId,
-              records: "nothing",
+              records: {
+                admittedInvitation: claimedApplications.referral !== undefined,
+              },
             });
 
             const [reservation] = yield* db
@@ -742,7 +756,17 @@ export class PaymentLifecycleRepository extends Context.Service<
             );
             yield* ReferralInvitationLedger.lockFirstBooking({
               dotyposCustomerId,
-              records: "nothing",
+              // A fresh public window calls admitFirstAttempt inside this
+              // transaction. Take its graph lock before any booking or row lock.
+              records: {
+                admittedInvitation:
+                  input.commitment !== undefined &&
+                  getDiscountCommitmentPayload(
+                    input.commitment
+                  ).applications.some(
+                    ({ claim }) => claim?.kind === "referral_invitation"
+                  ),
+              },
             });
             const [reservation] = yield* db
               .select()

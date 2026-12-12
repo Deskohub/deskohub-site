@@ -43,7 +43,7 @@ run_tlc() {
 
 # Rules the code at the sync commit breaks. Each must still break the
 # faithful model, and every other rule must hold on it.
-findings=(DeletedProvisionedProfileExpired RefusedSignupCodeIsNotAttributed)
+findings=(DeletedProvisionedProfileExpired)
 is_finding() {
   local finding
   for finding in "${findings[@]}"; do

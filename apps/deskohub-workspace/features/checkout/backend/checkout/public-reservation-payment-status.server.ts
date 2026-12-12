@@ -2,6 +2,7 @@ import "server-only";
 
 import { generateQrCodePngBuffer } from "@deskohub/qr-code";
 import { readAuthorPaymentWindow as readPaymentWindow } from "@deskohub/workspace-backend/features/checkout/backend/checkout/public-reservation-payment-window";
+import { getReusableProviderRedirectUrl } from "@deskohub/workspace-backend/features/checkout/backend/checkout/reusable-payment-attempt";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
@@ -36,9 +37,21 @@ export const readAuthorPaymentStatus = Effect.fn(
   if (!payment) return undefined;
   const { account, window } = payment;
   const expiresAt = window.expiresAt.toString();
-  if (!window.qrAttemptId) return { expiresAt };
-
   const payments = yield* QrPaymentRepository;
+  // A QR-first checkout can start a card payment. Once a card attempt
+  // exists, only a reusable hosted page can continue it.
+  const card = window.cardAttemptId
+    ? yield* payments.findCardAttempt(orderId)
+    : null;
+  const cardAvailable =
+    !window.cardAttemptId ||
+    Boolean(
+      card &&
+        card.id === window.cardAttemptId &&
+        getReusableProviderRedirectUrl(card)
+    );
+  if (!window.qrAttemptId) return { cardAvailable, expiresAt };
+
   const qr = yield* payments.findForReservation(orderId);
   if (
     !qr ||
@@ -70,6 +83,7 @@ export const readAuthorPaymentStatus = Effect.fn(
     : `${account.accountNumber}/${account.bankCode}`;
 
   return {
+    cardAvailable,
     expiresAt,
     qrPayment: {
       accountNumber,

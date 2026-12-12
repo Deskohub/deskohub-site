@@ -562,6 +562,7 @@
   "administrationReservationCancellationErrorDetailsUnavailable": "Không thể tải chi tiết hiện tại của đặt chỗ.",
   "administrationReservationCancellationErrorDotyposFailed": "Dotypos không thể hủy đặt chỗ.",
   "administrationReservationCancellationErrorInvalidState": "Không thể hủy đặt chỗ ở trạng thái hiện tại.",
+  "administrationReservationCancellationErrorLatePaymentRecoveryInProgress": "Đang khôi phục khoản thanh toán muộn của đặt chỗ này. Vui lòng thử lại sau khi khôi phục xong.",
   "administrationReservationCancellationErrorNotFound": "Không tìm thấy đặt chỗ này.",
   "administrationReservationCancellationErrorPendingPayment": "Đặt chỗ có khoản thanh toán đang xử lý. Vui lòng kiểm tra khoản thanh toán trong Nexi trước khi hủy.",
   "administrationReservationCancellationErrorRecordFailed": "Không thể ghi nhận việc hủy đã hoàn tất.",

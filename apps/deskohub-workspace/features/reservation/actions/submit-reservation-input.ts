@@ -6,6 +6,9 @@ const submitReservationInputSchema = Schema.Struct({
   payStateToken: Schema.NonEmptyString,
   legalConsent: Schema.optionalKey(Schema.Boolean),
   earlyPerformanceConsent: Schema.optionalKey(Schema.Boolean),
+  savedCardId: Schema.optionalKey(
+    Schema.NonEmptyString.check(Schema.isMaxLength(18))
+  ),
   method: Schema.optionalKey(Schema.Literals(["card", "qr"])),
 });
 

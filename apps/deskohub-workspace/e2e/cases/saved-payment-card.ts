@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { getAccountSectionPath } from "@/features/account/routes";
 import { m } from "@/features/i18n";
 import {
@@ -9,19 +10,24 @@ import {
 import { resolveWorkspaceE2ESessionSigningSecret } from "../account/seeded-session";
 import { openPage, waitForPageUrl, waitForReactHandler } from "../browser";
 import type { E2EBrowserSession } from "../browser-session";
+import { workspaceE2EMaximumSameDateCoworkReservations } from "../capacity";
+import { makeCoworkCheckoutData } from "../checkout/data";
 import { isNexiHostedPaymentUrl } from "../checkout/nexi-hosted-page";
 import { completeNexiHostedPayment } from "../checkout/nexi-hosted-payment";
 import { nexiSandboxTestCard } from "../checkout/nexi-sandbox-test-card";
+import { toReservationStep } from "../checkout/reservation-form-preparation";
 import { getConfig, getDatasourceConfig } from "../config";
 import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-payment-permit.service";
 import type { WorkspaceE2EEnvironment } from "../e2e-env";
-import { workspaceE2EError } from "../errors";
+import { toWorkspaceE2EError, workspaceE2EError } from "../errors";
 import {
   savedPaymentCardCaseId,
   savedPaymentCardRecipientLabel,
 } from "../playwright-checkout/case-catalog";
+import { bindCheckoutContact } from "../referrals/checkout";
 import type { WorkspaceE2ERunId } from "../run-identifiers";
 import type { WorkspaceE2ECase, WorkspaceE2ECaseContext } from "../types";
+import { executeCheckoutFlow } from "./checkout";
 
 const locale = "en-US";
 const localized = { locale } as const;
@@ -39,6 +45,8 @@ const noticeStatusSelector = '[data-slot="saved-card-notice"] [role="status"]';
 const emptyStateSelector = '[data-slot="saved-cards-empty"]';
 const savedCardsSettledSelector =
   '[data-slot="saved-card"], [data-slot="saved-cards-empty"], [data-slot="saved-cards-unavailable"]';
+const checkoutSavedCardSelector = 'input[data-slot="checkout-saved-card"]';
+const savedCardAccountName = "Workspace E2E Saved Card Customer";
 
 /**
  * Matches the Workspace Billing URL Nexi's return route redirects back to
@@ -91,31 +99,65 @@ const removeSavedCardInUi = Effect.fn("E2E.removeSavedCardInUi")(function* ({
   });
 });
 
+// Use a date with capacity left after the other planned open-space bookings.
+export const availableSavedCardDate = (
+  dates: readonly string[],
+  cases: readonly WorkspaceE2ECase[]
+) => {
+  const bookings = cases.flatMap(({ checkoutStates }) => checkoutStates);
+  return dates.findLast(
+    (date) =>
+      bookings.filter(
+        ({ data }) =>
+          data.date === date &&
+          data.expectedReservationDetails.kind === "cowork" &&
+          data.expectedReservationDetails.entryTier === "open-space"
+      ).length < workspaceE2EMaximumSameDateCoworkReservations["open-space"]
+  );
+};
+
 export const makeSavedPaymentCardCase = ({
+  checkoutDate,
   environment,
   runId,
 }: {
+  readonly checkoutDate: string;
   readonly environment: WorkspaceE2EEnvironment;
   readonly runId: WorkspaceE2ERunId;
 }): WorkspaceE2ECase => {
   const config = getConfig(environment);
   const { timeouts } = config;
   const billingUrl = new URL(billingPath, config.baseUrl).href;
-  const identities = makeWorkspaceE2ECaseIdentities({
+  const datasourceConfig = getDatasourceConfig(environment);
+  const identities = makeWorkspaceE2ECaseIdentities<
+    typeof savedPaymentCardRecipientLabel
+  >({
     baseUrl: config.baseUrl,
-    datasourceConfig: getDatasourceConfig(environment),
-    displayName: () => "Workspace E2E Saved Card Customer",
+    datasourceConfig,
+    displayName: () => savedCardAccountName,
     journalOwnerId: savedPaymentCardCaseId,
     runId,
     secret: resolveWorkspaceE2ESessionSigningSecret(environment),
   });
+  const checkoutData = {
+    ...bindCheckoutContact(
+      makeCoworkCheckoutData(
+        config.baseUrl,
+        checkoutDate,
+        "saved-card-payment"
+      ),
+      identities.describe(savedPaymentCardRecipientLabel)
+    ),
+    savedCard: true as const,
+  };
 
   let seededAccount: WorkspaceE2ECaseLinkedAccount | undefined;
   let cardEnrollmentStarted = false;
   let cardRemoved = false;
+  const paymentState = { data: checkoutData };
 
   return {
-    checkoutStates: [],
+    checkoutStates: [paymentState],
     // Best-effort fail-fast cleanup run during case-finalization (after
     // onFailure captures artifacts and outside the case watchdog): if
     // enrollment started and UI removal did not complete, open a separate
@@ -182,8 +224,9 @@ export const makeSavedPaymentCardCase = ({
         effect.pipe(Effect.timeoutOption(timeouts.cleanupAction), Effect.asVoid)
     ),
     id: savedPaymentCardCaseId,
-    timeoutMs: timeouts.savedPaymentCardCase,
+    timeoutMs: timeouts.savedPaymentCardCase + timeouts.checkoutCase,
     execute: Effect.fn("E2E.savedPaymentCard")(function* ({
+      openSeparateSession,
       openSession,
       runStep,
     }: WorkspaceE2ECaseContext) {
@@ -330,6 +373,68 @@ export const makeSavedPaymentCardCase = ({
           );
         }),
         id: "verify-saved-card-persists-after-reload",
+        timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
+      });
+
+      yield* executeCheckoutFlow({
+        openSeparateSession,
+        config,
+        data: checkoutData,
+        datasourceConfig,
+        flow: {
+          id: "saved-card-payment-cowork",
+          toReservationPreparation: toReservationStep,
+        },
+        openSession,
+        payPageSteps: () => [
+          {
+            execute: session.use(
+              "select the saved card for checkout",
+              async (page) => {
+                const savedCard = page.locator(checkoutSavedCardSelector);
+                await savedCard.waitFor({
+                  state: "visible",
+                  timeout: timeouts.uiTransition,
+                });
+                await savedCard.check({ timeout: timeouts.browserAction });
+                await expect(savedCard).toBeChecked();
+              }
+            ),
+            id: "select-saved-card-for-checkout",
+            timeoutMs: timeouts.uiTransition,
+          },
+        ],
+        runStep,
+        state: paymentState,
+      }).pipe(
+        Effect.provide(FetchHttpClient.layer),
+        Effect.mapError((cause) =>
+          toWorkspaceE2EError("run saved-card reservation payment", cause)
+        )
+      );
+
+      yield* runStep({
+        execute: Effect.gen(function* () {
+          yield* openPage(session, config, billingUrl, {
+            timeoutMs: timeouts.browserNavigation,
+          });
+          yield* session.use(
+            "verify saved card remains after payment",
+            async (page) => {
+              const card = page.locator(savedCardSelector);
+              await expect(card).toHaveCount(1, {
+                timeout: timeouts.uiTransition,
+              });
+              await expect(card.first()).toContainText(expectedCardBrand, {
+                timeout: timeouts.browserAction,
+              });
+              await expect(card.first()).toContainText(expectedCardSuffix, {
+                timeout: timeouts.browserAction,
+              });
+            }
+          );
+        }),
+        id: "verify-saved-card-remains-after-payment",
         timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
       });
 

@@ -71,9 +71,14 @@
         "WORKSPACE_TRUSTED_CLIENT_ADDRESS_HEADER"
       ]
     },
+    "build:clean-public-maps": {
+      "cache": false,
+      "dependsOn": ["build:generate"],
+      "passThroughEnv": ["WORKSPACE_DEPLOYMENT_STAGE"]
+    },
     "build": {
       "cache": false,
-      "dependsOn": ["build:generate"]
+      "dependsOn": ["build:clean-public-maps"]
     },
     "i18n:compile": {
       "dependsOn": ["@deskohub/i18n#i18n:compile"],

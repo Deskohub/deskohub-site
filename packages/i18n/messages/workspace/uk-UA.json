@@ -847,6 +847,8 @@
   "checkoutPayOrderAndPayAmountButton": "Замовити й оплатити {amount}",
   "checkoutPayMethodsTitle": "Замовити й оплатити",
   "checkoutPayByCard": "Оплатити карткою",
+  "checkoutPayCardChoiceLegend": "Виберіть картку для оплати",
+  "checkoutPayNewCard": "Використати нову картку",
   "checkoutPayByQr": "Оплатити за QR-кодом",
   "checkoutPayMethodQr": "Переказ за QR-кодом",
   "checkoutQrInstructions": "Відскануйте QR-код у банківському застосунку або скористайтеся реквізитами нижче. Сплатіть лише один раз.",
@@ -2211,6 +2213,34 @@
   "reservationTableAccessCodeModalBody": "Кожен учасник отримає свій код доступу електронною поштою після підтвердження бронювання.",
   "reservationTableAccessCodeModalBack": "Назад",
   "reservationTableAccessCodeModalContinue": "Продовжити",
+  "reservationTableLetPersonIn": "Я впущу цю людину",
+  "reservationTableGuestLabel": "Гість {number}",
+  "reservationTableAddPerson": "Додати особу",
+  "reservationTableRemoveGuest": "Видалити гостя {number}",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостя без електронної пошти.",
+        "countPlural=few": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти.",
+        "countPlural=many": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти.",
+        "countPlural=other": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти."
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Ви відповідаєте за те, щоб впустити {count} гостя, для якого в цьому бронюванні не вказано електронну пошту.",
+        "countPlural=few": "Ви відповідаєте за те, щоб впустити {count} гостей, для яких у цьому бронюванні не вказано електронну пошту.",
+        "countPlural=many": "Ви відповідаєте за те, щоб впустити {count} гостей, для яких у цьому бронюванні не вказано електронну пошту.",
+        "countPlural=other": "Ви відповідаєте за те, щоб впустити {count} гостей, для яких у цьому бронюванні не вказано електронну пошту."
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace API, MCP і dhw CLI",
   "developersMetadataDescription": "Документація API Deskohub Workspace, сервера MCP, інструментів WebMCP у браузері та інструмента командного рядка dhw CLI.",
   "developersLead": "Підключіть свої застосунки, асистентів та інструменти для операційної роботи до Deskohub Workspace.",

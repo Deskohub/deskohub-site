@@ -1,5 +1,8 @@
 import type { SupportedLocale as Locale } from "@deskohub/i18n/locale-registry";
-import type { NexiScheduledContractEnrollment } from "@deskohub/nexi";
+import type {
+  NexiHostedCardContract,
+  NexiScheduledContractEnrollment,
+} from "@deskohub/nexi";
 import type { PaymentProvider } from "@deskohub/workspace-domain/features/checkout/payment-provider";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { Context, Data, type Duration, type Effect } from "effect";
@@ -24,8 +27,14 @@ export interface PaymentCustomer {
   };
 }
 
+export type SavedCardPayment = Pick<
+  NexiHostedCardContract,
+  "customerReference" | "contractId"
+>;
+
 export interface PaymentSessionInput {
   readonly scheduledContract?: NexiScheduledContractEnrollment;
+  readonly savedCard?: SavedCardPayment;
   readonly amount: Money;
   readonly customer: PaymentCustomer;
   readonly locale: Locale;

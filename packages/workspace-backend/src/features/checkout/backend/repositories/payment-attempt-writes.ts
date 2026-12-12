@@ -179,7 +179,7 @@ export const attachPaymentProviderSession = Effect.fn(
 )(function* (input: {
   readonly id: PaymentAttemptId;
   readonly securityToken: string;
-  readonly providerRedirectUrl: string;
+  readonly providerRedirectUrl: string | null;
 }) {
   const { db } = yield* WorkspaceDatabase;
   const providerOrderCreatedAt = Temporal.Now.instant();

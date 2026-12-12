@@ -847,6 +847,8 @@
   "checkoutPayOrderAndPayAmountButton": "Objednať s povinnosťou platby ({amount})",
   "checkoutPayMethodsTitle": "Objednať a zaplatiť",
   "checkoutPayByCard": "Objednať s povinnosťou platby kartou",
+  "checkoutPayCardChoiceLegend": "Vyber si kartu na platbu",
+  "checkoutPayNewCard": "Použiť novú kartu",
   "checkoutPayByQr": "Objednať s povinnosťou platby cez QR kód",
   "checkoutPayMethodQr": "QR platbou",
   "checkoutQrInstructions": "Naskenujte QR kód v bankovej aplikácii alebo použite údaje nižšie. Platbu vykonajte iba raz.",
@@ -2211,6 +2213,34 @@
   "reservationTableAccessCodeModalBody": "Každý účastník dostane svoj prístupový kód e-mailom po potvrdení rezervácie.",
   "reservationTableAccessCodeModalBack": "Späť",
   "reservationTableAccessCodeModalContinue": "Pokračovať",
+  "reservationTableLetPersonIn": "Túto osobu pustím dnu",
+  "reservationTableGuestLabel": "Hosť {number}",
+  "reservationTableAddPerson": "Pridať osobu",
+  "reservationTableRemoveGuest": "Odobrať hosťa {number}",
+  "reservationTableAccessCodeModalUnemailedNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hosťa bez e-mailu zodpovedáš ty.",
+        "countPlural=few": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty.",
+        "countPlural=many": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty.",
+        "countPlural=other": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty."
+      }
+    }
+  ],
+  "reservationEmailTableLetInNote": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Za vpustenie {count} hosťa bez uvedeného e-mailu v tejto rezervácii zodpovedáš ty.",
+        "countPlural=few": "Za vpustenie {count} hostí bez uvedeného e-mailu v tejto rezervácii zodpovedáš ty.",
+        "countPlural=many": "Za vpustenie {count} hostí bez uvedeného e-mailu v tejto rezervácii zodpovedáš ty.",
+        "countPlural=other": "Za vpustenie {count} hostí bez uvedeného e-mailu v tejto rezervácii zodpovedáš ty."
+      }
+    }
+  ],
   "developersTitle": "Deskohub Workspace API, MCP a dhw CLI",
   "developersMetadataDescription": "Dokumentácia k API Deskohub Workspace, serveru MCP, nástrojom WebMCP v prehliadači a nástroju príkazového riadka dhw CLI.",
   "developersLead": "Prepoj svoje aplikácie, asistentov a prevádzkové nástroje s Deskohub Workspace.",

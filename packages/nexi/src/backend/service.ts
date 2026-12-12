@@ -105,11 +105,11 @@ const getPaymentOutcomeLogAnnotations = (input: VerifyPaymentOutcomeInput) => ({
 });
 
 /**
- * The customer Nexi binds the order to. An enrollment binds its contract to
+ * The customer Nexi binds the order to. A card contract belongs to
  * the customer the caller lists contracts by, over the cardholder profile.
  */
 const getHostedPaymentCustomerId = (input: CreateHostedPaymentPageInput) =>
-  input.contractEnrollment?.customerReference ??
+  input.contract?.customerReference ??
   input.scheduledContractEnrollment?.customerReference ??
   input.customer?.id;
 
@@ -117,11 +117,11 @@ const getHostedPaymentRecurrence = (
   input: CreateHostedPaymentPageInput,
   contractFrequency: string | undefined
 ) => {
-  if (input.contractEnrollment) {
+  if (input.contract) {
     return {
-      action: "CONTRACT_CREATION" as const,
-      contractId: input.contractEnrollment.contractId,
-      contractType: input.contractEnrollment.contractType,
+      action: input.contract.action,
+      contractId: input.contract.contractId,
+      contractType: input.contract.contractType,
     };
   }
   if (input.scheduledContractEnrollment) {
@@ -157,7 +157,7 @@ const getHostedPaymentPageLogAnnotations = (
   hasCustomerId: Boolean(getHostedPaymentCustomerId(input)),
   hasCustomerEmail: Boolean(input.customer?.email),
   hasCustomerPhone: Boolean(input.customer?.mobilePhone),
-  hasContractEnrollment: Boolean(input.contractEnrollment),
+  hasContractEnrollment: Boolean(input.contract),
   hasScheduledContractEnrollment: Boolean(input.scheduledContractEnrollment),
 });
 
@@ -171,7 +171,7 @@ const makeNexiService = Effect.gen(function* () {
       );
 
       const contractFlowCount = [
-        input.contractEnrollment,
+        input.contract,
         input.scheduledContractEnrollment,
       ].filter(Boolean).length;
       if (contractFlowCount > 1) {
@@ -241,7 +241,7 @@ const makeNexiService = Effect.gen(function* () {
           paymentService: DEFAULT_PAYMENT_SERVICE,
           captureType: DEFAULT_CAPTURE_TYPE,
           actionType:
-            input.contractEnrollment ||
+            input.contract?.action === "CONTRACT_CREATION" ||
             input.scheduledContractEnrollment?.purpose === "replacement"
               ? CONTRACT_ENROLLMENT_ACTION_TYPE
               : DEFAULT_ACTION_TYPE,

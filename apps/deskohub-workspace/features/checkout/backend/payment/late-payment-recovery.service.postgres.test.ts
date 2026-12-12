@@ -39,7 +39,10 @@ import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace
 import { instantStringSchema } from "@/shared/utils/temporal";
 import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.service";
 import { UnpaidHoldRelease } from "../holds/unpaid-hold-release.service";
-import { LatePaymentRecoveryRepository } from "../repositories/late-payment-recovery.repository";
+import {
+  LatePaymentRecoveryRepository,
+  latePaymentAfterAdministrationCancellationFailureCode,
+} from "../repositories/late-payment-recovery.repository";
 import { WorkspaceTableAssignmentService } from "../reservation/workspace-table-assignment.service";
 import { LatePaymentRecoveryService } from "./late-payment-recovery.service";
 
@@ -277,6 +280,88 @@ describe.skipIf(!testDatabase)(
           )
         )
       ).toBe(true);
+      for (const call of Object.values(dotypos)) {
+        expect(call).not.toHaveBeenCalled();
+      }
+    });
+
+    test("refunds a late payment for a reservation an operator cancelled without force, before any hold work", async () => {
+      const row = await Effect.runPromise(
+        workspaceFixtures(testDatabase.db).reservation({
+          stage: { reservation: "cancelled", payment: "failed" },
+          overrides: { cancellationCause: "operator" },
+        })
+      );
+      reservationIds.push(row.id);
+      const paymentAttemptId = paymentAttemptIdSchema.make(
+        `late-operator-${crypto.randomUUID()}`
+      );
+      await Effect.runPromise(
+        testDatabase.db.insert(paymentAttempts).values({
+          id: paymentAttemptId,
+          orderId: standaloneReservationOrderId(row.id),
+          workspaceReservationId: row.id,
+          provider: "nexi",
+          providerOrderId: NexiOrderIdSchema.make(`order-${paymentAttemptId}`),
+          state: "failed",
+          failureCode: "payment_declined",
+          amountValue: 29_000,
+          amountExponent: 2,
+          currency: "CZK",
+        })
+      );
+      await Effect.runPromise(
+        testDatabase.db
+          .update(workspaceReservations)
+          .set({ activePaymentAttemptId: paymentAttemptId })
+          .where(eq(workspaceReservations.id, row.id))
+      );
+      // The customer paid on the failed card's page after the cancellation.
+      await Effect.runPromise(
+        LatePaymentRecoveryRepository.pipe(
+          Effect.flatMap((recoveries) =>
+            recoveries.start({
+              paymentAttemptId,
+              workspaceReservationId: row.id,
+              providerStatus: "EXECUTED",
+              verifiedPaidAt: Temporal.Now.instant(),
+            })
+          ),
+          Effect.provide(repositories)
+        )
+      );
+
+      expect(await recover(paymentAttemptId)).toBe("refund_required");
+
+      const [reservation] = await Effect.runPromise(
+        testDatabase.db
+          .select()
+          .from(workspaceReservations)
+          .where(eq(workspaceReservations.id, row.id))
+      );
+      const [attempt] = await Effect.runPromise(
+        testDatabase.db
+          .select()
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, paymentAttemptId))
+      );
+      const [recovery] = await Effect.runPromise(
+        testDatabase.db
+          .select()
+          .from(latePaymentRecoveries)
+          .where(eq(latePaymentRecoveries.paymentAttemptId, paymentAttemptId))
+      );
+      expect(recovery).toMatchObject({
+        state: "refund_required",
+        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        recoveredDotyposReservationId: null,
+      });
+      expect(attempt).toMatchObject({ state: "paid", refundState: "required" });
+      expect(reservation).toMatchObject({
+        reservationState: "cancelled",
+        cancellationCause: "operator",
+        dotyposReservationId: row.dotyposReservationId,
+      });
       for (const call of Object.values(dotypos)) {
         expect(call).not.toHaveBeenCalled();
       }

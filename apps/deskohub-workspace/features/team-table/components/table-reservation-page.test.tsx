@@ -20,7 +20,7 @@ const locale = "en-US";
 const today = getCurrentWorkspaceDate();
 const date = today.add({ days: 2 }).toString();
 
-const verifiedHold = (heldDate: string) => {
+const verifiedHold = (heldDate: string, seats = 6) => {
   const interval = getTableReservationInterval(heldDate, "09:00", "10:15");
   if (!interval) throw new Error("Expected a valid test interval");
   return {
@@ -30,7 +30,7 @@ const verifiedHold = (heldDate: string) => {
     },
     reservation: normalizedTableReservationOrderSchema.make({
       kind: "table",
-      seats: 6,
+      seats,
       ...interval,
       name: "Ada Lovelace",
       email: testEmailAddress("booker"),
@@ -130,7 +130,7 @@ test.each([
 );
 
 test("keeps verified guests when the slot has ended and the checkout hold can still be replaced", async () => {
-  const hold = verifiedHold(today.toString());
+  const hold = verifiedHold(today.toString(), 4);
   const now = Temporal.Instant.from(hold.reservation.endsAt).add({
     minutes: 1,
   });
@@ -152,10 +152,45 @@ test("keeps verified guests when the slot has ended and the checkout hold can st
   if (content.kind !== "form") throw new Error("Expected a booking form");
   expect(content.form.initialValues).toMatchObject({
     date: today.toString(),
+    seats: 4,
     startTime: "",
     endTime: "",
   });
   expect(content.form.checkoutSessionId).toEqual(hold.checkoutSessionId);
   expect(content.form.replacementToken).toBe(hold.replacementToken);
   expect(content.form.checkoutOfficeSelection).toEqual(hold.officeSelection);
+});
+
+test("keeps all three held seats on a four-seat table", async () => {
+  const preloads = recordReservationPagePreloads();
+  const hold = verifiedHold(date, 3);
+  const content = await Effect.runPromise(
+    tableReservationPage
+      .loadContent({
+        checkoutAccount: { status: "signed-out" },
+        locale,
+        pageData: [4],
+        searchParams: {},
+        restoredReservation: {
+          ...hold,
+          officeSelection: {
+            kind: "people",
+            people: {
+              contactAttends: true,
+              invitees: [testEmailAddress("guest")],
+            },
+          },
+        },
+      })
+      .pipe(Effect.provide(preloads.layer))
+  );
+  if (content.kind !== "form") throw new Error("Expected a booking form");
+  expect(content.form.initialValues).toMatchObject({
+    seats: 3,
+    startTime: "09:00",
+    endTime: "10:15",
+  });
+  expect(preloads.advertisedPriceRequests[0]?.[0]?.reservation).toMatchObject({
+    details: { seats: 3 },
+  });
 });

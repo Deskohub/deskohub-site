@@ -657,7 +657,8 @@ const makeSavedCardService = Effect.gen(function* () {
           const enrollment = scheduled
             ? { scheduledContractEnrollment: scheduled }
             : {
-                contractEnrollment: {
+                contract: {
+                  action: "CONTRACT_CREATION" as const,
                   customerReference,
                   contractId,
                   contractType: "CIT" as const,

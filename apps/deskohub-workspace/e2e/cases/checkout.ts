@@ -48,6 +48,7 @@ import {
 import {
   getOrderStatusPageUrl,
   type HostedPaymentPage,
+  submitPaymentAndWaitForHostedPage,
   submitPaymentWithConnectionFallback,
   submitReservationForPayPage,
 } from "../checkout/payment";
@@ -409,6 +410,7 @@ export const completeHostedCheckoutPayment = (
       "hosted checkout payment",
       Effect.gen(function* () {
         const { config, runStep } = options;
+        const savedCardPayment = options.data.savedCard === true;
         const paymentProvider = initialE2EPaymentProvider(
           config.paymentProvider
         );
@@ -418,6 +420,7 @@ export const completeHostedCheckoutPayment = (
           paymentProvider
         );
         if (first.kind === "completed") return first.row;
+        if (savedCardPayment) return yield* first.error;
 
         const restarted = yield* (steps.restart ?? runStep)({
           execute: first.checkout.restart(first),
@@ -479,6 +482,7 @@ const runHostedPaymentAttempt = (
           state.checkoutRow = value;
         },
         paymentProvider: checkout.provider,
+        savedCard: options.data.savedCard,
         timeoutMs: config.timeouts.browserAction,
       }),
       id: stepId("read-provider-session-row"),
@@ -542,11 +546,17 @@ const openHostedCheckout = (
 ): Effect.Effect<OpenedHostedCheckout, WorkspaceE2EError, E2EDatabase> => {
   const { config, data, openSession, outcome } = options;
   return Effect.flatMap(openSession, (browser) => {
-    const launch = submitPaymentWithConnectionFallback(options.orderId, {
-      config,
-      paymentProvider,
-      session: browser,
-    });
+    const launch = data.savedCard
+      ? submitPaymentAndWaitForHostedPage({
+          config,
+          paymentProvider,
+          session: browser,
+        })
+      : submitPaymentWithConnectionFallback(options.orderId, {
+          config,
+          paymentProvider,
+          session: browser,
+        });
     return config.paymentProvider === "fallback" && suffix === "-retry"
       ? observeNexiHostedNavigation(browser, launch)
       : launch;

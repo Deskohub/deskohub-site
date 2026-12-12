@@ -68,6 +68,12 @@ import {
   requireWithinReadLimit,
 } from "../../../shared/backend/read-limit";
 import { newestPaymentAttemptIdOf } from "../../checkout/backend/newest-payment-attempt";
+import {
+  type LatePaymentRecoveryProcessingError,
+  type LatePaymentRecoveryRepositoryError,
+  lockRecoveriesForCancellation,
+  refundRecoveriesForCancellation,
+} from "../../checkout/backend/repositories/late-payment-recovery.repository";
 import type { DiscountClaimError } from "../../discounts/errors";
 import { PromotionClaims } from "../../discounts/promotion-claims";
 import {
@@ -481,6 +487,11 @@ export interface IWorkspaceReservationRepository {
   ) => ReturnType<
     IWorkspaceReservationRepository["claimRequestedCancellation"]
   >;
+  /**
+   * An operator's claim also settles the reservation's pending late-payment
+   * recoveries as refunds, and fails with `LatePaymentRecoveryProcessingError`
+   * while a recovery run holds one.
+   */
   readonly claimRequestedCancellation: (input: {
     readonly id: WorkspaceReservationId;
     readonly expectedDotyposReservationId?: DotyposReservationId;
@@ -495,6 +506,8 @@ export interface IWorkspaceReservationRepository {
     WorkspaceReservation | null,
     | DiscountClaimError
     | EffectDrizzleQueryError
+    | LatePaymentRecoveryProcessingError
+    | LatePaymentRecoveryRepositoryError
     | SqlError.SqlError
     | WorkspaceReservationDetailsMalformedError
     | WorkspaceReservationStateError
@@ -844,6 +857,21 @@ const carriesExpectedHold = (expected: ExpectedReservationHold | undefined) =>
   );
 
 /**
+ * The cause a requested cancellation claim records. An operator's claim
+ * records the operator even when it resumes a failed or stalled release, so
+ * the cancellation stands against a late payment; only a customer's withdrawal
+ * it resumes keeps that cause. A withdrawal resuming another claim keeps the
+ * cause that claim recorded (null when unknown).
+ */
+const claimedCancellationCause = (input: RequestedCancellationClaim) => {
+  if (input.entryPackWithdrawal) return "customer_withdrawal" as const;
+  if (input.cause === "operator") {
+    return sql`case when ${workspaceReservations.cancellationCause} = 'customer_withdrawal' then ${workspaceReservations.cancellationCause} else ${input.cause} end`;
+  }
+  return sql`case when ${workspaceReservations.reservationState} in ('held', 'hold_expired', 'confirmed') then ${input.cause} else ${workspaceReservations.cancellationCause} end`;
+};
+
+/**
  * Moves the reservation to `cancelling` from a cancellable state or a stale
  * cancellation, cancelling its pending payment when the claim forces that.
  */
@@ -881,12 +909,8 @@ const recordRequestedCancellationClaim = Effect.fnUntraced(function* (
     .update(workspaceReservations)
     .set({
       reservationState: "cancelling",
-      // A requested cancellation is never the checkout's to retry. A
-      // cancellation another claim started, now resumed, keeps the cause that
-      // claim recorded (null when unknown).
-      cancellationCause: input.entryPackWithdrawal
-        ? "customer_withdrawal"
-        : sql`case when ${workspaceReservations.reservationState} in ('held', 'hold_expired', 'confirmed') then ${input.cause} else ${workspaceReservations.cancellationCause} end`,
+      // A requested cancellation is never the checkout's to retry.
+      cancellationCause: claimedCancellationCause(input),
       ...(input.pendingPaymentCancellation && {
         paymentState: "cancelled" as const,
         failureCode: input.pendingPaymentCancellation.failureCode,
@@ -1179,9 +1203,16 @@ export class WorkspaceReservationRepository extends Context.Service<
         const claim = transaction(
           Effect.gen(function* () {
             const now = Temporal.Now.instant();
-            if (input.pendingPaymentCancellation) {
+            const operatorCancellation = input.cause === "operator";
+            if (input.pendingPaymentCancellation || operatorCancellation) {
               yield* lockReferralClaimRelease(input.id);
             }
+            // An operator's cancellation stands against a late payment: it
+            // refunds the pending recoveries and waits for one a run holds.
+            // Their rows lock before the reservation's, as settlement's do.
+            const pendingRecoveries = operatorCancellation
+              ? yield* lockRecoveriesForCancellation(input.id)
+              : [];
             const [grant] = yield* lockAccessGrantOfReservation(input.id);
             let beforeState:
               | WorkspaceReservation["reservationState"]
@@ -1221,6 +1252,10 @@ export class WorkspaceReservationRepository extends Context.Service<
                 input.entryPackWithdrawal !== undefined
               );
             }
+            const settledRecoveries = pendingRecoveries.length > 0;
+            if (settledRecoveries) {
+              yield* refundRecoveriesForCancellation(pendingRecoveries, now);
+            }
 
             if (grant && isLiveAccessGrantState(grant.state)) {
               yield* expireAccessGrant(grant.id, now);
@@ -1253,7 +1288,22 @@ export class WorkspaceReservationRepository extends Context.Service<
                   );
               }
             }
-            return yield* decodeWorkspaceReservation(claimed);
+            if (!settledRecoveries) {
+              return yield* decodeWorkspaceReservation(claimed);
+            }
+            // A refund settled on the active attempt records the payment on
+            // the claimed row, so return the row as it now stands.
+            const [current] = yield* db
+              .select()
+              .from(workspaceReservations)
+              .where(eq(workspaceReservations.id, claimed.id))
+              .limit(1);
+            if (!current) {
+              return yield* Effect.die(
+                "The claimed reservation disappeared inside its claim."
+              );
+            }
+            return yield* decodeWorkspaceReservation(current);
           })
         );
         return yield* claim;

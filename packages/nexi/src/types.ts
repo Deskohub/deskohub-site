@@ -372,8 +372,9 @@ export interface DeactivateNexiContractInput {
   readonly correlationId: NexiCorrelationId;
 }
 
-/** A customer-initiated contract to create during a hosted payment session. */
-export interface NexiContractEnrollment {
+/** A customer-initiated card contract for a hosted verification or payment. */
+export interface NexiHostedCardContract {
+  readonly action: "CONTRACT_CREATION" | "SUBSEQUENT_PAYMENT";
   /**
    * The customer Nexi lists the contract under: the reference the caller
    * passes to `listCustomerContracts`. It overrides `customer.id`.
@@ -407,11 +408,8 @@ export interface CreateHostedPaymentPageInput {
   readonly cancelUrl: string;
   readonly notificationUrl: string;
   readonly customer?: HostedPaymentCustomer;
-  /**
-   * Creates this contract during the session, which then uses action type
-   * VERIFY with a CONTRACT_CREATION recurrence.
-   */
-  readonly contractEnrollment?: NexiContractEnrollment;
+  /** Verify a new card or pay with one the customer explicitly selected. */
+  readonly contract?: NexiHostedCardContract;
   /** Creates an MIT_SCHEDULED contract during a paid hosted payment. */
   readonly scheduledContractEnrollment?: NexiScheduledContractEnrollment;
 }

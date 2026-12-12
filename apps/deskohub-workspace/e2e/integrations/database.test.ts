@@ -176,6 +176,25 @@ test("connects the E2E database to the unpooled preview datasource URL", async (
   }
 });
 
+test("only a saved Nexi card must omit the hosted URL while retaining settlement credentials", () => {
+  const saved = makeHostedCheckoutRow({ provider_redirect_url: null });
+  const missing = "provider_session_fields_missing_after_redirect";
+  expect(getProviderSessionRowDiagnosticCode(saved, true)).toBeUndefined();
+  expect(getProviderSessionRowDiagnosticCode(saved)).toBe(missing);
+  expect(
+    getProviderSessionRowDiagnosticCode(makeHostedCheckoutRow(), true)
+  ).toBe(missing);
+  expect(
+    getProviderSessionRowDiagnosticCode(
+      { ...saved, security_token: null },
+      true
+    )
+  ).toBe(missing);
+  expect(
+    getProviderSessionRowDiagnosticCode({ ...saved, provider: "mock" }, true)
+  ).toBe(missing);
+});
+
 test("classifies provider session rows after the hosted redirect barrier", () => {
   expect(getProviderSessionRowDiagnosticCode(undefined)).toBe(
     "provider_session_reservation_missing_after_redirect"

@@ -18,6 +18,7 @@ const submitReservationAction = defineWorkspaceAction(
     operation: "checkout.submit-reservation",
     deadline: checkoutSubmitDeadline,
     schema: submitReservationSchema,
+    logInput: false,
   },
   (input) =>
     withReservationSubmitVerification(

@@ -598,6 +598,7 @@
   "administrationReservationCancellationErrorDetailsUnavailable": "Не вдалося завантажити актуальні подробиці бронювання.",
   "administrationReservationCancellationErrorDotyposFailed": "Не вдалося скасувати бронювання в Dotypos.",
   "administrationReservationCancellationErrorInvalidState": "Бронювання не можна скасувати в його поточному стані.",
+  "administrationReservationCancellationErrorLatePaymentRecoveryInProgress": "Для цього бронювання триває відновлення після запізнілої оплати. Спробуйте ще раз після його завершення.",
   "administrationReservationCancellationErrorNotFound": "Це бронювання не знайдено.",
   "administrationReservationCancellationErrorPendingPayment": "Бронювання має незавершений платіж. Перш ніж скасувати, перевірте платіж у Nexi.",
   "administrationReservationCancellationErrorRecordFailed": "Не вдалося зареєструвати завершене скасування.",

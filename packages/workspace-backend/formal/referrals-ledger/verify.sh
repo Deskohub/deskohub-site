@@ -37,9 +37,9 @@ run_tlc() {
     -config "$1" -metadir "states-${1%.cfg}" ReferralsLedger.tla
 }
 
-# Rules the code at the sync commit breaks. Each must still break the
-# faithful model, and every other rule must hold on it.
-findings=(NoInvitationAdmittedAcrossCycle)
+# Rules the code at the sync commit breaks. Keep the faithful model in sync
+# with this set, and make every deliberate fault break its rule.
+findings=()
 is_finding() {
   local finding
   for finding in "${findings[@]}"; do

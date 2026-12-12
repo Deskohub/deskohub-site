@@ -16,13 +16,16 @@
  * failure stops the production build, including a request the CLI couldn't
  * send for a reason its output doesn't name.
  */
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Console, Data, Effect, Match, Schedule } from "effect";
 import { runStandaloneWorkspaceEffect } from "@/shared/backend/standalone-workspace-effect";
 import { resolveDeploymentIdentity } from "@/shared/deployment/deployment-identity";
 import { selectDeploymentStageSetting } from "@/shared/deployment/deployment-stage-setting.js";
+import {
+  deletePublicSourceMaps,
+  type SourceMapCleanupFailed,
+} from "./delete-public-source-maps";
 import { runCommand } from "./shared/command";
 import {
   describeSourceMapUploadFailure,
@@ -55,13 +58,6 @@ const attemptTimeoutMs = 10 * 60_000;
 class SourceMapUploadFailed extends Data.TaggedError(
   "SourceMapUploadFailed"
 )<SourceMapUploadFailure> {}
-
-class SourceMapCleanupFailed extends Data.TaggedError(
-  "SourceMapCleanupFailed"
-)<{
-  readonly message: string;
-  readonly cause: unknown;
-}> {}
 
 const requireVariable = (
   env: Readonly<Record<string, string | undefined>>,
@@ -139,27 +135,6 @@ const processSourceMaps = ({
       )
     )
   );
-
-/**
- * Deletes the browser source maps the CLI would have deleted after uploading,
- * so the deployment doesn't serve them. Server maps never reach the browser.
- */
-const deletePublicSourceMaps = (distDir: string) =>
-  Effect.tryPromise({
-    try: async () => {
-      const staticDir = join(distDir, "static");
-      const maps = await Array.fromAsync(
-        new Bun.Glob("**/*.map").scan({ cwd: staticDir, onlyFiles: true })
-      );
-      await Promise.all(maps.map((map) => rm(join(staticDir, map))));
-      return maps.length;
-    },
-    catch: (cause) =>
-      new SourceMapCleanupFailed({
-        message: "The public source maps could not be deleted",
-        cause,
-      }),
-  });
 
 const skipUpload = ({
   failure,

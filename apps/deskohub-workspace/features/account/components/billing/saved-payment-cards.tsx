@@ -1,6 +1,5 @@
 "use client";
 
-import type { NexiPaymentCircuit } from "@deskohub/nexi";
 import {
   AlertCircle,
   CheckCircle2,
@@ -10,14 +9,12 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { Suspense, use, useEffect, useId, useState } from "react";
 import {
-  type ReactNode,
-  Suspense,
-  use,
-  useEffect,
-  useId,
-  useState,
-} from "react";
+  SavedCardBrandBadge,
+  savedCardCircuitName,
+  savedCardLabel,
+} from "@/features/account/components/saved-card-display";
 import type {
   CustomerSavedCards,
   SavedCardView,
@@ -389,7 +386,7 @@ function SavedCardRow({
       className="flex min-w-0 items-center gap-2 py-3 pr-1 pl-3 transition-colors hover:bg-surface-mist/50 @xl:gap-4 @xl:px-4 @xl:py-3.5"
       data-slot="saved-card"
     >
-      <CardBrandBadge circuit={card.circuit} />
+      <SavedCardBrandBadge circuit={card.circuit} />
       {hasCircuitAndSuffix ? (
         <p className="min-w-0 flex-1" id={labelId}>
           <span className="sr-only">{savedCardLabel(card, locale)}</span>
@@ -398,7 +395,7 @@ function SavedCardRow({
             className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5"
           >
             <span className="min-w-0 break-words text-sm font-semibold text-navy-blue">
-              {circuitName(card.circuit ?? "")}
+              {savedCardCircuitName(card.circuit ?? "")}
             </span>
             <span className="shrink-0 text-sm font-medium tabular-nums tracking-wider text-navy-blue/60">
               •••• {card.suffix}
@@ -431,102 +428,6 @@ function SavedCardRow({
         </span>
       </Button>
     </li>
-  );
-}
-
-const cardBrandBadges = new Map<
-  string,
-  { readonly className: string; readonly content: ReactNode }
->(
-  Object.entries({
-    AMEX: {
-      className:
-        "border-nexi/20 bg-nexi/10 font-extrabold tracking-tight text-nexi",
-      content: <span className="text-account-2xs @xl:text-xs">AMEX</span>,
-    },
-    APPLE_PAY: {
-      className:
-        "border-navy-blue/20 bg-navy-blue font-semibold tracking-tight text-white",
-      content: <span className="text-account-2xs @xl:text-xs">Pay</span>,
-    },
-    BANCOMAT_PAY: {
-      className:
-        "border-navy-blue/15 bg-surface-mist font-bold tracking-tight text-navy-blue",
-      content: <span className="text-account-2xs @xl:text-xs">BPAY</span>,
-    },
-    DINERS: {
-      className:
-        "border-navy-blue/15 bg-surface-mist font-bold tracking-tight text-navy-blue",
-      content: <span className="text-account-2xs @xl:text-xs">DC</span>,
-    },
-    GOOGLE_PAY: {
-      className:
-        "border-line bg-white font-semibold tracking-tight text-navy-blue",
-      content: <span className="text-account-2xs @xl:text-xs">GPay</span>,
-    },
-    MAESTRO: {
-      className: "border-line bg-white",
-      content: (
-        <svg
-          aria-hidden="true"
-          className="h-4 w-6 @xl:h-5 @xl:w-7"
-          viewBox="0 0 28 18"
-        >
-          <circle className="fill-burned-orange" cx="10.5" cy="9" r="6.5" />
-          <circle
-            className="fill-navy-blue opacity-85"
-            cx="17.5"
-            cy="9"
-            r="6.5"
-          />
-        </svg>
-      ),
-    },
-    MC: {
-      className: "border-line bg-white",
-      content: (
-        <svg
-          aria-hidden="true"
-          className="h-4 w-6 @xl:h-5 @xl:w-7"
-          viewBox="0 0 28 18"
-        >
-          <circle className="fill-burned-orange" cx="10.5" cy="9" r="6.5" />
-          <circle
-            className="fill-sunset-yellow opacity-90"
-            cx="17.5"
-            cy="9"
-            r="6.5"
-          />
-        </svg>
-      ),
-    },
-    VISA: {
-      className:
-        "border-navy-blue/15 bg-navy-blue/6 font-extrabold italic tracking-tight text-navy-blue",
-      content: <span className="text-account-2xs @xl:text-xs">VISA</span>,
-    },
-  } satisfies Record<
-    NexiPaymentCircuit,
-    { readonly className: string; readonly content: ReactNode }
-  >)
-);
-
-/**
- * Miniature card-proportioned scheme badge with clean brand marks for known
- * Nexi circuits and a quiet card icon fallback for unknown or absent schemes.
- */
-function CardBrandBadge({ circuit }: { readonly circuit?: string }) {
-  const badge = circuit ? cardBrandBadges.get(circuit) : undefined;
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "flex h-7 w-10 shrink-0 select-none items-center justify-center rounded-lg border @xl:h-8 @xl:w-12",
-        badge?.className ?? "border-line-soft bg-surface-sand text-navy-blue/75"
-      )}
-    >
-      {badge?.content ?? <CreditCard className="size-4" />}
-    </span>
   );
 }
 
@@ -611,36 +512,6 @@ function SavedCardRemoveDialog({
     </Dialog>
   );
 }
-
-/**
- * Card scheme names by Nexi circuit code, every known code named; brand names
- * stay untranslated, and a circuit Nexi may add later keeps its code.
- */
-const circuitNames = new Map(
-  Object.entries({
-    AMEX: "American Express",
-    APPLE_PAY: "Apple Pay",
-    BANCOMAT_PAY: "Bancomat Pay",
-    DINERS: "Diners Club",
-    GOOGLE_PAY: "Google Pay",
-    MAESTRO: "Maestro",
-    MC: "Mastercard",
-    VISA: "Visa",
-  } satisfies Record<NexiPaymentCircuit, string>)
-);
-
-const circuitName = (circuit: string) => circuitNames.get(circuit) ?? circuit;
-
-const savedCardLabel = (card: SavedCardView, locale: Locale) =>
-  card.circuit && card.suffix
-    ? m.accountSavedCardDisplayWithSuffix(
-        {
-          circuit: circuitName(card.circuit),
-          suffix: card.suffix,
-        },
-        { locale }
-      )
-    : m.accountSavedCardDisplayWithoutSuffix({}, { locale });
 
 function SavedCardRowsSkeleton() {
   return (

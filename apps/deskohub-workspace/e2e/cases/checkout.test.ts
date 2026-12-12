@@ -314,6 +314,7 @@ describe("Nexi sandbox payment restart", () => {
     initialProvider = "nexi",
     restarted = true,
     fellBack = true,
+    savedCard = false,
     reuseRejectedAttempt = false,
   }: {
     readonly hostedPaymentFailures: Record<string, WorkspaceE2EError>;
@@ -321,6 +322,7 @@ describe("Nexi sandbox payment restart", () => {
     readonly initialProvider?: "nexi" | "mock";
     readonly restarted?: boolean;
     readonly fellBack?: boolean;
+    readonly savedCard?: boolean;
     readonly reuseRejectedAttempt?: boolean;
   }) => {
     const hostedPaymentPermit = makeWorkspaceE2EHostedPaymentPermitRecorder();
@@ -341,7 +343,10 @@ describe("Nexi sandbox payment restart", () => {
       ...makeTestE2EConfig("https://workspace.example.test"),
       paymentProvider: mode,
     };
-    const data = makeCoworkCheckoutData(config.baseUrl, "2099-09-01");
+    const data = {
+      ...makeCoworkCheckoutData(config.baseUrl, "2099-09-01"),
+      ...(savedCard && { savedCard: true as const }),
+    };
     const result = Effect.runPromiseExit(
       completeHostedCheckoutPayment(
         {
@@ -389,6 +394,17 @@ describe("Nexi sandbox payment restart", () => {
 
   const failureOf = (exit: Exit.Exit<CheckoutRow, WorkspaceE2EError>) =>
     Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined;
+
+  test("a saved-card rejection fails without a new card or mock fallback", async () => {
+    const rejection = sandboxRejection();
+    const { result, stepIds } = payWithSteps({
+      hostedPaymentFailures: { "complete-hosted-payment": rejection },
+      mode: "fallback",
+      savedCard: true,
+    });
+    expect(failureOf(await result)).toEqual(Option.some(rejection));
+    expect(stepIds.at(-1)).toBe("complete-hosted-payment");
+  });
 
   test("restarts a card-data rejection once and continues with the fresh attempt", async () => {
     const { result, stepIds, stepsOutsidePermit } = payWithSteps({
