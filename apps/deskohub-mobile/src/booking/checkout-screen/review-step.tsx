@@ -195,13 +195,7 @@ export function ReviewStep({
                 locale={locale}
               />
               {Option.isSome(view.people) && (
-                <ReviewPeopleCard
-                  people={view.people.value}
-                  locale={locale}
-                  tableSeats={
-                    selection.family === "table" ? selection.seats : 0
-                  }
-                />
+                <ReviewPeopleCard people={view.people.value} locale={locale} />
               )}
             </View>
             <View style={split && checkoutTrackStyles.track}>
@@ -382,10 +376,8 @@ function BookingCard({
 function ReviewPeopleCard({
   people,
   locale,
-  tableSeats,
-}: Locale & { readonly people: ReviewPeople; readonly tableSeats: number }) {
-  const unemailed =
-    tableSeats - people.invitees.length - Number(Option.isSome(people.contact));
+}: Locale & { readonly people: ReviewPeople }) {
+  const { unemailed } = people;
   const contact = Option.getOrUndefined(people.contact);
   return (
     <>

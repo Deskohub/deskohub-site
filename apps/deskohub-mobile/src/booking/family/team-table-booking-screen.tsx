@@ -64,6 +64,7 @@ import { chooseStyles, useChooseTracks } from "./choose-layout";
 import { officeContactOf } from "./office-booking-model";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
+import { teamTableBlocker } from "./team-table-booking-model";
 import { teamTableCapacities } from "./team-table-offerings";
 import { TeamTablePeopleList } from "./team-table-people-list";
 import { TeamTableTimeField } from "./team-table-time-field";
@@ -276,23 +277,7 @@ function TeamTableSelectionStep({
   const name = initialOffering.name;
   const tracks = useChooseTracks(2);
   const dateLabel = m.booking_date_heading({}, { locale });
-  const checkingTimes =
-    model.starts.length > 0 && model.selection === undefined;
-  let reason: string | undefined;
-  if (!model.hasAttendee) {
-    reason = m.booking_team_table_min_people({}, { locale });
-  } else if (Array.from(invitations.errors.values()).includes("duplicate")) {
-    reason = m.reservations_table_invitee_duplicate({}, { locale });
-  } else if (!invitations.valid) {
-    reason =
-      invitations.errors.size > 0
-        ? m.booking_office_person_email_invalid({}, { locale })
-        : m.booking_team_table_recipient_required({}, { locale });
-  } else if (!model.withinCapacity) {
-    reason = m.booking_team_table_people_over_capacity({}, { locale });
-  } else if (checkingTimes) {
-    reason = m.booking_team_table_times_unavailable({}, { locale });
-  }
+  const reason = teamTableBlocker(model, invitations, locale);
   const bar = selectionBar({
     from: { title: name },
     selection,

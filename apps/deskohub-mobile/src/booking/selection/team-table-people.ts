@@ -1,4 +1,4 @@
-import { isEmailAddress } from "../../auth/email-address";
+import isEmail from "validator/lib/isEmail.js";
 import type { OfficePeople } from "./office-people";
 
 export interface TableGuest {
@@ -52,7 +52,7 @@ export const tableInvitations = (
       continue;
     }
     const email = address(guest.email);
-    if (!isEmailAddress(email)) errors.set(guest.id, "invalid");
+    if (!isEmail(guest.email.trim())) errors.set(guest.id, "invalid");
     else if (seen.has(email)) errors.set(guest.id, "duplicate");
     else {
       seen.add(email);

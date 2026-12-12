@@ -473,12 +473,17 @@ test("Team Table keeps a guest seat, omits their typed address and explains acce
   const note = m.booking_team_table_unemailed_note({ count: 1 }, language);
   try {
     await showTeamTable(checkout);
-    await fill(guestEmail(1), "invalid");
+    const malformed = `bad..${testEmailAddress("guest")}`;
+    await fill(guestEmail(1), malformed);
     expect(button(next)?.disabled).toBe(true);
     await press(toggle);
     expect(field(guestEmail(1))).toBeNull();
     await press(toggle);
-    expect(field(guestEmail(1))?.value).toBe("invalid");
+    expect(field(guestEmail(1))?.value).toBe(malformed);
+    expect(button(next)?.disabled).toBe(true);
+    expect(root.container().textContent).toContain(
+      m.booking_office_person_email_invalid({}, language)
+    );
     await fill(guestEmail(1), testEmailAddress("excluded"));
     await press(toggle);
     await press(next);
