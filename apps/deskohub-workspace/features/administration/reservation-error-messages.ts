@@ -18,6 +18,8 @@ const cancellationErrorMessages = {
     m.administrationReservationCancellationErrorDeliveryInProgress,
   confirmation_in_progress:
     m.administrationReservationCancellationErrorConfirmationInProgress,
+  late_payment_recovery_in_progress:
+    m.administrationReservationCancellationErrorLatePaymentRecoveryInProgress,
   invalid_state: m.administrationReservationCancellationErrorInvalidState,
   cancelled_in_dotypos:
     m.administrationReservationCancellationErrorCancelledInDotypos,

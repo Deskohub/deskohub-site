@@ -8,9 +8,17 @@ import {
   DotyposService,
   DotyposUnavailable,
 } from "@deskohub/dotypos";
+import { NexiOrderIdSchema } from "@deskohub/nexi";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
+import {
+  latePaymentRecoveries,
+  paymentAttempts,
+  type ReservationCancellationCause,
+  workspaceReservations,
+} from "@/db/schema";
 import { accountingSnapshotKeyIdSchema } from "@/features/accounting/accounting-document-snapshot";
 import { AccountingSnapshotKeyError } from "@/features/accounting/backend/accounting-snapshot-key.service";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
@@ -23,10 +31,15 @@ import { CurrentAdministrationAction } from "@/features/admin-cli/administration
 import { PaidFulfillmentQueueService } from "@/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { WorkspaceReservationEmailService } from "@/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { FioPaymentSettlementRepository } from "@/features/checkout/backend/repositories/fio-payment-settlement.repository";
+import { latePaymentAfterAdministrationCancellationFailureCode } from "@/features/checkout/backend/repositories/late-payment-recovery.repository";
+import { paymentAttemptIdSchema } from "@/features/checkout/checkout-identifiers";
 import { startReservationAudit } from "@/features/reservation/backend/reservation-audit";
 import { WorkspaceReservationService } from "@/features/reservation/backend/workspace-reservation.service";
 import { workspaceReservationDetailsFixture } from "@/features/reservation/backend/workspace-reservation.test-utils";
 import type { WorkspaceReservationId } from "@/features/reservation/persistence-contracts";
+import { standaloneReservationOrderId } from "@/features/reservation/reservation-order-id.test-utils";
+import { requireValue } from "@/shared/testing/require-value.test-utils";
+import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
@@ -1146,5 +1159,269 @@ describe.skipIf(!testDatabase)(
       expect(retry.delivered).toHaveBeenCalledTimes(1);
       await expectReplacement(reservation.id, invoice);
     });
+  }
+);
+
+describe.skipIf(!testDatabase)(
+  "Reservation cancellation against late-payment recovery on disposable Postgres",
+  () => {
+    const db = () => requireTestDatabase(testDatabase).db;
+
+    /** A cancellation another claim started that Dotypos refused or that stalled. */
+    type StoppedRelease = {
+      readonly state: "cancellation_failed" | "cancelling";
+      readonly cause: ReservationCancellationCause;
+    };
+
+    /**
+     * A reservation whose card payment arrived after its payment window
+     * expired, with that payment's recovery in the given state. The
+     * reservation is held unless `release` names a release that stopped short.
+     */
+    const insertLatePayment = async (
+      recovery: {
+        readonly state: "pending" | "processing";
+        readonly claimedAt?: Temporal.Instant;
+      },
+      release?: StoppedRelease
+    ) => {
+      const reservation = await Effect.runPromise(
+        workspaceFixtures(db()).reservation(
+          release
+            ? {
+                stage: { reservation: release.state, payment: "expired" },
+                overrides: {
+                  cancellationCause: release.cause,
+                  updatedAt: Temporal.Now.instant().subtract({ hours: 1 }),
+                },
+              }
+            : {
+                stage: { reservation: "held", payment: "expired" },
+                overrides: {
+                  reservationHoldExpiresAt: Temporal.Now.instant().add({
+                    minutes: 30,
+                  }),
+                },
+              }
+        )
+      );
+      const paymentAttemptId = paymentAttemptIdSchema.make(
+        `late-${crypto.randomUUID()}`
+      );
+      await Effect.runPromise(
+        db()
+          .insert(paymentAttempts)
+          .values({
+            id: paymentAttemptId,
+            orderId: standaloneReservationOrderId(reservation.id),
+            workspaceReservationId: reservation.id,
+            provider: "nexi",
+            providerOrderId: NexiOrderIdSchema.make(
+              `order-${paymentAttemptId}`
+            ),
+            state: "expired",
+            failureCode: "payment_abandoned_after_provider_cutoff",
+            amountValue: 29_000,
+            amountExponent: 2,
+            currency: "CZK",
+          })
+      );
+      await Effect.runPromise(
+        db()
+          .update(workspaceReservations)
+          .set({ activePaymentAttemptId: paymentAttemptId })
+          .where(eq(workspaceReservations.id, reservation.id))
+      );
+      await Effect.runPromise(
+        db()
+          .insert(latePaymentRecoveries)
+          .values({
+            paymentAttemptId,
+            workspaceReservationId: reservation.id,
+            providerStatus: "EXECUTED",
+            state: recovery.state,
+            originalDotyposReservationId: requireValue(
+              reservation.dotyposReservationId,
+              "held reservation's Dotypos ID"
+            ),
+            verifiedPaidAt: Temporal.Now.instant(),
+            claimedAt: recovery.claimedAt ?? null,
+          })
+      );
+      return { reservationId: reservation.id, paymentAttemptId };
+    };
+
+    const readLatePayment = async (input: {
+      readonly reservationId: WorkspaceReservationId;
+      readonly paymentAttemptId: string;
+    }) => {
+      const [reservation] = await Effect.runPromise(
+        db()
+          .select()
+          .from(workspaceReservations)
+          .where(eq(workspaceReservations.id, input.reservationId))
+      );
+      const [attempt] = await Effect.runPromise(
+        db()
+          .select()
+          .from(paymentAttempts)
+          .where(eq(paymentAttempts.id, input.paymentAttemptId))
+      );
+      const [recovery] = await Effect.runPromise(
+        db()
+          .select()
+          .from(latePaymentRecoveries)
+          .where(
+            eq(latePaymentRecoveries.paymentAttemptId, input.paymentAttemptId)
+          )
+      );
+      return {
+        reservation: requireValue(reservation, "reservation"),
+        attempt: requireValue(attempt, "late payment attempt"),
+        recovery: requireValue(recovery, "late-payment recovery"),
+      };
+    };
+
+    const expectUntouched = async (
+      order: Awaited<ReturnType<typeof insertLatePayment>>,
+      recoveryState: "pending" | "processing"
+    ) => {
+      const after = await readLatePayment(order);
+      expect(after.reservation).toMatchObject({
+        reservationState: "held",
+        cancellationCause: null,
+        paymentState: "expired",
+      });
+      expect(after.attempt).toMatchObject({
+        state: "expired",
+        refundState: "not_required",
+      });
+      expect(after.recovery).toMatchObject({
+        state: recoveryState,
+        completedAt: null,
+      });
+    };
+
+    test("a cancellation without force refunds a pending late-payment recovery in its claim", async () => {
+      const order = await insertLatePayment({ state: "pending" });
+      let duringProviderCancel:
+        | Awaited<ReturnType<typeof readLatePayment>>
+        | undefined;
+      const { cancel, cancelReservation } = makeCancellation({
+        duringProviderCancel: Effect.promise(async () => {
+          duringProviderCancel = await readLatePayment(order);
+        }),
+      });
+
+      expect(
+        await cancel(await cancellationInput(order.reservationId))
+      ).toMatchObject({ outcome: "cancelled" });
+
+      // The claim had committed the refund before Dotypos was asked to cancel.
+      expect(duringProviderCancel?.recovery.state).toBe("refund_required");
+      expect(cancelReservation).toHaveBeenCalledTimes(1);
+      const after = await readLatePayment(order);
+      expect(after.recovery).toMatchObject({
+        state: "refund_required",
+        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        recoveredDotyposReservationId: null,
+      });
+      expect(after.recovery.completedAt).not.toBeNull();
+      expect(after.attempt).toMatchObject({
+        state: "paid",
+        refundState: "required",
+      });
+      expect(after.reservation).toMatchObject({
+        reservationState: "cancelled",
+        cancellationCause: "operator",
+        paymentState: "paid",
+      });
+    });
+
+    test.each([
+      [
+        "a hold release Dotypos refused",
+        { state: "cancellation_failed", cause: "hold_expired" },
+      ],
+      [
+        "a superseded checkout's stalled cancellation",
+        { state: "cancelling", cause: "checkout_superseded" },
+      ],
+    ] as const)(
+      "an operator who cancels %s records the cancellation as theirs and refunds the late payment",
+      async (_, release) => {
+        const order = await insertLatePayment({ state: "pending" }, release);
+        const { cancel, cancelReservation } = makeCancellation();
+
+        expect(
+          await cancel(await cancellationInput(order.reservationId))
+        ).toMatchObject({ outcome: "cancelled" });
+
+        expect(cancelReservation).toHaveBeenCalledTimes(1);
+        const after = await readLatePayment(order);
+        // Recovery and payment settlement read the operator here, so a later
+        // late payment is refunded instead of booking the reservation again.
+        expect(after.reservation).toMatchObject({
+          reservationState: "cancelled",
+          cancellationCause: "operator",
+        });
+        expect(after.recovery).toMatchObject({
+          state: "refund_required",
+          failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        });
+        expect(after.attempt).toMatchObject({
+          state: "paid",
+          refundState: "required",
+        });
+      }
+    );
+
+    test("a claim that rolls back keeps the pending recovery unrefunded", async () => {
+      const order = await insertLatePayment({ state: "pending" });
+      const { cancel, cancelReservation } = makeCancellation({
+        afterClaim: Effect.die(
+          "The claim's transaction fails after the claim."
+        ),
+      });
+
+      await expect(
+        cancel(await cancellationInput(order.reservationId))
+      ).rejects.toThrow();
+
+      expect(cancelReservation).not.toHaveBeenCalled();
+      await expectUntouched(order, "pending");
+    });
+
+    test.each([
+      ["freshly", () => Temporal.Now.instant()],
+      [
+        "past its claim timeout",
+        () => Temporal.Now.instant().subtract({ hours: 24 }),
+      ],
+    ] as const)(
+      "refuses while a recovery run holds the late payment %s, with or without force",
+      async (_, claimedAt) => {
+        const order = await insertLatePayment({
+          state: "processing",
+          claimedAt: claimedAt(),
+        });
+        const { cancelFailure, cancelReservation } = makeCancellation();
+
+        for (const force of [false, true]) {
+          const failure = await cancelFailure({
+            ...(await cancellationInput(order.reservationId)),
+            force,
+          });
+          expect(failure).toMatchObject({
+            _tag: "ReservationAdministrationError",
+            code: "not_cancellable",
+            reason: "late_payment_recovery_in_progress",
+          });
+        }
+
+        expect(cancelReservation).not.toHaveBeenCalled();
+        await expectUntouched(order, "processing");
+      }
+    );
   }
 );

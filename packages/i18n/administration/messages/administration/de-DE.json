@@ -574,6 +574,7 @@
   "administrationReservationCancellationErrorDetailsUnavailable": "Die aktuellen Details der Reservierung konnten nicht geladen werden.",
   "administrationReservationCancellationErrorDotyposFailed": "Dotypos konnte die Reservierung nicht stornieren.",
   "administrationReservationCancellationErrorInvalidState": "Die Reservierung kann in ihrem aktuellen Zustand nicht storniert werden.",
+  "administrationReservationCancellationErrorLatePaymentRecoveryInProgress": "Für diese Reservierung läuft die Wiederherstellung nach verspäteter Zahlung. Versuchen Sie es nach deren Abschluss erneut.",
   "administrationReservationCancellationErrorNotFound": "Diese Reservierung wurde nicht gefunden.",
   "administrationReservationCancellationErrorPendingPayment": "Für die Reservierung läuft eine Zahlung. Prüfen Sie die Zahlung vor der Stornierung in Nexi.",
   "administrationReservationCancellationErrorRecordFailed": "Die abgeschlossene Stornierung konnte nicht erfasst werden.",

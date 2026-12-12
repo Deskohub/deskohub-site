@@ -65,6 +65,7 @@ import { ReservationFulfillment } from "../fulfillment/reservation-fulfillment.s
 import { UnpaidHoldRelease } from "../holds/unpaid-hold-release.service";
 import {
   type ILatePaymentRecoveryRepository,
+  LatePaymentRecoveryCancelledError,
   LatePaymentRecoveryRepository,
   LatePaymentRecoverySessionTakenError,
   LatePaymentRecoveryStateError,
@@ -548,6 +549,28 @@ describe("LatePaymentRecoveryService.recover settled recoveries", () => {
       reservation: {
         ...expiredHeld,
         failureCode: administrationForcedPaymentCancellationFailureCode,
+      },
+    });
+
+    expect(outcome).toBe("refund_required");
+    expect(trace).toMatchInlineSnapshot(`
+      [
+        "span latePaymentRecovery.recover",
+        "call recoveries.findByPaymentAttemptId(attempt-id)",
+        "call reservations.hasAttachedOpenSpaceMove(reservation-id)",
+        "call recoveries.claim(paymentAttemptId=attempt-id, staleProcessingBefore=<Instant>)",
+        "call reservations.findById(reservation-id)",
+        "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
+      ]
+    `);
+  });
+
+  test("refunds a payment for a reservation an operator cancelled without force", async () => {
+    const { outcome, trace } = await recover({
+      reservation: {
+        ...expiredHeld,
+        reservationState: "cancelled",
+        cancellationCause: "operator",
       },
     });
 
@@ -2087,6 +2110,30 @@ describe("LatePaymentRecoveryService.recover reservation recreation", () => {
     ).toEqual([
       "call dotypos.cancelReservation(replacement-id)",
       "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_checkout_session_taken, completedAt=<Instant>)",
+    ]);
+  });
+
+  test("cancels the replacement and refunds when an operator cancellation wins at settlement", async () => {
+    const { outcome, trace } = await recover({
+      newerReservation: [false, false],
+      completeWithReplacement: fail(
+        new LatePaymentRecoveryCancelledError({
+          paymentAttemptId: recoveryStateError.paymentAttemptId,
+          message: "An operator cancelled the reservation.",
+        })
+      ),
+    });
+
+    expect(outcome).toBe("refund_required");
+    expect(
+      trace.filter(
+        (event) =>
+          event.includes("cancelReservation(replacement-id)") ||
+          event.includes("recoveries.requireRefund")
+      )
+    ).toEqual([
+      "call dotypos.cancelReservation(replacement-id)",
+      "call recoveries.requireRefund(paymentAttemptId=attempt-id, workspaceReservationId=reservation-id, failureCode=late_payment_after_administration_cancellation, completedAt=<Instant>)",
     ]);
   });
 

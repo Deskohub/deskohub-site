@@ -586,6 +586,7 @@
   "administrationReservationCancellationErrorDetailsUnavailable": "Aktuální podrobnosti rezervace se nepodařilo načíst.",
   "administrationReservationCancellationErrorDotyposFailed": "Dotypos rezervaci nedokázal zrušit.",
   "administrationReservationCancellationErrorInvalidState": "Rezervaci v jejím aktuálním stavu nelze zrušit.",
+  "administrationReservationCancellationErrorLatePaymentRecoveryInProgress": "Probíhá obnova pozdní platby této rezervace. Zkuste to znovu po jejím dokončení.",
   "administrationReservationCancellationErrorNotFound": "Tato rezervace nebyla nalezena.",
   "administrationReservationCancellationErrorPendingPayment": "Rezervace má rozpracovanou platbu. Před zrušením zkontrolujte platbu v Nexi.",
   "administrationReservationCancellationErrorRecordFailed": "Dokončené zrušení se nepodařilo zaznamenat.",

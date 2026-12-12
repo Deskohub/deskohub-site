@@ -36,7 +36,8 @@ import {
   reserveReleasedEntryPackClaim,
 } from "../../../passes/backend/entry-pack-redemption";
 import { ReferralInvitationLedger } from "../../../referrals/referral-invitation-ledger";
-import { FioPaymentSettlementRepository } from "./fio-payment-settlement.repository";
+import { resolveFioRecoverySettlement } from "./fio-payment-settlement.repository";
+import { isOperatorCancelled } from "./payment-lifecycle.repository";
 
 /**
  * Availability and table assignment treat an unpaid hold past its deadline as
@@ -75,6 +76,33 @@ export class OriginalHoldNotReusableError extends Data.TaggedError(
   readonly message: string;
 }> {}
 
+/**
+ * A recovery run holds one of the reservation's late payments, freshly or
+ * past its claim timeout, so an operator cancellation must wait for the run
+ * to settle it.
+ */
+export class LatePaymentRecoveryProcessingError extends Data.TaggedError(
+  "LatePaymentRecoveryProcessingError"
+)<{
+  readonly workspaceReservationId: WorkspaceReservationId;
+  readonly message: string;
+}> {}
+
+/**
+ * An operator cancelled the reservation, so its late payment settles only as
+ * a refund.
+ */
+export class LatePaymentRecoveryCancelledError extends Data.TaggedError(
+  "LatePaymentRecoveryCancelledError"
+)<{
+  readonly paymentAttemptId: PaymentAttemptId;
+  readonly message: string;
+}> {}
+
+/** Why a late payment is refunded after an operator cancelled its reservation. */
+export const latePaymentAfterAdministrationCancellationFailureCode =
+  "late_payment_after_administration_cancellation";
+
 type LatePaymentProviderFacts = {
   /** Absent when the status page's provider verification found the payment. */
   readonly webhookEventId?: string;
@@ -96,10 +124,11 @@ type RecoverySettlement = RecoverySettlementInput & {
   readonly completedAt: Temporal.Instant;
 };
 
-type LatePaymentRecoveryRepositoryError =
+export type LatePaymentRecoveryRepositoryError =
   | DiscountClaimError
   | EntryPackUnavailableError
   | EffectDrizzleQueryError
+  | LatePaymentRecoveryCancelledError
   | LatePaymentRecoverySessionTakenError
   | LatePaymentRecoveryStateError
   | OriginalHoldNotReusableError
@@ -183,7 +212,6 @@ export class LatePaymentRecoveryRepository extends Context.Service<
     this,
     Effect.gen(function* () {
       const { db, transaction } = yield* WorkspaceDatabase;
-      const fioSettlements = yield* FioPaymentSettlementRepository;
 
       const findByPaymentAttemptId = Effect.fn(
         "LatePaymentRecoveryRepository.findByPaymentAttemptId"
@@ -210,64 +238,7 @@ export class LatePaymentRecoveryRepository extends Context.Service<
                 );
               }
 
-              const reservation = yield* lockSettlementReservation(input);
-              const isActiveAttempt =
-                reservation.activePaymentAttemptId === input.paymentAttemptId;
-              yield* requireSettlingAttempt(input, isActiveAttempt);
-              yield* requireSettlementHold(input, reservation);
-
-              if (input.state === "recovered") {
-                yield* requireNoNewerCheckoutReservation(input, reservation);
-                yield* ReferralInvitationLedger.ensureFirstPaid({
-                  dotyposCustomerId: reservation.dotyposCustomerId,
-                  workspaceReservationId: input.workspaceReservationId,
-                  paymentAttemptId: input.paymentAttemptId,
-                });
-              }
-
-              const provider = yield* markLatePaymentAttemptPaid(
-                input,
-                recovery
-              );
-
-              // Both recovery and payment retry take the active checkout
-              // session slot before locking the holder to readmit an entry.
-              if (isActiveAttempt)
-                yield* settleActiveReservation(input, recovery);
-
-              if (input.state === "recovered") {
-                yield* reserveReleasedEntryPackClaim(
-                  input.workspaceReservationId
-                );
-                yield* consumeEntryPackClaim(input.workspaceReservationId);
-                yield* PromotionClaims.redeem({
-                  paymentAttemptId: input.paymentAttemptId,
-                  redeemedAt: recovery.verifiedPaidAt,
-                  readmitReleased: true,
-                });
-                yield* ReferralInvitationLedger.redeem({
-                  paymentAttemptId: input.paymentAttemptId,
-                  workspaceReservationId: input.workspaceReservationId,
-                  redeemedAt: recovery.verifiedPaidAt,
-                  readmitReleased: true,
-                });
-              }
-
-              if (isActiveAttempt && input.state === "refund_required") {
-                yield* releaseReservedEntryPackClaim(
-                  input.workspaceReservationId
-                );
-              }
-
-              yield* markRecoverySettled(input, recovery);
-              if (provider === "fio" && recovery.providerOperationId) {
-                yield* fioSettlements.resolveRecovery({
-                  paymentAttemptId: input.paymentAttemptId,
-                  movementId: recovery.providerOperationId,
-                  disposition:
-                    input.state === "recovered" ? "winner" : input.state,
-                });
-              }
+              yield* settleLockedRecovery(input, recovery);
             })
           );
         }
@@ -504,7 +475,7 @@ export class LatePaymentRecoveryRepository extends Context.Service<
         ),
       } satisfies ILatePaymentRecoveryRepository;
     })
-  ).pipe(Layer.provide(FioPaymentSettlementRepository.Default));
+  );
 }
 
 /** Reads the reservation's customer, whose first-booking lock comes next. */
@@ -584,6 +555,142 @@ const lockSettlementReservation = Effect.fnUntraced(function* (
   }
   return reservation;
 });
+
+/**
+ * Settles a recovery whose row the caller locked after the first-booking
+ * lock: marks the late payment paid, records the outcome on the active
+ * attempt's reservation and resolves its Fio receipt.
+ */
+const settleLockedRecovery = Effect.fnUntraced(function* (
+  input: RecoverySettlement,
+  recovery: LatePaymentRecovery
+) {
+  const reservation = yield* lockSettlementReservation(input);
+  const isActiveAttempt =
+    reservation.activePaymentAttemptId === input.paymentAttemptId;
+  yield* requireSettlingAttempt(input, isActiveAttempt);
+  yield* requireSettlementHold(input, reservation);
+
+  if (input.state === "recovered") {
+    yield* requireNoOperatorCancellation(input, reservation);
+    yield* requireNoNewerCheckoutReservation(input, reservation);
+    yield* ReferralInvitationLedger.ensureFirstPaid({
+      dotyposCustomerId: reservation.dotyposCustomerId,
+      workspaceReservationId: input.workspaceReservationId,
+      paymentAttemptId: input.paymentAttemptId,
+    });
+  }
+
+  const provider = yield* markLatePaymentAttemptPaid(input, recovery);
+
+  // Both recovery and payment retry take the active checkout session slot
+  // before locking the holder to readmit an entry.
+  if (isActiveAttempt) yield* settleActiveReservation(input, recovery);
+
+  if (input.state === "recovered") {
+    yield* reserveReleasedEntryPackClaim(input.workspaceReservationId);
+    yield* consumeEntryPackClaim(input.workspaceReservationId);
+    yield* PromotionClaims.redeem({
+      paymentAttemptId: input.paymentAttemptId,
+      redeemedAt: recovery.verifiedPaidAt,
+      readmitReleased: true,
+    });
+    yield* ReferralInvitationLedger.redeem({
+      paymentAttemptId: input.paymentAttemptId,
+      workspaceReservationId: input.workspaceReservationId,
+      redeemedAt: recovery.verifiedPaidAt,
+      readmitReleased: true,
+    });
+  }
+
+  if (isActiveAttempt && input.state === "refund_required") {
+    yield* releaseReservedEntryPackClaim(input.workspaceReservationId);
+  }
+
+  yield* markRecoverySettled(input, recovery);
+  if (provider === "fio" && recovery.providerOperationId) {
+    yield* resolveFioRecoverySettlement({
+      paymentAttemptId: input.paymentAttemptId,
+      movementId: recovery.providerOperationId,
+      disposition: input.state === "recovered" ? "winner" : input.state,
+    });
+  }
+});
+
+/**
+ * Locks the reservation's open late-payment recoveries for an operator
+ * cancellation, in its claim transaction. The caller already holds the
+ * first-booking lock and locks the reservation row after this, the order
+ * settlement takes them in. Fails while a recovery run holds one, freshly or
+ * past its claim timeout, so the run settles it rather than the cancellation.
+ * Returns the pending recoveries for `refundRecoveriesForCancellation`.
+ */
+export const lockRecoveriesForCancellation = Effect.fnUntraced(function* (
+  workspaceReservationId: WorkspaceReservationId
+) {
+  const { db } = yield* WorkspaceTransaction;
+  const open = yield* db
+    .select()
+    .from(latePaymentRecoveries)
+    .where(
+      and(
+        eq(
+          latePaymentRecoveries.workspaceReservationId,
+          workspaceReservationId
+        ),
+        inArray(latePaymentRecoveries.state, ["pending", "processing"])
+      )
+    )
+    .orderBy(asc(latePaymentRecoveries.paymentAttemptId))
+    .for("update");
+  if (open.some((recovery) => recovery.state === "processing")) {
+    return yield* new LatePaymentRecoveryProcessingError({
+      workspaceReservationId,
+      message:
+        "A late payment for this reservation is being recovered. Try again in a few minutes.",
+    });
+  }
+  return open;
+});
+
+/**
+ * Settles the pending recoveries `lockRecoveriesForCancellation` locked as
+ * refunds, after the operator cancellation claimed their reservation in the
+ * same transaction, as a recovery run would. `completedAt` is the claim's
+ * instant, so the reservation keeps the update time the claim recorded.
+ */
+export const refundRecoveriesForCancellation = Effect.fnUntraced(function* (
+  recoveries: readonly LatePaymentRecovery[],
+  completedAt: Temporal.Instant
+) {
+  for (const recovery of recoveries) {
+    yield* settleLockedRecovery(
+      {
+        paymentAttemptId: recovery.paymentAttemptId,
+        workspaceReservationId: recovery.workspaceReservationId,
+        state: "refund_required",
+        failureCode: latePaymentAfterAdministrationCancellationFailureCode,
+        completedAt,
+      },
+      recovery
+    );
+  }
+});
+
+/** An operator's cancellation stands, so its late payment is not recovered. */
+const requireNoOperatorCancellation = (
+  input: RecoverySettlement,
+  reservation: WorkspaceReservationRow
+) =>
+  isOperatorCancelled(reservation)
+    ? Effect.fail(
+        new LatePaymentRecoveryCancelledError({
+          paymentAttemptId: input.paymentAttemptId,
+          message:
+            "An operator cancelled the reservation, so its late payment can only be refunded.",
+        })
+      )
+    : Effect.void;
 
 /** A superseded attempt can only settle as a refund. */
 const requireSettlingAttempt = (
@@ -823,7 +930,7 @@ const markRecoverySettled = Effect.fnUntraced(function* (
     .where(
       and(
         eq(latePaymentRecoveries.paymentAttemptId, input.paymentAttemptId),
-        eq(latePaymentRecoveries.state, "processing")
+        eq(latePaymentRecoveries.state, recovery.state)
       )
     );
 });
