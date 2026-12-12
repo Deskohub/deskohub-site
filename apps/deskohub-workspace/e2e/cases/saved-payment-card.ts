@@ -16,7 +16,11 @@ import { isNexiHostedPaymentUrl } from "../checkout/nexi-hosted-page";
 import { completeNexiHostedPayment } from "../checkout/nexi-hosted-payment";
 import { nexiSandboxTestCard } from "../checkout/nexi-sandbox-test-card";
 import { toReservationStep } from "../checkout/reservation-form-preparation";
-import { getConfig, getDatasourceConfig } from "../config";
+import {
+  expectsSavedPaymentMethods,
+  getConfig,
+  getDatasourceConfig,
+} from "../config";
 import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-payment-permit.service";
 import type { WorkspaceE2EEnvironment } from "../e2e-env";
 import { toWorkspaceE2EError, workspaceE2EError } from "../errors";
@@ -116,20 +120,23 @@ export const availableSavedCardDate = (
   );
 };
 
-export const expectSavedCardBilling = async (page: Page, timeout: number) => {
-  const configured = await page
-    .locator('meta[name="workspace-saved-payment-methods"]')
-    .getAttribute("content", { timeout });
-  if (configured !== "on" && configured !== "off")
-    throw new Error("Missing saved payment methods preview configuration");
+export const expectSavedCardBilling = async (
+  page: Page,
+  enabled: boolean,
+  timeout: number
+) => {
   const heading = page.getByRole("heading", {
     exact: true,
     name: m.accountBillingPaymentMethodsTitle({}, localized),
   });
-  if (configured === "off") return false;
+  if (!enabled) {
+    await expect(heading).toHaveCount(0, { timeout });
+    await expect(page.locator(addCardSelector)).toHaveCount(0, { timeout });
+    await expect(page.locator(savedCardSelector)).toHaveCount(0, { timeout });
+    return;
+  }
   await expect(heading).toBeVisible({ timeout });
   await expect(page.locator(emptyStateSelector)).toBeVisible({ timeout });
-  return true;
 };
 
 export const makeSavedPaymentCardCase = ({
@@ -267,51 +274,41 @@ export const makeSavedPaymentCardCase = ({
 
       const session = yield* openSession;
 
-      const savedPaymentMethodsEnabled = yield* runStep({
+      yield* runStep({
         execute: Effect.gen(function* () {
           yield* openPage(session, config, billingUrl, {
             timeoutMs: timeouts.browserNavigation,
           });
-          return yield* session.use(
-            "read saved payment methods availability",
-            async (page) => {
-              await page
-                .getByRole("heading", {
-                  exact: true,
-                  name: m.accountBillingDetailsTitle({}, localized),
-                })
-                .waitFor({
-                  state: "visible",
-                  timeout: timeouts.uiTransition,
-                });
-              return await expectSavedCardBilling(page, timeouts.uiTransition);
-            }
-          );
+          yield* session.use("wait for Billing details", async (page) => {
+            await page
+              .getByRole("heading", {
+                exact: true,
+                name: m.accountBillingDetailsTitle({}, localized),
+              })
+              .waitFor({
+                state: "visible",
+                timeout: timeouts.uiTransition,
+              });
+          });
         }),
         id: "open-account-billing",
         timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
       });
 
-      if (!savedPaymentMethodsEnabled) {
-        yield* runStep({
-          execute: session.use(
-            "verify saved payment methods are hidden",
-            async (page) => {
-              await expect(
-                page.getByRole("heading", {
-                  exact: true,
-                  name: m.accountBillingPaymentMethodsTitle({}, localized),
-                })
-              ).toHaveCount(0);
-              await expect(page.locator(addCardSelector)).toHaveCount(0);
-              await expect(page.locator(savedCardSelector)).toHaveCount(0);
-            }
-          ),
-          id: "verify-saved-payment-methods-hidden",
-          timeoutMs: timeouts.uiTransition,
-        });
-        return;
-      }
+      const enabled = expectsSavedPaymentMethods(
+        environment.WORKSPACE_E2E_PR_NUMBER
+      );
+      yield* runStep({
+        execute: session.use(
+          "verify saved payment methods availability",
+          (page) => expectSavedCardBilling(page, enabled, timeouts.uiTransition)
+        ),
+        id: enabled
+          ? "verify-saved-payment-methods-visible"
+          : "verify-saved-payment-methods-hidden",
+        timeoutMs: timeouts.uiTransition,
+      });
+      if (!enabled) return;
 
       yield* waitForReactHandler(session, addCardSelector, "onClick", {
         timeoutMs: timeouts.uiTransition,

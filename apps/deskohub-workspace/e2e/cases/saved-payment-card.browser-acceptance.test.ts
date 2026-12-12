@@ -12,18 +12,18 @@ test.skipIf(!(await playwrightChromiumAvailable()))(
     try {
       const page = await browser.newPage();
       const billing = "<h3>Billing details</h3>";
-      const preview = (value: string) =>
-        `<meta name="workspace-saved-payment-methods" content="${value}">${billing}`;
       await page.setContent(billing);
-      expect(await outcomeOf(expectSavedCardBilling(page, 250))).toThrow();
-      await page.setContent(preview("off"));
-      expect(await expectSavedCardBilling(page, 250)).toBe(false);
-      await page.setContent(preview("on"));
-      expect(await outcomeOf(expectSavedCardBilling(page, 250))).toThrow();
+      await expectSavedCardBilling(page, false, 250);
+      expect(
+        await outcomeOf(expectSavedCardBilling(page, true, 250))
+      ).toThrow();
       await page.setContent(
-        `${preview("on")}<h3>${m.accountBillingPaymentMethodsTitle({}, { locale: "en-US" })}</h3><div data-slot="saved-cards-empty">Empty</div>`
+        `${billing}<h3>${m.accountBillingPaymentMethodsTitle({}, { locale: "en-US" })}</h3><div data-slot="saved-cards-empty">Empty</div>`
       );
-      expect(await expectSavedCardBilling(page, 1000)).toBe(true);
+      await expectSavedCardBilling(page, true, 1000);
+      expect(
+        await outcomeOf(expectSavedCardBilling(page, false, 250))
+      ).toThrow();
     } finally {
       await browser.close();
     }
