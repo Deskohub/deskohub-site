@@ -523,6 +523,7 @@
   "passes_renewal_scope": "Stopping renewal affects future periods. You keep access for the period you paid for. Statutory withdrawal is a separate process.",
   "passes_renewal_error": "Automatic renewal couldn’t be stopped. Try again.",
   "passes_renewal_cancel_unavailable": "This automatic renewal can no longer be stopped here. If you need help, email workspace@deskohub.cz.",
+  "passes_renewal_cancel_unconfirmed": "We couldn't confirm whether automatic renewal stopped. Check the status before trying again.",
   "passes_renewal_replace_card": "Replace card",
   "passes_renewal_replaced": "Automatic renewal was replaced by your newer membership.",
   "passes_renewal_schedule_unavailable": "We couldn't load automatic renewal status. To stop automatic renewal, email workspace@deskohub.cz.",

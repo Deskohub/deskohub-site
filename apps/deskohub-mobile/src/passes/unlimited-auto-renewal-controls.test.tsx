@@ -189,6 +189,126 @@ test("the app confirms cancellation, refreshes after browser handoff, and leaves
   }
 });
 
+test("a lost cancellation response closes the obsolete dialog when status confirms it", async () => {
+  const { registry, workspace } = makeFakeCustomerData("linked");
+  workspace.autoRenewals = {
+    enrollmentAvailable: false,
+    renewalEveryDays: 30,
+    renewals: [
+      {
+        orderId: passId,
+        status: "pending",
+        nextRenewalOn: "2026-12-01",
+        amount: { value: 5200, exponent: 2, currency: "CZK" },
+        canChangeCard: true,
+        termsPath: "/en-US/terms#auto-renewal",
+      },
+    ],
+  };
+  workspace.fail("cancelUnlimitedAutoRenewal", "unreadable-answer");
+  try {
+    await render(
+      <AppLocaleProvider locale="en-US">
+        <RegistryContext.Provider value={registry}>
+          <ToastProvider>
+            <UnlimitedAutoRenewalControls passes={[pass]} />
+          </ToastProvider>
+        </RegistryContext.Provider>
+      </AppLocaleProvider>
+    );
+    await act(async () => {
+      await Effect.runPromise(
+        eventually(() =>
+          container().textContent?.includes(
+            m.passes_renewal_cancel({}, { locale: "en-US" })
+          )
+        )
+      );
+    });
+    await press(m.passes_renewal_cancel({}, { locale: "en-US" }));
+    await press(m.passes_renewal_confirm({}, { locale: "en-US" }));
+
+    await act(async () => {
+      await Effect.runPromise(
+        eventually(() =>
+          container().textContent?.includes(
+            m.passes_renewal_stopped({}, { locale: "en-US" })
+          )
+        )
+      );
+    });
+    expect(container().textContent).not.toContain(
+      m.passes_renewal_confirm_prompt({}, { locale: "en-US" })
+    );
+    expect(container().textContent).not.toContain(
+      m.passes_renewal_error({}, { locale: "en-US" })
+    );
+  } finally {
+    registry.dispose();
+  }
+});
+
+test("an unresolved cancellation closes the dialog and reports an unknown outcome", async () => {
+  const { registry, workspace } = makeFakeCustomerData("linked");
+  workspace.autoRenewals = {
+    enrollmentAvailable: false,
+    renewalEveryDays: 30,
+    renewals: [
+      {
+        orderId: passId,
+        status: "pending",
+        nextRenewalOn: "2026-12-01",
+        amount: { value: 5200, exponent: 2, currency: "CZK" },
+        canChangeCard: true,
+        termsPath: "/en-US/terms#auto-renewal",
+      },
+    ],
+  };
+  workspace.autoRenewalCancellationApplied = false;
+  workspace.fail("cancelUnlimitedAutoRenewal", "unreadable-answer");
+  try {
+    await render(
+      <AppLocaleProvider locale="en-US">
+        <RegistryContext.Provider value={registry}>
+          <ToastProvider>
+            <UnlimitedAutoRenewalControls passes={[pass]} />
+          </ToastProvider>
+        </RegistryContext.Provider>
+      </AppLocaleProvider>
+    );
+    await act(async () => {
+      await Effect.runPromise(
+        eventually(() =>
+          container().textContent?.includes(
+            m.passes_renewal_cancel({}, { locale: "en-US" })
+          )
+        )
+      );
+    });
+    await press(m.passes_renewal_cancel({}, { locale: "en-US" }));
+    await press(m.passes_renewal_confirm({}, { locale: "en-US" }));
+
+    await act(async () => {
+      await Effect.runPromise(
+        eventually(() =>
+          container().textContent?.includes(
+            m.passes_renewal_cancel_unconfirmed({}, { locale: "en-US" })
+          )
+        )
+      );
+    });
+    expect(container().textContent).not.toContain(
+      m.passes_renewal_confirm_prompt({}, { locale: "en-US" })
+    );
+    expect(container().textContent).not.toContain(
+      m.passes_renewal_error({}, { locale: "en-US" })
+    );
+    expect(container().textContent).toContain("Planned renewal on Dec 1, 2026");
+  } finally {
+    registry.dispose();
+  }
+});
+
 test("existing renewal controls remain available when pass listing and sales are closed", async () => {
   const { registry, workspace } = makeFakeCustomerData("linked");
   workspace.autoRenewals = {

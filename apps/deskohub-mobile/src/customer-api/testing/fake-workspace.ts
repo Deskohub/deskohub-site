@@ -233,6 +233,8 @@ export class FakeWorkspace {
     renewalEveryDays: 30,
     renewals: [],
   };
+  /** Whether a simulated ambiguous cancellation reached the server state. */
+  autoRenewalCancellationApplied = true;
   private readonly outcomes = new Map<EndpointName, FakeRequestOutcome[]>();
 
   constructor(data: FakeWorkspaceData = sampleWorkspaceData("linked")) {
@@ -1042,6 +1044,8 @@ const serverLayer = (workspace: FakeWorkspace) => {
               ({ orderId }) => orderId === params.orderId
             );
             if (renewal === undefined || renewal.status !== "pending")
+              return { status: "unavailable" as const };
+            if (!workspace.autoRenewalCancellationApplied)
               return { status: "unavailable" as const };
             const cancelled: CustomerUnlimitedAutoRenewal = {
               orderId: renewal.orderId,

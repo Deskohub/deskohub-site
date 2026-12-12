@@ -3,7 +3,7 @@ import type {
   CustomerLocale,
   CustomerMonitorOption,
 } from "@deskohub/workspace-customer-api";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { Atom } from "effect/reactivity";
 import type { PragueDate } from "../booking/selection/prague-date";
 import { CustomerApi } from "../customer-api/customer-api.service";
@@ -34,7 +34,7 @@ export const unlimitedAutoRenewalsAtom = Atom.family((locale: CustomerLocale) =>
   customerDataRuntime.atom(
     Effect.flatMap(passes, (api) =>
       api.getUnlimitedAutoRenewals({ query: { locale } })
-    ).pipe(customerRead({ accountRead: true }))
+    ).pipe(workspaceRead)
   )
 );
 
@@ -86,6 +86,27 @@ export const cancelUnlimitedAutoRenewalAtom = customerDataRuntime.fn(
       api.cancelUnlimitedAutoRenewal({ params: { orderId } })
     ).pipe(
       customerWrite,
+      Effect.catchTag("CustomerWriteUnconfirmed", () =>
+        Effect.flatMap(passes, (api) =>
+          api.getUnlimitedAutoRenewals({ query: { locale } }).pipe(
+            workspaceRead,
+            Effect.result,
+            Effect.map(
+              Result.match({
+                onFailure: () => ({ status: "unconfirmed" as const }),
+                onSuccess: ({ renewals }) =>
+                  renewals.some(
+                    (renewal) =>
+                      renewal.orderId === orderId &&
+                      renewal.status === "cancelled"
+                  )
+                    ? { status: "cancelled" as const }
+                    : { status: "unconfirmed" as const },
+              })
+            )
+          )
+        )
+      ),
       refreshAfterWrite(get, [unlimitedAutoRenewalsAtom(locale)])
     )
 );

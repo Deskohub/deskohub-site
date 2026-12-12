@@ -517,6 +517,7 @@
   "passes_renewal_scope": "Việc dừng gia hạn chỉ áp dụng cho các kỳ sau. Bạn vẫn có quyền sử dụng trong thời hạn đã thanh toán. Quyền rút khỏi hợp đồng theo luật được thực hiện riêng.",
   "passes_renewal_error": "Không thể dừng tự động gia hạn. Hãy thử lại.",
   "passes_renewal_cancel_unavailable": "Không thể dừng tự động gia hạn này tại đây nữa. Nếu bạn cần hỗ trợ, hãy gửi email đến workspace@deskohub.cz.",
+  "passes_renewal_cancel_unconfirmed": "Chúng tôi chưa thể xác nhận tự động gia hạn đã dừng hay chưa. Hãy kiểm tra trạng thái trước khi thử lại.",
   "passes_renewal_replace_card": "Thay thẻ",
   "passes_renewal_replaced": "Tự động gia hạn đã được thay thế bằng gói thành viên mới hơn của bạn.",
   "passes_renewal_schedule_unavailable": "Không thể tải trạng thái tự động gia hạn. Để dừng tự động gia hạn, hãy gửi email đến workspace@deskohub.cz.",

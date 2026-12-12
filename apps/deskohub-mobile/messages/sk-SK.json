@@ -535,6 +535,7 @@
   "passes_renewal_scope": "Zrušenie obnovovania sa týka budúcich období. Prístup na zaplatené obdobie ti zostáva. Zákonné odstúpenie od zmluvy sa rieši samostatne.",
   "passes_renewal_error": "Obnovovanie sa nepodarilo zrušiť. Skús to znova.",
   "passes_renewal_cancel_unavailable": "Toto automatické obnovovanie už tu nejde zrušiť. Ak potrebuješ pomôcť, napíš na workspace@deskohub.cz.",
+  "passes_renewal_cancel_unconfirmed": "Nepodarilo sa overiť, či sa automatické obnovovanie zastavilo. Pred ďalším pokusom skontroluj jeho stav.",
   "passes_renewal_replace_card": "Nahradiť kartu",
   "passes_renewal_replaced": "Automatické obnovovanie nahradilo tvoje novšie členstvo.",
   "passes_renewal_schedule_unavailable": "Stav automatického obnovovania sa nepodarilo načítať. Ak ho chceš zrušiť, napíš na workspace@deskohub.cz.",

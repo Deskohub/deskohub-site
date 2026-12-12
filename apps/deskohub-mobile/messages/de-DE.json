@@ -523,6 +523,7 @@
   "passes_renewal_scope": "Der Stopp betrifft künftige Zeiträume. Du behältst den Zugang für den bezahlten Zeitraum. Der gesetzliche Widerruf läuft separat.",
   "passes_renewal_error": "Die Verlängerung konnte nicht gestoppt werden. Versuch es erneut.",
   "passes_renewal_cancel_unavailable": "Diese automatische Verlängerung lässt sich hier nicht mehr stoppen. Wenn du Hilfe brauchst, schreib an workspace@deskohub.cz.",
+  "passes_renewal_cancel_unconfirmed": "Wir konnten nicht bestätigen, ob die automatische Verlängerung gestoppt wurde. Prüfe den Status, bevor du es erneut versuchst.",
   "passes_renewal_replace_card": "Karte ersetzen",
   "passes_renewal_replaced": "Die automatische Verlängerung wurde durch deine neuere Mitgliedschaft ersetzt.",
   "passes_renewal_schedule_unavailable": "Der Status der automatischen Verlängerung konnte nicht geladen werden. Wenn du sie stoppen möchtest, schreib an workspace@deskohub.cz.",
