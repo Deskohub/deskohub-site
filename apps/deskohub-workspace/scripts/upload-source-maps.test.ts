@@ -423,8 +423,14 @@ test("the production build cleans immutable maps after generation", async () => 
     writeFile(
       join(root, "generate.ts"),
       `
+      import { link, mkdir } from "node:fs/promises";
+      const packaged = ".next/output/static/_next/static/immutable/chunks";
+      await mkdir(packaged, { recursive: true });
       await Bun.write(".next/static/immutable/chunks/app.js.map", "{}");
+      await link(".next/static/immutable/chunks/app.js.map", packaged + "/app.js.map");
+      await Bun.write(packaged + "/adapter-only.js.map", "{}");
       await Bun.write(".next/static/immutable/chunks/app.js", "app();");
+      await link(".next/static/immutable/chunks/app.js", packaged + "/app.js");
       await Bun.write(".next/server/page.js.map", "{}");
     `
     ),
@@ -448,5 +454,10 @@ test("the production build cleans immutable maps after generation", async () => 
   expect(await readdir(join(root, ".next/static/immutable/chunks"))).toEqual([
     "app.js",
   ]);
+  expect(
+    await readdir(
+      join(root, ".next/output/static/_next/static/immutable/chunks")
+    )
+  ).toEqual(["app.js"]);
   expect(await readdir(join(root, ".next/server"))).toEqual(["page.js.map"]);
 });

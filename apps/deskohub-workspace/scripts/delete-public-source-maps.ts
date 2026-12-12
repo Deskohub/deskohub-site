@@ -19,8 +19,19 @@ export const deletePublicSourceMaps = (distDir: string) =>
       const maps = await Array.fromAsync(
         new Bun.Glob("**/*.map").scan({ cwd: staticDir, onlyFiles: true })
       );
-      await Promise.all(maps.map((map) => rm(join(staticDir, map))));
-      return maps.length;
+      // Vercel links or copies assets during the Next build. Unlinking the
+      // original leaves the packaged file intact. Local builds omit output/.
+      const packaged = await Array.fromAsync(
+        new Bun.Glob("output/static/_next/static/**/*.map").scan({
+          cwd: distDir,
+          onlyFiles: true,
+        })
+      );
+      await Promise.all([
+        ...maps.map((map) => rm(join(staticDir, map))),
+        ...packaged.map((map) => rm(join(distDir, map))),
+      ]);
+      return maps.length + packaged.length;
     },
     catch: (cause) =>
       new SourceMapCleanupFailed({
