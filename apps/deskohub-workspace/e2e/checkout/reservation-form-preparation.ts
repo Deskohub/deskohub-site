@@ -822,11 +822,14 @@ export const prepareReservationForm = ({
       }
       const invitee = expected.invitees[index];
       const checkbox = document.querySelector(
-        `${row} [data-table-visitor-let-in]`
+        `${row} [data-table-visitor-needs-pin]`
       );
       if (!(checkbox instanceof HTMLElement))
         throw new Error("Team Table visitor checkbox not found");
-      if ((checkbox.getAttribute("aria-checked") === "true") !== !invitee) {
+      if (
+        (checkbox.getAttribute("aria-checked") === "true") !==
+        Boolean(invitee)
+      ) {
         checkbox.click();
       }
       const input = `${row} [data-table-visitor-email]`;

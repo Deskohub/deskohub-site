@@ -83,7 +83,7 @@ export function TablePeopleField({
     nextVisitorIdRef.current += 1;
     onChange({
       ...people,
-      visitors: [...people.visitors, { id, email: "", letInByBooker: false }],
+      visitors: [...people.visitors, { id, email: "", needsOwnPin: true }],
     });
   };
 
@@ -141,19 +141,19 @@ export function TablePeopleField({
               { locale }
             );
             const emailInputId = `${baseId}-visitor-email-${index}`;
-            const checkboxId = `${baseId}-visitor-let-in-${index}`;
+            const checkboxId = `${baseId}-visitor-needs-pin-${index}`;
             const emailErrorId = `${baseId}-visitor-error-${index}`;
-            const visitorError = visitor.letInByBooker
+            const visitorError = !visitor.needsOwnPin
               ? undefined
               : visitorErrors[index];
             const avatarText =
-              !visitor.letInByBooker && visitor.email.trim().length > 0
+              visitor.needsOwnPin && visitor.email.trim().length > 0
                 ? visitor.email.trim().charAt(0).toUpperCase()
                 : String(guestNumber + Number(people.contactAttends));
 
             return (
               <li
-                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] sm:gap-x-4 sm:px-6 sm:py-4"
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3 sm:gap-x-4 sm:px-6 sm:py-4"
                 data-table-visitor-row={index}
                 key={visitor.id}
               >
@@ -164,12 +164,28 @@ export function TablePeopleField({
                   {avatarText}
                 </span>
 
-                {visitor.letInByBooker ? (
-                  <span className="min-w-0 font-medium text-navy-blue">
-                    {guestLabel}
-                  </span>
-                ) : (
-                  <div className="min-w-0">
+                <span className="min-w-0 font-medium text-navy-blue">
+                  {guestLabel}
+                </span>
+                <label
+                  className="col-span-full mt-2.5 flex cursor-pointer items-center gap-2.5 text-sm text-navy-blue select-none sm:col-start-2 sm:col-end-3"
+                  htmlFor={checkboxId}
+                >
+                  <Checkbox
+                    checked={visitor.needsOwnPin}
+                    data-table-visitor-needs-pin={index}
+                    id={checkboxId}
+                    onCheckedChange={(checked) =>
+                      updateVisitor(index, {
+                        needsOwnPin: checked === true,
+                      })
+                    }
+                  />
+                  <span>{m.reservationTableNeedsPin({}, { locale })}</span>
+                </label>
+
+                {visitor.needsOwnPin && (
+                  <div className="col-span-full mt-2.5 min-w-0 sm:col-start-2 sm:col-end-3">
                     <label className="sr-only" htmlFor={emailInputId}>
                       {`${guestLabel} — ${m.officePeopleEmailLabel({}, { locale })}`}
                     </label>
@@ -193,25 +209,8 @@ export function TablePeopleField({
                   </div>
                 )}
 
-                <label
-                  className="col-span-full mt-2.5 flex cursor-pointer items-center gap-2.5 text-sm text-navy-blue select-none sm:col-span-1 sm:mt-0"
-                  htmlFor={checkboxId}
-                >
-                  <Checkbox
-                    checked={visitor.letInByBooker}
-                    data-table-visitor-let-in={index}
-                    id={checkboxId}
-                    onCheckedChange={(checked) =>
-                      updateVisitor(index, {
-                        letInByBooker: checked === true,
-                      })
-                    }
-                  />
-                  <span>{m.reservationTableLetPersonIn({}, { locale })}</span>
-                </label>
-
                 <p
-                  className="col-span-full mt-2.5 text-sm font-medium text-burned-orange-ink empty:m-0 sm:col-start-2 sm:col-end-4"
+                  className="col-span-full mt-2.5 text-sm font-medium text-burned-orange-ink empty:m-0 sm:col-start-2 sm:col-end-3"
                   data-table-visitor-error={index}
                   id={emailErrorId}
                   role="alert"
@@ -224,7 +223,7 @@ export function TablePeopleField({
                     { number: guestNumber },
                     { locale }
                   )}
-                  className="col-start-3 row-start-1 sm:col-start-4"
+                  className="col-start-3 row-start-1"
                   disabled={!canRemove}
                   onClick={() => removeVisitor(index)}
                   size="icon"

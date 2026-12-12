@@ -193,7 +193,6 @@ export function TableReservationForm({
   const maxCapacity = getMaximumTeamTableCapacity(capacities);
   const seats = getTableBookingPeopleSeats(people);
   const unemailedGuestCount = getTableBookingUnemailedGuestCount(people);
-  const submittedPeople = toSubmittedOfficePeople(people);
   const hasCapacity = maxCapacity >= tableMinimumSeats;
   const querySeats = hasCapacity
     ? Math.max(tableMinimumSeats, Math.min(seats, maxCapacity))
@@ -277,10 +276,12 @@ export function TableReservationForm({
   };
 
   const confirmSelection = () =>
-    new Promise<boolean>((resolve) => {
-      accessCodeModalResolverRef.current = resolve;
-      setAccessCodeModalOpen(true);
-    });
+    unemailedGuestCount === 0
+      ? Promise.resolve(true)
+      : new Promise<boolean>((resolve) => {
+          accessCodeModalResolverRef.current = resolve;
+          setAccessCodeModalOpen(true);
+        });
 
   return (
     <>
@@ -490,26 +491,12 @@ export function TableReservationForm({
               {m.reservationTableAccessCodeModalTitle({}, { locale })}
             </DialogTitle>
             <DialogDescription>
-              {unemailedGuestCount > 0
-                ? m.reservationTableAccessCodeModalUnemailedNote(
-                    { count: unemailedGuestCount },
-                    { locale }
-                  )
-                : m.reservationTableAccessCodeModalBody({}, { locale })}
+              {m.reservationTableAccessCodeModalUnemailedNote(
+                { count: unemailedGuestCount },
+                { locale }
+              )}
             </DialogDescription>
           </DialogHeader>
-          <ul className="space-y-1 rounded-xl bg-paper px-4 py-3 text-sm text-navy-blue">
-            {submittedPeople.contactAttends && (
-              <li>
-                {email
-                  ? `${m.officePeopleYou({}, { locale })} (${email})`
-                  : m.officePeopleYou({}, { locale })}
-              </li>
-            )}
-            {submittedPeople.invitees.map((invitee) => (
-              <li key={invitee}>{invitee}</li>
-            ))}
-          </ul>
           <DialogFooter>
             <Button
               onClick={() => resolveAccessCodeModal(false)}
@@ -523,7 +510,7 @@ export function TableReservationForm({
               onClick={() => resolveAccessCodeModal(true)}
               type="button"
             >
-              {m.reservationTableAccessCodeModalContinue({}, { locale })}
+              {m.reservationTableAccessAcknowledge({}, { locale })}
             </Button>
           </DialogFooter>
         </DialogContent>

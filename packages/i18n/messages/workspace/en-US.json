@@ -2143,11 +2143,10 @@
   "unlimitedAutoRenewalCancelledAtLabel": "Cancelled at",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Final day of paid access",
   "reservationTableMinPeople": "Add at least 2 people to book a Team Table.",
-  "reservationTableAccessCodeModalTitle": "Access codes will be emailed",
-  "reservationTableAccessCodeModalBody": "Every participant will obtain their access code via email once the reservation is confirmed.",
+  "reservationTableAccessCodeModalTitle": "Guest access",
   "reservationTableAccessCodeModalBack": "Back",
-  "reservationTableAccessCodeModalContinue": "Continue",
-  "reservationTableLetPersonIn": "I will let this person in",
+  "reservationTableAccessAcknowledge": "I understand",
+  "reservationTableNeedsPin": "This person needs their own access PIN",
   "reservationTableGuestLabel": "Guest {number}",
   "reservationTableAddPerson": "Add person",
   "reservationTableRemoveGuest": "Remove guest {number}",
@@ -2156,8 +2155,8 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Only visitors with an email address will receive their own access code. You are responsible for letting in {count} guest without an email.",
-        "countPlural=other": "Only visitors with an email address will receive their own access code. You are responsible for letting in {count} guests without an email."
+        "countPlural=one": "You’ll need to provide an access code for {count} guest who won’t receive a PIN by email.",
+        "countPlural=other": "You’ll need to provide an access code for {count} guests who won’t receive a PIN by email."
       }
     }
   ],

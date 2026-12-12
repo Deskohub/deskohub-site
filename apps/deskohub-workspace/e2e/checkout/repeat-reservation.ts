@@ -217,8 +217,8 @@ export const findRepeatReservationProblem = (
               row.querySelector<HTMLInputElement>("[data-table-visitor-email]")
                 ?.value !== "" ||
               row
-                .querySelector("[data-table-visitor-let-in]")
-                ?.getAttribute("aria-checked") !== "false"
+                .querySelector("[data-table-visitor-needs-pin]")
+                ?.getAttribute("aria-checked") !== "true"
           )
         )
           return "guest reset";

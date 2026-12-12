@@ -2143,11 +2143,10 @@
   "unlimitedAutoRenewalCancelledAtLabel": "Beendet am",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Letzter Tag des bezahlten Zugangs",
   "reservationTableMinPeople": "Füge mindestens 2 Personen hinzu, um einen Team-Tisch zu buchen.",
-  "reservationTableAccessCodeModalTitle": "Zugangscodes werden per E-Mail gesendet",
-  "reservationTableAccessCodeModalBody": "Jede teilnehmende Person erhält ihren Zugangscode nach Bestätigung der Buchung per E-Mail.",
+  "reservationTableAccessCodeModalTitle": "Zugang für Gäste",
   "reservationTableAccessCodeModalBack": "Zurück",
-  "reservationTableAccessCodeModalContinue": "Weiter",
-  "reservationTableLetPersonIn": "Ich lasse diese Person hinein",
+  "reservationTableAccessAcknowledge": "Verstanden",
+  "reservationTableNeedsPin": "Diese Person benötigt eine eigene Zugangs-PIN",
   "reservationTableGuestLabel": "Gast {number}",
   "reservationTableAddPerson": "Person hinzufügen",
   "reservationTableRemoveGuest": "Gast {number} entfernen",
@@ -2156,8 +2155,8 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Nur Besucher mit E-Mail-Adresse erhalten einen eigenen Zugangscode. Du bist dafür verantwortlich, {count} Gast ohne E-Mail hineinzulassen.",
-        "countPlural=other": "Nur Besucher mit E-Mail-Adresse erhalten einen eigenen Zugangscode. Du bist dafür verantwortlich, {count} Gäste ohne E-Mail hineinzulassen."
+        "countPlural=one": "Du musst {count} Gast den Zugangscode geben. Dieser Gast erhält keine PIN per E-Mail.",
+        "countPlural=other": "Du musst {count} Gästen den Zugangscode geben. Diese Gäste erhalten keine PIN per E-Mail."
       }
     }
   ],

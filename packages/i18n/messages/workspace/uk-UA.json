@@ -2185,11 +2185,10 @@
   "unlimitedAutoRenewalCancelledAtLabel": "Скасовано",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Останній день оплаченого доступу",
   "reservationTableMinPeople": "Додайте щонайменше 2 людей, щоб забронювати командний стіл.",
-  "reservationTableAccessCodeModalTitle": "Коди доступу надійдуть на пошту",
-  "reservationTableAccessCodeModalBody": "Кожен учасник отримає свій код доступу електронною поштою після підтвердження бронювання.",
+  "reservationTableAccessCodeModalTitle": "Доступ для гостей",
   "reservationTableAccessCodeModalBack": "Назад",
-  "reservationTableAccessCodeModalContinue": "Продовжити",
-  "reservationTableLetPersonIn": "Я впущу цю людину",
+  "reservationTableAccessAcknowledge": "Зрозуміло",
+  "reservationTableNeedsPin": "Цій людині потрібен власний PIN-код для входу",
   "reservationTableGuestLabel": "Гість {number}",
   "reservationTableAddPerson": "Додати особу",
   "reservationTableRemoveGuest": "Видалити гостя {number}",
@@ -2198,10 +2197,10 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостя без електронної пошти.",
-        "countPlural=few": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти.",
-        "countPlural=many": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти.",
-        "countPlural=other": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти."
+        "countPlural=one": "Вам потрібно передати код доступу {count} гостю, який не отримає PIN-код електронною поштою.",
+        "countPlural=few": "Вам потрібно передати код доступу {count} гостям, які не отримають PIN-код електронною поштою.",
+        "countPlural=many": "Вам потрібно передати код доступу {count} гостям, які не отримають PIN-код електронною поштою.",
+        "countPlural=other": "Вам потрібно передати код доступу {count} гостям, які не отримають PIN-код електронною поштою."
       }
     }
   ],

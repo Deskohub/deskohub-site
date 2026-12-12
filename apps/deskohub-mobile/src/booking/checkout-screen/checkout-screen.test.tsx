@@ -192,7 +192,9 @@ test("a failed Team Table calendar refresh can be retried before checkout", asyn
     );
     await press(m.account_retry({}, language));
     await press(continueLabel);
-    await press(continueLabel);
+    expect(
+      button(m.booking_team_table_access_acknowledge({}, language))
+    ).toBeUndefined();
     expect(router.push).toHaveBeenLastCalledWith("/book/checkout");
   } finally {
     await root.render(null);
@@ -215,7 +217,9 @@ test("a contact can book a Team Table for two invitees without attending", async
     await press(m.booking_team_table_add_person({}, language));
     await fill(guestEmail(2), guestTwo);
     await press(m.booking_continue({}, language));
-    await press(m.booking_continue({}, language));
+    expect(
+      button(m.booking_team_table_access_acknowledge({}, language))
+    ).toBeUndefined();
     expect(checkout.registry.get(checkoutRequestAtom)).toMatchObject({
       _tag: "Some",
       value: {
@@ -468,11 +472,12 @@ test("Team Table keeps a guest seat, omits their typed address and explains acce
   const checkout = await makeFakeCheckout();
   checkout.booking.tableSeats = [4];
   const warnings = silenceNativeWarnings();
-  const toggle = m.booking_team_table_let_person_in({}, language);
+  const toggle = m.booking_team_table_needs_pin({}, language);
   const next = m.booking_continue({}, language);
   const note = m.booking_team_table_unemailed_note({ count: 1 }, language);
   try {
     await showTeamTable(checkout);
+    expect(button(toggle)?.getAttribute("data-native-checked")).toBe("true");
     const malformed = `bad..${testEmailAddress("guest")}`;
     await fill(guestEmail(1), malformed);
     expect(button(next)?.disabled).toBe(true);
@@ -488,7 +493,7 @@ test("Team Table keeps a guest seat, omits their typed address and explains acce
     await press(toggle);
     await press(next);
     expect(root.container().textContent).toContain(note);
-    await press(next);
+    await press(m.booking_team_table_access_acknowledge({}, language));
     expect(checkout.registry.get(checkoutRequestAtom)).toMatchObject({
       _tag: "Some",
       value: {
@@ -517,7 +522,7 @@ test("a mixed Team Table party keeps its quote and restores the saved guests on 
   checkout.booking.tableSeats = [4];
   const warnings = silenceNativeWarnings();
   const invited = testEmailAddress("invited");
-  const toggle = m.booking_team_table_let_person_in({}, language);
+  const toggle = m.booking_team_table_needs_pin({}, language);
   const next = m.booking_continue({}, language);
   try {
     await showTeamTable(checkout, { seats: 3 });
@@ -538,7 +543,7 @@ test("a mixed Team Table party keeps its quote and restores the saved guests on 
     expect(button(next)?.disabled).toBe(true);
     await press(toggle);
     await press(next);
-    await press(next);
+    await press(m.booking_team_table_access_acknowledge({}, language));
     expect(
       checkout.workspace.calls.filter((c) => c === "getQuote")
     ).toHaveLength(calls);
@@ -563,6 +568,47 @@ test("a mixed Team Table party keeps its quote and restores the saved guests on 
       () => button(next)?.disabled === false || undefined,
       "restored quote"
     );
+  } finally {
+    await root.render(null);
+    checkout.dispose();
+    warnings.mockRestore();
+  }
+});
+
+test("two unchecked guests require an explicit acknowledgment and Back preserves the selection", async () => {
+  const checkout = await makeFakeCheckout();
+  checkout.booking.tableSeats = [4];
+  const warnings = silenceNativeWarnings();
+  try {
+    await showTeamTable(checkout, { seats: 3 });
+    await waitFor(() => field(guestEmail(2)), "second guest");
+    const boxes = Array.from(
+      root
+        .container()
+        .querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')
+    );
+    expect(boxes.map((box) => box.getAttribute("data-native-checked"))).toEqual(
+      ["true", "true"]
+    );
+    for (const box of boxes) await act(async () => box.click());
+    const next = m.booking_continue({}, language);
+    await press(next);
+    expect(root.container().textContent).toContain(
+      m.booking_team_table_unemailed_note({ count: 2 }, language)
+    );
+    await press(m.navigation_back({}, language));
+    expect(checkout.registry.get(checkoutRequestAtom)._tag).toBe("None");
+    expect(field(guestEmail(1))).toBeNull();
+    expect(field(guestEmail(2))).toBeNull();
+    await press(next);
+    await press(m.booking_team_table_access_acknowledge({}, language));
+    expect(checkout.registry.get(checkoutRequestAtom)).toMatchObject({
+      _tag: "Some",
+      value: {
+        selection: { seats: 3 },
+        people: { contactAttends: true, invitees: [] },
+      },
+    });
   } finally {
     await root.render(null);
     checkout.dispose();

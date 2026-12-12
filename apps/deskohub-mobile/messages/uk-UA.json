@@ -1160,7 +1160,7 @@
   "booking_cowork_team_table_from_price": "від {price}",
   "booking_cowork_team_table_seats_label": "Місць: {seats}",
   "booking_team_table_min_people": "Додайте щонайменше 2 людей, щоб забронювати командний стіл.",
-  "booking_team_table_let_person_in": "Я впущу цю людину",
+  "booking_team_table_needs_pin": "Цій людині потрібен власний PIN-код для входу",
   "booking_team_table_guest_label": "Гість {number}",
   "booking_team_table_add_person": "Додати особу",
   "booking_team_table_remove_guest": "Видалити гостя {number}",
@@ -1169,13 +1169,13 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостя без електронної пошти.",
-        "countPlural=few": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти.",
-        "countPlural=many": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти.",
-        "countPlural=other": "Власний код доступу отримають лише відвідувачі з електронною адресою. Ви відповідаєте за те, щоб впустити {count} гостей без електронної пошти."
+        "countPlural=one": "Вам потрібно передати код доступу {count} гостю, який не отримає PIN-код електронною поштою.",
+        "countPlural=few": "Вам потрібно передати код доступу {count} гостям, які не отримають PIN-код електронною поштою.",
+        "countPlural=many": "Вам потрібно передати код доступу {count} гостям, які не отримають PIN-код електронною поштою.",
+        "countPlural=other": "Вам потрібно передати код доступу {count} гостям, які не отримають PIN-код електронною поштою."
       }
     }
   ],
-  "booking_team_table_access_code_modal_title": "Коди доступу надійдуть на пошту",
-  "booking_team_table_access_code_modal_body": "Кожен учасник отримає свій код доступу електронною поштою після підтвердження бронювання."
+  "booking_team_table_access_code_modal_title": "Доступ для гостей",
+  "booking_team_table_access_acknowledge": "Зрозуміло"
 }

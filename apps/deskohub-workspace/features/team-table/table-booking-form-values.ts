@@ -30,7 +30,7 @@ import type { TableBookingSelection } from "./table-booking-selection";
 const tableBookingVisitorSchema = Schema.Struct({
   id: Schema.String,
   email: Schema.String,
-  letInByBooker: Schema.Boolean,
+  needsOwnPin: Schema.Boolean,
 });
 
 type TableBookingVisitor = typeof tableBookingVisitorSchema.Type;
@@ -47,14 +47,14 @@ export const getTableBookingPeopleSeats = (people: TableBookingPeople) =>
 
 export const getTableBookingUnemailedGuestCount = (
   people: TableBookingPeople
-) => people.visitors.filter((visitor) => visitor.letInByBooker).length;
+) => people.visitors.filter((visitor) => !visitor.needsOwnPin).length;
 
 export const toSubmittedOfficePeople = (
   people: TableBookingPeople
 ): OfficePeople => ({
   contactAttends: people.contactAttends,
   invitees: people.visitors
-    .filter((visitor) => !visitor.letInByBooker)
+    .filter((visitor) => visitor.needsOwnPin)
     .map((visitor) => visitor.email.trim().toLowerCase())
     .filter((email) => email.length > 0),
 });
@@ -68,7 +68,7 @@ export const createDefaultTableBookingPeople = (
     visitors: Array.from({ length: visitorCount }, (_, index) => ({
       id: `visitor-${index + 1}`,
       email: "",
-      letInByBooker: false,
+      needsOwnPin: true,
     })),
   };
 };
@@ -86,7 +86,7 @@ export const restoreTableBookingPeople = (
     (email, index) => ({
       id: `visitor-${index + 1}`,
       email,
-      letInByBooker: false,
+      needsOwnPin: true,
     })
   );
   const unemailedCount = Math.max(
@@ -97,7 +97,7 @@ export const restoreTableBookingPeople = (
     visitors.push({
       id: `visitor-${visitors.length + 1}`,
       email: "",
-      letInByBooker: true,
+      needsOwnPin: false,
     });
   }
   return {
@@ -124,7 +124,7 @@ export const tableBookingFormSchema = (locale: Locale) =>
         const seen: InviteeEmail[] = [];
         for (let index = 0; index < people.visitors.length; index += 1) {
           const visitor = people.visitors[index];
-          if (!visitor || visitor.letInByBooker) continue;
+          if (!visitor?.needsOwnPin) continue;
           const checked = checkInviteeEmail(visitor.email, {
             invitees: seen,
           });
@@ -175,7 +175,7 @@ export const tableBookingFormSchema = (locale: Locale) =>
     Schema.makeFilter(({ email, people }) => {
       const index = people.visitors.findIndex(
         (visitor) =>
-          !visitor.letInByBooker &&
+          visitor.needsOwnPin &&
           visitor.email.trim().toLowerCase() === email.trim().toLowerCase()
       );
       return (

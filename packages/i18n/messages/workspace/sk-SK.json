@@ -2185,11 +2185,10 @@
   "unlimitedAutoRenewalCancelledAtLabel": "Zrušené",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Posledný deň uhradeného prístupu",
   "reservationTableMinPeople": "Pre rezerváciu tímového stola pridajte aspoň 2 ľudí.",
-  "reservationTableAccessCodeModalTitle": "Prístupové kódy pošleme e-mailom",
-  "reservationTableAccessCodeModalBody": "Každý účastník dostane svoj prístupový kód e-mailom po potvrdení rezervácie.",
+  "reservationTableAccessCodeModalTitle": "Prístup pre hostí",
   "reservationTableAccessCodeModalBack": "Späť",
-  "reservationTableAccessCodeModalContinue": "Pokračovať",
-  "reservationTableLetPersonIn": "Túto osobu pustím dnu",
+  "reservationTableAccessAcknowledge": "Rozumiem",
+  "reservationTableNeedsPin": "Táto osoba potrebuje vlastný prístupový PIN",
   "reservationTableGuestLabel": "Hosť {number}",
   "reservationTableAddPerson": "Pridať osobu",
   "reservationTableRemoveGuest": "Odobrať hosťa {number}",
@@ -2198,10 +2197,10 @@
       "declarations": ["input count", "local countPlural = count: plural"],
       "selectors": ["countPlural"],
       "match": {
-        "countPlural=one": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hosťa bez e-mailu zodpovedáš ty.",
-        "countPlural=few": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty.",
-        "countPlural=many": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty.",
-        "countPlural=other": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty."
+        "countPlural=one": "Prístupový kód musíš odovzdať {count} hosťovi, ktorý nedostane PIN e-mailom.",
+        "countPlural=few": "Prístupový kód musíš odovzdať {count} hosťom, ktorí nedostanú PIN e-mailom.",
+        "countPlural=many": "Prístupový kód musíš odovzdať {count} hosťom, ktorí nedostanú PIN e-mailom.",
+        "countPlural=other": "Prístupový kód musíš odovzdať {count} hosťom, ktorí nedostanú PIN e-mailom."
       }
     }
   ],

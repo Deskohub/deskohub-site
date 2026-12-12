@@ -4,7 +4,7 @@ import type { OfficePeople } from "./office-people";
 export interface TableGuest {
   readonly id: number;
   readonly email: string;
-  readonly letInByBooker: boolean;
+  readonly needsOwnPin: boolean;
 }
 
 export interface TablePeople {
@@ -30,7 +30,7 @@ export const tablePeople = (
       (_, id) => ({
         id,
         email: emails[id] ?? "",
-        letInByBooker: saved !== undefined && id >= emails.length,
+        needsOwnPin: saved === undefined || id < emails.length,
       })
     ),
   };
@@ -47,7 +47,7 @@ export const tableInvitations = (
   const errors = new Map<number, "invalid" | "duplicate">();
   let unemailed = 0;
   for (const guest of people.guests) {
-    if (guest.letInByBooker) {
+    if (!guest.needsOwnPin) {
       unemailed++;
       continue;
     }
