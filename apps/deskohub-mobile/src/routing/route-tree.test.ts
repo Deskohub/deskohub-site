@@ -60,6 +60,7 @@ describe("app route tree", () => {
         "/dev/design-system",
         "/dev/effect-smoke",
         "/dev/reservations",
+        "/dev/reveal-benchmark",
         "/onboarding",
         "/onboarding/billing",
         "/onboarding/done",
