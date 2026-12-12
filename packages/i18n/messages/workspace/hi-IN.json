@@ -2150,6 +2150,7 @@
   "unlimitedAutoRenewalCancelledEmailBody": "हम पुष्टि करते हैं कि आपकी Unlimited सदस्यता का स्वचालित नवीनीकरण रोक दिया गया है। अब कोई और नवीनीकरण शुल्क नहीं लिया जाएगा, और आपकी पहुँच भुगतान की गई अवधि के अंत तक जारी रहेगी।",
   "unlimitedAutoRenewalCancelledAtLabel": "रद्द करने का समय",
   "unlimitedAutoRenewalCancelledLastDayLabel": "भुगतान की गई पहुँच का अंतिम दिन",
+  "unlimitedRenewalAuthorized": "आपने {acceptedAt} को हर 30 दिन में अपने कार्ड से अपने आप भुगतान करने की अनुमति दी थी। स्वीकृत शर्तें संलग्न हैं।",
   "unlimitedAutoRenewalReminderEmailSubject": "आपकी Unlimited सदस्यता सात दिनों में नवीनीकृत होगी",
   "unlimitedAutoRenewalReminderEmailBody": "सात दिनों में, हम आपकी सत्यापित कार्ड से अगली Unlimited सदस्यता अवधि का शुल्क लेने की योजना बना रहे हैं। रद्द करने की समय-सीमा से पहले आप अपने खाते में स्वचालित नवीनीकरण प्रबंधित कर सकते हैं।",
   "unlimitedAutoRenewalReminderChargeDateLabel": "नियोजित भुगतान तिथि",

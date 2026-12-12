@@ -9,10 +9,12 @@ import { getPassTierName } from "@deskohub/workspace-domain/features/passes/pass
 import { withPassPurchaseCoffee } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
 import {
   formatMoney,
+  type Money,
   moneyWithValue,
 } from "@deskohub/workspace-domain/shared/money/money";
 import {
   formatInstantDateTime,
+  formatPlainDate,
   formatPlainDateRange,
 } from "@deskohub/workspace-domain/shared/utils/date-time-format";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
@@ -46,6 +48,11 @@ export type EntryPackPurchaseEmailProps = {
   readonly statusUrl: string;
   readonly accessUrl?: string;
   readonly coffeeAmountMinor?: number;
+  readonly renewal?: Money & {
+    readonly acceptedAt: Temporal.Instant;
+    readonly nextRenewalOn: PlainDate;
+    readonly manageUrl: string;
+  };
   readonly termsUrl: string;
 };
 
@@ -233,6 +240,33 @@ export function EntryPackPurchaseEmail(props: EntryPackPurchaseEmailProps) {
             </Text>
           </Section>
         </Section>
+      )}
+      {props.renewal && (
+        <WorkspaceEmailNote>
+          {m.unlimitedRenewalAuthorized(
+            {
+              acceptedAt: formatInstantDateTime({
+                instant: props.renewal.acceptedAt,
+                locale,
+                timeZone: workspaceSiteConstants.location.timeZone,
+              }),
+            },
+            options
+          )}{" "}
+          {m.accountUnlimitedAutoRenewalPlan(
+            {
+              date: formatPlainDate({
+                date: Temporal.PlainDate.from(props.renewal.nextRenewalOn),
+                locale,
+              }),
+              amount: formatMoney(props.renewal, locale),
+            },
+            options
+          )}{" "}
+          <Link href={props.renewal.manageUrl}>
+            {m.unlimitedAutoRenewalReminderManageLink({}, options)}
+          </Link>
+        </WorkspaceEmailNote>
       )}
       {props.accessUrl && (
         <WorkspaceEmailNote>

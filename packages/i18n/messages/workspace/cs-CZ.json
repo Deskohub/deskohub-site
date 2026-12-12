@@ -2171,6 +2171,7 @@
   "unlimitedAutoRenewalCancelledEmailBody": "Potvrzujeme, že automatické prodlužování vašeho členství Unlimited bylo zrušeno. Žádné další platby za prodloužení již neproběhnou a přístup vám zůstává zachován do konce uhrazeného období.",
   "unlimitedAutoRenewalCancelledAtLabel": "Zrušeno",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Poslední den uhrazeného přístupu",
+  "unlimitedRenewalAuthorized": "Dne {acceptedAt} jste povolili automatické platby kartou každých 30 dní. Přijaté podmínky najdete v příloze.",
   "unlimitedAutoRenewalReminderEmailSubject": "Členství Unlimited se obnoví za sedm dní",
   "unlimitedAutoRenewalReminderEmailBody": "Za sedm dní plánujeme z ověřené platební karty strhnout částku za další období členství Unlimited. Automatické obnovení můžete spravovat ve svém účtu před uplynutím lhůty pro zrušení.",
   "unlimitedAutoRenewalReminderChargeDateLabel": "Plánované datum platby",

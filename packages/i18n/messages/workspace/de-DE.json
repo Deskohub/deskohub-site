@@ -2150,6 +2150,7 @@
   "unlimitedAutoRenewalCancelledEmailBody": "Hiermit bestätigen wir, dass die automatische Verlängerung deiner Unlimited-Mitgliedschaft beendet wurde. Es werden keine weiteren Verlängerungszahlungen abgebucht und dein Zugang bleibt bis zum Ende des bezahlten Zeitraums bestehen.",
   "unlimitedAutoRenewalCancelledAtLabel": "Beendet am",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Letzter Tag des bezahlten Zugangs",
+  "unlimitedRenewalAuthorized": "Am {acceptedAt} haben Sie automatische Kartenzahlungen alle 30 Tage autorisiert. Die akzeptierten Bedingungen sind beigefügt.",
   "unlimitedAutoRenewalReminderEmailSubject": "Deine Unlimited-Mitgliedschaft verlängert sich in sieben Tagen",
   "unlimitedAutoRenewalReminderEmailBody": "In sieben Tagen planen wir, deine verifizierte Karte für den nächsten Zeitraum deiner Unlimited-Mitgliedschaft zu belasten. Du kannst die automatische Verlängerung vor Ablauf der Kündigungsfrist in deinem Konto verwalten.",
   "unlimitedAutoRenewalReminderChargeDateLabel": "Voraussichtliches Belastungsdatum",

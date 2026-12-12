@@ -2129,6 +2129,7 @@
   "unlimitedAutoRenewalCancelledEmailBody": "Chúng tôi xác nhận rằng tính năng tự động gia hạn cho gói thành viên Unlimited của bạn đã được dừng. Sẽ không có thêm khoản phí gia hạn nào được thu và quyền truy cập của bạn vẫn tiếp tục đến hết kỳ đã thanh toán.",
   "unlimitedAutoRenewalCancelledAtLabel": "Thời điểm hủy",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Ngày cuối cùng có quyền truy cập đã thanh toán",
+  "unlimitedRenewalAuthorized": "Bạn đã cho phép tự động thanh toán bằng thẻ mỗi 30 ngày vào {acceptedAt}. Các điều khoản bạn đã chấp nhận được đính kèm.",
   "unlimitedAutoRenewalReminderEmailSubject": "Gói Unlimited của bạn sẽ gia hạn sau bảy ngày",
   "unlimitedAutoRenewalReminderEmailBody": "Sau bảy ngày, chúng tôi dự kiến sẽ tính phí kỳ Unlimited tiếp theo vào thẻ đã xác minh của bạn. Bạn có thể quản lý tự động gia hạn trong tài khoản trước thời hạn hủy.",
   "unlimitedAutoRenewalReminderChargeDateLabel": "Ngày dự kiến tính phí",

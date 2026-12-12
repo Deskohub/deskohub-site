@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import {
   DotyposCustomerIdSchema,
   DotyposRejected,
+  type DotyposReservationId,
   DotyposService,
   DotyposTableIdSchema,
   DotyposTableSchema,
@@ -12,6 +13,7 @@ import { makeInMemoryDotypos } from "@deskohub/dotypos/testing";
 import {
   EmailConfigTag,
   EmailDeliveryIdSchema,
+  type EmailMessage,
   EmailServiceError,
   EmailServiceTag,
 } from "@deskohub/email";
@@ -560,7 +562,40 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             emailVerified: true,
           },
         ]);
-        const handler = yield* makeEntryPackOrderPaymentHandler;
+        let snapshot:
+          | Parameters<
+              typeof AccountingDocumentSnapshots.Service.recordPassPurchase
+            >[0]["snapshot"]
+          | null = null;
+        const delivered: EmailMessage[] = [];
+        const handler = yield* makeEntryPackOrderPaymentHandler.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(AccountingDocumentSnapshots, {
+                findPassPurchase: () => Effect.succeed(snapshot),
+                recordPassPurchase: (input) =>
+                  Effect.sync(() => {
+                    snapshot = input.snapshot;
+                  }),
+              }),
+              Layer.mock(EmailConfigTag, {
+                defaultFrom: { email: testEmailAddress("pass-sender") },
+              }),
+              Layer.mock(EmailServiceTag, {
+                send: (message) =>
+                  Effect.sync(() => {
+                    delivered.push(message);
+                    return {
+                      id: EmailDeliveryIdSchema.make(crypto.randomUUID()),
+                      status: "sent" as const,
+                      provider: "fixture",
+                      timestamp: new Date(now.epochMilliseconds),
+                    };
+                  }),
+              })
+            )
+          )
+        );
         const checkoutServices = Layer.mergeAll(
           Layer.mock(CurrentCustomerAccount, {
             requireActive: Effect.succeed(session),
@@ -763,6 +798,18 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           )
         ).toBe("unavailable");
 
+        yield* handler.fulfill(purchase.id);
+        expect(delivered).toHaveLength(1);
+        const receipt = delivered[0];
+        expect(receipt?.text).toContain(
+          "authorized automatic card payments every 30 days"
+        );
+        expect(receipt?.text).toContain("Stop renewal before");
+        expect(receipt?.text).toContain("5,990");
+        expect(receipt?.html).toContain("/account/passes");
+        expect(receipt?.attachments?.[0]?.content.toString()).toContain(
+          "16.8 If a renewal payment fails"
+        );
         const cards = yield* Effect.provide(
           Effect.service(SavedCardContractRepository),
           SavedCardContractRepository.Default
@@ -2315,321 +2362,371 @@ for (const earlyStartConsent of [true, false] as const) {
   });
 }
 
-for (const result of ["paid", "failed"] as const) {
-  it(`reserves the same desk and reconciles an ambiguous scheduled payment as ${result} without resubmitting`, async () => {
-    const declined = result === "failed";
-    const year = declined ? 2035 : 2034;
-    const initial = Temporal.Instant.from(`${year}-01-01T10:00:00Z`);
-    const suite = requireTestDatabase(database);
-    const scheduledCustomer = DotyposCustomerIdSchema.make(
-      declined ? "901235" : "901234"
-    );
-    const contractId = NexiContractIdSchema.make(`urnew${year}`);
-    const originalContractId = NexiContractIdSchema.make(`urold${year}`);
-    const chargedContracts: string[] = [];
-    const submitted: string[] = [];
-    const reads: string[] = [];
-    let settled = false;
-    let amount = "";
-    let currency = "";
-    const snapshots: Parameters<
-      typeof AccountingDocumentSnapshots.Service.recordPassPurchase
-    >[0]["snapshot"][] = [];
-    let confirmations = 0;
-    let invoices = 0;
-    const accounting = Layer.mock(AccountingDocumentSnapshots, {
-      findPassPurchase: () =>
-        Effect.succeed(
-          snapshots[0] ?? {
-            product: { kind: "unlimited", tier: "reserved-desk" },
-            billing: { purpose: "business", invoice: "required" },
-          }
-        ),
-      recordPassPurchase: ({ snapshot }) =>
-        Effect.sync(() => {
-          snapshots.push(snapshot);
-        }),
-    });
-    const gateway = Layer.mock(NexiService, {
-      listCustomerContracts: () =>
-        Effect.succeed([{ contractId, contractType: "MIT_SCHEDULED" }]),
-      createMerchantInitiatedPayment: ({
-        orderId,
-        contractId: chargedContract,
-        amount: submittedAmount,
-      }) =>
-        Effect.suspend(() => {
-          submitted.push(orderId);
-          chargedContracts.push(chargedContract);
-          amount = submittedAmount.amount;
-          currency = submittedAmount.currency;
-          return Effect.fail(
-            new NetworkError({ message: "synthetic lost response" })
-          );
-        }),
-      getOrder: ({ orderId }) =>
-        Effect.suspend(() => {
-          reads.push(orderId);
-          if (settled)
-            return Effect.succeed({
-              orderId,
-              reportedStatus: {
+for (const [result, year, customer] of [
+  ["paid", 2034, "901234"],
+  ["failed", 2035, "901235"],
+  ["lost-hold", 2036, "901236"],
+] as const) {
+  it(
+    result === "lost-hold"
+      ? "refuses a scheduled charge when the first desk hold is lost during reservation"
+      : `reserves the same desk and reconciles an ambiguous scheduled payment as ${result} without resubmitting`,
+    async () => {
+      const declined = result === "failed";
+      const loseHold = result === "lost-hold";
+      let firstHold: DotyposReservationId | undefined;
+      let created = 0;
+      const racingProvider: typeof provider.service = {
+        ...provider.service,
+        createReservation: (...args) =>
+          provider.service.createReservation(...args).pipe(
+            Effect.tap((row) =>
+              Effect.gen(function* () {
+                created++;
+                if (created === unlimitedPassDays + 1) firstHold = row.id;
+                if (created === 2 * unlimitedPassDays && firstHold)
+                  yield* provider.service.cancelReservation(firstHold);
+              })
+            )
+          ),
+      };
+      let messageContent = "";
+      const initial = Temporal.Instant.from(`${year}-01-01T10:00:00Z`);
+      const suite = requireTestDatabase(database);
+      const scheduledCustomer = DotyposCustomerIdSchema.make(customer);
+      const contractId = NexiContractIdSchema.make(`urnew${year}`);
+      const originalContractId = NexiContractIdSchema.make(`urold${year}`);
+      const chargedContracts: string[] = [];
+      const submitted: string[] = [];
+      const reads: string[] = [];
+      let settled = false;
+      let amount = "";
+      let currency = "";
+      const snapshots: Parameters<
+        typeof AccountingDocumentSnapshots.Service.recordPassPurchase
+      >[0]["snapshot"][] = [];
+      let confirmations = 0;
+      let invoices = 0;
+      const accounting = Layer.mock(AccountingDocumentSnapshots, {
+        findPassPurchase: () =>
+          Effect.succeed(
+            snapshots[0] ?? {
+              product: { kind: "unlimited", tier: "reserved-desk" },
+              billing: { purpose: "business", invoice: "required" },
+            }
+          ),
+        recordPassPurchase: ({ snapshot }) =>
+          Effect.sync(() => {
+            snapshots.push(snapshot);
+          }),
+      });
+      const gateway = Layer.mock(NexiService, {
+        listCustomerContracts: () =>
+          Effect.succeed([{ contractId, contractType: "MIT_SCHEDULED" }]),
+        createMerchantInitiatedPayment: ({
+          orderId,
+          contractId: chargedContract,
+          amount: submittedAmount,
+        }) =>
+          Effect.suspend(() => {
+            submitted.push(orderId);
+            chargedContracts.push(chargedContract);
+            amount = submittedAmount.amount;
+            currency = submittedAmount.currency;
+            return Effect.fail(
+              new NetworkError({ message: "synthetic lost response" })
+            );
+          }),
+        getOrder: ({ orderId }) =>
+          Effect.suspend(() => {
+            reads.push(orderId);
+            if (settled)
+              return Effect.succeed({
                 orderId,
-                capturedAmount: declined ? "0" : amount,
-              },
-              amount,
-              currency,
-              capturedAmount: declined ? "0" : amount,
-              operations: [
-                {
+                reportedStatus: {
                   orderId,
-                  operationType: "AUTHORIZATION",
-                  operationResult: declined ? "DECLINED" : "EXECUTED",
-                  amount,
-                  currency,
+                  capturedAmount: declined ? "0" : amount,
                 },
-              ],
-            });
-          return Effect.fail(
-            new NetworkError({ message: "synthetic unavailable" })
-          );
-        }),
-    });
-    renewalPreviewEnabled.mockReturnValue(true);
-    try {
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          yield* TestClock.setTime(initial.epochMilliseconds);
-          const { db, transaction } = yield* WorkspaceDatabase;
-          const source = yield* recordPurchase(
-            initial,
-            1,
-            "reserved-desk",
-            true,
-            undefined,
-            scheduledCustomer
-          );
-          const accountId = source.buyerAccountId;
-          yield* db
-            .update(customerAccounts)
-            .set({ dotyposCustomerId: scheduledCustomer })
-            .where(eq(customerAccounts.id, accountId));
-          yield* db.insert(authUser).values({
-            id: accountId,
-            email: testEmailAddress(`delivered+scheduled-renewal-${year}`),
-            name: "Synthetic Buyer",
-            emailVerified: true,
-          });
-          const attempt = yield* recordAttempt(source.id, "paid", initial);
-          yield* createUnlimitedPassHolds(source);
-          yield* db
-            .update(orders)
-            .set({
-              paymentState: "paid",
-              activePaymentAttemptId: attempt,
-              paidAt: initial,
-            })
-            .where(eq(orders.id, source.id));
-          yield* settlePassPurchase(source.id);
-          yield* confirmUnlimitedPassDays(source);
-          yield* settlePassPurchase(source.id, attempt);
-          const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
-            source
-          ).pipe(Effect.provide(PassPaymentTermsLive));
-          if (!disclosure) throw new Error("Missing disclosure");
-          yield* transaction(
-            recordUnlimitedAutoRenewalAuthorization(
-              attempt,
-              source.holderVersion,
-              disclosure,
-              "a".repeat(64),
+                amount,
+                currency,
+                capturedAmount: declined ? "0" : amount,
+                operations: [
+                  {
+                    orderId,
+                    operationType: "AUTHORIZATION",
+                    operationResult: declined ? "DECLINED" : "EXECUTED",
+                    amount,
+                    currency,
+                  },
+                ],
+              });
+            return Effect.fail(
+              new NetworkError({ message: "synthetic unavailable" })
+            );
+          }),
+      });
+      renewalPreviewEnabled.mockReturnValue(true);
+      try {
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            yield* TestClock.setTime(initial.epochMilliseconds);
+            const { db, transaction } = yield* WorkspaceDatabase;
+            const source = yield* recordPurchase(
               initial,
-              originalContractId
-            )
-          );
-          const cards = yield* Effect.provide(
-            Effect.service(SavedCardContractRepository),
-            SavedCardContractRepository.Default
-          );
-          const changeOrderId = NexiOrderIdSchema.make(`dhswap${year}`);
-          yield* cards.createEnrollment({
-            orderId: changeOrderId,
-            customerAccountId: accountId,
-            providerCustomerId: getSavedCardCustomerReference(accountId),
-            providerContractId: contractId,
-            replacement: { contractId: originalContractId, orderId: source.id },
-            securityTokenDigest: "a".repeat(64),
-          });
-          const change = yield* cards.findEnrollmentByOrderId(changeOrderId);
-          if (!change) throw new Error("Missing replacement");
-          expect(yield* cards.activateReplacement(change)).toBe(
-            originalContractId
-          );
-          const now = Temporal.Instant.from(`${year}-01-31T23:00:00Z`);
-          yield* TestClock.setTime(now.epochMilliseconds);
-          const mail = Layer.mergeAll(
-            Layer.mock(EmailConfigTag, {
-              defaultFrom: { email: testEmailAddress("pass-sender") },
-            }),
-            Layer.mock(EmailServiceTag, {
-              send: () =>
-                Effect.sync(() => {
-                  confirmations++;
-                  return {
-                    id: EmailDeliveryIdSchema.make(crypto.randomUUID()),
-                    status: "sent" as const,
-                    provider: "fixture",
-                    timestamp: new Date(now.epochMilliseconds),
-                  };
-                }),
-            })
-          );
-          const notices = runUnlimitedRenewalFailureNotices({
-            now,
-            limit: 10,
-          }).pipe(Effect.provide(mail));
-          const handler = yield* makeEntryPackOrderPaymentHandler.pipe(
-            Effect.provide(
-              Layer.mergeAll(
-                accounting,
-                mail,
-                Layer.mock(InvoiceRepository, {
-                  issueEntryPack: () =>
-                    Effect.sync(() => {
-                      invoices++;
-                      return null;
-                    }),
-                })
+              1,
+              "reserved-desk",
+              true,
+              undefined,
+              scheduledCustomer
+            );
+            const accountId = source.buyerAccountId;
+            yield* db
+              .update(customerAccounts)
+              .set({ dotyposCustomerId: scheduledCustomer })
+              .where(eq(customerAccounts.id, accountId));
+            yield* db.insert(authUser).values({
+              id: accountId,
+              email: testEmailAddress(`delivered+scheduled-renewal-${year}`),
+              name: "Synthetic Buyer",
+              emailVerified: true,
+            });
+            const attempt = yield* recordAttempt(source.id, "paid", initial);
+            yield* createUnlimitedPassHolds(source);
+            yield* db
+              .update(orders)
+              .set({
+                paymentState: "paid",
+                activePaymentAttemptId: attempt,
+                paidAt: initial,
+              })
+              .where(eq(orders.id, source.id));
+            yield* settlePassPurchase(source.id);
+            yield* confirmUnlimitedPassDays(source);
+            yield* settlePassPurchase(source.id, attempt);
+            const disclosure = yield* readUnlimitedAutoRenewalDisclosure(
+              source
+            ).pipe(Effect.provide(PassPaymentTermsLive));
+            if (!disclosure) throw new Error("Missing disclosure");
+            yield* transaction(
+              recordUnlimitedAutoRenewalAuthorization(
+                attempt,
+                source.holderVersion,
+                disclosure,
+                "a".repeat(64),
+                initial,
+                originalContractId
               )
-            )
-          );
-          const run = (at = now) =>
-            runScheduledUnlimitedRenewals({ now: at, limit: 10 }).pipe(
+            );
+            const cards = yield* Effect.provide(
+              Effect.service(SavedCardContractRepository),
+              SavedCardContractRepository.Default
+            );
+            const changeOrderId = NexiOrderIdSchema.make(`dhswap${year}`);
+            yield* cards.createEnrollment({
+              orderId: changeOrderId,
+              customerAccountId: accountId,
+              providerCustomerId: getSavedCardCustomerReference(accountId),
+              providerContractId: contractId,
+              replacement: {
+                contractId: originalContractId,
+                orderId: source.id,
+              },
+              securityTokenDigest: "a".repeat(64),
+            });
+            const change = yield* cards.findEnrollmentByOrderId(changeOrderId);
+            if (!change) throw new Error("Missing replacement");
+            expect(yield* cards.activateReplacement(change)).toBe(
+              originalContractId
+            );
+            const now = Temporal.Instant.from(`${year}-01-31T23:00:00Z`);
+            yield* TestClock.setTime(now.epochMilliseconds);
+            const mail = Layer.mergeAll(
+              Layer.mock(EmailConfigTag, {
+                defaultFrom: { email: testEmailAddress("pass-sender") },
+              }),
+              Layer.mock(EmailServiceTag, {
+                send: (message) =>
+                  Effect.sync(() => {
+                    messageContent = message.html ?? "";
+                    confirmations++;
+                    return {
+                      id: EmailDeliveryIdSchema.make(crypto.randomUUID()),
+                      status: "sent" as const,
+                      provider: "fixture",
+                      timestamp: new Date(now.epochMilliseconds),
+                    };
+                  }),
+              })
+            );
+            const notices = runUnlimitedRenewalFailureNotices({
+              now: declined ? now.add({ hours: 26 }) : now,
+              limit: 10,
+            }).pipe(Effect.provide(mail));
+            const handler = yield* makeEntryPackOrderPaymentHandler.pipe(
               Effect.provide(
                 Layer.mergeAll(
-                  gateway,
                   accounting,
-                  PassPaymentTermsLive,
-                  Layer.mock(CustomerDotyposAdapter, {
-                    readCustomerProfile: () =>
-                      Effect.succeed({
-                        firstName: "Synthetic",
-                        lastName: "Buyer",
-                        phone: null,
-                        billing: {
-                          kind: "business",
-                          companyName: "New Company",
-                          companyId: "12345679",
-                          addressLine1: "New Street 1",
-                          city: "Praha",
-                          country: "CZ",
-                          zip: "18000",
-                        },
+                  mail,
+                  Layer.mock(InvoiceRepository, {
+                    issueEntryPack: () =>
+                      Effect.sync(() => {
+                        invoices++;
+                        return null;
                       }),
-                  }),
-                  Layer.succeed(
-                    OrderPaymentHandlers,
-                    OrderPaymentHandlers.make(
-                      { "pass-purchase": handler },
-                      () => Effect.succeed("pass-purchase")
-                    )
-                  ),
-                  CustomerAccountSections.Default.pipe(
-                    Layer.provide(
-                      Layer.mergeAll(
-                        CustomerAccountLinkRepository.Default.pipe(
-                          Layer.provide(suite.layer)
-                        ),
-                        WorkspaceDatabaseAdvisoryLock.makeLayer(
-                          suite.databasePool
-                        ),
-                        signedInAuthentication(accountId)
+                  })
+                )
+              )
+            );
+            const run = (at = now, salesOpen = true) =>
+              runScheduledUnlimitedRenewals({
+                now: at,
+                limit: 10,
+                salesOpen,
+              }).pipe(
+                Effect.provide(
+                  Layer.mergeAll(
+                    gateway,
+                    accounting,
+                    PassPaymentTermsLive,
+                    Layer.mock(CustomerDotyposAdapter, {
+                      readCustomerProfile: () =>
+                        Effect.succeed({
+                          firstName: "Synthetic",
+                          lastName: "Buyer",
+                          phone: null,
+                          billing: {
+                            kind: "business",
+                            companyName: "New Company",
+                            companyId: "12345679",
+                            addressLine1: "New Street 1",
+                            city: "Praha",
+                            country: "CZ",
+                            zip: "18000",
+                          },
+                        }),
+                    }),
+                    Layer.succeed(
+                      OrderPaymentHandlers,
+                      OrderPaymentHandlers.make(
+                        { "pass-purchase": handler },
+                        () => Effect.succeed("pass-purchase")
+                      )
+                    ),
+                    CustomerAccountSections.Default.pipe(
+                      Layer.provide(
+                        Layer.mergeAll(
+                          CustomerAccountLinkRepository.Default.pipe(
+                            Layer.provide(suite.layer)
+                          ),
+                          WorkspaceDatabaseAdvisoryLock.makeLayer(
+                            suite.databasePool
+                          ),
+                          signedInAuthentication(accountId)
+                        )
                       )
                     )
                   )
                 )
-              )
-            );
-          yield* run();
-          expect(submitted).toHaveLength(0);
-          const remind = (daysBefore: number, open = true) =>
-            runUnlimitedAutoRenewalReminders({
-              now: now.subtract({ hours: 24 * daysBefore }),
-              limit: 10,
-            }).pipe(
-              Effect.provide(
-                Layer.merge(
-                  mail,
-                  CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(open)
+              );
+            yield* run();
+            expect(submitted).toHaveLength(0);
+            const remind = (daysBefore: number, open = true) =>
+              runUnlimitedAutoRenewalReminders({
+                now: now.subtract({ hours: 24 * daysBefore }),
+                limit: 10,
+              }).pipe(
+                Effect.provide(
+                  Layer.merge(
+                    mail,
+                    CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(open)
+                  )
                 )
-              )
+              );
+            expect((yield* remind(7, false)).sent).toBe(0);
+            expect((yield* remind(8)).sent).toBe(0);
+            expect((yield* remind(7)).sent).toBe(1);
+            expect((yield* remind(7)).sent).toBe(0);
+            expect(confirmations).toBe(1);
+            confirmations = 0;
+            yield* run(now, false);
+            expect(submitted).toHaveLength(0);
+            yield* run();
+            if (loseHold) {
+              expect(
+                firstHold && provider.reservations.get(firstHold)?.status
+              ).toBe("CANCELLED");
+              expect(submitted).toHaveLength(0);
+              expect(snapshots).toHaveLength(0);
+              return;
+            }
+            yield* run(now.add({ hours: 1 }));
+            expect(submitted).toHaveLength(1);
+            expect(reads).toEqual([submitted[0], submitted[0]]);
+            expect(chargedContracts).toEqual([contractId]);
+            expect(snapshots).toMatchObject([
+              {
+                buyer: { legalName: "New Company" },
+                serviceDate: source.validUntil,
+                quote: { discounts: [] },
+              },
+            ]);
+            const [successor] = yield* db
+              .select()
+              .from(passPurchases)
+              .where(eq(passPurchases.renewsPassId, source.id));
+            if (!successor) throw new Error("Missing renewal order");
+            const days = yield* readUnlimitedPassDays(successor.id);
+            expect(days).toHaveLength(30);
+            expect(days.every((day) => day.passDayTableId === tableId)).toBe(
+              true
             );
-          expect((yield* remind(7, false)).sent).toBe(0);
-          expect((yield* remind(8)).sent).toBe(0);
-          expect((yield* remind(7)).sent).toBe(1);
-          expect((yield* remind(7)).sent).toBe(0);
-          expect(confirmations).toBe(1);
-          confirmations = 0;
-          yield* run();
-          yield* run(now.add({ hours: 1 }));
-          expect(submitted).toHaveLength(1);
-          expect(reads).toEqual([submitted[0], submitted[0]]);
-          expect(chargedContracts).toEqual([contractId]);
-          expect(snapshots).toMatchObject([
-            {
-              buyer: { legalName: "New Company" },
-              serviceDate: source.validUntil,
-              quote: { discounts: [] },
-            },
-          ]);
-          const [successor] = yield* db
-            .select()
-            .from(passPurchases)
-            .where(eq(passPurchases.renewsPassId, source.id));
-          if (!successor) throw new Error("Missing renewal order");
-          const days = yield* readUnlimitedPassDays(successor.id);
-          expect(days).toHaveLength(30);
-          expect(days.every((day) => day.passDayTableId === tableId)).toBe(
-            true
-          );
-          expect((yield* readState(successor.id)).order?.paymentState).toBe(
-            "pending"
-          );
-          expect((yield* notices).sent).toBe(0);
-          settled = true;
-          yield* run(now.add({ hours: 2 }));
-          expect((yield* readState(successor.id)).order?.paymentState).toBe(
-            result
-          );
-          yield* run(now.add({ hours: 3 }));
-          expect(submitted).toHaveLength(1);
-          expect(reads).toHaveLength(3);
-          expect((yield* notices).sent).toBe(declined ? 1 : 0);
-          expect((yield* notices).sent).toBe(0);
-          expect(confirmations).toBe(1);
-          if (declined) {
-            expect(invoices).toBe(0);
+            expect((yield* readState(successor.id)).order?.paymentState).toBe(
+              "pending"
+            );
+            expect((yield* notices).sent).toBe(0);
+            settled = true;
+            const later = now.add({ hours: declined ? 26 : 2 });
+            yield* TestClock.setTime(later.epochMilliseconds);
+            renewalPreviewEnabled.mockReturnValue(false);
+            yield* run(later, false);
+            expect((yield* readState(successor.id)).order?.paymentState).toBe(
+              result
+            );
+            yield* run(later.add({ hours: 1 }), false);
+            expect(submitted).toHaveLength(1);
+            expect(reads).toHaveLength(3);
+            expect((yield* notices).sent).toBe(declined ? 1 : 0);
+            expect((yield* notices).sent).toBe(0);
+            expect(confirmations).toBe(1);
+            if (declined) {
+              expect(messageContent).toContain("/en-US/passes/unlimited");
+              expect(messageContent).not.toContain("?renew=");
+              expect(invoices).toBe(0);
+              expect(
+                (yield* listUnlimitedAutoRenewals(accountId)).get(source.id)
+                  ?.status
+              ).toBe("cancelled");
+              return;
+            }
+            expect(invoices).toBe(1);
             expect(
-              (yield* listUnlimitedAutoRenewals(accountId)).get(source.id)
-                ?.status
-            ).toBe("cancelled");
-            return;
-          }
-          expect(invoices).toBe(1);
-          expect(
-            (yield* listUnlimitedAutoRenewals(accountId)).get(successor.id)
-          ).toMatchObject({
-            status: "pending",
-            nextRenewalOn: successor.validUntil,
-          });
-        }).pipe(
-          Effect.provide(
-            Layer.merge(servicesFor(provider.service), TestClock.layer())
+              (yield* listUnlimitedAutoRenewals(accountId)).get(successor.id)
+            ).toMatchObject({
+              status: "pending",
+              nextRenewalOn: successor.validUntil,
+            });
+          }).pipe(
+            Effect.provide(
+              Layer.merge(
+                servicesFor(loseHold ? racingProvider : provider.service),
+                TestClock.layer()
+              )
+            )
           )
-        )
-      );
-    } finally {
-      renewalPreviewEnabled.mockReturnValue(false);
+        );
+      } finally {
+        renewalPreviewEnabled.mockReturnValue(false);
+      }
     }
-  });
+  );
 }

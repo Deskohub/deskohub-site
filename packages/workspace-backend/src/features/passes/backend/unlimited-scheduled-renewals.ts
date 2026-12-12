@@ -62,7 +62,10 @@ import {
   unlimitedRenewalIntentOpen,
 } from "./unlimited-auto-renewals";
 import { withUnlimitedPassCapacity } from "./unlimited-pass-capacity";
-import { createUnlimitedPassHolds } from "./unlimited-pass-holds";
+import {
+  createUnlimitedPassHolds,
+  reconfirmUnlimitedPassHolds,
+} from "./unlimited-pass-holds";
 import {
   findPendingUnlimitedRenewal,
   readUnlimitedPassDesk,
@@ -269,6 +272,7 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
       )
   );
   yield* createUnlimitedPassHolds(next);
+  yield* reconfirmUnlimitedPassHolds(next);
   const providerOrderId = NexiOrderIdSchema.make(
     `ur${randomBytes(8).toString("hex")}`
   );
@@ -352,7 +356,11 @@ const prepareRenewal = Effect.fn("prepareUnlimitedRenewal")(function* (
 
 export const runScheduledUnlimitedRenewals = Effect.fn(
   "runScheduledUnlimitedRenewals"
-)(function* (input: { now: Temporal.Instant; limit: number }) {
+)(function* (input: {
+  now: Temporal.Instant;
+  limit: number;
+  salesOpen: boolean;
+}) {
   const { db } = yield* WorkspaceDatabase;
   const accounts = yield* CustomerAccountSections;
   const today = plainDateStringSchema.make(
@@ -403,6 +411,7 @@ export const runScheduledUnlimitedRenewals = Effect.fn(
         )
       );
   }
+  if (!input.salesOpen) return;
   // The ten-minute scheduler may reconcile uncertain payments throughout
   // the day, but only its midnight run can initiate a new charge.
   if (!inRenewalWindow(input.now, today)) {

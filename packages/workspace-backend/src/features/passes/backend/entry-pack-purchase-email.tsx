@@ -7,7 +7,9 @@ import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/check
 import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { reservationStatusPath } from "@deskohub/workspace-domain/features/reservation/routes";
 import { emailKindTags } from "@deskohub/workspace-domain/shared/email/email-kind";
-import { Effect } from "effect";
+import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+import type { PlainDate } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Data, Effect } from "effect";
 import type { passPurchases } from "../../../db/schema";
 import {
   EntryPackPurchaseEmail,
@@ -17,8 +19,13 @@ import { renderWorkspaceEmail } from "../../../shared/backend/email/render-react
 import { deploymentStageConfig } from "../../../shared/deployment/deployment-stage.config";
 import { workspaceCallbackOriginConfig } from "../../../shared/deployment/workspace-url.config";
 import type { PassPurchaseAccountingSnapshot } from "../../accounting/accounting-document-snapshot-schema";
+import { acceptedUnlimitedTerms } from "./accepted-unlimited-terms";
 import { passConfirmationEmailKinds } from "./pass-confirmation-email-kind";
 import { createUnlimitedAccessUrl } from "./unlimited-access-capability";
+
+class AcceptedRenewalTermsMissing extends Data.TaggedError(
+  "AcceptedRenewalTermsMissing"
+) {}
 
 export const sendEntryPackPurchaseEmail = Effect.fn(
   "sendEntryPackPurchaseEmail"
@@ -28,6 +35,11 @@ export const sendEntryPackPurchaseEmail = Effect.fn(
     PassPurchaseAccountingSnapshot,
     "quote" | "coffeeAmountMinor"
   >;
+  readonly renewal?: Money & {
+    readonly acceptedAt: Temporal.Instant;
+    readonly nextRenewalOn: PlainDate;
+    readonly termsHash: string;
+  };
   readonly paidAt: Temporal.Instant;
   readonly paymentAttemptId: PaymentAttemptId;
   readonly buyer: EmailRecipient;
@@ -54,10 +66,19 @@ export const sendEntryPackPurchaseEmail = Effect.fn(
           origin,
         })
       : undefined;
+  const terms =
+    input.renewal && acceptedUnlimitedTerms(input.renewal.termsHash);
+  if (input.renewal && !terms) return yield* new AcceptedRenewalTermsMissing();
   const rendered = yield* renderWorkspaceEmail(
     <EntryPackPurchaseEmail
       {...purchase}
       orderId={id}
+      renewal={
+        input.renewal && {
+          ...input.renewal,
+          manageUrl: new URL(`/${locale}/account/passes`, origin).href,
+        }
+      }
       holderEmail={input.holderEmail}
       gift={input.gift}
       invitationSent={input.invitationSent}
@@ -79,6 +100,29 @@ export const sendEntryPackPurchaseEmail = Effect.fn(
 
   return yield* mailer.send({
     ...rendered,
+    ...(terms && {
+      attachments: [
+        {
+          filename: "unlimited-terms.txt",
+          contentType: "text/plain",
+          content: Buffer.from(
+            [
+              terms.title,
+              terms.updatedAt,
+              terms.lead,
+              "translationNotice" in terms ? terms.translationNotice : "",
+              ...terms.sections.flatMap((section) => [
+                section.heading,
+                ...section.body,
+              ]),
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+            "utf8"
+          ),
+        },
+      ],
+    }),
     from: defaultFrom,
     to: buyer,
     subject: entryPackPurchaseEmailSubject({

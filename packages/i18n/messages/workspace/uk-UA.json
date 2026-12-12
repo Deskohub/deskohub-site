@@ -2192,6 +2192,7 @@
   "unlimitedAutoRenewalCancelledEmailBody": "Підтверджуємо, що автоматичне продовження вашого членства Unlimited скасовано. Жодних подальших списань за продовження не буде, а доступ зберігається до кінця оплаченого періоду.",
   "unlimitedAutoRenewalCancelledAtLabel": "Скасовано",
   "unlimitedAutoRenewalCancelledLastDayLabel": "Останній день оплаченого доступу",
+  "unlimitedRenewalAuthorized": "Ви дозволили автоматичні платежі карткою кожні 30 днів ({acceptedAt}). Прийняті умови додано до листа.",
   "unlimitedAutoRenewalReminderEmailSubject": "Членство Unlimited оновиться за сім днів",
   "unlimitedAutoRenewalReminderEmailBody": "За сім днів ми плануємо списати кошти з вашої підтвердженої картки за наступний період членства Unlimited. Керуйте автоматичним продовженням у своєму обліковому записі до завершення строку скасування.",
   "unlimitedAutoRenewalReminderChargeDateLabel": "Запланована дата списання",

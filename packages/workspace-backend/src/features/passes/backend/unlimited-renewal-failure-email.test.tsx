@@ -22,8 +22,7 @@ const paymentAttemptId = paymentAttemptIdSchema.make(
   "22222222-2222-4222-8222-222222222222"
 );
 const renewalOn = plainDateStringSchema.make("2027-03-31");
-const checkoutUrl =
-  "https://workspace.example/en-US/passes/unlimited?renew=11111111-1111-4111-8111-111111111111";
+const checkoutUrl = "https://workspace.example/en-US/passes/unlimited";
 
 describe("sendUnlimitedRenewalFailureEmail", () => {
   test.each([

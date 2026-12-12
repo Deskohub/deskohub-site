@@ -1,4 +1,4 @@
-import { getUnlimitedRenewalPath } from "@deskohub/workspace-domain/features/passes/routes";
+import { unlimitedPassCheckoutPath } from "@deskohub/workspace-domain/features/passes/routes";
 import type { Money } from "@deskohub/workspace-domain/shared/money/money";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -32,7 +32,6 @@ const failureNotices = (db: WorkspaceDatabaseClient) =>
       sourcePaymentAttemptId: authorizations.paymentAttemptId,
       orderId: successorOrder.id,
       paymentAttemptId: successorAttempt.id,
-      renewalOrderId: passPurchases.id,
       renewalOn: authorizations.nextRenewalOn,
       amountValue: successorAttempt.amountValue,
       amountExponent: successorAttempt.amountExponent,
@@ -114,10 +113,7 @@ export const runUnlimitedRenewalFailureNotices = Effect.fn(
 
       for (const row of rows) {
         const locale = row.locale ?? row.purchaseLocale;
-        const checkoutPath = getUnlimitedRenewalPath(
-          locale,
-          row.renewalOrderId
-        );
+        const checkoutPath = `/${locale}${unlimitedPassCheckoutPath}`;
         const checkoutUrl = new URL(checkoutPath, origin).toString();
         const sendResult = yield* sendUnlimitedRenewalFailureEmail({
           orderId: row.orderId,

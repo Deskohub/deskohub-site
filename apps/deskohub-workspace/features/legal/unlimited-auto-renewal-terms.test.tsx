@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { acceptedUnlimitedTerms } from "@deskohub/workspace-backend/features/passes/backend/accepted-unlimited-terms";
 import { renderToStaticMarkup } from "react-dom/server";
 import { locales, m } from "@/features/i18n";
 import { serializeMarkdown } from "@/shared/markdown/markdown";
@@ -79,6 +80,10 @@ describe.each([
       previewEnabled = true;
       const options = { unlimitedAutoRenewalEnabled: previewEnabled };
       const served = getServedLegalDocument(locale, key, options);
+      if (key === documentKey)
+        expect(
+          JSON.stringify(acceptedUnlimitedTerms(hashLegalDocument(served)))
+        ).toBe(getCanonicalLegalDocument(served));
       const canonical: CanonicalSections = JSON.parse(
         getCanonicalLegalDocument(served)
       );

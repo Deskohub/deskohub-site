@@ -239,8 +239,8 @@ export const WorkerPassPurchaseReconciliationLive = Layer.mergeAll(
   Layer.provideMerge(database)
 );
 
-/** Only build billing capabilities after both release gates and the sandbox
- * boundary have admitted this deployment. Reconciliation remains independent. */
+/** Sandbox reconciliation continues after sales close. Both gates must be
+ * open to send upcoming reminders or initiate a new payment. */
 export const runWorkerUnlimitedRenewals = Effect.fn(
   "runWorkerUnlimitedRenewals"
 )(function* (input: { now: Temporal.Instant; limit: number }) {
@@ -256,19 +256,19 @@ export const runWorkerUnlimitedRenewals = Effect.fn(
       ).pipe(Layer.provide(StandaloneFeatureFlagSourcesLayer))
     )
   );
-  if (!enabled.every(Boolean)) return;
+  const salesOpen = enabled.every(Boolean);
   const env = yield* readEnvSchema(nexiEnvSchema);
   if (
     new URL(env.NEXI_API_ORIGIN).origin !== "https://xpaysandbox.nexigroup.com"
   )
     return;
-  yield* runScheduledUnlimitedRenewals(input).pipe(
+  yield* runScheduledUnlimitedRenewals({ ...input, salesOpen }).pipe(
     Effect.tap(() => runUnlimitedRenewalFailureNotices(input)),
     Effect.tap(() => runUnlimitedAutoRenewalReminders(input)),
     Effect.provide(
       Layer.mergeAll(
         database,
-        CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true),
+        CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(salesOpen),
         email,
         lock,
         sections,
