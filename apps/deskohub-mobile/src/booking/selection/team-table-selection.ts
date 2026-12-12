@@ -4,23 +4,29 @@ import type {
   CustomerTeamTableSlots,
 } from "@deskohub/workspace-customer-api";
 import type { DateChoice } from "./booking-selection";
-import { type OfficePeople, officePeopleCount, youOnly } from "./office-people";
+import type { OfficePeople } from "./office-people";
 import { type PragueDate, pragueDateTimeAt } from "./prague-date";
+import {
+  type TablePeople,
+  tableHeadcount,
+  tablePeople,
+} from "./team-table-people";
 
 export interface TeamTableDraft {
   readonly seats: number;
   readonly date?: PragueDate | undefined;
   readonly startTime?: string | undefined;
   readonly endTime?: string | undefined;
-  readonly people: OfficePeople;
+  readonly people: TablePeople;
 }
 
 export const openingTeamTableDraft = (
   initialSeats: number,
   preselection?: CustomerTeamTableSelection,
-  people: OfficePeople = youOnly,
+  saved?: OfficePeople,
   preselectedDate?: PragueDate
 ): TeamTableDraft => {
+  const people = tablePeople(preselection?.seats ?? 2, saved);
   if (preselection === undefined) {
     return {
       seats: initialSeats,
@@ -89,7 +95,7 @@ export const teamTableSelection = (
           liveEnd(startTime, end)
         )
       : [];
-  const attendees = officePeopleCount(people);
+  const attendees = tableHeadcount(people);
   const hasAttendee = attendees >= 2;
   const withinCapacity = attendees <= seats;
   const selection: CustomerTeamTableSelection | undefined =

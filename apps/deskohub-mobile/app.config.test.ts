@@ -121,6 +121,20 @@ describe("app config", () => {
     fallbackToCacheTimeout: 0,
   } as const;
 
+  test("matches the released 0.2.8 APK for OTA while newer builds use JS startup", () => {
+    const signed = { MOBILE_UPDATES_CODE_SIGNING: "required" };
+    const settings = (version: string) =>
+      appConfig(context({ ...staticConfig, version }), signed).updates;
+    expect(settings("0.2.8")).toMatchObject({
+      checkAutomatically: "ON_LOAD",
+      fallbackToCacheTimeout: 15_000,
+    });
+    expect(settings("0.2.9")).toMatchObject({
+      checkAutomatically: "ON_ERROR_RECOVERY",
+      fallbackToCacheTimeout: 0,
+    });
+  });
+
   test("configures updates without signing for development clients and Metro", () => {
     expect(appConfig(context(staticConfig), {}).updates).toEqual(
       updatesWithoutSigning

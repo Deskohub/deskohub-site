@@ -29,9 +29,12 @@ import {
   teamTableSlotsAtom,
 } from "../data/booking-queries";
 import { selectionKey } from "../selection/booking-selection";
-import { officePeopleCount } from "../selection/office-people";
 import type { PragueDate } from "../selection/prague-date";
 import { pragueToday } from "../selection/prague-date";
+import {
+  tableHeadcount,
+  tableInvitations,
+} from "../selection/team-table-people";
 import {
   isTeamTableDateAvailable,
   openingTeamTableDraft,
@@ -59,10 +62,10 @@ import { BookingGate } from "./booking-gate";
 import { BookingReadView } from "./booking-read-view";
 import { chooseStyles, useChooseTracks } from "./choose-layout";
 import { officeContactOf } from "./office-booking-model";
-import { OfficePeopleList } from "./office-people-list";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
 import { teamTableCapacities } from "./team-table-offerings";
+import { TeamTablePeopleList } from "./team-table-people-list";
 import { TeamTableTimeField } from "./team-table-time-field";
 
 export function TeamTableBookingScreen() {
@@ -162,13 +165,20 @@ function TeamTableSelectionStep({
     AsyncResult.value(useAtomValue(accountAtom)),
     officeContactOf
   );
+  const maxSeats = capacities.reduce(
+    (max, capacity) => Math.max(max, capacity.product.seats),
+    0
+  );
   const [draft, setDraft] = useState(() => {
     const restart = restarting ? Option.getOrUndefined(request) : undefined;
     const restartedSelection =
       restart?.selection.family === "table" ? restart.selection : undefined;
     return openingTeamTableDraft(
-      initialOffering.product.seats,
-      preselection ?? restartedSelection,
+      2,
+      restartedSelection ??
+        (preselection && preselection.seats <= maxSeats
+          ? preselection
+          : undefined),
       restartedSelection !== undefined && restart?._tag === "Booking"
         ? restart.people
         : undefined,
@@ -176,10 +186,6 @@ function TeamTableSelectionStep({
     );
   });
   const [accessCodeModalOpen, setAccessCodeModalOpen] = useState(false);
-  const maxSeats = capacities.reduce(
-    (max, capacity) => Math.max(max, capacity.product.seats),
-    0
-  );
   const offering = capacities.find(
     ({ product }) => product.seats >= draft.seats
   );
@@ -256,12 +262,16 @@ function TeamTableSelectionStep({
     refreshSlots();
   }, [quoteKey, refreshSlots, slotRejected]);
   const quote = Option.map(selection, () => quoteRead);
+  const invitations = tableInvitations(
+    draft.people,
+    Option.getOrUndefined(contact)?.email
+  );
   const checkout = checkoutRequestOf({
     locale,
     selection,
-    blockers: [],
+    blockers: invitations.valid ? [] : ["people"],
     quote: refreshQuoteOnReady ? Option.none() : freshValue(quoteRead),
-    people: draft.people,
+    people: invitations.recipients,
   });
   const name = initialOffering.name;
   const tracks = useChooseTracks(2);
@@ -270,7 +280,14 @@ function TeamTableSelectionStep({
     model.starts.length > 0 && model.selection === undefined;
   let reason: string | undefined;
   if (!model.hasAttendee) {
-    reason = m.booking_team_table_attendee_required({}, { locale });
+    reason = m.booking_team_table_min_people({}, { locale });
+  } else if (Array.from(invitations.errors.values()).includes("duplicate")) {
+    reason = m.reservations_table_invitee_duplicate({}, { locale });
+  } else if (!invitations.valid) {
+    reason =
+      invitations.errors.size > 0
+        ? m.booking_office_person_email_invalid({}, { locale })
+        : m.booking_team_table_recipient_required({}, { locale });
   } else if (!model.withinCapacity) {
     reason = m.booking_team_table_people_over_capacity({}, { locale });
   } else if (checkingTimes) {
@@ -345,26 +362,20 @@ function TeamTableSelectionStep({
               title={m.booking_office_people_heading({}, { locale })}
               aside={m.booking_office_people_of(
                 {
-                  count: officePeopleCount(draft.people),
+                  count: tableHeadcount(draft.people),
                   maximum: maxSeats,
                 },
                 { locale }
               )}
             />
-            <OfficePeopleList
+            <TeamTablePeopleList
               contact={contact}
               locale={locale}
               people={draft.people}
-              maximumSeats={Option.some(maxSeats)}
-              fullMessage={
-                model.withinCapacity
-                  ? m.reservations_table_invitee_capacity({}, { locale })
-                  : m.booking_team_table_people_over_capacity({}, { locale })
-              }
-              showPinNote={false}
-              minimumAttendees={1}
+              maximumSeats={maxSeats}
+              errors={invitations.errors}
               onChange={(people) => {
-                const nextSeats = Math.max(2, officePeopleCount(people));
+                const nextSeats = Math.max(2, tableHeadcount(people));
                 setDraft((previous) =>
                   nextSeats === previous.seats
                     ? { ...previous, people }
@@ -509,7 +520,14 @@ function TeamTableSelectionStep({
       <Dialog
         visible={accessCodeModalOpen}
         title={m.booking_team_table_access_code_modal_title({}, { locale })}
-        body={m.booking_team_table_access_code_modal_body({}, { locale })}
+        body={
+          invitations.unemailed > 0
+            ? m.booking_team_table_unemailed_note(
+                { count: invitations.unemailed },
+                { locale }
+              )
+            : m.booking_team_table_access_code_modal_body({}, { locale })
+        }
         onDismiss={() => setAccessCodeModalOpen(false)}
         actions={
           <Button

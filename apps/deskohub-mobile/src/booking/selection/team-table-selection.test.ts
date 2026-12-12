@@ -4,7 +4,7 @@ import type {
   CustomerTeamTableCalendar,
   CustomerTeamTableSlots,
 } from "@deskohub/workspace-customer-api";
-import { youOnly } from "./office-people";
+import { tableInvitations, tablePeople } from "./team-table-people";
 import {
   openingTeamTableDraft,
   type TeamTableDraft,
@@ -36,14 +36,14 @@ const draft: TeamTableDraft = {
   date,
   startTime: "23:30",
   endTime: "00:15",
-  people: {
+  people: tablePeople(4, {
     contactAttends: true,
     invitees: [
       testEmailAddress("one"),
       testEmailAddress("two"),
       testEmailAddress("three"),
     ],
-  },
+  }),
 };
 
 describe("teamTableSelection", () => {
@@ -125,7 +125,7 @@ describe("teamTableSelection", () => {
       },
       people
     );
-    expect(restored).toEqual({ ...draft, people });
+    expect(restored).toEqual({ ...draft, people: tablePeople(4, people) });
     expect(
       teamTableSelection(restored, calendar, slots, beforeBooking)
     ).toMatchObject({
@@ -134,7 +134,7 @@ describe("teamTableSelection", () => {
     });
     const withoutBooker = {
       ...restored,
-      people: { ...people, contactAttends: false },
+      people: { ...restored.people, contactAttends: false },
     };
     expect(
       teamTableSelection(withoutBooker, calendar, slots, beforeBooking)
@@ -142,5 +142,61 @@ describe("teamTableSelection", () => {
       withinCapacity: true,
       selection: { family: "table", seats: 4 },
     });
+  });
+});
+
+test("restart restores paid seats without inventing invitees, repeat booking asks again", () => {
+  const selection = {
+    family: "table",
+    seats: 4,
+    date,
+    startTime: "23:30",
+    endTime: "00:15",
+  } as const;
+  const saved = {
+    contactAttends: true,
+    invitees: [testEmailAddress("invited")],
+  };
+  const restored = openingTeamTableDraft(2, selection, saved);
+  expect(tableInvitations(restored.people)).toMatchObject({
+    valid: true,
+    unemailed: 2,
+    recipients: saved,
+  });
+  expect(
+    teamTableSelection(restored, calendar, slots, beforeBooking).selection
+  ).toEqual(selection);
+  const fresh = openingTeamTableDraft(2, selection);
+  expect(fresh.people.guests).toHaveLength(3);
+  expect(tableInvitations(fresh.people)).toMatchObject({
+    valid: false,
+    unemailed: 0,
+  });
+});
+
+test("only active email fields participate in validation and at least one recipient remains", () => {
+  const email = testEmailAddress("invited");
+  const guests = [
+    { id: 0, email, letInByBooker: false },
+    { id: 1, email: email.toUpperCase(), letInByBooker: false },
+  ];
+  const people = { contactAttends: false, guests };
+  expect(tableInvitations(people).errors.get(1)).toBe("duplicate");
+  expect(tableInvitations(people, email).errors.get(0)).toBe("duplicate");
+  expect(
+    tableInvitations({
+      ...people,
+      guests: guests.map((g) => ({ ...g, letInByBooker: true })),
+    }).valid
+  ).toBe(false);
+  expect(
+    tableInvitations({
+      ...people,
+      guests: guests.map((g) => ({ ...g, letInByBooker: g.id === 1 })),
+    })
+  ).toMatchObject({
+    valid: true,
+    unemailed: 1,
+    recipients: { contactAttends: false, invitees: [email] },
   });
 });
