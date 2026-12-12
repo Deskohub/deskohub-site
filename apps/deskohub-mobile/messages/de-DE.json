@@ -1124,7 +1124,7 @@
   "booking_team_table_end": "Ende",
   "booking_team_table_next_day": "{time} am Folgetag",
   "booking_team_table_unavailable": "Zurzeit kannst du keinen Teamtisch buchen.",
-  "booking_cowork_open_space_etiquette": "Lass anderen genug Platz. Wenn eine Gruppe den Tisch gebucht hat, bitten wir dich gegebenenfalls, dich umzusetzen.",
+  "booking_cowork_open_space_description": "Wähl einen freien Platz und lass anderen genug Raum. Bei Gruppenbuchungen musst du eventuell den Platz wechseln.",
   "reservations_table_assigned": "Reservierter Tisch",
   "reservations_table_add_invitee": "Gast hinzufügen",
   "reservations_table_invitee_added": "{email} wurde zur Buchung hinzugefügt.",
