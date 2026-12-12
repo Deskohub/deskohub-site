@@ -3,7 +3,7 @@ import type {
   CustomerAccountAccessError,
   CustomerAccountId,
 } from "@deskohub/workspace-domain/features/account/customer-account";
-import { Context, Data, Effect, Layer, Option } from "effect";
+import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
 import {
   type ReservationInviteeStorageError,
@@ -29,6 +29,10 @@ import {
   CustomerDotyposAdapter,
   type DotyposCustomerError,
 } from "./customer-dotypos-adapter.service";
+import {
+  type SavedCardError,
+  SavedCardService,
+} from "./saved-card/saved-card.service";
 
 /**
  * A shared app-directory review account can't be deleted: later review rounds
@@ -47,7 +51,8 @@ type CustomerAccountDeletionError =
   | DotyposCustomerError
   | CustomerAvatarProviderError
   | CustomerAvatarUnavailableError
-  | ReservationInviteeStorageError;
+  | ReservationInviteeStorageError
+  | SavedCardError;
 
 /**
  * The fixed, low-cardinality fields a deletion that stays retryable logs.
@@ -57,13 +62,18 @@ type CustomerAccountDeletionError =
 const retryableDeletionLogFields = (
   failure: CustomerAccountDeletionError
 ): Readonly<Record<string, string>> =>
-  failure._tag === "CustomerAccountAccessError"
-    ? {
-        failure: failure._tag,
-        reason: failure.reason,
-        ...(failure.cause && { failureCode: failure.cause.code }),
-      }
-    : { failure: failure._tag };
+  Match.value(failure).pipe(
+    Match.tag("CustomerAccountAccessError", (access) => ({
+      failure: access._tag,
+      reason: access.reason,
+      ...(access.cause && { failureCode: access.cause.code }),
+    })),
+    Match.tag("SavedCardError", (savedCards) => ({
+      failure: savedCards._tag,
+      reason: savedCards.code,
+    })),
+    Match.orElse((other) => ({ failure: other._tag }))
+  );
 
 export type CustomerAccountDeletionDependencies = {
   readonly isReviewAccount: (
@@ -85,6 +95,25 @@ export type CustomerAccountDeletionDependencies = {
   ) => Effect.Effect<
     void,
     CustomerAvatarProviderError | CustomerAvatarUnavailableError
+  >;
+  /**
+   * Settles the held account's pending card enrollments with Nexi before
+   * anything changes. One Nexi hasn't settled, or Nexi out of reach, fails
+   * it retryably.
+   */
+  readonly prepareSavedCardsDeletion: Effect.Effect<
+    void,
+    SavedCardError,
+    HeldCustomerAccount
+  >;
+  /**
+   * Deactivates the held account's saved cards at Nexi. A contract Nexi
+   * still lists afterwards fails it retryably.
+   */
+  readonly deactivateSavedCards: Effect.Effect<
+    void,
+    SavedCardError,
+    HeldCustomerAccount
   >;
   readonly deleteInvitations: (
     accountId: CustomerAccountId,
@@ -127,6 +156,9 @@ export const expireLinkedDotyposProfile = (
       yield* dependencies.withActiveAccount(
         accountId,
         Effect.gen(function* () {
+          // A card verification Nexi hasn't settled could still create a
+          // saved card, so deletion waits for it before marking anything.
+          yield* dependencies.prepareSavedCardsDeletion;
           yield* dependencies.markDeletionRequested(accountId, new Date());
 
           const linkedCustomerId = yield* dependencies.findLink(accountId);
@@ -144,6 +176,10 @@ export const expireLinkedDotyposProfile = (
               )
             );
           }
+
+          // Saved cards are Nexi contracts: deactivate them while the
+          // account can still be retried, before the tombstone.
+          yield* dependencies.deactivateSavedCards;
 
           // The media asset goes before identity removal: an uncertain
           // provider outcome fails retryably so deletion stays retryable,
@@ -209,12 +245,15 @@ export class CustomerAccountDeletionService extends Context.Service<
       const analyticsPersons = yield* AnalyticsPersonAnonymisation;
       const sections = yield* CustomerAccountSections;
       const invitees = yield* ReservationInvitees;
+      const savedCards = yield* SavedCardService;
 
       const requestDeletion = expireLinkedDotyposProfile({
         isReviewAccount: reviewAccounts.isReviewAccount,
         markDeletionRequested: links.markDeletionRequested,
         findLink: links.find,
         expireCustomer: dotypos.expireCustomer,
+        prepareSavedCardsDeletion: savedCards.prepareDeletion,
+        deactivateSavedCards: savedCards.deactivateAllForDeletion,
         destroyAvatar: avatars.destroy,
         deleteInvitations: (accountId, dotyposCustomerId) =>
           Effect.flatMap(HeldCustomerAccount, ({ email }) =>

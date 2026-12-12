@@ -8,6 +8,7 @@ import {
   CustomerAvatarProviderError,
   type CustomerAvatarUnavailableError,
 } from "@deskohub/workspace-backend/features/account/backend/customer-avatar-assets";
+import { SavedCardService } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { Context, Deferred, Effect, Fiber, Layer, Schema } from "effect";
@@ -157,6 +158,10 @@ const makeTestDeletionLayers = (
             )
           )
         ),
+        Layer.mock(SavedCardService)({
+          prepareDeletion: Effect.void,
+          deactivateAllForDeletion: Effect.void,
+        }),
         NoReservationInvitees,
         Layer.mock(CustomerDotyposAdapter, { expireCustomer }),
         Layer.mock(CustomerAvatarAssets, { destroy: destroyAvatar }),

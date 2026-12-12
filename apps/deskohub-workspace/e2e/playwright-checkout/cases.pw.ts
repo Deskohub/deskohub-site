@@ -7,6 +7,7 @@ import {
 import { isWorkspaceE2ECaseSelected } from "../flows";
 import {
   isWorkspaceE2EReferralCaseId,
+  savedPaymentCardCaseId,
   unlimitedPassAutoRenewalCaseId,
   workspaceE2ECasePoolOrder,
 } from "./case-catalog";
@@ -30,7 +31,10 @@ test.describe("workspace checkout", () => {
     // booker in the admin flow and engine waits, and every other submitting
     // case signs in as its own seeded booker.
     bindCase: async (input) => {
-      if (input.testCase.id === unlimitedPassAutoRenewalCaseId)
+      if (
+        input.testCase.id === unlimitedPassAutoRenewalCaseId ||
+        input.testCase.id === savedPaymentCardCaseId
+      )
         return input.testCase;
       if (isWorkspaceE2EReferralCaseId(input.testCase.id)) {
         const { bindWorkspaceE2EReferralCase } = await import(

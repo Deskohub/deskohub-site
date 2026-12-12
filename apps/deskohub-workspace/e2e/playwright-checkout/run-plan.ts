@@ -94,6 +94,7 @@ const checkoutDataSchema = Schema.Struct({
     storedTableReservationDetailsSchema,
   ]),
   locale: Schema.Literals(supportedLocales),
+  savedCard: Schema.optionalKey(Schema.Literal(true)),
   meetingRoom: Schema.optionalKey(meetingRoomDetailsSchema),
   name: Schema.String,
   office: Schema.optionalKey(officeSlotSchema),

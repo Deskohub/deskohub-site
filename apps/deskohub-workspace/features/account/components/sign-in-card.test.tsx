@@ -418,13 +418,17 @@ describe("account components", () => {
     const { SignInCard } = await import("./sign-in-card");
 
     expect(
-      await render(<SignInCard locale="cs-CZ" noLongerWaiting />).findByText(
+      await render(
+        <SignInCard locale="cs-CZ" notice="no-longer-waiting" />
+      ).findByText(
         m.accountSignInNoLongerWaitingNotice({}, { locale: "cs-CZ" })
       )
     ).toBeTruthy();
     cleanup();
 
-    const view = render(<SignInCard locale={locale} noLongerWaiting />);
+    const view = render(
+      <SignInCard locale={locale} notice="no-longer-waiting" />
+    );
     const notice = await view.findByText(
       m.accountSignInNoLongerWaitingNotice({}, { locale })
     );
@@ -453,7 +457,7 @@ describe("account components", () => {
     const { SignInCard } = await import("./sign-in-card");
     const page = document.createElement("div");
     page.innerHTML = renderToStaticMarkup(
-      <SignInCard locale={locale} noLongerWaiting />
+      <SignInCard locale={locale} notice="no-longer-waiting" />
     );
 
     const notice = page.querySelector(
@@ -465,6 +469,22 @@ describe("account components", () => {
     );
   });
 
+  test("sign-in page renders the session-expired notice as a status that describes the email field", async () => {
+    const { SignInCard } = await import("./sign-in-card");
+    const page = document.createElement("div");
+    page.innerHTML = renderToStaticMarkup(
+      <SignInCard locale="cs-CZ" notice="session-expired" />
+    );
+
+    const notice = page.querySelector(
+      `#${page.querySelector("#account-sign-in-email")?.getAttribute("aria-describedby")}`
+    );
+    expect(notice?.getAttribute("role")).toBe("status");
+    expect(notice?.textContent).toBe(
+      m.accountSessionExpired({}, { locale: "cs-CZ" })
+    );
+  });
+
   test("sign-in modal mounts the no-longer-waiting status before its text and keeps it on the email field's description", async () => {
     const { SignInCard } = await import("./sign-in-card");
     const insertions: MutationRecord[] = [];
@@ -473,7 +493,9 @@ describe("account components", () => {
     );
     observer.observe(document.body, { childList: true, subtree: true });
 
-    const view = render(<SignInCard locale={locale} noLongerWaiting />);
+    const view = render(
+      <SignInCard locale={locale} notice="no-longer-waiting" />
+    );
     await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
     insertions.push(...observer.takeRecords());
     observer.disconnect();

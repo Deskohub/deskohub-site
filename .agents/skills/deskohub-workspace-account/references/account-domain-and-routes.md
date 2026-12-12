@@ -336,6 +336,33 @@ glossary defines the customer account, reservation author, and tombstone.
   history (a promise with `status: "fulfilled"`), because a pending one keeps
   a synchronous `act` rerender from committing. See the checkout skill's
   accounting-documents reference for the invoice rules.
+- Billing's saved payment methods: `AccountSections` hands `AccountPage` a
+  `loadSavedCards` callback (`loadCustomerSavedCards`,
+  `features/account/saved-cards.server.ts`), which admits only a linked
+  account without a pending review from its stored link
+  (`peekLinkedCustomerAccount`, `features/account/backend/linked-customer-account.ts`)
+  and lists the cards with the app's `SavedCardService.Live`
+  (`features/account/backend/saved-card.service.ts`). The saved-card actions
+  admit the account the same way.
+  It never fails: any failure reads `failed`, never an empty list. Only a
+  linked account's page calls it, passing `SavedPaymentCards`
+  (`features/account/components/billing/saved-payment-cards.tsx`) through
+  `SignedInAccount` and `ProfileForm` into `BillingScreen`'s `paymentMethods`
+  slot, so the cards stream in under `use` and Suspense. Its controls are all
+  `type="button"`, since the slot renders inside the profile form. Add
+  payment card runs `startSavedCardEnrollment` and opens Nexi's hosted card
+  verification; Remove asks for confirmation and runs `removeSavedCard`,
+  which revalidates the account layout (both in
+  `features/account/saved-card-actions.ts`). Nexi sends the customer back to
+  `GET /[locale]/account/billing/cards/return/[orderId]` or `.../cancel/[orderId]`,
+  which settle the enrollment and redirect to the billing section with a
+  `cardFlow` outcome (`getSavedCardFlowPath`), or, without a session, to
+  sign-in with `notice=session-expired` (`getSessionExpiredSignInPath`).
+  `POST /api/webhooks/nexi/cards` settles an enrollment from Nexi's
+  notification only when its security token matches. The section reads the
+  `cardFlow` outcome from the URL once after mount, removes only that
+  parameter with `history.replaceState`, and clears the notice when the
+  customer dismisses it, adds a card or removes one.
 - Every route into `/account/legal` and `/account/deleted` starts with the
   modal closed. The dialog makes the background inert, closing it goes back to
   `/account`, and deletion leaves through a document navigation.
@@ -511,14 +538,22 @@ Better Auth's public delete endpoint is the only identity-deletion path:
    `CustomerAccountDeletionService.requestDeletion`, which runs in an account
    section with the `present` recheck (the account must exist; a marker from
    an earlier attempt is tolerated) and then:
-   1. persists the `deletionRequestedAt` marker in its own transaction;
-   2. expires the linked Dotypos profile with a fresh ETag, refreshing once
+   1. settles the account's pending saved-card enrollments with Nexi
+      (`SavedCardService.prepareDeletion`); one Nexi hasn't settled fails
+      `enrollment_unresolved` before any marker, since it could still save a
+      card;
+   2. persists the `deletionRequestedAt` marker in its own transaction;
+   3. expires the linked Dotypos profile with a fresh ETag, refreshing once
       on a genuine version conflict; a missing profile counts as done, and an
       uncertain expiration fails so deletion stays retryable;
-   3. destroys the avatar (see [avatar media storage](avatar-media-storage.md));
-   4. tombstones the durable customer account (`deleted_at`), last, so
-      reservations it authored keep their author. A retry keeps the first
-      deletion instant.
+   4. deactivates the account's saved-card contracts at Nexi and re-lists
+      them (`SavedCardService.deactivateAllForDeletion`); a contract still
+      listed fails `unavailable`;
+   5. destroys the avatar (see [avatar media storage](avatar-media-storage.md));
+   6. tombstones the durable customer account (`deleted_at`), last, so
+      reservations it authored keep their author, and in the same
+      transaction ends its open unlimited auto-renewals and marks its saved
+      cards removed. A retry keeps the first deletion instant.
 3. Any retryable provider failure, and a section that can't take the lock
    or find the account (`CustomerAccountAccessError`), throws before Better
    Auth removes the identity rows, so deletion stays retryable. The link row goes by cascade;

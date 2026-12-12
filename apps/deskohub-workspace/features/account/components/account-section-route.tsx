@@ -14,6 +14,7 @@ import {
   findAccountSectionOfPathname,
   getAccountSectionPath,
 } from "@/features/account/routes";
+import { loadCustomerSavedCards } from "@/features/account/saved-cards.server";
 import {
   isAccountPageSection,
   isAccountSectionReleased,
@@ -90,6 +91,7 @@ async function AccountSectionsContent({ locale }: { readonly locale: Locale }) {
     <AccountPage
       loadInvoiceHistory={() => loadCustomerInvoiceHistory(locale)}
       loadPasses={loadPasses}
+      loadSavedCards={() => loadCustomerSavedCards()}
       locale={locale}
       passPurchasesEnabled={purchasesEnabled}
       state={state}

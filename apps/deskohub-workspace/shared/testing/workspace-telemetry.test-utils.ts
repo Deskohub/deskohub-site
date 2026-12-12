@@ -3,10 +3,19 @@ import {
   LoggerProvider,
   SimpleLogRecordProcessor,
 } from "@opentelemetry/sdk-logs";
+import { Option, Schema } from "effect";
 import {
   type WorkspaceTelemetryHandle,
   workspaceTelemetryHandle,
 } from "@/shared/backend/observability/workspace-telemetry";
+
+/** A record body of a message and the JSON of the fields logged beside it. */
+const decodeLoggedFields = Schema.decodeUnknownOption(
+  Schema.Tuple([
+    Schema.String,
+    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+  ])
+);
 
 const setWorkspaceTelemetry = (handle: WorkspaceTelemetryHandle) => {
   Reflect.set(globalThis, workspaceTelemetryHandle, handle);
@@ -29,6 +38,18 @@ export const captureWorkspaceLogs = () => {
     loggerProvider,
     /** Every log record the process's Workspace runs have emitted. */
     records: () => exporter.getFinishedLogRecords(),
+    /**
+     * Each record's severity with the fields logged beside its message, as
+     * `Effect.log*(message, fields)` logs them; none for other records.
+     */
+    fields: () =>
+      exporter.getFinishedLogRecords().map(({ body, severityText }) => ({
+        severityText,
+        ...Option.match(decodeLoggedFields(body), {
+          onNone: () => ({}),
+          onSome: ([, fields]) => fields,
+        }),
+      })),
     reset: () => exporter.reset(),
   };
 };

@@ -115,6 +115,7 @@ export const leaveNexiPageForMockFallback = ({
             row.provider === "nexi" &&
             row.payment_attempt_state === "pending" &&
             row.payment_state === "pending" &&
+            row.provider_redirect_url !== null &&
             nexiNavigation?.requestUrls.has(row.provider_redirect_url) &&
             initialDocument?.origin === "https://xpaysandbox.nexigroup.com" &&
             currentDocument?.origin === initialDocument.origin &&

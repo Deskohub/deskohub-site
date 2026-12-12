@@ -370,6 +370,15 @@ export async function loadCustomerInvoiceHistory() {
 }
 `;
 
+// The fixture's stand-in account page shows no saved cards, so the sections'
+// route reads none; this keeps the real saved-card service, the customer
+// authentication it reaches, and their databases out of the fixture build.
+const fixtureSavedCards = `
+export async function loadCustomerSavedCards() {
+  return { kind: "loaded" as const, cards: [] };
+}
+`;
+
 const fixtureAccountPasses = `
 export async function loadCustomerAccountPasses() {
   return { held: [], boughtForOthers: [] };
@@ -550,6 +559,7 @@ const writeFixture = async (
     "fixture/marketing-actions.ts": fixtureMarketingActions,
     "fixture/marketing-preferences.server.ts": fixtureMarketingPreferences,
     "fixture/referral-release-gate.server.ts": fixtureReferralFeatureFlag,
+    "fixture/saved-cards.server.ts": fixtureSavedCards,
     "fixture/site-header-config.ts": fixtureSiteHeaderConfig(
       realCookieConsent
         ? 'localePath + "/consent-waypoint"'
@@ -596,6 +606,9 @@ const writeFixture = async (
         ],
         "@/features/account/invoice-history.server": [
           "./fixture/invoice-history.server.ts",
+        ],
+        "@/features/account/saved-cards.server": [
+          "./fixture/saved-cards.server.ts",
         ],
         "@/features/account/account-passes.server": [
           "./fixture/account-passes.server.ts",

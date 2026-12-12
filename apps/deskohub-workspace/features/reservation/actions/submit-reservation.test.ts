@@ -42,6 +42,7 @@ const runSubmitReservation = async (options?: {
   readonly verifyHuman?: ReturnType<typeof mock>;
   readonly createHostedPaymentCheckout?: ReturnType<typeof mock>;
   readonly method?: "card" | "qr";
+  readonly savedCardId?: string;
   readonly startReservationPayment?: ReturnType<typeof mock>;
   readonly enableQr?: boolean;
   readonly anotherAccount?: boolean;
@@ -120,6 +121,7 @@ const runSubmitReservation = async (options?: {
       payStateToken,
       locale,
       ...(options?.method && { method: options.method }),
+      ...(options?.savedCardId && { savedCardId: options.savedCardId }),
     })
   ).pipe(
     Effect.provide(
@@ -335,6 +337,27 @@ describe("submitWorkspaceReservation", () => {
       });
       expect(startReservationPayment).not.toHaveBeenCalled();
       expect(createHostedPaymentCheckout).not.toHaveBeenCalled();
+    }
+  );
+
+  test.each([true, false])(
+    "preserves the selected card through submission with QR enabled=%s",
+    async (enableQr) => {
+      const savedCardId = "dhcheckout1234";
+      const startReservationPayment = mock(() =>
+        Effect.succeed({ status: "in_progress" as const })
+      );
+      const { effect, createHostedPaymentCheckout } =
+        await runSubmitReservation({
+          enableQr,
+          savedCardId,
+          startReservationPayment,
+          ...(enableQr && { method: "card" as const }),
+        });
+      await Effect.runPromise(effect);
+      expect(
+        enableQr ? startReservationPayment : createHostedPaymentCheckout
+      ).toHaveBeenCalledWith(expect.objectContaining({ savedCardId }), "en-US");
     }
   );
 

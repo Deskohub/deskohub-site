@@ -4,6 +4,11 @@ import Interpolate from "@doist/react-interpolate";
 import { CreditCard, QrCode, RotateCcw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { type ComponentProps, type ReactNode, type Ref, useId } from "react";
+import {
+  SavedCardBrandBadge,
+  savedCardLabel,
+} from "@/features/account/components/saved-card-display";
+import type { SavedCardView } from "@/features/account/contracts";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { CardContent } from "@/shared/components/ui/card";
@@ -108,6 +113,75 @@ export function CheckoutPayConsent({
         {earlyStartRequest && <> {earlyStartRequest}</>}
       </span>
     </ChoiceCard>
+  );
+}
+
+/** Card choices for an authenticated reservation owner on the Pay page. */
+export function CheckoutPaySavedCardChoices({
+  cards,
+  disabled,
+  locale,
+  onChange,
+  selectedCardId,
+}: {
+  readonly cards: readonly SavedCardView[];
+  readonly disabled?: boolean;
+  readonly locale: Locale;
+  readonly onChange: (contractId: string | undefined) => void;
+  readonly selectedCardId: string | undefined;
+}) {
+  const newCardId = useId();
+  const savedCardChoiceIds = useId();
+  return (
+    <fieldset
+      className="space-y-2 @container"
+      data-slot="checkout-card-choices"
+    >
+      <legend className="mb-2 text-sm font-semibold text-navy-blue">
+        {m.checkoutPayCardChoiceLegend({}, { locale })}
+      </legend>
+      <ChoiceCard align="center" htmlFor={newCardId}>
+        <input
+          checked={selectedCardId === undefined}
+          className="mt-0.5 size-4 shrink-0 accent-burned-orange"
+          disabled={disabled}
+          id={newCardId}
+          name="checkout-saved-card-choice"
+          onChange={() => onChange(undefined)}
+          type="radio"
+          value="new-card"
+        />
+        <CreditCard
+          aria-hidden="true"
+          className="size-5 shrink-0 text-navy-blue/65"
+        />
+        <span className="text-sm font-medium leading-6 text-navy-blue">
+          {m.checkoutPayNewCard({}, { locale })}
+        </span>
+      </ChoiceCard>
+      {cards.map((card, index) => {
+        const id = `${savedCardChoiceIds}-saved-${index}`;
+        return (
+          <ChoiceCard align="center" htmlFor={id} key={card.contractId}>
+            <input
+              aria-label={savedCardLabel(card, locale)}
+              checked={selectedCardId === card.contractId}
+              className="mt-0.5 size-4 shrink-0 accent-burned-orange"
+              data-slot="checkout-saved-card"
+              disabled={disabled}
+              id={id}
+              name="checkout-saved-card-choice"
+              onChange={() => onChange(card.contractId)}
+              type="radio"
+            />
+            <SavedCardBrandBadge circuit={card.circuit} />
+            <span className="min-w-0 text-sm font-medium leading-6 text-navy-blue">
+              {savedCardLabel(card, locale)}
+            </span>
+          </ChoiceCard>
+        );
+      })}
+    </fieldset>
   );
 }
 

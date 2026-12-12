@@ -2,7 +2,11 @@ export { getNexiRequestWorstCaseDuration } from "./backend/request-policy";
 export { NexiService } from "./backend/service";
 export type { NexiRuntimeConfigObj } from "./config";
 export { NexiRuntimeConfig } from "./config";
-export { ExternalAPIError, NetworkError } from "./errors";
+export {
+  ExternalAPIError,
+  isNexiRequestRejection,
+  NetworkError,
+} from "./errors";
 export {
   isDeclinedNexiPaymentOperation,
   isFailedNexiPaymentOperation,
@@ -16,20 +20,27 @@ export {
 } from "./refunds";
 export type {
   CreateHostedPaymentPageInput,
+  DeactivateNexiContractInput,
   GetNexiOperationInput,
   GetNexiOrderInput,
   HostedPaymentCustomer,
+  ListNexiCustomerContractsInput,
   ListNexiOperationsInput,
   ListNexiOrdersInput,
   NexiAmount,
+  NexiCardContract,
+  NexiContractId,
+  NexiContractType,
   NexiCorrelationId,
   NexiCurrency,
   NexiCustomerReference,
   NexiFailureStatusKind,
+  NexiHostedCardContract,
   NexiOperation,
   NexiOperationId,
   NexiOrder,
   NexiOrderId,
+  NexiPaymentCircuit,
   NexiPaymentMetadata,
   NexiWebhookEventId,
   NexiWebhookEventIdentity,
@@ -48,8 +59,10 @@ export {
   classifyNexiFailureStatus,
   decodeNexiWebhookNotification,
   deriveNexiWebhookEventIdentity,
+  getNexiMaskedInstrumentSuffix,
   getNexiPaymentMetadata,
   NexiAmountSchema,
+  NexiContractIdSchema,
   NexiCorrelationIdSchema,
   NexiCurrencySchema,
   NexiCustomerReferenceSchema,
@@ -58,6 +71,10 @@ export {
   NexiWebhookEventIdSchema,
   NexiWebhookNotificationSchema,
   NexiWebhookOperationSchema,
+  nexiContractTypes,
   nexiMinorUnitExponent,
+  nexiPaymentCircuits,
+  normalizeNexiPaymentCircuit,
   normalizeNexiWebhookNotification,
+  toNexiCardContract,
 } from "./types";

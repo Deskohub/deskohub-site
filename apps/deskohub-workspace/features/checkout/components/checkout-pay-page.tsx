@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import type { SavedCardView } from "@/features/account/contracts";
 import type {
   CheckoutSummaryChangedKeys,
   CheckoutSummary as CheckoutSummaryData,
@@ -22,6 +23,7 @@ import {
   CheckoutPayConsent,
   CheckoutPayMethodButtons,
   CheckoutPayProviderHandoff,
+  CheckoutPaySavedCardChoices,
   CheckoutPaySubmitButton,
 } from "./checkout-pay-page-card";
 import {
@@ -38,6 +40,8 @@ type CheckoutPayPageProps = {
   /** An office order's first day, which its order line names. */
   readonly officeStartDateLabel?: string;
   readonly payStateToken?: string;
+  /** Cards the signed-in owner may use for this reservation. */
+  readonly savedCards?: readonly SavedCardView[];
   /** Who is coming to an office order with a people list. */
   readonly people?: OfficeCheckoutPeople;
   readonly startPaymentAction?: StartCheckoutPaymentAction;
@@ -57,12 +61,21 @@ export function CheckoutPayPage({
   payStateToken,
   people,
   retryOutcome,
+  savedCards,
   startPaymentAction,
   summary,
   usesEntryPack = false,
   variant,
 }: CheckoutPayPageProps) {
+  const [selectedSavedCardId, setSelectedSavedCardId] = useState<string>();
   const providerTotal = summary.total.value > 0 ? summary.total : undefined;
+  const payableSavedCards =
+    variant !== "pricingChanged" && providerTotal ? savedCards : undefined;
+  const activeSavedCardId = payableSavedCards?.some(
+    (card) => card.contractId === selectedSavedCardId
+  )
+    ? selectedSavedCardId
+    : undefined;
   const dualPaymentTotal =
     startPaymentAction &&
     !usesEntryPack &&
@@ -82,6 +95,7 @@ export function CheckoutPayPage({
     earlyPerformanceRequestRequired,
     locale,
     payStateToken,
+    savedCardId: activeSavedCardId,
     startPaymentAction: dualPaymentTotal ? startPaymentAction : undefined,
   });
   const isPricingChanged = variant === "pricingChanged";
@@ -159,6 +173,15 @@ export function CheckoutPayPage({
             submit(method);
           }}
         >
+          {payableSavedCards && payableSavedCards.length > 0 && (
+            <CheckoutPaySavedCardChoices
+              cards={payableSavedCards}
+              disabled={isSubmitPending}
+              locale={locale}
+              onChange={setSelectedSavedCardId}
+              selectedCardId={activeSavedCardId}
+            />
+          )}
           <CheckoutPayConsent
             checked={legalConsent}
             id="checkout-pay-legal-consent"

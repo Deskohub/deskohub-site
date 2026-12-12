@@ -1,10 +1,12 @@
 import { Effect, Exit, Scope } from "effect";
 import { runUntracedE2EEffect } from "../effect-edge";
+import { workspaceE2EError } from "../errors";
 import { isWorkspaceE2ECaseSelected } from "../flows";
 import {
   isWorkspaceE2ENightlyCaseId,
   isWorkspaceE2EOfficeCaseId,
   isWorkspaceE2ETableCaseId,
+  savedPaymentCardCaseId,
   unlimitedPassAutoRenewalCaseId,
   type WorkspaceE2ECaseId,
 } from "./case-catalog";
@@ -93,6 +95,11 @@ export const registerWorkspaceE2ECases = (
         const { writeWorkspaceE2ECaseJournal } = await import("./run-plan");
         const config = getConfig(environment);
         const datasourceConfig = getDatasourceConfig(environment);
+        test.skip(
+          caseId === savedPaymentCardCaseId &&
+            config.paymentProvider === "mock",
+          "Saved payment card E2E requires Nexi sandbox (not mock payment mode)"
+        );
 
         const planned = await runEffect(
           Effect.gen(function* () {
@@ -119,6 +126,28 @@ export const registerWorkspaceE2ECases = (
                   traceConstruction: false,
                 })
               : makePublicSiteWorkspaceE2ECases(config);
+            if (caseId === savedPaymentCardCaseId) {
+              const { makeSavedPaymentCardCase, availableSavedCardDate } =
+                yield* Effect.promise(
+                  () => import("../cases/saved-payment-card")
+                );
+              const { runId } = runPlan.runContext;
+              const checkoutDate = availableSavedCardDate(
+                preparation?.discounts.availableBasicDates ?? [],
+                cases
+              );
+              if (!checkoutDate) {
+                return yield* workspaceE2EError(
+                  "Saved-card payment date was not planned",
+                  { operation: "plan saved-card payment case" }
+                );
+              }
+              return makeSavedPaymentCardCase({
+                checkoutDate,
+                environment,
+                runId,
+              });
+            }
             return cases.find((testCase) => testCase.id === caseId);
           })
         );

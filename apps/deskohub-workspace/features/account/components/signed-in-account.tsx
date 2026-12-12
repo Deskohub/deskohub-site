@@ -70,6 +70,11 @@ type SignedInAccountProps = {
    * it streams in apart from the page; none for states without one.
    */
   readonly invoices?: ReactNode;
+  /**
+   * The Billing section's saved payment methods, rendered on the server so
+   * the cards stream in apart from the page; none for states without them.
+   */
+  readonly paymentMethods?: ReactNode;
   readonly passes?: ReactElement;
 };
 
@@ -147,6 +152,7 @@ function SignedInAccountSections({
   invoices,
   locale,
   passes,
+  paymentMethods,
   state,
 }: SignedInAccountProps) {
   const { activeSection } = useAccountLayout();
@@ -163,6 +169,7 @@ function SignedInAccountSections({
         <LinkedAccountPanels
           invoices={invoices}
           locale={locale}
+          paymentMethods={paymentMethods}
           state={state}
         />
       ) : (
@@ -255,10 +262,12 @@ function AccountDeletion({
 function LinkedAccountPanels({
   invoices,
   locale,
+  paymentMethods,
   state,
 }: {
   readonly invoices: ReactNode;
   readonly locale: Locale;
+  readonly paymentMethods: ReactNode;
   readonly state: LinkedAccountState;
 }) {
   const { activeSection, changeSection } = useAccountLayout();
@@ -287,6 +296,7 @@ function LinkedAccountPanels({
           locale={locale}
           mode="edit"
           onSectionChange={changeSection}
+          paymentMethods={paymentMethods}
           profile={state.profile}
           section={activeSection === "billing" ? "billing" : "profile"}
         />

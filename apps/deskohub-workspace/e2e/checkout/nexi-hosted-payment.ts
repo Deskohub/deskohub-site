@@ -55,6 +55,7 @@ const continueAbsentAfterMs = 15_000;
 type NexiHostedPaymentSession = {
   // Card-data rejections already in the session log before this payment.
   readonly cardDataRejectionBaseline: number;
+  readonly isReturnUrl: (url: string | undefined) => boolean;
   readonly session: E2EBrowserSession;
 };
 
@@ -71,13 +72,16 @@ export const completeNexiHostedPayment = ({
   challengeOutcome = "authenticated",
   data,
   hostedPaymentPage,
+  isReturnUrl = isCheckoutStatusUrl,
   onPaymentAuthorizationRequested,
   session,
   timeouts,
 }: {
   challengeOutcome?: NexiChallengeOutcome;
-  data: Pick<CheckoutData, "email" | "name">;
+  data: Pick<CheckoutData, "email" | "name" | "savedCard">;
   hostedPaymentPage?: HostedPaymentPage;
+  /** Matches the Workspace URL Nexi redirects back to after completion. */
+  isReturnUrl?: (url: string | undefined) => boolean;
   // Called just before the Pay activation, which is the only step that asks
   // Nexi to authorize the payment.
   onPaymentAuthorizationRequested?: () => void;
@@ -93,52 +97,63 @@ export const completeNexiHostedPayment = ({
       cardDataRejectionBaseline: countNexiCardDataRejections(
         parseNexiBuildResponses(yield* readNetworkLog(session))
       ),
+      isReturnUrl,
       session,
     };
     const required = { required: true, timeoutMs: timeouts.providerTransition };
     const optional = { required: false, timeoutMs: optionalCardFieldTimeoutMs };
 
-    yield* fillNexiCardField(
-      page,
-      "card_number",
-      nexiSandboxTestCard.number,
-      required
-    );
-    yield* fillNexiCardField(
-      page,
-      "expiration_date",
-      nexiSandboxTestCard.expiry,
-      required
-    );
-    yield* fillNexiCardField(
-      page,
-      "security_code",
-      nexiSandboxTestCard.cvv,
-      required
-    );
-    yield* fillNexiCardField(page, "cardholder_name", data.name, optional);
-    yield* fillNexiCardField(page, "cardholder_email", data.email, optional);
+    let skipChallenge = false;
+    if (data.savedCard) {
+      skipChallenge = yield* completeSavedCardHostedPayment({
+        onPaymentAuthorizationRequested,
+        page,
+        timeouts,
+      });
+    } else {
+      yield* fillNexiCardField(
+        page,
+        "card_number",
+        nexiSandboxTestCard.number,
+        required
+      );
+      yield* fillNexiCardField(
+        page,
+        "expiration_date",
+        nexiSandboxTestCard.expiry,
+        required
+      );
+      yield* fillNexiCardField(
+        page,
+        "security_code",
+        nexiSandboxTestCard.cvv,
+        required
+      );
+      yield* fillNexiCardField(page, "cardholder_name", data.name, optional);
+      yield* fillNexiCardField(page, "cardholder_email", data.email, optional);
 
-    yield* activateNexiControl(page, "continue", {
-      absentAfterMs: continueAbsentAfterMs,
-      findTimeoutMs: timeouts.providerTransition,
-      transitionTimeoutMs: timeouts.providerTransition,
-    });
-    yield* activateNexiControl(page, "pay", {
-      findTimeoutMs: timeouts.providerTransition,
-      ...(onPaymentAuthorizationRequested
-        ? { onActivate: onPaymentAuthorizationRequested }
-        : {}),
-      transitionTimeoutMs: timeouts.providerTransition,
-    });
-    if (challengeOutcome === "authenticated") {
+      yield* activateNexiControl(page, "continue", {
+        absentAfterMs: continueAbsentAfterMs,
+        findTimeoutMs: timeouts.providerTransition,
+        transitionTimeoutMs: timeouts.providerTransition,
+      });
+      yield* activateNexiControl(page, "pay", {
+        findTimeoutMs: timeouts.providerTransition,
+        ...(onPaymentAuthorizationRequested
+          ? { onActivate: onPaymentAuthorizationRequested }
+          : {}),
+        transitionTimeoutMs: timeouts.providerTransition,
+      });
+    }
+
+    if (challengeOutcome === "authenticated" && !skipChallenge) {
       yield* activateNexiControl(page, "challenge", {
         activation: "pointer",
         findTimeoutMs: timeouts.providerTransition,
         skipWhenReturned: true,
         transitionTimeoutMs: timeouts.providerTransition,
       });
-    } else {
+    } else if (challengeOutcome === "failed" && !skipChallenge) {
       // A frictionless authorization would skip the stub and pay, so the
       // failure choice is required.
       yield* activateNexiControl(page, "challenge_failure", {
@@ -174,7 +189,7 @@ const observeNexiHostedPage = (
     // already includes the hosted-field iframes with frame-scoped refs. Only
     // the field fill reaches into an iframe, through a frame locator.
     const url = yield* readPageUrl(page.session);
-    const isReturnUrl = isCheckoutStatusUrl(url);
+    const isReturnUrl = page.isReturnUrl(url);
     const snapshot = isReturnUrl
       ? ""
       : yield* readPageSnapshot(page.session).pipe(
@@ -509,6 +524,88 @@ const activateNexiControl = (
       step: control,
       timeoutMs: options.transitionTimeoutMs,
     });
+  });
+
+type SavedCardPaymentReadiness =
+  | "continue"
+  | "pay"
+  | "challenge"
+  | "return"
+  | "security-code"
+  | "new-card-form";
+
+/**
+ * Pays with the contract selected in Workspace. Nexi may show its Pay button
+ * immediately, ask for the saved card's CVV, or render Continue before Pay.
+ * The contract payment never re-enters a card number or expiration date.
+ */
+const completeSavedCardHostedPayment = ({
+  onPaymentAuthorizationRequested,
+  page,
+  timeouts,
+}: {
+  readonly onPaymentAuthorizationRequested?: () => void;
+  readonly page: NexiHostedPaymentSession;
+  readonly timeouts: WorkspaceE2ETimeouts;
+}): Effect.Effect<boolean, WorkspaceE2EError> =>
+  Effect.gen(function* () {
+    const activated = new Set<SavedCardPaymentReadiness>();
+    while (true) {
+      const next = yield* pollNexiHostedPage<SavedCardPaymentReadiness>(page, {
+        label: "Nexi saved card payment readiness",
+        select: ({ observation, state }) => {
+          if (state.kind === "returned") return "return";
+          const nodes = parseNexiSnapshot(observation.snapshot);
+          if (
+            findNexiCardField(nodes, "card_number")?.enabled ||
+            findNexiCardField(nodes, "expiration_date")?.enabled
+          )
+            return "new-card-form";
+          if (
+            !activated.has("security-code") &&
+            findNexiCardField(nodes, "security_code")?.enabled
+          )
+            return "security-code";
+          // The general classifier reports card entry while a CVV field is
+          // visible, even after Continue becomes available.
+          return (["return", "challenge", "pay", "continue"] as const).find(
+            (control) => findNexiControl(nodes, control)?.enabled
+          );
+        },
+        step: "pay",
+        timeoutMs: timeouts.providerTransition,
+      });
+      if (next === "new-card-form")
+        return yield* workspaceE2EError(
+          "Nexi opened a card number form for a saved-card payment"
+        );
+      if (next === "return") return true;
+      if (next === "challenge") return false;
+      if (activated.has(next) || activated.has("pay"))
+        return yield* workspaceE2EError(
+          "Unexpected repeated Nexi payment step"
+        );
+      activated.add(next);
+      if (next === "security-code") {
+        yield* fillNexiCardField(
+          page,
+          "security_code",
+          nexiSandboxTestCard.cvv,
+          {
+            required: true,
+            timeoutMs: timeouts.providerTransition,
+          }
+        );
+      } else {
+        yield* activateNexiControl(page, next, {
+          findTimeoutMs: timeouts.providerTransition,
+          ...(next === "pay" && onPaymentAuthorizationRequested
+            ? { onActivate: onPaymentAuthorizationRequested }
+            : {}),
+          transitionTimeoutMs: timeouts.providerTransition,
+        });
+      }
+    }
   });
 
 // Nexi's own page closes itself once it has returned to the checkout status

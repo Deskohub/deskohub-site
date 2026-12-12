@@ -16,12 +16,22 @@ export const signInReturnParam = "returnTo";
 
 /**
  * The sign-in search parameter naming a notice for the card to show above
- * its form; the only notice is `signInNoLongerWaitingNotice`.
+ * its form, one of `SignInNotice`.
  */
 export const signInNoticeParam = "notice";
 
-/** The notice for a visitor sent back from a verify page with no sign-in waiting. */
-export const signInNoLongerWaitingNotice = "no-longer-waiting";
+const signInNotices = ["no-longer-waiting", "session-expired"] as const;
+
+/**
+ * Why the sign-in card explains itself above its form: `no-longer-waiting`
+ * for a visitor sent back from a verify page with no sign-in waiting,
+ * `session-expired` for one whose session ended while a page needed it.
+ */
+export type SignInNotice = (typeof signInNotices)[number];
+
+export const parseSignInNotice = (
+  value: string | null | undefined
+): SignInNotice | undefined => signInNotices.find((notice) => notice === value);
 
 /** The magic-link search parameter correlating the callback tab with the tab that sent it. */
 export const signInAttemptParam = "attempt";
@@ -122,15 +132,7 @@ export const getAccountSignInPath = (
   locale: Locale,
   returnTo?: string,
   purpose?: SignInPurpose
-) => {
-  const path = getLocalizedPagePath(locale, "/[locale]/auth/sign-in");
-  const returnPath = parseSameOriginPath(returnTo);
-  const query = new URLSearchParams({
-    ...(returnPath !== undefined && { [signInReturnParam]: returnPath }),
-    ...(purpose && { [signInPurposeParam]: purpose }),
-  });
-  return query.size ? `${path}?${query}` : path;
-};
+) => getSignInPagePath(locale, { returnTo, purpose });
 
 /**
  * The sign-in page telling the visitor that the sign-in their verify page
@@ -138,9 +140,36 @@ export const getAccountSignInPath = (
  * new sign-in continues to the account.
  */
 export const getNoLongerWaitingSignInPath = (locale: Locale) =>
-  `${getAccountSignInPath(locale)}?${new URLSearchParams({
-    [signInNoticeParam]: signInNoLongerWaitingNotice,
-  })}`;
+  getSignInPagePath(locale, { notice: "no-longer-waiting" });
+
+/**
+ * The sign-in page telling the visitor that their session ended, continuing
+ * to `returnTo` after sign-in when it is a same-origin path.
+ */
+export const getSessionExpiredSignInPath = (locale: Locale, returnTo: string) =>
+  getSignInPagePath(locale, { returnTo, notice: "session-expired" });
+
+const getSignInPagePath = (
+  locale: Locale,
+  {
+    notice,
+    purpose,
+    returnTo,
+  }: {
+    readonly notice?: SignInNotice;
+    readonly purpose?: SignInPurpose;
+    readonly returnTo?: string;
+  }
+) => {
+  const path = getLocalizedPagePath(locale, "/[locale]/auth/sign-in");
+  const returnPath = parseSameOriginPath(returnTo);
+  const query = new URLSearchParams({
+    ...(returnPath !== undefined && { [signInReturnParam]: returnPath }),
+    ...(purpose && { [signInPurposeParam]: purpose }),
+    ...(notice && { [signInNoticeParam]: notice }),
+  });
+  return query.size ? `${path}?${query}` : path;
+};
 
 /**
  * The magic-link callback, carrying the hand-off attempt and a same-origin
@@ -181,6 +210,33 @@ export const getAccountSectionPath = (
     : getLocalizedPagePath(locale, "/[locale]/account/[section]", {
         section,
       });
+
+/**
+ * The billing page's search parameter carrying how a hosted card
+ * verification the customer returned from ended, one of `SavedCardFlow`.
+ */
+export const savedCardFlowParam = "cardFlow";
+
+const savedCardFlows = ["confirmed", "pending", "cancelled", "failed"] as const;
+
+/**
+ * How a card verification the customer returned from ended, as the billing
+ * section reports it once: the card was saved, Nexi hasn't settled it yet,
+ * the customer cancelled, or it failed.
+ */
+export type SavedCardFlow = (typeof savedCardFlows)[number];
+
+export const parseSavedCardFlow = (
+  value: string | null | undefined
+): SavedCardFlow | undefined => savedCardFlows.find((flow) => flow === value);
+
+/** The billing section, reporting a returned card verification's `flow`. */
+export const getSavedCardFlowPath = (locale: Locale, flow?: SavedCardFlow) => {
+  const path = getAccountSectionPath(locale, "billing");
+  return flow
+    ? `${path}?${new URLSearchParams({ [savedCardFlowParam]: flow })}`
+    : path;
+};
 
 const withoutTrailingSlashes = (pathname: string) =>
   pathname.replace(/\/+$/, "");

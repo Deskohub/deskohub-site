@@ -23,6 +23,7 @@ import {
   workspaceE2EWorkflowFlowIds,
 } from "./flows";
 import {
+  savedPaymentCardCaseId,
   unlimitedPassAutoRenewalCaseId,
   workspaceE2ECaseIds,
 } from "./playwright-checkout/case-catalog";
@@ -399,6 +400,16 @@ describe("flow selection planning", () => {
       projects: ["administration-navigation"],
       navigationSpecs: [],
     });
+
+    const accountOnly = resolveWorkspaceE2EFlowSelection("account");
+    expect(needsWorkspaceE2ECheckoutPreparation(accountOnly)).toBe(true);
+    expect(selectedWorkspaceE2ECheckoutProjects(accountOnly)).toEqual([
+      "account-auth",
+      "checkout-cases",
+    ]);
+    expect(
+      isWorkspaceE2ECaseSelected(savedPaymentCardCaseId, accountOnly)
+    ).toBe(true);
 
     const emailOnly = resolveWorkspaceE2EFlowSelection("email-campaigns");
     expect(needsWorkspaceE2ECheckoutPreparation(emailOnly)).toBe(false);

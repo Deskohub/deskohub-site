@@ -2,8 +2,8 @@ import { connection } from "next/server";
 import { continueEntryPackGiftSignIn } from "@/features/account/actions/continue-entry-pack-gift-sign-in";
 import { SignInCard } from "@/features/account/components/sign-in-card";
 import {
+  parseSignInNotice,
   parseSignInPurpose,
-  signInNoLongerWaitingNotice,
   signInNoticeParam,
   signInPurposeParam,
   signInReturnParam,
@@ -20,7 +20,7 @@ import {
  * The sign-in card of the sign-in page and its modal. A same-origin
  * `returnTo` query makes the sign-in continue there; anything else is
  * ignored, so the sign-in returns to the account. A `notice` query naming
- * `signInNoLongerWaitingNotice` shows that notice above the form.
+ * a `SignInNotice` shows that notice above the form.
  */
 export async function SignInRouteCard({
   locale,
@@ -43,9 +43,7 @@ export async function SignInRouteCard({
   return (
     <SignInCard
       locale={locale}
-      noLongerWaiting={
-        getSearchParam(query, signInNoticeParam) === signInNoLongerWaitingNotice
-      }
+      notice={parseSignInNotice(getSearchParam(query, signInNoticeParam))}
       passkeysEnabled={passkeysEnabled}
       purpose={parseSignInPurpose(getSearchParam(query, signInPurposeParam))}
       resolveGiftSignIn={continueEntryPackGiftSignIn}

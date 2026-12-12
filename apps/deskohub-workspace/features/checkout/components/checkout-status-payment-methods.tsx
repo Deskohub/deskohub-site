@@ -52,6 +52,7 @@ export type ContinueCheckoutPaymentAction = (
 >;
 
 export function CheckoutStatusPaymentMethods({
+  cardAvailable,
   continuePaymentAction,
   expiresAt,
   headline,
@@ -59,6 +60,7 @@ export function CheckoutStatusPaymentMethods({
   orderId,
   qrWait,
 }: {
+  readonly cardAvailable: boolean;
   readonly continuePaymentAction: ContinueCheckoutPaymentAction;
   readonly expiresAt: string;
   readonly headline: ReactNode;
@@ -205,19 +207,21 @@ export function CheckoutStatusPaymentMethods({
               ? m.checkoutQrPaymentSent({}, { locale })
               : m.checkoutQrShow({}, { locale })}
           </Button>
-          <Button
-            disabled={pending}
-            onClick={() => continueWith("card")}
-            size="lg"
-            type="button"
-            tone="outline"
-            variant="ghost"
-            wrap={hasQrPayment}
-          >
-            {qrWait
-              ? m.checkoutQrSwitchToCardPayment({}, { locale })
-              : m.checkoutQrSwitchToCard({}, { locale })}
-          </Button>
+          {cardAvailable && (
+            <Button
+              disabled={pending}
+              onClick={() => continueWith("card")}
+              size="lg"
+              type="button"
+              tone="outline"
+              variant="ghost"
+              wrap={hasQrPayment}
+            >
+              {qrWait
+                ? m.checkoutQrSwitchToCardPayment({}, { locale })
+                : m.checkoutQrSwitchToCard({}, { locale })}
+            </Button>
+          )}
         </div>
         <div role="alert">
           {errorMessage && (

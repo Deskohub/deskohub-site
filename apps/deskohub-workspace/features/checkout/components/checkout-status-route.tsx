@@ -317,6 +317,7 @@ async function renderReservationStatus({
         locale={locale}
         paymentMethods={
           paymentMethods && {
+            cardAvailable: paymentMethods.cardAvailable,
             continuePaymentAction: continueReservationPayment,
             expiresAt: paymentMethods.expiresAt,
             qrPayment: paymentMethods.qrPayment,

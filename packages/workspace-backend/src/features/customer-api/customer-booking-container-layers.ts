@@ -15,6 +15,7 @@ import { CurrentCustomerAccount } from "../account/backend/current-customer-acco
 import { CustomerAccountLinkRepository } from "../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
+import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { makeAccountingDocumentSnapshot } from "../accounting/reservation-accounting-snapshot";
@@ -245,6 +246,7 @@ const checkout = Layer.unwrap(
       Layer.provide(
         Layer.mergeAll(
           LegalEvidenceEventRepository.Default,
+          SavedCardContractRepository.Default,
           CustomerAccountSections.ForProvidedAuthentication,
           CheckoutAnalyticsLive,
           fulfillingOrderHandlers(),

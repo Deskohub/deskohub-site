@@ -15,6 +15,7 @@ import { SealedStateKeys } from "../../shared/sealed-state-keys.service";
 import { makeWorkerPassPurchaseOrderPaymentHandler } from "../../workers/pass-purchase-order-payment-handler";
 import { CustomerAccountReservationOwnership } from "../account/backend/customer-account-reservation-ownership";
 import { CustomerAccountSections } from "../account/backend/customer-account-sections";
+import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
 import { AccountingDocumentSnapshots } from "../accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { makeAccountingDocumentSnapshot } from "../accounting/reservation-accounting-snapshot";
@@ -356,6 +357,7 @@ export const checkoutPaymentRuntime = (input: {
         Layer.provide(
           Layer.mergeAll(
             LegalEvidenceEventRepository.Default,
+            SavedCardContractRepository.Default,
             CustomerAccountSections.Default,
             Layer.succeed(CheckoutAnalytics, input.analytics),
             orderHandlers(publisher),

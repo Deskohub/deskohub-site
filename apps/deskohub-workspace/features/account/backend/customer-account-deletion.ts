@@ -10,6 +10,7 @@ import { CustomerAccountLinkRepository } from "./customer-account-link.repositor
 import { CustomerAccountSections } from "./customer-account-sections";
 import { CustomerAvatarSettings } from "./customer-avatar.service";
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
+import { SavedCardService } from "./saved-card.service";
 
 export {
   type CustomerAccountDeletionDependencies,
@@ -32,6 +33,7 @@ export class CustomerAccountDeletionService extends Deletion {
         ReviewAccounts.Live,
         AnalyticsPersonAnonymisation.Live,
         CustomerAccountSections.Live,
+        SavedCardService.Live,
         ReservationInvitees.Default
       )
     )

@@ -59,6 +59,7 @@ type CheckoutStatusPageProps = {
   readonly addInvitees?: AddCheckoutStatusInvitee;
   readonly locale: Locale;
   readonly paymentMethods?: {
+    readonly cardAvailable: boolean;
     readonly continuePaymentAction: ContinueCheckoutPaymentAction;
     readonly expiresAt: string;
     readonly qrPayment?: CheckoutQrPayment;
@@ -408,6 +409,7 @@ export function CheckoutStatusPage({
       <CheckoutStatusAnnouncement locale={locale} title={copy.title} />
       {canSwitchPayment && status.status !== "not_found" ? (
         <CheckoutStatusPaymentMethods
+          cardAvailable={canSwitchPayment.cardAvailable}
           continuePaymentAction={canSwitchPayment.continuePaymentAction}
           expiresAt={canSwitchPayment.expiresAt}
           headline={headline}

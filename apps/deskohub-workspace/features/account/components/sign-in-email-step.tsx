@@ -10,7 +10,7 @@ import type { SignInEmailFailure } from "@/features/account/auth-return";
 import { AuthCard } from "@/features/account/components/auth-card";
 import { PasskeySignInOption } from "@/features/account/components/passkeys/passkey-sign-in-option";
 import { signInEmailFailureMessage } from "@/features/account/components/sign-in-email-failure-message";
-import type { SignInPurpose } from "@/features/account/routes";
+import type { SignInNotice, SignInPurpose } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
 import { DangerFormMessage } from "@/shared/components/ui/danger-form-message";
@@ -78,8 +78,8 @@ type SignInEmailStepProps = {
   readonly privateEmail?: boolean;
   readonly purpose: SignInPurpose | undefined;
   readonly returnTo: string | undefined;
-  /** Shows the no-longer-waiting notice and describes the field with it. */
-  readonly showNoLongerWaiting: boolean;
+  /** The notice shown above the form, which also describes the field. */
+  readonly notice: SignInNotice | undefined;
   /** Whether the notice's live region may show its text yet. */
   readonly noticeRegionMounted: boolean;
 };
@@ -99,7 +99,7 @@ export function SignInEmailStep({
   privateEmail = false,
   purpose,
   returnTo,
-  showNoLongerWaiting,
+  notice,
   noticeRegionMounted,
 }: SignInEmailStepProps) {
   return (
@@ -122,9 +122,12 @@ export function SignInEmailStep({
         }[purpose ?? "none"]({}, { locale })}
       </p>
       <div id="account-sign-in-notice" role="status">
-        {showNoLongerWaiting && noticeRegionMounted && (
+        {notice && noticeRegionMounted && (
           <p className="mt-6 rounded-xl border border-warning-border bg-warning-surface p-3 text-sm leading-6 text-warning-ink">
-            {m.accountSignInNoLongerWaitingNotice({}, { locale })}
+            {{
+              "no-longer-waiting": m.accountSignInNoLongerWaitingNotice,
+              "session-expired": m.accountSessionExpired,
+            }[notice]({}, { locale })}
           </p>
         )}
       </div>
@@ -148,7 +151,7 @@ export function SignInEmailStep({
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <FormControl
                     aria-describedby={
-                      showNoLongerWaiting ? "account-sign-in-notice" : undefined
+                      notice ? "account-sign-in-notice" : undefined
                     }
                   >
                     <Input
