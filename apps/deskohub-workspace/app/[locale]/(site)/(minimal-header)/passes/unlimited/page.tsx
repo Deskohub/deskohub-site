@@ -6,7 +6,6 @@ import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerAccountContactService } from "@/features/account/backend/customer-account-contact.service";
 import { getAccountSignInPath } from "@/features/account/routes";
-import { subscriptions } from "@/features/account/subscriptions.server";
 import { getDiscountCodeEntryEnabled } from "@/features/discounts/discount-code-entry.server";
 import { type Locale, m } from "@/features/i18n";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
@@ -30,6 +29,7 @@ import {
 } from "@/features/passes/routes";
 import { offersUnlimitedAutoRenewal } from "@/features/passes/unlimited-auto-renewal";
 import {
+  beginUnlimitedCheckout,
   getUnlimitedCheckoutAvailability,
   payUnlimitedCheckout,
   repriceUnlimitedCheckout,
@@ -483,7 +483,7 @@ async function UnlimitedPassPageContent({
             : undefined
         }
         getAvailability={getUnlimitedCheckoutAvailability}
-        beginCheckout={subscriptions.start}
+        beginCheckout={beginUnlimitedCheckout}
         repriceCheckout={repriceUnlimitedCheckout}
         payCheckout={payUnlimitedCheckout}
       />

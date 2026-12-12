@@ -2,8 +2,10 @@ import type {
   InteractiveHandler,
   SurfaceBindings,
 } from "@deskohub/workspace-ports";
-import type { subscriptions } from "./account/subscriptions.server";
+import type { loadCustomerAccountUnlimitedPasses } from "./account/account-unlimited-passes.server";
+import type { subscriptionActions } from "./account/subscription-actions";
 import type { dashboard } from "./administration/overview";
+import type { beginUnlimitedCheckout } from "./passes/unlimited-checkout-actions";
 import type { PricingPage } from "./pricing";
 import type { bookingDiscovery } from "./reservation/discovery";
 
@@ -14,7 +16,12 @@ export type WebsitePorts = SurfaceBindings<
     public: {
       discovery: typeof bookingDiscovery & { offerings: typeof PricingPage };
     };
-    customer: { subscriptions: typeof subscriptions };
+    customer: {
+      subscriptions: typeof subscriptionActions & {
+        start: typeof beginUnlimitedCheckout;
+        status: typeof loadCustomerAccountUnlimitedPasses;
+      };
+    };
     administration: { dashboard: typeof dashboard };
   }
 >;
