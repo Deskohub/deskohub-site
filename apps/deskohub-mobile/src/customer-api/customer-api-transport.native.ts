@@ -1,6 +1,8 @@
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { apiOrigin, authClient } from "../auth/auth-client";
+import { androidVersion } from "../updates/android-version";
+import { versionedApi } from "../updates/app-version";
 import { nativeCustomerApiTransport } from "./platform-transports";
 
 /**
@@ -10,6 +12,9 @@ import { nativeCustomerApiTransport } from "./platform-transports";
 export const customerApiTransportLayer = Layer.merge(
   nativeCustomerApiTransport({
     apiOrigin,
+    ...(androidVersion
+      ? { versioned: versionedApi(apiOrigin, androidVersion) }
+      : {}),
     readSessionCookie: Effect.tryPromise(() => authClient.getCookie()).pipe(
       Effect.orElseSucceed(() => "")
     ),

@@ -18,6 +18,7 @@ const withCredentials =
     );
 
 export interface NativeTransportOptions {
+  readonly versioned?: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
   readonly apiOrigin: string;
   /** The stored session cookie header, `""` when there is none. */
   readonly readSessionCookie: Effect.Effect<string>;
@@ -33,6 +34,7 @@ export interface NativeTransportOptions {
 export const nativeCustomerApiTransport = ({
   apiOrigin,
   readSessionCookie,
+  versioned,
 }: NativeTransportOptions) => {
   const sendWithSessionCookie = (
     client: HttpClient.HttpClient
@@ -47,7 +49,11 @@ export const nativeCustomerApiTransport = ({
   return Layer.succeed(CustomerApiTransport, {
     apiOrigin,
     customerApi: (client) =>
-      retryTransientReads(reportEachSend(sendWithSessionCookie(client))),
+      retryTransientReads(
+        reportEachSend(
+          sendWithSessionCookie(versioned ? versioned(client) : client)
+        )
+      ),
     customerAuthApi: (client) =>
       retryTransientReads(
         reportEachSend(

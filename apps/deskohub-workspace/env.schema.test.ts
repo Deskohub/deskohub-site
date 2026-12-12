@@ -335,6 +335,45 @@ describe("workspace environment schemas", () => {
     }
   });
 
+  test("disables mobile compatibility floors by default and validates configured floors", () => {
+    expect(
+      createWorkspaceEnv(
+        workspaceRuntimeEnv({
+          MOBILE_MIN_SUPPORTED_VERSION_CODE: undefined,
+          MOBILE_MIN_SUPPORTED_JS_API_VERSION: undefined,
+        })
+      )
+    ).toEqual(
+      expect.objectContaining({
+        MOBILE_MIN_SUPPORTED_VERSION_CODE: 0,
+        MOBILE_MIN_SUPPORTED_JS_API_VERSION: 0,
+      })
+    );
+
+    expect(
+      createWorkspaceEnv(
+        workspaceRuntimeEnv({
+          MOBILE_MIN_SUPPORTED_VERSION_CODE: "1002003",
+          MOBILE_MIN_SUPPORTED_JS_API_VERSION: "4",
+        })
+      )
+    ).toEqual(
+      expect.objectContaining({
+        MOBILE_MIN_SUPPORTED_VERSION_CODE: 1_002_003,
+        MOBILE_MIN_SUPPORTED_JS_API_VERSION: 4,
+      })
+    );
+
+    for (const MOBILE_MIN_SUPPORTED_VERSION_CODE of ["-1", "1.5", "bad"]) {
+      expect(
+        invalidVariables({
+          MOBILE_MIN_SUPPORTED_VERSION_CODE,
+          MOBILE_MIN_SUPPORTED_JS_API_VERSION: "0",
+        })
+      ).toContain("MOBILE_MIN_SUPPORTED_VERSION_CODE");
+    }
+  });
+
   test("accepts review logins only on lowercase test addresses with long passwords", () => {
     const password = `review-${crypto.randomUUID()}`;
     const reviewLogins = (

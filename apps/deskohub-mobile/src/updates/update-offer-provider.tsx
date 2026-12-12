@@ -10,12 +10,14 @@ import { useUpdatePrompt } from "./use-update-prompt";
  */
 export function UpdateOfferProvider({
   initialReadyUpdate,
+  settled,
   children,
 }: {
-  readonly initialReadyUpdate?: ReadyUpdate;
+  readonly initialReadyUpdate?: ReadyUpdate | undefined;
+  readonly settled?: boolean;
   readonly children: ReactNode;
 }) {
-  const { prompt, accept, dismiss } = useUpdatePrompt(initialReadyUpdate);
+  const offer = useUpdatePrompt(initialReadyUpdate, settled);
   const [hosts, setHosts] = useState<ReadonlySet<string>>(() => new Set());
   const host = useCallback(
     (key: string, hosting: boolean) =>
@@ -30,7 +32,7 @@ export function UpdateOfferProvider({
   );
   return (
     <UpdateOfferContext
-      value={{ prompt, accept, dismiss, hostedByScreen: hosts.size > 0, host }}
+      value={{ ...offer, hostedByScreen: hosts.size > 0, host }}
     >
       {children}
     </UpdateOfferContext>

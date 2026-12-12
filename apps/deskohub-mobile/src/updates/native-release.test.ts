@@ -53,7 +53,14 @@ describe("checkNativeRelease", () => {
     const { check, requested } = await lookup("1002000", async () =>
       Response.json(release)
     );
-    expect(check).toEqual({ kind: "newer", offer });
+    expect(check).toEqual({
+      kind: "newer",
+      offer: {
+        ...offer,
+        apkSha256: release.apkSha256,
+        sizeBytes: release.apkSizeBytes,
+      },
+    });
     expect(requested).toEqual([latestReleaseUrl]);
   });
 

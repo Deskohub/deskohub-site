@@ -20,15 +20,17 @@ import { type LoadingDieMotion, loadingDieTiming } from "./timing";
  */
 const committed = {
   tumble: new URL("./loading-die-tumble.lottie.json", import.meta.url),
+  quickFlip: new URL("./loading-die-quick-flip.lottie.json", import.meta.url),
   inPlace: new URL("./loading-die-in-place.lottie.json", import.meta.url),
 } satisfies Record<LoadingDieMotion, URL>;
-const motions = ["tumble", "inPlace"] as const;
+const motions = ["tumble", "quickFlip", "inPlace"] as const;
 const byteBudget = 150_000;
 
 const generatedText = (motion: LoadingDieMotion) =>
   serializeLoadingDieDocument(buildLoadingDieDocument(motion));
 const generated = {
   tumble: generatedText("tumble"),
+  quickFlip: generatedText("quickFlip"),
   inPlace: generatedText("inPlace"),
 } satisfies Record<LoadingDieMotion, string>;
 
