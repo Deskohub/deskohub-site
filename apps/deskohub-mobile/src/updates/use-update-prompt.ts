@@ -1,17 +1,20 @@
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { nativeBuildVersion } from "expo-application";
-import * as Linking from "expo-linking";
 import * as Updates from "expo-updates";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 import { installingPackageName } from "../../modules/install-source";
 import { trackUpdateApplied } from "../analytics/events";
 import { useAnalyticsConsent } from "../consent/use-analytics-consent";
 import { deviceCapabilitiesLayer } from "../customer-api/device-capabilities-layer";
+import { readApkUpdater } from "./apk-updater";
+import { requirements } from "./app-version";
 import { recordAppliedUpdate } from "./applied-update";
+import { prepareOptionalApk } from "./native-install";
 import { type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
-import { type ReadyUpdate, reloadIntoUpdate } from "./ota-update";
+import type { ReadyUpdate } from "./ota-update";
+import { launchUpdates } from "./reload-source";
 import {
   planUpdateCheck,
   runUpdateCheck,
@@ -21,9 +24,9 @@ import {
   dismissUpdatePrompt,
   noUpdatePromptDismissals,
   selectUpdatePrompt,
-  type UpdatePrompt,
   updatePromptWaitsForConsent,
 } from "./update-prompt";
+import { useUpdateActions } from "./use-update-actions";
 import { configuredWorkspaceUpdateUrls } from "./workspace-update-urls";
 
 // The app's one runtime edge for update work: every Effect here runs in the
@@ -41,13 +44,6 @@ const runInBackground = (
   );
 };
 
-const openNativeDownload = (versionName: string) =>
-  Effect.tryPromise(() =>
-    Linking.openURL(configuredWorkspaceUpdateUrls.androidApkUrl(versionName))
-  );
-
-const restartIntoUpdate = reloadIntoUpdate(Updates);
-
 /**
  * Records an update this launch applied, checks for a newer APK on launch,
  * and checks for a JS update, a rollback and a newer APK when the app
@@ -56,11 +52,17 @@ const restartIntoUpdate = reloadIntoUpdate(Updates);
  * the downloaded or embedded update, or downloads the offered APK;
  * dismissing hides that offer for the rest of the session.
  */
-export function useUpdatePrompt(initialReadyUpdate?: ReadyUpdate): {
-  readonly prompt: UpdatePrompt | undefined;
-  readonly accept: () => void;
-  readonly dismiss: () => void;
-} {
+export function useUpdatePrompt(
+  initialReadyUpdate?: ReadyUpdate,
+  settled = true
+) {
+  const requirement = useSyncExternalStore(
+    requirements.subscribe,
+    requirements.get,
+    () => undefined
+  );
+  const [updater] = useState(readApkUpdater);
+  const [prepared, setPrepared] = useState<NativeUpdateOffer>();
   const [readyUpdate, setReadyUpdate] = useState<ReadyUpdate>();
   const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateOffer>();
   const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
@@ -90,8 +92,11 @@ export function useUpdatePrompt(initialReadyUpdate?: ReadyUpdate): {
       check: (checks) =>
         runInBackground(
           runUpdateCheck({
-            plan: checks,
-            updates: Updates,
+            plan: {
+              ...checks,
+              otaUpdate: checks.otaUpdate && !requirements.get(),
+            },
+            updates: launchUpdates,
             installedBuildVersion: nativeBuildVersion,
             latestReleaseUrl: configuredWorkspaceUpdateUrls.latestReleaseUrl,
             // A downloaded update or rollback stays ready until the restart,
@@ -109,31 +114,47 @@ export function useUpdatePrompt(initialReadyUpdate?: ReadyUpdate): {
     });
   }, []);
 
+  useEffect(() => {
+    if (!nativeUpdate || requirement || !settled) return;
+    const fiber = Effect.runFork(
+      prepareOptionalApk(updater, nativeUpdate).pipe(
+        Effect.tap((offer) => Effect.sync(() => setPrepared(offer))),
+        Effect.ignore
+      )
+    );
+    return () => {
+      Effect.runFork(Fiber.interrupt(fiber));
+    };
+  }, [nativeUpdate, requirement, updater, settled]);
   const consent = useAnalyticsConsent();
   const prompt = updatePromptWaitsForConsent(consent.status)
     ? undefined
     : selectUpdatePrompt({
-        nativeUpdate,
+        nativeUpdate: prepared === nativeUpdate ? prepared : undefined,
         readyUpdate: readyUpdate ?? initialReadyUpdate,
         runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
         dismissals,
       });
 
-  return {
+  const actions = useUpdateActions({
+    requirement,
     prompt,
-    accept: () => {
-      if (prompt === undefined) {
-        return;
-      }
-      runInBackground(
-        prompt.kind === "native-release"
-          ? openNativeDownload(prompt.versionName)
-          : restartIntoUpdate
-      );
-    },
+    ready: readyUpdate ?? initialReadyUpdate,
+    settled,
+    release: nativeUpdate,
+    updater,
+  });
+  return {
+    prompt: actions.prompt,
+    requirement: requirement?.reason,
+    activity: actions.activity,
+    accept: actions.accept,
+    fallback: actions.fallback,
     dismiss: () => {
-      if (prompt !== undefined) {
-        setDismissals((current) => dismissUpdatePrompt(current, prompt));
+      const shown = actions.prompt;
+      if (shown) {
+        actions.clear();
+        setDismissals((current) => dismissUpdatePrompt(current, shown));
       }
     },
   };

@@ -1,5 +1,5 @@
-/** How the die moves: the full tumble with a hop and a squash on landing, or rolling in place next to text. */
-export type LoadingDieMotion = "tumble" | "inPlace";
+/** How the die moves: a full tumble, an early turn, or a roll beside text. */
+export type LoadingDieMotion = "tumble" | "quickFlip" | "inPlace";
 
 /** Playback rate and loop length of the loading die documents. */
 export interface LoadingDieTiming {

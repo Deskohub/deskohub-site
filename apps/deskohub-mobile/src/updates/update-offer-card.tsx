@@ -29,6 +29,7 @@ import {
   updateOfferMetrics,
 } from "./update-offer-layout";
 import type { UpdatePrompt } from "./update-prompt";
+import { UpdateFeedback } from "./update-status";
 
 /** What the quiet card sits on: the navy sign-in masthead or the paper canvas. */
 export type UpdateOfferBackdrop = "navy" | "paper";
@@ -50,20 +51,28 @@ export function QuietUpdateOffer({
   readonly style?: StyleProp<ViewStyle>;
 }) {
   useUpdateOfferHost();
-  const { prompt, accept, dismiss } = useUpdateOffer();
+  const { activity, fallback, prompt, accept, dismiss } = useUpdateOffer();
   return (
     <View
       accessibilityLiveRegion="polite"
       style={prompt ? style : idleLiveRegionLayout}
     >
-      {prompt && (
-        <OfferedUpdateCard
-          prompt={prompt}
-          backdrop={backdrop}
-          onAccept={accept}
-          onDismiss={dismiss}
-        />
-      )}
+      {prompt &&
+        (activity && activity.kind !== "idle" ? (
+          <UpdateFeedback
+            activity={activity}
+            fallback={fallback}
+            accept={accept}
+            dismiss={dismiss}
+          />
+        ) : (
+          <OfferedUpdateCard
+            prompt={prompt}
+            backdrop={backdrop}
+            onAccept={accept}
+            onDismiss={dismiss}
+          />
+        ))}
     </View>
   );
 }

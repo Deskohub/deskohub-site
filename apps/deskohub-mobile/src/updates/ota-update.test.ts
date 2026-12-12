@@ -5,6 +5,7 @@ import {
   findReadyUpdate,
   type OtaUpdateSource,
   reloadIntoUpdate,
+  sharedOtaRequests,
   updateReloadScreenOptions,
 } from "./ota-update";
 
@@ -193,4 +194,20 @@ describe("reloadIntoUpdate", () => {
     expect(updateReloadScreenOptions.backgroundColor).toBe(color.navy);
     expect(updateReloadScreenOptions.spinner?.enabled).toBeFalse();
   });
+});
+
+test("a required download joins a slow launch download, then allows a fresh retry", async () => {
+  let calls = 0;
+  const source = sharedOtaRequests({
+    checkForUpdateAsync: async () => available,
+    fetchUpdateAsync: async () => {
+      calls++;
+      return fetchedNew;
+    },
+  });
+  const first = source.fetchUpdateAsync();
+  expect(source.fetchUpdateAsync()).toBe(first);
+  expect(await first).toBe(fetchedNew);
+  await source.fetchUpdateAsync();
+  expect(calls).toBe(2);
 });

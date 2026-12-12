@@ -15,6 +15,7 @@ import {
   transformAttribute,
 } from "./die-frame";
 import inPlaceDocument from "./loading-die-in-place.lottie.json";
+import quickFlipDocument from "./loading-die-quick-flip.lottie.json";
 import tumbleDocument from "./loading-die-tumble.lottie.json";
 import {
   isLoadingDieLottie,
@@ -61,6 +62,18 @@ export interface LoadingDieFrame {
   readonly faces: readonly string[];
 }
 
+/** One indexed face in a frame, including faces turned away from the viewer. */
+export interface LoadingDieFaceFrame {
+  readonly path: string;
+  readonly visible: boolean;
+}
+
+/** A sampled frame with stable face indices for drawing transitions. */
+export interface LoadingDieSample {
+  readonly transform: string;
+  readonly faces: readonly LoadingDieFaceFrame[];
+}
+
 /** Two ends of the brand gradient in document units, for an SVG `linearGradient` in user space. */
 export interface LoadingDieBrandGradient {
   readonly from: {
@@ -77,6 +90,7 @@ export interface LoadingDieBrandGradient {
 
 const committedDocuments = {
   tumble: tumbleDocument,
+  quickFlip: quickFlipDocument,
   inPlace: inPlaceDocument,
 };
 
@@ -191,6 +205,22 @@ export function loadingDieFrame(
   motion: LoadingDieMotion,
   frame: number
 ): LoadingDieFrame {
+  const sample = loadingDieSample(motion, frame);
+  return {
+    transform: sample.transform,
+    faces: sample.faces.filter((face) => face.visible).map((face) => face.path),
+  };
+}
+
+/**
+ * Sample the loading die with all face slots in their generated order. Stable
+ * indices let callers animate a particular face, such as the central facet
+ * used by the launch error state.
+ */
+export function loadingDieSample(
+  motion: LoadingDieMotion,
+  frame: number
+): LoadingDieSample {
   if (!Number.isFinite(frame)) {
     throw new RangeError(`The loading die frame must be finite, got ${frame}.`);
   }
@@ -202,7 +232,10 @@ export function loadingDieFrame(
   );
   return {
     transform: transformAttribute(sampled.transform),
-    faces: sampled.faces.filter(faceIsDrawn).map(facePathData),
+    faces: sampled.faces.map((face) => ({
+      path: facePathData(face),
+      visible: faceIsDrawn(face),
+    })),
   };
 }
 

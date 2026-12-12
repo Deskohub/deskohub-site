@@ -13,11 +13,13 @@ import {
   loadingDieBox,
   loadingDieBrandGradient,
   loadingDieFrame,
+  loadingDieSample,
   loadingDieTiming,
 } from "./index";
 import type { LottieShape } from "./lottie";
+import { loadingDiePose } from "./motion";
 
-const motions = ["tumble", "inPlace"] as const;
+const motions = ["tumble", "quickFlip", "inPlace"] as const;
 const brandDocument = (motion: LoadingDieMotion) =>
   loadingDieAnimation({ motion, fill: { kind: "brand" } });
 const lastFrame = loadingDieTiming.frameCount;
@@ -156,6 +158,7 @@ describe.each([...motions])("the %s loop", (motion) => {
 describe("landings", () => {
   const landings = {
     tumble: [36, 48, 84],
+    quickFlip: [36, 48, 84],
     inPlace: [48],
   } satisfies Record<LoadingDieMotion, readonly number[]>;
 
@@ -174,6 +177,17 @@ describe("landings", () => {
     const tumble = loadingDieBox("tumble");
     const inPlace = loadingDieBox("inPlace");
     expect(Math.abs(tumble.dieHeight - inPlace.dieHeight)).toBeLessThan(0.01);
+  });
+
+  test("quick flip keeps the original hop and finishes its turn in 432 ms", () => {
+    const flipped = loadingDiePose("quickFlip", 432);
+    const originalFlipEnd = loadingDiePose("tumble", 600);
+    const quickFlipAtHopEnd = loadingDiePose("quickFlip", 600);
+    const tumbleAtHopEnd = loadingDiePose("tumble", 600);
+
+    expect(flipped.rotation).toEqual(originalFlipEnd.rotation);
+    expect(flipped.lift).not.toBe(originalFlipEnd.lift);
+    expect(quickFlipAtHopEnd).toEqual(tumbleAtHopEnd);
   });
 });
 
@@ -226,6 +240,18 @@ describe("loadingDieAnimation", () => {
         fill: { kind: "solid", color: "#fff" },
       })
     ).toThrow(RangeError);
+  });
+
+  test("samples all faces in stable generated order", () => {
+    const rest = loadingDieSample("quickFlip", 0);
+    const moving = loadingDieSample("quickFlip", 12);
+
+    expect(rest.faces).toHaveLength(20);
+    expect(moving.faces).toHaveLength(rest.faces.length);
+    expect(rest.faces.map((face) => face.visible)).toHaveLength(20);
+    expect(rest.faces.filter((face) => face.visible)).toHaveLength(10);
+    expect(rest.faces[0]?.visible).toBe(true);
+    expect(rest.faces[0]?.path).not.toBe("");
   });
 });
 

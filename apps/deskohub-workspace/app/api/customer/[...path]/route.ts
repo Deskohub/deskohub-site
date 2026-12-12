@@ -1,4 +1,5 @@
 import { handleWorkspaceCustomerApiRequest } from "@/features/customer-api/customer-api.server";
+import { mobileCompatibilityResponse } from "@/shared/backend/mobile-client-compatibility.server";
 import { defineWorkspaceHttpApiRoute } from "@/shared/backend/workspace-http-api-route";
 import { routeCustomerApi } from "@/shared/rpc/customer-api-gateway.server";
 
@@ -14,7 +15,9 @@ const workspaceCustomerApiRoute = defineWorkspaceHttpApiRoute(
     caller: "client",
     failureMessage: "The customer API request could not be completed.",
   },
-  (request) => routeCustomerApi(request, handleWorkspaceCustomerApiRequest)
+  async (request) =>
+    mobileCompatibilityResponse(request) ??
+    (await routeCustomerApi(request, handleWorkspaceCustomerApiRequest))
 );
 
 export {

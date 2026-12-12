@@ -1,6 +1,8 @@
 import { resolveApiOrigin } from "../auth/api-origin";
 
 export type WorkspaceUpdateUrls = {
+  readonly configUrl: string;
+  readonly androidPage: string;
   readonly latestReleaseUrl: string;
   /** Downloads one version's APK. */
   readonly androidApkUrl: (versionName: string) => string;
@@ -9,6 +11,8 @@ export type WorkspaceUpdateUrls = {
 export const workspaceUpdateUrls = (
   apiOrigin: string
 ): WorkspaceUpdateUrls => ({
+  configUrl: `${apiOrigin}/api/v1/config`,
+  androidPage: `${apiOrigin}/android`,
   latestReleaseUrl: `${apiOrigin}/api/mobile/releases/latest`,
   // Redirects to the release's APK on GitHub; the link stays on the
   // Workspace's domain.

@@ -2193,7 +2193,7 @@
   "reservationTableAccessCodeModalBody": "Každý účastník obdrží svůj přístupový kód e-mailem po potvrzení rezervace.",
   "reservationTableAccessCodeModalBack": "Zpět",
   "reservationTableAccessCodeModalContinue": "Pokračovat",
-  "reservationTableLetPersonIn": "Tuto osobu pustím dovnitř",
+  "reservationTableLetPersonIn": "Tato osoba nepotřebuje vstup (pustím jí)",
   "reservationTableGuestLabel": "Host {number}",
   "reservationTableAddPerson": "Přidat osobu",
   "reservationTableRemoveGuest": "Odebrat hosta {number}",

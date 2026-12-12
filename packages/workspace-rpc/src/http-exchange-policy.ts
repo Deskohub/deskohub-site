@@ -1,4 +1,5 @@
 import { customerSignInLocaleHeader } from "@deskohub/workspace-customer-api/customer-locale";
+import { mobileAppVersionHeader } from "@deskohub/workspace-customer-api/mobile-version";
 import { allowlistCallerCookies } from "./caller-cookies";
 import {
   gatewayRequestBodyLimit,
@@ -38,6 +39,7 @@ const customerHeaders = new Set([
   "origin",
   "user-agent",
   "x-deskohub-client",
+  mobileAppVersionHeader,
   "x-deskohub-referral-code",
   "x-deskohub-workspace-replacement",
   ...fetchMetadataHeaders,
