@@ -1,4 +1,4 @@
-import { SplashScreen } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import {
   type ReactNode,
   useEffect,
@@ -17,6 +17,10 @@ import { launchRestart } from "./launch-restart";
 import type { LaunchUpdatePhase } from "./launch-update";
 import { LaunchUpdateScreen } from "./launch-update-screen";
 import { useUpdateOfferState } from "./update-offer";
+
+// Android posts this option to its main queue. Set it before mounting so
+// the stationary logo cannot fade over the first 400 ms of the moving die.
+SplashScreen.setOptions({ duration: 0, fade: false });
 
 export function LaunchHost({
   phase,

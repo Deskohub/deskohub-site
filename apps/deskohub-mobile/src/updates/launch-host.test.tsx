@@ -5,16 +5,15 @@ import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 import { launchRestart } from "./launch-restart";
 import type { LaunchUpdateScreen } from "./launch-update-screen";
 
-let hides = 0;
+const splashEvents: unknown[] = [];
 let mounts = 0;
 let overlay: ComponentProps<typeof LaunchUpdateScreen> | undefined;
 mock.module("expo-router", () => ({
   ...expoRouterStandIn({}),
-  SplashScreen: {
-    hide: () => {
-      hides++;
-    },
-  },
+}));
+mock.module("expo-splash-screen", () => ({
+  setOptions: (options: unknown) => splashEvents.push(options),
+  hide: () => splashEvents.push("hide"),
 }));
 mock.module("./launch-update-screen", () => ({
   LaunchUpdateScreen: (props: ComponentProps<typeof LaunchUpdateScreen>) => {
@@ -44,9 +43,9 @@ const app = (phase: "checking" | "updating" | "done") => (
 
 test("a failed Expo restart releases the landed die, mounts routes once and reveals them", async () => {
   await render(app("checking"));
-  expect(hides).toBe(0);
+  expect(splashEvents).toEqual([{ duration: 0, fade: false }]);
   await render(app("updating"));
-  expect(hides).toBe(1);
+  expect(splashEvents).toEqual([{ duration: 0, fade: false }, "hide"]);
   expect(overlay?.stage).toBe("loading");
   const reload = launchRestart.wrap({
     reloadAsync: async () => {
@@ -71,5 +70,5 @@ test("a failed Expo restart releases the landed die, mounts routes once and reve
   await act(async () => overlay?.onRevealed());
   expect(overlay).toBeUndefined();
   expect(mounts).toBe(1);
-  expect(hides).toBe(1);
+  expect(splashEvents).toEqual([{ duration: 0, fade: false }, "hide"]);
 });

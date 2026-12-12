@@ -64,6 +64,7 @@ export function useUpdatePrompt(
   const [updater] = useState(readApkUpdater);
   const [prepared, setPrepared] = useState<NativeUpdateOffer>();
   const [readyUpdate, setReadyUpdate] = useState<ReadyUpdate>();
+  const [checkedInForeground, setCheckedInForeground] = useState(false);
   const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateOffer>();
   const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
 
@@ -103,6 +104,7 @@ export function useUpdatePrompt(
             // so a later empty or failed check keeps it, and a newer one
             // replaces it: the next start launches only the newest.
             onReadyUpdate: (update) => {
+              setCheckedInForeground(true);
               if (update !== undefined) {
                 setReadyUpdate(update);
               }
@@ -127,11 +129,16 @@ export function useUpdatePrompt(
     };
   }, [nativeUpdate, requirement, updater, settled]);
   const consent = useAnalyticsConsent();
+  // The launch screen already handled this download. A timeout or failed
+  // restart leaves it ready for the next start or required recovery. Offer
+  // an optional retry only after a later foreground OTA check.
+  const ready = readyUpdate ?? initialReadyUpdate;
   const prompt = updatePromptWaitsForConsent(consent.status)
     ? undefined
     : selectUpdatePrompt({
         nativeUpdate: prepared === nativeUpdate ? prepared : undefined,
-        readyUpdate: readyUpdate ?? initialReadyUpdate,
+        readyUpdate: checkedInForeground ? ready : undefined,
+        runningUpdateId: Updates.updateId,
         runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
         dismissals,
       });
@@ -139,7 +146,7 @@ export function useUpdatePrompt(
   const actions = useUpdateActions({
     requirement,
     prompt,
-    ready: readyUpdate ?? initialReadyUpdate,
+    ready,
     settled,
     release: nativeUpdate,
     updater,
