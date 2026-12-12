@@ -28,6 +28,7 @@ import {
   type PaymentCustomer,
   type PaymentProvider,
   PaymentProviders,
+  type PaymentSessionInput,
   type RetriedPaymentAttempt,
 } from "./payment-provider";
 
@@ -66,6 +67,7 @@ export const makeStartPaymentSession = (
           }
       ) & {
         readonly kind: Kind;
+        readonly scheduledContract?: PaymentSessionInput["scheduledContract"];
         readonly passReturnTarget?: PaymentReturnTarget;
         readonly correlationId: string;
         readonly customer: PaymentCustomer;
@@ -110,6 +112,9 @@ export const makeStartPaymentSession = (
       passReturnTarget
     );
     const prepared = yield* adapter.prepareSession({
+      ...(input.scheduledContract && {
+        scheduledContract: input.scheduledContract,
+      }),
       amount: input.amount,
       customer: input.customer,
       locale: input.locale,

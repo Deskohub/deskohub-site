@@ -1,16 +1,11 @@
-import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import type {
   OrderId,
   OrderKind,
 } from "@deskohub/workspace-domain/features/order/order";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect } from "effect";
-import type { PassPurchaseAccountingSnapshot } from "../../../accounting/accounting-document-snapshot-schema";
-import type { DiscountCommitment } from "../../../discounts/commitment";
-import type {
-  PaymentLifecycleRepository,
-  PaymentLifecycleRepositoryError,
-} from "../repositories/payment-lifecycle.repository";
+
+import type { PaymentLifecycleRepository } from "../repositories/payment-lifecycle.repository";
 import type {
   AdmittingOrderPaymentHandler,
   OrderPaymentHandler,
@@ -23,12 +18,9 @@ export type ReservationPaymentAdmissionDetails = Pick<
   "commitment" | "accountingSnapshot"
 >;
 
-export type EntryPackPaymentAdmissionDetails = {
-  readonly approvedAfterAttemptId: PaymentAttemptId | null;
-  readonly recordConsent: Effect.Effect<void, PaymentLifecycleRepositoryError>;
-  readonly commitment: DiscountCommitment;
-  readonly snapshot: PassPurchaseAccountingSnapshot;
-};
+import type { EntryPackPaymentAdmissionDetails } from "../../../passes/backend/entry-pack-order-payment-handler";
+
+export type { EntryPackPaymentAdmissionDetails } from "../../../passes/backend/entry-pack-order-payment-handler";
 
 interface PaymentAdmissionDetails {
   readonly reservation: ReservationPaymentAdmissionDetails;

@@ -11,6 +11,7 @@ import {
 } from "./backend/account-operations.test-utils";
 import { CurrentCustomerAccount } from "./backend/current-customer-account";
 import {
+  NexiOrderIdSchema,
   SavedCardError,
   SavedCardService,
   savedCardCancelPath,
@@ -20,7 +21,11 @@ import {
   CustomerAccountAccessError,
   customerAccountUnavailable,
 } from "./customer-account";
-import { getSavedCardFlowPath, getSessionExpiredSignInPath } from "./routes";
+import {
+  getSavedCardFlowPath,
+  getSessionExpiredSignInPath,
+  getUnlimitedRenewalCardReplacementPath,
+} from "./routes";
 import {
   makeSavedCardCancelGet,
   makeSavedCardReturnGet,
@@ -32,6 +37,7 @@ type SettledOutcome = SavedCardOutcome | "not_found";
 const workspaceLogs = captureWorkspaceLogs();
 
 const orderId = "card-order-7";
+const replacementOrderId = NexiOrderIdSchema.make("dhswap-test-order");
 
 let settle: Effect.Effect<
   SettledOutcome,
@@ -133,6 +139,36 @@ const loggedText = () =>
 
 describe("saved card return route", () => {
   test.each<SavedCardOutcome>(["confirmed", "pending", "cancelled", "failed"])(
+    "routes a verified renewal card replacement with %s feedback to memberships",
+    async (outcome) => {
+      settle = Effect.succeed(outcome);
+
+      const response = await visit("return", { order: replacementOrderId });
+
+      expect(redirectPath(response)).toBe(
+        getUnlimitedRenewalCardReplacementPath("en-US", replacementOrderId)
+      );
+      expect(settled).toEqual([
+        {
+          exit: "verify",
+          accountId: testLinkedAccount.accountId,
+          orderId: replacementOrderId,
+        },
+      ]);
+    }
+  );
+
+  test("does not attach replacement feedback to an unowned order", async () => {
+    settle = Effect.succeed("not_found");
+
+    const response = await visit("return", { order: replacementOrderId });
+
+    expect(redirectPath(response)).toBe(
+      getUnlimitedRenewalCardReplacementPath("en-US")
+    );
+  });
+
+  test.each<SavedCardOutcome>(["confirmed", "pending", "cancelled", "failed"])(
     "verifies the session account's enrollment and reports %s on billing",
     async (outcome) => {
       settle = Effect.succeed(outcome);
@@ -166,6 +202,23 @@ describe("saved card return route", () => {
 });
 
 describe("saved card cancel route", () => {
+  test("routes a cancelled renewal card replacement to memberships", async () => {
+    settle = Effect.succeed("cancelled");
+
+    const response = await visit("cancel", { order: replacementOrderId });
+
+    expect(redirectPath(response)).toBe(
+      getUnlimitedRenewalCardReplacementPath("en-US", replacementOrderId)
+    );
+    expect(settled).toEqual([
+      {
+        exit: "cancel",
+        accountId: testLinkedAccount.accountId,
+        orderId: replacementOrderId,
+      },
+    ]);
+  });
+
   test.each<SavedCardOutcome>(["cancelled", "confirmed", "failed"])(
     "cancels the session account's enrollment and reports %s on billing",
     async (outcome) => {
@@ -194,6 +247,24 @@ describe("saved card cancel route", () => {
 describe.each(["return", "cancel"] as const)(
   "saved card %s session",
   (exit) => {
+    test("keeps an owned replacement order through sign-in", async () => {
+      const response = await visit(exit, {
+        order: replacementOrderId,
+        currentAccount: peeking(Effect.succeed({ kind: "signed-out" })),
+      });
+
+      const path = redirectPath(response);
+      const returnTo = getUnlimitedRenewalCardReplacementPath(
+        "en-US",
+        replacementOrderId
+      );
+      expect(path).toBe(getSessionExpiredSignInPath("en-US", returnTo));
+      expect(
+        new URL(path, "https://workspace.test").searchParams.get("returnTo")
+      ).toBe(returnTo);
+      expect(settled).toEqual([]);
+    });
+
     test("sends a signed-out customer to sign in, continuing to billing", async () => {
       const response = await visit(exit, {
         currentAccount: peeking(Effect.succeed({ kind: "signed-out" })),

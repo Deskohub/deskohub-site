@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "../db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "../db/postgres-advisory-lock";
+import { CustomerDotyposAdapter } from "../features/account/backend/customer-dotypos-adapter.service";
 import { CustomerEmailLocaleService } from "../features/account/backend/customer-email-locale.service";
 import { AccountingDocumentSnapshots } from "../features/accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "../features/accounting/accounting-snapshot-key.service";
@@ -26,7 +27,18 @@ import { WorkspaceTableAssignmentService } from "../features/checkout/backend/re
 import { StandaloneFeatureFlagSourcesLayer } from "../features/feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceFeatureFlagService } from "../features/feature-flags/backend/workspace-feature-flag.service";
 import { findOrderKind } from "../features/order/backend/order-kind";
+import {
+  CoworkPassesReleaseGate,
+  CoworkPassesReleaseGateForRun,
+} from "../features/passes/backend/cowork-passes-release-gate";
+import {
+  CoworkUnlimitedAutoRenewalReleaseGate,
+  CoworkUnlimitedAutoRenewalReleaseGateForRun,
+} from "../features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
+import { runUnlimitedAutoRenewalReminders } from "../features/passes/backend/unlimited-auto-renewal-reminders";
 import { PassDayMoves } from "../features/passes/backend/unlimited-pass-day-moves";
+import { runUnlimitedRenewalFailureNotices } from "../features/passes/backend/unlimited-renewal-failure-notices";
+import { runScheduledUnlimitedRenewals } from "../features/passes/backend/unlimited-scheduled-renewals";
 import { GoogleCalendarWorkspaceLimitationsService } from "../features/reservation/backend/google-calendar-workspace-limitations.service";
 import { WorkspaceReservationRepository } from "../features/reservation/backend/workspace-reservation.repository";
 import { ReservationAccessRepository } from "../features/reservation-access/backend/reservation-access.repository";
@@ -39,7 +51,11 @@ import { TeamTableHoldClaims } from "../features/team-table/backend/team-table-h
 import { WorkspaceServerAnalyticsLayer } from "../shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceDotyposLayer } from "../shared/backend/config/dotypos.config";
 import { WorkspaceIgloohomeLayer } from "../shared/backend/config/igloohome.config";
+import { WorkspaceNexiLayer } from "../shared/backend/config/nexi.config";
 import { ConfiguredCloudTasksPublisher } from "../shared/backend/queue/configured-cloud-tasks-publisher";
+import { deploymentStageConfig } from "../shared/deployment/deployment-stage.config";
+import { readEnvSchema } from "../shared/env/env-schema-config";
+import { nexiEnvSchema } from "../shared/env/workspace-env.schema";
 import { SealedStateKeys } from "../shared/sealed-state-keys.service";
 import {
   cancellationNotices,
@@ -47,6 +63,8 @@ import {
   invoiceDelivery,
   invoiceDeliveryLedger,
   makeWorkerPassPurchaseOrderPaymentHandler,
+  passRecoveryCalendar,
+  passTerms,
   sections,
 } from "./pass-purchase-order-payment-handler";
 import { WorkerPaymentProviders } from "./payment-provider";
@@ -220,3 +238,49 @@ export const WorkerPassPurchaseReconciliationLive = Layer.mergeAll(
   Layer.provideMerge(ConfiguredCloudTasksPublisher),
   Layer.provideMerge(database)
 );
+
+/** Only build billing capabilities after both release gates and the sandbox
+ * boundary have admitted this deployment. Reconciliation remains independent. */
+export const runWorkerUnlimitedRenewals = Effect.fn(
+  "runWorkerUnlimitedRenewals"
+)(function* (input: { now: Temporal.Instant; limit: number }) {
+  if ((yield* deploymentStageConfig) === "production") return;
+  const enabled = yield* Effect.all([
+    CoworkPassesReleaseGate.isOpen,
+    CoworkUnlimitedAutoRenewalReleaseGate.isOpen,
+  ]).pipe(
+    Effect.provide(
+      Layer.merge(
+        CoworkPassesReleaseGateForRun,
+        CoworkUnlimitedAutoRenewalReleaseGateForRun
+      ).pipe(Layer.provide(StandaloneFeatureFlagSourcesLayer))
+    )
+  );
+  if (!enabled.every(Boolean)) return;
+  const env = yield* readEnvSchema(nexiEnvSchema);
+  if (
+    new URL(env.NEXI_API_ORIGIN).origin !== "https://xpaysandbox.nexigroup.com"
+  )
+    return;
+  yield* runScheduledUnlimitedRenewals(input).pipe(
+    Effect.tap(() => runUnlimitedRenewalFailureNotices(input)),
+    Effect.tap(() => runUnlimitedAutoRenewalReminders(input)),
+    Effect.provide(
+      Layer.mergeAll(
+        database,
+        CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true),
+        email,
+        lock,
+        sections,
+        orderPaymentHandlers,
+        reservations,
+        WorkspaceDotyposLayer,
+        CustomerDotyposAdapter.Live,
+        WorkspaceNexiLayer,
+        AccountingStorage.Live,
+        passTerms,
+        passRecoveryCalendar
+      ).pipe(Layer.provide(ConfiguredCloudTasksPublisher))
+    )
+  );
+});

@@ -16,7 +16,12 @@ import {
   SavedCardService,
 } from "./backend/saved-card.service";
 import type { CustomerAccountId } from "./customer-account";
-import { getSavedCardFlowPath, getSessionExpiredSignInPath } from "./routes";
+import {
+  getSavedCardFlowPath,
+  getSessionExpiredSignInPath,
+  getUnlimitedRenewalCardReplacementPath,
+  isUnlimitedRenewalCardReplacementOrderId,
+} from "./routes";
 
 /** How the customer left Nexi's hosted card verification. */
 type HostedVerificationExit = "return" | "cancel";
@@ -104,9 +109,10 @@ const settleEnrollment = (
   );
 
 /**
- * Where the customer goes after the hosted verification: billing with how
- * the enrollment ended, billing alone for an order the session's account
- * doesn't own, or sign-in when the session ended meanwhile.
+ * Where the customer goes after hosted verification: billing with how a
+ * saved-card enrollment ended, or Account passes with an owned replacement
+ * order for a second authenticated status check. Unknown orders carry no
+ * status. A session that ended meanwhile goes through sign-in first.
  */
 const savedCardDestination = Effect.fn("account.savedCardReturn.destination")(
   function* (
@@ -118,16 +124,33 @@ const savedCardDestination = Effect.fn("account.savedCardReturn.destination")(
     layers: Required<SavedCardRouteLayers>
   ) {
     const session = yield* readSessionAccount(exit, layers.currentAccount);
+    const isRenewalCardReplacement =
+      isUnlimitedRenewalCardReplacementOrderId(orderId);
     if (session.kind === "signed-out") {
-      return getSessionExpiredSignInPath(locale, getSavedCardFlowPath(locale));
+      return getSessionExpiredSignInPath(
+        locale,
+        isRenewalCardReplacement
+          ? getUnlimitedRenewalCardReplacementPath(locale, orderId)
+          : getSavedCardFlowPath(locale)
+      );
     }
-    if (session.kind === "refused") return getSavedCardFlowPath(locale);
+    if (session.kind === "refused") {
+      return isRenewalCardReplacement
+        ? getUnlimitedRenewalCardReplacementPath(locale)
+        : getSavedCardFlowPath(locale);
+    }
     const outcome = yield* settleEnrollment(
       exit,
       session.accountId,
       orderId,
       layers.savedCards
     );
+    if (isRenewalCardReplacement) {
+      return getUnlimitedRenewalCardReplacementPath(
+        locale,
+        outcome === "not_found" ? undefined : orderId
+      );
+    }
     return getSavedCardFlowPath(
       locale,
       outcome === "not_found" ? undefined : outcome
@@ -178,7 +201,7 @@ const makeSavedCardRouteGet = (
 /**
  * `GET /[locale]/account/billing/cards/return/[orderId]`: Nexi's hosted card
  * verification returns here. Checks the enrollment for the signed-in account
- * and redirects to billing with how it ended.
+ * and routes saved-card outcomes to billing or replacement orders to passes.
  */
 export const makeSavedCardReturnGet = (layers: SavedCardRouteLayers = {}) =>
   makeSavedCardRouteGet("return", layers);

@@ -68,6 +68,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /orders/mit:
+    post:
+      operationId: createMerchantInitiatedPayment
+      summary: Create a merchant-initiated payment from a registered contract
+      description: >-
+        This write has no documented idempotency key. A timeout or server
+        failure may follow a committed payment, so callers must reconcile the
+        order before retrying.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateMerchantInitiatedPaymentRequest"
+      responses:
+        "200":
+          description: Merchant-initiated payment operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateMerchantInitiatedPaymentResponse"
+        "201":
+          description: Payment request accepted without a response body
+        default:
+          description: Nexi API error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /orders/{orderId}:
     get:
       operationId: getOrder
@@ -353,6 +384,54 @@ components:
         securityToken:
           type: string
           minLength: 1
+        orderId:
+          type: string
+    CreateMerchantInitiatedPaymentRequest:
+      type: object
+      required:
+        - contractId
+        - order
+      properties:
+        captureType:
+          type: string
+          enum:
+            - IMPLICIT
+            - EXPLICIT
+        contractId:
+          type: string
+          minLength: 1
+          maxLength: 18
+        order:
+          type: object
+          required:
+            - amount
+            - currency
+            - orderId
+          properties:
+            amount:
+              type: string
+              pattern: "^[1-9][0-9]*$"
+              description: Positive amount in the currency's smallest unit.
+            currency:
+              type: string
+              minLength: 3
+              maxLength: 3
+            orderId:
+              type: string
+              minLength: 1
+              maxLength: 27
+            customerId:
+              type: string
+              minLength: 1
+              maxLength: 27
+            customField:
+              type: string
+              maxLength: 255
+    CreateMerchantInitiatedPaymentResponse:
+      type: object
+      properties:
+        operation:
+          $ref: "#/components/schemas/Operation"
         orderId:
           type: string
     Operation:

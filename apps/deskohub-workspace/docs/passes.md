@@ -82,7 +82,12 @@ membership already covers those days and the new start date is within the
 booking calendar. A Reserved Desk extension keeps the same desk when it is free
 for all 30 days.
 
-Automatic renewal is not offered.
+Prepaid access is the default. Where automatic renewal is available, a
+customer buying Unlimited for themselves may separately authorize a charge
+every 30 calendar days. In Packs and memberships, they can change their
+renewal card without stopping renewal. The previous card stays in use until
+Nexi verifies the replacement. Changing cards leaves the agreed amount and
+renewal date unchanged.
 
 ## Buying a pass
 

@@ -780,7 +780,9 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
     ],
   },
   "terms-and-conditions": {
-    updatedAt: "7. prosince 2026",
+    updatedAt: includesUnlimitedAutoRenewal
+      ? "11. prosince 2026"
+      : "7. prosince 2026",
     sections: termsAndConditionsSections(includesUnlimitedAutoRenewal),
   },
   "operating-rules": {

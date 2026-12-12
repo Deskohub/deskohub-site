@@ -48,17 +48,24 @@ export const unlimitedAutoRenewalSection: LegalSection = {
     </>,
     "16.7 The Provider secures capacity for the entire next period before charging. If the agreed service or the specific Reserved Desk cannot be provided, the Provider asks the Client to agree to a suitable alternative or stops renewal without charging for the next period. A different price, a change to a recurring add-on, or a material service change requires the Client's fresh agreement before charging. If the Client buys another Unlimited membership for their own use, or receives a gifted Unlimited membership, that covers the scheduled renewal date, the earlier membership stops renewing. Entry packs and memberships the Client buys as gifts for someone else leave the Client's earlier renewal in place. If the earlier membership is still charged for that renewal, the Provider cancels the duplicate renewal period and refunds the charge in full without undue delay. The new membership renews automatically only if the Client authorizes it separately at checkout.",
     <>
-      16.8 If a renewal payment fails, the Provider informs the Client and
-      offers a new checkout. The Provider does not retry the unsuccessful charge
-      automatically. If the next period is unpaid, access ends when the paid
-      period ends. To replace a card, including one that is about to expire, the
-      Client must stop renewal and place a new order with the new card. During a
-      paid membership period, Open Space and Reserved Desk are both available
-      around the clock. The Client must use the current access PIN, which
-      changes daily. The Client may leave belongings at their assigned Reserved
-      Desk overnight while paid access continues and must remove them when that
-      access ends, including if renewal fails. If anything is left behind, the
-      Client can arrange collection by writing to{" "}
+      16.8 The Provider emails the Client a transactional reminder seven Prague
+      calendar days before each planned renewal charge. The reminder states the
+      amount, next period, cancellation deadline, and a link to manage renewal
+      in the Account. If a renewal payment fails, the Provider informs the
+      Client and offers a new checkout. The Provider does not retry the
+      unsuccessful charge automatically. If the next period is unpaid, access
+      ends when the paid period ends. The Client can change the card for future payments in the
+      Packs and memberships section of their Account without stopping renewal.
+      Nexi verifies the new card. The existing card remains active for renewals
+      until Nexi successfully verifies the new card. After verification, the new
+      card is used for future payments. Changing the card does not change the
+      agreed amount or renewal date. During a paid membership period, Open Space
+      and Reserved Desk are both available around the clock. The Client must use
+      the current access PIN, which changes daily. The Client may leave
+      belongings at their assigned Reserved Desk overnight while paid access
+      continues and must remove them when that access ends, including if renewal
+      fails. If anything is left behind, the Client can arrange collection by
+      writing to{" "}
       <a
         className="text-burned-orange underline underline-offset-4"
         href={`mailto:${contactEmail}`}

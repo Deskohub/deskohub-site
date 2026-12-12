@@ -46,17 +46,23 @@ export const unlimitedAutoRenewalSection: LegalSection = {
     </>,
     "16.7 Poskytovatel před platbou zajistí kapacitu na celé další období. Pokud nemůže poskytnout sjednanou službu nebo konkrétní vyhrazené místo (Reserved Desk), požádá Klienta o souhlas s vhodnou alternativou nebo obnovování ukončí bez platby za další období. Jiná cena, změna pravidelného doplňku nebo podstatná změna služby vyžadují nový souhlas Klienta před platbou. Pokud si Klient pro sebe koupí další neomezené členství nebo obdrží darované neomezené členství, které pokrývá plánovaný den obnovení, původní členství se přestane obnovovat. Balíčky vstupů ani členství, která Klient koupí jako dárek pro jinou osobu, původní obnovování Klienta neukončí. Pokud přesto proběhne platba za obnovení původního členství, Poskytovatel duplicitní období zruší a platbu vrátí v plné výši bez zbytečného odkladu. Nové členství se obnovuje automaticky jen tehdy, když k tomu Klient při nákupu udělí samostatný souhlas.",
     <>
-      16.8 Pokud se platba za obnovení nezdaří, Poskytovatel Klienta vyrozumí a
-      nabídne mu novou objednávku. Neúspěšnou platbu nebude automaticky
-      opakovat. Bez úhrady dalšího období přístup skončí s koncem zaplaceného
-      období. Při výměně karty, včetně výměny kvůli končící platnosti, musí
-      Klient zrušit obnovování a zadat novou objednávku s novou kartou. Během
-      zaplaceného období členství je sdílené místo (Open Space) i vyhrazené
-      místo (Reserved Desk) dostupné nepřetržitě. Klient použije aktuální
-      přístupový PIN, který se mění každý den. Na přiděleném vyhrazeném místě
-      může Klient ponechat své věci přes noc, dokud trvá zaplacený přístup. Při
-      skončení přístupu věci odnese, i když se obnovení nezdařilo. Pokud na
-      místě něco zůstane, může si Klient domluvit vyzvednutí na adrese{" "}
+      16.8 Poskytovatel zašle Klientovi provozní e-mailovou připomínku sedm
+      pražských kalendářních dnů před každou plánovanou platbou za obnovení.
+      Připomínka uvede částku, další období, lhůtu pro zrušení a odkaz pro správu
+      obnovování v účtu. Pokud se platba za obnovení nezdaří, Poskytovatel
+      Klienta vyrozumí a nabídne mu novou objednávku. Neúspěšnou platbu nebude
+      automaticky opakovat. Bez úhrady dalšího období přístup skončí s koncem
+      zaplaceného období. Klient může v části Balíčky a členství ve svém účtu změnit kartu
+      pro budoucí platby, aniž by musel obnovování zrušit. Novou kartu ověří
+      Nexi. Dosavadní karta zůstává pro obnovování aktivní, dokud Nexi novou
+      kartu úspěšně neověří; potom se pro další platby použije nová karta. Změna
+      karty nemění sjednanou částku ani datum obnovení. Během zaplaceného období
+      členství je sdílené místo (Open Space) i vyhrazené místo (Reserved Desk)
+      dostupné nepřetržitě. Klient použije aktuální přístupový PIN, který se
+      mění každý den. Na přiděleném vyhrazeném místě může Klient ponechat své
+      věci přes noc, dokud trvá zaplacený přístup. Při skončení přístupu věci
+      odnese, i když se obnovení nezdařilo. Pokud na místě něco zůstane, může si
+      Klient domluvit vyzvednutí na adrese{" "}
       <a
         className="text-burned-orange underline underline-offset-4"
         href={`mailto:${contactEmail}`}

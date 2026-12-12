@@ -6,6 +6,7 @@ import {
   type NexiOrderId,
 } from "@deskohub/nexi";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
+import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import type { Effect } from "effect";
 import {
   evaluateEnrollmentOrder,
@@ -378,6 +379,90 @@ describe("SavedCardService.startEnrollment", () => {
       _tag: "SavedCardError",
       code: "unavailable",
     });
+  });
+});
+
+describe("Unlimited card replacement", () => {
+  const passId = orderIdSchema.make(crypto.randomUUID());
+  const prior = contractIdOf("urprevious");
+  const setup = async () => {
+    const harness = makeHarness();
+    harness.repository.renewal = prior;
+    harness.nexi.contracts = [
+      cardContract(prior, { contractType: "MIT_SCHEDULED" }),
+    ];
+    await harness.run((s) => s.startEnrollment(accountId, locale, passId));
+    const page = harness.nexi.calls.createHostedPaymentPage[0];
+    const scheduled = page?.scheduledContractEnrollment;
+    if (!page || !scheduled) throw new Error("Missing scheduled verification");
+    expect(page.amount).toBe("0");
+    expect(scheduled.contractId).not.toBe(prior);
+    expect(scheduled).toMatchObject({
+      purpose: "replacement",
+      customerReference,
+      contractFrequencyDays: 30,
+    });
+    expect(harness.repository.renewal).toBe(prior);
+    return { harness, orderId: page.orderId, contractId: scheduled.contractId };
+  };
+  test("requires an owned eligible mandate before opening Nexi", async () => {
+    const h = makeHarness();
+    expect(
+      await h.failure((s) => s.startEnrollment(otherAccountId, locale, passId))
+    ).toMatchObject({ code: "unavailable" });
+    expectNoSideEffects(h);
+  });
+  test("keeps the previous card until zero verification and a matching scheduled contract, then switches once", async () => {
+    const { harness: h, orderId, contractId } = await setup();
+    h.nexi.orders.set(orderId, verificationOrder(orderId, "AUTHORIZED"));
+    h.nexi.contracts.push(cardContract(contractId));
+    const verify = () => h.run((s) => s.verifyEnrollment(accountId, orderId));
+    expect(await verify()).toBe("pending");
+    expect(h.repository.renewal).toBe(prior);
+    h.nexi.contracts[1] = cardContract(contractId, {
+      contractType: "MIT_SCHEDULED",
+    });
+    expect(await verify()).toBe("confirmed");
+    expect(await verify()).toBe("confirmed");
+    expect(h.repository.renewal).toBe(contractId);
+    expect(h.repository.contracts).toEqual([]);
+    expect(h.nexi.calls.deactivateContract).toEqual([prior]);
+  });
+  test("a failed verification leaves the previous mandate intact", async () => {
+    const { harness: h, orderId } = await setup();
+    h.nexi.orders.set(orderId, verificationOrder(orderId, "FAILED"));
+    expect(await h.run((s) => s.verifyEnrollment(accountId, orderId))).toBe(
+      "failed"
+    );
+    expect(h.repository.renewal).toBe(prior);
+    expect(h.nexi.calls.deactivateContract).toEqual([]);
+  });
+  test("a cancelled change cannot switch the card on a late callback", async () => {
+    const { harness: h, orderId, contractId } = await setup();
+    expect(await h.run((s) => s.cancelEnrollment(accountId, orderId))).toBe(
+      "cancelled"
+    );
+    h.nexi.contracts.push(
+      cardContract(contractId, { contractType: "MIT_SCHEDULED" })
+    );
+    h.nexi.orders.set(orderId, verificationOrder(orderId, "AUTHORIZED"));
+    expect(await h.run((s) => s.verifyEnrollment(accountId, orderId))).toBe(
+      "cancelled"
+    );
+    expect(h.repository.renewal).toBe(prior);
+    expect(h.nexi.calls.deactivateContract).toEqual([contractId]);
+  });
+  test("stopping renewal during verification retires the unused replacement", async () => {
+    const { harness: h, orderId, contractId } = await setup();
+    h.repository.renewal = undefined;
+    h.nexi.contracts.push(
+      cardContract(contractId, { contractType: "MIT_SCHEDULED" })
+    );
+    h.nexi.orders.set(orderId, verificationOrder(orderId, "AUTHORIZED"));
+    expect(await h.run((s) => s.verifyEnrollment(accountId, orderId))).toBe(
+      "failed"
+    );
+    expect(h.nexi.calls.deactivateContract).toEqual([contractId]);
   });
 });
 

@@ -18,6 +18,8 @@ export type ContractType = "MIT_UNSCHEDULED" | "MIT_SCHEDULED" | "CIT"
 export const ContractType = Schema.Literals(["MIT_UNSCHEDULED", "MIT_SCHEDULED", "CIT"]).annotate({ "identifier": "ContractType" })
 export type CreateHostedPaymentPageResponse = { readonly "hostedPage": string, readonly "securityToken": string, readonly "orderId"?: string }
 export const CreateHostedPaymentPageResponse = Schema.Struct({ "hostedPage": Schema.String.annotate({ "format": "uri" }), "securityToken": Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" })), "orderId": Schema.optionalKey(Schema.String) }).annotate({ "identifier": "CreateHostedPaymentPageResponse" })
+export type CreateMerchantInitiatedPaymentRequest = { readonly "captureType"?: "IMPLICIT" | "EXPLICIT", readonly "contractId": string, readonly "order": { readonly "amount": string, readonly "currency": string, readonly "orderId": string, readonly "customerId"?: string, readonly "customField"?: string } }
+export const CreateMerchantInitiatedPaymentRequest = Schema.Struct({ "captureType": Schema.optionalKey(Schema.Literals(["IMPLICIT", "EXPLICIT"])), "contractId": Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" })).check(Schema.isMaxCodePoints(18).annotate({ "expected": "a string with at most 18 code points" })), "order": Schema.Struct({ "amount": Schema.String.annotate({ "description": "Positive amount in the currency's smallest unit." }).check(Schema.isPattern(new globalThis.RegExp("^[1-9][0-9]*$", "u")).annotate({ "expected": "a string matching the RegExp ^[1-9][0-9]*$" })), "currency": Schema.String.check(Schema.isMinCodePoints(3).annotate({ "expected": "a string with at least 3 code points" })).check(Schema.isMaxCodePoints(3).annotate({ "expected": "a string with at most 3 code points" })), "orderId": Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" })).check(Schema.isMaxCodePoints(27).annotate({ "expected": "a string with at most 27 code points" })), "customerId": Schema.optionalKey(Schema.String.check(Schema.isMinLength(1).annotate({ "expected": "a value with a length of at least 1" })).check(Schema.isMaxCodePoints(27).annotate({ "expected": "a string with at most 27 code points" }))), "customField": Schema.optionalKey(Schema.String.check(Schema.isMaxCodePoints(255).annotate({ "expected": "a string with at most 255 code points" }))) }) }).annotate({ "identifier": "CreateMerchantInitiatedPaymentRequest" })
 export type Amount = { readonly "amount": string, readonly "currency": string }
 export const Amount = Schema.Struct({ "amount": Schema.String.annotate({ "description": "Integer minor-unit/scaled amount string." }).check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" })), "currency": Schema.String.check(Schema.isMinCodePoints(3).annotate({ "expected": "a string with at least 3 code points" })).check(Schema.isMaxCodePoints(3).annotate({ "expected": "a string with at most 3 code points" })) }).annotate({ "description": "Monetary amount as an integer minor-unit/scaled amount string, e.g. 5000 means 50.00 for currencies with two decimal places.", "identifier": "Amount" })
 export type Contract = { readonly "contractId"?: string, readonly "contractType"?: string, readonly "paymentMethod"?: string, readonly "paymentCircuit"?: string, readonly "paymentInstrumentInfo"?: string }
@@ -34,6 +36,8 @@ export type OrderListResponse = { readonly "orders"?: ReadonlyArray<OrderStatus>
 export const OrderListResponse = Schema.Struct({ "orders": Schema.optionalKey(Schema.Array(OrderStatus)) }).annotate({ "identifier": "OrderListResponse" })
 export type PaymentSession = { readonly "amount": string, readonly "language": "ITA" | "ENG" | "SPA" | "FRA" | "DEU" | "RUS" | "POR" | "JPN" | "ARA" | "ZHA" | "ELL" | "SLV" | "CZE" | "SLK" | "HUN" | "RON" | "POL" | "HRV" | "BOS", readonly "resultUrl"?: string, readonly "cancelUrl"?: string, readonly "notificationUrl": string, readonly "paymentService"?: "CARDS", readonly "captureType"?: "IMPLICIT", readonly "actionType"?: "PAY" | "VERIFY" | "PURCHASE" | "PREAUTH", readonly "recurrence"?: Recurrence }
 export const PaymentSession = Schema.Struct({ "amount": Schema.String.annotate({ "description": "Amount of the first payment in smallest currency unit." }).check(Schema.isPattern(new globalThis.RegExp("^[0-9]+$", "u")).annotate({ "expected": "a string matching the RegExp ^[0-9]+$" })), "language": Schema.Literals(["ITA", "ENG", "SPA", "FRA", "DEU", "RUS", "POR", "JPN", "ARA", "ZHA", "ELL", "SLV", "CZE", "SLK", "HUN", "RON", "POL", "HRV", "BOS"]).annotate({ "description": "ISO 639-2 language of the hosted payment page, from Nexi's language encoding table." }), "resultUrl": Schema.optionalKey(Schema.String.annotate({ "format": "uri" })), "cancelUrl": Schema.optionalKey(Schema.String.annotate({ "format": "uri" })), "notificationUrl": Schema.String.annotate({ "format": "uri" }), "paymentService": Schema.optionalKey(Schema.Literal("CARDS")), "captureType": Schema.optionalKey(Schema.Literal("IMPLICIT")), "actionType": Schema.optionalKey(Schema.Literals(["PAY", "VERIFY", "PURCHASE", "PREAUTH"])), "recurrence": Schema.optionalKey(Recurrence) }).annotate({ "description": "Nexi marks notificationUrl optional, but this wrapper requires it for server-authoritative fulfillment.", "identifier": "PaymentSession" })
+export type CreateMerchantInitiatedPaymentResponse = { readonly "operation"?: Operation, readonly "orderId"?: string }
+export const CreateMerchantInitiatedPaymentResponse = Schema.Struct({ "operation": Schema.optionalKey(Operation), "orderId": Schema.optionalKey(Schema.String) }).annotate({ "identifier": "CreateMerchantInitiatedPaymentResponse" })
 export type OrderResponse = { readonly "orderId"?: string, readonly "amount"?: Amount, readonly "securityToken"?: string, readonly "orderStatus"?: OrderStatus, readonly "operations"?: ReadonlyArray<Operation> }
 export const OrderResponse = Schema.Struct({ "orderId": Schema.optionalKey(Schema.String), "amount": Schema.optionalKey(Amount), "securityToken": Schema.optionalKey(Schema.String), "orderStatus": Schema.optionalKey(OrderStatus), "operations": Schema.optionalKey(Schema.Array(Operation)) }).annotate({ "identifier": "OrderResponse" })
 export type OperationListResponse = { readonly "operations"?: ReadonlyArray<Operation> }
@@ -53,6 +57,12 @@ export type CreateHostedPaymentPage200 = CreateHostedPaymentPageResponse
 export const CreateHostedPaymentPage200 = CreateHostedPaymentPageResponse
 export type CreateHostedPaymentPagedefault = ErrorResponse
 export const CreateHostedPaymentPagedefault = ErrorResponse
+export type CreateMerchantInitiatedPaymentRequestJson = CreateMerchantInitiatedPaymentRequest
+export const CreateMerchantInitiatedPaymentRequestJson = CreateMerchantInitiatedPaymentRequest
+export type CreateMerchantInitiatedPayment200 = CreateMerchantInitiatedPaymentResponse
+export const CreateMerchantInitiatedPayment200 = CreateMerchantInitiatedPaymentResponse
+export type CreateMerchantInitiatedPaymentdefault = ErrorResponse
+export const CreateMerchantInitiatedPaymentdefault = ErrorResponse
 export type GetOrder200 = OrderResponse
 export const GetOrder200 = OrderResponse
 export type GetOrderdefault = ErrorResponse
@@ -181,6 +191,14 @@ export const make = <E, R>(
       orElse: unexpectedStatus
     }))
     ),
+    "createMerchantInitiatedPayment": (options: Parameters<NexiClient["createMerchantInitiatedPayment"]>[0]) => HttpClientRequest.post("/orders/mit").pipe(
+      HttpClientRequest.bodyJsonUnsafe(options.payload),
+      withResponse(options.config)(HttpClientResponse.matchStatus({
+      "200": decodeSuccess(CreateMerchantInitiatedPayment200),
+      "201": () => Effect.void,
+      orElse: unexpectedStatus
+    }))
+    ),
     "getOrder": (orderId, options: Parameters<NexiClient["getOrder"]>[1]) => __makePathRequest(HttpClientRequest.get, [orderId], () => "/orders/" + __encodePathParam(orderId) + "").pipe(
     Effect.flatMap((request) => request.pipe(
       withResponse(options?.config)(HttpClientResponse.matchStatus({
@@ -238,6 +256,13 @@ readonly "listOrders": {
 readonly "createHostedPaymentPage": {
     <Config extends OperationConfig | undefined = undefined>(options: { readonly payload: typeof CreateHostedPaymentPageRequestJson.Encoded; readonly config: Config }): Effect.Effect<WithOptionalResponse<CreateHostedPaymentPage200, Config>, E | HttpClientError.HttpClientError | SchemaError, R>;
     <Config extends OperationConfig | undefined = undefined>(options: { readonly payload: typeof CreateHostedPaymentPageRequestJson.Encoded; readonly config?: Config | undefined }): Effect.Effect<WithOptionalResponse<CreateHostedPaymentPage200, Config | undefined>, E | HttpClientError.HttpClientError | SchemaError, R>;
+  }
+  /**
+* This write has no documented idempotency key. A timeout or server failure may follow a committed payment, so callers must reconcile the order before retrying.
+*/
+readonly "createMerchantInitiatedPayment": {
+    <Config extends OperationConfig | undefined = undefined>(options: { readonly payload: typeof CreateMerchantInitiatedPaymentRequestJson.Encoded; readonly config: Config }): Effect.Effect<WithOptionalResponse<CreateMerchantInitiatedPayment200 | void, Config>, E | HttpClientError.HttpClientError | SchemaError, R>;
+    <Config extends OperationConfig | undefined = undefined>(options: { readonly payload: typeof CreateMerchantInitiatedPaymentRequestJson.Encoded; readonly config?: Config | undefined }): Effect.Effect<WithOptionalResponse<CreateMerchantInitiatedPayment200 | void, Config | undefined>, E | HttpClientError.HttpClientError | SchemaError, R>;
   }
   /**
 * Get order outcome

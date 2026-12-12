@@ -1,4 +1,5 @@
 import { DotyposService } from "@deskohub/dotypos";
+import type { NexiContractId } from "@deskohub/nexi";
 import type { PaymentAttemptId } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import {
   isEndedUnpaidPaymentState,
@@ -85,6 +86,8 @@ export type EntryPackPaymentAdmissionDetails = {
   readonly commitment: DiscountCommitment;
   readonly snapshot: PassPurchaseAccountingSnapshot;
   readonly renewal?: {
+    readonly acceptedAt?: Temporal.Instant;
+    readonly providerContractId: NexiContractId;
     readonly disclosure: UnlimitedAutoRenewalDisclosure;
     readonly quoteFingerprint: string;
   };
@@ -393,7 +396,8 @@ export const makeEntryPackOrderPaymentHandler = Effect.fn(
         pack.holderVersion,
         renewal.disclosure,
         renewal.quoteFingerprint,
-        now
+        renewal.acceptedAt ?? now,
+        renewal.providerContractId
       );
     }
     yield* snapshots.recordPassPurchase({
