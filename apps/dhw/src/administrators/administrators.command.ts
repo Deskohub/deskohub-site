@@ -9,7 +9,7 @@ import {
 import { Console, Effect } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
-  commandLeaves,
+  commandGroup,
   defineDhwOperationBindings,
 } from "../cli-operation-bindings";
 import {
@@ -226,7 +226,7 @@ const administratorsBackfillLegacyCommand = Command.make(
   )
 );
 
-export const administratorOperationBindings = defineDhwOperationBindings({
+const administratorOperationBindings = defineDhwOperationBindings({
   "administrators.listAdministrators": administratorsListCommand,
   "administrators.grantAdministrator": administratorsGrantCommand,
   "administrators.revokeAdministrator": administratorsRevokeCommand,
@@ -234,7 +234,8 @@ export const administratorOperationBindings = defineDhwOperationBindings({
     administratorsBackfillLegacyCommand,
 });
 
-export const administratorsCommand = Command.make("administrators").pipe(
-  Command.withDescription("Manage Workspace administrators"),
-  Command.withSubcommands(commandLeaves(administratorOperationBindings))
+export const administratorsCommand = commandGroup(
+  "administrators",
+  "Manage Workspace administrators",
+  administratorOperationBindings
 );

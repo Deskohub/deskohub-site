@@ -17,7 +17,7 @@ import {
 import { Console, Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
-  commandLeaves,
+  commandGroup,
   defineDhwOperationBindings,
 } from "../cli-operation-bindings";
 import {
@@ -681,7 +681,7 @@ const formatSendStatus = (send: AdministrationCampaignSendStatusType) =>
     ),
   ].join("\n");
 
-export const campaignOperationBindings = defineDhwOperationBindings({
+const campaignOperationBindings = defineDhwOperationBindings({
   "campaigns.listCampaigns": campaignsListCommand,
   "campaigns.getCampaign": campaignsShowCommand,
   "campaigns.getCampaignEditorContent": campaignsContentCommand,
@@ -697,11 +697,10 @@ export const campaignOperationBindings = defineDhwOperationBindings({
   "campaigns.getCampaignSendStatus": campaignsStatusCommand,
 });
 
-export const campaignsCommand = Command.make("campaigns").pipe(
-  Command.withDescription("Manage and send email campaigns"),
-  Command.withSubcommands([
-    ...commandLeaves(campaignOperationBindings),
-    campaignAudiencesCommand,
-    campaignTemplatesCommand,
-  ])
+export const campaignsCommand = commandGroup(
+  "campaigns",
+  "Manage and send email campaigns",
+  campaignOperationBindings,
+  campaignAudiencesCommand,
+  campaignTemplatesCommand
 );

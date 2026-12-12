@@ -9,7 +9,7 @@ import {
 import { Console, Effect, FileSystem, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
-  commandLeaves,
+  commandGroup,
   defineDhwOperationBindings,
 } from "../cli-operation-bindings";
 import {
@@ -178,12 +178,13 @@ const makePreviewInput = (flags: {
     } satisfies AdministrationCampaignTemplatePreviewInputType;
   });
 
-export const campaignTemplateOperationBindings = defineDhwOperationBindings({
+const campaignTemplateOperationBindings = defineDhwOperationBindings({
   "campaigns.listCampaignTemplates": templatesListCommand,
   "campaigns.previewCampaignTemplate": templatesPreviewCommand,
 });
 
-export const campaignTemplatesCommand = Command.make("templates").pipe(
-  Command.withDescription("Inspect and preview campaign email templates"),
-  Command.withSubcommands(commandLeaves(campaignTemplateOperationBindings))
+export const campaignTemplatesCommand = commandGroup(
+  "templates",
+  "Inspect and preview campaign email templates",
+  campaignTemplateOperationBindings
 );

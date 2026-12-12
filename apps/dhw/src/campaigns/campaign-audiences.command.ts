@@ -5,7 +5,7 @@ import {
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
-  commandLeaves,
+  commandGroup,
   defineDhwOperationBindings,
 } from "../cli-operation-bindings";
 import {
@@ -240,7 +240,7 @@ const audiencesDeleteCommand = Command.make(
     )
 ).pipe(Command.withDescription("Delete a campaign audience no campaign uses"));
 
-export const campaignAudienceOperationBindings = defineDhwOperationBindings({
+const campaignAudienceOperationBindings = defineDhwOperationBindings({
   "campaigns.listCampaignAudiences": audiencesListCommand,
   "campaigns.getCampaignAudience": audiencesShowCommand,
   "campaigns.createCampaignAudience": audiencesCreateCommand,
@@ -250,7 +250,8 @@ export const campaignAudienceOperationBindings = defineDhwOperationBindings({
   "campaigns.deleteCampaignAudience": audiencesDeleteCommand,
 });
 
-export const campaignAudiencesCommand = Command.make("audiences").pipe(
-  Command.withDescription("Manage saved campaign audiences"),
-  Command.withSubcommands(commandLeaves(campaignAudienceOperationBindings))
+export const campaignAudiencesCommand = commandGroup(
+  "audiences",
+  "Manage saved campaign audiences",
+  campaignAudienceOperationBindings
 );

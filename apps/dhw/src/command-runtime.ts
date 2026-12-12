@@ -22,7 +22,9 @@ export const rootCommand = Command.make("dhw").pipe(
       Flag.withDescription("Print machine-readable JSON output")
     ),
   }),
-  Command.withDescription("Deskohub Workspace administration")
+  Command.withDescription(
+    "Deskohub Workspace administration and customer services"
+  )
 );
 
 export const confirmationFlag = Flag.Boolean("yes").pipe(

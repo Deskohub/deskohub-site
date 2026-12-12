@@ -1,8 +1,8 @@
 import type { WorkspaceAdminCliOperationReference } from "@deskohub/workspace-admin-api";
 import type { CapabilityAdapter } from "@deskohub/workspace-ports";
-import type * as Cli from "effect/cli";
+import { Command } from "effect/cli";
 
-type AnyCommand = Cli.Command.Command.Any;
+type AnyCommand = Command.Command.Any;
 type DhwOperationCommand = AnyCommand | readonly [AnyCommand, ...AnyCommand[]];
 type BoundLeaf<Binding> =
   Binding extends ReadonlyArray<infer Leaf> ? Leaf : Binding;
@@ -16,7 +16,7 @@ export const defineDhwOperationBindings = <
 ): Bindings => bindings;
 
 /** The mapped leaf commands are the source used to construct the CLI group. */
-export const commandLeaves = <
+const commandLeaves = <
   const Bindings extends Readonly<Record<string, DhwOperationCommand>>,
 >(
   bindings: Bindings
@@ -29,18 +29,45 @@ export const commandLeaves = <
     ),
   ] as ReadonlyArray<BoundLeaves<Bindings>>;
 
-interface DhwCommandGroup {
+type Leaves = Readonly<Record<string, DhwOperationCommand>>;
+const registered = Symbol("registered operations");
+
+interface CommandGroup {
   readonly command: AnyCommand;
-  readonly operations: Readonly<Record<string, DhwOperationCommand>>;
+  readonly [registered]: {
+    readonly leaves: Leaves;
+    readonly children: readonly CommandGroup[];
+  };
 }
 
-type GroupOperations<Groups> = {
-  [Group in keyof Groups]: Groups[Group] extends {
-    readonly operations: infer Operations;
-  }
-    ? keyof Operations
-    : never;
-}[keyof Groups];
+/** The same children construct the runnable command and its inferred operation union. */
+export const commandGroup = <
+  const Name extends string,
+  const Bindings extends Leaves,
+  const Children extends readonly CommandGroup[],
+>(
+  name: Name,
+  description: string,
+  leaves: Bindings,
+  ...children: Children
+) => {
+  const commands = children.map(
+    (child): Children[number]["command"] => child.command
+  );
+  return {
+    command: Command.make(name).pipe(
+      Command.withDescription(description),
+      Command.withSubcommands([...commandLeaves(leaves), ...commands])
+    ),
+    [registered]: { leaves, children },
+  };
+};
+
+type Operations<Group> = Group extends CommandGroup
+  ?
+      | keyof Group[typeof registered]["leaves"]
+      | Operations<Group[typeof registered]["children"][number]>
+  : never;
 
 type SameOperations<Expected, Registered> = [
   Exclude<Expected, Registered>,
@@ -52,10 +79,18 @@ type SameOperations<Expected, Registered> = [
       readonly unexpected: Exclude<Registered, Expected>;
     };
 
-/** Check the union of the actually registered groups against the business API. */
+/** Only registered leaves and descendants count towards staff coverage. */
 export const defineDhwAdministrationAdapter = <
-  const Groups extends Readonly<Record<string, DhwCommandGroup>>,
+  const Root extends Leaves,
+  const Groups extends readonly CommandGroup[],
 >(
-  groups: Groups &
-    SameOperations<WorkspaceAdminCliOperationReference, GroupOperations<Groups>>
-): Groups => groups;
+  root: Root,
+  ...groups: Groups &
+    SameOperations<
+      WorkspaceAdminCliOperationReference,
+      keyof Root | Operations<Groups[number]>
+    >
+) => [
+  ...commandLeaves(root),
+  ...groups.map((group): Groups[number]["command"] => group.command),
+];

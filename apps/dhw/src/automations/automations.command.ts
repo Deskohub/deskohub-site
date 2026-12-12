@@ -44,7 +44,7 @@ import {
 import { Argument, Command, Flag } from "effect/cli";
 import type { WorkspaceAdminApiClient } from "../api/workspace-admin-api-client.service";
 import {
-  commandLeaves,
+  commandGroup,
   defineDhwOperationBindings,
 } from "../cli-operation-bindings";
 import { knownCodeLabel } from "../code-labels";
@@ -241,13 +241,14 @@ const automationsFlowSetCommand = Command.make(
     )
 ).pipe(Command.withDescription("Replace the working copy's flow"));
 
-export const automationsFlowOperationBindings = defineDhwOperationBindings({
+const automationsFlowOperationBindings = defineDhwOperationBindings({
   "automations.getAutomation": automationsFlowGetCommand,
   "automations.updateAutomationFlow": automationsFlowSetCommand,
 });
-const automationsFlowCommand = Command.make("flow").pipe(
-  Command.withDescription("Read or replace an automation's working copy"),
-  Command.withSubcommands(commandLeaves(automationsFlowOperationBindings))
+const automationsFlowCommand = commandGroup(
+  "flow",
+  "Read or replace an automation's working copy",
+  automationsFlowOperationBindings
 );
 
 /** Every page of a settled dry run, merged into one result. */
@@ -681,7 +682,7 @@ const automationsVersionsCommand = Command.make(
       })
     )
 ).pipe(Command.withDescription("List published versions, or show one version"));
-export const automationsVersionOperationBindings = defineDhwOperationBindings({
+const automationsVersionOperationBindings = defineDhwOperationBindings({
   "automations.listAutomationVersions": automationsVersionsCommand,
   "automations.getAutomationVersion": automationsVersionsCommand,
 });
@@ -804,7 +805,7 @@ const automationsRunsCommand = Command.make(
         )
     )
 ).pipe(Command.withDescription("List an automation's runs, newest first"));
-export const automationsRunsOperationBindings = defineDhwOperationBindings({
+const automationsRunsOperationBindings = defineDhwOperationBindings({
   "automations.listAutomationRuns": automationsRunsCommand,
 });
 
@@ -958,7 +959,9 @@ const automationsEngineHealthCommand = Command.make("engine-health", {}, () =>
   )
 );
 
-export const automationOperationBindings = defineDhwOperationBindings({
+const automationOperationBindings = defineDhwOperationBindings({
+  ...automationsVersionOperationBindings,
+  ...automationsRunsOperationBindings,
   "automations.getAutomation": automationsShowCommand,
   "automations.dryRunAutomation": automationsDryRunCommand,
   "automations.getAutomationDryRun": automationsDryRunCommand,
@@ -971,14 +974,9 @@ export const automationOperationBindings = defineDhwOperationBindings({
   "automations.getAutomationEngineHealth": automationsEngineHealthCommand,
 });
 
-export const automationsCommand = Command.make("automations").pipe(
-  Command.withDescription(
-    "Build, dry-run, activate and inspect automated email campaigns"
-  ),
-  Command.withSubcommands([
-    ...commandLeaves(automationOperationBindings),
-    automationsFlowCommand,
-    automationsVersionsCommand,
-    automationsRunsCommand,
-  ])
+export const automationsCommand = commandGroup(
+  "automations",
+  "Build, dry-run, activate and inspect automated email campaigns",
+  automationOperationBindings,
+  automationsFlowCommand
 );
