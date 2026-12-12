@@ -91,8 +91,8 @@ describe.each([
       const servedUpdatedAt =
         key === documentKey
           ? {
-              "cs-CZ": "11. prosince 2026",
-              "en-US": "11 December 2026",
+              "cs-CZ": "12. prosince 2026",
+              "en-US": "12 December 2026",
             }[locale]
           : updatedAt;
       expect(published.updatedAt).toBe(updatedAt);
@@ -227,19 +227,21 @@ describe.each([
 
     expect(renewalFailureClause).toBeString();
     if (locale === "cs-CZ") {
-      expect(renewalFailureClause).toContain("aniž by musel obnovování zrušit");
-      expect(renewalFailureClause).toContain("Novou kartu ověří Nexi.");
+      expect(renewalFailureClause).toContain("bez zrušení obnovování");
+      expect(renewalFailureClause).toContain("změna potvrzena před 00:00");
       expect(renewalFailureClause).toContain(
-        "Dosavadní karta zůstává pro obnovování aktivní"
+        "Do potvrzení změny v účtu se používá dosavadní karta"
       );
       expect(renewalFailureClause).toContain(
         "Změna karty nemění sjednanou částku ani datum obnovení."
       );
     } else {
       expect(renewalFailureClause).toContain("without stopping renewal");
-      expect(renewalFailureClause).toContain("Nexi verifies the new card.");
       expect(renewalFailureClause).toContain(
-        "The existing card remains active for renewals"
+        "confirmation must come before 00:00"
+      );
+      expect(renewalFailureClause).toContain(
+        "The existing card remains in use until the Account confirms the change"
       );
       expect(renewalFailureClause).toContain(
         "does not change the agreed amount or renewal date."

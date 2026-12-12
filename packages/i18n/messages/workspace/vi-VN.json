@@ -2048,6 +2048,7 @@
   "unlimitedPassCheckoutOneTime": "Mua một lần",
   "unlimitedPassCheckoutAutoRenew": "Tự động gia hạn",
   "unlimitedPassCheckoutAutoRenewSelfOnly": "Bạn có thể bật tự động gia hạn khi mua gói thành viên cho mình. Để mua làm quà tặng, hãy chọn mua một lần.",
+  "unlimitedRenewalMonthlyComparison": "Để so sánh, trong năm có 365 ngày, giá thông thường trung bình là {amount} mỗi tháng. Thanh toán mỗi 30 ngày.",
   "unlimitedPassCheckoutAutoRenewSchedule": "Lần gia hạn đầu tiên vào {date} lúc 00:00 giờ Praha. Việc gia hạn tiếp tục vô thời hạn cho đến khi bị hủy, không có cam kết tối thiểu tiếp theo. Nếu còn chỗ, mức giá thông thường {amount} sẽ được tự động thu mỗi {days} ngày.",
   "unlimitedPassCheckoutAutoRenewReminder": "Chúng tôi sẽ gửi email cho bạn trước mỗi lần gia hạn bảy ngày. Bạn có thể hủy tự động gia hạn trước 00:00 giờ Praha vào ngày gia hạn trong <account>Tài khoản → Gói lượt vào và gói thành viên</account>. Xem <terms>điều khoản tự động gia hạn</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Để tự động gia hạn, bạn cần thanh toán kỳ đầu bằng thẻ. Hãy chọn mua một lần hoặc xóa mã giảm giá nếu bạn đã nhập mã.",

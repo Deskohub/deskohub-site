@@ -35,7 +35,10 @@ import type {
 } from "../entry-pack-checkout-actions";
 import { unlimitedPassDays } from "../pass-offer";
 import { formatPassDate } from "../pass-offer.i18n";
-import type { UnlimitedAutoRenewalDisclosure } from "../unlimited-auto-renewal";
+import {
+  averageMonthlyRenewalPrice,
+  type UnlimitedAutoRenewalDisclosure,
+} from "../unlimited-auto-renewal";
 
 export type PassPurchasePayState = {
   readonly price: EntryPackCheckoutPrice;
@@ -307,6 +310,17 @@ export function PassPurchasePay({
                 amount: formatMoney(renewal.amount, locale),
                 date: formatPassDate(renewal.nextRenewalOn, locale),
                 days: formatCount(unlimitedPassDays, locale),
+              },
+              { locale }
+            )}
+          </p>
+          <p>
+            {m.unlimitedRenewalMonthlyComparison(
+              {
+                amount: formatMoney(
+                  averageMonthlyRenewalPrice(renewal.amount),
+                  locale
+                ),
               },
               { locale }
             )}

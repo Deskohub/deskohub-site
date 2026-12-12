@@ -806,6 +806,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         );
         expect(receipt?.text).toContain("Stop renewal before");
         expect(receipt?.text).toContain("5,990");
+        expect(receipt?.text).toContain("6,073.19");
         expect(receipt?.html).toContain("/account/passes");
         expect(receipt?.attachments?.[0]?.content.toString()).toContain(
           "16.8 If a renewal payment fails"
@@ -852,6 +853,18 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
           nextRenewalOn: purchase.validUntil,
           cancelledAt: null,
         });
+        const cutoff = Temporal.PlainDate.from(
+          purchase.validUntil
+        ).toZonedDateTime("Europe/Prague");
+        yield* TestClock.setTime(cutoff.epochMilliseconds - 1000);
+        const late = yield* replace("late", latest.providerContractId);
+        yield* TestClock.setTime(cutoff.epochMilliseconds);
+        expect(yield* cards.activateReplacement(late)).toBeUndefined();
+        expect((yield* evidence)[0]).toMatchObject({
+          providerContractId: latest.providerContractId,
+          cancelledAt: null,
+        });
+        yield* TestClock.setTime(now.epochMilliseconds);
         const inFlight = yield* replace("afterstop", latest.providerContractId);
         const stop = cancelUnlimitedAutoRenewal(accountId, purchase.id).pipe(
           Effect.provide(accountSectionsFor(accountId))

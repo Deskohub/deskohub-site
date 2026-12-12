@@ -7,6 +7,7 @@ import type {
 } from "@deskohub/workspace-domain/features/passes/pass-offer";
 import { getPassTierName } from "@deskohub/workspace-domain/features/passes/pass-offer.i18n";
 import { withPassPurchaseCoffee } from "@deskohub/workspace-domain/features/passes/pass-purchase-quote";
+import { averageMonthlyRenewalPrice } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import {
   formatMoney,
   type Money,
@@ -260,6 +261,15 @@ export function EntryPackPurchaseEmail(props: EntryPackPurchaseEmailProps) {
                 locale,
               }),
               amount: formatMoney(props.renewal, locale),
+            },
+            options
+          )}{" "}
+          {m.unlimitedRenewalMonthlyComparison(
+            {
+              amount: formatMoney(
+                averageMonthlyRenewalPrice(props.renewal),
+                locale
+              ),
             },
             options
           )}{" "}

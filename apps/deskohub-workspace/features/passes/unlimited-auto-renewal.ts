@@ -1,4 +1,5 @@
 export {
+  averageMonthlyRenewalPrice,
   offersUnlimitedAutoRenewal,
   type UnlimitedAutoRenewalDisclosure,
   unlimitedAutoRenewalAuthorizationSchema,

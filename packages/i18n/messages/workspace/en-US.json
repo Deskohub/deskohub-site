@@ -2069,6 +2069,7 @@
   "unlimitedPassCheckoutOneTime": "One-time purchase",
   "unlimitedPassCheckoutAutoRenew": "Renew automatically",
   "unlimitedPassCheckoutAutoRenewSelfOnly": "You can turn on automatic renewal when you buy a membership for yourself. For a gift, choose a one-time purchase.",
+  "unlimitedRenewalMonthlyComparison": "For comparison, the regular price averages {amount} per month over a 365-day year. Billing is every 30 days.",
   "unlimitedPassCheckoutAutoRenewSchedule": "First renewal on {date} at 00:00 Prague time. Renewal continues indefinitely until cancelled, with no further minimum commitment. The regular price is {amount} every {days} days, charged automatically if capacity is available.",
   "unlimitedPassCheckoutAutoRenewReminder": "We’ll email you seven days before each renewal. Cancel before 00:00 Prague time on the renewal date under <account>Account → Packs and memberships</account>. See the <terms>auto-renewal terms</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Automatic renewal requires a card payment for the first period. Choose a one-time purchase, or remove your discount code if you entered one.",

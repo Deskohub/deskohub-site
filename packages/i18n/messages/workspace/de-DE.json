@@ -2069,6 +2069,7 @@
   "unlimitedPassCheckoutOneTime": "Einmaliger Kauf",
   "unlimitedPassCheckoutAutoRenew": "Automatisch verlängern",
   "unlimitedPassCheckoutAutoRenewSelfOnly": "Du kannst die automatische Verlängerung beim Kauf für dich selbst aktivieren. Wähle für ein Geschenk den einmaligen Kauf.",
+  "unlimitedRenewalMonthlyComparison": "Zum Vergleich beträgt der reguläre Preis in einem Jahr mit 365 Tagen durchschnittlich {amount} pro Monat. Die Abrechnung erfolgt alle 30 Tage.",
   "unlimitedPassCheckoutAutoRenewSchedule": "Erste Verlängerung am {date} um 00:00 Uhr Prager Zeit. Die Verlängerung läuft auf unbestimmte Zeit bis zur Kündigung, ohne weitere Mindestlaufzeit. Der reguläre Preis von {amount} wird bei verfügbarer Kapazität alle {days} Tage automatisch abgebucht.",
   "unlimitedPassCheckoutAutoRenewReminder": "Sieben Tage vor jeder Verlängerung senden wir dir eine E-Mail. Kündige vor 00:00 Uhr Prager Zeit am Verlängerungstag unter <account>Konto → Pakete und Mitgliedschaften</account>. Lies die <terms>Bedingungen zur automatischen Verlängerung</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Für die automatische Verlängerung musst du den ersten Zeitraum mit Karte bezahlen. Wähle einen einmaligen Kauf oder entferne deinen Rabattcode, falls du einen eingegeben hast.",

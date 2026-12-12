@@ -2111,6 +2111,7 @@
   "unlimitedPassCheckoutOneTime": "Jednorazový nákup",
   "unlimitedPassCheckoutAutoRenew": "Automaticky obnovovať",
   "unlimitedPassCheckoutAutoRenewSelfOnly": "Automatické obnovovanie si môžeš zapnúť, keď si členstvo kupuješ pre seba. Pri darčeku zvoľ jednorazový nákup.",
+  "unlimitedRenewalMonthlyComparison": "Na porovnanie, v roku s 365 dňami vychádza bežná cena v priemere na {amount} mesačne. Platba prebieha každých 30 dní.",
   "unlimitedPassCheckoutAutoRenewSchedule": "Prvé obnovenie prebehne {date} o 00:00 pražského času. Obnovovanie pokračuje na dobu neurčitú až do zrušenia, bez ďalšieho minimálneho záväzku. Ak bude voľná kapacita, bežná cena {amount} sa automaticky strhne každých {days} dní.",
   "unlimitedPassCheckoutAutoRenewReminder": "Sedem dní pred každým obnovením ti pošleme e-mail. Obnovovanie môžeš zrušiť pred 00:00 pražského času v deň obnovenia v časti <account>Účet → Balíky a členstvo</account>. Prečítaj si <terms>podmienky automatického obnovovania</terms>.",
   "unlimitedPassCheckoutAutoRenewRequiresPayment": "Pri automatickom obnovovaní zaplať za prvé obdobie kartou. Inak zvoľ jednorazový nákup alebo odstráň zadaný zľavový kód.",
