@@ -131,7 +131,7 @@ test("a late launch download waits for an eligible foreground check even when th
   expect(offer.prompt).toEqual({ kind: "ota-update", updateId: "new" });
 });
 test("a required JS update reuses a launch download after the UI timeout", async () => {
-  requirements.report({
+  spyOn(requirements, "get").mockReturnValue({
     _tag: "UpgradeRequired",
     reason: "js",
     minSupportedJsApiVersion: 2,
