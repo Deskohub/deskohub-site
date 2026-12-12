@@ -301,9 +301,12 @@ AcceptTakesGraph(p) ==
 \* requireCurrentLink first: a gone or deleting account is
 \* account_unavailable, which keeps the intent pending. Then referral-verdict.ts
 \* evaluateReferral: a code that no longer resolves to an invitation is
-\* `unavailable` before any attribution is read, which signup-referral.ts
-\* classifyRejection reads as code-unusable. An existing attribution from the
-\* same referrer is already_accepted, which it reads as applied.
+\* `unavailable` before any attribution is read. signup-referral.ts
+\* checkSignupReferral then checks the permanent attribution before settling an
+\* unavailable code as code-unusable, so an already-recorded attribution settles
+\* as applied even after the code lapses. An existing attribution from the same
+\* referrer while the code is still live is already_accepted, which it also
+\* reads as applied.
 AcceptDecides(p) ==
   /\ pc[p] = "acceptAccount"
   /\ lockA = Nobody
@@ -313,9 +316,10 @@ AcceptDecides(p) ==
          result == IF ~ok
                    THEN IF Fault = "unavailableReadAsApplied" THEN "applied"
                         ELSE "pending"
+                   ELSE IF attributed
+                   THEN IF Fault = "alreadyAcceptedRejected" THEN "notApplied"
+                        ELSE "applied"
                    ELSE IF ~codeLive THEN "notApplied"
-                   ELSE IF attributed /\ Fault = "alreadyAcceptedRejected"
-                   THEN "notApplied"
                    ELSE "applied"
      IN /\ attributed' = (attributed \/ records)
         /\ outcome' = IF p = "signIn" THEN outcome
