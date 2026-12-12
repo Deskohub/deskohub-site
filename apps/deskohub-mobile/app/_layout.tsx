@@ -51,7 +51,7 @@ export default function RootLayout() {
       <ToastProvider>
         <UpdateOfferProvider
           initialReadyUpdate={launchUpdate.lateReadyUpdate}
-          phase={launchUpdate.phase}
+          settled={launchUpdate.settled}
         >
           <LaunchHost restored={restored} phase={launchUpdate.phase}>
             <SignedInToast />

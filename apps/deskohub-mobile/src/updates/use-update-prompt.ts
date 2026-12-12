@@ -11,7 +11,6 @@ import { deviceCapabilitiesLayer } from "../customer-api/device-capabilities-lay
 import { readApkUpdater } from "./apk-updater";
 import { requirements } from "./app-version";
 import { recordAppliedUpdate } from "./applied-update";
-import type { LaunchUpdatePhase } from "./launch-update";
 import { prepareOptionalApk } from "./native-install";
 import { type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
 import type { ReadyUpdate } from "./ota-update";
@@ -55,7 +54,7 @@ const runInBackground = (
  */
 export function useUpdatePrompt(
   initialReadyUpdate?: ReadyUpdate,
-  phase: LaunchUpdatePhase = "done"
+  settled = true
 ) {
   const requirement = useSyncExternalStore(
     requirements.subscribe,
@@ -116,7 +115,7 @@ export function useUpdatePrompt(
   }, []);
 
   useEffect(() => {
-    if (!nativeUpdate || requirement || phase !== "done") return;
+    if (!nativeUpdate || requirement || !settled) return;
     const fiber = Effect.runFork(
       prepareOptionalApk(updater, nativeUpdate).pipe(
         Effect.tap((offer) => Effect.sync(() => setPrepared(offer))),
@@ -126,7 +125,7 @@ export function useUpdatePrompt(
     return () => {
       Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [nativeUpdate, requirement, updater, phase]);
+  }, [nativeUpdate, requirement, updater, settled]);
   const consent = useAnalyticsConsent();
   const prompt = updatePromptWaitsForConsent(consent.status)
     ? undefined
@@ -141,7 +140,7 @@ export function useUpdatePrompt(
     requirement,
     prompt,
     ready: readyUpdate ?? initialReadyUpdate,
-    settled: phase === "done",
+    settled,
     release: nativeUpdate,
     updater,
   });

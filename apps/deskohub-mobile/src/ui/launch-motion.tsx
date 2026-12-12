@@ -20,6 +20,7 @@ import {
   launchDieAnchor,
   launchRevealGeometry,
 } from "./launch-motion-presentation";
+import { clampProgress, smoothStep } from "./motion-easing";
 import { useReducedMotion } from "./reduced-motion";
 import { color } from "./tokens";
 
@@ -53,14 +54,8 @@ const dieBox = loadingDieBox("quickFlip");
 const dieCenterX = dieBox.width / 2;
 const dieCenterY = dieBox.dieCenterY;
 const restFaces = loadingDieSample("quickFlip", 0).faces;
-const clamp = (value: number) => Math.max(0, Math.min(1, value));
-const smooth = (value: number) => {
-  const progress = clamp(value);
-  return progress * progress * (3 - 2 * progress);
-};
-
 const interpolateColor = (from: string, to: string, progress: number) => {
-  const amount = clamp(progress);
+  const amount = clampProgress(progress);
   const channels = [1, 3, 5].map((start) => {
     const first = Number.parseInt(from.slice(start, start + 2), 16);
     const last = Number.parseInt(to.slice(start, start + 2), 16);
@@ -121,7 +116,7 @@ export function LaunchMotion({
           if (elapsed < restoreMs) {
             publish({
               ...rest,
-              tint: start.tint * (1 - smooth(elapsed / restoreMs)),
+              tint: start.tint * (1 - smoothStep(elapsed / restoreMs)),
             });
           } else {
             publish({
@@ -141,13 +136,13 @@ export function LaunchMotion({
             cycleMs: start.cycleMs + Math.min(elapsed, landingMs),
             tint:
               elapsed < restoreMs
-                ? start.tint * (1 - smooth(elapsed / restoreMs))
+                ? start.tint * (1 - smoothStep(elapsed / restoreMs))
                 : 0,
           });
           break;
         case "error": {
           const tint = animated
-            ? start.tint + (1 - start.tint) * smooth(elapsed / 185)
+            ? start.tint + (1 - start.tint) * smoothStep(elapsed / 185)
             : 1;
           publish({ ...rest, tint });
           if (tint >= 1) return;
@@ -163,7 +158,7 @@ export function LaunchMotion({
             ...rest,
             elapsedMs: elapsed,
             revealing: animated,
-            opacity: animated ? 1 : 1 - smooth(elapsed / duration),
+            opacity: animated ? 1 : 1 - smoothStep(elapsed / duration),
           });
           break;
         }
@@ -193,7 +188,9 @@ export function LaunchMotion({
     ? launchRevealGeometry(frame.elapsedMs, width, height)
     : undefined;
   const centerFill = interpolateColor(color.white, color.danger, frame.tint);
-  const rounding = revealing ? 13 * smooth((frame.elapsedMs - 246) / 155) : 0;
+  const rounding = revealing
+    ? 13 * smoothStep((frame.elapsedMs - 246) / 155)
+    : 0;
 
   return (
     <View

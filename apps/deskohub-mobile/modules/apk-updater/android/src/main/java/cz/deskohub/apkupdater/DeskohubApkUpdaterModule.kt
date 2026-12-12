@@ -22,7 +22,6 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -41,11 +40,10 @@ private val apkPattern = Regex("[1-9][0-9]*\\.apk")
 private val tempPattern = Regex("apk-[0-9]+\\.part")
 private const val CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
 private const val INSTALL_TIMEOUT_MS = 5L * 60 * 1000
-private const val MAX_REDIRECTS = 5
 
-private fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
+internal fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
 
-private data class ApkIdentity(val version: Int, val sha: String, val size: Long) {
+internal data class ApkIdentity(val version: Int, val sha: String, val size: Long) {
   val fileName get() = "$version.apk"
 
   companion object {
@@ -261,19 +259,10 @@ class DeskohubApkUpdaterModule : Module() {
     try {
       if (policy != null) manager.registerDefaultNetworkCallback(policy)
       try {
-        val connection = openFinal(initialUrl, policy)
-        try {
-          connection.connectTimeout = 15_000
-          connection.readTimeout = 15_000
-          connection.setRequestProperty("Accept-Encoding", "identity")
-          policy?.check()
-          if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-            throw IOException("APK download returned HTTP ${connection.responseCode}")
-          }
-          copyVerified(connection, temp, apk, policy)
-        } finally {
-          connection.disconnect()
-        }
+        ApkDownload(
+          open = { url -> policy?.open(url) ?: (url.openConnection() as HttpsURLConnection) },
+          checkNetwork = { policy?.check() },
+        ).copyVerified(initialUrl, temp, apk) { progress(apk, it) }
       } finally {
         if (policy != null) manager.unregisterNetworkCallback(policy)
       }
@@ -282,66 +271,6 @@ class DeskohubApkUpdaterModule : Module() {
       return target
     } finally {
       temp.delete()
-    }
-  }
-
-  private fun openFinal(initialUrl: URL, policy: UnmeteredDownload?): HttpsURLConnection {
-    var url = initialUrl
-    repeat(MAX_REDIRECTS + 1) { redirect ->
-      require(url.protocol == "https") { "APK downloads require HTTPS" }
-      val connection = policy?.open(url) ?: (url.openConnection() as HttpsURLConnection)
-      connection.instanceFollowRedirects = false
-      connection.connectTimeout = 15_000
-      connection.readTimeout = 15_000
-      connection.setRequestProperty("Accept-Encoding", "identity")
-      policy?.check()
-      val status = connection.responseCode
-      if (status in 300..399) {
-        val location = connection.getHeaderField("Location")
-        connection.disconnect()
-        if (redirect == MAX_REDIRECTS || location.isNullOrBlank()) {
-          throw IOException("APK download exceeded the redirect limit")
-        }
-        url = URL(url, location)
-      } else {
-        return connection
-      }
-    }
-    throw IOException("APK download exceeded the redirect limit")
-  }
-
-  private fun copyVerified(
-    connection: HttpsURLConnection,
-    temp: File,
-    apk: ApkIdentity,
-    policy: UnmeteredDownload?,
-  ) {
-    val digest = MessageDigest.getInstance("SHA-256")
-    var written = 0L
-    var lastPercent = -1
-    connection.inputStream.use { input ->
-      temp.outputStream().use { output ->
-        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-        while (true) {
-          policy?.check()
-          val count = input.read(buffer)
-          policy?.check()
-          if (count < 0) break
-          written += count
-          if (written > apk.size) throw IOException("APK exceeds expected size")
-          digest.update(buffer, 0, count)
-          output.write(buffer, 0, count)
-          val percent = (written.toDouble() / apk.size * 100).toInt()
-          if (percent > lastPercent && written < apk.size) {
-            lastPercent = percent
-            progress(apk, written.toDouble() / apk.size)
-          }
-        }
-        check(written == apk.size && digest.hex() == apk.sha) {
-          "APK failed size or SHA-256 verification"
-        }
-        output.fd.sync()
-      }
     }
   }
 

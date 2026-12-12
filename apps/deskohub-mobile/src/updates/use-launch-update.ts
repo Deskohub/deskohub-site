@@ -7,6 +7,7 @@ import { androidVersion } from "./android-version";
 import { checkCompatibility } from "./app-version";
 import {
   type LaunchUpdatePhase,
+  launchDownloadTimeoutMs,
   runLaunchUpdate,
   shouldCheckLaunchUpdate,
 } from "./launch-update";
@@ -15,6 +16,8 @@ import { launchUpdates } from "./reload-source";
 import { configuredWorkspaceUpdateUrls } from "./workspace-update-urls";
 
 export interface LaunchUpdateState {
+  /** Includes a download that continued after the splash wait expired. */
+  readonly settled: boolean;
   readonly phase: LaunchUpdatePhase;
   readonly lateReadyUpdate: ReadyUpdate | undefined;
 }
@@ -25,7 +28,9 @@ export interface LaunchUpdateState {
  * manifest request is in flight, switches to `"updating"` while downloading
  * and reloading into a new update, and settles on `"done"` otherwise.
  */
-export function useLaunchUpdate(): LaunchUpdateState {
+export function useLaunchUpdate(
+  downloadTimeoutMs = launchDownloadTimeoutMs
+): LaunchUpdateState {
   const { restartCount } = Updates.useUpdates();
   const [checks] = useState(() =>
     shouldCheckLaunchUpdate({
@@ -56,6 +61,7 @@ export function useLaunchUpdate(): LaunchUpdateState {
   const [phase, setPhase] = useState<LaunchUpdatePhase>(() =>
     checks ? "checking" : "done"
   );
+  const [completed, setCompleted] = useState(!checks);
   const [lateReadyUpdate, setLateReadyUpdate] = useState<ReadyUpdate>();
 
   useEffect(() => {
@@ -63,16 +69,18 @@ export function useLaunchUpdate(): LaunchUpdateState {
     const fiber = Effect.runFork(
       runLaunchUpdate({
         updates: launchUpdates,
+        downloadTimeoutMs,
         onPhase: setPhase,
         onLateReadyUpdate: setLateReadyUpdate,
-      })
+      }).pipe(Effect.andThen(Effect.sync(() => setCompleted(true))))
     );
     return () => {
       Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [checks]);
+  }, [checks, downloadTimeoutMs]);
 
   return {
+    settled: completed && !checkingConfig && phase === "done",
     phase: checkingConfig && phase === "done" ? "checking" : phase,
     lateReadyUpdate,
   };

@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 
 mock.module("../ui/launch-motion", () => ({ LaunchMotion: () => null }));
 
+import { StatusBar } from "expo-status-bar";
 import { ScrollView } from "react-native";
 import { AppLocaleProvider } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
@@ -58,6 +59,7 @@ test("waits for landing before showing retry and browser actions on a still die"
   expect(find(landing, LaunchMotion)?.props.phase).toBe("settling");
   expect(find(landing, ScrollView)).toBeUndefined();
   const error = renderedScreen("en-US", "error");
+  expect(find(error, StatusBar)?.props.style).toBe("light");
   expect(find(error, LaunchMotion)?.props.phase).toBe("error");
   const content = hostTree(error, (node) => (
     <AppLocaleProvider locale="en-US">{node}</AppLocaleProvider>
@@ -69,6 +71,7 @@ test("waits for landing before showing retry and browser actions on a still die"
 describe("LaunchUpdateScreen", () => {
   test("announces the loading caption on the launch overlay", () => {
     const tree = renderedScreen("en-US");
+    expect(find(tree, StatusBar)?.props.style).toBe("light");
     const status = find(tree, Text);
     if (status === undefined) throw new Error("Expected status text.");
     expect(status.props.variant).toBe("title");

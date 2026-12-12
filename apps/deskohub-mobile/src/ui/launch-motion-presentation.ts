@@ -4,6 +4,7 @@ import {
   loadingDieSample,
 } from "@deskohub/brand-motion/loading-die";
 import { loadingIndicatorLayout } from "./loading-indicator-presentation";
+import { clampProgress, smoothStep } from "./motion-easing";
 
 const designWidth = 390;
 const designHeight = 844;
@@ -74,11 +75,6 @@ export const launchDieAnchor = (
   viewportScale: Math.max(width / designWidth, height / designHeight),
 });
 
-const clamp = (value: number) => Math.max(0, Math.min(1, value));
-const smooth = (value: number) => {
-  const progress = clamp(value);
-  return progress * progress * (3 - 2 * progress);
-};
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
 const roundedPath = (
@@ -141,9 +137,9 @@ const tearWake = (
         (Math.min(8, normalizedBehind * 0.25) +
           normalizedBehind * 0.105 +
           normalizedBehind * normalizedBehind * 0.00065 +
-          smooth((progress - 0.38) / 0.44) * normalizedBehind * 0.44) *
+          smoothStep((progress - 0.38) / 0.44) * normalizedBehind * 0.44) *
         (1 + wobble) *
-        smooth(progress / 0.11) *
+        smoothStep(progress / 0.11) *
         viewportScale;
       const center = {
         x: startX + directionX * travelled,
@@ -169,7 +165,7 @@ const tearWake = (
     push(distance);
     const root =
       (6 + normalizedDistance * 0.145 + normalizedDistance ** 2 * 0.001) *
-      smooth(progress / 0.115) *
+      smoothStep(progress / 0.115) *
       viewportScale;
     points.push({
       x: centerX - sign * directionY * root,
@@ -189,12 +185,12 @@ export const launchRevealGeometry = (
 ): LaunchRevealGeometry => {
   const anchor = launchDieAnchor(width, height);
   const time = Math.max(0, elapsedMs);
-  const prep = smooth(time / 155);
-  const snap = smooth((time - 145) / 107);
+  const prep = smoothStep(time / 155);
+  const snap = smoothStep((time - 145) / 107);
   const faceScale = anchor.scale * (1 - 0.15 * prep + 0.53 * snap);
   const pieces = sourceFaces.map((source, visibleIndex) => {
     const trajectory = trajectories[visibleIndex]!;
-    const progress = clamp(
+    const progress = clampProgress(
       (time - revealStart - trajectory.lag) / revealTravel
     );
     const angle = radians(trajectory.angle);
@@ -241,6 +237,6 @@ export const launchRevealGeometry = (
   return {
     ...anchor,
     pieces,
-    frame: clamp(time / revealDuration),
+    frame: clampProgress(time / revealDuration),
   };
 };
