@@ -22,6 +22,13 @@ export const savedCardsAtom = customerDataRuntime.atom(
 // for reconciliation without retrying the mutation or claiming failure.
 const unconfirmed = () => Effect.succeed("unconfirmed" as const);
 
+// Nexi may accept an authorization or deactivation before the subsequent
+// contract lookup fails and the API returns a declared 503.
+const uncertainCardChange = {
+  CustomerWriteUnconfirmed: unconfirmed,
+  CustomerServiceUnavailable: unconfirmed,
+};
+
 export const removeSavedCardAtom = customerDataRuntime.fn(
   (contractId: string, get) =>
     Effect.flatMap(account, (api) =>
@@ -29,7 +36,7 @@ export const removeSavedCardAtom = customerDataRuntime.fn(
     ).pipe(
       customerWrite,
       Effect.map((result) => result.status),
-      Effect.catchTag("CustomerWriteUnconfirmed", unconfirmed),
+      Effect.catchTags(uncertainCardChange),
       refreshAfterWrite(get, [savedCardsAtom])
     )
 );
@@ -45,7 +52,7 @@ const verifyEnrollment = (payload: EnrollmentReturn) =>
   ).pipe(
     customerWrite,
     Effect.map((result) => result.status),
-    Effect.catchTag("CustomerWriteUnconfirmed", unconfirmed)
+    Effect.catchTags(uncertainCardChange)
   );
 
 export type SavedCardEnrollmentOutcome = Effect.Success<

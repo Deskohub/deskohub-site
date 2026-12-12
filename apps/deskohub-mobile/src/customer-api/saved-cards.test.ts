@@ -119,43 +119,64 @@ test.each([true, false])(
   }
 );
 
-test("lost enrollment and removal replies refresh cards without repeating writes or reporting failure", async () => {
-  const { workspace, registry } = makeFakeCustomerData();
-  workspace.savedCards = { enabled: true, cards: [] };
-  const stop = registry.mount(savedCardsAtom);
-  try {
-    await settle(registry, savedCardsAtom);
-    workspace.fail("verifySavedCardEnrollment", "transport-failure");
-    registry.set(verifySavedCardAtom, {
-      orderId: "dhcard123456789abc",
-      cancelled: false,
-    });
-    expect(await settle(registry, verifySavedCardAtom)).toMatchObject({
-      success: "unconfirmed",
-    });
-    const contractId = "dh123456789abc";
-    expect(await settle(registry, savedCardsAtom)).toMatchObject({
-      success: { cards: [{ contractId }] },
-    });
-    workspace.fail("removeSavedCard", "transport-failure");
-    registry.set(removeSavedCardAtom, contractId);
-    expect(await settle(registry, removeSavedCardAtom)).toMatchObject({
-      success: "unconfirmed",
-    });
-    expect(await settle(registry, savedCardsAtom)).toMatchObject({
-      success: { cards: [] },
-    });
-    expect(workspace.calls).toEqual([
-      "getSavedCards",
-      "verifySavedCardEnrollment",
-      "getSavedCards",
-      "removeSavedCard",
-      "getSavedCards",
-    ]);
-  } finally {
-    stop();
-    registry.dispose();
+test.each(["transport-failure", "service-unavailable"] as const)(
+  "%s after card changes refreshes cards without repeating writes",
+  async (failure) => {
+    const { workspace, registry } = makeFakeCustomerData();
+    workspace.savedCards = { enabled: true, cards: [] };
+    const stop = registry.mount(savedCardsAtom);
+    try {
+      await settle(registry, savedCardsAtom);
+      const contractId = "dh123456789abc";
+      // A provider change can be visible on the next read despite a 503.
+      if (failure === "service-unavailable") {
+        workspace.savedCards = {
+          enabled: true,
+          cards: [{ contractId, suffix: "1234" }],
+        };
+      }
+      workspace.fail("verifySavedCardEnrollment", failure);
+      registry.set(verifySavedCardAtom, {
+        orderId: "dhcard123456789abc",
+        cancelled: false,
+      });
+      expect(await settle(registry, verifySavedCardAtom)).toMatchObject({
+        success: "unconfirmed",
+      });
+      expect(await settle(registry, savedCardsAtom)).toMatchObject({
+        success: { cards: [{ contractId }] },
+      });
+      if (failure === "service-unavailable") {
+        workspace.savedCards = { enabled: true, cards: [] };
+      }
+      workspace.fail("removeSavedCard", failure);
+      registry.set(removeSavedCardAtom, contractId);
+      expect(await settle(registry, removeSavedCardAtom)).toMatchObject({
+        success: "unconfirmed",
+      });
+      expect(await settle(registry, savedCardsAtom)).toMatchObject({
+        success: { cards: [] },
+      });
+      expect(workspace.calls).toEqual([
+        "getSavedCards",
+        "verifySavedCardEnrollment",
+        "getSavedCards",
+        "removeSavedCard",
+        "getSavedCards",
+      ]);
+    } finally {
+      stop();
+      registry.dispose();
+    }
   }
+);
+
+test("a 503 while cancelling leaves the enrollment unconfirmed", async () => {
+  const workspace = FakeWorkspace.forKind("linked");
+  workspace.savedCards = { enabled: true, cards: [] };
+  workspace.fail("verifySavedCardEnrollment", "service-unavailable");
+  const exit = await enroll(workspace, "dismissed").operation;
+  expect(Exit.isSuccess(exit) && exit.value).toBe("unconfirmed");
 });
 
 test("a lost hosted verification response preserves the unconfirmed outcome", async () => {

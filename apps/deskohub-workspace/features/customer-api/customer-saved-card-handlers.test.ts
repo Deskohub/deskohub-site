@@ -5,6 +5,7 @@ import { NexiOrderIdSchema } from "@deskohub/nexi";
 import {
   cardContract,
   makeHarness,
+  nexiNetworkFailure,
   seedEnrollment,
   verificationOrder,
 } from "@deskohub/workspace-backend/features/account/backend/saved-card/saved-card.service.test-utils";
@@ -86,6 +87,33 @@ const getCards: CustomerApiCall = {
   path: "/account/saved-cards",
 };
 
+const authorizedEnrollment = () => {
+  const harness = makeHarness();
+  const enrollment = seedEnrollment(harness.repository, {
+    orderId,
+    providerContractId: contractId,
+    customerAccountId: testLinkedAccount.accountId,
+    providerCustomerId: getSavedCardCustomerReference(
+      testLinkedAccount.accountId
+    ),
+  });
+  harness.nexi.orders.set(
+    enrollment.orderId,
+    verificationOrder(enrollment.orderId, "AUTHORIZED")
+  );
+  harness.nexi.contracts = [cardContract(enrollment.providerContractId)];
+  const service = Layer.effect(
+    SavedCardService,
+    harness.provide(Effect.service(SavedCardService))
+  );
+  const api = makeCustomerApiTestServer({
+    services: { ...linkedAccountServices, savedCards: service },
+    savedPaymentMethodsRelease:
+      SavedPaymentMethodsReleaseGate.fromDecision(true),
+  });
+  return { api, harness };
+};
+
 describe("GET /account/saved-cards", () => {
   testCustomerEndpointGuards(getCards);
 
@@ -144,32 +172,10 @@ describe("GET /account/saved-cards", () => {
   test("finishes provider reconciliation when a saved-card read disconnects", async () => {
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
-    const harness = makeHarness();
-    const enrollment = seedEnrollment(harness.repository, {
-      orderId,
-      providerContractId: "dh123456789abc",
-      customerAccountId: testLinkedAccount.accountId,
-      providerCustomerId: getSavedCardCustomerReference(
-        testLinkedAccount.accountId
-      ),
-    });
-    harness.nexi.orders.set(
-      enrollment.orderId,
-      verificationOrder(enrollment.orderId, "AUTHORIZED")
-    );
-    harness.nexi.contracts = [cardContract(enrollment.providerContractId)];
+    const { api, harness } = authorizedEnrollment();
     harness.nexi.beforeRead = Effect.promise(() => {
       started.resolve();
       return release.promise;
-    });
-    const service = Layer.effect(
-      SavedCardService,
-      harness.provide(Effect.service(SavedCardService))
-    );
-    const api = makeCustomerApiTestServer({
-      services: { ...linkedAccountServices, savedCards: service },
-      savedPaymentMethodsRelease:
-        SavedPaymentMethodsReleaseGate.fromDecision(true),
     });
     const client = new AbortController();
     const responsePromise = api.handle(
@@ -300,4 +306,26 @@ describe("POST /account/saved-cards/remove", () => {
       `${testLinkedAccount.accountId}:${contractId}`,
     ]);
   });
+});
+
+test("a read reconciles authorized and deactivated cards after provider listing failures", async () => {
+  const { api, harness } = authorizedEnrollment();
+  for (const [call, expectedCards] of [
+    [verifyEnrollment, [{ contractId }]],
+    [removeCard, []],
+  ] as const) {
+    harness.nexi.listFailure = nexiNetworkFailure();
+    const response = await api.handle(customerApiRequest(call));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      _tag: "CustomerServiceUnavailable",
+    });
+    delete harness.nexi.listFailure;
+    const refreshed = await api.handle(customerApiRequest(getCards));
+    expect(refreshed.status).toBe(200);
+    expect(await refreshed.json()).toMatchObject({
+      enabled: true,
+      cards: expectedCards,
+    });
+  }
 });
