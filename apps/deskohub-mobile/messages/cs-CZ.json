@@ -1144,7 +1144,7 @@
   "booking_cowork_team_table_from_price": "od {price}",
   "booking_cowork_team_table_seats_label": "Počet míst: {seats}",
   "booking_team_table_min_people": "Pro rezervaci týmového stolu přidejte alespoň 2 lidi.",
-  "booking_team_table_let_person_in": "Tuto osobu pustím dovnitř",
+  "booking_team_table_let_person_in": "Tato osoba nepotřebuje vstup (pustím jí)",
   "booking_team_table_guest_label": "Host {number}",
   "booking_team_table_add_person": "Přidat osobu",
   "booking_team_table_remove_guest": "Odebrat hosta {number}",
