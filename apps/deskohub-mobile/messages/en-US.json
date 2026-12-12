@@ -1124,7 +1124,7 @@
   "booking_team_table_end": "End time",
   "booking_team_table_next_day": "{time} next day",
   "booking_team_table_unavailable": "No Team Tables are available to book right now.",
-  "booking_cowork_open_space_description": "Pick a free seat and leave room for others. If a group books the table, we may ask you to move.",
+  "booking_cowork_open_space_description": "Pick a free seat. If a group books the table, we may ask you to move.",
   "reservations_table_assigned": "Reserved table",
   "reservations_table_add_invitee": "Add invitee",
   "reservations_table_invitee_added": "{email} was added to the reservation.",
