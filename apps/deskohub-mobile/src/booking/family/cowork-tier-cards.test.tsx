@@ -7,6 +7,7 @@ import {
   flatStyle,
   type HostProps,
   hostTree,
+  textOf,
 } from "../../ui/testing/element-tree";
 import { czk } from "../testing/sample-booking-catalog";
 import {
@@ -83,6 +84,16 @@ describe("CoworkTierCards", () => {
     expect(radios[1]?.disabled).toBe(true);
     press(radios[0]);
     expect(onSelect).toHaveBeenCalledWith("open-space");
+  });
+
+  test("balances wrapped names and descriptions on both tiers", () => {
+    const labels = findAll(render().tree, "Text")
+      .filter(({ props }) => props.textBreakStrategy === "balanced")
+      .flatMap((label) => findAll(label, "Text").map(textOf));
+    for (const card of cards) {
+      expect(labels).toContain(card.name);
+      expect(labels).toContain(card.description);
+    }
   });
 
   test("the Open Space artwork is decorative and ends inside the card", () => {
