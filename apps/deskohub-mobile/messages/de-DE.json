@@ -1129,11 +1129,25 @@
   "booking_team_table_no_times": "An diesem Tag sind keine Zeiten mehr frei.",
   "booking_team_table_people_over_capacity": "Am Tisch ist zu wenig Platz für alle. Entferne jemanden aus der Liste, um fortzufahren.",
   "booking_team_table_times_unavailable": "Wähle einen freien Beginn und ein freies Ende.",
-  "booking_team_table_attendee_required": "Füge mindestens eine Person hinzu.",
+  "booking_team_table_recipient_required": "Füge dich selbst hinzu oder gib die E-Mail-Adresse mindestens eines Gastes ein.",
   "booking_cowork_team_table_heading": "Brauchst du einen ganzen Tisch?",
   "booking_cowork_team_table_from_price": "ab {price}",
   "booking_cowork_team_table_seats_label": "Plätze: {seats}",
   "booking_team_table_min_people": "Füge mindestens 2 Personen hinzu, um einen Team-Tisch zu buchen.",
+  "booking_team_table_let_person_in": "Ich lasse diese Person hinein",
+  "booking_team_table_guest_label": "Gast {number}",
+  "booking_team_table_add_person": "Person hinzufügen",
+  "booking_team_table_remove_guest": "Gast {number} entfernen",
+  "booking_team_table_unemailed_note": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Nur Besucher mit E-Mail-Adresse erhalten einen eigenen Zugangscode. Du bist dafür verantwortlich, {count} Gast ohne E-Mail hineinzulassen.",
+        "countPlural=other": "Nur Besucher mit E-Mail-Adresse erhalten einen eigenen Zugangscode. Du bist dafür verantwortlich, {count} Gäste ohne E-Mail hineinzulassen."
+      }
+    }
+  ],
   "booking_team_table_access_code_modal_title": "Zugangscodes werden per E-Mail gesendet",
   "booking_team_table_access_code_modal_body": "Jede teilnehmende Person erhält ihren Zugangscode nach Bestätigung der Buchung per E-Mail."
 }

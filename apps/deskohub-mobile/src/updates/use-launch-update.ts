@@ -25,6 +25,7 @@ export function useLaunchUpdate(): LaunchUpdateState {
   const [checks] = useState(() =>
     shouldCheckLaunchUpdate({
       platform: Platform.OS,
+      checkAutomatically: Updates.checkAutomatically,
       otaUpdatesEnabled: Updates.isEnabled && !__DEV__,
       restartCount,
     })

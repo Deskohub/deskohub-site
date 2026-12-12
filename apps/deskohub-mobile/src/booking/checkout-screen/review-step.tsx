@@ -377,6 +377,7 @@ function ReviewPeopleCard({
   people,
   locale,
 }: Locale & { readonly people: ReviewPeople }) {
+  const { unemailed } = people;
   const contact = Option.getOrUndefined(people.contact);
   return (
     <>
@@ -402,7 +403,12 @@ function ReviewPeopleCard({
         <View style={styles.peopleNote}>
           <Icon icon={Mail} size={16} color={color.ink2} />
           <Text variant="hint" style={styles.peopleNoteText}>
-            {m.booking_review_people_pin_note({}, { locale })}
+            {unemailed > 0
+              ? m.booking_team_table_unemailed_note(
+                  { count: unemailed },
+                  { locale }
+                )
+              : m.booking_review_people_pin_note({}, { locale })}
           </Text>
         </View>
       </View>

@@ -336,6 +336,7 @@ describe("reviewView", () => {
           you: true,
         }),
         invitees: [testEmailAddress("jana.novak")],
+        unemailed: 0,
       })
     );
     const away = viewOf(

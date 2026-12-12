@@ -40,17 +40,24 @@ export const launchDownloadTimeoutMs = 15_000;
  * Whether this mount should run the cold-start OTA update check. Web is
  * served fresh by the Workspace, development builds load from Metro, and a
  * launch that just restarted via `Updates.reloadAsync` (`restartCount > 0`)
- * is already running the applied update.
+ * is already running the applied update. ON_LOAD builds such as Android
+ * 0.2.8 already checked natively before JavaScript started.
  */
 export const shouldCheckLaunchUpdate = ({
   platform,
+  checkAutomatically,
   otaUpdatesEnabled,
   restartCount,
 }: {
   readonly platform: string;
+  readonly checkAutomatically: string | null;
   readonly otaUpdatesEnabled: boolean;
   readonly restartCount: number;
-}): boolean => platform !== "web" && otaUpdatesEnabled && restartCount === 0;
+}): boolean =>
+  platform !== "web" &&
+  otaUpdatesEnabled &&
+  checkAutomatically !== "ON_LOAD" &&
+  restartCount === 0;
 
 const fetchReadyUpdate = (
   updates: Pick<OtaUpdateSource, "fetchUpdateAsync">

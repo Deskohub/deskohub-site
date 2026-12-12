@@ -1149,11 +1149,27 @@
   "booking_team_table_no_times": "Na tento deň už nie sú voľné časy.",
   "booking_team_table_people_over_capacity": "Pri stole nie je dosť miest pre všetkých. Ak chceš pokračovať, odober niekoho zo zoznamu.",
   "booking_team_table_times_unavailable": "Vyber voľný začiatok a koniec rezervácie.",
-  "booking_team_table_attendee_required": "Pridaj aspoň jednu osobu.",
+  "booking_team_table_recipient_required": "Pridaj seba alebo zadaj e-mailovú adresu aspoň jedného hosťa.",
   "booking_cowork_team_table_heading": "Potrebuješ celý stôl?",
   "booking_cowork_team_table_from_price": "od {price}",
   "booking_cowork_team_table_seats_label": "Počet miest: {seats}",
   "booking_team_table_min_people": "Pre rezerváciu tímového stola pridajte aspoň 2 ľudí.",
+  "booking_team_table_let_person_in": "Túto osobu pustím dnu",
+  "booking_team_table_guest_label": "Hosť {number}",
+  "booking_team_table_add_person": "Pridať osobu",
+  "booking_team_table_remove_guest": "Odobrať hosťa {number}",
+  "booking_team_table_unemailed_note": [
+    {
+      "declarations": ["input count", "local countPlural = count: plural"],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hosťa bez e-mailu zodpovedáš ty.",
+        "countPlural=few": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty.",
+        "countPlural=many": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty.",
+        "countPlural=other": "Vlastný prístupový kód dostanú len návštevníci s e-mailom. Za vpustenie {count} hostí bez e-mailu zodpovedáš ty."
+      }
+    }
+  ],
   "booking_team_table_access_code_modal_title": "Prístupové kódy pošleme e-mailom",
   "booking_team_table_access_code_modal_body": "Každý účastník dostane svoj prístupový kód e-mailom po potvrdení rezervácie."
 }
