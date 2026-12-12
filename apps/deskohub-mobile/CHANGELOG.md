@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.9](https://github.com/totalolage/deskohub-site/compare/mobile-v0.2.8...mobile-v0.2.9) (2026-12-12)
+
+### Features
+
+* **mobile:** download verified Android updates in the app and retry failed updates from the new launch screen
+* **mobile:** book Team Tables by group size with per-seat pricing and optional guest email addresses
+* **mobile:** show current Open Space hours and overnight stays
+
+### Bug Fixes
+
+* **mobile:** avoid checking for the same update twice during startup
+* **mobile:** keep the launch logo aligned as the splash screen gives way to the app
+
 ## [0.2.8](https://github.com/totalolage/deskohub-site/compare/mobile-v0.2.7...mobile-v0.2.8) (2026-11-28)
 
 ### Features
