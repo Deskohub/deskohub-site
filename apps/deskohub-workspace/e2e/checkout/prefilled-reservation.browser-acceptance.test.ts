@@ -383,7 +383,9 @@ test.skipIf(!chromiumAvailable)(
     const selection = ({
       date = "2099-09-01",
       endTime = "12:00",
-      people = "2",
+      people = "4",
+      fresh = false,
+      address = data.table?.checkoutInvitees[0],
       seats = "4",
       startTime = "10:00",
     } = {}) => `
@@ -397,7 +399,15 @@ test.skipIf(!chromiumAvailable)(
         <option value="12:00" ${endTime === "12:00" ? "selected" : ""}>12:00 PM</option>
         <option value="13:00" ${endTime === "13:00" ? "selected" : ""}>1:00 PM</option>
       </select>
-      <span data-office-people-count>${people} of 4</span>`;
+      <span data-office-people-count>${people} of 4</span>
+      ${[0, 1, 2]
+        .map(
+          (index) => `<li data-table-visitor-row>
+        <button data-table-visitor-let-in aria-checked="${!fresh && index > 0}"></button>
+        ${fresh || index === 0 ? `<input data-table-visitor-email value="${fresh ? "" : address}" />` : ""}
+      </li>`
+        )
+        .join("")}`;
 
     expect(await isPrefilledOn(selection() + contactHtml(data), data)).toBe(
       true
@@ -409,7 +419,13 @@ test.skipIf(!chromiumAvailable)(
       )
     ).toBe(false);
     expect(
-      await isPrefilledOn(selection({ people: "1" }), data, {
+      await isPrefilledOn(selection({ address: "" }) + contactHtml(data), data)
+    ).toBe(false);
+    expect(
+      await isPrefilledOn(selection({ fresh: true }) + contactHtml(data), data)
+    ).toBe(false);
+    expect(
+      await isPrefilledOn(selection({ fresh: true }), data, {
         includeContact: false,
         officePeople: "contact-only",
       })
