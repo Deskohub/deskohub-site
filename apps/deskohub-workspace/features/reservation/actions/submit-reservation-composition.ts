@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CheckoutService } from "@/features/checkout/backend/checkout";
 import { publicPayStateAuthorServices } from "@/features/checkout/backend/checkout/public-pay-state-author.server";
@@ -28,7 +29,13 @@ export const withReservationSubmitVerification = Effect.fnUntraced(function* <
   A,
   E,
   R,
->(locale: SubmitReservationInput["locale"], submit: Effect.Effect<A, E, R>) {
+>(
+  {
+    locale,
+    savedCardId,
+  }: Pick<SubmitReservationInput, "locale" | "savedCardId">,
+  submit: Effect.Effect<A, E, R>
+) {
   const botProtection = yield* BotProtectionService;
   // Pay submit: the customer's own purchase path, so verified customer
   // agents may start the hosted payment the customer completes.
@@ -56,6 +63,15 @@ export const withReservationSubmitVerification = Effect.fnUntraced(function* <
           ),
       })
     );
+  // Check before dispatch to either local checkout or the protected RPC.
+  // Never downgrade a stale saved-card submission to an ordinary payment.
+  if (
+    savedCardId !== undefined &&
+    !(yield* SavedPaymentMethodsReleaseGate.isOpen)
+  )
+    return yield* new PublicSafeActionError({
+      message: m.reservationErrorMessage({}, { locale }),
+    });
   return yield* submit;
 });
 

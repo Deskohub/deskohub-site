@@ -7,6 +7,7 @@ import { DotyposCustomerIdSchema } from "@deskohub/dotypos";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
+import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import {
   peeking,
   testPeekedStandings,
@@ -43,6 +44,7 @@ const runSubmitReservation = async (options?: {
   readonly createHostedPaymentCheckout?: ReturnType<typeof mock>;
   readonly method?: "card" | "qr";
   readonly savedCardId?: string;
+  readonly savedCardsEnabled?: boolean;
   readonly startReservationPayment?: ReturnType<typeof mock>;
   readonly enableQr?: boolean;
   readonly anotherAccount?: boolean;
@@ -115,7 +117,7 @@ const runSubmitReservation = async (options?: {
       : "not_started";
   const locale = options?.locale ?? input.locale;
   const effect = withReservationSubmitVerification(
-    locale,
+    { locale, savedCardId: options?.savedCardId },
     submitWorkspaceReservation({
       ...input,
       payStateToken,
@@ -126,6 +128,9 @@ const runSubmitReservation = async (options?: {
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
+        SavedPaymentMethodsReleaseGate.fromDecision(
+          options?.savedCardsEnabled ?? true
+        ),
         BotProtectionServiceMock({ verifyHuman }),
         Layer.succeed(CheckoutService, {
           createHostedPaymentCheckout,
@@ -360,6 +365,25 @@ describe("submitWorkspaceReservation", () => {
       ).toHaveBeenCalledWith(expect.objectContaining({ savedCardId }), "en-US");
     }
   );
+
+  test("a disabled saved card cannot start a payment or fall back to another card", async () => {
+    const startReservationPayment = mock();
+    const { effect, createHostedPaymentCheckout } = await runSubmitReservation({
+      savedCardsEnabled: false,
+      savedCardId: "dhcheckout1234",
+      method: "card",
+      enableQr: true,
+      startReservationPayment,
+    });
+    expect(await Effect.runPromise(Effect.result(effect))).toMatchObject({
+      _tag: "Failure",
+    });
+    expect(startReservationPayment).not.toHaveBeenCalled();
+    expect(createHostedPaymentCheckout).not.toHaveBeenCalled();
+    const ordinary = await runSubmitReservation({ savedCardsEnabled: false });
+    await Effect.runPromise(ordinary.effect);
+    expect(ordinary.createHostedPaymentCheckout).toHaveBeenCalled();
+  });
 
   test("keeps card checkout on the hosted path when QR is disabled", async () => {
     const startReservationPayment = mock(() =>

@@ -3,12 +3,13 @@
 import { Effect, Schema } from "effect";
 import { revalidatePath } from "next/cache";
 import { accountActionError } from "@/features/account/account-action-guards";
+import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { peekLinkedCustomerAccount } from "@/features/account/backend/linked-customer-account";
 import {
   NexiContractIdSchema,
   NexiOrderIdSchema,
-  type SavedCardError,
+  SavedCardError,
   SavedCardService,
 } from "@/features/account/backend/saved-card.service";
 import type { CustomerAccountAccessError } from "@/features/account/customer-account";
@@ -16,6 +17,7 @@ import {
   getAccountPath,
   isUnlimitedRenewalCardReplacementOrderId,
 } from "@/features/account/routes";
+import { SavedPaymentMethodsReleaseGateRequest } from "@/features/account/server/account-release-gates.server";
 import { type Locale, m } from "@/features/i18n";
 import { orderIdSchema } from "@/features/order";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
@@ -99,10 +101,17 @@ const savedCardActionErrors = (
     ),
 });
 
-/** The signed-in linked account, from its stored link only. */
 const linkedAccountId = peekLinkedCustomerAccount.pipe(
   Effect.map((account) => account.accountId)
 );
+
+/** Billing card management is independent of scheduled renewal replacement. */
+const savedPaymentMethodsAccountId = Effect.gen(function* () {
+  const accountId = yield* linkedAccountId;
+  if (!(yield* SavedPaymentMethodsReleaseGate.isOpen))
+    return yield* new SavedCardError({ code: "unavailable" });
+  return accountId;
+}).pipe(Effect.provide(SavedPaymentMethodsReleaseGateRequest));
 
 /**
  * Starts a card enrollment for the signed-in linked account and answers Nexi's
@@ -112,7 +121,7 @@ const linkedAccountId = peekLinkedCustomerAccount.pipe(
  */
 const startEnrollment = Effect.fn("account.saved-card.start-enrollment")(
   function* (locale: Locale) {
-    const accountId = yield* linkedAccountId;
+    const accountId = yield* savedPaymentMethodsAccountId;
     return yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.startEnrollment(accountId, locale)
     ).pipe(Effect.provide(SavedCardService.Live));
@@ -174,7 +183,7 @@ const verifyUnlimitedRenewalCardReplacementForAccount = Effect.fn(
  */
 const removeCard = Effect.fn("account.saved-card.remove")(
   function* (contractId: typeof NexiContractIdSchema.Type, locale: Locale) {
-    const accountId = yield* linkedAccountId;
+    const accountId = yield* savedPaymentMethodsAccountId;
     yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.removeCard(accountId, contractId)
     ).pipe(Effect.provide(SavedCardService.Live));

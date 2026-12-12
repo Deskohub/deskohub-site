@@ -30,3 +30,9 @@ export class AccountAvatarReleaseGate extends ReleaseGate<AccountAvatarReleaseGa
 export const accountReleaseRunPolicy = {
   whenRunFails: "reject",
 } as const satisfies ReleaseGateRunPolicy;
+
+/** Saved card management and new payments using a stored card. */
+export class SavedPaymentMethodsReleaseGate extends ReleaseGate<SavedPaymentMethodsReleaseGate>()(
+  "@deskohub-workspace/account/SavedPaymentMethodsReleaseGate",
+  "saved_payment_methods"
+) {}

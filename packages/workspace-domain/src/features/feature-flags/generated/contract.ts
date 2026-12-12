@@ -61,6 +61,10 @@ export const postHogFeatureFlags = definePostHogFeatureFlags<
     payload: Schema.Undefined,
     value: Schema.Boolean,
   },
+  "saved_payment_methods": {
+    payload: Schema.Undefined,
+    value: Schema.Boolean,
+  },
   "seating_map": {
     payload: Schema.Undefined,
     value: Schema.Boolean,
@@ -132,6 +136,10 @@ export interface PostHogFeatureFlagDefinitions {
     readonly payload: undefined;
   };
   readonly "referrals": {
+    readonly value: boolean;
+    readonly payload: undefined;
+  };
+  readonly "saved_payment_methods": {
     readonly value: boolean;
     readonly payload: undefined;
   };

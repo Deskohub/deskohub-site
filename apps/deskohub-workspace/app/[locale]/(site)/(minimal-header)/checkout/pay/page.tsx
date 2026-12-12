@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { loadCheckoutCards } from "@/features/account/backend/saved-card.service";
+import { areSavedPaymentMethodsEnabled } from "@/features/account/server/account-release-gates.server";
 import {
   CheckoutUnavailableError,
   discountCodeErrorIdQueryParam,
@@ -262,7 +263,8 @@ async function CheckoutPayContent({
       payableCheckout.checkout.retriedAttempt) &&
     (await checkoutPaymentProviderMode.pipe(
       runWorkspaceEffect("checkout.pay.provider")
-    )) !== "mock"
+    )) !== "mock" &&
+    (await areSavedPaymentMethodsEnabled())
       ? await loadCheckoutCards(reservation.authorAccountId)
       : [];
 

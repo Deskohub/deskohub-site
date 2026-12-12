@@ -3,6 +3,7 @@ import "@/shared/testing/workspace-test-env";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import { Data, Effect, Layer } from "effect";
 import { testLinkedAccount } from "@/features/account/backend/account-operations.test-utils";
+import { SavedPaymentMethodsReleaseGate } from "@/features/account/backend/account-release-gates";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import {
   type PeekedStanding,
@@ -114,6 +115,13 @@ const defects = [
   ["the service call dies", { dies: true }],
 ] as const;
 
+let enabled = true;
+const gates = await import("./server/account-release-gates.server");
+mock.module("./server/account-release-gates.server", () => ({
+  ...gates,
+  SavedPaymentMethodsReleaseGateRequest:
+    SavedPaymentMethodsReleaseGate.fromEvaluation(Effect.sync(() => enabled)),
+}));
 const {
   replaceUnlimitedRenewalCard,
   startSavedCardEnrollment,
@@ -122,6 +130,7 @@ const {
 } = await import("./saved-card-actions");
 
 beforeEach(() => {
+  enabled = true;
   request.reset();
   standing = testPeekedStandings.linked;
   savedCardsLive = savedCardsLayer;
@@ -131,6 +140,30 @@ beforeEach(() => {
   removeCard.mockClear();
   removeCard.mockImplementation(() => Effect.void);
   revalidatePath.mockClear();
+});
+
+test("disabled saved cards refuse both actions before contacting Nexi", async () => {
+  enabled = false;
+  expect((await startSavedCardEnrollment({}))?.serverError).toBeTruthy();
+  expect((await removeSavedCard({ contractId }))?.serverError).toBeTruthy();
+  expect(startEnrollment).not.toHaveBeenCalled();
+  expect(removeCard).not.toHaveBeenCalled();
+});
+
+test("disabling Billing cards preserves scheduled renewal replacement and verification", async () => {
+  enabled = false;
+  expect(
+    await replaceUnlimitedRenewalCard({ orderId: renewalOrderId })
+  ).toEqual({ data: { hostedPage } });
+  expect(startEnrollment.mock.calls).toEqual([
+    [accountId, "en-US", renewalOrderId],
+  ]);
+  expect(
+    await verifyUnlimitedRenewalCardReplacement({ orderId: replacementOrderId })
+  ).toEqual({ data: { status: "confirmed" } });
+  expect(verifyEnrollment.mock.calls).toEqual([
+    [accountId, replacementOrderId],
+  ]);
 });
 
 describe("replaceUnlimitedRenewalCard", () => {

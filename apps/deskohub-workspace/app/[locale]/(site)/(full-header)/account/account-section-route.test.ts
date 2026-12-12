@@ -14,6 +14,7 @@ const events: string[] = [];
 const notFound = mock(() => {
   throw new Error("NEXT_NOT_FOUND");
 });
+const areSavedPaymentMethodsEnabled = mock(async () => false);
 const arePasskeysEnabled = mock(() => Promise.resolve(true));
 const areReferralsEnabled = mock(() => Promise.resolve(true));
 const isCoworkPassesPageOpenAfterConnection = mock(() => Promise.resolve(true));
@@ -23,7 +24,7 @@ const getRequestPathname = mock(() =>
 );
 const loadCustomerAccountPage = mock(() =>
   Promise.resolve<{
-    kind: "unavailable" | "unauthenticated" | "completion-required";
+    kind: "unavailable" | "unauthenticated" | "completion-required" | "linked";
   }>({
     kind: "unavailable",
   })
@@ -58,6 +59,7 @@ mock.module("@/features/account/server/customer-session.server", () => ({
 }));
 mock.module("@/features/account/server/account-release-gates.server", () => ({
   arePasskeysEnabled,
+  areSavedPaymentMethodsEnabled,
 }));
 mock.module("@/features/referrals/referral-release-gate.server", () => ({
   areReferralsEnabled,
@@ -235,6 +237,18 @@ describe("customer account route boundary", () => {
       props: { locale: "en-US", state: { kind: "unavailable" } },
     });
   });
+
+  test.each([false, true])(
+    "provides a linked account with a card loader only when released=%s",
+    async (enabled) => {
+      loadCustomerAccountPage.mockResolvedValueOnce({ kind: "linked" });
+      areSavedPaymentMethodsEnabled.mockResolvedValueOnce(enabled);
+      const page = await renderSections().content();
+      ok(page?.type === AccountPage && isProps(page.props));
+      if (enabled) expect(page.props.loadSavedCards).toBeInstanceOf(Function);
+      else expect(page.props.loadSavedCards).toBeUndefined();
+    }
+  );
 
   test("lets the page start loading the invoice history in its locale", async () => {
     const output = await renderSections().content();

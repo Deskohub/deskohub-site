@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { getAccountSectionPath } from "@/features/account/routes";
@@ -16,7 +16,11 @@ import { isNexiHostedPaymentUrl } from "../checkout/nexi-hosted-page";
 import { completeNexiHostedPayment } from "../checkout/nexi-hosted-payment";
 import { nexiSandboxTestCard } from "../checkout/nexi-sandbox-test-card";
 import { toReservationStep } from "../checkout/reservation-form-preparation";
-import { getConfig, getDatasourceConfig } from "../config";
+import {
+  expectsSavedPaymentMethods,
+  getConfig,
+  getDatasourceConfig,
+} from "../config";
 import { WorkspaceE2EHostedPaymentPermitService } from "../coordination/hosted-payment-permit.service";
 import type { WorkspaceE2EEnvironment } from "../e2e-env";
 import { toWorkspaceE2EError, workspaceE2EError } from "../errors";
@@ -114,6 +118,25 @@ export const availableSavedCardDate = (
           data.expectedReservationDetails.entryTier === "open-space"
       ).length < workspaceE2EMaximumSameDateCoworkReservations["open-space"]
   );
+};
+
+export const expectSavedCardBilling = async (
+  page: Page,
+  enabled: boolean,
+  timeout: number
+) => {
+  const heading = page.getByRole("heading", {
+    exact: true,
+    name: m.accountBillingPaymentMethodsTitle({}, localized),
+  });
+  if (!enabled) {
+    await expect(heading).toHaveCount(0, { timeout });
+    await expect(page.locator(addCardSelector)).toHaveCount(0, { timeout });
+    await expect(page.locator(savedCardSelector)).toHaveCount(0, { timeout });
+    return;
+  }
+  await expect(heading).toBeVisible({ timeout });
+  await expect(page.locator(emptyStateSelector)).toBeVisible({ timeout });
 };
 
 export const makeSavedPaymentCardCase = ({
@@ -256,24 +279,39 @@ export const makeSavedPaymentCardCase = ({
           yield* openPage(session, config, billingUrl, {
             timeoutMs: timeouts.browserNavigation,
           });
-          yield* session.use(
-            "wait for empty saved cards state",
-            async (page) => {
-              await page
-                .locator(emptyStateSelector)
-                .filter({ visible: true })
-                .waitFor({
-                  state: "visible",
-                  timeout: timeouts.uiTransition,
-                });
-            }
-          );
-          yield* waitForReactHandler(session, addCardSelector, "onClick", {
-            timeoutMs: timeouts.uiTransition,
+          yield* session.use("wait for Billing details", async (page) => {
+            await page
+              .getByRole("heading", {
+                exact: true,
+                name: m.accountBillingDetailsTitle({}, localized),
+              })
+              .waitFor({
+                state: "visible",
+                timeout: timeouts.uiTransition,
+              });
           });
         }),
         id: "open-account-billing",
         timeoutMs: timeouts.browserNavigation + timeouts.uiTransition,
+      });
+
+      const enabled = expectsSavedPaymentMethods(
+        environment.WORKSPACE_E2E_PR_NUMBER
+      );
+      yield* runStep({
+        execute: session.use(
+          "verify saved payment methods availability",
+          (page) => expectSavedCardBilling(page, enabled, timeouts.uiTransition)
+        ),
+        id: enabled
+          ? "verify-saved-payment-methods-visible"
+          : "verify-saved-payment-methods-hidden",
+        timeoutMs: timeouts.uiTransition,
+      });
+      if (!enabled) return;
+
+      yield* waitForReactHandler(session, addCardSelector, "onClick", {
+        timeoutMs: timeouts.uiTransition,
       });
 
       const hostedPaymentPermit = yield* WorkspaceE2EHostedPaymentPermitService;
