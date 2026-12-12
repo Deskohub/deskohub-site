@@ -143,13 +143,16 @@ const silenceNativeWarnings = () => {
   });
 };
 
+const guestEmail = (number: number) =>
+  `${m.booking_team_table_guest_label({ number }, language)} — ${m.booking_office_person_email_label({}, language)}`;
+
 const showTeamTable = (
   checkout: Awaited<ReturnType<typeof makeFakeCheckout>>,
-  { checkingOut = false, restarting = false } = {}
+  { checkingOut = false, restarting = false, seats = 2 } = {}
 ) => {
   const href = teamTableBookAgainHref({
     family: "table",
-    seats: 2,
+    seats,
     date: checkout.booking.dateIn(20),
     startTime: "10:00",
     endTime: "10:15",
@@ -178,11 +181,7 @@ test("a failed Team Table calendar refresh can be retried before checkout", asyn
   const warnings = silenceNativeWarnings();
   try {
     await showTeamTable(checkout);
-    await fill(
-      m.booking_office_person_email_label({}, language),
-      testEmailAddress("retry-guest")
-    );
-    await press(m.booking_office_person_add({}, language));
+    await fill(guestEmail(1), testEmailAddress("retry-guest"));
     await waitFor(
       () => button(continueLabel)?.disabled === false || undefined,
       "available preselection"
@@ -210,12 +209,11 @@ test("a contact can book a Team Table for two invitees without attending", async
   const warnings = silenceNativeWarnings();
   try {
     await showTeamTable(checkout);
-    await fill(m.booking_office_person_email_label({}, language), guestOne);
-    await press(m.booking_office_person_add({}, language));
+    await fill(guestEmail(1), guestOne);
     await press(m.booking_office_person_remove_you({}, language));
     expect(button(m.booking_continue({}, language))?.disabled).toBe(true);
-    await fill(m.booking_office_person_email_label({}, language), guestTwo);
-    await press(m.booking_office_person_add({}, language));
+    await press(m.booking_team_table_add_person({}, language));
+    await fill(guestEmail(2), guestTwo);
     await press(m.booking_continue({}, language));
     await press(m.booking_continue({}, language));
     expect(checkout.registry.get(checkoutRequestAtom)).toMatchObject({
@@ -248,20 +246,12 @@ test("Team Table restart refreshes the concrete availability and quote from shar
     button(m.booking_continue({}, language))?.disabled === false || undefined;
   try {
     await showTeamTable(checkout);
-    await fill(
-      m.booking_office_person_email_label({}, language),
-      testEmailAddress("restart-guest")
-    );
-    await press(m.booking_office_person_add({}, language));
+    await fill(guestEmail(1), testEmailAddress("restart-guest"));
     await waitFor(ready, "initial quote");
     await root.render(null);
     const before = checkout.workspace.calls.length;
     await showTeamTable(checkout, { restarting: true });
-    await fill(
-      m.booking_office_person_email_label({}, language),
-      testEmailAddress("restart-guest")
-    );
-    await press(m.booking_office_person_add({}, language));
+    await fill(guestEmail(1), testEmailAddress("restart-guest"));
     await waitFor(
       () =>
         checkout.workspace.calls.slice(before).includes("getQuote") ||
@@ -285,11 +275,7 @@ test("a Team Table quote that loses its slot refreshes the shown times", async (
   const warnings = silenceNativeWarnings();
   try {
     await showTeamTable(checkout);
-    await fill(
-      m.booking_office_person_email_label({}, language),
-      testEmailAddress("slot-guest")
-    );
-    await press(m.booking_office_person_add({}, language));
+    await fill(guestEmail(1), testEmailAddress("slot-guest"));
     await waitFor(
       () => button(m.booking_team_table_start({}, language)),
       "initial slots"
@@ -471,6 +457,112 @@ test("an expired hold keeps the review visible and offers the selection or Book"
       _tag: "Some",
       value: { bookingFor: "someone-else", someoneElse: guest },
     });
+  } finally {
+    await root.render(null);
+    checkout.dispose();
+    warnings.mockRestore();
+  }
+});
+
+test("Team Table keeps a guest seat, omits their typed address and explains access through review", async () => {
+  const checkout = await makeFakeCheckout();
+  checkout.booking.tableSeats = [4];
+  const warnings = silenceNativeWarnings();
+  const toggle = m.booking_team_table_let_person_in({}, language);
+  const next = m.booking_continue({}, language);
+  const note = m.booking_team_table_unemailed_note({ count: 1 }, language);
+  try {
+    await showTeamTable(checkout);
+    const malformed = `bad..${testEmailAddress("guest")}`;
+    await fill(guestEmail(1), malformed);
+    expect(button(next)?.disabled).toBe(true);
+    await press(toggle);
+    expect(field(guestEmail(1))).toBeNull();
+    await press(toggle);
+    expect(field(guestEmail(1))?.value).toBe(malformed);
+    expect(button(next)?.disabled).toBe(true);
+    expect(root.container().textContent).toContain(
+      m.booking_office_person_email_invalid({}, language)
+    );
+    await fill(guestEmail(1), testEmailAddress("excluded"));
+    await press(toggle);
+    await press(next);
+    expect(root.container().textContent).toContain(note);
+    await press(next);
+    expect(checkout.registry.get(checkoutRequestAtom)).toMatchObject({
+      _tag: "Some",
+      value: {
+        selection: { family: "table", seats: 2 },
+        people: { contactAttends: true, invitees: [] },
+      },
+    });
+    await showTeamTable(checkout, { checkingOut: true });
+    await press(m.booking_details_continue({}, language));
+    await waitFor(
+      () => root.container().textContent?.includes(note) || undefined,
+      "guest access reminder in review"
+    );
+    expect(root.container().textContent).not.toContain(
+      m.booking_review_people_pin_note({}, language)
+    );
+  } finally {
+    await root.render(null);
+    checkout.dispose();
+    warnings.mockRestore();
+  }
+});
+
+test("a mixed Team Table party keeps its quote and restores the saved guests on restart", async () => {
+  const checkout = await makeFakeCheckout();
+  checkout.booking.tableSeats = [4];
+  const warnings = silenceNativeWarnings();
+  const invited = testEmailAddress("invited");
+  const toggle = m.booking_team_table_let_person_in({}, language);
+  const next = m.booking_continue({}, language);
+  try {
+    await showTeamTable(checkout, { seats: 3 });
+    await fill(guestEmail(2), invited);
+    await fill(guestEmail(1), invited.toUpperCase());
+    expect(root.container().textContent).toContain(
+      m.reservations_table_invitee_duplicate({}, language)
+    );
+    await press(toggle);
+    await waitFor(
+      () => button(next)?.disabled === false || undefined,
+      "mixed party quote"
+    );
+    const calls = checkout.workspace.calls.filter(
+      (c) => c === "getQuote"
+    ).length;
+    await press(toggle);
+    expect(button(next)?.disabled).toBe(true);
+    await press(toggle);
+    await press(next);
+    await press(next);
+    expect(
+      checkout.workspace.calls.filter((c) => c === "getQuote")
+    ).toHaveLength(calls);
+    expect(checkout.registry.get(checkoutRequestAtom)).toMatchObject({
+      _tag: "Some",
+      value: {
+        selection: { family: "table", seats: 3 },
+        people: { contactAttends: true, invitees: [invited] },
+      },
+    });
+    await root.render(null);
+    await showTeamTable(checkout, { restarting: true });
+    await waitFor(
+      () => field(guestEmail(1))?.value === invited || undefined,
+      "restored invited address"
+    );
+    expect(field(guestEmail(2))).toBeNull();
+    expect(
+      root.container().querySelectorAll('[data-native-checked="true"]')
+    ).toHaveLength(1);
+    await waitFor(
+      () => button(next)?.disabled === false || undefined,
+      "restored quote"
+    );
   } finally {
     await root.render(null);
     checkout.dispose();

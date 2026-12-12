@@ -43,12 +43,14 @@ export interface ReviewPeople {
     readonly you: boolean;
   }>;
   readonly invitees: ReadonlyArray<string>;
+  readonly unemailed: number;
 }
 
 /** The checkout's people with the details' contact; none for other spaces. */
 export const reviewPeople = (
   people: Option.Option<CustomerOfficePeople>,
-  details: BookedParty
+  details: BookedParty,
+  selection: ReviewState["flow"]["selection"]
 ): Option.Option<ReviewPeople> =>
   Option.map(people, ({ contactAttends, invitees }) => ({
     contact: contactAttends
@@ -59,6 +61,13 @@ export const reviewPeople = (
         })
       : Option.none(),
     invitees,
+    unemailed:
+      selection.family === "table"
+        ? Math.max(
+            0,
+            selection.seats - invitees.length - Number(contactAttends)
+          )
+        : 0,
   }));
 
 /** Who the invoice goes to: no invoice, the customer (by city), a company. */
@@ -335,7 +344,8 @@ export const reviewView = (
       Option.orElse(checkout.people, () =>
         Option.fromUndefinedOr(review.flow.people)
       ),
-      details
+      details,
+      review.flow.selection
     ),
     earlySetup: withEarlySetup(review),
     invoice: reviewInvoice(
