@@ -58,8 +58,13 @@ mock.module("react-native", () => ({
     readonly children?: ReactNode;
     readonly visible?: boolean;
   }) => (visible ? createElement("div", null, children) : null),
-  Text: ({ children }: { readonly children?: ReactNode }) =>
-    createElement("span", null, children),
+  Text: ({
+    children,
+    "aria-live": live,
+  }: {
+    readonly children?: ReactNode;
+    readonly "aria-live"?: "polite";
+  }) => createElement("span", { "aria-live": live }, children),
   View: ({ children }: { readonly children?: ReactNode }) =>
     createElement("div", null, children),
 }));
@@ -267,7 +272,11 @@ test.each(["customer", "replaced", "pending", "unavailable"] as const)(
       };
       await act(async () => {
         await Effect.runPromise(
-          eventually(() => container().textContent?.includes(expected[result]))
+          eventually(() =>
+            [...container().querySelectorAll('span[aria-live="polite"]')].some(
+              (region) => region.textContent === expected[result]
+            )
+          )
         );
       });
       const text = container().textContent;
