@@ -44,7 +44,6 @@ export type BookingBarPrice =
   /** The space for a pending catalog amount and any accompanying unit. */
   | {
       readonly kind: "loading-rate";
-      readonly amountWidth?: number;
       readonly unit?: string;
       readonly itemized?: boolean;
     }
@@ -91,6 +90,8 @@ export interface BookingBarSummary {
   /** The grey line under it, such as the add-ons; one line, truncated. */
   readonly detail?: string;
   readonly price: BookingBarPrice;
+  /** Keep the same column while the catalog amount resolves. */
+  readonly priceMinWidth?: number;
 }
 
 /** The screen's one action, under the summary. */
@@ -295,7 +296,11 @@ export function BookingBar({
               style={styles.summary}
             >
               {summaryText}
-              <BarPrice price={summary.price} locale={locale} />
+              <BarPrice
+                price={summary.price}
+                minWidth={summary.priceMinWidth}
+                locale={locale}
+              />
             </Pressable>
           </View>
         </View>
@@ -312,6 +317,7 @@ export function BookingBar({
               {summaryText}
               <BarPrice
                 price={summary.price}
+                minWidth={summary.priceMinWidth}
                 locale={locale}
                 inline
                 disclosure={disclosure}
@@ -365,11 +371,13 @@ const pricedColumn = (
  * mounted while the placeholder occupies the total’s space.
  */
 function BarPrice({
+  minWidth,
   price,
   locale,
   disclosure,
   inline = false,
 }: {
+  readonly minWidth?: number;
   readonly inline?: boolean;
   readonly price: BookingBarPrice;
   readonly locale: AppLocale;
@@ -414,18 +422,15 @@ function BarPrice({
         <Skeleton width={96} height={styles.total.lineHeight} />
       )}
       {price.kind === "loading-rate" && (
-        <View style={styles.price}>
+        <View style={[styles.price, { minWidth }]}>
           {inline && price.itemized && <Skeleton width={56} height={22} />}
-          <Skeleton
-            width={price.amountWidth ?? 96}
-            height={styles.total.lineHeight}
-          />
+          <Skeleton width={minWidth ?? 96} height={styles.total.lineHeight} />
           {price.unit && <Text style={styles.unit}>{price.unit}</Text>}
         </View>
       )}
       {priced !== undefined &&
         (disclosure === undefined ? (
-          <View style={styles.price}>{priceText}</View>
+          <View style={[styles.price, { minWidth }]}>{priceText}</View>
         ) : (
           <Pressable
             role="button"
@@ -441,7 +446,7 @@ function BarPrice({
               .join(", ")}
             aria-expanded={disclosure.open}
             onPress={disclosure.onPress}
-            style={[styles.price, styles.totalDisclosure]}
+            style={[styles.price, styles.totalDisclosure, { minWidth }]}
           >
             <View style={styles.totalLabel}>
               <Text variant="hint" tone="muted">

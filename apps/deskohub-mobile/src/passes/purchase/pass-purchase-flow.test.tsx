@@ -89,7 +89,7 @@ mock.module("../../booking/ui/booking-bar", () => ({
     summary?: BookingBarSummary;
   }) => {
     if (summary?.price.kind === "loading-rate")
-      pendingRate(summary.price.amountWidth);
+      pendingRate(summary.priceMinWidth);
     return (
       <button
         type="button"
@@ -272,7 +272,7 @@ for (const { language, kind } of [
       );
       const title = (await button("back")).textContent;
       expect(title).toBeTruthy();
-      expect(pendingRate).toHaveBeenCalledWith(language === "cs-CZ" ? 97 : 110);
+      expect(pendingRate).toHaveBeenCalledWith(language === "cs-CZ" ? 97 : 117);
       await act(async () => {
         expect(await settle(registry, passCatalogAtom)).toMatchObject({
           _tag: "Failure",
