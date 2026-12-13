@@ -199,6 +199,7 @@ type CampaignApi = Pick<
   | "previewCampaignTemplate"
   | "listCampaigns"
   | "getCampaign"
+  | "getCampaignEditorContent"
   | "createCampaign"
   | "updateCampaign"
   | "duplicateCampaign"
@@ -263,6 +264,20 @@ const makeCampaignLayer = (overrides: Partial<CampaignApi> = {}) => {
     })),
     listCampaigns: record("listCampaigns", () => [campaign]),
     getCampaign: record("getCampaign", () => campaign),
+    getCampaignEditorContent: record("getCampaignEditorContent", (id) => ({
+      ...campaign,
+      id,
+      content: {
+        "en-US": {
+          subject: "Autumn news",
+          preheader: "",
+          bodyDocument: {
+            formatVersion: 1 as const,
+            doc: { type: "doc", content: [{ type: "paragraph" }] },
+          },
+        },
+      },
+    })),
     createCampaign: record("createCampaign", () => campaign),
     updateCampaign: record("updateCampaign", () => campaign),
     duplicateCampaign: record("duplicateCampaign", () => campaign),
@@ -660,6 +675,25 @@ describe("dhw campaigns inspection", () => {
       Effect.runPromise
     );
     expect(JSON.parse(json.output.join(""))).toEqual([campaign]);
+  });
+
+  test("reads the editor document for the requested campaign without converting it to Markdown", async () => {
+    const { calls, layer, output } = makeCampaignLayer();
+    await run(["--json", "campaigns", "content", "campaign-2"], layer).pipe(
+      Effect.runPromise
+    );
+    expect(calls).toEqual([["getCampaignEditorContent", "campaign-2"]]);
+    expect(JSON.parse(output.join(""))).toMatchObject({
+      id: "campaign-2",
+      content: {
+        "en-US": {
+          bodyDocument: {
+            formatVersion: 1,
+            doc: { type: "doc", content: [{ type: "paragraph" }] },
+          },
+        },
+      },
+    });
   });
 
   test("shows per-locale texts with the Markdown body", async () => {

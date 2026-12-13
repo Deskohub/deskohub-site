@@ -51,6 +51,19 @@ describe("native payment browser", () => {
     ]);
   });
 
+  test("distinguishes the gateway's cancellation redirect from a completed return", async () => {
+    const callback =
+      "deskohub://account/payment-methods?enrollment=dhcard123456789abc";
+    const cancel = `${callback}&cancelled=1`;
+    const session = authSession(async () => ({ type: "success", url: cancel }));
+    const outcome = await Effect.runPromise(
+      Effect.flatMap(PaymentBrowser, (browser) =>
+        browser.open("https://gateway.example.test/verify", callback, cancel)
+      ).pipe(Effect.provide(session.layer))
+    );
+    expect(outcome).toBe("dismissed");
+  });
+
   test.each(["cancel", "dismiss", "opened"])(
     "reports %s as dismissed",
     async (type) => {

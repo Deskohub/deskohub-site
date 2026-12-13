@@ -5,6 +5,7 @@ import type {
   CustomerMeetingRoomDuration,
 } from "@deskohub/workspace-customer-api";
 import { customerAvailabilityReplacementHeader } from "@deskohub/workspace-customer-api";
+import type { DiscoveryAdapter } from "@deskohub/workspace-ports";
 import { Clock, Duration, Effect, Equal, Hash } from "effect";
 import { Atom } from "effect/reactivity";
 import { CustomerApi } from "../../customer-api/customer-api.service";
@@ -126,7 +127,7 @@ const refreshOfferingsAfter = (
  * Every offering with its advertised price and bookable dates, in the
  * customer's language, read again once the Prague day they're for ends.
  */
-export const bookingOfferingsAtom = Atom.family((locale: CustomerLocale) =>
+const makeBookingOfferingsAtom = Atom.family((locale: CustomerLocale) =>
   customerDataRuntime
     .atom((get) =>
       Effect.flatMap(bookingApi, (booking) =>
@@ -213,7 +214,7 @@ export const teamTableSlotsAtom = Atom.family(
  * Advisory availability for a query; checkout checks again. Keyed by the
  * request's structure, so equal queries share one read.
  */
-export const bookingAvailabilityAtom = Atom.family(
+const makeBookingAvailabilityAtom = Atom.family(
   ({ query, replacingPayStateToken }: BookingAvailabilityRequest) =>
     customerDataRuntime
       .atom(
@@ -374,7 +375,7 @@ const quoteFamily = Atom.family((request: BookingQuoteRequest) =>
  * `quoteRefreshInterval` while mounted. A meeting room's quote lists the
  * early setup the customer asked for.
  */
-export const bookingQuoteAtom = (
+const makeBookingQuoteAtom = (
   selection: BookingSelection,
   locale: CustomerLocale,
   { earlySetup = false }: { readonly earlySetup?: boolean } = {}
@@ -388,3 +389,16 @@ export const legalDocumentsAtom = Atom.family((locale: CustomerLocale) =>
     ).pipe(workspaceRead)
   )
 );
+
+/** Both Expo builds resolve these reads through the same customer API. */
+export const bookingDiscovery = {
+  offerings: makeBookingOfferingsAtom,
+  availability: makeBookingAvailabilityAtom,
+  quote: makeBookingQuoteAtom,
+} satisfies DiscoveryAdapter<(...args: never[]) => unknown>;
+
+export const {
+  availability: bookingAvailabilityAtom,
+  offerings: bookingOfferingsAtom,
+  quote: bookingQuoteAtom,
+} = bookingDiscovery;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseWorkspaceE2EBaseUrl } from "./config";
+import { expectsSavedPaymentMethods, parseWorkspaceE2EBaseUrl } from "./config";
 import { assertSafeDatabaseUrl } from "./runtime";
 
 test("parses an immutable HTTPS Vercel deployment origin", () => {
@@ -63,4 +63,11 @@ test("rejects a datasource outside the explicit preview allowlist", () => {
       allowlist
     )
   ).toThrow("is not allowlisted for workspace e2e");
+});
+
+test("the mobile saved-card preview requires the enabled journey independently of Billing", () => {
+  expect(expectsSavedPaymentMethods(1917)).toBe(true);
+  expect(expectsSavedPaymentMethods(1905)).toBe(
+    expectsSavedPaymentMethods(undefined)
+  );
 });

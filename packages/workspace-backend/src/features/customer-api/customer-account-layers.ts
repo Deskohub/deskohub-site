@@ -9,6 +9,7 @@ import {
 } from "effect";
 import type { CustomerAccountDeletionEndpoint } from "../account/auth/delete-account-endpoint";
 import type { AccountDataExportService } from "../account/backend/account-data-export.service";
+import type { SavedPaymentMethodsReleaseGate } from "../account/backend/account-release-gates";
 import type {
   AccountReleaseLayers,
   AccountServiceLayers,
@@ -19,6 +20,8 @@ import type { CurrentCustomerAccount } from "../account/backend/current-customer
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import type { CustomerInvoiceService } from "../account/backend/customer-invoice.service";
 import type { CustomerLocalePreference } from "../account/backend/customer-locale-preference.service";
+import type { SavedCardService } from "../account/backend/saved-card/saved-card.service";
+import type { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import type { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
 import type { MarketingPreferences } from "../legal/backend/marketing-preferences.service";
 import type { PublishedMarketingConsentLedger } from "../legal/backend/published-marketing-consent-ledger";
@@ -43,6 +46,7 @@ export type CustomerAccountServiceLayers = Omit<
   /** The consent ledger marketing preferences read and record through. */
   readonly consentLedger: Layer.Layer<PublishedMarketingConsentLedger>;
   /** Better Auth's delete-user endpoint. */
+  readonly roleGrants: Layer.Layer<AccountRoleGrants>;
   readonly accountDeletion: Layer.Layer<CustomerAccountDeletionEndpoint>;
   /** The ledger of the account's analytics consent decisions. */
   readonly analyticsConsentLedger: Layer.Layer<AnalyticsConsentLedger>;
@@ -59,6 +63,12 @@ export type CustomerAccountServiceLayers = Omit<
     CompanyLookupService,
     never,
     CurrentCustomerAccount
+  >;
+  /** The signed-in customer's card contracts and hosted enrollment service. */
+  readonly savedCards: Layer.Layer<
+    SavedCardService,
+    Layer.Error<typeof SavedCardService.Default>,
+    CustomerAuthentication
   >;
   /** The account's locale preference, under the request's authentication. */
   readonly localePreference: Layer.Layer<
@@ -87,6 +97,8 @@ export type CustomerAccountHost = {
 
 interface ICustomerAccountLayers {
   readonly services: CustomerAccountServiceLayers;
+  /** Fail-closed release decision shared by account and checkout handlers. */
+  readonly savedPaymentMethodsRelease: Layer.Layer<SavedPaymentMethodsReleaseGate>;
   readonly host: CustomerAccountHost;
   /**
    * The release gates, each decided once per build, so an endpoint that

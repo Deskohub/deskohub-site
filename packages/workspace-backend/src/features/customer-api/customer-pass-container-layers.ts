@@ -81,6 +81,11 @@ const release = CoworkPassesReleaseGate.Default.pipe(
   Layer.provide(featureFlags)
 );
 
+const unlimitedAutoRenewalRelease =
+  CoworkUnlimitedAutoRenewalReleaseGate.Default.pipe(
+    Layer.provide(featureFlags)
+  );
+
 const referralRelease = Layer.effect(
   ReferralRelease,
   Effect.map(ReferralReleaseGate, (gate) => gate.isOpen)
@@ -110,6 +115,14 @@ const calendarLimitations =
       Layer.merge(ContainerCalendarResources, ContainerGoogleCalendar)
     )
   );
+
+const renewalManagement = (database: Layer.Layer<WorkspaceDatabase>) =>
+  Layer.mergeAll(
+    CustomerAccountSections.ForProvidedAuthentication,
+    makeWorkspaceEmailLayer(database).pipe(
+      Layer.provide(WorkspaceServerAnalyticsLayer)
+    )
+  ).pipe(Layer.provideMerge(database));
 
 /** The signed-in account, read through the request's authentication. */
 const accountDependencies = Layer.mergeAll(
@@ -314,6 +327,8 @@ export const CustomerPassContainerLayers = Layer.effect(
       giftInvitation: perRequest(accountDependencies),
       passes: CustomerPasses.Default,
       release,
+      unlimitedAutoRenewalRelease: perRequest(unlimitedAutoRenewalRelease),
+      renewalManagement: perRequest(renewalManagement(database)),
       database,
       inventory: perRequest(inventory),
       accessCodes: perRequest(accessCodes),

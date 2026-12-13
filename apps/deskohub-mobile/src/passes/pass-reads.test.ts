@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
-import type { CustomerPassList } from "@deskohub/workspace-customer-api";
+import type {
+  CustomerPassList,
+  CustomerUnlimitedAutoRenewals,
+} from "@deskohub/workspace-customer-api";
 import { Effect, Layer, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { CustomerApi } from "../customer-api/customer-api.service";
 import { nativeCustomerApiTransport } from "../customer-api/platform-transports";
 import {
   makeCustomerDataRegistry,
+  remainingAccountReads,
   settle,
 } from "../customer-api/testing/customer-data-test-registry";
 import {
@@ -18,10 +22,12 @@ import {
   fakeWorkspaceOrigin,
 } from "../customer-api/testing/fake-workspace";
 import {
+  cancelUnlimitedAutoRenewalAtom,
   heldPassesAtom,
   passCatalogAtom,
   resendPassInvitationAtom,
   unlimitedAccessAtom,
+  unlimitedAutoRenewalsAtom,
 } from "./pass-reads";
 
 const passId = "642ef6b9-48aa-495f-83a8-9a53f4791692";
@@ -55,10 +61,30 @@ const ownedPasses = {
   ],
 } satisfies CustomerPassList;
 
-const harness = () => {
+const harness = ({
+  applyCancellation = true,
+  unreadableCancelAnswer = false,
+}: {
+  readonly applyCancellation?: boolean;
+  readonly unreadableCancelAnswer?: boolean;
+} = {}) => {
   const calls: Array<{ method: string; path: string; query: URLSearchParams }> =
     [];
   let invitationQueued = false;
+  let autoRenewals: CustomerUnlimitedAutoRenewals = {
+    enrollmentAvailable: false,
+    renewalEveryDays: 30,
+    renewals: [
+      {
+        orderId: passId,
+        status: "pending",
+        nextRenewalOn: "2026-12-01",
+        amount: { value: 5200, exponent: 2, currency: "CZK" },
+        canChangeCard: true,
+        termsPath: "/en-US/terms#auto-renewal",
+      },
+    ],
+  };
   const transport = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request, url) => {
@@ -71,6 +97,30 @@ const harness = () => {
         return Effect.succeed(
           response({ _tag: "CustomerPassesUnavailable" }, 404)
         );
+      if (path === "auto-renewals")
+        return Effect.succeed(response(autoRenewals));
+      if (
+        path === `${passId}/auto-renewal/cancel` &&
+        request.method === "POST"
+      ) {
+        if (applyCancellation) {
+          autoRenewals = {
+            ...autoRenewals,
+            renewals: autoRenewals.renewals.map((renewal) =>
+              renewal.orderId === passId
+                ? {
+                    orderId: passId,
+                    status: "cancelled" as const,
+                    reason: "customer" as const,
+                    termsPath: renewal.termsPath,
+                  }
+                : renewal
+            ),
+          };
+        }
+        if (unreadableCancelAnswer) return Effect.succeed(response({}));
+        return Effect.succeed(response({ status: "cancelled" }));
+      }
       if (path === `${passId}/access`) {
         return Effect.succeed(
           response({
@@ -170,6 +220,136 @@ test("resend uses the gift ID and refreshes the account's list", async () => {
     unmountWrite();
     unmount();
   } finally {
+    registry.dispose();
+  }
+});
+
+test("renewal status refreshes after a customer stops future charges", async () => {
+  const { registry, calls } = harness();
+  const remainingBefore = await remainingAccountReads(registry);
+  const renewalAtom = unlimitedAutoRenewalsAtom("en-US");
+  const unmountRead = registry.mount(renewalAtom);
+  const unmountWrite = registry.mount(cancelUnlimitedAutoRenewalAtom);
+  try {
+    const before = await settle(registry, renewalAtom);
+    expect(before).toMatchObject({
+      _tag: "Success",
+      success: {
+        renewals: [
+          {
+            orderId: passId,
+            status: "pending",
+            nextRenewalOn: "2026-12-01",
+          },
+        ],
+      },
+    });
+
+    registry.set(cancelUnlimitedAutoRenewalAtom, {
+      orderId: passId,
+      locale: "en-US",
+    });
+    const cancellation = await settle(registry, cancelUnlimitedAutoRenewalAtom);
+    expect(cancellation).toEqual(Result.succeed({ status: "cancelled" }));
+    const after = await settle(registry, renewalAtom);
+    expect(after).toMatchObject({
+      _tag: "Success",
+      success: {
+        renewals: [
+          { orderId: passId, status: "cancelled", reason: "customer" },
+        ],
+      },
+    });
+    expect(calls.map(({ method, path }) => [method, path])).toEqual([
+      ["GET", "auto-renewals"],
+      ["POST", `${passId}/auto-renewal/cancel`],
+      ["GET", "auto-renewals"],
+    ]);
+    expect(await remainingAccountReads(registry)).toBe(remainingBefore);
+  } finally {
+    unmountWrite();
+    unmountRead();
+    registry.dispose();
+  }
+});
+
+test("an unconfirmed cancellation reconciles against renewal status", async () => {
+  const { registry, calls } = harness({ unreadableCancelAnswer: true });
+  const renewalAtom = unlimitedAutoRenewalsAtom("en-US");
+  const unmountRead = registry.mount(renewalAtom);
+  const unmountWrite = registry.mount(cancelUnlimitedAutoRenewalAtom);
+  try {
+    await settle(registry, renewalAtom);
+    registry.set(cancelUnlimitedAutoRenewalAtom, {
+      orderId: passId,
+      locale: "en-US",
+    });
+
+    const cancellation = await settle(registry, cancelUnlimitedAutoRenewalAtom);
+    const after = await settle(registry, renewalAtom);
+
+    expect(cancellation).toEqual(Result.succeed({ status: "cancelled" }));
+    expect(after).toMatchObject({
+      _tag: "Success",
+      success: {
+        renewals: [
+          { orderId: passId, status: "cancelled", reason: "customer" },
+        ],
+      },
+    });
+    expect(
+      calls.filter(({ method }) => method === "POST").map(({ path }) => path)
+    ).toEqual([`${passId}/auto-renewal/cancel`]);
+    expect(
+      calls
+        .slice(2)
+        .some(
+          ({ method, path }) => method === "GET" && path === "auto-renewals"
+        )
+    ).toBe(true);
+  } finally {
+    unmountWrite();
+    unmountRead();
+    registry.dispose();
+  }
+});
+
+test("an unconfirmed cancellation with a pending server state stays unknown", async () => {
+  const { registry, calls } = harness({
+    applyCancellation: false,
+    unreadableCancelAnswer: true,
+  });
+  const renewalAtom = unlimitedAutoRenewalsAtom("en-US");
+  const unmountRead = registry.mount(renewalAtom);
+  const unmountWrite = registry.mount(cancelUnlimitedAutoRenewalAtom);
+  try {
+    await settle(registry, renewalAtom);
+    registry.set(cancelUnlimitedAutoRenewalAtom, {
+      orderId: passId,
+      locale: "en-US",
+    });
+
+    const cancellation = await settle(registry, cancelUnlimitedAutoRenewalAtom);
+    const after = await settle(registry, renewalAtom);
+
+    expect(cancellation).toEqual(Result.succeed({ status: "unconfirmed" }));
+    expect(after).toMatchObject({
+      _tag: "Success",
+      success: { renewals: [{ orderId: passId, status: "pending" }] },
+    });
+    expect(
+      calls.filter(({ method }) => method === "POST").map(({ path }) => path)
+    ).toEqual([`${passId}/auto-renewal/cancel`]);
+    expect(
+      calls
+        .slice(2)
+        .some(
+          ({ method, path }) => method === "GET" && path === "auto-renewals"
+        )
+    ).toBe(true);
+  } finally {
+    unmountWrite();
+    unmountRead();
     registry.dispose();
   }
 });

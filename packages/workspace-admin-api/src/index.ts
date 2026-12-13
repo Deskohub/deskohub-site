@@ -500,6 +500,11 @@ export {
   operationRequest,
 } from "./operation-endpoints";
 export {
+  type WorkspaceAdminBootstrapCoverage,
+  type WorkspaceAdminCliOperationReference,
+  workspaceAdminBootstrapOperationReferences,
+} from "./operation-surface-coverage";
+export {
   AdministrationReservationAuditPage,
   AdministrationReservationAuditQuery,
   reservationAuditReasons,

@@ -2,13 +2,13 @@
 
 import { hashKey, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { bookingDiscovery } from "@/features/reservation/discovery";
 import type {
   PreloadedWorkspaceAvailability,
   WorkspaceAvailability,
   WorkspaceAvailabilityQuery,
   WorkspaceAvailabilityState,
 } from "@/features/reservation/workspace-availability";
-import { workspaceAvailabilityQueryOptions } from "@/features/reservation/workspace-availability-client";
 
 type UseReservationAvailabilityOptions = {
   readonly debounceMs?: number;
@@ -94,7 +94,7 @@ export function useReservationAvailability(
     debounced.query &&
     findPreloadedAvailability(options.initialAvailability, debounced.query);
   const result = useQuery({
-    ...workspaceAvailabilityQueryOptions({
+    ...bookingDiscovery.availability({
       query: debounced.query,
       replacementToken: options.replacementToken,
     }),

@@ -1,10 +1,10 @@
 import {
-  type LoadingDieFaceFrame,
   loadingDieBox,
-  loadingDieSample,
+  restingDieOutlines,
 } from "@deskohub/brand-motion/loading-die";
 import { loadingIndicatorLayout } from "./loading-indicator-presentation";
 import { clampProgress, smoothStep } from "./motion-easing";
+import { color } from "./tokens";
 
 const designWidth = 390;
 const designHeight = 844;
@@ -37,10 +37,7 @@ const trajectories: readonly FaceTrajectory[] = [
   { x: 54, y: 69, angle: -140, lag: 18, weight: 1.06 },
 ];
 
-const sourceFaces: readonly LoadingDieFaceFrame[] = loadingDieSample(
-  "quickFlip",
-  0
-).faces.filter((face) => face.visible);
+const sourceFaces = restingDieOutlines("quickFlip");
 
 export interface LaunchDieAnchor {
   /** Model units to dp; this keeps the resting mark at 120 dp. */
@@ -49,19 +46,6 @@ export interface LaunchDieAnchor {
   readonly centerY: number;
   /** Scales the faces' outward travel to fill short and large viewports. */
   readonly viewportScale: number;
-}
-
-export interface LaunchRevealPiece {
-  readonly key: number;
-  readonly path: string;
-  readonly transform: string;
-  readonly fill: string;
-  readonly tear: string;
-}
-
-export interface LaunchRevealGeometry extends LaunchDieAnchor {
-  readonly pieces: readonly LaunchRevealPiece[];
-  readonly frame: number;
 }
 
 /** Center the still die at 120 dp, matching the native splash image. */
@@ -77,118 +61,18 @@ export const launchDieAnchor = (
 
 const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
-const roundedPath = (
-  points: readonly { readonly x: number; readonly y: number }[]
-) => {
-  if (points.length < 3) return "";
-  const midpoint = (
-    first: { readonly x: number; readonly y: number },
-    second: { readonly x: number; readonly y: number }
-  ) => ({ x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 });
-  const start = midpoint(points.at(-1)!, points[0]!);
-  let path = `M${start.x} ${start.y}`;
-  points.forEach((point, index) => {
-    const edge = midpoint(point, points[(index + 1) % points.length]!);
-    path += `Q${point.x} ${point.y} ${edge.x} ${edge.y}`;
-  });
-  return `${path}Z`;
-};
-
-/** A rounded tear that follows the same flight path as its face. */
-const tearWake = (
-  trajectory: FaceTrajectory,
-  faceIndex: number,
-  progress: number,
-  faceScale: number,
-  viewportScale: number,
-  centerX: number,
-  centerY: number
-) => {
-  if (progress <= 0) return "";
-
-  const angle = radians(trajectory.angle);
-  const directionX = Math.cos(angle);
-  const directionY = Math.sin(angle);
-  const normalizedDistance =
-    (progress * 0.62 + progress * progress * 0.38) * trajectory.weight * 745;
-  const distance = normalizedDistance * viewportScale;
-  const startX = centerX + (trajectory.x - dieCenterX) * faceScale;
-  const startY = centerY + (trajectory.y - dieCenterY) * faceScale;
-  const faceX = startX + directionX * distance;
-  const faceY =
-    startY + directionY * distance + 22 * progress * progress * viewportScale;
-
-  const side = (sign: number) => {
-    const points = [{ x: faceX, y: faceY }];
-    const push = (behind: number) => {
-      const travelled = Math.max(0, distance - behind);
-      const normalizedTravel = travelled / viewportScale;
-      const elapsed =
-        (Math.sqrt(
-          0.62 ** 2 + (1.52 * normalizedTravel) / (trajectory.weight * 745)
-        ) -
-          0.62) /
-        0.76;
-      const wobble =
-        Math.sin(normalizedTravel * 0.062 + faceIndex * 6.4 + sign) * 0.13 +
-        Math.sin(normalizedTravel * 0.112 + faceIndex * 2.9) * 0.055;
-      const normalizedBehind = behind / viewportScale;
-      const width =
-        (Math.min(8, normalizedBehind * 0.25) +
-          normalizedBehind * 0.105 +
-          normalizedBehind * normalizedBehind * 0.00065 +
-          smoothStep((progress - 0.38) / 0.44) * normalizedBehind * 0.44) *
-        (1 + wobble) *
-        smoothStep(progress / 0.11) *
-        viewportScale;
-      const center = {
-        x: startX + directionX * travelled,
-        y:
-          startY +
-          directionY * travelled +
-          22 * elapsed * elapsed * viewportScale,
-      };
-      points.push({
-        x: center.x - sign * directionY * width,
-        y: center.y + sign * directionX * width,
-      });
-    };
-
-    const step = 24 * viewportScale;
-    for (
-      let behind = Math.floor((distance - 1) / step) * step;
-      behind > 0;
-      behind -= step
-    ) {
-      push(distance - behind);
-    }
-    push(distance);
-    const root =
-      (6 + normalizedDistance * 0.145 + normalizedDistance ** 2 * 0.001) *
-      smoothStep(progress / 0.115) *
-      viewportScale;
-    points.push({
-      x: centerX - sign * directionY * root,
-      y: centerY + sign * directionX * root,
-    });
-    return points;
-  };
-
-  return roundedPath([...side(1), ...side(-1).reverse()]);
-};
-
 /** S5 geometry for its 990 ms canvas tear and face flight. */
 export const launchRevealGeometry = (
   elapsedMs: number,
   width: number,
   height: number
-): LaunchRevealGeometry => {
+) => {
   const anchor = launchDieAnchor(width, height);
   const time = Math.max(0, elapsedMs);
   const prep = smoothStep(time / 155);
   const snap = smoothStep((time - 145) / 107);
   const faceScale = anchor.scale * (1 - 0.15 * prep + 0.53 * snap);
-  const pieces = sourceFaces.map((source, visibleIndex) => {
+  const pieces = sourceFaces.map((_, visibleIndex) => {
     const trajectory = trajectories[visibleIndex]!;
     const progress = clampProgress(
       (time - revealStart - trajectory.lag) / revealTravel
@@ -219,24 +103,197 @@ export const launchRevealGeometry = (
 
     return {
       key: visibleIndex,
-      path: source.path,
-      transform: `translate(${x} ${y}) rotate(${rotation}) scale(${faceSize}) rotate(${axis}) scale(${Math.cos(tilt)} 1) rotate(${-axis}) translate(${-trajectory.x} ${-trajectory.y})`,
-      fill: `rgb(${gray},${gray},255)`,
-      tear: tearWake(
-        trajectory,
-        visibleIndex,
-        progress,
-        faceScale,
-        anchor.viewportScale,
-        anchor.centerX,
-        anchor.centerY
-      ),
+      x,
+      y,
+      rotation,
+      axis,
+      tilt,
+      faceSize,
+      gray,
+      progress,
+      angle,
     };
   });
 
-  return {
-    ...anchor,
-    pieces,
-    frame: clampProgress(time / revealDuration),
-  };
+  return { ...anchor, pieces, frame: clampProgress(time / revealDuration) };
 };
+
+type Point = [number, number];
+type Geometry = ReturnType<typeof launchRevealGeometry>;
+
+const byAngle = trajectories
+  .map((_, i) => i)
+  .sort((a, b) => trajectories[a]!.angle - trajectories[b]!.angle);
+
+/** One even-odd opening. Each tip follows its face. A pair of collinear
+ * tangents rounds the valley where adjacent wakes meet, without a blur. */
+export function canvasOpening(frame: Geometry) {
+  const v: Point[] = [];
+  const i: Point[] = [];
+  const o: Point[] = [];
+  const point = (x: number, y: number, angle: number, radius: number) => {
+    v.push([x, y]);
+    const dx = -Math.sin(angle) * radius;
+    const dy = Math.cos(angle) * radius;
+    i.push([-dx, -dy]);
+    o.push([dx, dy]);
+  };
+  const { centerX, centerY, viewportScale } = frame;
+  for (const [index, key] of byAngle.entries()) {
+    const face = frame.pieces[key]!;
+    const next = frame.pieces[byAngle[(index + 1) % byAngle.length]!]!;
+    const reach = smoothStep(face.progress / 0.09);
+    point(
+      centerX + (face.x - centerX) * reach,
+      centerY + (face.y - centerY) * reach,
+      face.angle,
+      reach * 3 * viewportScale
+    );
+    const progress = (face.progress + next.progress) / 2;
+    const angle =
+      (face.angle + next.angle) / 2 + (next.angle < face.angle ? Math.PI : 0);
+    const distance = Math.min(
+      Math.hypot(face.x - centerX, face.y - centerY),
+      Math.hypot(next.x - centerX, next.y - centerY)
+    );
+    const radius =
+      distance *
+      (0.25 + 0.67 * smoothStep((progress - 0.09) / 0.82)) *
+      smoothStep(progress / 0.13);
+    point(
+      centerX + Math.cos(angle) * radius,
+      centerY + Math.sin(angle) * radius,
+      angle,
+      Math.min(radius * 0.21, 21 * viewportScale)
+    );
+  }
+  return { c: true, v, i, o };
+}
+
+const fixed = <T>(k: T) => ({ a: 0, k });
+const transform = {
+  o: fixed(100),
+  r: fixed(0),
+  p: fixed([0, 0]),
+  a: fixed([0, 0]),
+  s: fixed([100, 100]),
+};
+const navy = [
+  ...[1, 3, 5].map(
+    (start) => Number.parseInt(color.navy.slice(start, start + 2), 16) / 255
+  ),
+  1,
+];
+const endFrame = 60;
+
+/** Build a single native timeline. The player interpolates the sampled
+ * transforms and the outline without crossing back into React each frame. */
+export function revealAnimation(width: number, height: number) {
+  // Extra samples around the snap keep the staggered departures distinct.
+  const keys = [
+    0,
+    3,
+    6,
+    9,
+    11,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    ...Array.from({ length: 21 }, (_, i) => 20 + i * 2),
+  ];
+  const frames = keys.map((t) =>
+    launchRevealGeometry((t * revealDuration) / endFrame, width, height)
+  );
+  const keyed = <T>(value: (frame: Geometry) => T) => ({
+    a: 1,
+    k: frames.map((frame, index) => ({
+      t: keys[index]!,
+      s: value(frame),
+      o: { x: 0, y: 0 },
+      i: { x: 1, y: 1 },
+    })),
+  });
+  const layer = (ind: number, nm: string) => ({
+    ind,
+    nm,
+    ty: 4,
+    ip: 0,
+    op: endFrame,
+    st: 0,
+    sr: 1,
+    ks: transform,
+  });
+  const faces = sourceFaces.map((shape, index) => {
+    const trajectory = trajectories[index]!;
+    const face = (frame: Geometry) => frame.pieces[index]!;
+    // Rotate into the tumble axis inside the group, then tilt and
+    // rotate back on the layer. The order matches the resting SVG.
+    const axis = face(frames[0]!).axis;
+    return {
+      ...layer(index + 1, `Face ${index}`),
+      ks: {
+        ...transform,
+        p: keyed((f) => [face(f).x, face(f).y]),
+        r: keyed((f) => [face(f).rotation + axis]),
+        s: keyed((f) => [
+          face(f).faceSize * 100 * Math.cos(face(f).tilt),
+          face(f).faceSize * 100,
+        ]),
+      },
+      shapes: [
+        {
+          ty: "gr",
+          it: [
+            { ty: "sh", ks: fixed(shape) },
+            {
+              ty: "fl",
+              o: fixed(100),
+              r: 1,
+              c: keyed((f) => [face(f).gray / 255, face(f).gray / 255, 1, 1]),
+            },
+            {
+              ty: "st",
+              o: keyed((f) => [face(f).progress > 0 ? 100 : 0]),
+              w: fixed(4),
+              lc: 2,
+              lj: 2,
+              c: fixed(navy),
+            },
+            {
+              ty: "tr",
+              ...transform,
+              a: fixed([trajectory.x, trajectory.y]),
+              r: fixed(-axis),
+            },
+          ],
+        },
+      ],
+    };
+  });
+  const canvas = {
+    ...layer(faces.length + 1, "Canvas"),
+    shapes: [
+      {
+        ty: "rc",
+        p: fixed([width / 2, height / 2]),
+        s: fixed([width + 8, height + 8]),
+        r: fixed(0),
+      },
+      { ty: "sh", ks: keyed((f) => [canvasOpening(f)]) },
+      { ty: "fl", o: fixed(100), r: 2, c: fixed(navy) },
+    ],
+  };
+  return {
+    v: "5.7.4",
+    fr: (endFrame * 1000) / revealDuration,
+    ip: 0,
+    op: endFrame,
+    w: width,
+    h: height,
+    assets: [],
+    layers: [...faces, canvas],
+  };
+}

@@ -77,6 +77,7 @@ export default function RootLayout() {
                     <Stack.Screen name="dev/design-system" />
                     <Stack.Screen name="dev/booking-components" />
                     <Stack.Screen name="dev/reservations" />
+                    <Stack.Screen name="dev/reveal-benchmark" />
                   </Stack>
                 </ThemeProvider>
               </CustomerDataExitCleanup>

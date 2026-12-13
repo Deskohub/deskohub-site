@@ -1,6 +1,7 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { RegistryContext } from "@effect/atom-react";
+import { Option } from "effect";
 import type { Href } from "expo-router";
 import { act, createContext, createElement, useContext } from "react";
 import type {
@@ -25,6 +26,9 @@ import { detailsDraftAtom } from "./details-draft";
 const RouteContext = createContext({ focused: true, search: "" });
 const router = {
   push: mock((_href: Href) => undefined),
+  navigate: mock(
+    (_href: Href, _options?: { withAnchor?: boolean }) => undefined
+  ),
   dismissTo: mock((_href: Href) => undefined),
 };
 
@@ -142,6 +146,79 @@ const silenceNativeWarnings = () => {
     }
   });
 };
+
+test("a payable mobile reservation can use an account's saved card", async () => {
+  const checkout = await makeFakeCheckout();
+  checkout.workspace.savedCards = {
+    enabled: true,
+    cards: [{ contractId: "dh123456789abc", suffix: "1234", circuit: "VISA" }],
+  };
+  checkout.registry.set(checkoutRequestAtom, Option.some(checkout.request()));
+  const warnings = silenceNativeWarnings();
+  const checkoutContent = () =>
+    root.container().querySelector('[aria-label="Checkout"]');
+  try {
+    await root.render(
+      <RegistryContext.Provider value={checkout.registry}>
+        <AppLocaleProvider locale={language.locale}>
+          <ToastProvider>
+            <RouteContext.Provider value={{ focused: true, search: "" }}>
+              <section aria-label="Checkout">
+                <Checkout />
+              </section>
+            </RouteContext.Provider>
+          </ToastProvider>
+        </AppLocaleProvider>
+      </RegistryContext.Provider>
+    );
+    await press(m.booking_details_continue({}, language), checkoutContent()!);
+    const savedCardLabel = m.payment_methods_card_brand(
+      { brand: "VISA", suffix: "1234" },
+      language
+    );
+    await press(savedCardLabel, checkoutContent()!);
+    expect(
+      checkoutContent()?.querySelector(
+        '[role="radio"][data-native-checked="true"]'
+      )?.textContent
+    ).toBe(savedCardLabel);
+    const agreement = await waitFor(
+      () =>
+        checkoutContent()?.querySelector<HTMLButtonElement>(
+          '[role="checkbox"]:not(:disabled)'
+        ),
+      "checkout agreement"
+    );
+    await act(async () => agreement.click());
+    const pay = await waitFor(
+      () =>
+        Array.from(
+          checkoutContent()?.querySelectorAll<HTMLButtonElement>("button") ?? []
+        ).find((candidate) =>
+          candidate.textContent?.startsWith("Order and pay")
+        ),
+      "pay action"
+    );
+    await act(async () => pay.click());
+    const submission = await waitFor(
+      () =>
+        checkout.booking.calls.findLast(
+          (call) => call.endpoint === "submitCheckout"
+        ),
+      "saved-card checkout submission"
+    );
+    expect(submission.input.savedCardId).toBe("dh123456789abc");
+    await waitFor(
+      () => checkout.browser.opened[0],
+      "the payment browser opening"
+    );
+    expect(checkout.browser.opened[0]?.paymentUrl).toMatch(/^https:\/\//);
+  } finally {
+    await root.render(null);
+    checkout.dispose();
+    warnings.mockRestore();
+  }
+});
 
 const guestEmail = (number: number) =>
   `${m.booking_team_table_guest_label({ number }, language)} — ${m.booking_office_person_email_label({}, language)}`;

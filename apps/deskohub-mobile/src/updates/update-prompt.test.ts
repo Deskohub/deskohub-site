@@ -28,6 +28,18 @@ describe("selectUpdatePrompt", () => {
     ).toBeUndefined();
   });
 
+  test("never offers a restart into the running bundle", () => {
+    expect(
+      selectUpdatePrompt({
+        nativeUpdate: undefined,
+        readyUpdate: downloaded("active"),
+        runningUpdateId: "active",
+        runsEmbeddedUpdate: false,
+        dismissals: noUpdatePromptDismissals,
+      })
+    ).toBeUndefined();
+  });
+
   test("offers a restart for a downloaded update", () => {
     expect(
       selectUpdatePrompt({

@@ -209,8 +209,11 @@ export class CustomerAuthentication extends Context.Service<
 `;
 
 const fixtureAccountFeatureFlag = `
-// The legal fixture has no Sign-in & security section, so passkeys stay off.
+// This fixture covers legal navigation with security and saved payments withheld.
 export async function arePasskeysEnabled(): Promise<boolean> {
+  return false;
+}
+export async function areSavedPaymentMethodsEnabled(): Promise<boolean> {
   return false;
 }
 `;

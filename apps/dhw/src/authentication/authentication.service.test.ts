@@ -82,6 +82,7 @@ describe("AuthenticationService", () => {
       previewCampaignTemplate: () => Effect.die("not used"),
       listCampaigns: () => Effect.die("not used"),
       getCampaign: () => Effect.die("not used"),
+      getCampaignEditorContent: () => Effect.die("not used"),
       createCampaign: () => Effect.die("not used"),
       updateCampaign: () => Effect.die("not used"),
       duplicateCampaign: () => Effect.die("not used"),

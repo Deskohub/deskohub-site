@@ -24,6 +24,14 @@ export {
   CustomerMarketingPreferencesRejected,
   CustomerProfileCompletion,
   CustomerProfileUpdated,
+  CustomerSavedCard,
+  CustomerSavedCardEnrollment,
+  CustomerSavedCardEnrollmentStatus,
+  CustomerSavedCardEnrollmentVerification,
+  CustomerSavedCardId,
+  CustomerSavedCardRemoval,
+  CustomerSavedCards,
+  CustomerSavedPaymentMethodsUnavailable,
   customerAvatarFileField,
   customerAvatarMaxBodyBytes,
   customerAvatarMaxUploadBytes,
@@ -33,10 +41,13 @@ export {
   profileUpdateSaveOf,
   ReferralAccountOverview,
   ReferralAccountSummary,
+  RemoveSavedCard,
   RequestCustomerAccountDeletion,
   SaveCustomerAnalyticsPreference,
   SaveCustomerMarketingPreferences,
+  StartSavedCardEnrollment,
   SyncCustomerAnalyticsConsent,
+  VerifySavedCardEnrollment,
 } from "./customer-account-api";
 export {
   CustomerAuthApi,
@@ -159,6 +170,10 @@ export {
   CustomerPassTier,
   CustomerUnlimitedAccess,
 } from "./customer-pass-reads-api";
+export {
+  CustomerUnlimitedAutoRenewal,
+  CustomerUnlimitedAutoRenewals,
+} from "./customer-pass-renewals-api";
 export {
   accountPhoneRegion,
   accountProfileSchemas,

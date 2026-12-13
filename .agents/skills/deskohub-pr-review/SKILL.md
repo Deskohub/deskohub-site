@@ -7,6 +7,7 @@ description: Pull request, PR review feedback, review threads, code review round
 
 ## Review rounds
 
+- Check the [feature inventory](../deskohub-repository/references/workspace-feature-parity.md) against the actual web UI, app UI, MCP tools and CLI commands. Require evidence for each user journey, including equivalent permissions, errors and follow-up actions. Flag missing adapters, stale copy and untested handoffs. Treat unapproved parity gaps in the changed feature as blockers.
 - Give an independent read-only reviewer a fixed revision or diff hash, the diff itself, acceptance criteria, changed files, test evidence, and known risks, so the review doesn't depend on running commands. A fixed uncommitted diff is fine.
 - Route accepted findings to whoever owns that code, reverify, and return to the same reviewer until it approves. Then run final verification.
 - Commits are publishing steps that need user authorization, not a prerequisite for each review round.

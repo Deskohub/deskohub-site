@@ -8,6 +8,7 @@ If something in the project is surprising or unclear, alert the developer and na
 
 ## Always-on rules
 
+- Deliver every new or changed feature with full functional parity across the web frontend, app frontend (native and PWA), MCP and CLI. Verify the complete user journey on each surface, especially web and app independently. Shared backend support alone does not establish parity. Preserve permissions, consent and release gates. Report any gap explicitly and keep it open unless the user approves a narrower scope. Follow the [Workspace feature inventory](.agents/skills/deskohub-repository/references/workspace-feature-parity.md) when planning, implementing and reviewing changes.
 - Make heavy use of exploration and research subagents to make sure you are taking the correct approach.
 - Prefer the optimal domain structure over preserving an existing layout by default. If current placement is awkward, refactor toward the better boundary rather than bending new code around the old shape.
 - Do not leave genuinely generic utility functions as one-off helpers in the first file that needs them. Check shared utilities first; reuse or extend an existing helper, or place a new generic helper where future callers can share it.

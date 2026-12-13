@@ -42,6 +42,7 @@ import {
 import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { deploymentStageConfig } from "../../shared/deployment/deployment-stage.config";
 import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
+import { SavedPaymentMethodsReleaseGate } from "../account/backend/account-release-gates";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import { CheckoutService } from "../checkout/backend/checkout/checkout.service";
 import { getCheckoutSubmitDeadline } from "../checkout/backend/checkout/checkout-submit-deadline";
@@ -60,6 +61,7 @@ import type { OfficePeopleRejection } from "../reservation/backend/office-people
 import { preparePayStateInputSchema } from "../reservation/prepare-pay-state.schema";
 import { getPreparePayStateDeadline } from "../reservation/prepare-pay-state-deadline";
 import { TeamTableReleaseGate } from "../team-table/backend/team-table-release-gate";
+import { CustomerAccountLayers } from "./customer-account-layers";
 import {
   answerCustomerApiFailure,
   answerUnavailable,
@@ -120,6 +122,7 @@ export const handleCustomerBookingCheckout = <R>(
 ) =>
   Effect.gen(function* () {
     const { forRequest, checkout, passes } = yield* checkoutRequestLayers;
+    const { savedPaymentMethodsRelease } = yield* CustomerAccountLayers;
 
     return handlers
       .handle("createCheckout", ({ payload, headers }) => {
@@ -174,7 +177,7 @@ export const handleCustomerBookingCheckout = <R>(
         )
       )
       .handle("submitCheckout", ({ payload, headers }) =>
-        submitCheckout(payload).pipe(
+        submitCheckout(payload, savedPaymentMethodsRelease).pipe(
           providePerRequest(
             forRequest(
               headers[customerReferralCodeHeader],
@@ -686,7 +689,8 @@ const acceptPriceChange = Effect.fn("customerApi.acceptCheckoutPriceChange")(
  * consents the client sent against the legal documents in force.
  */
 const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
-  payload: typeof SubmitCustomerCheckout.Type
+  payload: typeof SubmitCustomerCheckout.Type,
+  release: Layer.Layer<SavedPaymentMethodsReleaseGate>
 ) {
   const operation = "customerApi.submitCheckout";
   yield* requireAuthor(operation, payload);
@@ -702,12 +706,24 @@ const submitCheckout = Effect.fn("customerApi.submitCheckout")(function* (
     return yield* new CustomerLegalDocumentsChanged();
   }
 
+  if (
+    payload.savedCardId !== undefined &&
+    !(yield* SavedPaymentMethodsReleaseGate.isOpen.pipe(
+      providePerRequest(release)
+    ))
+  ) {
+    return yield* new CustomerCheckoutUnavailable({ reason: "not_payable" });
+  }
+
   const submission = yield* CheckoutService.pipe(
     Effect.flatMap((checkout) =>
       checkout.createHostedPaymentCheckout(
         {
           payStateToken: payload.payStateToken,
           legalConsent: payload.legalConsent,
+          ...(payload.savedCardId !== undefined && {
+            savedCardId: payload.savedCardId,
+          }),
           ...(payload.earlyPerformanceConsent !== undefined && {
             earlyPerformanceConsent: payload.earlyPerformanceConsent,
           }),

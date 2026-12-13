@@ -61,6 +61,11 @@ export const customerRequestBudgetClasses = {
   account: {
     // The account's profile, and the lookup that links an unlinked account.
     getAccount: "account-read",
+    // Saved-card operations touch Workspace and Nexi, never Dotypos.
+    getSavedCards: "workspace-only",
+    startSavedCardEnrollment: "workspace-only",
+    verifySavedCardEnrollment: "workspace-only",
+    removeSavedCard: "workspace-only",
     updateProfile: "dotypos-mutation",
     completeProfile: "dotypos-mutation",
     // Resolves the account's Dotypos customer the avatar belongs to.
@@ -131,6 +136,8 @@ export const customerRequestBudgetClasses = {
     getPassBookingOptions: "workspace-only",
     getUnlimitedAccess: "account-read",
     getReservationPassFunding: "workspace-only",
+    getUnlimitedAutoRenewals: "workspace-only",
+    cancelUnlimitedAutoRenewal: "workspace-only",
     resendPassInvitation: "workspace-only",
     getUnlimitedStartDates: "catalog-read",
     beginPassPurchase: "dotypos-mutation",

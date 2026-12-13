@@ -31,6 +31,7 @@ import {
   resendPassInvitationAtom,
 } from "./pass-reads";
 import { bookWithEntryPackHref, unlimitedAccessHref } from "./pass-routes";
+import { UnlimitedAutoRenewalControls } from "./unlimited-auto-renewal-controls";
 
 export function PassesScreen() {
   const locale = useAppLocale();
@@ -200,6 +201,13 @@ export function PassesScreen() {
           );
         }}
       </AsyncView>
+      <UnlimitedAutoRenewalControls
+        passes={
+          AsyncResult.isSuccess(passes)
+            ? passes.value.held.filter((pass) => pass.kind === "unlimited")
+            : []
+        }
+      />
     </ScrollScreen>
   );
 }

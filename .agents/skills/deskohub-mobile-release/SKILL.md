@@ -59,11 +59,11 @@ list to the user when an agent can't:
 - A cold start after a published update, on a connection that downloads it
   within 15 seconds, replaces the static splash with the animated white logo
   and "Updating…" while downloading, then reloads straight into it with no
-  banner; a cold start with no update never flashes "Updating…". The OTA
-  "update ready, restart" banner then appears only for an update published
-  while the app ran, on a return to the foreground at least 15 minutes after
-  launch. A slower startup download opens the cached bundle after 15 seconds
-  and surfaces as that banner once finished
+  banner; a cold start with no update never flashes "Updating…". A slow launch download opens the cached bundle after 15 seconds.
+  Confirm neither a late download nor a failed restart prompts immediately.
+  On a return to the foreground at least 15 minutes after launch, check that
+  a pending restart or a newly published update can be offered. Never offer
+  the bundle already running
   ([OTA updates](references/ota-updates.md#client)). Also the native-update prompt and Download link
   against a real `mobile-v` release.
 - An OTA rollback (`--rollback`): a cold start after it launches the

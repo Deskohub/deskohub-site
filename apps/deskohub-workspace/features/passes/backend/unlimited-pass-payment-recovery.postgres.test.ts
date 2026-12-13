@@ -34,7 +34,10 @@ import {
   reconcileUnlimitedPassReleases,
 } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-reconciliation";
 import { readUnlimitedAutoRenewalDisclosure } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal";
-import { cancelUnlimitedAutoRenewal } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
+import {
+  cancelSessionUnlimitedAutoRenewal,
+  cancelUnlimitedAutoRenewal,
+} from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-management";
 import { runUnlimitedAutoRenewalReminders } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewal-reminders";
 import { listUnlimitedAutoRenewals } from "@deskohub/workspace-backend/features/passes/backend/unlimited-auto-renewals";
 import { runUnlimitedRenewalFailureNotices } from "@deskohub/workspace-backend/features/passes/backend/unlimited-renewal-failure-notices";
@@ -47,7 +50,7 @@ import {
 } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import { getCoworkReservationInterval } from "@deskohub/workspace-domain/features/reservation/cowork-reservation.i18n";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -100,6 +103,7 @@ import { orderIdSchema } from "@/features/order";
 import { getCurrentWorkspaceDate } from "@/features/reservation/reservation-date";
 import { sealedStateKeyIdSchema } from "@/shared/backend/sealed-state-keys.service";
 import { currencyCZK } from "@/shared/money/currencies";
+import { waitForPostgresLockWaiter } from "@/shared/testing/workspace-postgres-lock-waiters.test-utils";
 import {
   createWorkspacePostgresSuiteDatabase,
   requireTestDatabase,
@@ -515,6 +519,23 @@ for (const { tier, closesDuring, daysAhead } of [
   });
 }
 
+const accountSectionsFor = (id: typeof customerAccountIdSchema.Type) => {
+  const databaseForRenewal = requireTestDatabase(database);
+  return CustomerAccountSections.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        CustomerAccountLinkRepository.Default.pipe(
+          Layer.provide(databaseForRenewal.layer)
+        ),
+        WorkspaceDatabaseAdvisoryLock.makeLayer(
+          databaseForRenewal.databasePool
+        ),
+        signedInAuthentication(id)
+      )
+    )
+  );
+};
+
 it("binds Unlimited renewal consent to the paid attempt and lets only the owner stop it", async () => {
   const now = Temporal.Instant.from("2033-02-01T12:00:00Z");
   const databaseForRenewal = requireTestDatabase(database);
@@ -659,20 +680,6 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
             )
           )
         );
-        const accountSectionsFor = (id: typeof accountId) =>
-          CustomerAccountSections.Default.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                CustomerAccountLinkRepository.Default.pipe(
-                  Layer.provide(databaseForRenewal.layer)
-                ),
-                WorkspaceDatabaseAdvisoryLock.makeLayer(
-                  databaseForRenewal.databasePool
-                ),
-                signedInAuthentication(id)
-              )
-            )
-          );
         const pay = (
           renewalAuthorization: typeof authorization | undefined,
           displayedPriceFingerprint = fingerprint,
@@ -786,6 +793,7 @@ it("binds Unlimited renewal consent to the paid attempt and lets only the owner 
         expect(
           (yield* listUnlimitedAutoRenewals(accountId)).get(purchase.id)
         ).toEqual({
+          termsPath: "/en-US/terms-and-conditions#section-16",
           status: "pending",
           canChangeCard: true,
           nextRenewalOn: purchase.validUntil,
@@ -1009,17 +1017,72 @@ it.each([
           expect((yield* currentPlans).has(successor.id)).toBe(false);
 
           yield* confirmUnlimitedPassDays(successor);
-          expect(
-            (yield* settlePassPurchase(successor.id, secondAttempt))?.status
-          ).toBe("active");
+          const settle = settlePassPurchase(successor.id, secondAttempt);
+          if (refunded) {
+            expect((yield* settle)?.status).toBe("active");
+          } else {
+            const replacing = yield* Deferred.make<void>();
+            const send = mock<typeof EmailServiceTag.Service.send>(() =>
+              Effect.fail(
+                new EmailServiceError("Unexpected cancellation email")
+              )
+            );
+            const cancellation = yield* Deferred.await(replacing).pipe(
+              Effect.andThen(cancelSessionUnlimitedAutoRenewal(source.id)),
+              Effect.provide(
+                Layer.mergeAll(
+                  accountSectionsFor(source.buyerAccountId),
+                  signedInAuthentication(source.buyerAccountId),
+                  Layer.mock(EmailConfigTag, {
+                    defaultFrom: { email: testEmailAddress("pass-sender") },
+                  }),
+                  Layer.mock(EmailServiceTag, { send })
+                )
+              ),
+              Effect.forkChild
+            );
+            // Keep the successor uncommitted until the stale cancellation has
+            // read the old intent and is blocked on the same authorization.
+            const activated = yield* transaction(
+              settle.pipe(
+                Effect.tap(() => Deferred.succeed(replacing, undefined)),
+                Effect.tap(() =>
+                  Effect.promise(() =>
+                    waitForPostgresLockWaiter(
+                      requireTestDatabase(database).pool,
+                      {
+                        condition: `locktype = 'transactionid' and pid in (
+                    select pid from pg_stat_activity where datname = current_database()
+                    and query ilike '%update%unlimited_auto_renewal_authorizations%cancelled_at%'
+                  )`,
+                        description:
+                          "cancellation waiting for successor settlement",
+                      }
+                    )
+                  )
+                )
+              )
+            );
+            expect(activated?.status).toBe("active");
+            expect(yield* Fiber.join(cancellation)).toBe("unavailable");
+            expect(send).not.toHaveBeenCalled();
+          }
           expect(
             yield* settlePassPurchase(successor.id, secondAttempt)
           ).toBeUndefined();
+          // A stale dialog for the old pass must not confirm that the successor stopped.
+          expect(
+            yield* cancelUnlimitedAutoRenewal(
+              source.buyerAccountId,
+              source.id
+            ).pipe(Effect.provide(accountSectionsFor(source.buyerAccountId)))
+          ).toBe("unavailable");
           const plans = yield* currentPlans;
           expect(plans.get(source.id)?.status).toBe(
             refunded ? undefined : "cancelled"
           );
           expect(plans.get(successor.id)).toEqual({
+            termsPath: "/en-US/terms-and-conditions#section-16",
             status: "pending",
             nextRenewalOn: successor.validUntil,
             amount: price,

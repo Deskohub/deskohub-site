@@ -167,6 +167,7 @@
         "@deskohub/workspace-customer-api#test",
         "@deskohub/workspace-domain#test",
         "@deskohub/workspace-email-body#test",
+        "@deskohub/workspace-ports#test",
         "@deskohub/workspace-rpc#test",
         "@deskohub/workspace-telemetry#test",
         "osm#test"

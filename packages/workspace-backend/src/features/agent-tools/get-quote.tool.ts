@@ -1,5 +1,6 @@
 import { AgentToolError } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-error";
 import { getQuoteResultSchema } from "@deskohub/workspace-domain/features/agent-tools/get-quote.schema";
+import { discoveryTools } from "@deskohub/workspace-ports";
 import { Effect, Match } from "effect";
 import { buildAdvertisedPrice } from "../checkout/backend/checkout/advertised-price";
 import type { QuoteSelection } from "../reservation/backend/booking-selection";
@@ -17,7 +18,7 @@ import {
 import { passFundingScope, withoutPassFunding } from "./pass-funding";
 
 const quoteToolDefinition = {
-  name: "get_quote",
+  name: discoveryTools.quote,
   title: "Quote a Deskohub Workspace booking",
   description:
     "Prices a complete selection anonymously. A Team Table quote checks the date, offered seat count, and exact start and end times before pricing. The total includes any public sale, and the reservation link opens the booking page with the selection filled in. Use check_availability to find free dates and times.",

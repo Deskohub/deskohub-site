@@ -9,6 +9,10 @@ import {
 import { Console, Effect, FileSystem, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import {
+  commandGroup,
+  defineDhwOperationBindings,
+} from "../cli-operation-bindings";
+import {
   InvalidMutationInputError,
   runAuthenticatedCommand,
 } from "../command-runtime";
@@ -174,7 +178,13 @@ const makePreviewInput = (flags: {
     } satisfies AdministrationCampaignTemplatePreviewInputType;
   });
 
-export const campaignTemplatesCommand = Command.make("templates").pipe(
-  Command.withDescription("Inspect and preview campaign email templates"),
-  Command.withSubcommands([templatesListCommand, templatesPreviewCommand])
+const campaignTemplateOperationBindings = defineDhwOperationBindings({
+  "campaigns.listCampaignTemplates": templatesListCommand,
+  "campaigns.previewCampaignTemplate": templatesPreviewCommand,
+});
+
+export const campaignTemplatesCommand = commandGroup(
+  "templates",
+  "Inspect and preview campaign email templates",
+  campaignTemplateOperationBindings
 );

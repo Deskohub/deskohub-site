@@ -6,18 +6,23 @@ import {
   CustomerPassPurchaseRefused,
   WorkspaceCustomerApi,
 } from "@deskohub/workspace-customer-api";
+import { getLegalDocumentPath } from "@deskohub/workspace-domain/features/legal/legal-document-path";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { offersUnlimitedAutoRenewal } from "@deskohub/workspace-domain/features/passes/unlimited-auto-renewal";
 import { Effect, Layer, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { providePerRequest } from "../../shared/backend/provide-per-request";
 import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
+import { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import {
   CustomerPassesClosed,
   HeldPassNotFound,
 } from "../passes/backend/customer-pass-reads";
 import { CustomerPasses } from "../passes/backend/customer-passes.service";
 import { EntryPackPurchaseError } from "../passes/backend/entry-pack-purchase";
+import { cancelSessionUnlimitedAutoRenewal } from "../passes/backend/unlimited-auto-renewal-management";
 import {
   answerCustomerApiFailure,
   type CustomerAccountApiFailure,
@@ -109,6 +114,16 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
       shared,
       layers.purchases.reprice
     ).pipe(Layer.provide(authentication));
+    const renewalRead = Layer.mergeAll(
+      layers.passes,
+      currentAccount,
+      layers.database,
+      layers.release,
+      layers.unlimitedAutoRenewalRelease
+    );
+    const renewalManagement = layers.renewalManagement.pipe(
+      Layer.provideMerge(authentication)
+    );
 
     return handlers
       .handle("listPassOffers", () =>
@@ -167,6 +182,41 @@ export const CustomerPassApiHandlers = HttpApiBuilder.group(
         ).pipe(
           providePerRequest(passReads),
           answerPassFailure("customerApi.getReservationPassFunding")
+        )
+      )
+      .handle("getUnlimitedAutoRenewals", ({ query: { locale } }) =>
+        Effect.all({
+          renewal: Effect.flatMap(CustomerPasses, (passes) =>
+            passes.listAutoRenewals()
+          ),
+          enrollmentEnabled: CoworkUnlimitedAutoRenewalReleaseGate.isOpen,
+          passSalesEnabled: CoworkPassesReleaseGate.isOpen,
+        }).pipe(
+          Effect.map(({ renewal, enrollmentEnabled, passSalesEnabled }) => {
+            const enrollmentAvailable = offersUnlimitedAutoRenewal(
+              locale,
+              enrollmentEnabled && passSalesEnabled
+            );
+            return {
+              ...renewal,
+              enrollmentAvailable,
+              ...(enrollmentAvailable && {
+                enrollmentTermsPath: `${getLegalDocumentPath(
+                  locale,
+                  "terms-and-conditions"
+                )}#section-16`,
+              }),
+            };
+          }),
+          providePerRequest(renewalRead),
+          answerPassFailure("customerApi.getUnlimitedAutoRenewals")
+        )
+      )
+      .handle("cancelUnlimitedAutoRenewal", ({ params: { orderId } }) =>
+        cancelSessionUnlimitedAutoRenewal(orderIdSchema.make(orderId)).pipe(
+          Effect.map((status) => ({ status })),
+          providePerRequest(renewalManagement),
+          answerPassFailure("customerApi.cancelUnlimitedAutoRenewal")
         )
       )
       .handle("resendPassInvitation", ({ params: { passId } }) =>

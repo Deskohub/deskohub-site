@@ -14,6 +14,7 @@ import {
 } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getMeetingRoomReservationDurationKey } from "@deskohub/workspace-domain/features/reservation/meeting-room-reservation-duration";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
+import { discoveryTools } from "@deskohub/workspace-ports";
 import { Effect, Match, Schema } from "effect";
 import { loadPublicOfferings } from "../checkout/backend/checkout/public-offerings";
 import { getShareableReservationUrl } from "../reservation/backend/shareable-reservation-url";
@@ -25,7 +26,7 @@ import {
 } from "./agent-tool";
 
 export const listOfferingsTool = defineAgentTool({
-  name: "list_offerings",
+  name: discoveryTools.offerings,
   title: "List Deskohub Workspace offerings",
   description:
     "Lists every product Deskohub Workspace in Prague offers, with its regular price and today's price including any public sale, in CZK, plus add-ons, usage limits, opening hours, and the reservation page for each. Use get_quote for the exact price of another date or selection.",

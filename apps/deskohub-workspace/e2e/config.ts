@@ -10,7 +10,7 @@ const immutableWorkspaceDeploymentHost =
 
 // Mirror branch-scoped Vercel overrides independently of the rendered Billing page.
 const savedPaymentMethodsOverrides: ReadonlyMap<number, boolean> = new Map([
-  [1905, true],
+  [1917, true],
 ]);
 
 export const expectsSavedPaymentMethods = (

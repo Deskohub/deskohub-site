@@ -12,9 +12,9 @@ import {
 } from "./customer-agent-catalog";
 
 /**
- * The customer MCP server: stateless Streamable HTTP. Every client sees
- * every tool, with the instructions for them, as `customerAgentCatalog`
- * lists them: ChatGPT's `start_reservation` only links the prefilled
+ * The customer MCP server uses stateless Streamable HTTP. The customer
+ * catalog selects tools and instructions per client and sales release.
+ * ChatGPT's `start_reservation` only links the prefilled
  * reservation page. Signed-in tools need a bearer access token from the
  * Workspace OAuth server; a call without a usable one is answered with an
  * OAuth challenge.

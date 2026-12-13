@@ -124,7 +124,10 @@ const startEnrollment = Effect.fn("account.saved-card.start-enrollment")(
     const accountId = yield* savedPaymentMethodsAccountId;
     return yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.startEnrollment(accountId, locale)
-    ).pipe(Effect.provide(SavedCardService.Live));
+    ).pipe(
+      Effect.map(({ hostedPage }) => ({ hostedPage })),
+      Effect.provide(SavedCardService.Live)
+    );
   },
   (effect, locale) =>
     effect.pipe(
@@ -141,7 +144,10 @@ const startUnlimitedRenewalCardReplacement = Effect.fn(
     const accountId = yield* linkedAccountId;
     return yield* Effect.flatMap(SavedCardService, (savedCards) =>
       savedCards.startEnrollment(accountId, locale, orderId)
-    ).pipe(Effect.provide(SavedCardService.Live));
+    ).pipe(
+      Effect.map(({ hostedPage }) => ({ hostedPage })),
+      Effect.provide(SavedCardService.Live)
+    );
   },
   (effect, _orderId, locale) =>
     effect.pipe(

@@ -192,6 +192,7 @@ describe("reloadIntoUpdate", () => {
       { reloadScreenOptions: updateReloadScreenOptions },
     ]);
     expect(updateReloadScreenOptions.backgroundColor).toBe(color.navy);
+    expect(updateReloadScreenOptions.fade).toBeFalse();
     expect(updateReloadScreenOptions.spinner?.enabled).toBeFalse();
   });
 });

@@ -37,9 +37,13 @@ import {
   CustomerReservationNotFound,
   type CustomerReservationOrderId,
   type CustomerReservationsApi,
+  type CustomerSavedCards,
+  CustomerSavedPaymentMethodsUnavailable,
   CustomerServiceUnavailable,
   CustomerSessionAuthentication,
   CustomerSessionRequired,
+  type CustomerUnlimitedAutoRenewal,
+  type CustomerUnlimitedAutoRenewals,
   CustomerWithdrawalNameRequired,
   type CustomerWithdrawalQuote,
   type CustomerWithdrawalReceipt,
@@ -76,6 +80,7 @@ import {
   fakeBookingGroup,
   fakeTeamTableGroup,
 } from "../../booking/testing/fake-booking-api";
+import { issueFakePaymentPage } from "../../booking/testing/fake-payment-gateway";
 import {
   type FakeWorkspaceData,
   type SampleAccountKind,
@@ -120,7 +125,9 @@ type EndpointName =
       | HttpApiGroup.Endpoints<typeof CustomerInvoicesApi>
       | HttpApiGroup.Endpoints<typeof CustomerCompaniesApi>
       | HttpApiGroup.Endpoints<typeof CustomerAuthEndpoints>
-    >;
+    >
+  | "getUnlimitedAutoRenewals"
+  | "cancelUnlimitedAutoRenewal";
 
 const requestOutcomes: ReadonlyArray<FakeRequestOutcome> = [
   "session-required",
@@ -171,6 +178,7 @@ export class FakeWorkspace {
    * How the next deletion request ends. Only `deleted` deletes the account
    * and ends the session.
    */
+  savedCards: CustomerSavedCards = { enabled: false, cards: [] };
   deletionOutcome: CustomerAccountDeletionResult["status"] = "deleted";
   /** Endpoint names in the order requests reached them. */
   readonly calls: EndpointName[] = [];
@@ -223,6 +231,14 @@ export class FakeWorkspace {
   withdrawalQuoteDelay: Promise<void> | undefined;
   /** Awaited before a withdrawal is recorded, as a slow response. */
   withdrawalDelay: Promise<void> | undefined;
+  /** Synthetic renewal state for app subscription controls. */
+  autoRenewals: CustomerUnlimitedAutoRenewals = {
+    enrollmentAvailable: false,
+    renewalEveryDays: 30,
+    renewals: [],
+  };
+  /** Whether a simulated ambiguous cancellation reached the server state. */
+  autoRenewalCancellationApplied = true;
   private readonly outcomes = new Map<EndpointName, FakeRequestOutcome[]>();
 
   constructor(data: FakeWorkspaceData = sampleWorkspaceData("linked")) {
@@ -531,11 +547,58 @@ const serverLayer = (workspace: FakeWorkspace) => {
       workspace.data = change(workspace.data);
     });
 
+  const savedCardsUnavailable = () =>
+    Effect.fail(new CustomerSavedPaymentMethodsUnavailable());
+
   const account = HttpApiBuilder.group(
     WorkspaceCustomerApi,
     "account",
     (handlers) =>
       handlers
+        .handle("getSavedCards", () => Effect.sync(() => workspace.savedCards))
+        .handle("startSavedCardEnrollment", () =>
+          workspace.savedCards.enabled
+            ? Effect.succeed({
+                orderId: "dhcard123456789abc",
+                hostedPage: issueFakePaymentPage(
+                  "dhcard123456789abc",
+                  () => undefined
+                ),
+              })
+            : savedCardsUnavailable()
+        )
+        .handle("verifySavedCardEnrollment", ({ payload }) =>
+          Effect.sync(() => {
+            if (payload.orderId !== "dhcard123456789abc")
+              return { status: "not_found" as const };
+            if (payload.cancelled) return { status: "cancelled" as const };
+            const card = {
+              contractId: "dh123456789abc",
+              circuit: "VISA",
+              suffix: "1234",
+            };
+            const { cards } = workspace.savedCards;
+            if (!cards.some((item) => item.contractId === card.contractId))
+              workspace.savedCards = {
+                ...workspace.savedCards,
+                cards: [...cards, card],
+              };
+            return { status: "confirmed" as const };
+          })
+        )
+        .handle("removeSavedCard", ({ payload }) =>
+          workspace.savedCards.enabled
+            ? Effect.sync(() => {
+                workspace.savedCards = {
+                  enabled: true,
+                  cards: workspace.savedCards.cards.filter(
+                    (card) => card.contractId !== payload.contractId
+                  ),
+                };
+                return { status: "removed" as const };
+              })
+            : savedCardsUnavailable()
+        )
         .handle("getAccount", () =>
           Effect.sync(() => accountView(workspace.data))
         )
@@ -1023,6 +1086,33 @@ const serverLayer = (workspace: FakeWorkspace) => {
         .handle("getUnlimitedAccess", passesUnavailable)
         .handle("getReservationPassFunding", passesUnavailable)
         .handle("resendPassInvitation", passesUnavailable)
+        .handle("getUnlimitedAutoRenewals", () =>
+          Effect.succeed(workspace.autoRenewals)
+        )
+        .handle("cancelUnlimitedAutoRenewal", ({ params }) =>
+          Effect.sync(() => {
+            const renewal = workspace.autoRenewals.renewals.find(
+              ({ orderId }) => orderId === params.orderId
+            );
+            if (renewal === undefined || renewal.status !== "pending")
+              return { status: "unavailable" as const };
+            if (!workspace.autoRenewalCancellationApplied)
+              return { status: "unavailable" as const };
+            const cancelled: CustomerUnlimitedAutoRenewal = {
+              orderId: renewal.orderId,
+              status: "cancelled",
+              reason: "customer",
+              termsPath: renewal.termsPath,
+            };
+            workspace.autoRenewals = {
+              ...workspace.autoRenewals,
+              renewals: workspace.autoRenewals.renewals.map((entry) =>
+                entry.orderId === renewal.orderId ? cancelled : entry
+              ),
+            };
+            return { status: "cancelled" as const };
+          })
+        )
         .handle("getUnlimitedStartDates", passesUnavailable)
         .handle("beginPassPurchase", passesUnavailable)
         .handle("getPassPurchaseStatus", passesUnavailable)

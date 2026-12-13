@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.43.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.42.0...dhw-v1.43.0) (2026-12-12)
+
+
+### Features
+
+* **dhw:** derive nested staff registrations from required bindings and expose customer services in help ([ebbab8a](https://github.com/Deskohub/deskohub-site/commit/ebbab8aeea76b489c574781463ecbca746891593))
+* **dhw:** enforce Workspace capability ports and connect Unlimited across surfaces ([464220f](https://github.com/Deskohub/deskohub-site/commit/464220fd47b282504b9830a65eb1677370f259c0))
+* **dhw:** name why an automation run failed ([f353a2e](https://github.com/Deskohub/deskohub-site/commit/f353a2e678d7463b9c559106999c01de9e8ba3fb))
+* **workspace:** per-recipient single-use discount codes in automated emails ([1eab6ae](https://github.com/Deskohub/deskohub-site/commit/1eab6ae0168dbe703f2b5c85d366c59ef1a878e9))
+
 ## [1.42.0](https://github.com/totalolage/deskohub-site/compare/dhw-v1.41.0...dhw-v1.42.0) (2026-11-26)
 
 

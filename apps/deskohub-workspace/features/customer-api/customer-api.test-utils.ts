@@ -20,6 +20,7 @@ import {
 import {
   AccountAvatarReleaseGate,
   PasskeyReleaseGate,
+  SavedPaymentMethodsReleaseGate,
 } from "@/features/account/backend/account-release-gates";
 import type { AccountReleaseLayers } from "@/features/account/backend/account-state-capabilities";
 import { AnalyticsPersonAnonymisation } from "@/features/account/backend/analytics-person-anonymisation";
@@ -41,12 +42,14 @@ import { CustomerInvoiceService } from "@/features/account/backend/customer-invo
 import { CustomerLocalePreference } from "@/features/account/backend/customer-locale-preference.service";
 import { CustomerProfileService } from "@/features/account/backend/customer-profile.service";
 import { CustomerReservationHistoryWithAccessService } from "@/features/account/backend/customer-reservation-history-with-access.service";
+import { SavedCardService } from "@/features/account/backend/saved-card.service";
 import type { CustomerProfile } from "@/features/account/contracts";
 import {
   type CustomerAccountAccessError,
   customerAccountUnavailable,
 } from "@/features/account/customer-account";
 import { ReservationInvoicePdfService } from "@/features/accounting/backend/reservation-invoice-pdf.service";
+import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { CheckoutService } from "@/features/checkout/backend/checkout";
 import { CheckoutPaymentPageService } from "@/features/checkout/backend/checkout/checkout-payment-page.service";
 import { CheckoutPaymentRetryService } from "@/features/checkout/backend/checkout/checkout-payment-retry.service";
@@ -143,6 +146,8 @@ export type CustomerApiTestOptions = {
   readonly services?: Partial<CustomerAccountServiceLayers>;
   /** Release gates; each left out is closed. */
   readonly releases?: Partial<AccountReleaseLayers>;
+  /** Saved-card gate; defaults closed. */
+  readonly savedPaymentMethodsRelease?: Layer.Layer<SavedPaymentMethodsReleaseGate>;
   /**
    * Booking catalog fakes, like `services`: each left out is a `Layer.mock`
    * with nothing implemented, and its release gates are closed.
@@ -207,6 +212,9 @@ export const makeCustomerApiTestServer = (
     Layer.succeed(CustomerAccountLayers, {
       services: { ...unusedAccountServices, ...options.services },
       releases: { ...closedReleases, ...options.releases },
+      savedPaymentMethodsRelease:
+        options.savedPaymentMethodsRelease ??
+        SavedPaymentMethodsReleaseGate.fromDecision(false),
       host: websiteAccountHost,
     }),
     Layer.succeed(CustomerBookingCatalogLayers, {
@@ -266,6 +274,9 @@ const unusedAccountServices: CustomerAccountServiceLayers = {
   signupIntents: Layer.mock(ReferralSignupIntentRepository, {}),
   marketingPreferences: Layer.mock(MarketingPreferences, {}),
   consentLedger: Layer.mock(MarketingConsentLedger, {}),
+  roleGrants: Layer.mock(AccountRoleGrants, {
+    has: () => Effect.succeed(false),
+  }),
   accountDeletion: Layer.mock(CustomerAccountDeletionEndpoint, {}),
   analyticsConsentLedger: Layer.mock(AnalyticsConsentLedger, {}),
   analyticsPersonAnonymisation: Layer.mock(AnalyticsPersonAnonymisation, {}),
@@ -273,6 +284,7 @@ const unusedAccountServices: CustomerAccountServiceLayers = {
   dataExport: Layer.mock(AccountDataExportService, {}),
   invoices: Layer.mock(CustomerInvoiceService, {}),
   companyLookup: Layer.mock(CompanyLookupService, {}),
+  savedCards: Layer.mock(SavedCardService, {}),
 };
 
 const unusedInvitationServices = Layer.mergeAll(
@@ -411,6 +423,7 @@ export const linkedAccountServices: CustomerAccountServiceLayers = {
   signupIntents: Layer.mock(ReferralSignupIntentRepository, {
     find: () => Effect.succeed(undefined),
   }),
+  savedCards: Layer.mock(SavedCardService, {}),
 };
 
 const unusedBookingCatalog: CustomerBookingCatalogLayerSet = {

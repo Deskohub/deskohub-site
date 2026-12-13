@@ -111,8 +111,11 @@ On a cold start, JS checks the OTA manifest behind the native splash for up
 to 5 seconds. A new bundle or rollback gets up to 15 seconds to download
 behind the animated die. The die lands before Expo restarts with a matching
 reload image. `restartCount > 0` skips the OTA launch check. A late download
-or a failed reload passes the ready update to the in-app prompt. When the
-session is restored, `LaunchHost` reveals the mounted navigator once.
+or failed restart keeps the download available for required recovery and
+the next cold start. The optional restart prompt waits until the next eligible
+foreground OTA check and skips the running bundle. Keep native splash and
+reload fades off so the stationary mark cannot overlap the animated die.
+When the session is restored, `LaunchHost` reveals the mounted navigator once.
 
 Android release builds also read `GET /api/v1/config` on startup and foreground
 and send `x-deskohub-app-version: <versionCode>/<jsApiVersion>` on customer

@@ -35,6 +35,7 @@ import {
 import { DiscountServiceMock } from "@/features/discounts/discount.service.mock";
 import { OfficeReleaseGate } from "@/features/office/backend/office-release-gate";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import { CustomerPasses } from "@/features/passes/backend/customer-passes.service";
 import { ReferralReleaseGate } from "@/features/referrals/referral-release-gate";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
@@ -118,6 +119,7 @@ export const agentToolResultOf =
  */
 export const unreadCustomerAgentToolServices = Layer.mergeAll(
   Layer.mock(CheckoutStatusService, {}),
+  Layer.mock(CoworkUnlimitedAutoRenewalReleaseGate, {}),
   Layer.mock(CoworkPassesReleaseGate, {}),
   Layer.mock(CustomerAgentAuthorization, {}),
   Layer.mock(CustomerPasses, {}),

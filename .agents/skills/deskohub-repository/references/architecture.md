@@ -2,7 +2,7 @@
 
 ## Top-level boundaries
 
-- `apps/` holds deployable products: Workspace and Boardgame Bar (Next.js), the portal (Astro), and the `dhw` CLI.
+- `apps/` holds Workspace and Boardgame Bar (Next.js), the portal (Astro), the Workspace API, the Expo app and the `dhw` CLI. The [Workspace feature inventory](workspace-feature-parity.md) maps core use cases to web, app, MCP and CLI adapters.
 - `packages/` holds shared capabilities and generated integration clients.
 - Business product and policy specifications live in each app's `docs/` folder (and `apps/deskohub-workspace/PRODUCT.md`). Implementation guidance lives in `.agents/skills/`.
 

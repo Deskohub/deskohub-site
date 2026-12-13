@@ -2,10 +2,12 @@ import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
 import { PostHogFeatureFlagEvaluationError } from "@deskohub/analytics-posthog/feature-flags/node";
+import { CustomerPasses } from "@deskohub/workspace-backend/features/passes/backend/customer-passes.service";
 import { Effect, Layer } from "effect";
 import { releaseGateForRunOverFlags } from "@/features/feature-flags/backend/release-cohorts.test-utils";
 import { WorkspaceFeatureFlagService } from "@/features/feature-flags/backend/workspace-feature-flag.service";
 import { CoworkPassesReleaseGate } from "@/features/passes/backend/cowork-passes-release-gate";
+import { CoworkUnlimitedAutoRenewalReleaseGate } from "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import {
   answerInEachReleaseCohort,
   type CustomerApiCall,
@@ -22,6 +24,14 @@ const passId = "019acbf0-0000-7000-8000-000000000011";
 
 describe("customer pass reads", () => {
   testCustomerEndpointGuards(catalog);
+  testCustomerEndpointGuards({
+    method: "GET",
+    path: "/passes/auto-renewals?locale=en-US",
+  });
+  testCustomerEndpointGuards({
+    method: "POST",
+    path: `/passes/${passId}/auto-renewal/cancel`,
+  });
 
   test("withholds the catalog when PostHog cannot evaluate the release", async () => {
     const flags = Layer.mock(WorkspaceFeatureFlagService, {
@@ -75,6 +85,59 @@ describe("customer pass reads", () => {
           },
         ]),
       },
+    });
+  });
+
+  test("keeps renewal inspection available when pass sales are closed", async () => {
+    const api = makeCustomerApiTestServer({
+      passes: {
+        currentAccount: currentAccountResolving((session) => ({
+          kind: "profile-missing",
+          session,
+          reviewMarker: "absent",
+        })),
+        passes: Layer.mock(CustomerPasses, {
+          listAutoRenewals: () =>
+            Effect.succeed({
+              renewalEveryDays: 30,
+              renewals: [
+                {
+                  orderId: passId,
+                  status: "pending",
+                  termsPath: "/en-US/terms-and-conditions#section-16",
+                  nextRenewalOn: "2026-12-31",
+                  amount: { value: 250000, exponent: 2, currency: "CZK" },
+                  canChangeCard: true,
+                },
+              ],
+            }),
+        }),
+        unlimitedAutoRenewalRelease:
+          CoworkUnlimitedAutoRenewalReleaseGate.fromDecision(true),
+      },
+    });
+
+    const response = await api.handle(
+      customerApiRequest({
+        method: "GET",
+        path: "/passes/auto-renewals?locale=en-US",
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      enrollmentAvailable: false,
+      renewalEveryDays: 30,
+      renewals: [
+        {
+          orderId: passId,
+          status: "pending",
+          termsPath: "/en-US/terms-and-conditions#section-16",
+          nextRenewalOn: "2026-12-31",
+          amount: { value: 250000, exponent: 2, currency: "CZK" },
+          canChangeCard: true,
+        },
+      ],
     });
   });
 

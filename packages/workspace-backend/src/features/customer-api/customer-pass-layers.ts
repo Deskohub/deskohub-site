@@ -5,7 +5,9 @@ import type { CurrentCustomerAccount } from "../account/backend/current-customer
 import type { CustomerAccountSections } from "../account/backend/customer-account-sections";
 import type { CustomerAuthentication } from "../account/backend/customer-authentication.service";
 import type { CoworkPassesReleaseGate } from "../passes/backend/cowork-passes-release-gate";
+import type { CoworkUnlimitedAutoRenewalReleaseGate } from "../passes/backend/cowork-unlimited-auto-renewal-release-gate";
 import type { CustomerPasses } from "../passes/backend/customer-passes.service";
+import type { cancelSessionUnlimitedAutoRenewal } from "../passes/backend/unlimited-auto-renewal-management";
 import type { AdvisoryAvailabilityInventory } from "../reservation/backend/availability-inventory";
 import type { ReservationAccessService } from "../reservation-access/backend/reservation-access.service";
 import type {
@@ -72,6 +74,14 @@ export type CustomerPassLayerSet = {
   >;
   readonly passes: PassLayer<CustomerPasses>;
   readonly release: PassLayer<CoworkPassesReleaseGate>;
+  readonly unlimitedAutoRenewalRelease: PassLayer<CoworkUnlimitedAutoRenewalReleaseGate>;
+  readonly renewalManagement: PassLayer<
+    Exclude<
+      OperationServices<typeof cancelSessionUnlimitedAutoRenewal>,
+      CustomerAuthentication
+    >,
+    CustomerAuthentication
+  >;
   readonly database: PassLayer<WorkspaceDatabase>;
   readonly inventory: PassLayer<AdvisoryAvailabilityInventory>;
   readonly accessCodes: PassLayer<ReservationAccessService>;

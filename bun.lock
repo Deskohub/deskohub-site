@@ -116,6 +116,7 @@
         "@deskohub/standard-schema": "workspace:*",
         "@deskohub/test-email": "workspace:*",
         "@deskohub/workspace-customer-api": "workspace:*",
+        "@deskohub/workspace-ports": "workspace:*",
         "@doist/react-interpolate": "^2.2.1",
         "@effect/atom-react": "4.1.4",
         "@expo/metro-runtime": "~58.0.17",
@@ -226,6 +227,7 @@
         "@deskohub/workspace-customer-api": "workspace:*",
         "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-email-body": "workspace:*",
+        "@deskohub/workspace-ports": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
         "@deskohub/workspace-telemetry": "workspace:*",
         "@doist/react-interpolate": "^2.2.1",
@@ -381,7 +383,9 @@
       "dependencies": {
         "@deskohub/i18n": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
+        "@deskohub/workspace-ports": "workspace:*",
         "@effect/platform-bun": "4.1.4",
+        "@modelcontextprotocol/client": "^2.3.1",
         "effect": "4.1.4",
         "semver": "^7.7.4",
       },
@@ -800,6 +804,7 @@
         "@deskohub/workspace-customer-api": "workspace:*",
         "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-email-body": "workspace:*",
+        "@deskohub/workspace-ports": "workspace:*",
         "@deskohub/workspace-rpc": "workspace:*",
         "@deskohub/workspace-telemetry": "workspace:*",
         "@effect/platform-node": "4.1.4",
@@ -935,6 +940,13 @@
       },
       "devDependencies": {
         "@deskohub/test-email": "workspace:*",
+        "typescript": "npm:@typescript/typescript6@6.0.2",
+      },
+    },
+    "packages/workspace-ports": {
+      "name": "@deskohub/workspace-ports",
+      "version": "0.1.0",
+      "devDependencies": {
         "typescript": "npm:@typescript/typescript6@6.0.2",
       },
     },
@@ -1377,6 +1389,8 @@
     "@deskohub/workspace-email-body": ["@deskohub/workspace-email-body@workspace:packages/workspace-email-body"],
 
     "@deskohub/workspace-infrastructure": ["@deskohub/workspace-infrastructure@workspace:packages/workspace-infrastructure"],
+
+    "@deskohub/workspace-ports": ["@deskohub/workspace-ports@workspace:packages/workspace-ports"],
 
     "@deskohub/workspace-rpc": ["@deskohub/workspace-rpc@workspace:packages/workspace-rpc"],
 

@@ -46,14 +46,16 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
           if (!order) return { status: "unavailable" as const };
           const query = yield* ownedUnlimitedAutoRenewals(accountId, orderId);
           const [renewal] = yield* query;
-          if (!renewal) return { status: "unavailable" as const };
-          if (!renewal.cancelledAt && !renewal.prepaidSuccessorOrderId) {
+          // A replacement may have its own renewal. An old dialog cannot stop it.
+          if (!renewal || renewal.prepaidSuccessorOrderId)
+            return { status: "unavailable" as const };
+          if (!renewal.cancelledAt) {
             const cancelledAt = yield* currentInstant;
             const today = getCurrentWorkspaceDate(cancelledAt);
             if (Temporal.PlainDate.compare(renewal.nextRenewalOn, today) <= 0) {
               return { status: "unavailable" as const };
             }
-            yield* db
+            const [changed] = yield* db
               .update(authorizations)
               .set({ cancelledAt })
               .where(
@@ -61,7 +63,20 @@ const stopUnlimitedAutoRenewal = Effect.fn("stopUnlimitedAutoRenewal")(
                   eq(authorizations.paymentAttemptId, renewal.paymentAttemptId),
                   unlimitedRenewalIntentOpen
                 )
-              );
+              )
+              .returning({ paymentAttemptId: authorizations.paymentAttemptId });
+            if (!changed) {
+              // Settlement can replace the authorization while this update waits.
+              // Only a prior cancellation of this same intent is idempotent.
+              const [current] = yield* query;
+              if (
+                current?.paymentAttemptId === renewal.paymentAttemptId &&
+                current.cancelledAt &&
+                !current.prepaidSuccessorOrderId
+              )
+                return { status: "already-cancelled" as const };
+              return { status: "unavailable" as const };
+            }
             const end = Temporal.PlainDate.from(
               renewal.accessEndsOn ?? renewal.validUntil
             );

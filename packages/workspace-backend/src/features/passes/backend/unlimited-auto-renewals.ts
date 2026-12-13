@@ -72,6 +72,7 @@ export type UnlimitedAutoRenewal = {
   readonly reason?: UnlimitedAutoRenewalStopReason;
   readonly nextRenewalOn: PlainDate;
   readonly amount: Money;
+  readonly termsPath: string;
 };
 
 export type ActiveUnlimitedAutoRenewal = {
@@ -93,6 +94,7 @@ export const ownedUnlimitedAutoRenewals = Effect.fnUntraced(function* (
       paymentAttemptId: authorizations.paymentAttemptId,
       providerContractId: authorizations.providerContractId,
       latestCardOrderId: authorizations.latestCardOrderId,
+      termsPath: authorizations.termsPath,
       nextRenewalOn: authorizations.nextRenewalOn,
       amountValue: authorizations.amountValue,
       amountExponent: authorizations.amountExponent,
@@ -155,6 +157,7 @@ export const listUnlimitedAutoRenewals = Effect.fn("listUnlimitedAutoRenewals")(
               exponent: row.amountExponent,
               currency: row.currency,
             },
+            termsPath: row.termsPath,
           },
         ];
       })

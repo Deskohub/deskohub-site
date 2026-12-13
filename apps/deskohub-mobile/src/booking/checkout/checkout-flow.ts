@@ -164,6 +164,7 @@ export type CheckoutIntent = Extract<
       | "ClearCode"
       | "AcceptPrice"
       | "ToggleConsent"
+      | "SavedCardSelected"
       | "Pay"
       | "Retry"
       | "ReloadLegalDocuments";

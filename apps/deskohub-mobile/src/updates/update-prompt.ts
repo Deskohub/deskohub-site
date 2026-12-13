@@ -36,11 +36,13 @@ export const noUpdatePromptDismissals: UpdatePromptDismissals = {
 export const selectUpdatePrompt = ({
   nativeUpdate,
   readyUpdate,
+  runningUpdateId,
   runsEmbeddedUpdate,
   dismissals,
 }: {
   readonly nativeUpdate: NativeUpdateOffer | undefined;
   readonly readyUpdate: ReadyUpdate | undefined;
+  readonly runningUpdateId?: string | null;
   readonly runsEmbeddedUpdate: boolean;
   readonly dismissals: UpdatePromptDismissals;
 }): UpdatePrompt | undefined => {
@@ -58,7 +60,8 @@ export const selectUpdatePrompt = ({
       ? undefined
       : { kind: "roll-back" };
   }
-  return dismissals.updateIds.has(readyUpdate.updateId)
+  return runningUpdateId === readyUpdate.updateId ||
+    dismissals.updateIds.has(readyUpdate.updateId)
     ? undefined
     : { kind: "ota-update", updateId: readyUpdate.updateId };
 };
