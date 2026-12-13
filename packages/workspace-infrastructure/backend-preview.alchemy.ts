@@ -23,6 +23,7 @@ import {
   previewServiceProps,
   previewStage,
   previewStateBucket,
+  stackManagedTasksInvoker,
 } from "./src/preview/preview-services";
 import { verifyStackTarget } from "./src/stack-target";
 
@@ -73,12 +74,13 @@ export default Alchemy.Stack(
       });
       const invoker = target.cacheInvalidation.invokerEmail;
       // Paired invokers are granted outside this stack and survive cache removal.
-      if (!target.workerInvokers) {
+      const managedInvoker = stackManagedTasksInvoker(target);
+      if (managedInvoker) {
         yield* IAM.Member("PreviewCacheInvalidationInvoker", {
           kind: "run.service",
           name: services[0].name,
           role: "roles/run.invoker",
-          member: `serviceAccount:${invoker}`,
+          member: `serviceAccount:${managedInvoker}`,
         });
       }
       yield* IAM.Member("PreviewCloudTasksTokenCreator", {

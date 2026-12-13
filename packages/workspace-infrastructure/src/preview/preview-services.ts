@@ -156,6 +156,14 @@ export const PreviewTarget = Schema.Struct({
 }).check(consistentTaskInvoker);
 export type PreviewTarget = typeof PreviewTarget.Type;
 
+export const previewTasksInvoker = (target: typeof PreviewCandidate.Type) =>
+  target.workerInvokers?.tasks ?? target.cacheInvalidation?.invokerEmail;
+
+export const stackManagedTasksInvoker = (
+  target: typeof PreviewCandidate.Type
+) =>
+  target.workerInvokers ? undefined : target.cacheInvalidation?.invokerEmail;
+
 export const previewPilot = (pr: string) => `p${pr}`;
 
 const previewApiMaxInstances = 3;
@@ -327,9 +335,7 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
         { name: "WORKSPACE_TASKS_AUDIENCE", value: target.workerBaseOrigin },
         {
           name: "WORKSPACE_TASKS_INVOKER_EMAIL",
-          value:
-            target.workerInvokers?.tasks ??
-            target.cacheInvalidation?.invokerEmail,
+          value: previewTasksInvoker(target),
         },
       ]
     : []),

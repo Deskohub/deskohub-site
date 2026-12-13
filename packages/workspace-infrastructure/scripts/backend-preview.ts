@@ -17,6 +17,7 @@ import {
   previewSnapshotFence,
   requireOwnedServices,
   requirePreviewInvokerPolicy,
+  requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
   versionFromAppliedCandidate,
@@ -157,7 +158,8 @@ const cloudRunRead = async (path: string) => {
 };
 
 const checkPrivateServices = async (
-  invokers?: PreviewTarget["workerInvokers"]
+  target?: typeof PreviewCandidate.Type,
+  previous?: PreviewSnapshot
 ) => {
   await Promise.all(
     previewRoles.map(async (role) => {
@@ -170,7 +172,10 @@ const checkPrivateServices = async (
         PreviewInvokerPolicy,
         "Invalid preview invoker policy"
       )(await response.json());
-      requirePreviewInvokerPolicy(role, policy, invokers);
+      requirePreviewInvokerPolicy(role, policy, target?.workerInvokers);
+      if (role === "tasks-worker" && target && previous) {
+        requireTaskInvokerOwnership(previous, target, policy);
+      }
     })
   );
 };
@@ -478,7 +483,7 @@ const deploy = async (pilot: Pilot) => {
     workerBaseOrigin,
     ...optionalSettings,
   });
-  await checkPrivateServices(candidate.workerInvokers);
+  await checkPrivateServices(candidate, services);
   await checkTagCapacity();
   await checkPilotHead(pilot, "open");
   const databaseVersion =
@@ -494,7 +499,7 @@ const deploy = async (pilot: Pilot) => {
   });
   await checkPilotHead(pilot, "open");
   await applyStack("deploy", target);
-  await checkPrivateServices(target.workerInvokers);
+  await checkPrivateServices(target);
   const deployed = await readSnapshot();
   for (const role of previewRoles) {
     verifyPreviewRouting(role, deployed.get(role), target);

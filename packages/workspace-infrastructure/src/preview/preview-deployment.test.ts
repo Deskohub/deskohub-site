@@ -13,6 +13,7 @@ import {
   previewSnapshotFence,
   requireOwnedServices,
   requirePreviewInvokerPolicy,
+  requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
   versionFromAppliedCandidate,
@@ -24,6 +25,7 @@ import {
   PreviewTarget,
   previewDatabaseSecret,
   previewImageRepository,
+  previewInvokerOwnerLabel,
   previewProject,
   previewRevision,
   previewRoles,
@@ -33,6 +35,7 @@ import {
   previewStateBucket,
   previewTrafficTag,
   previewWorkerTag,
+  stackManagedTasksInvoker,
 } from "./preview-services";
 
 const originFor = (role: PreviewRole) =>
@@ -817,36 +820,73 @@ test("private preview services must admit the configured worker identity for the
   }
 });
 
-test("a new deployment cannot transfer the same task invoker grant between the stack and the operator", () => {
-  const previousCache = {
-    ...a,
-    cacheInvalidation: cacheTarget.cacheInvalidation,
-  };
-  const previousCombined = { ...previousCache, workerInvokers };
-  expect(() =>
-    versionFromAppliedCandidate(snapshot(previousCache), {
-      ...b,
-      workerInvokers,
-    })
-  ).toThrow("ownership");
-  expect(() =>
-    versionFromAppliedCandidate(snapshot(previousCombined), cacheTarget)
-  ).toThrow("ownership");
-  expect(
-    versionFromAppliedCandidate(snapshot(previousCombined), {
-      ...b,
-      workerInvokers,
-    })
-  ).toBeUndefined();
-  expect(
-    versionFromAppliedCandidate(snapshot(previousCache), {
-      ...b,
-      workerInvokers: {
-        ...workerInvokers,
-        tasks: sandboxServiceAccount("separate-tasks", previewProject),
+test("only cache-only deployments manage the tasks worker grant", () => {
+  expect(stackManagedTasksInvoker(cacheTarget)).toBe(workerInvokers.tasks);
+  for (const target of [
+    a,
+    { ...a, workerInvokers },
+    { ...cacheTarget, workerInvokers },
+  ]) {
+    expect(stackManagedTasksInvoker(target)).toBeUndefined();
+  }
+});
+
+test("operator and stack grants stay separate across intervening deployments", () => {
+  const policy = {
+    bindings: [
+      {
+        role: "roles/run.invoker",
+        members: [`serviceAccount:${workerInvokers.tasks}`],
       },
-    })
-  ).toBeUndefined();
+    ],
+  };
+  const combined = { ...cacheTarget, workerInvokers };
+  const different = {
+    ...cacheTarget,
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      invokerEmail: sandboxServiceAccount("separate-tasks", previewProject),
+    },
+  };
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(cacheTarget), combined, policy)
+  ).toThrow("ownership");
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(combined), cacheTarget, policy)
+  ).toThrow("ownership");
+  for (const previous of [a, different]) {
+    expect(() =>
+      requireTaskInvokerOwnership(snapshot(previous), cacheTarget, policy)
+    ).toThrow("adopt");
+    expect(() =>
+      requireTaskInvokerOwnership(snapshot(previous), cacheTarget, {})
+    ).not.toThrow();
+  }
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(cacheTarget), cacheTarget, policy)
+  ).not.toThrow();
+  expect(() =>
+    requireTaskInvokerOwnership(
+      snapshot(combined),
+      { ...b, workerInvokers },
+      policy
+    )
+  ).not.toThrow();
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(different), combined, policy)
+  ).not.toThrow();
+});
+
+test("readback rejects missing and unexpected operator ownership labels", () => {
+  for (const target of [cacheTarget, { ...cacheTarget, workerInvokers }]) {
+    const service = readback("tasks-worker", target);
+    const labels = { ...service.labels };
+    if (target.workerInvokers) delete labels[previewInvokerOwnerLabel];
+    else labels[previewInvokerOwnerLabel] = "operator";
+    expect(() =>
+      verifyPreviewRouting("tasks-worker", { ...service, labels }, target)
+    ).toThrow("converge");
+  }
 });
 
 test("retries cannot silently drop worker identities or leave scheduler settings on the API", () => {

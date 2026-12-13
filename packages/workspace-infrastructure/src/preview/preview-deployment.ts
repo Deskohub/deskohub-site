@@ -20,8 +20,10 @@ import {
   previewSeedRevision,
   previewServiceOrigin,
   previewTargetGeneration,
+  previewTasksInvoker,
   previewTrafficTag,
   previewWorkerTag,
+  stackManagedTasksInvoker,
 } from "./preview-services";
 
 export const PreviewInvokerPolicy = Schema.Struct({
@@ -35,6 +37,17 @@ export const PreviewInvokerPolicy = Schema.Struct({
     )
   ),
 });
+
+const hasInvokerGrant = (
+  policy: typeof PreviewInvokerPolicy.Type,
+  email: string
+) =>
+  policy.bindings?.some(
+    (binding) =>
+      binding.role === "roles/run.invoker" &&
+      binding.condition === undefined &&
+      binding.members.includes(`serviceAccount:${email}`)
+  );
 
 export const requirePreviewInvokerPolicy = (
   role: PreviewRole,
@@ -53,14 +66,7 @@ export const requirePreviewInvokerPolicy = (
   }
   if (!invokers || role === "api") return;
   const email = role === "tasks-worker" ? invokers.tasks : invokers.scheduler;
-  if (
-    !bindings.some(
-      (binding) =>
-        binding.role === "roles/run.invoker" &&
-        binding.condition === undefined &&
-        binding.members.includes(`serviceAccount:${email}`)
-    )
-  ) {
+  if (!hasInvokerGrant(policy, email)) {
     throw new Error(`Cannot confirm the approved ${role} preview invoker`);
   }
 };
@@ -208,8 +214,7 @@ const matchesPreviewWorkerSettings = (
   target: Candidate
 ) => {
   const env = environmentOf(service);
-  const tasks =
-    target.workerInvokers?.tasks ?? target.cacheInvalidation?.invokerEmail;
+  const tasks = previewTasksInvoker(target);
   const scheduler =
     role === "scheduler-worker" ? target.workerInvokers?.scheduler : undefined;
   const callback =
@@ -257,28 +262,40 @@ const matchesPreviewAuth = (
   );
 };
 
+// A pre-existing grant may belong to a prior operator deployment even if
+// the current generation has no invokers. Alchemy deletes members it adopts.
+export const requireTaskInvokerOwnership = (
+  services: PreviewSnapshot,
+  target: Candidate,
+  policy: typeof PreviewInvokerPolicy.Type
+) => {
+  const previous = services.get("tasks-worker");
+  const email = previewTasksInvoker(target);
+  if (!email) return;
+  const sameInvoker =
+    previous &&
+    environmentOf(previous).get("WORKSPACE_TASKS_INVOKER_EMAIL") === email;
+  const operatorOwned =
+    previous?.labels?.[previewInvokerOwnerLabel] === "operator";
+  if (sameInvoker && operatorOwned !== Boolean(target.workerInvokers)) {
+    throw new Error(
+      "Cannot change ownership of the same preview task invoker grant"
+    );
+  }
+  if (
+    !sameInvoker &&
+    stackManagedTasksInvoker(target) &&
+    hasInvokerGrant(policy, email)
+  ) {
+    throw new Error("Cannot adopt an existing preview task invoker grant");
+  }
+};
+
 /** Reuse a version from a partial apply or exact retry, and refuse drift. */
 export const versionFromAppliedCandidate = (
   services: PreviewSnapshot,
   target: Candidate
 ) => {
-  // Legacy cache-only deployments let Alchemy manage the Run binding.
-  // Removing that member revokes the grant even when the next deployment needs it.
-  const nextInvoker =
-    target.workerInvokers?.tasks ?? target.cacheInvalidation?.invokerEmail;
-  const previous = services.get("tasks-worker");
-  if (
-    previous &&
-    nextInvoker &&
-    environmentOf(previous).get("WORKSPACE_TASKS_INVOKER_EMAIL") ===
-      nextInvoker &&
-    (previous.labels?.[previewInvokerOwnerLabel] === "operator") !==
-      Boolean(target.workerInvokers)
-  ) {
-    throw new Error(
-      "Cannot change ownership of the same preview task invoker grant"
-    );
-  }
   const versions = new Set<string>();
   for (const [role, service] of services) {
     const environment = environmentOf(service);
