@@ -57,6 +57,7 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import {
   customerAccounts,
   entryPackGiftInvitations,
+  invoices,
   orders,
   passPurchases,
   paymentAttempts,
@@ -76,9 +77,15 @@ import {
   testSessionProfile,
 } from "@/features/account/backend/customer-authentication.test-utils";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { workspaceAccountingSupplier } from "@/features/accounting/accounting-document-snapshot";
+import {
+  accountingSnapshotKeyIdSchema,
+  workspaceAccountingSupplier,
+} from "@/features/accounting/accounting-document-snapshot";
 import { AccountingDocumentSnapshots } from "@/features/accounting/backend/accounting-document-snapshots";
+import { AccountingSnapshotKeyService } from "@/features/accounting/backend/accounting-snapshot-key.service";
+import { testAccountingStorage } from "@/features/accounting/backend/accounting-storage.test-utils";
 import { InvoiceRepository } from "@/features/accounting/backend/invoice.repository";
+import { InvoiceCancellationNotices } from "@/features/accounting/backend/invoice-cancellation-notices";
 import { InvoiceEmailDeliveryRepository } from "@/features/accounting/backend/invoice-email-delivery.repository";
 import { InvoiceEmailDeliveryService } from "@/features/accounting/backend/invoice-email-delivery.service";
 import { AccountingRecordUnavailable } from "@/features/accounting/backend/sealed-accounting-json";
@@ -2444,9 +2451,13 @@ for (const [result, year, customer] of [
   ["lost-hold", 2036, "901236"],
 ] as const) {
   it(
-    result === "lost-hold"
-      ? "refuses a scheduled charge when the first desk hold is lost during reservation"
-      : `reserves the same desk and reconciles an ambiguous scheduled payment as ${result} without resubmitting`,
+    {
+      paid: "reconciles an ambiguous scheduled payment once and delivers distinct business invoices across renewals",
+      failed:
+        "reconciles a failed scheduled payment without resubmitting or invoicing",
+      "lost-hold":
+        "refuses a scheduled charge when the first desk hold is lost during reservation",
+    }[result],
     async () => {
       const declined = result === "failed";
       const loseHold = result === "lost-hold";
@@ -2478,24 +2489,20 @@ for (const [result, year, customer] of [
       let settled = false;
       let amount = "";
       let currency = "";
-      const snapshots: Parameters<
-        typeof AccountingDocumentSnapshots.Service.recordPassPurchase
-      >[0]["snapshot"][] = [];
       let confirmations = 0;
-      let invoices = 0;
-      const accounting = Layer.mock(AccountingDocumentSnapshots, {
-        findPassPurchase: () =>
-          Effect.succeed(
-            snapshots[0] ?? {
-              product: { kind: "unlimited", tier: "reserved-desk" },
-              billing: { purpose: "business", invoice: "required" },
-            }
-          ),
-        recordPassPurchase: ({ snapshot }) =>
-          Effect.sync(() => {
-            snapshots.push(snapshot);
-          }),
-      });
+      let companyName = "New Company";
+      const invoiceMail: EmailMessage[] = [];
+      const key = {
+        id: accountingSnapshotKeyIdSchema.make("RENEWAL_TEST"),
+        secret: crypto.randomUUID(),
+      };
+      const accounting = testAccountingStorage(
+        suite.layer,
+        Layer.succeed(AccountingSnapshotKeyService, {
+          getActive: Effect.succeed(key),
+          getById: () => Effect.succeed(key),
+        })
+      );
       const gateway = Layer.mock(NexiService, {
         listCustomerContracts: () =>
           Effect.succeed([{ contractId, contractType: "MIT_SCHEDULED" }]),
@@ -2567,6 +2574,40 @@ for (const [result, year, customer] of [
               emailVerified: true,
             });
             const attempt = yield* recordAttempt(source.id, "paid", initial);
+            const snapshots = yield* AccountingDocumentSnapshots;
+            const repository = yield* InvoiceRepository;
+            const buyer = {
+              kind: "business",
+              legalName: "Original Company",
+              companyId: "12345679",
+              address: {
+                line1: "Original Street 1",
+                city: "Praha",
+                postalCode: "18000",
+                country: "CZ",
+              },
+            } as const;
+            yield* transaction(
+              snapshots.recordPassPurchase({
+                paymentAttemptId: attempt,
+                orderId: source.id,
+                dotyposCustomerId: scheduledCustomer,
+                locale: source.locale,
+                amount: price,
+                snapshot: {
+                  orderId: source.id,
+                  dotyposCustomerId: scheduledCustomer,
+                  locale: source.locale,
+                  supplier: workspaceAccountingSupplier,
+                  buyer,
+                  billing: { purpose: "business", invoice: "required", buyer },
+                  delivery: { email: testEmailAddress("original-buyer") },
+                  product: { kind: "unlimited", tier: "reserved-desk" },
+                  serviceDate: source.validFrom,
+                  quote: source.quote,
+                },
+              })
+            );
             yield* createUnlimitedPassHolds(source);
             yield* db
               .update(orders)
@@ -2623,8 +2664,14 @@ for (const [result, year, customer] of [
               Layer.mock(EmailServiceTag, {
                 send: (message) =>
                   Effect.sync(() => {
-                    messageContent = message.html ?? "";
-                    confirmations++;
+                    if (message.tags?.[0] === "workspace-invoice-customer")
+                      invoiceMail.push(message);
+                    else if (
+                      message.tags?.[0] !== "workspace-invoice-internal"
+                    ) {
+                      messageContent = message.html ?? "";
+                      confirmations++;
+                    }
                     return {
                       id: EmailDeliveryIdSchema.make(crypto.randomUUID()),
                       status: "sent" as const,
@@ -2638,20 +2685,22 @@ for (const [result, year, customer] of [
               now: declined ? now.add({ hours: 26 }) : now,
               limit: 10,
             }).pipe(Effect.provide(mail));
-            const handler = yield* makeEntryPackOrderPaymentHandler.pipe(
-              Effect.provide(
+            const delivery = InvoiceEmailDeliveryService.Default.pipe(
+              Layer.provideMerge(
                 Layer.mergeAll(
                   accounting,
                   mail,
-                  Layer.mock(InvoiceRepository, {
-                    issueEntryPack: () =>
-                      Effect.sync(() => {
-                        invoices++;
-                        return null;
-                      }),
-                  })
+                  InvoiceCancellationNotices.Default.pipe(
+                    Layer.provide(Layer.merge(accounting, mail))
+                  ),
+                  InvoiceEmailDeliveryRepository.Default.pipe(
+                    Layer.provide(suite.layer)
+                  )
                 )
               )
+            );
+            const handler = yield* makeEntryPackOrderPaymentHandler.pipe(
+              Effect.provide(delivery)
             );
             const run = (at = now, salesOpen = true) =>
               runScheduledUnlimitedRenewals({
@@ -2672,7 +2721,7 @@ for (const [result, year, customer] of [
                           phone: null,
                           billing: {
                             kind: "business",
-                            companyName: "New Company",
+                            companyName,
                             companyId: "12345679",
                             addressLine1: "New Street 1",
                             city: "Praha",
@@ -2706,9 +2755,9 @@ for (const [result, year, customer] of [
               );
             yield* run();
             expect(submitted).toHaveLength(0);
-            const remind = (daysBefore: number, open = true) =>
+            const remind = (daysBefore: number, open = true, renewal = now) =>
               runUnlimitedAutoRenewalReminders({
-                now: now.subtract({ hours: 24 * daysBefore }),
+                now: renewal.subtract({ hours: 24 * daysBefore }),
                 limit: 10,
               }).pipe(
                 Effect.provide(
@@ -2732,25 +2781,39 @@ for (const [result, year, customer] of [
                 firstHold && provider.reservations.get(firstHold)?.status
               ).toBe("CANCELLED");
               expect(submitted).toHaveLength(0);
-              expect(snapshots).toHaveLength(0);
+              expect(
+                yield* db
+                  .select({ id: paymentAttempts.id })
+                  .from(paymentAttempts)
+                  .innerJoin(
+                    passPurchases,
+                    eq(paymentAttempts.orderId, passPurchases.id)
+                  )
+                  .where(eq(passPurchases.renewsPassId, source.id))
+              ).toHaveLength(0);
               return;
             }
             yield* run(now.add({ hours: 1 }));
             expect(submitted).toHaveLength(1);
             expect(reads).toEqual([submitted[0], submitted[0]]);
             expect(chargedContracts).toEqual([contractId]);
-            expect(snapshots).toMatchObject([
-              {
-                buyer: { legalName: "New Company" },
-                serviceDate: source.validUntil,
-                quote: { discounts: [] },
-              },
-            ]);
             const [successor] = yield* db
               .select()
               .from(passPurchases)
               .where(eq(passPurchases.renewsPassId, source.id));
             if (!successor) throw new Error("Missing renewal order");
+            const firstAttempt = (yield* readState(successor.id)).order
+              ?.activePaymentAttemptId;
+            if (!firstAttempt) throw new Error("Missing scheduled attempt");
+            const firstSnapshot =
+              yield* snapshots.findPassPurchase(firstAttempt);
+            expect(firstSnapshot).toMatchObject({
+              buyer: { legalName: "New Company" },
+              serviceDate: source.validUntil,
+              quote: { discounts: [] },
+            });
+            // The profile changes after the first charge starts, before Nexi confirms it.
+            companyName = "Updated Company";
             const days = yield* readUnlimitedPassDays(successor.id);
             expect(days).toHaveLength(30);
             expect(days.every((day) => day.passDayTableId === tableId)).toBe(
@@ -2777,24 +2840,96 @@ for (const [result, year, customer] of [
             if (declined) {
               expect(messageContent).toContain("/en-US/passes/unlimited");
               expect(messageContent).not.toContain("?renew=");
-              expect(invoices).toBe(0);
+              expect(invoiceMail).toHaveLength(0);
+              expect(
+                yield* db
+                  .select({ id: invoices.id })
+                  .from(invoices)
+                  .where(eq(invoices.paymentAttemptId, firstAttempt))
+              ).toHaveLength(0);
               expect(
                 (yield* listUnlimitedAutoRenewals(accountId)).get(source.id)
                   ?.status
               ).toBe("cancelled");
               return;
             }
-            expect(invoices).toBe(1);
+            expect(invoiceMail).toHaveLength(1);
             expect(
               (yield* listUnlimitedAutoRenewals(accountId)).get(successor.id)
             ).toMatchObject({
               status: "pending",
               nextRenewalOn: successor.validUntil,
             });
+            const readInvoice = (paymentAttemptId: typeof attempt) =>
+              Effect.gen(function* () {
+                const rows = yield* db
+                  .select({ id: invoices.id })
+                  .from(invoices)
+                  .where(eq(invoices.paymentAttemptId, paymentAttemptId));
+                expect(rows).toHaveLength(1);
+                if (!rows[0]) throw new Error("Missing invoice row");
+                const invoice = yield* repository.findById(rows[0].id);
+                if (!invoice) throw new Error("Missing renewal invoice");
+                expect(
+                  invoiceMail.filter(
+                    (message) => message.metadata?.invoiceId === invoice.id
+                  )
+                ).toHaveLength(1);
+                return invoice.document;
+              });
+            const firstInvoice = yield* readInvoice(firstAttempt);
+            expect(firstInvoice).toMatchObject({
+              orderId: successor.id,
+              serviceDate: source.validUntil,
+              buyer: { legalName: "New Company" },
+            });
+            renewalPreviewEnabled.mockReturnValue(true);
+            const next = now.add({ hours: 30 * 24 });
+            yield* TestClock.setTime(
+              next.subtract({ hours: 7 * 24 }).epochMilliseconds
+            );
+            expect((yield* remind(7, true, next)).sent).toBe(1);
+            yield* TestClock.setTime(next.epochMilliseconds);
+            yield* run(next);
+            yield* run(next.add({ hours: 1 }));
+            expect(submitted).toHaveLength(2);
+            const [second] = yield* db
+              .select()
+              .from(passPurchases)
+              .where(eq(passPurchases.renewsPassId, successor.id));
+            if (!second) throw new Error("Missing second renewal");
+            const secondAttempt = (yield* readState(second.id)).order
+              ?.activePaymentAttemptId;
+            if (!secondAttempt) throw new Error("Missing second attempt");
+            expect(
+              yield* snapshots.findPassPurchase(secondAttempt)
+            ).toMatchObject({
+              buyer: { legalName: "Updated Company" },
+              serviceDate: successor.validUntil,
+            });
+            expect(yield* readInvoice(secondAttempt)).toMatchObject({
+              orderId: second.id,
+              serviceDate: successor.validUntil,
+              buyer: { legalName: "Updated Company" },
+            });
+            expect(yield* snapshots.findPassPurchase(firstAttempt)).toEqual(
+              firstSnapshot
+            );
+            expect(yield* readInvoice(firstAttempt)).toEqual(firstInvoice);
+            expect(invoiceMail).toHaveLength(2);
+            for (const message of invoiceMail) {
+              expect(message.to).toMatchObject({
+                email: testEmailAddress(`delivered+scheduled-renewal-${year}`),
+              });
+              expect(message.attachments?.[0]?.contentType).toBe(
+                "application/pdf"
+              );
+            }
           }).pipe(
             Effect.provide(
-              Layer.merge(
+              Layer.mergeAll(
                 servicesFor(loseHold ? racingProvider : provider.service),
+                accounting,
                 TestClock.layer()
               )
             )
