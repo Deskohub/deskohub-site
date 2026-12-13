@@ -89,7 +89,6 @@ describe("CoworkTeamTableCta", () => {
     expect(html).toContain(
       "flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium leading-tight text-navy-blue/75"
     );
-    expect(html).toContain("h-auto w-14 shrink-0 sm:w-20");
   });
 
   test("labels 1-seat, 3-seat, and Czech seat lists and omits the date query param", () => {

@@ -7,7 +7,7 @@ import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservat
 import { useQuery } from "@tanstack/react-query";
 import { Option } from "effect";
 import Image from "next/image";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
 import { type Locale, m } from "@/features/i18n";
@@ -91,15 +91,21 @@ const tableAdvertisedPrice = {
     getReservationAdvertisedTotal(quote.payment),
 };
 
-function TeamTableIllustration() {
+function TeamTableParty({ children }: { readonly children: ReactNode }) {
   return (
-    <Image
-      alt=""
-      src={teamTableArtwork}
-      width={176}
-      height={132}
-      className="mx-auto h-auto w-44 max-w-full"
-    />
+    <div className="@container">
+      <div className="grid items-start gap-2 @min-[48rem]:grid-cols-[38%_minmax(0,1fr)] @min-[48rem]:gap-8">
+        <Image
+          alt=""
+          src={teamTableArtwork}
+          width={448}
+          height={336}
+          sizes="(min-width: 1200px) 416px, (min-width: 832px) 38vw, min(88vw, 352px)"
+          className="mx-auto -mt-4 h-auto w-full max-w-88 @min-[48rem]:mt-4 @min-[48rem]:max-w-none"
+        />
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -369,37 +375,38 @@ export function TableReservationForm({
           ],
         }}
       >
-        <TeamTableIllustration />
-        <FormField
-          control={form.control}
-          name="people"
-          render={({ field, fieldState }) => (
-            <FormItem data-table-reservation-form="">
-              <TablePeopleField
-                contact={email ? { name, email } : undefined}
-                error={fieldState.error?.message}
-                labelId={peopleLabelId}
-                locale={locale}
-                onChange={(nextPeople) => {
-                  const nextSeats = getTableBookingPeopleSeats(nextPeople);
-                  field.onChange(nextPeople);
-                  if (nextSeats !== seats) {
-                    form.setValue("seats", nextSeats);
-                    form.setValue("startTime", "");
-                    form.setValue("endTime", "");
-                  }
-                }}
-                people={field.value}
-                seatCapacity={maxCapacity}
-                visitorErrors={field.value.visitors.map(
-                  (_, index) =>
-                    form.getFieldState(`people.visitors.${index}.email`).error
-                      ?.message
-                )}
-              />
-            </FormItem>
-          )}
-        />
+        <TeamTableParty>
+          <FormField
+            control={form.control}
+            name="people"
+            render={({ field, fieldState }) => (
+              <FormItem data-table-reservation-form="">
+                <TablePeopleField
+                  contact={email ? { name, email } : undefined}
+                  error={fieldState.error?.message}
+                  labelId={peopleLabelId}
+                  locale={locale}
+                  onChange={(nextPeople) => {
+                    const nextSeats = getTableBookingPeopleSeats(nextPeople);
+                    field.onChange(nextPeople);
+                    if (nextSeats !== seats) {
+                      form.setValue("seats", nextSeats);
+                      form.setValue("startTime", "");
+                      form.setValue("endTime", "");
+                    }
+                  }}
+                  people={field.value}
+                  seatCapacity={maxCapacity}
+                  visitorErrors={field.value.visitors.map(
+                    (_, index) =>
+                      form.getFieldState(`people.visitors.${index}.email`).error
+                        ?.message
+                  )}
+                />
+              </FormItem>
+            )}
+          />
+        </TeamTableParty>
 
         {priorDateUnavailable && !startTime && (
           <p className="text-sm text-navy-blue/72">
@@ -562,8 +569,9 @@ export function TableReservationFormFallback({
     <ReservationFormFallback
       label={m.reservationAvailabilityLoading({}, { locale })}
     >
-      <TeamTableIllustration />
-      <ReservationSkeletonField />
+      <TeamTableParty>
+        <ReservationSkeletonField />
+      </TeamTableParty>
       <div className="grid gap-4 sm:grid-cols-3">
         <ReservationSkeletonField />
         <ReservationSkeletonField />

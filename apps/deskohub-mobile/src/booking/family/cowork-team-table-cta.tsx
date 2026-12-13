@@ -1,6 +1,6 @@
 import { formatDisjunctiveList } from "@deskohub/i18n";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
-import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
@@ -8,7 +8,7 @@ import { formatMoney } from "../../i18n/money-format";
 import { Icon, iconHiddenProps } from "../../ui/icon";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
-import { spaceDrawings } from "../ui/space-illustration";
+import { TeamTableIllustration } from "../ui/space-illustration";
 import type { TeamTableOfferSummary } from "./team-table-offerings";
 
 function ChairIcon({
@@ -97,13 +97,8 @@ export function CoworkTeamTableCta({
       style={({ pressed }) => [styles.strip, pressed && styles.stripPressed]}
       testID="cowork-team-table-cta"
     >
+      <TeamTableIllustration placement="offer" />
       <View style={styles.leading}>
-        <Image
-          aria-hidden
-          source={spaceDrawings.table.source}
-          resizeMode="contain"
-          style={styles.artwork}
-        />
         <View style={styles.copy}>
           <Text variant="label" tone="default">
             {heading}
@@ -123,13 +118,12 @@ export function CoworkTeamTableCta({
             </Text>
           </View>
         </View>
-      </View>
-
-      <View style={styles.pill}>
-        <Text variant="caption" tone="inverse" style={styles.pillText}>
-          {actionLabel}
-        </Text>
-        <Icon icon={ArrowRight} size={14} color={color.surface} />
+        <View style={styles.pill}>
+          <Text variant="caption" tone="inverse" style={styles.pillText}>
+            {actionLabel}
+          </Text>
+          <Icon icon={ArrowRight} size={14} color={color.surface} />
+        </View>
       </View>
     </Pressable>
   );
@@ -140,11 +134,9 @@ const styles = StyleSheet.create({
     marginTop: space.md,
     minHeight: touchTarget,
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "space-between",
     gap: space.sm,
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.sm,
     paddingVertical: space.sm,
     borderRadius: radius.group,
     borderWidth: 1,
@@ -154,13 +146,13 @@ const styles = StyleSheet.create({
   stripPressed: {
     opacity: 0.9,
   },
-  artwork: { width: 56, height: 42 },
   leading: {
     flexDirection: "row",
     alignItems: "center",
     gap: space.sm,
-    flexShrink: 1,
-    minWidth: 160,
+    flex: 1,
+    flexWrap: "wrap",
+    justifyContent: "space-between",
   },
   copy: {
     flexShrink: 1,
@@ -185,9 +177,10 @@ const styles = StyleSheet.create({
     paddingVertical: space.xs,
     borderRadius: radius.pill,
     backgroundColor: color.action,
-    flexShrink: 0,
+    maxWidth: "100%",
   },
   pillText: {
+    flexShrink: 1,
     fontWeight: "600",
   },
 });
