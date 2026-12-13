@@ -324,7 +324,7 @@ describe("Find space cards", () => {
     ).toBe(false);
   });
 
-  test("uses a table icon card and opens Team Table on the selected date", () => {
+  test("shows the Team Table illustration and opens Team Table on the selected date", () => {
     const onOpenTeamTable = mock((_date: PragueDate) => undefined);
     const tree = render(undefined, teamTable, onOpenTeamTable);
     const table = findAll(tree, "Pressable").find(
@@ -335,7 +335,9 @@ describe("Find space cards", () => {
     if (table === undefined) throw new Error("Missing Team Table");
     (table.props.onPress as () => void)();
     expect(onOpenTeamTable).toHaveBeenCalledWith(today);
-    expect(findAll(table, "Image")).toHaveLength(0);
+    expect(findAll(table, "Image")[0]?.props.source).toBe(
+      require("../../../assets/images/booking/team-table.webp")
+    );
   });
 });
 

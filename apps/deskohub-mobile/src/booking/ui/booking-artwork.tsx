@@ -1,6 +1,4 @@
-import Users from "lucide-react-native/icons/users";
 import { Image, StyleSheet, View } from "react-native";
-import { Icon } from "../../ui/icon";
 import { color, radius } from "../../ui/tokens";
 import { tierArtwork } from "../family/cowork-tier-cards";
 import type { BookingSelection } from "../selection/booking-selection";
@@ -22,12 +20,6 @@ function ProductDrawing({
 }: {
   readonly selection: BookingSelection;
 }) {
-  if (selection.family === "table")
-    return (
-      <View style={styles.center}>
-        <Icon icon={Users} size={30} color={color.navy} />
-      </View>
-    );
   if (selection.family === "cowork")
     return (
       <Image
@@ -46,7 +38,6 @@ function ProductDrawing({
   );
 }
 const styles = StyleSheet.create({
-  center: { alignItems: "center" },
   frame: {
     width: 72,
     height: 60,

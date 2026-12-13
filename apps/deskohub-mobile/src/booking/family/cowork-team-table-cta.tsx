@@ -1,72 +1,15 @@
 import { formatDisjunctiveList } from "@deskohub/i18n";
 import ArrowRight from "lucide-react-native/icons/arrow-right";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
-import Svg, { Path, Rect } from "react-native-svg";
+import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import { Icon, iconHiddenProps } from "../../ui/icon";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
+import { spaceDrawings } from "../ui/space-illustration";
 import type { TeamTableOfferSummary } from "./team-table-offerings";
-
-export function PhysicalTableIcon({
-  size,
-  stroke,
-}: {
-  readonly size: number;
-  readonly stroke: string;
-}) {
-  return (
-    <Svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      {...iconHiddenProps(Platform.OS)}
-    >
-      <Rect
-        x="2"
-        y="7"
-        width="20"
-        height="3.5"
-        rx="1"
-        stroke={stroke}
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M4 10.5V19"
-        stroke={stroke}
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M20 10.5V19"
-        stroke={stroke}
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M7.5 10.5V16"
-        stroke={stroke}
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M16.5 10.5V16"
-        stroke={stroke}
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
 
 function ChairIcon({
   size,
@@ -155,7 +98,12 @@ export function CoworkTeamTableCta({
       testID="cowork-team-table-cta"
     >
       <View style={styles.leading}>
-        <PhysicalTableIcon size={32} stroke={color.action} />
+        <Image
+          aria-hidden
+          source={spaceDrawings.table.source}
+          resizeMode="contain"
+          style={styles.artwork}
+        />
         <View style={styles.copy}>
           <Text variant="label" tone="default">
             {heading}
@@ -206,6 +154,7 @@ const styles = StyleSheet.create({
   stripPressed: {
     opacity: 0.9,
   },
+  artwork: { width: 56, height: 42 },
   leading: {
     flexDirection: "row",
     alignItems: "center",

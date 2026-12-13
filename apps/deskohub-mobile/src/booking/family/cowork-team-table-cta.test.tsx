@@ -90,7 +90,7 @@ describe("CoworkTeamTableCta", () => {
     );
 
     const serialized = JSON.stringify(button);
-    expect(serialized).toContain('"size":32,"stroke":"#b83b06"');
+    expect(serialized).toContain("team-table.webp");
     expect(serialized).toContain('"size":14,"stroke":"#b83b06"');
     expect(serialized).toContain('"gap":0');
     expect(serialized).toContain('"alignItems":"baseline"');
