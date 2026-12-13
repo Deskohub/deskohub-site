@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { DotyposUncertain } from "@deskohub/dotypos";
 import { Effect, Layer } from "effect";
 import { SqlError } from "effect/sql";
 import { NoReviewAccounts } from "@/features/review-accounts/backend/review-accounts.repository.mock";
@@ -53,6 +54,7 @@ const makeLayers = (fakes: {
   readonly emailMatch?: ExactEmailCustomerMatch;
   /** How many link writes fail before they succeed. */
   readonly claimFailures?: number;
+  readonly loseCreateResponse?: boolean;
 }) => {
   // The section records its lock and recheck events into the same list, so
   // each step's order relative to the lock is observable.
@@ -76,6 +78,8 @@ const makeLayers = (fakes: {
             fakes.accountState === "deletion-requested" ? new Date() : null,
         };
 
+  let pending: { id: string; customerId: string | null } | null = null;
+  let providerMarker: string | undefined;
   const links = Layer.mock(CustomerAccountLinkRepository, {
     findActivityState: () => {
       calls.push("deletion-state");
@@ -85,7 +89,14 @@ const makeLayers = (fakes: {
       calls.push("find-link");
       return Effect.succeed(fakes.link ?? null);
     },
-    claim: (_accountId, customerId) => {
+    pending: () => Effect.succeed(pending),
+    reserve: (_, intent) => {
+      pending = intent;
+      return Effect.succeed(true);
+    },
+    hasPendingProvisioning: () => Effect.succeed(false),
+    claim: (_accountId, customerId, _referral, id) => {
+      if (pending) expect(pending).toEqual({ id, customerId });
       calls.push("claim");
       if (remainingClaimFailures > 0) {
         remainingClaimFailures -= 1;
@@ -99,6 +110,7 @@ const makeLayers = (fakes: {
           })
         );
       }
+      pending = null;
       claimedCustomerIds.push(customerId);
       return Effect.succeed(
         fakes.claimResult === "claimed"
@@ -122,6 +134,7 @@ const makeLayers = (fakes: {
           : ({
               kind: "matched",
               state: "active",
+              provisioningIds: providerMarker ? [providerMarker] : [],
               customerId: fakes.createdCustomerId ?? "60111",
             } as const)
       );
@@ -140,9 +153,19 @@ const makeLayers = (fakes: {
       updatePayloads.push(profile);
       return Effect.void;
     },
-    createCustomerProfile: (input) => {
+    createCustomerProfile: (input, id) => {
+      expect(pending).toEqual({ id, customerId: null });
+      providerMarker = id;
       calls.push("create-profile");
       createInputs.push(input);
+      if (fakes.loseCreateResponse) {
+        return Effect.fail(
+          new DotyposUncertain({
+            operation: "createCustomer",
+            reason: "timeout",
+          })
+        );
+      }
       return Effect.succeed({
         customerId: fakes.createdCustomerId ?? "60111",
         profile: fakes.createdProfile ?? createdProfile,
@@ -456,32 +479,39 @@ describe("CustomerProfileService", () => {
     }
   );
 
-  test("a retry after the link write failed links the customer the first attempt created", async () => {
-    const layers = makeLayers({ createdCustomerId: "60999", claimFailures: 1 });
-    const create = () =>
-      Effect.runPromise(
-        Effect.gen(function* () {
-          const service = yield* CustomerProfileService;
-          return yield* service.create(account.accountId, {
-            firstName: "Nova",
-          });
-        }).pipe(Effect.provide(layers.service), Effect.result)
-      );
+  test.each(["failed claim", "lost create response"])(
+    "a retry after a %s links the customer the first attempt created",
+    async (failure) => {
+      const layers = makeLayers({
+        createdCustomerId: "60999",
+        claimFailures: failure === "failed claim" ? 1 : 0,
+        loseCreateResponse: failure === "lost create response",
+      });
+      const create = () =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const service = yield* CustomerProfileService;
+            return yield* service.create(account.accountId, {
+              firstName: "Nova",
+            });
+          }).pipe(Effect.provide(layers.service), Effect.result)
+        );
 
-    expect(await create()).toMatchObject({
-      _tag: "Failure",
-      failure: { reason: "unavailable" },
-    });
-    expect(await create()).toMatchObject({
-      _tag: "Success",
-      success: {
-        account: { accountId: account.accountId, dotyposCustomerId: "60999" },
-        created: true,
-      },
-    });
-    expect(layers.createInputs).toHaveLength(1);
-    expect(layers.claimedCustomerIds).toEqual(["60999"]);
-  });
+      expect(await create()).toMatchObject({
+        _tag: "Failure",
+        failure: { reason: "unavailable" },
+      });
+      expect(await create()).toMatchObject({
+        _tag: "Success",
+        success: {
+          account: { accountId: account.accountId, dotyposCustomerId: "60999" },
+          created: true,
+        },
+      });
+      expect(layers.createInputs).toHaveLength(1);
+      expect(layers.claimedCustomerIds).toEqual(["60999"]);
+    }
+  );
 
   test.each(["ambiguous", "unusable"] as const)(
     "returns the %s support state without creating a customer",

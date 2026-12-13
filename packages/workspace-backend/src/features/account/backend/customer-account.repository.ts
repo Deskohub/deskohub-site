@@ -12,12 +12,11 @@ import { cancelOpenUnlimitedAutoRenewalsForAccount } from "../../passes/backend/
 import { removeSavedCardsForAccount } from "./saved-card/saved-card-contract.repository";
 
 /**
- * Marks the live accounts whose login is gone deleted and frees their
- * Dotypos customers, as an account deletion does, once they are a day old at
+ * Marks live accounts whose login is gone and that have no pending provider
+ * provisioning, freeing their Dotypos customers once they are a day old at
  * `now`. A sign-up commits its account before Better Auth inserts the login,
- * so a younger one may still be signing up, and an account deletion marks
- * the account before it deletes the login, so only an interrupted sign-up or
- * deletion leaves one behind. Returns how many it marked.
+ * and account deletion keeps the identity while a provider write is pending.
+ * Returns how many it marked.
  */
 export const tombstoneOrphanedAccounts = Effect.fn(function* (
   db: WorkspaceDatabaseClient,
@@ -25,10 +24,16 @@ export const tombstoneOrphanedAccounts = Effect.fn(function* (
 ) {
   const rows = yield* db
     .update(customerAccounts)
-    .set({ deletedAt: sql`now()`, dotyposCustomerId: null })
+    .set({
+      deletedAt: sql`now()`,
+      dotyposCustomerId: null,
+      provisioningId: null,
+      pendingDotyposCustomerId: null,
+    })
     .where(
       and(
         isNull(customerAccounts.deletedAt),
+        isNull(customerAccounts.provisioningId),
         lt(customerAccounts.createdAt, sql`${now} - interval '1 day'`),
         notExists(
           db
@@ -80,6 +85,8 @@ export class CustomerAccountRepository extends Context.Service<
                   set: {
                     deletedAt: sql`coalesce(${customerAccounts.deletedAt}, excluded.deleted_at)`,
                     dotyposCustomerId: null,
+                    provisioningId: null,
+                    pendingDotyposCustomerId: null,
                   },
                 });
               yield* cancelOpenUnlimitedAutoRenewalsForAccount(

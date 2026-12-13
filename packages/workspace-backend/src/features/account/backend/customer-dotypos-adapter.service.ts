@@ -1,5 +1,6 @@
 import {
   customerLifecycle,
+  customerProvisioningIds,
   type DotyposConditionalWriteFailure,
   type DotyposCustomer,
   type DotyposCustomerId,
@@ -7,6 +8,7 @@ import {
   type DotyposCustomerWriteRecord,
   DotyposService,
   type FindCustomerResult,
+  hasCustomerProvisioningMarker,
 } from "@deskohub/dotypos";
 import type {
   CustomerProfile,
@@ -15,6 +17,7 @@ import type {
 import { Context, Data, Effect, Layer, Option, Schedule } from "effect";
 import { WorkspaceDotyposLayer } from "../../../shared/backend/config/dotypos.config";
 import { MissingDotyposId } from "../../../shared/backend/missing-dotypos-id";
+import type { PendingProvisioning } from "./customer-account-link.repository";
 
 /** A profile update or reactivation addressed a Dotypos customer that does not exist. */
 class DotyposCustomerMissing extends Data.TaggedError(
@@ -23,7 +26,16 @@ class DotyposCustomerMissing extends Data.TaggedError(
   readonly customerId: DotyposCustomerId;
 }> {}
 
+class CustomerCreationRefused extends Data.TaggedError(
+  "CustomerCreationRefused"
+) {}
+class CustomerProvisioningUnresolved extends Data.TaggedError(
+  "CustomerProvisioningUnresolved"
+) {}
+
 export type DotyposCustomerError =
+  | CustomerProvisioningUnresolved
+  | CustomerCreationRefused
   | DotyposConditionalWriteFailure
   | MissingDotyposId
   | DotyposCustomerMissing;
@@ -40,6 +52,7 @@ export type ExactEmailCustomerMatch =
       readonly kind: "matched";
       readonly state: "active" | "expired";
       readonly customerId: DotyposCustomerId;
+      readonly provisioningIds?: readonly string[];
     };
 
 /**
@@ -65,6 +78,11 @@ type ExactEmailCustomerRowMatch =
 type CreatedCustomerProfile = {
   readonly customerId: DotyposCustomerId;
   readonly profile: CustomerProfile;
+};
+
+const provisioningEvidence = (customer: DotyposCustomer) => {
+  const provisioningIds = customerProvisioningIds(customer);
+  return provisioningIds.length ? { provisioningIds } : {};
 };
 
 const nonEmpty = (value: string | null | undefined): string | null => {
@@ -195,10 +213,20 @@ interface ICustomerDotyposAdapter {
   readonly readCustomerProfile: (
     customerId: DotyposCustomerId
   ) => Effect.Effect<CustomerProfile | null, DotyposCustomerError>;
-  readonly createCustomerProfile: (input: {
-    readonly email: string;
-    readonly profile: CustomerProfileSave;
-  }) => Effect.Effect<CreatedCustomerProfile, DotyposCustomerError>;
+  readonly createCustomerProfile: (
+    input: {
+      readonly email: string;
+      readonly profile: CustomerProfileSave;
+    },
+    provisioningId: string
+  ) => Effect.Effect<CreatedCustomerProfile, DotyposCustomerError>;
+  readonly deletionTarget: (
+    email: string,
+    intent: PendingProvisioning
+  ) => Effect.Effect<
+    { readonly customerId: DotyposCustomerId; readonly active: boolean },
+    DotyposCustomerError
+  >;
   readonly updateCustomerProfile: (
     customerId: DotyposCustomerId,
     profile: CustomerProfileSave
@@ -208,7 +236,8 @@ interface ICustomerDotyposAdapter {
     customerId: DotyposCustomerId
   ) => Effect.Effect<Option.Option<DotyposCustomer>, DotyposCustomerError>;
   readonly reactivateCustomer: (
-    customerId: DotyposCustomerId
+    customerId: DotyposCustomerId,
+    provisioningId: string
   ) => Effect.Effect<void, DotyposCustomerError>;
 }
 
@@ -236,6 +265,7 @@ export class CustomerDotyposAdapter extends Context.Service<
                   kind: "matched",
                   state: match.state,
                   customerId: match.customerId,
+                  ...provisioningEvidence(match.customer),
                 }
               : match;
           }
@@ -252,13 +282,27 @@ export class CustomerDotyposAdapter extends Context.Service<
 
       const createCustomerProfile = Effect.fn(
         "CustomerDotyposAdapter.createCustomerProfile"
-      )(function* (input: {
-        readonly email: string;
-        readonly profile: CustomerProfileSave;
-      }) {
-        const customer = yield* dotypos.createCustomer(
-          toCustomerDetails(input)
-        );
+      )(function* (
+        input: {
+          readonly email: string;
+          readonly profile: CustomerProfileSave;
+        },
+        provisioningId: string
+      ) {
+        const customer = yield* dotypos
+          .createCustomer(toCustomerDetails(input), provisioningId)
+          .pipe(
+            Effect.mapError((failure) =>
+              // An empty success array also lacks an ID and may hide a
+              // committed POST. Only clear intent on definitive refusal.
+              (failure._tag === "DotyposRejected" &&
+                failure.reason !== "invalid-response") ||
+              (failure._tag === "DotyposUnavailable" &&
+                failure.reason !== "empty-response")
+                ? new CustomerCreationRefused()
+                : failure
+            )
+          );
         if (customer.id) {
           return {
             customerId: customer.id,
@@ -270,7 +314,11 @@ export class CustomerDotyposAdapter extends Context.Service<
           findExactEmailCustomer(input.email),
           classifyExactEmailResult
         );
-        if (reread.kind === "matched") {
+        if (
+          reread.kind === "matched" &&
+          reread.state === "active" &&
+          hasCustomerProvisioningMarker(reread.customer, provisioningId)
+        ) {
           return {
             customerId: reread.customerId,
             profile: toCustomerProfile(reread.customer),
@@ -327,18 +375,68 @@ export class CustomerDotyposAdapter extends Context.Service<
 
       const expireCustomer = Effect.fn("CustomerDotyposAdapter.expireCustomer")(
         (customerId: DotyposCustomerId) =>
-          refreshOnceOnVersionConflict(() => dotypos.expireCustomer(customerId))
+          refreshOnceOnVersionConflict(() =>
+            dotypos.expireCustomer(customerId)
+          ).pipe(
+            Effect.tap((result) =>
+              Option.isSome(result) &&
+              (result.value.id !== customerId ||
+                customerLifecycle(result.value, new Date()) === "active")
+                ? Effect.fail(new CustomerProvisioningUnresolved())
+                : Effect.void
+            )
+          )
       );
 
       const reactivateCustomer = Effect.fn(
         "CustomerDotyposAdapter.reactivateCustomer"
-      )((customerId: DotyposCustomerId) =>
-        refreshOnceOnVersionConflict(() =>
-          dotypos.reactivateCustomer(customerId)
-        ).pipe(Effect.flatMap(requireExisting(customerId)))
+      )(function* (customerId: DotyposCustomerId, provisioningId: string) {
+        const result = yield* refreshOnceOnVersionConflict(() =>
+          dotypos.reactivateCustomer(customerId, provisioningId)
+        );
+        if (Option.isNone(result))
+          return yield* new DotyposCustomerMissing({ customerId });
+        const customer = result.value;
+        if (
+          customer.id !== customerId ||
+          customer.deleted ||
+          customer.expireDate != null ||
+          !hasCustomerProvisioningMarker(customer, provisioningId)
+        ) {
+          return yield* new CustomerProvisioningUnresolved();
+        }
+      });
+
+      // Email only narrows the search after a lost POST. The write's unique
+      // marker proves attribution, even when other customers share the email.
+      const deletionTarget = Effect.fn("CustomerDotyposAdapter.deletionTarget")(
+        function* (email: string, intent: PendingProvisioning) {
+          let customer: DotyposCustomer | null;
+          if (intent.customerId) {
+            customer = yield* readCustomer(intent.customerId);
+            if (!customer)
+              return { customerId: intent.customerId, active: false };
+            if (customer.id !== intent.customerId)
+              return yield* new CustomerProvisioningUnresolved();
+          } else {
+            const result = yield* findExactEmailCustomer(email);
+            const matches = result.matches.filter((row) =>
+              hasCustomerProvisioningMarker(row, intent.id)
+            );
+            if (matches.length !== 1 || !matches[0])
+              return yield* new CustomerProvisioningUnresolved();
+            customer = matches[0];
+          }
+          const active = customerLifecycle(customer, new Date()) === "active";
+          if (active && !hasCustomerProvisioningMarker(customer, intent.id)) {
+            return yield* new CustomerProvisioningUnresolved();
+          }
+          return { customerId: customer.id, active };
+        }
       );
 
       return {
+        deletionTarget,
         classifyExactEmailCustomers,
         createCustomerProfile,
         expireCustomer,

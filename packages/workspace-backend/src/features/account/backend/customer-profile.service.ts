@@ -21,7 +21,10 @@ import {
   HeldCustomerAccount,
 } from "./customer-account-sections";
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
-import { resolveHeldCustomerAccountLink } from "./held-customer-account-link";
+import {
+  customerAccountLinkSteps,
+  resolveHeldCustomerAccountLink,
+} from "./held-customer-account-link";
 
 const readLinkedProfile = (
   dotypos: CustomerDotyposAdapter["Service"],
@@ -79,13 +82,11 @@ export class CustomerProfileService extends Context.Service<
       const sections = yield* CustomerAccountSections;
       const dotypos = yield* CustomerDotyposAdapter;
       const reviewAccounts = yield* ReviewAccounts;
-      const heldResolution = {
-        findLink: links.find,
-        isReviewAccount: reviewAccounts.isReviewAccount,
-        classify: dotypos.classifyExactEmailCustomers,
-        claimLink: links.claim,
-        reactivate: dotypos.reactivateCustomer,
-      };
+      const heldResolution = customerAccountLinkSteps(
+        links,
+        dotypos,
+        reviewAccounts.isReviewAccount
+      );
 
       const load = Effect.fn("CustomerProfileService.load")(
         (account: LinkedCustomerAccount) =>
@@ -146,16 +147,42 @@ export class CustomerProfileService extends Context.Service<
             } satisfies CustomerProfileCreation;
           }
 
+          const provisioningId = crypto.randomUUID();
+          const reserve = (customerId: DotyposCustomerId | null) =>
+            links.reserve(accountId, { id: provisioningId, customerId }).pipe(
+              Effect.mapError(mapCustomerAccountFailure("account-link.claim")),
+              Effect.flatMap((reserved) =>
+                reserved
+                  ? Effect.void
+                  : Effect.fail(
+                      customerAccountUnavailable("account-link.claim")
+                    )
+              )
+            );
+          yield* reserve(null);
           const created = yield* dotypos
-            .createCustomerProfile({ email, profile: input })
+            .createCustomerProfile({ email, profile: input }, provisioningId)
             .pipe(
+              Effect.tapError((failure) =>
+                failure._tag === "CustomerCreationRefused"
+                  ? links.cancelCreate(accountId, provisioningId)
+                  : Effect.void
+              ),
               Effect.mapError(
                 mapCustomerAccountFailure("dotypos.customer-lookup")
               )
             );
 
+          // Commit the reservation separately so a failed claim transaction
+          // (including referral or outbox writes) cannot lose the known ID.
+          yield* reserve(created.customerId);
           const claimed = yield* links
-            .claim(accountId, created.customerId, signupReferral)
+            .claim(
+              accountId,
+              created.customerId,
+              signupReferral,
+              provisioningId
+            )
             .pipe(
               Effect.mapError(mapCustomerAccountFailure("account-link.claim"))
             );

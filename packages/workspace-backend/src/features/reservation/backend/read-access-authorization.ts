@@ -15,7 +15,10 @@ import { requireAccountActivity } from "../../account/backend/customer-account-a
 import { CustomerAccountLinkRepository } from "../../account/backend/customer-account-link.repository";
 import { CustomerAccountSections } from "../../account/backend/customer-account-sections";
 import { CustomerDotyposAdapter } from "../../account/backend/customer-dotypos-adapter.service";
-import { resolveHeldCustomerAccountLink } from "../../account/backend/held-customer-account-link";
+import {
+  customerAccountLinkSteps,
+  resolveHeldCustomerAccountLink,
+} from "../../account/backend/held-customer-account-link";
 import { ReservationInviteeEmailKeys } from "../../reservation-invitees/backend/reservation-invitee-email-keys.service";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import { openReservationAccessCookie } from "./reservation-access-cookie";
@@ -54,17 +57,14 @@ export const makeReservationAccessAuthorization = Effect.gen(function* () {
     return yield* sections
       .withActiveAccount(
         accountId,
-        resolveHeldCustomerAccountLink({
-          findLink: links.find,
-          isReviewAccount: (id) =>
+        resolveHeldCustomerAccountLink(
+          customerAccountLinkSteps(links, dotypos, (id) =>
             // An existing link wins. Without one, guard before querying Dotypos.
             marker === "unreadable"
               ? Effect.succeed(true)
-              : reviews.isReviewAccount(id),
-          classify: dotypos.classifyExactEmailCustomers,
-          claimLink: links.claim,
-          reactivate: dotypos.reactivateCustomer,
-        })
+              : reviews.isReviewAccount(id)
+          )
+        )
       )
       .pipe(
         Effect.flatMap(({ account }) =>

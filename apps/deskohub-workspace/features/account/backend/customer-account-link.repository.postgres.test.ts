@@ -3,6 +3,8 @@ import { testEmailAddress } from "@deskohub/test-email";
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, test } from "bun:test";
+import { tombstoneOrphanedAccounts } from "@deskohub/workspace-backend/features/account/backend/customer-account.repository";
+import { sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -124,6 +126,167 @@ describe.skipIf(!testDatabase)(
       ).toHaveLength(1);
       expect(await accountDotyposCustomerId(account)).toBe(dotyposCustomerId);
       expect(await accountCreatedEvents(account)).toHaveLength(1);
+    });
+
+    test("reserves, binds, and promotes only the matching provisioning intent", async () => {
+      const layer = makeRepositoryLayer();
+      const account = customerAccountIdSchema.make(uniqueId());
+      const rival = customerAccountIdSchema.make(uniqueId());
+      const customerId = uniqueDotyposId();
+      const intentId = uniqueId();
+      await insertAuthUser(account, testEmailAddress(`provision-${account}`));
+      await insertAuthUser(rival, testEmailAddress(`provision-${rival}`));
+
+      const outcome = await Effect.runPromise(
+        Effect.gen(function* () {
+          const links = yield* CustomerAccountLinkRepository;
+          const started = yield* links.reserve(account, {
+            id: intentId,
+            customerId: null,
+          });
+          const unresolved = yield* links.pending(account);
+          const hasIntent = yield* links.hasPendingProvisioning([intentId]);
+          const bypass = yield* links.claim(account, customerId);
+          const bound = yield* links.reserve(account, {
+            id: intentId,
+            customerId,
+          });
+          const foundWhilePending = yield* links.find(account);
+          const rivalClaim = yield* links.claim(rival, customerId);
+          const repeated = yield* links.reserve(account, {
+            id: intentId,
+            customerId,
+          });
+          const differentCustomer = yield* links.reserve(account, {
+            id: intentId,
+            customerId: uniqueDotyposId(),
+          });
+          const rivalReservation = yield* links.reserve(rival, {
+            id: uniqueId(),
+            customerId,
+          });
+          const wrongIntent = yield* links.claim(
+            account,
+            customerId,
+            undefined,
+            uniqueId()
+          );
+          const promoted = yield* links.claim(
+            account,
+            customerId,
+            undefined,
+            intentId
+          );
+          const rivalAfterLive = yield* links.reserve(rival, {
+            id: uniqueId(),
+            customerId,
+          });
+          return {
+            started,
+            unresolved,
+            foundWhilePending,
+            rivalClaim,
+            hasIntent,
+            bypass,
+            bound,
+            repeated,
+            differentCustomer,
+            rivalReservation,
+            wrongIntent,
+            promoted,
+            rivalAfterLive,
+            pendingAfterPromotion: yield* links.pending(account),
+            hasIntentAfterPromotion: yield* links.hasPendingProvisioning([
+              intentId,
+            ]),
+          };
+        }).pipe(Effect.provide(layer))
+      );
+
+      expect(outcome).toEqual({
+        started: true,
+        unresolved: { id: intentId, customerId: null },
+        foundWhilePending: null,
+        rivalClaim: { kind: "claimed" },
+        hasIntent: true,
+        bypass: { kind: "claimed" },
+        bound: true,
+        repeated: true,
+        differentCustomer: false,
+        rivalReservation: false,
+        wrongIntent: { kind: "claimed" },
+        promoted: { kind: "linked", customerId, created: true },
+        rivalAfterLive: false,
+        pendingAfterPromotion: null,
+        hasIntentAfterPromotion: false,
+      });
+      expect(await accountDotyposCustomerId(account)).toBe(customerId);
+      expect(await accountDotyposCustomerId(rival)).toBeNull();
+    });
+
+    test("cancels only the matching unresolved create intent", async () => {
+      const account = customerAccountIdSchema.make(uniqueId());
+      const intentId = uniqueId();
+      const customerId = uniqueDotyposId();
+      await insertAuthUser(account, testEmailAddress(`cancel-${account}`));
+
+      const states = await Effect.runPromise(
+        Effect.gen(function* () {
+          const links = yield* CustomerAccountLinkRepository;
+          yield* links.reserve(account, { id: intentId, customerId: null });
+          yield* links.cancelCreate(account, uniqueId());
+          const afterWrongIntent = yield* links.pending(account);
+          yield* links.reserve(account, { id: intentId, customerId });
+          yield* links.cancelCreate(account, intentId);
+          const afterKnownCustomer = yield* links.pending(account);
+          return { afterWrongIntent, afterKnownCustomer };
+        }).pipe(Effect.provide(makeRepositoryLayer()))
+      );
+
+      expect(states).toEqual({
+        afterWrongIntent: { id: intentId, customerId: null },
+        afterKnownCustomer: { id: intentId, customerId },
+      });
+    });
+
+    test("tombstoning clears unresolved provisioning state", async () => {
+      const account = customerAccountIdSchema.make(uniqueId());
+      await insertAuthUser(account, testEmailAddress(`tombstone-${account}`));
+
+      const pending = await Effect.runPromise(
+        Effect.gen(function* () {
+          const links = yield* CustomerAccountLinkRepository;
+          const accounts = yield* CustomerAccountRepository;
+          yield* links.reserve(account, { id: uniqueId(), customerId: null });
+          const before = yield* links.pending(account);
+          yield* accounts.tombstone(account, Temporal.Now.instant());
+          return { before, after: yield* links.pending(account) };
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              makeRepositoryLayer(),
+              CustomerAccountRepository.Default.pipe(
+                Layer.provide(database().layer)
+              )
+            )
+          )
+        )
+      );
+
+      expect(pending.before?.customerId).toBeNull();
+      expect(pending.after).toBeNull();
+      const { rows } = await database().pool.query<{
+        provisioning_id: string | null;
+        pending_dotypos_customer_id: string | null;
+      }>(
+        `select provisioning_id, pending_dotypos_customer_id
+          from customer_accounts where id = $1`,
+        [account]
+      );
+      expect(rows[0]).toEqual({
+        provisioning_id: null,
+        pending_dotypos_customer_id: null,
+      });
     });
 
     test("exposes the activity state and stops it once the auth account row is gone", async () => {
@@ -401,6 +564,60 @@ describe.skipIf(!testDatabase)(
       });
       expect(await accountDotyposCustomerId(deleted)).toBeNull();
       expect(await accountDotyposCustomerId(claimant)).toBe(dotyposCustomerId);
+    });
+    test("orphan sweeping skips accounts with pending provisioning", async () => {
+      const pendingAccount = customerAccountIdSchema.make(uniqueId());
+      const ordinaryAccount = customerAccountIdSchema.make(uniqueId());
+      const intentId = uniqueId();
+      const customerId = uniqueDotyposId();
+      await insertAuthUser(
+        pendingAccount,
+        testEmailAddress(`orphan-pending-${pendingAccount}`)
+      );
+      await insertAuthUser(
+        ordinaryAccount,
+        testEmailAddress(`orphan-empty-${ordinaryAccount}`)
+      );
+      await database().pool.query(
+        `update customer_accounts
+          set created_at = now() - interval '2 days'
+          where id = any($1::text[])`,
+        [[pendingAccount, ordinaryAccount]]
+      );
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const links = yield* CustomerAccountLinkRepository;
+          yield* links.reserve(pendingAccount, { id: intentId, customerId });
+        }).pipe(Effect.provide(makeRepositoryLayer()))
+      );
+      await database().pool.query(
+        `delete from auth."user" where id = any($1::text[])`,
+        [[pendingAccount, ordinaryAccount]]
+      );
+
+      const swept = await Effect.runPromise(
+        tombstoneOrphanedAccounts(database().db, sql`now()`)
+      );
+      const { rows } = await database().pool.query<{
+        id: string;
+        deleted_at: string | null;
+        provisioning_id: string | null;
+        pending_dotypos_customer_id: string | null;
+      }>(
+        `select id, deleted_at, provisioning_id, pending_dotypos_customer_id
+          from customer_accounts where id = any($1::text[])`,
+        [[pendingAccount, ordinaryAccount]]
+      );
+      const pendingRow = rows.find((row) => row.id === pendingAccount);
+      const ordinaryRow = rows.find((row) => row.id === ordinaryAccount);
+
+      expect(swept).toBe(1);
+      expect(pendingRow?.deleted_at).toBeNull();
+      expect(pendingRow?.provisioning_id).toBe(intentId);
+      expect(pendingRow?.pending_dotypos_customer_id).toBe(customerId);
+      expect(ordinaryRow?.deleted_at).not.toBeNull();
+      expect(ordinaryRow?.provisioning_id).toBeNull();
+      expect(ordinaryRow?.pending_dotypos_customer_id).toBeNull();
     });
   }
 );

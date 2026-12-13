@@ -25,6 +25,7 @@ import {
 import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
 import {
   type CustomerAccountLinkResolution,
+  customerAccountLinkSteps,
   resolveHeldCustomerAccountLink,
 } from "./held-customer-account-link";
 import { requireVerifiedIdentity } from "./verified-account-identity";
@@ -330,13 +331,13 @@ const standingOver = <E, R>(
           Effect.flatMap((adapter) =>
             sections.withActiveAccount(
               accountId,
-              resolveHeldCustomerAccountLink({
-                findLink: links.find,
-                isReviewAccount: reviewAccounts.isReviewAccount,
-                classify: adapter.classifyExactEmailCustomers,
-                claimLink: links.claim,
-                reactivate: adapter.reactivateCustomer,
-              }),
+              resolveHeldCustomerAccountLink(
+                customerAccountLinkSteps(
+                  links,
+                  adapter,
+                  reviewAccounts.isReviewAccount
+                )
+              ),
               { recheck: "session" }
             )
           )

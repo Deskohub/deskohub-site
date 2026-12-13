@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Option, Schema } from "effect";
+import { hasCustomerProvisioningMarker } from "../customer-provisioning-marker";
 import {
   type DotyposReadFailure,
   DotyposRejected,
@@ -609,6 +610,40 @@ describe("makeInMemoryDotypos customer writes", () => {
     expect(
       Option.map(reactivated, (read) => customerLifecycle(read, new Date()))
     ).toEqual(Option.some("active"));
+  });
+
+  test("marks only a previously expired customer during provisioning", async () => {
+    const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
+    const { service } = makeInMemoryDotypos({
+      customers: [
+        customer("expired-customer", {
+          expireDate: "1900-01-01T00:00:00.000Z",
+          internalNote: "Staff note",
+        }),
+        customer("active-customer", { internalNote: "Active note" }),
+      ],
+    });
+    const expiredId = customerId("expired-customer");
+    const activeId = customerId("active-customer");
+
+    const reactivated = await run(
+      service.reactivateCustomer(expiredId, provisioningId)
+    );
+    const active = await run(
+      service.reactivateCustomer(activeId, provisioningId)
+    );
+
+    expect(Option.isSome(reactivated)).toBe(true);
+    expect(Option.isSome(active)).toBe(true);
+    if (!Option.isSome(reactivated) || !Option.isSome(active)) return;
+    expect(reactivated.value.internalNote).toBe(
+      "Staff note\nDeskohub Workspace provisioning ID: 018f4f2a-7b6c-7abc-8def-0123456789ab"
+    );
+    expect(
+      hasCustomerProvisioningMarker(reactivated.value, provisioningId)
+    ).toBe(true);
+    expect(active.value.internalNote).toBe("Active note");
+    expect(active.value.versionDate).toBeUndefined();
   });
 
   test("answers a missing customer as production does", async () => {

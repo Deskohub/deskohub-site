@@ -1,7 +1,8 @@
 import type { DotyposCustomer, DotyposCustomerId } from "@deskohub/dotypos";
-import type {
-  CustomerAccountAccessError,
-  CustomerAccountId,
+import {
+  type CustomerAccountAccessError,
+  type CustomerAccountId,
+  customerAccountUnavailable,
 } from "@deskohub/workspace-domain/features/account/customer-account";
 import { Context, Data, Effect, Layer, Match, Option } from "effect";
 import { catchRecoverableCause } from "../../../shared/recoverable-cause";
@@ -83,6 +84,9 @@ export type CustomerAccountDeletionDependencies = {
     accountId: CustomerAccountId,
     requestedAt: Date
   ) => Effect.Effect<void, CustomerAccountLinkError>;
+  readonly pending: CustomerAccountLinkRepository["Service"]["pending"];
+  readonly reserve: CustomerAccountLinkRepository["Service"]["reserve"];
+  readonly deletionTarget: CustomerDotyposAdapter["Service"]["deletionTarget"];
   readonly findLink: (
     accountId: CustomerAccountId
   ) => Effect.Effect<DotyposCustomerId | null, CustomerAccountLinkError>;
@@ -162,8 +166,26 @@ export const expireLinkedDotyposProfile = (
           yield* dependencies.markDeletionRequested(accountId, new Date());
 
           const linkedCustomerId = yield* dependencies.findLink(accountId);
-          if (linkedCustomerId) {
-            yield* dependencies.expireCustomer(linkedCustomerId).pipe(
+          let expirationTarget = linkedCustomerId;
+          if (!linkedCustomerId) {
+            const intent = yield* dependencies.pending(accountId);
+            if (intent) {
+              const { email } = yield* HeldCustomerAccount;
+              const target = yield* dependencies.deletionTarget(email, intent);
+              if (
+                !intent.customerId &&
+                !(yield* dependencies.reserve(accountId, {
+                  id: intent.id,
+                  customerId: target.customerId,
+                }))
+              ) {
+                return yield* customerAccountUnavailable("account-link.claim");
+              }
+              if (target.active) expirationTarget = target.customerId;
+            }
+          }
+          if (expirationTarget) {
+            yield* dependencies.expireCustomer(expirationTarget).pipe(
               Effect.tap(
                 Option.match({
                   onNone: () =>
@@ -251,6 +273,9 @@ export class CustomerAccountDeletionService extends Context.Service<
         isReviewAccount: reviewAccounts.isReviewAccount,
         markDeletionRequested: links.markDeletionRequested,
         findLink: links.find,
+        pending: links.pending,
+        reserve: links.reserve,
+        deletionTarget: dotypos.deletionTarget,
         expireCustomer: dotypos.expireCustomer,
         prepareSavedCardsDeletion: savedCards.prepareDeletion,
         deactivateSavedCards: savedCards.deactivateAllForDeletion,

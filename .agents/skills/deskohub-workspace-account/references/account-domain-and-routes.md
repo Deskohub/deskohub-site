@@ -107,12 +107,20 @@
   account the enclosing section holds:
   1. An existing durable link wins.
   2. One unique active exact-email Dotypos profile gets linked.
-  3. One unique expired profile is reactivated first and only then claimed, so
-     a failed reactivation leaves the link unreserved and retryable.
+  3. Reserve a unique expired profile before reactivating it. Only a
+     confirmed activation promotes the reservation to a link.
   4. No match requires profile completion; create the Dotypos profile only
      after the customer completes it.
   5. Ambiguous, deleted, unusable, or already-claimed profiles return the
      common support state.
+- Before a create or reactivation, persist a random provisioning UUID under
+  the account lock. The Dotypos write includes that UUID on its own line in
+  the internal note. A reactivation preserves the note from the expired
+  version it patches. Skip the PATCH if the marker would exceed the
+  [1,000-character limit](https://docs.api.dotypos.com/entity/customer/).
+  A create reserves its ID as soon as it is known.
+  Reconcile pending work before retry. A matching email alone cannot prove
+  a lost write. Do not send another create on an inconclusive search.
 - Claim links through database uniqueness and conflict rereads, so same-account
   races converge and a customer claimed by another account is rejected. Only
   the call that inserted a link reports `created`. A signup referral passed to
@@ -122,8 +130,9 @@
 - Profile creation (`CustomerProfileService.create`, in its own `active`
   account section, reused when an enclosing section holds the account) reruns
   the held resolution steps (`resolveHeldCustomerAccountLink`) and creates only on
-  `not-found`. Because the created customer carries the verified email, a retry
-  after a failed link write links that customer instead of creating another.
+  `not-found`. After a failed link write the retry verifies the marker on
+  the exact-email match and checks the reserved ID before linking. An empty
+  response to a create leaves the intent in place.
 
 ## Authentication supply
 
@@ -193,7 +202,10 @@ glossary defines the customer account, reservation author, and tombstone.
 - `public.customer_accounts` stores the account's id, which is the Better Auth
   user id (`CustomerAccountId`), its own Dotypos customer
   (`dotypos_customer_id`, unique, null until the profile is completed), its
-  creation instant, `deleted_at`, and `legacy`. It holds no personal data.
+  creation instant, `deleted_at`, and `legacy`. While provisioning, the
+  row holds `provisioning_id` and, once known, `pending_dotypos_customer_id`.
+  Pending IDs share uniqueness with live links but confer no linked access.
+  Promotion or tombstoning clears the intent and reservation.
   `legacy` marks the existing customers #764's backfill gave silent logins;
   they never count as new accounts (see the domain skill's email-campaigns
   reference). Nothing sets it any more, so new rows take the default `false`.
@@ -206,7 +218,7 @@ glossary defines the customer account, reservation author, and tombstone.
 - Better Auth can't run that hook and the login insert in one transaction
   (its magic-link `createUser` isn't transaction-wrapped), so a failed insert
   leaves an account without a login. The daily auth cleanup cron tombstones
-  live accounts whose login is gone once they are a day old
+  live accounts without pending provisioning whose login is gone once they are a day old
   (`tombstoneOrphanedAccounts`). Account deletion tombstones the account
   before it deletes the login, so the sweep only catches interrupted flows.
 - `CustomerAccountLinkRepository.claim` links the account to its customer on
@@ -545,7 +557,11 @@ Better Auth's public delete endpoint is the only identity-deletion path:
    2. persists the `deletionRequestedAt` marker in its own transaction;
    3. expires the linked Dotypos profile with a fresh ETag, refreshing once
       on a genuine version conflict; a missing profile counts as done, and an
-      uncertain expiration fails so deletion stays retryable;
+      uncertain expiration fails so deletion stays retryable. For an unlinked
+      account, reconcile pending provisioning first. Bind a lost create by
+      its unique marker and expire only proven active targets. A known missing,
+      deleted or expired target needs no write. Unresolved evidence keeps the
+      marker and login for retry. Leave historical unlinked records alone.
    4. deactivates the account's saved-card contracts at Nexi and re-lists
       them (`SavedCardService.deactivateAllForDeletion`); a contract still
       listed fails `unavailable`;

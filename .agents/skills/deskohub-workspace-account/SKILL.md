@@ -19,7 +19,7 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
   phone, and personal or business billing) and live reservation facts.
 - Workspace stores only the durable customer account in
   `public.customer_accounts` (id, the opaque id of its own Dotypos customer,
-  and deletion instant; see
+  temporary opaque provisioning intent and reserved customer ID, and deletion instant; see
   [durable customer account](references/account-domain-and-routes.md#durable-customer-account)). Never
   copy profile or auth data anywhere else. The one exception is an administrator account actor: records an
   administrator writes keep the account's login-email snapshot as provenance

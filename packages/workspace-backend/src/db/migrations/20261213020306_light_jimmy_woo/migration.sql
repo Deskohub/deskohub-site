@@ -1,0 +1,9 @@
+ALTER TABLE "customer_accounts" ADD COLUMN "provisioning_id" uuid;--> statement-breakpoint
+ALTER TABLE "customer_accounts" ADD COLUMN "pending_dotypos_customer_id" text;--> statement-breakpoint
+CREATE UNIQUE INDEX "customer_accounts_provisioning_customer_unique_idx" ON "customer_accounts" (coalesce("pending_dotypos_customer_id", "dotypos_customer_id"));--> statement-breakpoint
+CREATE UNIQUE INDEX "customer_accounts_provisioning_id_unique_idx" ON "customer_accounts" ("provisioning_id") WHERE "provisioning_id" is not null;--> statement-breakpoint
+ALTER TABLE "customer_accounts" ADD CONSTRAINT "customer_accounts_single_dotypos_customer_check" CHECK ("dotypos_customer_id" is null or ("pending_dotypos_customer_id" is null and "provisioning_id" is null));--> statement-breakpoint
+ALTER TABLE "customer_accounts" ADD CONSTRAINT "customer_accounts_pending_needs_provisioning_check" CHECK ("pending_dotypos_customer_id" is null or "provisioning_id" is not null);--> statement-breakpoint
+ALTER TABLE "customer_accounts" ADD CONSTRAINT "customer_accounts_pending_dotypos_customer_check" CHECK ("pending_dotypos_customer_id" is null or btrim("pending_dotypos_customer_id") <> '');--> statement-breakpoint
+ALTER TABLE "customer_accounts" ADD CONSTRAINT "customer_accounts_tombstone_without_provisioning_check" CHECK ("deleted_at" is null or ("dotypos_customer_id" is null and "pending_dotypos_customer_id" is null and "provisioning_id" is null));--> statement-breakpoint
+ALTER TABLE "customer_accounts" ADD CONSTRAINT "customer_accounts_review_without_provisioning_check" CHECK (not "review" or ("pending_dotypos_customer_id" is null and "provisioning_id" is null));
