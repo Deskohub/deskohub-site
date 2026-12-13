@@ -60,8 +60,8 @@ describe("startTabOf", () => {
     expect(startTabOf(Option.none())).toBe("book");
   });
 
-  test("an upcoming or running reservation opens Reservations", () => {
-    expect(startTabOf(saved([row("upcoming")]))).toBe("reservations");
+  test("an upcoming or running reservation opens Today", () => {
+    expect(startTabOf(saved([row("upcoming")]))).toBe("today");
     expect(
       startTabOf(
         saved([
@@ -71,9 +71,9 @@ describe("startTabOf", () => {
           }),
         ])
       )
-    ).toBe("reservations");
+    ).toBe("today");
     for (const status of ["pending", "requires-attention"] as const) {
-      expect(startTabOf(saved([row(status, { status })]))).toBe("reservations");
+      expect(startTabOf(saved([row(status, { status })]))).toBe("today");
     }
   });
 
@@ -97,7 +97,7 @@ describe("startTabOf", () => {
       startTabOf(
         saved([row("cancelled", { status: "cancelled" }), row("upcoming")])
       )
-    ).toBe("reservations");
+    ).toBe("today");
   });
 });
 
@@ -116,7 +116,7 @@ describe("decideStartTab", () => {
         return yield* Fiber.join(fiber);
       })
     );
-    expect(tab).toBe("reservations");
+    expect(tab).toBe("today");
   });
 
   test("a read still running after the budget opens Book, and its late answer is dropped", async () => {
@@ -173,7 +173,7 @@ describe("startTabAtom", () => {
     expect(workspace.calls).toEqual([]);
   });
 
-  test("an upcoming reservation saved on the last visit opens Reservations", async () => {
+  test("an upcoming reservation saved on the last visit opens Today", async () => {
     const { registry, device, cacheKey } = setup();
     device.storage.set(
       cacheKey,
@@ -192,7 +192,7 @@ describe("startTabAtom", () => {
       })
     );
     const result = await settle(registry, startTabAtom);
-    expect(result).toEqual(chosen("reservations"));
+    expect(result).toEqual(chosen("today"));
   });
 
   test("is decided once per account: a list saved later doesn't move it", async () => {

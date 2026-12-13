@@ -8,7 +8,7 @@ import { Array as Arr, DateTime, Option } from "effect";
 import type { AppLocale } from "../../i18n/app-locale";
 import { formatInstant, parseInstant } from "../../i18n/date-time-format";
 import { m } from "../../i18n/messages";
-import { opensReservationStatus } from "../account-gating";
+import { offersAccessCode, opensReservationStatus } from "../account-gating";
 import type { TicketBadgeKind } from "./booking-ticket-model";
 import {
   bookingDateRange,
@@ -37,6 +37,7 @@ import type {
  * keeps, never today's PIN.
  */
 export type ReservationListRow = SavedReservation & {
+  readonly reviewSandbox?: CustomerReservationSummary["reviewSandbox"];
   readonly todayAccess?: CustomerReservationAccess;
   /** A fresh row's withdrawal entry point; saved rows never keep it. */
   readonly withdrawal?: CustomerReservationSummary["withdrawal"];
@@ -174,6 +175,8 @@ export const reservationRowView = (
 
 /** What the next booking's ticket shows under its stub line. */
 export type NextAccess =
+  /** A status-only booking, or saved data without access eligibility. */
+  | { readonly _tag: "Unavailable" }
   /** Today's PIN, shown on the ticket. */
   | { readonly _tag: "Pin"; readonly code: string; readonly until: string }
   /** The PIN waits on its screen. */
@@ -195,7 +198,8 @@ export interface NextReservationView {
 export const nextReservationView = (
   row: ReservationListRow,
   now: DateTime.DateTime,
-  locale: AppLocale
+  locale: AppLocale,
+  { fresh }: { readonly fresh: boolean }
 ): NextReservationView => {
   const start = instantOf(row.startsAt);
   const end = instantOf(row.endsAt);
@@ -213,6 +217,9 @@ export const nextReservationView = (
     );
   const access = (): NextAccess => {
     if (badge !== "confirmed") return { _tag: "AfterPayment" };
+    // Saved summaries omit the other party and sandbox marker.
+    if (!fresh || !offersAccessCode(row) || row.party?.kind === "booked-for")
+      return { _tag: "Unavailable" };
     if (row.todayAccess !== undefined) {
       return {
         _tag: "Pin",

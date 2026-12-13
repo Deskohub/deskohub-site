@@ -16,7 +16,7 @@ import { AvailableWidthContext, useViewport } from "../../src/ui/viewport";
 
 /**
  * The signed-in app over the signed-in account's own data registry: the
- * `/` start-tab redirect, the Account, Book and Reservations tabs, and
+ * `/` start-tab redirect, the four main tabs, and
  * booking a space (`book/`) and a reservation's access PIN
  * (`reservations/`) stacked above them so they stay out of the tab bar.
  * The Stack registers routes it doesn't declare, so `index`, `book/` and

@@ -30,7 +30,7 @@ import {
   useFocusedFieldScroll,
 } from "./focused-field-scroll";
 import { LoadingIndicator } from "./loading-indicator";
-import { color, radius, shadow, space, tabBarRaisedOverhang } from "./tokens";
+import { color, radius, shadow, space } from "./tokens";
 import { type ContentWidth, useContentColumn, useViewport } from "./viewport";
 
 /**
@@ -131,7 +131,7 @@ export const stickyFooterPinned = ({
 
 /**
  * A group whose `footer` ends it, and sticks above the bottom of its
- * `ScrollScreen` (clear of the tab bar's raised circle) while the group
+ * `ScrollScreen` while the group
  * runs on below it; at the group's end the footer rests in place. The
  * pinned copy takes `pinnedStyle`. Assistive technology and keyboard focus
  * reach only the copy in sight (see `useIsHiddenStickyCopy`). `onObstruction`
@@ -447,9 +447,8 @@ function useStickyFooterHost(
   const [pinned, setPinned] = useState<ReadonlyMap<string, PinnedFooter>>(
     () => new Map()
   );
-  // Clear of the tab bar's raised circle; with no tab bar, of the safe area.
-  const pinBottom =
-    (isWide ? insets.bottom : tabBarRaisedOverhang) + pinnedFooterGap;
+  // The bottom bar already includes the safe area on phones.
+  const pinBottom = (isWide ? insets.bottom : 0) + pinnedFooterGap;
   const notify = useCallback((change: "scroll" | "layout") => {
     for (const listener of listeners.current) listener(change);
   }, []);
@@ -546,8 +545,7 @@ const styles = StyleSheet.create({
   },
   content: {
     gap: space.md,
-    // The last control ends clear of the tab bar's raised circle.
-    paddingBottom: space.xxl + tabBarRaisedOverhang,
+    paddingBottom: space.xxl,
     paddingTop: space.sm,
   },
   overlapping: { paddingTop: 0 },

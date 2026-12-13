@@ -178,7 +178,6 @@ export function DangerZoneScreen() {
               flow={flow}
               confirmation={confirmationInFooter ? undefined : confirmation}
               locale={locale}
-              isWide={isWide}
             />
           )}
         </AsyncView>
@@ -251,13 +250,11 @@ function DeleteScreenContent({
   flow,
   confirmation,
   locale,
-  isWide,
 }: {
   readonly account: CustomerAccountState;
   readonly flow: DeletionFlow;
   readonly confirmation?: ReactNode;
   readonly locale: AppLocale;
-  readonly isWide: boolean;
 }) {
   return Match.value(deleteScreenView(account, flow)).pipe(
     Match.discriminatorsExhaustive("kind")({
@@ -292,17 +289,20 @@ function DeleteScreenContent({
       ),
       consequences: () => (
         <View style={styles.content}>
-          <View style={[styles.head, isWide && styles.inlineHead]}>
-            <DangerDisc inline={isWide} />
-            <View style={[styles.headCopy, isWide && styles.inlineHeadCopy]}>
-              <Text variant="titleLarge" role="heading">
-                {m.danger_title({}, { locale })}
-              </Text>
-              <Text variant="body" tone="muted">
-                {m.danger_consequences_lead({}, { locale })}
-              </Text>
-            </View>
+          <View style={[styles.head, styles.inlineHead]}>
+            <DangerDisc inline />
+            <Text
+              variant="titleLarge"
+              tone="danger"
+              role="heading"
+              style={styles.dangerTitle}
+            >
+              {m.danger_title({}, { locale })}
+            </Text>
           </View>
+          <Text variant="body" tone="muted">
+            {m.danger_consequences_lead({}, { locale })}
+          </Text>
           <ListGroup>
             <FactRow
               icon={LogOut}
@@ -550,9 +550,8 @@ const styles = StyleSheet.create({
   screen: { backgroundColor: color.paper, flex: 1 },
   content: { gap: space.lg },
   head: { gap: space.sm, paddingTop: space.sm },
-  headCopy: { gap: space.sm },
-  inlineHead: { alignItems: "flex-start", flexDirection: "row", gap: space.lg },
-  inlineHeadCopy: { flex: 1, gap: space.xxs },
+  inlineHead: { alignItems: "center", flexDirection: "row", gap: space.md },
+  dangerTitle: { color: color.dangerInk, flex: 1, minWidth: 0 },
   disc: {
     alignItems: "center",
     borderRadius: radius.disc,

@@ -16,11 +16,11 @@ shows something none of them draws.
   arrow greys, and so on. Screens never write a hex colour: a board colour
   without a role becomes a token with a comment saying where it shows.
 - `space` (with `gutter`), `radius`, `shadow`, `touchTarget` (48),
-  `typeScale` with `brandText` for the brand font, and
-  `tabBarRaisedOverhang`.
+  and `typeScale` with `brandText` for the brand font.
 - Icons are lucide glyphs drawn through `Icon` (`src/ui/icon.tsx`) at an
   `IconSize`; the icon is hidden from assistive tech and its control carries
-  the name.
+  the name. Prefer a familiar icon for compact actions and keep the full
+  touch target. Label destinations and ambiguous actions visibly.
 
 ## Shared components
 
@@ -49,7 +49,7 @@ shows something none of them draws.
   action, or a `control` on the right, such as the Overnight switch),
   `MonthCalendar`, `OvernightStayTimes` (the clock line under the calendar), the hold timer chip,
   `PriceLines`, and one money formatter (`src/i18n/money-format.ts`).
-- The booking ticket: one `BookingTicket` for the Reservations list and the
+- The booking ticket: one `BookingTicket` for Today, My bookings and the
   booking view, with `DateTile`, the status badge always at the top right,
   `BookingSteps` under the perforation, and `BookingTicketSkeleton` while it
   loads.
@@ -57,7 +57,7 @@ shows something none of them draws.
 ## Behaviour rules
 
 - Toasts: `useToast().show(...)` under the root `ToastProvider`. Anything
-  fixed to the bottom (tab bar with its raised circle, action footer, booking
+  fixed to the bottom (labeled tab bar, action footer, booking
   bar) reports what it covers with `useToastObstruction`, and toasts rise
   above it. Never offset a toast by hand. Another floating overlay at the
   bottom (the update banner) sits at `useFloatingBottomOffset()`.
@@ -94,8 +94,9 @@ shows something none of them draws.
   (IntendedVsync to FrameCompleted). Check playback visually in a separate
   run. A skipped or failed animation can look cheap. This isolates the reveal
   from route startup and does not measure a cold launch or physical GPU.
-- Loading: `LoadingIndicator` (the logo die) is the only spinner; never
-  `ActivityIndicator`.
+- Use skeletons for initial reads. Match the size and position of the final
+  artwork, text, controls and columns at each breakpoint. For indeterminate
+  actions use the shared `LoadingIndicator` (the logo die).
 - Keyboard: `useKeyboardShown` and `keyboard-viewport.ts`; the focused field
   and the footer's action stay above the keyboard. A scroll view with text
   fields above a footer or bar takes `useFocusedFieldScroll` and provides its

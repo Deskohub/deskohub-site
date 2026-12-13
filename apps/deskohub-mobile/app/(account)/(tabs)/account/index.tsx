@@ -1,7 +1,6 @@
-import { useIsFocused, useRouter, useSegments } from "expo-router";
+import { useSegments } from "expo-router";
 import { accountDetailSection } from "../../../../src/account/account-gating";
 import { AccountIndexScreen } from "../../../../src/account/account-index-screen";
-import { useDefaultAccountProfile } from "../../../../src/account/account-root";
 import { useScreenVisited } from "../../../../src/routing/use-screen-visited";
 import { useViewport } from "../../../../src/ui/viewport";
 
@@ -12,19 +11,10 @@ import { useViewport } from "../../../../src/ui/viewport";
  */
 export default function AccountRoute() {
   const visited = useScreenVisited();
-  const focused = useIsFocused();
-  const router = useRouter();
   const segments: readonly string[] = useSegments();
   const { isExpanded } = useViewport();
   const detail = accountDetailSection(segments);
-  const inAccount = segments[1] === "(tabs)" && segments[2] === "account";
-  const openDefault = useDefaultAccountProfile(router, {
-    detail,
-    focused,
-    inAccount,
-    isExpanded,
-  });
 
   if (!visited || (isExpanded && detail !== undefined)) return null;
-  return <AccountIndexScreen onLinked={openDefault} />;
+  return <AccountIndexScreen />;
 }

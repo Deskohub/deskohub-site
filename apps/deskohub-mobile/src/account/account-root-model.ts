@@ -50,12 +50,12 @@ export interface AccountRow {
   readonly subtitle?: AccountRowSubtitle;
 }
 
-/** The headings of the Account tab's groups after the first. */
+/** The headings of the Account tab's section cards. */
 export type AccountGroupHeading =
-  | "your-account"
-  | "rewards"
-  | "privacy"
-  | "danger";
+  | "billing"
+  | "preferences"
+  | "membership"
+  | "access";
 
 export interface AccountGroup {
   /** Absent on the first group, which sits on the masthead. */
@@ -67,6 +67,7 @@ export interface AccountRootModel {
   readonly identity: AccountIdentity;
   /** The account needs a profile first: the card that leads to it. */
   readonly completionCard: boolean;
+  readonly profileDestination: "profile" | "complete" | undefined;
   readonly groups: ReadonlyArray<AccountGroup>;
 }
 
@@ -139,44 +140,49 @@ const subtitleOf = (
 };
 
 /**
- * What the Account tab shows for a GET /account result, in the approved
- * order: the account's sections under the masthead, then Rewards, Privacy
- * and the Danger zone. Before the profile exists a card leads to it, and
- * the reachable sections follow under "Your account". Which sections show
- * is `accountIndexModel`'s gating for the app's releases.
+ * What the Account tab shows for a GET /account result, grouped into the
+ * sections customers look for. The profile is presented as its own card.
+ * Which sections show is `accountIndexModel`'s gating for the app's releases.
  */
 export const accountRootModel = (
   account: CustomerAccountState,
   release?: AccountRelease
 ): AccountRootModel => {
-  const sections = accountIndexModel(account, release).sections.filter(
+  const visible = accountIndexModel(account, release).sections;
+  const sections = visible.filter(
     (section): section is AccountRowSection => section !== "complete"
   );
   const completionCard = account.kind === "completion-required";
-  const inFirst = (section: AccountRowSection) =>
-    section !== "referrals" &&
-    section !== "danger" &&
-    (completionCard || section !== "legal");
   const row = (section: AccountRowSection): AccountRow => {
     const subtitle = subtitleOf(section, account, completionCard, release);
     return subtitle === undefined ? { section } : { section, subtitle };
   };
-  const rowsWhere = (keep: (section: AccountRowSection) => boolean) =>
-    sections.filter(keep).map(row);
+  const rowsInOrder = (order: ReadonlyArray<AccountRowSection>) =>
+    order.filter((section) => sections.includes(section)).map(row);
   const groups: ReadonlyArray<AccountGroup> = [
-    completionCard
-      ? { heading: "your-account", rows: rowsWhere(inFirst) }
-      : { rows: rowsWhere(inFirst) },
-    { heading: "rewards", rows: rowsWhere((s) => s === "referrals") },
     {
-      heading: "privacy",
-      rows: rowsWhere((s) => s === "legal" && !completionCard),
+      heading: "billing",
+      rows: rowsInOrder(["invoices", "billing", "payment-methods"]),
     },
-    { heading: "danger", rows: rowsWhere((s) => s === "danger") },
+    {
+      heading: "preferences",
+      rows: rowsInOrder(["language", "legal", "danger"]),
+    },
+    {
+      heading: "membership",
+      rows: rowsInOrder(["passes", "referrals"]),
+    },
+    {
+      heading: "access",
+      rows: rowsInOrder(["security", "assistants"]),
+    },
   ];
   return {
     identity: identityOf(account),
     completionCard,
+    profileDestination: visible.find(
+      (section) => section === "profile" || section === "complete"
+    ),
     groups: groups.filter((group) => group.rows.length > 0),
   };
 };

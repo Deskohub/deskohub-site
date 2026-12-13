@@ -1,6 +1,6 @@
 import type { Href, ImperativeRouter } from "expo-router";
 import type { NavigationState } from "expo-router/react-navigation";
-import { type StartTab, startTabHref } from "../../routing/start-tab";
+import { bookHref, reservationsHref } from "../../booking/booking-routes";
 
 /**
  * Completing the profile, in a stack above the tabs (like booking), so it
@@ -76,5 +76,5 @@ export const closeOnboarding = (
  */
 export const finishOnboardingAt = (
   router: Pick<ImperativeRouter, "dismissTo">,
-  tab: StartTab
-) => router.dismissTo(startTabHref[tab]);
+  tab: "book" | "reservations"
+) => router.dismissTo(tab === "book" ? bookHref : reservationsHref);

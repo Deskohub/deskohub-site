@@ -1,243 +1,239 @@
 import { describe, expect, mock, test } from "bun:test";
 import type {
-  CustomerReservationFamily,
+  CustomerAvailability,
   CustomerTeamTableOfferings,
 } from "@deskohub/workspace-customer-api";
-import { Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { Pressable } from "react-native";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import {
   elementTree,
   findAll,
-  flatStyle,
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
-import type { BookingFamily } from "../selection/booking-selection";
-import {
-  czk,
-  sampleOfferings,
-  samplePrices,
-} from "../testing/sample-booking-catalog";
+import type { PragueDate } from "../selection/prague-date";
+import { czk, sampleOfferings } from "../testing/sample-booking-catalog";
 import { SpaceCards, SpaceCardsSkeleton } from "./space-cards";
-import { spaceCards } from "./space-chooser";
+import {
+  type SpaceCard,
+  spaceCardIsSoldOut,
+  spaceCards,
+} from "./space-chooser";
 
-const catalog = sampleOfferings("en-US", "2026-11-10").offerings;
+const locale = "en-US";
+const today = "2026-11-10" as PragueDate;
+const cards = spaceCards(sampleOfferings(locale, today).offerings);
 
-const teamTableCatalog = {
-  advertisedOn: "2026-11-10",
-  bookableDates: { earliest: "2026-11-10", latest: "2027-05-10" },
+const teamTable = {
+  advertisedOn: today,
+  bookableDates: { earliest: today, latest: "2027-05-10" },
   offerings: [
     {
       product: { kind: "table", seats: 4, durationMinutes: 60 },
       name: "Team Table",
-      price: czk(320),
-      advertisedPrice: { price: czk(280), discount: czk(40) },
-    },
-    {
-      product: { kind: "table", seats: 2, durationMinutes: 60 },
-      name: "Team Table",
-      price: czk(160),
-      advertisedPrice: { price: czk(160), discount: czk(0) },
+      price: czk(400),
+      advertisedPrice: { price: czk(400), discount: czk(0) },
     },
   ],
 } satisfies CustomerTeamTableOfferings;
 
-describe("Team Table space", () => {
-  test("the Hindi card renders a grammatical one-seat capacity label", () => {
-    const offering = teamTableCatalog.offerings[0];
-    if (offering === undefined) throw new Error("Missing sample Team Table");
-    const tree = hostTree(
-      elementTree(SpaceCards, {
-        cards: spaceCards(catalog),
-        locale: "hi-IN",
-        onOpen: () => undefined,
-        teamTable: AsyncResult.success({
-          ...teamTableCatalog,
-          offerings: [
-            { ...offering, product: { ...offering.product, seats: 1 } },
-          ],
-        }),
-      })
-    );
-    expect(findAll(tree, "Text").map(textOf)).toContain("सीटों की संख्या: 1");
-  });
-  const locale = "en-US";
-  const renderChooser = (
-    teamTable: AsyncResult.AsyncResult<CustomerTeamTableOfferings, unknown>,
-    onOpen = mock((_: BookingFamily) => undefined)
-  ) => {
-    const tree = hostTree(
-      elementTree(SpaceCards, {
-        cards: spaceCards(catalog),
-        locale,
-        onOpen,
-        teamTable,
-      })
-    );
-    return { links: findAll(tree, "Pressable"), onOpen };
-  };
-
-  test("keeps the other links available during Team Table loading, release gating and errors", () => {
-    const previous = AsyncResult.success(teamTableCatalog);
-    for (const read of [
-      AsyncResult.initial(),
-      AsyncResult.success({ ...teamTableCatalog, offerings: [] }),
-      AsyncResult.failWithPrevious("request failed", {
-        previous: Option.some(previous),
-      }),
-    ]) {
-      const { links } = renderChooser(read);
-      expect(links).toHaveLength(3);
-    }
-  });
-
-  test("opens Team Table from one link that shows distinct per-size first-hour and following-hour rates", () => {
-    const { links, onOpen } = renderChooser(
-      AsyncResult.success({
-        ...teamTableCatalog,
-        offerings: [
-          ...teamTableCatalog.offerings,
-          ...teamTableCatalog.offerings,
-        ],
-      })
-    );
-    expect(links).toHaveLength(4);
-    const table = links.find(({ props }) =>
-      String(props.accessibilityLabel).includes("Team Table")
-    );
-    if (table === undefined) throw new Error("No Team Table card");
-    (table.props.onPress as () => void)();
-    expect(onOpen).toHaveBeenCalledWith("table");
-    const prices = findAll(table, "Text").map(textOf);
-    for (const [firstHour, followingHour] of [
-      [160, 40],
-      [320, 80],
-    ] as const) {
-      expect(prices).toContain(
-        m.booking_team_table_first_hour_rate(
-          { price: formatMoney(czk(firstHour), locale) },
-          { locale }
-        )
-      );
-      expect(prices).toContain(
-        m.booking_team_table_following_hour_rate(
-          { price: formatMoney(czk(followingHour), locale) },
-          { locale }
-        )
-      );
-    }
-  });
-});
-
 const render = (
-  families: ReadonlyArray<CustomerReservationFamily>,
-  onOpen = mock((_: BookingFamily) => undefined)
-) => {
-  const tree = hostTree(
+  onOpen = mock((_card: SpaceCard, _date: PragueDate) => undefined),
+  teamTableOfferings?: CustomerTeamTableOfferings,
+  onOpenTeamTable = mock((_date: PragueDate) => undefined)
+) =>
+  hostTree(
     elementTree(SpaceCards, {
-      cards: spaceCards(
-        catalog.filter(({ family }) => families.includes(family))
-      ),
-      locale: "en-US",
+      cards,
+      locale,
+      today,
+      date: today,
+      onDateChange: mock((_date: PragueDate) => undefined),
       onOpen,
+      readCoworkAvailability: false,
+      teamTable: teamTableOfferings,
+      onOpenTeamTable,
     })
   );
-  const buttons = findAll(tree, "Pressable");
-  // Each card's picture box: decorative, at the board's height.
-  const pictures = findAll(tree, "View")
-    .filter((view) => view.props["aria-hidden"] === true)
-    .map((view) => flatStyle(view.props.style).height);
-  return { buttons, pictures, onOpen };
-};
 
-describe("SpaceCards", () => {
-  test("shows a link per space, each opening its space", () => {
-    const { buttons, onOpen } = render(["office", "meeting-room", "cowork"]);
-
-    expect(buttons).toHaveLength(3);
-    for (const button of buttons) {
-      expect(button.props.role).toBe("link");
-      expect(button.props.accessibilityLabel).toEqual(expect.any(String));
-      (button.props.onPress as () => void)();
+describe("Find space cards", () => {
+  test("shows date shortcuts and grouped product cards with one link each", () => {
+    const tree = render();
+    const links = findAll(tree, "Pressable").filter(
+      ({ props }) => props.role === "link"
+    );
+    const dateChoices = findAll(tree, "View").filter(
+      ({ props }) => props.role === "radiogroup"
+    );
+    expect(dateChoices).toHaveLength(1);
+    expect(links).toHaveLength(4);
+    const labels = links.map(({ props }) => props.accessibilityLabel);
+    for (const [index, card] of cards.entries())
+      expect(labels[index]).toContain(card.name);
+    const text = findAll(tree, "Text").map(textOf);
+    const desks = text.indexOf(m.booking_browse_cowork_heading({}, { locale }));
+    const rooms = text.indexOf(m.booking_browse_rooms_heading({}, { locale }));
+    expect(desks).toBeGreaterThanOrEqual(0);
+    expect(rooms).toBeGreaterThan(desks);
+    for (const card of cards) {
+      const position = text.indexOf(card.name);
+      if (card.section === "cowork") {
+        expect(position).toBeGreaterThan(desks);
+        expect(position).toBeLessThan(rooms);
+      } else expect(position).toBeGreaterThan(rooms);
     }
-    expect(onOpen.mock.calls.map(([family]) => family)).toEqual([
-      "office",
-      "meeting-room",
-      "cowork",
-    ]);
   });
 
-  test("places the pass link immediately after the Cowork desk", () => {
-    const tree = hostTree(
-      elementTree(SpaceCards, {
-        cards: spaceCards(catalog),
-        locale: "en-US",
-        onOpen: () => undefined,
-        afterCowork: <Pressable accessibilityLabel="Entry packs" />,
-      })
+  test("office price includes one seat and differently sized tables show a starting price", () => {
+    const tree = render(undefined, {
+      ...teamTable,
+      offerings: [
+        ...teamTable.offerings,
+        {
+          product: { kind: "table", seats: 6, durationMinutes: 60 },
+          name: "Team Table",
+          price: czk(600),
+          advertisedPrice: { price: czk(600), discount: czk(0) },
+        },
+      ],
+    });
+    const text = findAll(tree, "Text").map(textOf);
+    const unit = m.booking_price_unit_per_day_one_seat({}, { locale });
+    const starting = m.booking_cowork_team_table_from_price(
+      { price: formatMoney(czk(400), locale) },
+      { locale }
     );
-    const buttons = findAll(tree, "Pressable");
-    const link = buttons.findIndex(
-      ({ props }) => props.accessibilityLabel === "Entry packs"
-    );
-    expect(link).toBeGreaterThan(0);
-    expect(buttons[link - 1]?.props.accessibilityLabel).toContain(
-      "Cowork desk"
-    );
+    for (const label of [unit, starting]) {
+      expect(text).toContain(label);
+      expect(
+        findAll(tree, "Pressable").some(({ props }) =>
+          String(props.accessibilityLabel).includes(label)
+        )
+      ).toBe(true);
+    }
   });
 
-  test("draws the office and meeting room as half cards over a full-width cowork card", () => {
-    expect(render(["office", "meeting-room", "cowork"]).pictures).toEqual([
-      104, 104, 148,
-    ]);
-  });
-
-  test("draws a lone office or meeting room full width", () => {
-    expect(render(["meeting-room", "cowork"]).pictures).toEqual([148, 148]);
-    expect(render(["office", "cowork"]).pictures).toEqual([148, 148]);
-  });
-});
-
-describe("SpaceCards prices", () => {
-  test("each card shows its own name, from-price and billing unit", () => {
-    const { buttons } = render(["office", "meeting-room", "cowork"]);
-    const locale = "en-US";
-    const perDay = m.booking_tier_price_per_day({}, { locale });
-    const expected = [
-      {
-        name: catalog.find(({ family }) => family === "office")?.name,
-        amount: samplePrices.officeDay + samplePrices.officeSeat,
-        unit: perDay,
-      },
-      {
-        name: catalog.find(({ family }) => family === "meeting-room")?.name,
-        amount: samplePrices.meetingRoom["hour:1"],
-        unit: m.booking_space_per_hour({}, { locale }),
-      },
-      {
-        name: m.booking_family_cowork_title({}, { locale }),
-        amount: samplePrices.openSpace,
-        unit: perDay,
-      },
-    ];
-    const cardTexts = buttons.map((button) =>
-      findAll(button, "Text").map(textOf)
-    );
-    for (const { name, amount, unit } of expected) {
-      const texts = cardTexts.find(
-        (texts) => name !== undefined && texts.includes(name)
+  test.each([
+    ["2026-11-10", true],
+    ["2026-11-11", false],
+  ] as const)(
+    "both price labels follow the final Prague sale day for %s",
+    (date, discounted) => {
+      const sale = (regular: number) => ({
+        price: czk(regular * 0.8),
+        discount: czk(regular * 0.2),
+        saleLastDay: today,
+      });
+      const offerings = sampleOfferings(locale, today).offerings.map(
+        (offering) => ({
+          ...offering,
+          advertisedPrice: sale(
+            (offering.price.value +
+              (offering.family === "office" ? offering.seatPrice.value : 0)) /
+              100
+          ),
+        })
       );
-      expect(texts).toContain(formatMoney(czk(amount), locale));
-      expect(texts).toContain(unit);
+      const tree = hostTree(
+        elementTree(SpaceCards, {
+          cards: spaceCards(offerings),
+          locale,
+          today,
+          date,
+          onOpen: () => {},
+          onDateChange: () => {},
+          teamTable: {
+            ...teamTable,
+            offerings: teamTable.offerings.map((table) => ({
+              ...table,
+              advertisedPrice: sale(400),
+            })),
+          },
+          onOpenTeamTable: () => {},
+        })
+      );
+      const links = findAll(tree, "Pressable").filter(
+        ({ props }) => props.role === "link"
+      );
+      const regular = [350, 550, 1450, 400, 400];
+      expect(links).toHaveLength(regular.length);
+      for (const [index, price] of regular.entries()) {
+        const link = links[index];
+        if (!link) throw new Error("Missing priced offer");
+        const amount = formatMoney(
+          czk(discounted ? price * 0.8 : price),
+          locale
+        );
+        expect(findAll(link, "Text").map(textOf).join(" ")).toContain(amount);
+        expect(link.props.accessibilityLabel).toContain(amount);
+      }
     }
+  );
+
+  test("opens the specific cowork tier with the selected date", () => {
+    const onOpen = mock((_card: SpaceCard, _date: PragueDate) => undefined);
+    const tree = render(onOpen);
+    const card = findAll(tree, "Pressable").find(
+      ({ props }) =>
+        props.role === "link" &&
+        String(props.accessibilityLabel).includes("Reserved Desk")
+    );
+    if (card === undefined) throw new Error("Missing Reserved Desk");
+    (card.props.onPress as () => void)();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen.mock.calls[0]?.[0]).toMatchObject({
+      family: "cowork",
+      tier: "reserved-desk",
+    });
+    expect(onOpen.mock.calls[0]?.[1]).toBe(today);
+  });
+
+  test("marks only a confirmed in-range cowork tier as sold out", () => {
+    const day: CustomerAvailability = {
+      from: today,
+      to: today,
+      date: today,
+      unavailableDates: [],
+      reservedDeskWorkstationRequiredDates: [],
+      unavailableCoworkTiers: ["reserved-desk"],
+      meetingRoomUnavailable: false,
+      officeUnavailable: false,
+      unavailableMonitorOptions: [],
+      notices: [],
+    };
+    const desk = cards.find(({ tier }) => tier === "reserved-desk");
+    const openSpace = cards.find(({ tier }) => tier === "open-space");
+    if (desk === undefined || openSpace === undefined)
+      throw new Error("Missing cowork offers");
+    expect(spaceCardIsSoldOut(desk, today, day)).toBe(true);
+    expect(spaceCardIsSoldOut(openSpace, today, day)).toBe(false);
+    expect(spaceCardIsSoldOut(desk, today, undefined)).toBe(false);
+    expect(
+      spaceCardIsSoldOut(
+        { ...desk, dates: { earliest: "2026-11-11", latest: "2027-05-10" } },
+        today,
+        day
+      )
+    ).toBe(false);
+  });
+
+  test("uses a table icon card and opens Team Table on the selected date", () => {
+    const onOpenTeamTable = mock((_date: PragueDate) => undefined);
+    const tree = render(undefined, teamTable, onOpenTeamTable);
+    const table = findAll(tree, "Pressable").find(
+      ({ props }) =>
+        props.role === "link" &&
+        String(props.accessibilityLabel).includes("Team Table")
+    );
+    if (table === undefined) throw new Error("Missing Team Table");
+    (table.props.onPress as () => void)();
+    expect(onOpenTeamTable).toHaveBeenCalledWith(today);
+    expect(findAll(table, "Image")).toHaveLength(0);
   });
 });
 
 describe("SpaceCardsSkeleton", () => {
-  test("is one busy element with no interactive cards", () => {
+  test("shows grouped date and product placeholders without controls", () => {
     const tree = hostTree(
       elementTree(SpaceCardsSkeleton, { label: "Loading" })
     );

@@ -1,5 +1,6 @@
 import type {
   CustomerHeldUnlimitedPass,
+  CustomerInvitedReservation,
   CustomerReservationOrderId,
 } from "@deskohub/workspace-customer-api";
 import {
@@ -12,11 +13,14 @@ import { DateTime, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useIsFocused, useRouter } from "expo-router";
 import CalendarIcon from "lucide-react-native/icons/calendar";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CalendarPlus from "lucide-react-native/icons/calendar-plus";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Copy from "lucide-react-native/icons/copy";
+import History from "lucide-react-native/icons/history";
 import Hourglass from "lucide-react-native/icons/hourglass";
 import KeyRound from "lucide-react-native/icons/key-round";
+import Mail from "lucide-react-native/icons/mail";
 import {
   createContext,
   type Dispatch,
@@ -56,6 +60,7 @@ import { Text } from "../../ui/text";
 import { useToast, useToastObstruction } from "../../ui/toast";
 import { brandText, color, radius, space } from "../../ui/tokens";
 import { useContentColumn, useViewport } from "../../ui/viewport";
+import { WorkspaceBrand } from "../../ui/workspace-brand";
 import {
   type AccountNotice,
   type ReservationsAccess,
@@ -136,6 +141,8 @@ interface ReservationListSelection {
   readonly onSelect: (orderId: CustomerReservationOrderId) => void;
 }
 
+export type ReservationFilter = "upcoming" | "invited" | "history";
+
 const SelectionContext = createContext<ReservationListSelection | undefined>(
   undefined
 );
@@ -143,17 +150,24 @@ const SelectionContext = createContext<ReservationListSelection | undefined>(
 const PastReservationsExpansion = createContext<
   readonly [boolean, Dispatch<SetStateAction<boolean>>] | undefined
 >(undefined);
+const ReservationsFilterState = createContext<
+  | readonly [ReservationFilter, Dispatch<SetStateAction<ReservationFilter>>]
+  | undefined
+>(undefined);
 
-/** Shares the past list's expansion with every screen in the Reservations stack. */
-export function PastReservationsExpansionProvider({
+/** Shares list selection with the booking details in this stack. */
+export function ReservationsListStateProvider({
   children,
 }: {
   readonly children: ReactNode;
 }) {
   const expansion = useState(false);
+  const filter = useState<ReservationFilter>("upcoming");
   return (
     <PastReservationsExpansion value={expansion}>
-      {children}
+      <ReservationsFilterState value={filter}>
+        {children}
+      </ReservationsFilterState>
     </PastReservationsExpansion>
   );
 }
@@ -182,13 +196,14 @@ function ReservationsMasthead({ inPane }: { readonly inPane: boolean }) {
   return inPane ? (
     <View style={[styles.paneMasthead, { paddingTop: top + space.md }]}>
       <View style={column}>
+        <WorkspaceBrand />
         <Text variant="display" tone="inverse" role="heading">
           {title}
         </Text>
       </View>
     </View>
   ) : (
-    <Masthead title={title} />
+    <Masthead title={title} branded />
   );
 }
 
@@ -201,11 +216,13 @@ function ReservationsScreen({
   refreshing,
   onRefresh,
   inPane = false,
+  invitations = "all",
   children,
 }: {
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
   readonly inPane?: boolean;
+  readonly invitations?: "all" | "current" | "none";
   readonly children: ReactNode;
 }) {
   const refreshInvited = useAtomRefresh(invitedReservationsAtom);
@@ -219,7 +236,9 @@ function ReservationsScreen({
       }}
     >
       {children}
-      <InvitedReservations />
+      {invitations !== "none" && (
+        <InvitedReservations currentOnly={invitations === "current"} />
+      )}
     </ScrollScreen>
   );
 }
@@ -260,7 +279,7 @@ export function ReservationsListScreen({
 }
 
 /** When the account may not see reservations. */
-function ReservationsGate({
+export function ReservationsGate({
   access,
   inDetailRoute,
 }: {
@@ -327,6 +346,22 @@ function ReservationsHistory({
   );
 }
 
+function ReservationRowsSkeleton() {
+  return (
+    <ListGroup>
+      {[0, 1].map((row) => (
+        <View key={row} style={styles.row}>
+          <Skeleton width={52} height={58} radius={14} />
+          <View style={[styles.rowText, styles.skeletonText]}>
+            <Skeleton width="56%" height={14} radius={7} />
+            <Skeleton width="42%" height={10} radius={5} />
+          </View>
+        </View>
+      ))}
+    </ListGroup>
+  );
+}
+
 function ReservationsListSkeleton() {
   const locale = useAppLocale();
   return (
@@ -339,17 +374,7 @@ function ReservationsListSkeleton() {
         <View style={styles.sectionSkeleton}>
           <Skeleton width={64} height={12} radius={6} />
         </View>
-        <ListGroup>
-          {[0, 1].map((row) => (
-            <View key={row} style={styles.row}>
-              <Skeleton width={52} height={58} radius={14} />
-              <View style={[styles.rowText, styles.skeletonText]}>
-                <Skeleton width="56%" height={14} radius={7} />
-                <Skeleton width="42%" height={10} radius={5} />
-              </View>
-            </View>
-          ))}
-        </ListGroup>
+        <ReservationRowsSkeleton />
       </SkeletonGroup>
     </View>
   );
@@ -369,6 +394,9 @@ function ReservationsListView<E extends CustomerRequestFailure>({
   const locale = useAppLocale();
   const { isExpanded } = useViewport();
   const open = useOpenReservation();
+  const localFilter = useState<ReservationFilter>("upcoming");
+  const filterState = useContext(ReservationsFilterState) ?? localFilter;
+  const [filter, setFilter] = filterState;
   const value = AsyncResult.value(list);
   const passReads = useReservationPasses(showPreferred);
   const refreshAll = () => {
@@ -413,35 +441,42 @@ function ReservationsListView<E extends CustomerRequestFailure>({
         }
         onRefresh={refreshAll}
         inPane={listSelection !== undefined}
+        invitations={filter === "upcoming" ? "current" : "none"}
       >
-        <AsyncView
-          result={shown}
-          onRetry={refreshAll}
-          errorTitle={m.reservations_load_failed_title({}, { locale })}
-          loading={<ReservationsListSkeleton />}
-        >
-          {({ groups }) => (
-            <ReservationGroupsView
-              groups={groups}
-              passes={passReads}
-              fresh={Option.isNone(savedAt)}
-              // The list from the device, with when it was saved.
-              savedNotice={
-                <Notice
-                  tone="info"
-                  message={Option.getOrUndefined(
-                    Option.map(savedAt, (time) =>
-                      m.reservations_last_updated(
-                        { time: formatInstant(time, locale, "date-time") },
-                        { locale }
+        <ReservationsFilterTabs selected={filter} onSelect={setFilter} />
+        {filter === "invited" ? (
+          <InvitedReservations standalone />
+        ) : (
+          <AsyncView
+            result={shown}
+            onRetry={refreshAll}
+            errorTitle={m.reservations_load_failed_title({}, { locale })}
+            loading={<ReservationsListSkeleton />}
+          >
+            {({ groups }) => (
+              <ReservationGroupsView
+                groups={groups}
+                passes={passReads}
+                filter={filter}
+                fresh={Option.isNone(savedAt)}
+                // The list from the device, with when it was saved.
+                savedNotice={
+                  <Notice
+                    tone="info"
+                    message={Option.getOrUndefined(
+                      Option.map(savedAt, (time) =>
+                        m.reservations_last_updated(
+                          { time: formatInstant(time, locale, "date-time") },
+                          { locale }
+                        )
                       )
-                    )
-                  )}
-                />
-              }
-            />
-          )}
-        </AsyncView>
+                    )}
+                  />
+                }
+              />
+            )}
+          </AsyncView>
+        )}
       </ReservationsScreen>
     </SelectionContext>
   );
@@ -479,6 +514,70 @@ function BookButton() {
   ) : null;
 }
 
+/** Switch between future, invited and past bookings. */
+function ReservationsFilterTabs({
+  selected,
+  onSelect,
+}: {
+  readonly selected: ReservationFilter;
+  readonly onSelect: (filter: ReservationFilter) => void;
+}) {
+  const locale = useAppLocale();
+  const options = [
+    {
+      value: "upcoming" as const,
+      label: m.reservations_filter_upcoming({}, { locale }),
+      icon: CalendarDays,
+    },
+    {
+      value: "invited" as const,
+      label: m.reservations_section_invited({}, { locale }),
+      icon: Mail,
+    },
+    {
+      value: "history" as const,
+      label: m.reservations_filter_history({}, { locale }),
+      icon: History,
+    },
+  ];
+  return (
+    <View
+      role="tablist"
+      aria-label={m.reservations_filter_label({}, { locale })}
+      style={styles.filters}
+    >
+      {options.map(({ value, label, icon }) => {
+        const active = selected === value;
+        return (
+          <Pressable
+            key={value}
+            role="tab"
+            aria-selected={active}
+            onPress={() => onSelect(value)}
+            style={({ pressed }) => [
+              styles.filterTab,
+              active && styles.filterTabActive,
+              pressed && !active && styles.pressed,
+            ]}
+          >
+            <Icon
+              icon={icon}
+              size={18}
+              color={active ? color.action : color.ink2}
+            />
+            <Text
+              variant="bodySmall"
+              style={[styles.filterLabel, active && styles.filterLabelActive]}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 /** Whether an Entry pack paid for the row's visit. */
 const isPackPaid = (row: ReservationListRow): boolean =>
   row.settlement === "entry-pack";
@@ -492,7 +591,7 @@ function EntryPackBadge() {
   );
 }
 
-function useReservationPasses(enabled: boolean) {
+export function useReservationPasses(enabled: boolean) {
   const locale = useAppLocale();
   const catalogAtom = enabled ? passCatalogAtom : unneededReadAtom;
   const catalog = useAtomValue(catalogAtom);
@@ -522,20 +621,26 @@ function useReservationPasses(enabled: boolean) {
   };
 }
 
-function ReservationGroupsView({
+export function ReservationGroupsView({
   groups,
   savedNotice,
   passes,
+  filter,
   fresh,
 }: {
   readonly groups: ReservationGroups;
   readonly savedNotice: ReactNode;
   readonly passes: ReturnType<typeof useReservationPasses>;
+  readonly filter: ReservationFilter;
   /** Whether the Workspace's list shows, not the one saved on this device. */
   readonly fresh: boolean;
 }) {
   const locale = useAppLocale();
   const selection = useContext(SelectionContext);
+  const hasInvitations = Option.exists(
+    AsyncResult.value(useAtomValue(invitedReservationsAtom)),
+    (list) => list.current.length > 0
+  );
   const unlimited = passes.unlimited.filter(
     (pass) => pass.status === "active" || pass.status === "upcoming"
   );
@@ -553,7 +658,39 @@ function ReservationGroupsView({
       />
     </View>
   );
-  if (groups.empty && unlimited.length === 0 && ended.length === 0) {
+  if (filter === "history") {
+    return (
+      <View style={styles.stack}>
+        {passNotice}
+        {groups.past.length === 0 && ended.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={History}
+              title={m.reservations_none_past({}, { locale })}
+            />
+          </Card>
+        ) : (
+          <PastReservations
+            rows={groups.past}
+            passes={ended}
+            savings={
+              fresh &&
+              showsSavingsOffer({ past: groups.past, held: passes.held })
+            }
+            showAll
+            showHeading={false}
+          />
+        )}
+        {savedNotice}
+      </View>
+    );
+  }
+  if (
+    !hasInvitations &&
+    groups.empty &&
+    unlimited.length === 0 &&
+    ended.length === 0
+  ) {
     return (
       <View style={styles.stack}>
         {passNotice}
@@ -582,57 +719,93 @@ function ReservationGroupsView({
       {Option.match(groups.featured, {
         onSome: (row) =>
           selection === undefined ? (
-            <NextReservation row={row} />
+            <NextReservation row={row} fresh={fresh} />
           ) : (
             <View style={styles.group}>
               <ReservationRow row={row} place="later" featured />
             </View>
           ),
         onNone: () =>
-          unlimited.length === 0 ? <NothingUpcoming /> : undefined,
+          !hasInvitations && unlimited.length === 0 ? (
+            <NothingUpcoming />
+          ) : undefined,
       })}
       {savedNotice}
       {later.length > 0 && (
         <View>
-          <SectionHeader title={m.reservations_section_later({}, { locale })} />
+          <SectionHeader
+            title={m.reservations_section_coming_up({}, { locale })}
+          />
           <ReservationRows rows={later} place="later" />
         </View>
-      )}
-      {(groups.past.length > 0 || ended.length > 0) && (
-        <PastReservations
-          rows={groups.past}
-          passes={ended}
-          // A saved list keeps no party, so only a fresh one decides.
-          savings={
-            fresh &&
-            showsSavingsOffer({
-              past: groups.past,
-              held: passes.held,
-            })
-          }
-        />
       )}
     </View>
   );
 }
 
-/**
- * Orders someone else booked that invite this account, read-only: each
- * opens its access screen. Nothing shows while they load, when the read
- * fails, or when there are none; the account's own history stands alone.
- */
-function InvitedReservations() {
+/** Standalone invitations own their loading, empty and retry states. */
+export function InvitedReservations({
+  currentOnly = false,
+  standalone = false,
+}: {
+  readonly currentOnly?: boolean;
+  readonly standalone?: boolean;
+} = {}) {
+  const locale = useAppLocale();
+  const result = useAtomValue(invitedReservationsAtom);
+  const retry = useAtomRefresh(invitedReservationsAtom);
+  if (standalone)
+    return (
+      <AsyncView
+        result={result}
+        onRetry={retry}
+        errorTitle={m.reservations_load_failed_title({}, { locale })}
+        loading={
+          <SkeletonGroup label={m.account_loading({}, { locale })}>
+            <ReservationRowsSkeleton />
+          </SkeletonGroup>
+        }
+      >
+        {({ current, past }) => (
+          <InvitationRows reservations={[...current, ...past]} standalone />
+        )}
+      </AsyncView>
+    );
+  const invited = Option.getOrUndefined(AsyncResult.value(result));
+  if (!invited) return null;
+  return (
+    <InvitationRows
+      reservations={
+        currentOnly ? invited.current : [...invited.current, ...invited.past]
+      }
+    />
+  );
+}
+
+function InvitationRows({
+  reservations,
+  standalone = false,
+}: {
+  readonly reservations: ReadonlyArray<CustomerInvitedReservation>;
+  readonly standalone?: boolean;
+}) {
   const locale = useAppLocale();
   const router = useRouter();
-  const invited = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(invitedReservationsAtom))
-  );
-  if (invited === undefined) return null;
-  const reservations = [...invited.current, ...invited.past];
-  if (reservations.length === 0) return null;
+  if (reservations.length === 0) {
+    return standalone ? (
+      <Card>
+        <EmptyState
+          icon={Mail}
+          title={m.reservations_none_invited({}, { locale })}
+        />
+      </Card>
+    ) : null;
+  }
   return (
-    <View style={styles.invited}>
-      <SectionHeader title={m.reservations_section_invited({}, { locale })} />
+    <View style={!standalone && styles.invited}>
+      {!standalone && (
+        <SectionHeader title={m.reservations_section_invited({}, { locale })} />
+      )}
       <View style={styles.group}>
         {reservations.map((reservation, index) => {
           const view = invitedReservationView(reservation, locale);
@@ -700,30 +873,38 @@ function PastReservations({
   rows,
   passes,
   savings,
+  showAll: showAllRows = false,
+  showHeading = true,
 }: {
   readonly rows: ReadonlyArray<ReservationListRow>;
   readonly passes: ReadonlyArray<CustomerHeldUnlimitedPass>;
   /** Whether the group ends with the packs and passes offer. */
   readonly savings: boolean;
+  /** Show the complete history when it has its own filter. */
+  readonly showAll?: boolean;
+  readonly showHeading?: boolean;
 }) {
   const locale = useAppLocale();
   const selection = useContext(SelectionContext);
   const sharedExpansion = useContext(PastReservationsExpansion);
   const localExpansion = useState(false);
   const [all, setAll] = sharedExpansion ?? localExpansion;
-  const shown = all
-    ? rows
-    : rows.filter(
-        (row, index) =>
-          index < pastPreviewCount ||
-          Option.exists(
-            reservationStatusTarget(row),
-            (id) => id === selection?.orderId
-          )
-      );
+  const shown =
+    all || showAllRows
+      ? rows
+      : rows.filter(
+          (row, index) =>
+            index < pastPreviewCount ||
+            Option.exists(
+              reservationStatusTarget(row),
+              (id) => id === selection?.orderId
+            )
+        );
   return (
     <View>
-      <SectionHeader title={m.reservations_section_past({}, { locale })} />
+      {showHeading && (
+        <SectionHeader title={m.reservations_section_past({}, { locale })} />
+      )}
       <View style={passes.length > 0 && styles.stack}>
         {passes.map((pass) => (
           <UnlimitedPeriodItem key={pass.passId} pass={pass} />
@@ -733,7 +914,7 @@ function PastReservations({
             rows={shown}
             place="past"
             footer={
-              rows.length > shown.length ? (
+              !showAllRows && rows.length > shown.length ? (
                 <Button
                   variant="text"
                   label={m.reservations_show_all_past({}, { locale })}
@@ -902,11 +1083,19 @@ function ReservationRow({
 }
 
 /** The next booking as its ticket, with its PIN one tap away. */
-function NextReservation({ row }: { readonly row: ReservationListRow }) {
+function NextReservation({
+  row,
+  fresh,
+}: {
+  readonly row: ReservationListRow;
+  readonly fresh: boolean;
+}) {
   const locale = useAppLocale();
   const open = useOpenReservation();
   const establishment = AsyncResult.value(useAtomValue(establishmentAtom));
-  const view = nextReservationView(row, DateTime.nowUnsafe(), locale);
+  const view = nextReservationView(row, DateTime.nowUnsafe(), locale, {
+    fresh,
+  });
   const target = reservationStatusTarget(row);
   const packPaid = isPackPaid(row);
   return (
@@ -960,8 +1149,10 @@ function AccessTile({ waiting = false }: { readonly waiting?: boolean }) {
  * the text rather than squeezing it.
  */
 const useStubTextWidth = () => {
-  const { fontScale } = useViewport();
-  return { minWidth: 140 * fontScale };
+  const { availableWidth, fontScale } = useViewport();
+  // Keep the access tile and copy target beside the PIN at narrow widths.
+  const availableText = Math.max(84, availableWidth - 172);
+  return { minWidth: Math.min(140 * fontScale, availableText) };
 };
 
 /** The stub of the next booking's ticket: today's PIN, or the way to it. */
@@ -986,6 +1177,8 @@ function NextAccessLine({
       />
     ) : null;
   switch (access._tag) {
+    case "Unavailable":
+      return withdrawalLink;
     case "Pin":
       return orderId === undefined ? null : (
         <>
@@ -1087,6 +1280,30 @@ const rowChevronColumn = 20 + space.md;
 
 const styles = StyleSheet.create({
   packBadge: { alignItems: "flex-start" },
+  filters: {
+    alignItems: "stretch",
+    backgroundColor: color.surface,
+    borderColor: color.line,
+    borderRadius: radius.group,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: space.xs,
+    padding: space.xs,
+  },
+  filterTab: {
+    alignItems: "center",
+    borderRadius: radius.tile,
+    flex: 1,
+    gap: space.xxs,
+    justifyContent: "center",
+    minHeight: 58,
+    minWidth: 0,
+    paddingHorizontal: space.xs,
+    paddingVertical: space.xs,
+  },
+  filterTabActive: { backgroundColor: color.actionTint },
+  filterLabel: { textAlign: "center" },
+  filterLabelActive: { color: color.action },
   invited: { marginTop: space.xl },
   invitedBadge: { marginTop: space.xs },
   paneMasthead: { backgroundColor: color.navy, paddingBottom: space.md },

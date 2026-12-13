@@ -3,9 +3,7 @@ import { Match, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import KeyRound from "lucide-react-native/icons/key-round";
 import Mail from "lucide-react-native/icons/mail";
-import Pencil from "lucide-react-native/icons/pencil";
-import Trash2 from "lucide-react-native/icons/trash-2";
-import { useReducer, useState } from "react";
+import { useReducer } from "react";
 import { StyleSheet, View } from "react-native";
 import { AddPasskeyAction } from "../../auth/passkey/add-passkey-action";
 import { useReauthentication } from "../../auth/reauthentication";
@@ -18,7 +16,6 @@ import { formatInstant } from "../../i18n/date-time-format";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { Badge } from "../../ui/badge";
-import { BottomSheet } from "../../ui/bottom-sheet";
 import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { BodyText, LiveMessage, TextField } from "../../ui/controls";
 import { emailWithBreak } from "../../ui/email-with-break";
@@ -135,12 +132,6 @@ export function SecurityScreen() {
     initialSecurityScreenState
   );
   const toast = useToast();
-  // The passkey whose menu is open, with how many the list shows.
-  const [menu, setMenu] = useState<{
-    readonly row: PasskeyRow;
-    readonly passkeyCount: number;
-  }>();
-
   const prompt = reauthenticationPrompt(
     state.reauthentication,
     reauthenticationTask
@@ -282,13 +273,19 @@ export function SecurityScreen() {
                         key={row.id}
                         name={row.name}
                         details={passkeyDetails(row, locale)}
-                        menuLabel={m.security_passkey_menu_label(
-                          { name: row.name },
-                          { locale }
-                        )}
                         disabled={state.adding}
-                        onOpenMenu={() =>
-                          setMenu({ row, passkeyCount: listed.length })
+                        onRename={() =>
+                          dispatch(
+                            SecurityScreenEvent.RenameOpened({ passkey: row })
+                          )
+                        }
+                        onDelete={() =>
+                          dispatch(
+                            SecurityScreenEvent.DeleteOpened({
+                              passkey: row,
+                              passkeyCount: listed.length,
+                            })
+                          )
                         }
                       />
                     ))}
@@ -302,56 +299,6 @@ export function SecurityScreen() {
           </AsyncView>
         </>
       )}
-      <BottomSheet
-        visible={menu !== undefined}
-        title={menu?.row.name}
-        onDismiss={() => setMenu(undefined)}
-      >
-        <ListGroup>
-          <ListRow
-            kind="action"
-            icon={Pencil}
-            label={m.security_passkey_rename({}, { locale })}
-            accessibilityLabel={
-              menu === undefined
-                ? undefined
-                : m.security_passkey_rename_label(
-                    { name: menu.row.name },
-                    { locale }
-                  )
-            }
-            onPress={() => {
-              if (menu === undefined) return;
-              setMenu(undefined);
-              dispatch(SecurityScreenEvent.RenameOpened({ passkey: menu.row }));
-            }}
-          />
-          <ListRow
-            kind="action"
-            destructive
-            icon={Trash2}
-            label={m.security_passkey_delete({}, { locale })}
-            accessibilityLabel={
-              menu === undefined
-                ? undefined
-                : m.security_passkey_delete_label(
-                    { name: menu.row.name },
-                    { locale }
-                  )
-            }
-            onPress={() => {
-              if (menu === undefined) return;
-              setMenu(undefined);
-              dispatch(
-                SecurityScreenEvent.DeleteOpened({
-                  passkey: menu.row,
-                  passkeyCount: menu.passkeyCount,
-                })
-              );
-            }}
-          />
-        </ListGroup>
-      </BottomSheet>
       {/* Kept mounted so assistive tech announces each change; an open
           dialog speaks for itself. */}
       <LiveMessage

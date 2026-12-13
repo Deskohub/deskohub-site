@@ -54,6 +54,7 @@ import {
   formatPragueTime,
   formatShortPragueDate,
 } from "../ui/prague-date-format";
+import { advertisedPriceOn, selectionRate } from "./advertised-price";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import {
@@ -360,7 +361,7 @@ function MeetingRoomSelection({
   const bar = selectionBar({
     from: {
       title: name,
-      amount: hourOffering.advertisedPrice.price,
+      amount: advertisedPriceOn(hourOffering, chosenDate ?? today).price,
       unit:
         hourOffering.duration === "hour:1"
           ? m.booking_price_unit_per_hour({}, { locale })
@@ -394,7 +395,10 @@ function MeetingRoomSelection({
     ...(incomplete &&
       chosenDate !== undefined &&
       chosenOffering !== undefined && {
-        price: { kind: "from", amount: chosenOffering.advertisedPrice.price },
+        price: {
+          kind: "from",
+          amount: advertisedPriceOn(chosenOffering, chosenDate).price,
+        },
       }),
   };
 
@@ -529,10 +533,7 @@ function MeetingRoomSelection({
                     lengths={offerings.map((offering) => ({
                       duration: offering.duration,
                       label: offering.durationLabel,
-                      price: offering.advertisedPrice.price,
-                      ...(offering.advertisedPrice.discount.value > 0 && {
-                        was: offering.price,
-                      }),
+                      ...selectionRate(offering, chosenDate ?? today),
                     }))}
                     cards={tracks || durationRow}
                     horizontal={durationRow}

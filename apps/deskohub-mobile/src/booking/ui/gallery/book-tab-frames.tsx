@@ -24,7 +24,9 @@ function BookTab({ read }: { readonly read: BookingRead<ReactNode> }) {
   const locale = useAppLocale();
   return (
     <ScrollScreen
-      masthead={<Masthead title={m.booking_stack_title({}, { locale })} />}
+      masthead={
+        <Masthead title={m.navigation_reserve({}, { locale })} branded />
+      }
     >
       <BookingReadView
         read={read}
@@ -72,7 +74,11 @@ function CardsWithout({
           <SpaceCards
             cards={spaceCards(offerings)}
             locale={locale}
+            today="2026-11-10"
+            date="2026-11-10"
+            onDateChange={ignore}
             onOpen={ignore}
+            readCoworkAvailability={false}
           />
         ),
       }}

@@ -1,5 +1,6 @@
 import { Option } from "effect";
 import ExternalLink from "lucide-react-native/icons/external-link";
+import Pencil from "lucide-react-native/icons/pencil";
 import User from "lucide-react-native/icons/user";
 import UserPlus from "lucide-react-native/icons/user-plus";
 import {
@@ -33,6 +34,7 @@ import {
   useFocusedFieldScroll,
 } from "../../ui/focused-field-scroll";
 import { Icon } from "../../ui/icon";
+import { IconButton } from "../../ui/icon-button";
 import { Notice } from "../../ui/notice";
 import { SegmentedChoice } from "../../ui/segmented-choice";
 import { Text } from "../../ui/text";
@@ -395,9 +397,6 @@ function SelfSection({
     );
   return (
     <>
-      <BookingSectionHeading
-        title={m.booking_checkout_booking_as({}, { locale })}
-      />
       <View style={styles.card}>
         {Option.isSome(initials) && (
           <View style={styles.avatar} aria-hidden>
@@ -413,19 +412,11 @@ function SelfSection({
                 {Option.getOrElse(self.name, () => "")}
               </Text>
               {Option.isSome(onEditProfile) && (
-                <Pressable
-                  role="button"
-                  aria-label={m.booking_details_edit_profile_label(
-                    {},
-                    { locale }
-                  )}
-                  hitSlop={space.md}
+                <IconButton
+                  icon={Pencil}
+                  label={m.booking_details_edit_profile_label({}, { locale })}
                   onPress={onEditProfile.value}
-                >
-                  <Text variant="label" tone="action">
-                    {m.booking_details_edit({}, { locale })}
-                  </Text>
-                </Pressable>
+                />
               )}
             </View>
           )}
@@ -984,6 +975,7 @@ const styles = StyleSheet.create({
   // The lookup sits right under the Company ID field it reads (board 30b).
   companyIdLookup: { gap: space.sm },
   card: {
+    marginTop: space.sm,
     ...shadow.group,
     alignItems: "flex-start",
     backgroundColor: color.surface,

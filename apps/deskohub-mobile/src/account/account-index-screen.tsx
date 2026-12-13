@@ -3,7 +3,6 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
-import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AsyncView } from "../customer-api/async-view";
@@ -17,16 +16,19 @@ import { ListGroup, ListRow } from "../ui/list";
 import { Masthead } from "../ui/masthead";
 import { Notice } from "../ui/notice";
 import { ScrollScreen } from "../ui/scroll-screen";
-import { SkeletonGroup, SkeletonRow } from "../ui/skeleton";
+import { SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
 import { color, space } from "../ui/tokens";
-import { useContentColumn, useViewport } from "../ui/viewport";
+import { useContentColumn } from "../ui/viewport";
+import { WorkspaceBrand } from "../ui/workspace-brand";
 import { type AccountNotice, accountIndexModel } from "./account-gating";
-import { AccountIdentityView } from "./account-identity-view";
 import { useAccountRelease } from "./account-release";
 import type { AccountSectionMenu } from "./account-root";
 import {
+  AccountProfileCard,
+  AccountProfileSkeleton,
   AccountRootGroups,
+  AccountRootSkeleton,
   ProfileCompletionCard,
 } from "./account-root-groups";
 import { accountRootModel } from "./account-root-model";
@@ -67,24 +69,17 @@ const appVersion = Constants.expoConfig?.version;
  */
 export function AccountIndexScreen({
   menu,
-  onLinked,
 }: {
   readonly menu?: AccountSectionMenu;
-  readonly onLinked?: () => void;
 }) {
   const locale = useAppLocale();
   const account = useAtomValue(accountAtom);
   const refresh = useAtomRefresh(accountAtom);
   const release = useAccountRelease();
-  const current = Option.getOrUndefined(AsyncResult.value(account));
   const { top } = useSafeAreaInsets();
-  const { isWide, fontScale } = useViewport();
-  const column = useContentColumn();
+  const column = useContentColumn("wide");
   const inPane = menu !== undefined;
-  const linked = current?.kind === "linked";
-  useEffect(() => {
-    if (linked) onLinked?.();
-  }, [linked, onLinked]);
+  const current = Option.getOrUndefined(AsyncResult.value(account));
   const notice =
     current === undefined ? undefined : accountIndexModel(current).notice;
   const shownNotice =
@@ -92,39 +87,34 @@ export function AccountIndexScreen({
       ? undefined
       : noticeContent[notice];
   const title = m.account_tab_account({}, { locale });
-  const identity = (
-    <AccountIdentityView
-      identity={
-        current === undefined ? undefined : accountRootModel(current).identity
-      }
-      loading={AsyncResult.isInitial(account)}
-      noProfile={current?.kind === "completion-required"}
-    />
-  );
 
   return (
     <ScrollScreen
       masthead={
         inPane ? (
           <View style={[styles.menuMasthead, { paddingTop: top + space.md }]}>
-            <View style={[column, styles.menuIdentity]}>
-              <View style={styles.identity}>{identity}</View>
-              <SignOutButton onNavy />
+            <View style={column}>
+              <WorkspaceBrand />
+              <View style={styles.menuTitle}>
+                <Text
+                  variant="display"
+                  tone="inverse"
+                  role="heading"
+                  style={styles.menuHeading}
+                >
+                  {title}
+                </Text>
+                <SignOutButton onNavy />
+              </View>
             </View>
           </View>
         ) : (
           <Masthead
-            compact
             title={title}
-            actions={
-              <SignOutButton
-                onNavy={isWide}
-                showLabel={isWide && fontScale < 1.5}
-              />
-            }
-          >
-            {identity}
-          </Masthead>
+            branded
+            actions={<SignOutButton onNavy />}
+            contentWidth="wide"
+          />
         )
       }
       collapsedHeader={
@@ -136,6 +126,7 @@ export function AccountIndexScreen({
       // The first load shows the skeleton alone.
       refreshing={account.waiting && !AsyncResult.isInitial(account)}
       onRefresh={refresh}
+      contentWidth="wide"
     >
       {/* Kept mounted so assistive tech announces each change. */}
       <Notice
@@ -147,16 +138,9 @@ export function AccountIndexScreen({
         onRetry={refresh}
         loading={
           <SkeletonGroup label={m.account_loading({}, { locale })}>
-            <View style={styles.skeleton}>
-              <ListGroup>
-                <SkeletonRow />
-                <SkeletonRow />
-                <SkeletonRow />
-                <SkeletonRow />
-              </ListGroup>
-              <ListGroup>
-                <SkeletonRow />
-              </ListGroup>
+            <View style={styles.loadingRoot}>
+              <AccountProfileSkeleton />
+              <AccountRootSkeleton menu={menu} />
             </View>
           </SkeletonGroup>
         }
@@ -165,6 +149,11 @@ export function AccountIndexScreen({
           const model = accountRootModel(loaded, release);
           return (
             <>
+              <AccountProfileCard
+                identity={model.identity}
+                destination={model.profileDestination}
+                menu={menu}
+              />
               {model.completionCard && <ProfileCompletionCard />}
               <SignupReferralNotice account={loaded} />
               <AccountRootGroups groups={model.groups} menu={menu} />
@@ -208,8 +197,8 @@ function DevelopmentRows({ locale }: { readonly locale: AppLocale }) {
 
 const styles = StyleSheet.create({
   menuMasthead: { backgroundColor: color.navy, paddingBottom: space.md },
-  menuIdentity: { alignItems: "center", flexDirection: "row", gap: space.sm },
-  identity: { flex: 1, minWidth: 0 },
-  skeleton: { gap: space.xxl },
-  version: { marginTop: space.sm, textAlign: "center" },
+  menuTitle: { alignItems: "center", flexDirection: "row", gap: space.sm },
+  menuHeading: { flex: 1, minWidth: 0 },
+  loadingRoot: { gap: 20 },
+  version: { marginTop: 8, textAlign: "center" },
 });

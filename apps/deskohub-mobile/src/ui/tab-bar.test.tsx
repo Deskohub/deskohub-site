@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import CalendarCheck from "lucide-react-native/icons/calendar-check";
-import CalendarPlus from "lucide-react-native/icons/calendar-plus";
 import CircleUser from "lucide-react-native/icons/circle-user";
+import House from "lucide-react-native/icons/house";
+import Search from "lucide-react-native/icons/search";
 import { createContext, type ReactElement, type ReactNode } from "react";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 
@@ -17,7 +18,8 @@ mock.module("expo-router/tabs", () => ({
   >(undefined),
 }));
 
-const { TabBar, tabBarHeight, tabBarObstruction } = await import("./tab-bar");
+const { TabBar, tabBarHeight } = await import("./tab-bar");
+const { Text } = await import("./text");
 const { Icon } = await import("./icon");
 const { elementTree, find, findAll, flatStyle } = await import(
   "./testing/element-tree"
@@ -28,13 +30,15 @@ const { ToastProvider } = await import("./toast");
 type TabBarProps = Parameters<typeof TabBar>[0];
 
 const routes = [
-  { key: "account-key", name: "account" },
+  { key: "today-key", name: "today" },
   { key: "book-key", name: "book" },
   { key: "reservations-key", name: "reservations" },
+  { key: "account-key", name: "account" },
 ];
 const items = {
   account: { icon: CircleUser },
-  book: { icon: CalendarPlus, raised: true },
+  today: { icon: House },
+  book: { icon: Search },
   reservations: { icon: CalendarCheck },
 };
 
@@ -92,27 +96,30 @@ describe("TabBar", () => {
     const tree = render();
     expect(tree.props.role).toBe("tablist");
     expect(tabs(tree).map((tab) => tab["aria-label"])).toEqual([
-      "title of account",
+      "title of today",
       "title of book",
       "title of reservations",
+      "title of account",
     ]);
   });
 
-  test("shows icons only: no visible titles", () => {
+  test("pairs each icon with its visible destination", () => {
     const tree = render();
     for (const tab of tabs(tree)) {
       const shown = content(tab);
-      expect(findAll(shown, "Text")).toHaveLength(0);
+      expect(find<{ children: string }>(shown, Text)?.props.children).toBe(
+        tab["aria-label"]
+      );
       expect(find(shown, Icon)).toBeDefined();
     }
   });
 
   test("the open tab is selected and tinted; the others are muted", () => {
-    const [account, , reservations] = tabs(render({ index: 2 }));
-    if (account === undefined || reservations === undefined)
-      throw new Error("three tabs");
+    const [today, , reservations] = tabs(render({ index: 2 }));
+    if (today === undefined || reservations === undefined)
+      throw new Error("missing tab");
     expect(reservations["aria-selected"]).toBe(true);
-    expect(account["aria-selected"]).toBe(false);
+    expect(today["aria-selected"]).toBe(false);
     expect(flatStyle(content(reservations).props.style)).toMatchObject({
       backgroundColor: color.actionTint,
     });
@@ -120,7 +127,7 @@ describe("TabBar", () => {
       find<Parameters<typeof Icon>[0]>(content(reservations), Icon)?.props.color
     ).toBe(color.action);
     expect(
-      find<Parameters<typeof Icon>[0]>(content(account), Icon)?.props.color
+      find<Parameters<typeof Icon>[0]>(content(today), Icon)?.props.color
     ).toBe(color.ink2);
   });
 
@@ -132,55 +139,30 @@ describe("TabBar", () => {
             (view) => view.props["aria-hidden"] === true
           ).length
       );
-    expect(dots(render())).toEqual([0, 0, 0]);
+    expect(dots(render())).toEqual([0, 0, 0, 0]);
     expect(
       dots(
         render({
           items: { ...items, account: { icon: CircleUser, dot: true } },
         })
       )
-    ).toEqual([1, 0, 0]);
+    ).toEqual([0, 0, 0, 1]);
   });
 
-  test("the raised tab is a large orange circle reaching above the bar", () => {
-    const book = tabs(render())[1];
-    if (book === undefined) throw new Error("three tabs");
-    const circle = flatStyle(content(book).props.style);
-    expect(circle).toMatchObject({ backgroundColor: color.action });
-    expect(circle.width).toBeGreaterThan(tabBarHeight);
-    expect(circle.marginTop).toBeLessThan(0);
-  });
-
-  test("toasts clear the raised circle, not only the bar", () => {
-    const height = tabBarHeight + 24;
-    const book = tabs(render())[1];
-    if (book === undefined) throw new Error("three tabs");
-    const overhang = -(flatStyle(content(book).props.style).marginTop ?? 0);
-    expect(tabBarObstruction(height, items, false)).toBe(height + overhang);
-    expect(
-      tabBarObstruction(height, { account: { icon: CircleUser } }, false)
-    ).toBe(height);
-    expect(tabBarObstruction(height, items, true)).toBe(0);
-  });
-
-  test("a white bar with no top border, above the bottom safe area", () => {
+  test("the bar reserves the bottom safe area and can grow for larger labels", () => {
     const style = flatStyle(render().props.style);
-    expect(style).toMatchObject({
-      backgroundColor: color.surface,
-      height: tabBarHeight + 24,
-      paddingBottom: 24,
-    });
-    expect(style.borderTopWidth).toBeUndefined();
+    expect(style.minHeight).toBe(tabBarHeight + 24);
+    expect(style.paddingBottom).toBeGreaterThanOrEqual(24);
+    expect(style.height).toBeUndefined();
   });
-
   test("pressing another tab announces the press, then opens it", () => {
     const events: Array<{ type: string; target?: string }> = [];
     const navigated: string[] = [];
     tabs(render({ index: 2, events, navigated }))[0]?.onPress();
     expect(events.map((event) => [event.type, event.target])).toEqual([
-      ["tabPress", "account-key"],
+      ["tabPress", "today-key"],
     ]);
-    expect(navigated).toEqual(["account-key"]);
+    expect(navigated).toEqual(["today-key"]);
   });
 
   test("pressing the open tab only announces it, so its stack can return to its root", () => {
@@ -194,9 +176,9 @@ describe("TabBar", () => {
   test("a prevented press stays put; a long press is announced", () => {
     const events: Array<{ type: string; target?: string }> = [];
     const navigated: string[] = [];
-    const [account] = tabs(render({ events, navigated, prevent: true }));
-    account?.onPress();
-    account?.onLongPress();
+    const [today] = tabs(render({ events, navigated, prevent: true }));
+    today?.onPress();
+    today?.onLongPress();
     expect(navigated).toEqual([]);
     expect(events.map((event) => event.type)).toEqual([
       "tabPress",

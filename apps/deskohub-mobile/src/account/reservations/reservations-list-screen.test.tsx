@@ -4,9 +4,10 @@ import {
   type CustomerReservationSummary,
 } from "@deskohub/workspace-customer-api";
 import { RegistryContext } from "@effect/atom-react";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Option, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import type { AtomRegistry } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import type { ReactElement } from "react";
 import { apiOrigin } from "../../auth/auth-client";
 import { CustomerApi } from "../../customer-api/customer-api.service";
@@ -35,7 +36,10 @@ import { sitePageUrl } from "../../routing/site-page";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { findAll, hostTree, textOf } from "../../ui/testing/element-tree";
 import { invitedReservationsAtom } from "./invited-reservations";
-import { reservationHistoryAtom } from "./reservations-list-state";
+import {
+  reservationHistoryAtom,
+  reservationsListAtom,
+} from "./reservations-list-state";
 import {
   pastVisitsApiLayer,
   samplePastVisits,
@@ -58,11 +62,15 @@ mock.module("../../routing/open-site-page", () => ({
   },
 }));
 
-const { ReservationsListScreen } = await import("./reservations-list-screen");
+const { InvitedReservations, ReservationGroupsView, ReservationsListScreen } =
+  await import("./reservations-list-screen");
 const toasts = await import("../../ui/toast");
 const { ToastProvider } = toasts;
 
-const screenHosts = (registry: AtomRegistry.AtomRegistry) => {
+const screenHosts = (
+  registry: AtomRegistry.AtomRegistry,
+  screen: ReactElement = <ReservationsListScreen />
+) => {
   const within = (node: ReactElement) => (
     <RegistryContext.Provider value={registry}>
       <AppLocaleProvider locale="en-US">
@@ -76,7 +84,7 @@ const screenHosts = (registry: AtomRegistry.AtomRegistry) => {
       error(...args);
   });
   try {
-    return hostTree(<ReservationsListScreen />, within);
+    return hostTree(screen, within);
   } finally {
     warnings.mockRestore();
   }
@@ -85,6 +93,28 @@ const screenHosts = (registry: AtomRegistry.AtomRegistry) => {
 const screenText = (registry: AtomRegistry.AtomRegistry) =>
   findAll(screenHosts(registry), "Text").map(textOf).join("\n");
 
+const historyHosts = (registry: AtomRegistry.AtomRegistry) => {
+  const shown = AsyncResult.value(registry.get(reservationsListAtom));
+  if (Option.isNone(shown)) throw new Error("Expected reservation history");
+  return screenHosts(
+    registry,
+    <ReservationGroupsView
+      groups={shown.value.groups}
+      savedNotice={null}
+      passes={{
+        held: [],
+        unlimited: [],
+        initial: false,
+        failed: false,
+        refreshing: false,
+        refresh: () => undefined,
+      }}
+      filter="history"
+      fresh
+    />
+  );
+};
+
 test.each(["completion-required", "linked"] as const)(
   "lists invitations independently of own history for a %s account",
   async (kind) => {
@@ -92,7 +122,7 @@ test.each(["completion-required", "linked"] as const)(
     const invitation = sample.invited?.current[0];
     if (!invitation?.bookedBy.name) throw new Error("Expected a sample invite");
     const workspace = new FakeWorkspace(sample);
-    if (kind === "linked") withSampleHistory(workspace, "cancelled-invitation");
+
     workspace.fail("listReservations", "service-unavailable");
     const { registry } = makeFakeCustomerData(kind, workspace);
 
@@ -115,11 +145,7 @@ test.each(["completion-required", "linked"] as const)(
       const text = screenText(registry);
       expect(text).toContain(invitation.bookedBy.name);
       const cancelled = m.reservationStatusCancelled({}, { locale: "en-US" });
-      if (kind === "linked") {
-        expect(text).toContain(cancelled);
-      } else {
-        expect(text).not.toContain(cancelled);
-      }
+      expect(text).not.toContain(cancelled);
     } finally {
       releaseAccount();
       releaseInvitations();
@@ -128,6 +154,117 @@ test.each(["completion-required", "linked"] as const)(
     }
   }
 );
+
+test("Upcoming excludes cancelled invitations while Invited keeps them", async () => {
+  const workspace = withSampleHistory(
+    FakeWorkspace.forKind("linked"),
+    "cancelled-invitation"
+  );
+  const { registry } = makeFakeCustomerData("linked", workspace);
+  const release = [
+    registry.mount(accountAtom),
+    registry.mount(invitedReservationsAtom),
+    registry.mount(reservationHistoryAtom),
+  ];
+  try {
+    await settle(registry, accountAtom);
+    await settle(registry, reservationHistoryAtom);
+    await settle(registry, invitedReservationsAtom);
+    const cancelled = m.reservationStatusCancelled({}, { locale: "en-US" });
+    expect(screenText(registry)).not.toContain(cancelled);
+    expect(
+      findAll(
+        screenHosts(registry, <InvitedReservations standalone />),
+        "Text"
+      ).map(textOf)
+    ).toContain(cancelled);
+  } finally {
+    for (const dispose of release) dispose();
+    registry.dispose();
+  }
+});
+
+test("Invited shows row placeholders and retries a failed read", async () => {
+  const workspace = FakeWorkspace.forKind("linked");
+  workspace.fail("listInvitedReservations", "service-unavailable");
+  const { registry } = makeFakeCustomerData("linked", workspace);
+  const render = () =>
+    screenHosts(registry, <InvitedReservations standalone />);
+  const release = registry.mount(invitedReservationsAtom);
+  try {
+    expect(
+      findAll(render(), "View").some(
+        ({ props }) => props.role === "progressbar"
+      )
+    ).toBe(true);
+    expect(
+      Result.isFailure(await settle(registry, invitedReservationsAtom))
+    ).toBe(true);
+    const failed = render();
+    expect(findAll(failed, "Text").map(textOf)).toContain(
+      m.account_retry({}, { locale: "en-US" })
+    );
+    const retry = findAll(failed, "Pressable").find(
+      ({ props }) => props.role === "button"
+    );
+    if (typeof retry?.props.onPress !== "function")
+      throw new Error("Missing invitation retry");
+    retry.props.onPress();
+    expect(
+      Result.isSuccess(await settle(registry, invitedReservationsAtom))
+    ).toBe(true);
+    expect(findAll(render(), "Text").map(textOf)).not.toContain(
+      m.account_retry({}, { locale: "en-US" })
+    );
+  } finally {
+    release();
+    registry.dispose();
+  }
+});
+
+test("Today invitation list shows current invitations only", async () => {
+  const sample = FakeWorkspace.forKind("linked").data;
+  const current = sample.invited?.current[0];
+  if (!current) throw new Error("Expected a sample invite");
+  const currentReservation = {
+    ...current,
+    bookedBy: { name: "Current Booker" },
+  };
+  const workspace = new FakeWorkspace({
+    ...sample,
+    invited: {
+      current: [currentReservation],
+      past: [
+        {
+          ...current,
+          orderId: CustomerReservationOrderId.make(
+            "sample-order-office-invited-past"
+          ),
+          bookedBy: { name: "Past Booker" },
+        },
+      ],
+    },
+  });
+  const { registry } = makeFakeCustomerData("linked", workspace);
+  const releaseAccount = registry.mount(accountAtom);
+  const releaseInvitations = registry.mount(invitedReservationsAtom);
+  try {
+    await settle(registry, accountAtom);
+    await settle(registry, invitedReservationsAtom);
+    const text = findAll(
+      screenHosts(registry, <InvitedReservations currentOnly />),
+      "Text"
+    )
+      .map(textOf)
+      .join("\n");
+    expect(text).toContain("Current Booker");
+    expect(text).not.toContain("Past Booker");
+  } finally {
+    releaseAccount();
+    releaseInvitations();
+    registry.dispose();
+  }
+});
 
 test("empty history shows a pass catalog outage and retry restores the Unlimited period", async () => {
   const workspace = FakeWorkspace.forKind("linked");
@@ -224,7 +361,8 @@ test("empty history shows a pass catalog outage and retry restores the Unlimited
 const withPastVisits = async (
   settled: Readonly<Record<string, string | undefined>>,
   check: (hosts: ReturnType<typeof hostTree>) => void,
-  current: ReadonlyArray<CustomerReservationSummary> = []
+  current: ReadonlyArray<CustomerReservationSummary> = [],
+  filter: "upcoming" | "history" = "history"
 ) => {
   const workspace = FakeWorkspace.forKind("linked");
   const base = fakeCustomerDataLayer({ workspace, device: makeFakeDevice() });
@@ -248,12 +386,32 @@ const withPastVisits = async (
     await settle(registry, reservationHistoryAtom);
     await settle(registry, passCatalogAtom);
     await settle(registry, heldPassesAtom(locale));
-    check(screenHosts(registry));
+    check(
+      filter === "history" ? historyHosts(registry) : screenHosts(registry)
+    );
   } finally {
     for (const dispose of release) dispose();
     registry.dispose();
   }
 };
+
+test("Upcoming is the initial filter and omits past reservations", async () => {
+  await withPastVisits(
+    {},
+    (hosts) => {
+      const tabs = findAll(hosts, "Pressable").filter(
+        (pressable) => pressable.props.role === "tab"
+      );
+      expect(tabs).toHaveLength(3);
+      expect(
+        tabs.filter((tab) => tab.props["aria-selected"] === true)
+      ).toHaveLength(1);
+      expect(savingsLinks(hosts)).toHaveLength(0);
+    },
+    [],
+    "upcoming"
+  );
+});
 
 const savingsLinks = (hosts: ReturnType<typeof hostTree>) =>
   findAll(hosts, "Pressable").filter(
@@ -262,11 +420,10 @@ const savingsLinks = (hosts: ReturnType<typeof hostTree>) =>
       m.reservations_save_with_passes({}, { locale: "en-US" })
   );
 
-test("the Past group ends with the savings link, after Show all", async () => {
+test("History shows all visits and the savings link", async () => {
   await withPastVisits({ "sample-visit-1": "entry-pack" }, (hosts) => {
     const [link] = savingsLinks(hosts);
     expect(savingsLinks(hosts)).toHaveLength(1);
-    // Past's rows, then its Show all action, then the link, in one group.
     const texts = findAll(hosts, "Text").map(textOf);
     const showAll = texts.indexOf(
       m.reservations_show_all_past({}, { locale: "en-US" })
@@ -274,10 +431,8 @@ test("the Past group ends with the savings link, after Show all", async () => {
     const savings = texts.indexOf(
       m.reservations_save_with_passes({}, { locale: "en-US" })
     );
-    expect(showAll).toBeGreaterThan(
-      texts.indexOf(m.reservations_section_past({}, { locale: "en-US" }))
-    );
-    expect(savings).toBe(showAll + 1);
+    expect(showAll).toBe(-1);
+    expect(savings).toBeGreaterThan(-1);
     expect(link?.props.role).toBe("link");
   });
 });
@@ -363,7 +518,8 @@ test("an upcoming Entry pack visit keeps the withdrawal the server offers", asyn
         )
       ).toHaveLength(2);
     },
-    current
+    current,
+    "upcoming"
   );
 });
 

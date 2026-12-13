@@ -1,3 +1,4 @@
+import Check from "lucide-react-native/icons/check";
 import Download from "lucide-react-native/icons/download";
 import Receipt from "lucide-react-native/icons/receipt";
 import { StyleSheet, View } from "react-native";
@@ -45,9 +46,11 @@ export function InvoiceListRow({
   const status =
     row.cancellation === undefined
       ? undefined
-      : m.invoices_status_cancelled({}, { locale });
+      : m.invoices_status_credited({}, { locale });
   const badge =
-    status === undefined ? undefined : <Badge tone="neutral" label={status} />;
+    status === undefined || amountColumn ? undefined : (
+      <Badge tone="positive" icon={Check} label={status} />
+    );
   const amountAndNumber =
     row._tag === "Described"
       ? m.invoices_row_amount_number(
@@ -55,21 +58,24 @@ export function InvoiceListRow({
           { locale }
         )
       : text.amount;
+  const invoiceNumber =
+    row._tag === "Described"
+      ? m.invoices_row_number({ number: row.invoiceNumber }, { locale })
+      : undefined;
   const description = amountColumn
-    ? text.when
+    ? [text.when, invoiceNumber].filter((line) => line !== undefined).join("\n")
     : `${text.when}\n${amountAndNumber}`;
   const amounts = amountColumn && (
     <View style={styles.amounts}>
       <Text variant="bodyStrong" style={styles.amountText}>
         {text.amount}
       </Text>
-      {row._tag === "Described" && (
-        <Text variant="bodySmall" tone="muted" style={styles.amountText}>
-          {m.invoices_row_number({ number: row.invoiceNumber }, { locale })}
-        </Text>
-      )}
     </View>
   );
+  const credited =
+    status === undefined ? undefined : (
+      <Badge tone="positive" icon={Check} label={status} />
+    );
   const invoice = InvoiceDownload.Invoice({
     id: row.id,
     invoiceNumber: row.invoiceNumber,
@@ -93,7 +99,12 @@ export function InvoiceListRow({
         description={description}
         trailing={
           amountColumn ? (
-            <View style={styles.withoutDownload}>{amounts}</View>
+            <View style={styles.withoutDownload}>
+              <View style={styles.amountStatus}>
+                {amounts}
+                {credited}
+              </View>
+            </View>
           ) : undefined
         }
         below={
@@ -185,7 +196,10 @@ export function InvoiceListRow({
       trailing={
         amountColumn ? (
           <View style={styles.trailing}>
-            {amounts}
+            <View style={styles.amountStatus}>
+              {amounts}
+              {credited}
+            </View>
             <View style={styles.downloadIcon}>{downloadIcon}</View>
           </View>
         ) : (
@@ -204,6 +218,7 @@ const styles = StyleSheet.create({
   downloads: { marginTop: space.md },
   trailing: { alignItems: "center", flexDirection: "row", gap: space.md },
   amounts: { flexShrink: 1, minWidth: 0 },
+  amountStatus: { alignItems: "flex-end", gap: space.xxs },
   amountText: { textAlign: "right" },
   downloadIcon: { alignItems: "center", width: downloadIconWidth },
   withoutDownload: { paddingEnd: downloadIconWidth + space.md },

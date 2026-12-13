@@ -1,11 +1,7 @@
 import type { Href, ImperativeRouter } from "expo-router";
 import type { NavigationState } from "expo-router/react-navigation";
 import type { BottomTabNavigationOptions } from "expo-router/tabs";
-import { useCallback, useEffect, useRef } from "react";
-import {
-  type AccountDetailSection,
-  accountSectionHref,
-} from "./account-gating";
+import type { AccountDetailSection } from "./account-gating";
 
 /** The Account tab's root: its index, the list of sections. */
 export const accountRootHref = "/account" as const satisfies Href;
@@ -34,44 +30,6 @@ export interface AccountSectionMenu {
 
 export const isProfileEditor = (section: AccountDetailSection) =>
   section === "profile" || section === "billing";
-
-/** Opens the real Profile route when a linked overview enters expanded mode. */
-export function useDefaultAccountProfile(
-  router: Pick<ImperativeRouter, "navigate">,
-  {
-    focused,
-    isExpanded,
-    inAccount,
-    detail,
-  }: {
-    readonly focused: boolean;
-    readonly isExpanded: boolean;
-    readonly inAccount: boolean;
-    readonly detail: AccountDetailSection | undefined;
-  }
-) {
-  const openedDetail = useRef(false);
-  useEffect(() => {
-    if (!isExpanded || !inAccount) openedDetail.current = false;
-    else if (detail !== undefined) openedDetail.current = true;
-  }, [detail, inAccount, isExpanded]);
-
-  return useCallback(() => {
-    // The index stays below the detail and remains reachable by Back.
-    if (
-      isExpanded &&
-      inAccount &&
-      focused &&
-      detail === undefined &&
-      !openedDetail.current
-    ) {
-      openedDetail.current = true;
-      router.navigate(accountSectionHref.profile, {
-        dangerouslySingular: true,
-      });
-    }
-  }, [detail, focused, inAccount, isExpanded, router]);
-}
 
 /** Leaving the profile editors removes both in one guarded navigation action. */
 export function accountSectionReset(

@@ -1,8 +1,23 @@
-import EllipsisVertical from "lucide-react-native/icons/ellipsis-vertical";
 import KeyRound from "lucide-react-native/icons/key-round";
-import { Icon } from "../../ui/icon";
+import Laptop from "lucide-react-native/icons/laptop";
+import Pencil from "lucide-react-native/icons/pencil";
+import Smartphone from "lucide-react-native/icons/smartphone";
+import Tablet from "lucide-react-native/icons/tablet";
+import Trash2 from "lucide-react-native/icons/trash-2";
+import { StyleSheet, View } from "react-native";
+import { useAppLocale } from "../../i18n/locale-context";
+import { m } from "../../i18n/messages";
+import { Button } from "../../ui/controls";
 import { ListRow } from "../../ui/list";
-import { color } from "../../ui/tokens";
+import { space } from "../../ui/tokens";
+
+const deviceIcon = (name: string) => {
+  const normalized = name.toLocaleLowerCase();
+  if (/(phone|mobile|iphone|android)/.test(normalized)) return Smartphone;
+  if (/(tablet|ipad)/.test(normalized)) return Tablet;
+  if (/(laptop|computer|macbook|chromebook)/.test(normalized)) return Laptop;
+  return KeyRound;
+};
 
 /**
  * One passkey: its name over its provider and creation date. The whole row
@@ -13,29 +28,61 @@ import { color } from "../../ui/tokens";
 export function PasskeyListRow({
   name,
   details,
-  menuLabel,
   disabled,
-  onOpenMenu,
+  onRename,
+  onDelete,
 }: {
   readonly name: string;
   readonly details: string | undefined;
-  /** What the row reads: the menu it opens, named after the passkey. */
-  readonly menuLabel: string;
   readonly disabled: boolean;
-  readonly onOpenMenu: () => void;
+  readonly onRename: () => void;
+  readonly onDelete: () => void;
 }) {
+  const locale = useAppLocale();
   return (
     <ListRow
-      kind="action"
-      icon={KeyRound}
+      icon={deviceIcon(name)}
       label={name}
       description={details}
-      trailing={<Icon icon={EllipsisVertical} size={20} color={color.navy} />}
-      accessibilityLabel={
-        details === undefined ? menuLabel : `${menuLabel}, ${details}`
+      below={
+        <View style={styles.actions}>
+          <Button
+            width="content"
+            variant="text"
+            size="small"
+            icon={Pencil}
+            label={m.security_passkey_rename({}, { locale })}
+            accessibilityLabel={m.security_passkey_rename_label(
+              { name },
+              { locale }
+            )}
+            disabled={disabled}
+            onPress={onRename}
+          />
+          <Button
+            width="content"
+            variant="dangerText"
+            size="small"
+            icon={Trash2}
+            label={m.security_passkey_delete({}, { locale })}
+            accessibilityLabel={m.security_passkey_delete_label(
+              { name },
+              { locale }
+            )}
+            disabled={disabled}
+            onPress={onDelete}
+          />
+        </View>
       }
-      disabled={disabled}
-      onPress={onOpenMenu}
     />
   );
 }
+
+const styles = StyleSheet.create({
+  actions: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: space.xs,
+    marginTop: space.xxs,
+  },
+});
