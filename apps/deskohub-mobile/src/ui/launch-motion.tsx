@@ -18,7 +18,12 @@ import { clampProgress, smoothStep } from "./motion-easing";
 import { useReducedMotion } from "./reduced-motion";
 import { color } from "./tokens";
 
-export type LaunchMotionPhase = "loading" | "settling" | "error" | "revealing";
+export type LaunchMotionPhase =
+  | "rest"
+  | "loading"
+  | "settling"
+  | "error"
+  | "revealing";
 
 export interface LaunchMotionProps {
   readonly phase: LaunchMotionPhase;
@@ -95,6 +100,9 @@ export function LaunchMotion({
     function tick() {
       const elapsed = performance.now() - started;
       switch (phase) {
+        case "rest":
+          publish(rest);
+          return;
         case "loading":
           if (!animated) {
             publish(rest);

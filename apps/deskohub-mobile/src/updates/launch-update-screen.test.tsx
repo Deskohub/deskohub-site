@@ -26,7 +26,7 @@ const { LaunchUpdateScreen, LaunchUpdateStatus } = await import(
 
 const renderedScreen = (
   locale: "en-US" | "cs-CZ" = "en-US",
-  stage: "loading" | "landing" | "error" = "loading"
+  stage: "pending" | "loading" | "landing" | "error" = "loading"
 ) =>
   elementTree(
     LaunchUpdateScreen,
@@ -46,6 +46,12 @@ const renderedScreen = (
     },
     (node) => <AppLocaleProvider locale={locale}>{node}</AppLocaleProvider>
   );
+
+test("holds the splash without an update caption while restoring", () => {
+  const tree = renderedScreen("en-US", "pending");
+  expect(find(tree, LaunchMotion)?.props.phase).toBe("rest");
+  expect(find(tree, ScrollView)).toBeUndefined();
+});
 
 test("anchors status below the resting die without displacing it", () => {
   const style = flatStyle(find(renderedScreen(), ScrollView)?.props.style);

@@ -49,7 +49,7 @@ export function LaunchUpdateStatus({ message }: { readonly message: string }) {
   );
 }
 
-type VisibleStage = Exclude<LaunchStage, "pending" | "done">;
+type VisibleStage = Exclude<LaunchStage, "done">;
 
 export function LaunchUpdateScreen({
   stage,
@@ -80,6 +80,7 @@ export function LaunchUpdateScreen({
     if (
       reduced !== false ||
       !status ||
+      status === "pending" ||
       status === "settling" ||
       status === "landing" ||
       status === "revealing"
@@ -98,6 +99,7 @@ export function LaunchUpdateScreen({
   }, [opacity, status, reduced]);
   const motion = (
     {
+      pending: "rest",
       landing: "settling",
       required: "loading",
       settling: "settling",
