@@ -142,8 +142,10 @@ const styles = StyleSheet.create({
   },
   navyStatusBar: { backgroundColor: color.navy },
   destinations: {
+    flexGrow: 1,
+    justifyContent: "center",
     gap: space.sm,
-    paddingTop: space.lg,
+    paddingTop: space.md,
     paddingRight: space.sm,
   },
   link: {
