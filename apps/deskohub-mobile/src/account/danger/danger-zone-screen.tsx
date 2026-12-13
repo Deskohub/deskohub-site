@@ -37,6 +37,7 @@ import { ScrollScreen } from "../../ui/scroll-screen";
 import { Text } from "../../ui/text";
 import { color, radius, space } from "../../ui/tokens";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
+import { DeletionContentSkeleton } from "../account-loading-skeleton";
 import { DataExportRow } from "../legal/data-export-row";
 import {
   type DeleteScreenView,
@@ -168,10 +169,21 @@ export function DangerZoneScreen() {
     AsyncResult.isSuccess(account);
   return (
     <View style={styles.screen}>
-      <ScrollScreen refreshing={account.waiting} onRefresh={refresh}>
+      <ScrollScreen
+        refreshing={account.waiting && !AsyncResult.isInitial(account)}
+        onRefresh={refresh}
+      >
         {/* Kept mounted so assistive tech announces each change. */}
         <Notice tone="warning" message={notice} />
-        <AsyncView result={account} onRetry={refresh}>
+        <AsyncView
+          result={account}
+          onRetry={refresh}
+          loading={
+            <DeletionContentSkeleton
+              label={m.account_loading({}, { locale })}
+            />
+          }
+        >
           {(current) => (
             <DeleteScreenContent
               account={current}

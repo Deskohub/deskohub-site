@@ -1,12 +1,8 @@
 import { Option } from "effect";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
-import {
-  ErrorState,
-  LoadingState,
-  RefreshingIndicator,
-} from "../../ui/async-states";
+import { ErrorState, RefreshingIndicator } from "../../ui/async-states";
 import { Button } from "../../ui/controls";
 import { Notice } from "../../ui/notice";
 import { bookingQueryMessage } from "./booking-family-copy";
@@ -19,7 +15,7 @@ import {
 
 /**
  * A booking catalog read rendered as `AsyncView` renders account data,
- * with the booking failures worded too: a spinner first, the content (and
+ * with the booking failures worded too: a screen-shaped skeleton first, the content (and
  * a quiet reloading line), a retry state for a first load that failed in a
  * way retrying can help, otherwise a notice above the last content.
  */
@@ -33,8 +29,8 @@ export function BookingReadView<A>({
 }: {
   readonly read: BookingRead<A>;
   readonly onRetry: () => void;
-  /** The first load's placeholder in the screen's layout; a spinner without. */
-  readonly loading?: ReactNode;
+  /** The first load’s placeholder laid out like the loaded content. */
+  readonly loading: ReactElement;
   /** What a first load that failed names as not loaded, over its cause. */
   readonly failedTitle?: string;
   /** Retry a refresh when the screen needs fresh data before continuing. */
@@ -59,8 +55,7 @@ export function BookingReadView<A>({
       />
       {/* Kept mounted so assistive tech announces each change. */}
       <Notice tone="error" message={retryState ? undefined : message} />
-      {read.kind === "loading" &&
-        (loading ?? <LoadingState label={m.account_loading({}, { locale })} />)}
+      {read.kind === "loading" && loading}
       {retryState && (
         <ErrorState
           title={failedTitle}

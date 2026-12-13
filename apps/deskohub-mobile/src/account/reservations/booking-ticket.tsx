@@ -388,8 +388,8 @@ export function BookingTicketSkeleton({
   stub,
 }: {
   readonly label: string;
-  /** What stands under the perforation: a button, or the list's access row. */
-  readonly stub: "button" | "row";
+  /** The order button, the list's access row or today's access and details actions. */
+  readonly stub: "button" | "row" | "visit";
 }) {
   return (
     <SkeletonGroup label={label}>
@@ -417,9 +417,14 @@ export function BookingTicketSkeleton({
           )}
         </View>
         <Perforation />
-        {stub === "button" ? (
+        {stub !== "row" ? (
           <View style={styles.stubColumn}>
             <Skeleton width="100%" height={48} radius={24} />
+            {stub === "visit" && (
+              <View style={styles.detailPlaceholder}>
+                <Skeleton width="40%" height={18} />
+              </View>
+            )}
           </View>
         ) : (
           <View style={styles.stubRow}>
@@ -533,6 +538,11 @@ const styles = StyleSheet.create({
     borderStyle: "dashed",
     borderWidth: 1.5,
     height: 4,
+  },
+  detailPlaceholder: {
+    alignItems: "center",
+    justifyContent: "center",
+    height: 48,
   },
   stubColumn: {
     gap: space.md,

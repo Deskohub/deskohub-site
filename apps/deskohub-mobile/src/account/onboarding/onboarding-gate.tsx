@@ -10,8 +10,11 @@ import { type ReactNode, useCallback, useRef } from "react";
 import { useSessionReads } from "../../auth/use-session-reads";
 import { AsyncView } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
+import { useAppLocale } from "../../i18n/locale-context";
+import { m } from "../../i18n/messages";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { QuietUpdateOffer } from "../../updates/update-offer-card";
+import { OnboardingSkeleton } from "../account-loading-skeleton";
 import {
   completeProfileAtom,
   profileSubmitState,
@@ -33,6 +36,7 @@ export function OnboardingGate({
 }: {
   readonly children: (account: CompletionRequiredAccount) => ReactNode;
 }) {
+  const locale = useAppLocale();
   const account = useAtomValue(accountAtom);
   const refresh = useAtomRefresh(accountAtom);
   const completion = profileSubmitState(useAtomValue(completeProfileAtom));
@@ -41,7 +45,13 @@ export function OnboardingGate({
     return (
       <ScrollScreen>
         <QuietUpdateOffer backdrop="paper" />
-        <AsyncView result={account} onRetry={refresh}>
+        <AsyncView
+          result={account}
+          onRetry={refresh}
+          loading={
+            <OnboardingSkeleton label={m.account_loading({}, { locale })} />
+          }
+        >
           {() => null}
         </AsyncView>
       </ScrollScreen>
@@ -68,6 +78,7 @@ function OnboardingDraftGate({
   readonly refresh: () => void;
   readonly children: ReactNode;
 }) {
+  const locale = useAppLocale();
   const recovery = useAtomValue(completionDraftRecoveryAtom);
   const recovered = AsyncResult.isSuccess(recovery);
   const accountWaiting = account.waiting;
@@ -89,7 +100,13 @@ function OnboardingDraftGate({
     : pending;
   return (
     <ScrollScreen>
-      <AsyncView result={result} onRetry={refresh}>
+      <AsyncView
+        result={result}
+        onRetry={refresh}
+        loading={
+          <OnboardingSkeleton label={m.account_loading({}, { locale })} />
+        }
+      >
         {() => null}
       </AsyncView>
     </ScrollScreen>

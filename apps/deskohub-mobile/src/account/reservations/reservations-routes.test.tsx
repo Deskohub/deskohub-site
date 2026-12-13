@@ -233,14 +233,24 @@ test("an empty Reservations list leaves the expanded detail blank", async () => 
 });
 
 test.each(["loading", "failed", "gated"] as const)(
-  "the expanded list keeps a blank detail when the account is %s",
+  "the expanded list handles an account that is %s",
   async (account) => {
     const screen = await fixture("upcoming", account);
     try {
       await screen.render(1024, <ReservationsRoute />);
-      expect(root.container().querySelectorAll("scrollview")).toHaveLength(1);
+      expect(root.container().querySelectorAll("scrollview")).toHaveLength(
+        account === "loading" ? 2 : 1
+      );
       expect(root.container().querySelector('[style*="400px"]')).not.toBeNull();
       expect(root.container().querySelector("[aria-current]")).toBeNull();
+      if (account === "loading") {
+        expect(root.container().textContent).toContain(
+          m.reservations_status_title({}, { locale: "en-US" })
+        );
+        expect(
+          root.container().querySelectorAll('[role="progressbar"]').length
+        ).toBeGreaterThanOrEqual(2);
+      }
       expect([...screen.statusBars.values()]).toEqual(["dark"]);
       expect(screen.workspace.calls).not.toContain("listReservations");
       expect(screen.workspace.calls).not.toContain("getReservationStatus");

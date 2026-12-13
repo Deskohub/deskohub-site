@@ -8,6 +8,7 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { formatMoney } from "../../i18n/money-format";
 import { choiceIndexForKey, tabStopIndex } from "../../ui/choice-group-keys";
 import { RadioMark } from "../../ui/radio-card";
+import { Skeleton } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, fontVariation, radius, space } from "../../ui/tokens";
 
@@ -131,6 +132,42 @@ export function MeetingRoomLengths({
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+export function MeetingRoomLengthsSkeleton({
+  cards,
+  horizontal,
+}: {
+  readonly cards: boolean;
+  readonly horizontal: boolean;
+}) {
+  return (
+    <View
+      style={[
+        cards ? styles.cards : styles.list,
+        horizontal && styles.horizontal,
+      ]}
+    >
+      {["hour:1", "hour:4", "day:1"].map((key, index) => (
+        <View
+          key={key}
+          style={[
+            styles.row,
+            cards ? styles.card : index > 0 && styles.divided,
+            horizontal && styles.horizontalCard,
+          ]}
+        >
+          <View style={cards && styles.cardRadio}>
+            <Skeleton width={22} height={22} radius={11} />
+          </View>
+          <View style={[styles.content, cards && styles.cardContent]}>
+            <Skeleton width={cards ? "80%" : "42%"} height={18} />
+            <Skeleton width={cards ? "72%" : "33%"} height={20} />
+          </View>
+        </View>
+      ))}
     </View>
   );
 }

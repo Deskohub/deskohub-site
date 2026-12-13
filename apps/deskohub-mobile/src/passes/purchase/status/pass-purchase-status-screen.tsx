@@ -4,6 +4,7 @@ import { Option, Result } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useFocusEffect, useIsFocused } from "expo-router";
 import { Fragment, type ReactElement, useCallback, useState } from "react";
+import { View } from "react-native";
 import { toCustomerViewError } from "../../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../../customer-api/customer-view-error-message";
 import type { AppLocale } from "../../../i18n/app-locale";
@@ -20,6 +21,7 @@ import type { WithRequiredChildren } from "../../../ui/required-children";
 import { ScrollScreen } from "../../../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../../../ui/skeleton";
 import { Text } from "../../../ui/text";
+import { radius, space, touchTarget } from "../../../ui/tokens";
 import {
   hasPassLegalDocuments,
   PassPurchaseAgreement,
@@ -153,9 +155,16 @@ export function PassPurchaseStatusScreen({
         !confirmed &&
         !AsyncResult.isFailure(progress) && (
           <SkeletonGroup label={m.account_loading({}, { locale })}>
-            <Card>
-              <Skeleton width="75%" height={28} />
-            </Card>
+            <View style={{ gap: space.md }}>
+              <Card>
+                <Skeleton width="75%" height={28} />
+              </Card>
+              <Skeleton
+                width="100%"
+                height={touchTarget}
+                radius={radius.pill}
+              />
+            </View>
           </SkeletonGroup>
         )}
       <Notice

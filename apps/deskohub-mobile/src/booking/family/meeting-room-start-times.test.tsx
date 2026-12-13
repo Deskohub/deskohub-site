@@ -7,9 +7,11 @@ import {
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
+import { space } from "../../ui/tokens";
 import type { MeetingRoomStartChoice } from "../selection/meeting-room-selection";
 import {
   MeetingRoomStartTimes,
+  startTimeChipWidth,
   startTimeColumns,
 } from "./meeting-room-start-times";
 
@@ -127,6 +129,13 @@ describe("MeetingRoomStartTimes", () => {
 });
 
 describe("startTimeColumns", () => {
+  test("two chips fit a tablet track rounded up by the web layout event", () => {
+    const track = 230.516;
+    const chip = startTimeChipWidth(Math.round(track), 2);
+    expect(2 * chip + space.sm).toBeLessThanOrEqual(track);
+    expect(chip).toBeGreaterThan(110);
+  });
+
   test("fits five times in the wide column and two in an expanded track", () => {
     expect(startTimeColumns(640, 1, 5)).toBe(5);
     expect(startTimeColumns(280, 1, 2)).toBe(2);

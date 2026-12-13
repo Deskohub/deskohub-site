@@ -1,7 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 import { RegistryContext } from "@effect/atom-react";
+import { Children } from "react";
 import { AppLocaleProvider } from "../i18n/locale-context";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { AvailableWidthContext } from "../ui/viewport";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
@@ -48,12 +50,13 @@ describe("Account overview status bar", () => {
   });
 });
 
-const { AccountProfileCard } = await import("./account-root-groups");
+const { AccountProfileCard, AccountRootGroups, AccountRootSkeleton } =
+  await import("./account-root-groups");
 const { accountRootModel } = await import("./account-root-model");
 const { sampleWorkspaceData } = await import(
   "../customer-api/testing/sample-fixtures"
 );
-const { hostTree, findAll, textOf } = await import(
+const { hostTree, findAll, textOf, flatStyle } = await import(
   "../ui/testing/element-tree"
 );
 test.each([
@@ -85,3 +88,49 @@ test.each([
     ).toContain(model.identity.email);
   }
 );
+
+const accountTree = (node: React.ReactNode, width: number) =>
+  hostTree(node, (child) => (
+    <AvailableWidthContext value={width}>
+      <AppLocaleProvider locale="cs-CZ">{child}</AppLocaleProvider>
+    </AvailableWidthContext>
+  ));
+
+const wideColumns = (node: React.ReactNode) => {
+  const row = findAll(accountTree(node, 800), "View").find(
+    ({ props }) => flatStyle(props.style).flexDirection === "row"
+  );
+  return Children.toArray(row?.props.children);
+};
+
+test.each([true, false])(
+  "Access follows Billing with referrals enabled = %j",
+  (referralsEnabled) => {
+    const account = sampleWorkspaceData("linked").account;
+    if (account.kind !== "linked") throw new Error("expected linked fixture");
+    const { groups } = accountRootModel({ ...account, referralsEnabled });
+    const overview = <AccountRootGroups groups={groups} />;
+    const headings = (node: React.ReactNode) =>
+      findAll(node, "Text")
+        .filter(({ props }) => props.role === "heading")
+        .map(textOf);
+    const titles = headings(accountTree(overview, 360));
+    expect(titles).toHaveLength(referralsEnabled ? 4 : 3);
+    expect(wideColumns(overview).map(headings)).toEqual([
+      [...titles.slice(0, 1), ...titles.slice(-1)],
+      titles.slice(1, -1),
+    ]);
+  }
+);
+
+test("wide skeleton stacks the two Access rows below Billing and Membership below Preferences", () => {
+  const rowCounts = wideColumns(<AccountRootSkeleton />).map((column) =>
+    Children.toArray(find(column, "View")?.props.children).map((card) =>
+      Children.count(findAll(card, "View")[1]?.props.children)
+    )
+  );
+  expect(rowCounts).toEqual([
+    [3, 2],
+    [3, 1],
+  ]);
+});

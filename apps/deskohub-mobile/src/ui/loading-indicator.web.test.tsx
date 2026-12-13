@@ -103,7 +103,7 @@ const timeOf = (frame: number) =>
 describe("the web LoadingIndicator", () => {
   test("draws the still logo and asks for no frames while reduced motion is on", async () => {
     const indicator = await draw(
-      { size: "section", tone: "white" },
+      { size: "screen", tone: "white" },
       { reduced: true }
     );
     const still = loadingDieFrame("tumble", 0);
@@ -129,7 +129,7 @@ describe("the web LoadingIndicator", () => {
 
   test("goes back to the still logo and stops when reduced motion turns on", async () => {
     const indicator = await draw(
-      { size: "section", tone: "white" },
+      { size: "screen", tone: "white" },
       { reduced: false }
     );
     await runFrameAt(0);
@@ -142,7 +142,7 @@ describe("the web LoadingIndicator", () => {
   });
 
   test("stops asking for frames once unmounted", async () => {
-    await draw({ size: "section", tone: "white" }, { reduced: false });
+    await draw({ size: "screen", tone: "white" }, { reduced: false });
     await runFrameAt(0);
     expect(requested.size).toBe(1);
 
@@ -186,7 +186,7 @@ describe("the web LoadingIndicator", () => {
 
   test("exposes a named progress bar and hides its SVG from assistive tech", async () => {
     const indicator = await draw(
-      { size: "section", tone: "white", label: "Loading" },
+      { size: "screen", tone: "white", label: "Loading" },
       { reduced: true }
     );
     expect(find(indicator.tree(), "View")?.props).toMatchObject({
@@ -199,7 +199,7 @@ describe("the web LoadingIndicator", () => {
 
   test("hides the whole indicator when it has no label", async () => {
     const indicator = await draw(
-      { size: "section", tone: "white" },
+      { size: "screen", tone: "white" },
       { reduced: true }
     );
     expect(find(indicator.tree(), "View")?.props["aria-hidden"]).toBe(true);

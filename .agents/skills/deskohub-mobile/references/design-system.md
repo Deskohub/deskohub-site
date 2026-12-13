@@ -27,7 +27,7 @@ shows something none of them draws.
 - Screens: `ScrollScreen`, `Screen`, `AppBar`, the navy `Masthead`,
   `ActionFooter` (the screen's main action, above the keyboard), `TabBar`.
 - Content: `ListGroup`, `ListRow`, `SectionHeader`, `Card`, `Notice`,
-  `Badge`, `EmptyState`, `GateCard`, `Skeleton`, and `LoadingState`,
+  `Badge`, `EmptyState`, `GateCard`, `Skeleton`, `SkeletonGroup`,
   `ErrorState`, `RefreshingIndicator` for a screen's async states.
 - Controls: `Button` and `ButtonRow`, `IconButton` (its `label` is required:
   every icon-only control has a screen-reader name), `TextField` and the field
@@ -95,8 +95,12 @@ shows something none of them draws.
   run. A skipped or failed animation can look cheap. This isolates the reveal
   from route startup and does not measure a cold launch or physical GPU.
 - Use skeletons for initial reads. Match the size and position of the final
-  artwork, text, controls and columns at each breakpoint. For indeterminate
-  actions use the shared `LoadingIndicator` (the logo die).
+  artwork, text, controls and columns at each breakpoint. Supply a layout
+  for every read, including nested reads after changes to dates, filters,
+  capacity or product. Delay each response separately and compare the
+  positions of surrounding content with the loaded state. Keep usable
+  content visible during refresh. Reserve the shared `LoadingIndicator`
+  (the logo die) for indeterminate actions such as saving and downloads.
 - Keyboard: `useKeyboardShown` and `keyboard-viewport.ts`; the focused field
   and the footer's action stay above the keyboard. A scroll view with text
   fields above a footer or bar takes `useFocusedFieldScroll` and provides its

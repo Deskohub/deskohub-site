@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { m } from "../../i18n/messages";
+import { SkeletonGroup } from "../../ui/skeleton";
 import {
   elementTree,
   findAll,
@@ -16,7 +17,7 @@ import {
 import { Text } from "../../ui/text";
 import { color } from "../../ui/tokens";
 import type { PragueDate } from "../selection/prague-date";
-import { MonthCalendar } from "./month-calendar";
+import { MonthCalendar, MonthCalendarSkeleton } from "./month-calendar";
 
 type CalendarProps = Parameters<typeof MonthCalendar>[0];
 
@@ -192,6 +193,23 @@ describe("MonthCalendar", () => {
             m.booking_calendar_legend_unavailable({}, { locale: "en-US" }),
           ].some((legend) => legend === text)
         );
+    const loading = elementTree(MonthCalendarSkeleton, {
+      locale: "en-US",
+      date: "2026-11-10",
+      label: "Loading",
+    });
+    const selectedOffice = elementTree(MonthCalendarSkeleton, {
+      locale: "en-US",
+      date: "2026-11-10",
+      label: "Loading",
+      legend: false,
+      stretch: true,
+    });
+    expect(legendTexts(selectedOffice)).toHaveLength(0);
+    expect(
+      flatStyle(findAll(selectedOffice, SkeletonGroup)[0]?.props.style)
+    ).toMatchObject({ flexGrow: 1 });
+    expect(legendTexts(loading)).toEqual(legendTexts(calendar().tree));
     expect(legendTexts(calendar().tree)).toHaveLength(2);
     expect(legendTexts(calendar({ legend: false }).tree)).toHaveLength(0);
   });

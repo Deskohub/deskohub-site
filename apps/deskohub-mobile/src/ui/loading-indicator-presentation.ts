@@ -7,10 +7,10 @@ import { color } from "./tokens";
 
 /**
  * Where the indicator stands: `inline` next to text or inside a button,
- * `section` in place of a part of a screen, `screen` alone on a screen,
+ * `screen` during the sign-in handoff,
  * `splash` matching the native splash screen's logo.
  */
-export type LoadingIndicatorSize = "inline" | "section" | "screen" | "splash";
+export type LoadingIndicatorSize = "inline" | "screen" | "splash";
 
 /** The die's colour: white, navy, the logo's brand gradient, or an explicit `#rrggbb` colour. */
 export type LoadingIndicatorTone =
@@ -36,7 +36,6 @@ export interface LoadingIndicatorProps {
  */
 const dieHeight = {
   inline: 20,
-  section: 32,
   screen: 64,
   splash: 120,
 } as const satisfies Record<LoadingIndicatorSize, number>;

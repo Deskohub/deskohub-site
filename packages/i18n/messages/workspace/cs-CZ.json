@@ -2192,7 +2192,7 @@
   "reservationTableAccessCodeModalTitle": "Přístup pro hosty",
   "reservationTableAccessCodeModalBack": "Zpět",
   "reservationTableAccessAcknowledge": "Rozumím",
-  "reservationTableNeedsPin": "Tato osoba potřebuje vlastní přístupový PIN",
+  "reservationTableNeedsPin": "Tato osoba potřebuje vlastní vstupní PIN",
   "reservationTableGuestLabel": "Host {number}",
   "reservationTableAddPerson": "Přidat osobu",
   "reservationTableRemoveGuest": "Odebrat hosta {number}",

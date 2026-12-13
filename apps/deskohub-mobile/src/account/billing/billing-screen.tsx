@@ -16,6 +16,7 @@ import { ScrollScreen } from "../../ui/scroll-screen";
 import { useToast } from "../../ui/toast";
 import { color, space } from "../../ui/tokens";
 import { useViewport, wideGutter } from "../../ui/viewport";
+import { BillingEditorSkeleton } from "../account-loading-skeleton";
 import {
   invalidOf,
   UnsavedChangesGuard,
@@ -42,6 +43,7 @@ type LinkedAccount = Extract<CustomerAccountState, { kind: "linked" }>;
  * billing details warns before a save removes the saved ones.
  */
 export function BillingScreen() {
+  const locale = useAppLocale();
   const account = useAtomValue(accountAtom);
   const refresh = useAtomRefresh(accountAtom);
   const linked = Option.filter(
@@ -57,8 +59,17 @@ export function BillingScreen() {
       />
     );
   return (
-    <ScrollScreen refreshing={account.waiting} onRefresh={refresh}>
-      <AsyncView result={account} onRetry={refresh}>
+    <ScrollScreen
+      refreshing={account.waiting && !AsyncResult.isInitial(account)}
+      onRefresh={refresh}
+    >
+      <AsyncView
+        result={account}
+        onRetry={refresh}
+        loading={
+          <BillingEditorSkeleton label={m.account_loading({}, { locale })} />
+        }
+      >
         {/* The Account tab explains why an account without a profile can't edit it. */}
         {() => <ReturnToAccountRoot />}
       </AsyncView>
@@ -114,8 +125,17 @@ function BillingForm({
         sharedWith={["profile"]}
         locale={locale}
       />
-      <ScrollScreen refreshing={result.waiting} onRefresh={onRefresh}>
-        <AsyncView result={result} onRetry={onRefresh}>
+      <ScrollScreen
+        refreshing={result.waiting && !AsyncResult.isInitial(result)}
+        onRefresh={onRefresh}
+      >
+        <AsyncView
+          result={result}
+          onRetry={onRefresh}
+          loading={
+            <BillingEditorSkeleton label={m.account_loading({}, { locale })} />
+          }
+        >
           {() => (
             <>
               <View style={styles.section}>

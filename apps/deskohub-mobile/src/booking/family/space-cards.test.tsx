@@ -1,10 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
 import type {
   CustomerAvailability,
+  CustomerPassCatalog,
   CustomerTeamTableOfferings,
 } from "@deskohub/workspace-customer-api";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
+import { Skeleton } from "../../ui/skeleton";
 import {
   elementTree,
   findAll,
@@ -13,7 +15,11 @@ import {
 } from "../../ui/testing/element-tree";
 import type { PragueDate } from "../selection/prague-date";
 import { czk, sampleOfferings } from "../testing/sample-booking-catalog";
-import { SpaceCards, SpaceCardsSkeleton } from "./space-cards";
+import {
+  PassOfferSkeletonContent,
+  SpaceCards,
+  SpaceCardsSkeleton,
+} from "./space-cards";
 import {
   type SpaceCard,
   spaceCardIsSoldOut,
@@ -36,6 +42,24 @@ const teamTable = {
     },
   ],
 } satisfies CustomerTeamTableOfferings;
+
+const passCatalog = {
+  entryPacks: [
+    {
+      product: { kind: "entry-pack", tier: "open-space", size: 5 },
+      price: czk(150),
+      validityMonths: 3,
+    },
+  ],
+  unlimited: [
+    {
+      product: { kind: "unlimited", tier: "open-space" },
+      price: czk(5490),
+      validityDays: 30,
+    },
+  ],
+  unlimitedCoffeePrice: czk(49),
+} satisfies CustomerPassCatalog;
 
 const render = (
   onOpen = mock((_card: SpaceCard, _date: PragueDate) => undefined),
@@ -266,5 +290,35 @@ describe("SpaceCardsSkeleton", () => {
     );
     expect(busy).toHaveLength(1);
     expect(findAll(tree, "Pressable")).toHaveLength(0);
+  });
+
+  test("adds only the pass offers confirmed by the resolved catalog", () => {
+    const emptyCatalog = {
+      ...passCatalog,
+      entryPacks: [],
+      unlimited: [],
+    } satisfies CustomerPassCatalog;
+    const empty = hostTree(
+      elementTree(PassOfferSkeletonContent, {
+        catalog: emptyCatalog,
+        sideBySide: false,
+      })
+    );
+    expect(empty).toBeNull();
+
+    const offers = elementTree(PassOfferSkeletonContent, {
+      catalog: passCatalog,
+      sideBySide: false,
+    });
+    expect(findAll(offers, Skeleton).length).toBeGreaterThan(8);
+
+    const withKnownOffers = elementTree(SpaceCardsSkeleton, {
+      label: "Loading",
+      offerCatalog: passCatalog,
+    });
+    expect(findAll(withKnownOffers, Skeleton).length).toBeGreaterThan(
+      findAll(elementTree(SpaceCardsSkeleton, { label: "Loading" }), Skeleton)
+        .length
+    );
   });
 });

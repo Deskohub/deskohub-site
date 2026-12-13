@@ -43,8 +43,8 @@ describe("LoadingIndicator", () => {
 
   test("keeps the same document across renders, so the player keeps it", () => {
     const tone = { color: "#123456" } as const;
-    expect(drawn({ size: "section", tone }).player.source).toBe(
-      drawn({ size: "section", tone: { ...tone } }).player.source
+    expect(drawn({ size: "screen", tone }).player.source).toBe(
+      drawn({ size: "screen", tone: { ...tone } }).player.source
     );
   });
 
@@ -128,7 +128,7 @@ describe("LoadingIndicator and reduced motion", () => {
 
   const mount = async () => {
     const Probe = () =>
-      find(LoadingIndicator({ size: "section", tone: "white" }), LottieView) ??
+      find(LoadingIndicator({ size: "screen", tone: "white" }), LottieView) ??
       null;
     await render(<Probe />);
     // The preference query answers on a later turn; let the probe take it.
