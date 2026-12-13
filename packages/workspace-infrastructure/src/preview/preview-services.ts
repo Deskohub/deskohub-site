@@ -50,7 +50,7 @@ const seedImage =
 const PreviewNumber = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,9}$/)
 );
-const PreviewDotyposVariable = Schema.Literals([
+export const PreviewDotyposVariable = Schema.Literals([
   "DOTYPOS_API_URL",
   "DOTYPOS_BRANCH_ID",
   "DOTYPOS_CLIENT_ID",
@@ -61,6 +61,16 @@ const PreviewDotyposVariable = Schema.Literals([
 ]);
 const PreviewDotyposVersions = Schema.Record(
   PreviewDotyposVariable,
+  PreviewNumber
+);
+export const PreviewGoogleCalendarVariable = Schema.Literals([
+  "GOOGLE_CALENDAR_PRIVATE_KEY",
+  "GOOGLE_CALENDAR_SALES_ID",
+  "GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL",
+  "GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID",
+]);
+const PreviewGoogleCalendarVersions = Schema.Record(
+  PreviewGoogleCalendarVariable,
   PreviewNumber
 );
 const PreviewCloudinaryVariable = Schema.Literals([
@@ -111,6 +121,13 @@ const PreviewWorkerInvokers = Schema.Struct({
   )
 );
 
+export const PreviewWorkerProviderInputs = Schema.Struct({
+  workerInvokers: PreviewWorkerInvokers,
+  signingVersion: PreviewNumber,
+  dotyposVersions: PreviewDotyposVersions,
+  googleCalendarVersions: PreviewGoogleCalendarVersions,
+});
+
 const previewCandidateFields = {
   pr: PreviewNumber,
   binding: PreviewRuntimeBinding,
@@ -133,6 +150,10 @@ const previewCandidateFields = {
     })
   ),
   workerInvokers: Schema.optionalKey(PreviewWorkerInvokers),
+  // Explicit opt-in: workers reuse the API's pinned Dotypos sandbox versions.
+  workerProviders: Schema.optionalKey(
+    Schema.Struct({ googleCalendarVersions: PreviewGoogleCalendarVersions })
+  ),
   capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
 };
 const consistentTaskInvoker = Schema.makeFilter(
@@ -144,8 +165,20 @@ const consistentTaskInvoker = Schema.makeFilter(
     !target.cacheInvalidation ||
     target.workerInvokers.tasks === target.cacheInvalidation.invokerEmail
 );
+// Worker providers run synthetic automation, so they need paired invokers.
+const completeWorkerProviders = Schema.makeFilter(
+  (target: {
+    readonly workerProviders?: unknown;
+    readonly workerInvokers?: unknown;
+    readonly dotyposVersions?: unknown;
+  }) =>
+    !target.workerProviders ||
+    (target.workerInvokers !== undefined &&
+      target.dotyposVersions !== undefined)
+);
 export const PreviewCandidate = Schema.Struct(previewCandidateFields).check(
-  consistentTaskInvoker
+  consistentTaskInvoker,
+  completeWorkerProviders
 );
 export const PreviewTarget = Schema.Struct({
   ...previewCandidateFields,
@@ -153,7 +186,7 @@ export const PreviewTarget = Schema.Struct({
   legacySeedRoles: Schema.optionalKey(
     Schema.Array(Schema.Literals(previewRoles))
   ),
-}).check(consistentTaskInvoker);
+}).check(consistentTaskInvoker, completeWorkerProviders);
 export type PreviewTarget = typeof PreviewTarget.Type;
 
 export const previewTasksInvoker = (target: typeof PreviewCandidate.Type) =>
@@ -194,6 +227,9 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       ...(target.workerInvokers ? [target.workerInvokers] : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
+        : []),
+      ...(target.workerProviders
+        ? [{ workerProviders: target.workerProviders }]
         : []),
       ...previewApiSecretEnvironment(target),
       ...previewAccountingKeyEnvironment(target),
@@ -265,6 +301,46 @@ const previewAccountingKeyEnvironment = (
       ]
     : [];
 
+const previewDotyposSecrets = (
+  target: Pick<PreviewTarget, "dotyposVersions">,
+  enabled = true
+) =>
+  PreviewDotyposVariable.literals.map((key) => {
+    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+    return [
+      key,
+      secret,
+      enabled ? target.dotyposVersions?.[key] : undefined,
+    ] as const;
+  });
+
+/**
+ * Provider secrets each role is checked for. An undefined version means the
+ * role must not carry the variable. Workers get them only on explicit opt-in.
+ */
+export const previewProviderSecrets = (
+  role: PreviewRole,
+  target: Omit<PreviewTarget, "databaseVersion">
+) => {
+  const providers = role === "api" ? undefined : target.workerProviders;
+  return [
+    ...(role === "api"
+      ? []
+      : [
+          [
+            "BETTER_AUTH_SECRETS",
+            previewSigningSecret,
+            providers && target.signingVersion,
+          ] as const,
+          ...previewDotyposSecrets(target, Boolean(providers)),
+        ]),
+    ...PreviewGoogleCalendarVariable.literals.map((key) => {
+      const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
+      return [key, secret, providers?.googleCalendarVersions[key]] as const;
+    }),
+  ];
+};
+
 export const previewApiSecrets = (
   target: Omit<PreviewTarget, "databaseVersion">
 ) => [
@@ -282,11 +358,22 @@ export const previewApiSecrets = (
     const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
     return [key, secret, target.cloudinaryVersions?.[key]] as const;
   }),
-  ...PreviewDotyposVariable.literals.map((key) => {
-    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
-    return [key, secret, target.dotyposVersions?.[key]] as const;
-  }),
+  ...previewDotyposSecrets(target),
 ];
+
+const previewWorkerProviderEnvironment = (
+  role: PreviewRole,
+  target: PreviewTarget
+) =>
+  role !== "api" && target.workerProviders
+    ? [
+        { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
+        ...previewProviderSecrets(role, target).flatMap(
+          ([name, secret, version]) =>
+            version ? [secretEnvironment(name, secret, version)] : []
+        ),
+      ]
+    : [];
 
 const previewApiSecretEnvironment = (target: PreviewTarget) =>
   previewApiSecrets(target).flatMap(([name, secret, version]) =>
@@ -364,6 +451,7 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
         ),
       ]
     : []),
+  ...previewWorkerProviderEnvironment(role, target),
   ...(role === "api" && target.capabilitySigningVersion
     ? [
         secretEnvironment(
