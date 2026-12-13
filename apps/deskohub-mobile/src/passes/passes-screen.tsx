@@ -4,7 +4,7 @@ import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "expo-router";
 import Mail from "lucide-react-native/icons/mail";
-import { Fragment, type JSXElementConstructor, type ReactElement } from "react";
+import { Fragment, type ReactElement } from "react";
 import { StyleSheet, View } from "react-native";
 import { bookingClockAtom } from "../booking/family/booking-clock";
 import { pragueToday } from "../booking/selection/prague-date";
@@ -16,6 +16,7 @@ import { Badge } from "../ui/badge";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
 import { ListGroup, ListRow, SectionHeader } from "../ui/list";
+import type { WithRequiredChildren } from "../ui/required-children";
 import { ScrollScreen } from "../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
@@ -32,16 +33,29 @@ import {
 import { bookWithEntryPackHref, unlimitedAccessHref } from "./pass-routes";
 import { UnlimitedAutoRenewalControls } from "./unlimited-auto-renewal-controls";
 
+const GiftDetails: WithRequiredChildren<
+  typeof View,
+  [
+    product: ReactElement,
+    recipient: ReactElement | false,
+    claim: ReactElement,
+    delivery: ReactElement,
+    order: ReactElement,
+    resend: ReactElement | false,
+  ]
+> = View;
+
 // Keep the section order and layout of the fragment, including gated actions.
-const PassSections: JSXElementConstructor<{
-  children: [
+const PassSections: WithRequiredChildren<
+  typeof Fragment,
+  [
     claimGift: ReactElement,
     current: ReactElement,
     gifts: ReactElement | false,
     offers: ReactElement | false,
     previous: ReactElement | false,
-  ];
-}> = Fragment;
+  ]
+> = Fragment;
 
 export function PassesScreen() {
   const locale = useAppLocale();
@@ -239,6 +253,13 @@ export function GiftPurchaseCard({
 }) {
   const locale = useAppLocale();
   const toast = useToast();
+  const router = useRouter();
+  const delivery = {
+    not_sent: m.passes_delivery_not_sent,
+    pending: m.passes_delivery_pending,
+    sent: m.passes_delivery_sent,
+    failed: m.passes_delivery_failed,
+  }[gift.invitation];
   const [sending, resend] = useAtom(resendPassInvitationAtom, {
     mode: "promiseExit",
   });
@@ -258,7 +279,7 @@ export function GiftPurchaseCard({
   };
   return (
     <Card>
-      <View style={styles.gift}>
+      <GiftDetails style={styles.gift}>
         <Text variant="headline">
           {m.passes_product_tier(
             {
@@ -286,7 +307,22 @@ export function GiftPurchaseCard({
             }
           />
         </View>
-        {gift.canResend && (
+        <Text variant="bodySmall" tone="muted">
+          {delivery({}, { locale })}
+        </Text>
+        <Button
+          label={m.passes_gift_order({}, { locale })}
+          variant="secondary"
+          size="small"
+          width="content"
+          onPress={() =>
+            router.push({
+              pathname: "/passes/purchases/[orderId]",
+              params: { orderId: gift.passId },
+            })
+          }
+        />
+        {gift.product.kind === "entry-pack" && gift.canResend && (
           <Button
             label={m.passes_resend({}, { locale })}
             icon={Mail}
@@ -297,7 +333,7 @@ export function GiftPurchaseCard({
             onPress={() => void send()}
           />
         )}
-      </View>
+      </GiftDetails>
     </Card>
   );
 }

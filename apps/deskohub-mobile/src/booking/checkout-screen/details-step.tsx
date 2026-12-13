@@ -4,9 +4,8 @@ import Pencil from "lucide-react-native/icons/pencil";
 import User from "lucide-react-native/icons/user";
 import UserPlus from "lucide-react-native/icons/user-plus";
 import {
-  type ComponentPropsWithRef,
   type ComponentRef,
-  type JSXElementConstructor,
+  Fragment,
   type ReactElement,
   type ReactNode,
   useEffect,
@@ -39,6 +38,7 @@ import {
 import { Icon } from "../../ui/icon";
 import { IconButton } from "../../ui/icon-button";
 import { Notice } from "../../ui/notice";
+import type { WithRequiredChildren } from "../../ui/required-children";
 import { SegmentedChoice } from "../../ui/segmented-choice";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space, touchTarget } from "../../ui/tokens";
@@ -74,17 +74,21 @@ import {
   withRejectedSavedFields,
 } from "./details-form";
 
+const WebsiteCheckout: WithRequiredChildren<
+  typeof Fragment,
+  [action: ReactElement, error: false | ReactElement]
+> = Fragment;
+
 type Locale = { readonly locale: AppLocale };
 
-const DetailsBody: JSXElementConstructor<
-  Omit<ComponentPropsWithRef<typeof ScrollView>, "children"> & {
-    children: [
-      update: ReactElement,
-      websiteCheckout: ReactElement | false | undefined,
-      fields: ReactElement,
-      retry: ReactElement,
-    ];
-  }
+const DetailsBody: WithRequiredChildren<
+  typeof ScrollView,
+  [
+    update: ReactElement,
+    websiteCheckout: ReactElement | false | undefined,
+    fields: ReactElement,
+    retry: ReactElement,
+  ]
 > = ScrollView;
 
 export interface DetailsStepProps extends Locale {
@@ -268,7 +272,7 @@ export function DetailsStep(props: DetailsStepProps) {
         >
           <QuietUpdateOffer backdrop="paper" style={styles.updateOffer} />
           {props.onWebsiteCheckout && !holderOnly && (
-            <>
+            <WebsiteCheckout>
               <Button
                 variant="quiet"
                 label={m.booking_website_payment_options({}, { locale })}
@@ -292,7 +296,7 @@ export function DetailsStep(props: DetailsStepProps) {
                   message={m.assistants_help_open_failed({}, { locale })}
                 />
               )}
-            </>
+            </WebsiteCheckout>
           )}
           <View style={split && checkoutTrackStyles.container}>
             <View style={split && checkoutTrackStyles.track}>

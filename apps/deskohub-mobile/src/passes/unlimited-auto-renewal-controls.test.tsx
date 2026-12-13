@@ -10,6 +10,7 @@ import { clientRoot } from "../testing/client-root";
 import { eventually } from "../testing/eventually";
 
 const reactNative = { ...(await import("react-native")) };
+const push = mock((_href: unknown) => undefined);
 const openSitePage = mock(
   async (_url: string, _options?: { readonly failIfBlocked?: boolean }) => ({
     type: "opened" as const,
@@ -18,12 +19,16 @@ const openSitePage = mock(
 mock.module("../auth/auth-client", () => ({
   apiOrigin: fakeWorkspaceOrigin,
 }));
-mock.module("../routing/open-site-page", () => ({ openSitePage }));
+const { appBrowserTabColors } = await import("../routing/open-site-page");
+mock.module("../routing/open-site-page", () => ({
+  openSitePage,
+  appBrowserTabColors,
+}));
 mock.module("expo-router", () => ({
   useFocusEffect: (effect: Parameters<typeof useEffect>[0]) =>
     useEffect(effect, [effect]),
   useIsFocused: () => true,
-  useRouter: () => ({ push: () => undefined, replace: () => undefined }),
+  useRouter: () => ({ push, replace: () => undefined }),
   Stack: ({ children }: { readonly children?: ReactNode }) =>
     createElement("div", null, children),
 }));
@@ -76,7 +81,10 @@ const { ToastProvider } = await import("../ui/toast");
 const { UnlimitedAutoRenewalControls } = await import(
   "./unlimited-auto-renewal-controls"
 );
-const { PassesScreen } = await import("./passes-screen");
+const { PassesScreen, GiftPurchaseCard } = await import("./passes-screen");
+const { PassPurchaseStatusScreen } = await import(
+  "./purchase/status/pass-purchase-status-screen"
+);
 const { render, container } = clientRoot({ keepFetch: true });
 
 const passId = "642ef6b9-48aa-495f-83a8-9a53f4791692";
@@ -345,6 +353,98 @@ test("existing renewal controls remain available when pass listing and sales are
       m.passes_renewal_start({}, { locale: "en-US" })
     );
   } finally {
+    registry.dispose();
+  }
+});
+
+test.each([
+  ["sent", m.passes_delivery_sent],
+  ["failed", m.passes_delivery_failed],
+  ["pending", m.passes_delivery_pending],
+  ["not_sent", m.passes_delivery_not_sent],
+] as const)(
+  "gift delivery %s is separate from claim status and opens the buyer order",
+  async (invitation, label) => {
+    const { registry } = makeFakeCustomerData("linked");
+    push.mockClear();
+    const locale = "en-US";
+    try {
+      await render(
+        <AppLocaleProvider locale={locale}>
+          <RegistryContext.Provider value={registry}>
+            <ToastProvider>
+              <GiftPurchaseCard
+                gift={{
+                  passId,
+                  product: { kind: "entry-pack", tier: "open-space", size: 5 },
+                  invitation,
+                  claimed: false,
+                  canResend: invitation === "failed",
+                }}
+              />
+            </ToastProvider>
+          </RegistryContext.Provider>
+        </AppLocaleProvider>
+      );
+      expect(container().textContent).toContain(label({}, { locale }));
+      expect(container().textContent).toContain(
+        m.passes_unclaimed({}, { locale })
+      );
+      expect(
+        container().textContent?.includes(m.passes_resend({}, { locale }))
+      ).toBe(invitation === "failed");
+      await press(m.passes_gift_order({}, { locale }));
+      expect(push).toHaveBeenCalledWith({
+        pathname: "/passes/purchases/[orderId]",
+        params: { orderId: passId },
+      });
+    } finally {
+      registry.dispose();
+    }
+  }
+);
+
+test("a paid gift opens the authenticated order page only on buyer request", async () => {
+  const { registry, workspace } = makeFakeCustomerData("linked");
+  const locale = "en-US";
+  const statusPath = `/en-US/reservation/status/${passId}`;
+  workspace.passPurchaseStatus = {
+    orderId: passId,
+    status: "paid",
+    gift: true,
+    productKind: "entry-pack",
+    tier: "open-space",
+    statusPath,
+  };
+  openSitePage.mockClear();
+  try {
+    await render(
+      <AppLocaleProvider locale={locale}>
+        <RegistryContext.Provider value={registry}>
+          <ToastProvider>
+            <PassPurchaseStatusScreen
+              orderId={passId}
+              afterPayment={false}
+              onClose={() => undefined}
+            />
+          </ToastProvider>
+        </RegistryContext.Provider>
+      </AppLocaleProvider>
+    );
+    const label = m.passes_view_order({}, { locale });
+    await act(async () => {
+      await Effect.runPromise(
+        eventually(() => container().textContent?.includes(label) === true)
+      );
+    });
+    expect(openSitePage).not.toHaveBeenCalled();
+    await press(label);
+    expect(openSitePage).toHaveBeenCalledWith(
+      new URL(statusPath, fakeWorkspaceOrigin).href,
+      { failIfBlocked: true }
+    );
+  } finally {
+    await render(null);
     registry.dispose();
   }
 });

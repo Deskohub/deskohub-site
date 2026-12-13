@@ -190,7 +190,7 @@ export const checkoutRequestOf = <Selection extends BookingSelection>({
             quote: {
               summary,
               regularPrice,
-              ...(websiteSelectionPath && { websiteSelectionPath }),
+              websiteSelectionPath,
             },
             ...(earlySetup === undefined ? {} : { earlySetup }),
             ...(dayHours === undefined ? {} : { dayHours }),

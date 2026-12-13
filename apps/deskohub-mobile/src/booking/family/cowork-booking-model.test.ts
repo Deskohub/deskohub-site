@@ -104,7 +104,11 @@ describe("coworkBookingModel", () => {
         locale: "en-US",
         selection: Option.getOrThrow(model.selection),
         advertisedPriceToken: quote.advertisedPriceToken,
-        quote: { summary: quote.summary, regularPrice: quote.regularPrice },
+        quote: {
+          summary: quote.summary,
+          regularPrice: quote.regularPrice,
+          websiteSelectionPath: undefined,
+        },
       })
     );
   });

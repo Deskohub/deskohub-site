@@ -3,7 +3,7 @@ import { Match } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import ExternalLink from "lucide-react-native/icons/external-link";
 import Receipt from "lucide-react-native/icons/receipt";
-import { useState } from "react";
+import { Fragment, type ReactElement, useState } from "react";
 import { AsyncView } from "../../customer-api/async-view";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import { DownloadShareFailure } from "../../customer-api/share-downloaded-file";
@@ -16,6 +16,7 @@ import { Button } from "../../ui/controls";
 import { EmptyState } from "../../ui/empty-state";
 import { ListGroup, SectionHeader } from "../../ui/list";
 import { Notice } from "../../ui/notice";
+import type { WithRequiredChildren } from "../../ui/required-children";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { SkeletonGroup } from "../../ui/skeleton";
 import { useToast } from "../../ui/toast";
@@ -27,6 +28,15 @@ import {
   invoiceDownloadState,
   invoiceListAtom,
 } from "./invoices-state";
+
+const InvoiceContent: WithRequiredChildren<
+  typeof Fragment,
+  [exportAction: ReactElement, rows: ReactElement]
+> = Fragment;
+const ExportCard: WithRequiredChildren<
+  typeof Card,
+  [heading: ReactElement, action: ReactElement]
+> = Card;
 
 /**
  * Invoices (board 38): the account's issued invoices, newest first, one row
@@ -60,10 +70,10 @@ export function InvoicesScreen() {
               />
             </Card>
           ) : (
-            <>
+            <InvoiceContent>
               <InvoiceExportHandoff />
               <InvoiceRows rows={loaded.rows} />
-            </>
+            </InvoiceContent>
           )
         }
       </AsyncView>
@@ -77,7 +87,7 @@ function InvoiceExportHandoff() {
   const toast = useToast();
   const [opening, setOpening] = useState(false);
   return (
-    <Card>
+    <ExportCard>
       <SectionHeader first title={m.account_section_invoices({}, { locale })} />
       <Button
         label={m.invoices_export_website({}, { locale })}
@@ -96,7 +106,7 @@ function InvoiceExportHandoff() {
             .finally(() => setOpening(false));
         }}
       />
-    </Card>
+    </ExportCard>
   );
 }
 

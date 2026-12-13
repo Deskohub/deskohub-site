@@ -3,7 +3,7 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Option, Result } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useFocusEffect, useIsFocused } from "expo-router";
-import { useCallback, useState } from "react";
+import { Fragment, type ReactElement, useCallback, useState } from "react";
 import { toCustomerViewError } from "../../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../../customer-api/customer-view-error-message";
 import type { AppLocale } from "../../../i18n/app-locale";
@@ -16,6 +16,7 @@ import { Card } from "../../../ui/card";
 import { Button } from "../../../ui/controls";
 import { useLiveRegionAnnouncement } from "../../../ui/live-announcement";
 import { Notice } from "../../../ui/notice";
+import type { WithRequiredChildren } from "../../../ui/required-children";
 import { ScrollScreen } from "../../../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../../../ui/skeleton";
 import { Text } from "../../../ui/text";
@@ -30,6 +31,26 @@ import {
   passPurchaseRetryKey,
   usePassPurchasePayment,
 } from "./use-pass-purchase-payment";
+
+const PaidOrder: WithRequiredChildren<
+  typeof Fragment,
+  [viewOrder: ReactElement, failure: ReactElement]
+> = Fragment;
+const StatusScreen: WithRequiredChildren<
+  typeof ScrollScreen,
+  [
+    loading: ReactElement | false,
+    error: ReactElement,
+    warning: ReactElement,
+    refreshing: ReactElement,
+    status: ReactElement | false,
+    check: ReactElement | false | undefined,
+    paidOrder: ReactElement | false,
+    retry: ReactElement | undefined,
+    continuation: ReactElement | undefined,
+    done: ReactElement,
+  ]
+> = ScrollScreen;
 
 const statusTitle = (
   purchase: CustomerPassPurchaseStatus,
@@ -127,7 +148,7 @@ export function PassPurchaseStatusScreen({
 
   const openAndRefresh = useWorkspaceHandoff(refresh);
   return (
-    <ScrollScreen contentWidth="form">
+    <StatusScreen contentWidth="form">
       {outcome === undefined &&
         !confirmed &&
         !AsyncResult.isFailure(progress) && (
@@ -172,16 +193,15 @@ export function PassPurchaseStatusScreen({
         />
       )}
       {purchase?.status === "paid" && (
-        <>
+        <PaidOrder>
           <Button
             variant="secondary"
             label={m.passes_view_order({}, { locale })}
             onPress={() => {
               setOpenFailed(false);
-              return openAndRefresh(
-                `/reservation/status/${encodeURIComponent(orderId)}`,
-                locale
-              ).catch(() => setOpenFailed(true));
+              return openAndRefresh(purchase.statusPath).catch(() =>
+                setOpenFailed(true)
+              );
             }}
           />
           <Notice
@@ -192,7 +212,7 @@ export function PassPurchaseStatusScreen({
                 : undefined
             }
           />
-        </>
+        </PaidOrder>
       )}
       {retry && (
         <RetryConsent
@@ -224,7 +244,7 @@ export function PassPurchaseStatusScreen({
           onClose();
         }}
       />
-    </ScrollScreen>
+    </StatusScreen>
   );
 }
 

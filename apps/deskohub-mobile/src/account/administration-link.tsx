@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { useState } from "react";
 import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
@@ -5,7 +6,17 @@ import { m } from "../i18n/messages";
 import { openWorkspacePage } from "../routing/open-workspace-page";
 import { staffWorkflowLinks } from "../staff-ports";
 import { ListGroup, ListRow } from "../ui/list";
+import type { WithRequiredChildren } from "../ui/required-children";
 import { useToast } from "../ui/toast";
+
+const StaffMenu: WithRequiredChildren<
+  typeof ListGroup,
+  [
+    overview: ReactElement,
+    toggle: ReactElement,
+    workflows: false | ReactElement[],
+  ]
+> = ListGroup;
 
 /** No session or grant is forwarded. The website authenticates the staff member independently. */
 export const dashboard = {
@@ -23,7 +34,7 @@ export function AdministrationLink() {
     });
 
   return (
-    <ListGroup>
+    <StaffMenu>
       <ListRow
         label={m.assistants_administration({}, { locale })}
         onPress={() => dashboard.overview(locale).catch(reportFailure)}
@@ -46,6 +57,6 @@ export function AdministrationLink() {
             />
           );
         })}
-    </ListGroup>
+    </StaffMenu>
   );
 }
