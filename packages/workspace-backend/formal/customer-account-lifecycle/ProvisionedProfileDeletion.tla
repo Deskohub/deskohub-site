@@ -107,6 +107,32 @@ ReactivateDidNotLand ==
   /\ UNCHANGED <<user, dotypos, link, linkedEver, intent, target, marker,
                  proof, reservation, deleting>>
 
+\* A version read can still show the old expiry even after activation.
+\* sawExpired is an observation, while dotypos is the actual provider state.
+ObserveExpired ==
+  /\ intent = "reactivate" /\ write = "uncertain" /\ user = "marked"
+  /\ write' = "sawExpired"
+  /\ UNCHANGED <<user, dotypos, link, linkedEver, intent, target, marker,
+                 proof, reservation, deleting>>
+
+\* If-Match can only confirm the unchanged expired version. Its same-value
+\* PATCH advances the version, removing the late commit transition.
+ConfirmExpired ==
+  /\ write = "sawExpired"
+  /\ IF dotypos["H"] = "expired"
+     THEN write' = IF Fault = "omitVersionAdvance" THEN "unfenced" ELSE "absent"
+     ELSE write' = IF Fault = "trustStaleObservation" THEN "absent" ELSE "uncertain"
+  /\ UNCHANGED <<user, dotypos, link, linkedEver, intent, target, marker,
+                 proof, reservation, deleting>>
+
+LateCommit ==
+  /\ intent = "reactivate" /\ dotypos["H"] = "expired"
+  /\ write \in {"uncertain", "sawExpired", "unfenced"}
+  /\ dotypos' = [dotypos EXCEPT !["H"] = "active"]
+  /\ marker' = marker \cup {"H"}
+  /\ UNCHANGED <<user, link, linkedEver, intent, target, write, proof,
+                 reservation, deleting>>
+
 ReconcileFound ==
   /\ write = "uncertain" /\ marker # {}
   /\ \E c \in marker :
@@ -120,7 +146,7 @@ ReconcileFound ==
 
 ReconcileAbsent ==
   /\ write = "uncertain" /\ marker = {}
-  /\ ((intent = "reactivate" /\ dotypos["H"] = "expired")
+  /\ ((intent = "reactivate" /\ user = "live" /\ dotypos["H"] = "expired")
       \/ Fault = "emptySearchResolvesActiveWrite")
   /\ write' = "absent"
   /\ UNCHANGED <<user, dotypos, link, linkedEver, intent, target, marker,
@@ -206,7 +232,7 @@ DeletionExpires ==
 
 DeletionCompletes ==
   /\ user = "marked" /\ deleting
-  /\ \/ /\ write \in {"idle", "settled", "absent"}
+  /\ \/ /\ write \in {"idle", "settled", "absent", "unfenced"}
         /\ \A c \in linkedEver \cup proof : dotypos[c] # "active"
         /\ user' = "gone"
         /\ link' = Nobody
@@ -225,7 +251,9 @@ Done == user = "gone" /\ UNCHANGED vars
 
 LinkedReadHasLiveReservation == link = Nobody \/ reservation[link] = {"workspaceLive"}
 ReservationExclusive == \A c \in Customers : Cardinality(reservation[c]) <= 1
-NoUnresolvedDeletion == user # "gone" \/ write \notin {"pending", "uncertain"}
+NoUnresolvedDeletion == user # "gone" \/ write \notin {"pending", "uncertain", "sawExpired"}
+NoActivationAfterDeletion ==
+  user = "gone" /\ intent = "reactivate" => dotypos["H"] # "active"
 DeletedKnownProfileExpired ==
   user = "gone" => \A c \in linkedEver \cup proof : dotypos[c] # "active"
 DeletedAccountUnlinked == user = "gone" => link = Nobody
@@ -250,6 +278,9 @@ Next ==
   \/ ReactivateReturns
   \/ ReactivateResponseLost
   \/ ReactivateDidNotLand
+  \/ ObserveExpired
+  \/ ConfirmExpired
+  \/ LateCommit
   \/ ProviderConfirmsNoWrite
   \/ ReconcileFound
   \/ ReconcileAbsent

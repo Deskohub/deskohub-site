@@ -19,7 +19,7 @@ Use /statechart to read each shortest counterexample in plain words and to regen
 
 ## Coverage
 
-Code sync commit `20a7bb83f20e32e314c439775220191ae386c38e`.
+Code sync commit `e6988b532818d04f88b21703769eb991a479486f`.
 
 Paths are under `packages/workspace-backend/src/` unless they start with `apps/`.
 
@@ -56,6 +56,7 @@ The focused Council model checks these additional rules and deliberate faults:
 | `LinkedReadHasLiveReservation` | A linked read returns only a live, exclusively reserved customer. | A pending claim leaks into a read, or a foreign claim is accepted. |
 | `KnownReactivationRetainsTarget` | A retry of a known expired customer retains its ID reservation and target. | The retry drops the known target. |
 | `AbsentWriteHasNoActiveTarget` | An uncertain write is considered absent only when the target is definitively inactive or missing. | An empty search resolves a write that activated a profile without a marker. |
+| `NoActivationAfterDeletion` | An expired observation can lag a successful reactivation. A conditional same-expiry write must advance the version before a late activation can land. | Trust a stale observation, or omit the version advance and let an older PATCH commit after deletion. |
 | `NoUnresolvedDeletion` | The identity is not tombstoned while a provider write remains uncertain. | Deletion completes while reconciliation is unresolved. |
 | `DeletedKnownProfileExpired` | Before tombstoning, every linked or proven active target is expired. | Deletion tombstones before expiration. |
 | `HistoricalUnlinkedUntouched` | A historical active profile without proof remains active when it was never linked. | Deletion expires by email. |

@@ -71,6 +71,8 @@ expect_provisioning_fault() {
   grep '^State [0-9]' "fault-$fault.log"
 }
 
+expect_provisioning_fault trustStaleObservation NoActivationAfterDeletion expired
+expect_provisioning_fault omitVersionAdvance NoActivationAfterDeletion expired
 expect_provisioning_fault doubleReserve ReservationExclusive
 expect_provisioning_fault claimWithoutReservation LinkedReadHasLiveReservation
 expect_provisioning_fault pendingClaimsVisible LinkedReadHasLiveReservation
