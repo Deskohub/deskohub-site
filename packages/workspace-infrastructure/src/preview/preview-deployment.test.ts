@@ -517,3 +517,70 @@ test("binds preview auth to the API revision and refuses drift on retry", () => 
     )
   ).toBe(false);
 });
+
+const cacheTarget = {
+  ...b,
+  cacheInvalidation: {
+    bypassVersion: "11",
+    invokerEmail:
+      "preview-tasks@deskohub-workspace-sandbox.iam.gserviceaccount.com",
+  },
+};
+
+test("cache callbacks follow the approved immutable frontend on the tasks worker only", () => {
+  const services = snapshot(cacheTarget);
+  for (const [role, service] of services) {
+    const env = service.template?.containers[0]?.env;
+    const origin = env?.find(
+      ({ name }) => name === "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN"
+    );
+    const bypass = env?.find(
+      ({ name }) => name === "VERCEL_AUTOMATION_BYPASS_SECRET"
+    );
+    if (role === "tasks-worker") {
+      expect(origin?.value).toBe(b.publicOrigin);
+      expect(bypass?.valueSource?.secretKeyRef.version).toBe("11");
+    } else {
+      expect(origin).toBeUndefined();
+      expect(bypass).toBeUndefined();
+    }
+    expect(() =>
+      verifyPreviewRouting(role, service, cacheTarget)
+    ).not.toThrow();
+  }
+  expect(versionFromAppliedCandidate(services, cacheTarget)).toBe(
+    b.databaseVersion
+  );
+});
+
+test.each([
+  { publicOrigin: a.publicOrigin },
+  {
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      bypassVersion: "12",
+    },
+  },
+  {
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      invokerEmail: "other@deskohub-workspace-sandbox.iam.gserviceaccount.com",
+    },
+  },
+])(
+  "rejects cache routing drift on partial retry and deployment readback %j",
+  (change) => {
+    const worker = readback("tasks-worker", cacheTarget);
+    const stale = readback("tasks-worker", { ...cacheTarget, ...change });
+    const drift = { ...worker, template: stale.template };
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([["tasks-worker", drift]]),
+        cacheTarget
+      )
+    ).toThrow("different backend candidate");
+    expect(() =>
+      verifyPreviewRouting("tasks-worker", drift, cacheTarget)
+    ).toThrow("destination");
+  }
+);

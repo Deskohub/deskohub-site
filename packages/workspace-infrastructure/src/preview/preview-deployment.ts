@@ -5,6 +5,7 @@ import {
   type PreviewRole,
   type PreviewTarget,
   previewApiSecrets,
+  previewCacheBypassSecret,
   previewCommitLabel,
   previewDatabaseSecret,
   previewEmailSecret,
@@ -12,6 +13,8 @@ import {
   previewNeonBranchLabel,
   previewPilot,
   previewPilotLabel,
+  previewProject,
+  previewRegion,
   previewRevision,
   previewSeedRevision,
   previewServiceOrigin,
@@ -142,6 +145,35 @@ export const requireOwnedServices = (
 
 type Candidate = Omit<PreviewTarget, "databaseVersion">;
 
+const matchesPreviewTasks = (
+  role: PreviewRole,
+  service: PreviewServiceReadback,
+  target: Candidate
+) => {
+  const env = environmentOf(service);
+  const tasks = target.cacheInvalidation;
+  const callback = role === "tasks-worker" ? tasks : undefined;
+  const bypass = service.template?.containers[0]?.env?.find(
+    (entry) => entry.name === "VERCEL_AUTOMATION_BYPASS_SECRET"
+  );
+  const reference = bypass?.valueSource?.secretKeyRef;
+  return (
+    env.get("WORKSPACE_TASKS_PROJECT_ID") ===
+      (tasks ? previewProject : undefined) &&
+    env.get("WORKSPACE_TASKS_LOCATION") ===
+      (tasks ? previewRegion : undefined) &&
+    env.get("WORKSPACE_TASKS_AUDIENCE") ===
+      (tasks ? target.workerBaseOrigin : undefined) &&
+    env.get("WORKSPACE_TASKS_INVOKER_EMAIL") === tasks?.invokerEmail &&
+    env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===
+      (callback ? target.publicOrigin : undefined) &&
+    (callback
+      ? reference?.secret === previewCacheBypassSecret &&
+        reference.version === callback.bypassVersion
+      : bypass === undefined)
+  );
+};
+
 const matchesPreviewAuth = (
   service: PreviewServiceReadback,
   target: Candidate
@@ -194,6 +226,7 @@ export const versionFromAppliedCandidate = (
         target.binding.databaseEndpoint ||
       environment.get("WORKSPACE_PREVIEW_SIGNING_VERSION") !==
         target.signingVersion ||
+      !matchesPreviewTasks(role, service, target) ||
       (role === "api" && !matchesPreviewAuth(service, target))
     ) {
       throw new Error(
@@ -255,6 +288,7 @@ export const verifyPreviewRouting = (
     );
   }
   if (
+    !matchesPreviewTasks(role, service, target) ||
     environmentOf(service).get("WORKSPACE_PREVIEW_WORKER_ORIGIN") !==
       taggedCloudRunOrigin(target.workerBaseOrigin, previewWorkerTag(target)) ||
     (role === "api" &&

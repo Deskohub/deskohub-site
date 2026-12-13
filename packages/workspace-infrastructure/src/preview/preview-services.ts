@@ -26,7 +26,8 @@ export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
 export const previewDatabaseSecret = "workspace-backend-preview-database";
 export const previewSigningSecret = "workspace-backend-preview-signing";
-const previewCacheBypassSecret = "workspace-backend-preview-vercel-bypass";
+export const previewCacheBypassSecret =
+  "workspace-backend-preview-vercel-bypass";
 export const previewEmailSecret = "workspace-backend-preview-email-api-key";
 const previewCapabilitySecret = "workspace-backend-preview-reservation-access";
 export const previewPilotLabel = "workspace-preview-pilot";
@@ -106,9 +107,6 @@ export const PreviewCandidate = Schema.Struct({
   workerBaseOrigin: Schema.Literal(previewServiceOrigin("tasks-worker")),
   cacheInvalidation: Schema.optionalKey(
     Schema.Struct({
-      frontendOrigin: Schema.String.check(
-        Schema.isPattern(/^https:\/\/[a-z0-9.-]+$/)
-      ),
       bypassVersion: PreviewNumber,
       invokerEmail: Schema.String.check(
         Schema.isPattern(
@@ -151,7 +149,10 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.emailApiKeyVersion,
       previewApiMaxInstances,
       previewContainerResources,
-      ...(target.cacheInvalidation ? [target.cacheInvalidation] : []),
+      // Keep the generation stable for retries already bound to this deployment.
+      ...(target.cacheInvalidation
+        ? [{ frontendOrigin: target.publicOrigin, ...target.cacheInvalidation }]
+        : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
         : []),
@@ -298,7 +299,7 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
     ? [
         {
           name: "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
-          value: target.cacheInvalidation.frontendOrigin,
+          value: target.publicOrigin,
         },
         secretEnvironment(
           "VERCEL_AUTOMATION_BYPASS_SECRET",

@@ -45,7 +45,7 @@ const routingEnvironment = {
   WORKSPACE_PREVIEW_BRANCH_TAG: binding.branchTag,
   WORKSPACE_PREVIEW_NEON_BRANCH_ID: "br-synthetic",
   WORKSPACE_PREVIEW_DATABASE_ENDPOINT: binding.databaseEndpoint,
-  WORKSPACE_PREVIEW_WORKER_ORIGIN: `https://${workerTag}---workspace-tasks-preview-123456789012.europe-west1.run.app`,
+  WORKSPACE_PREVIEW_WORKER_ORIGIN: `https://${workerTag}---workspace-tasks-preview-759037106024.europe-west1.run.app`,
   K_REVISION: revision,
   DATABASE_URL: pooledUrl,
 };
@@ -193,6 +193,10 @@ test.each([
   [
     "WORKSPACE_PREVIEW_WORKER_ORIGIN",
     `https://${workerTag}---workspace-tasks-preview-shadow-123.europe-west1.run.app`,
+  ],
+  [
+    "WORKSPACE_PREVIEW_WORKER_ORIGIN",
+    `https://${workerTag}---workspace-tasks-preview-123456789012.europe-west1.run.app`,
   ],
   ["K_REVISION", undefined],
   ["K_REVISION", `workspace-tasks-preview-${workerTag}`],
