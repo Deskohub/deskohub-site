@@ -1,7 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
 import { RegistryContext } from "@effect/atom-react";
+import { Children } from "react";
 import { AppLocaleProvider } from "../i18n/locale-context";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
+import { AvailableWidthContext } from "../ui/viewport";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
@@ -48,12 +50,14 @@ describe("Account overview status bar", () => {
   });
 });
 
-const { AccountProfileCard } = await import("./account-root-groups");
+const { AccountProfileCard, AccountRootGroups } = await import(
+  "./account-root-groups"
+);
 const { accountRootModel } = await import("./account-root-model");
 const { sampleWorkspaceData } = await import(
   "../customer-api/testing/sample-fixtures"
 );
-const { hostTree, findAll, textOf } = await import(
+const { hostTree, findAll, textOf, flatStyle } = await import(
   "../ui/testing/element-tree"
 );
 test.each([
@@ -85,3 +89,34 @@ test.each([
     ).toContain(model.identity.email);
   }
 );
+
+test("wide Account stacks Access under Billing independently of Preferences", () => {
+  const overview = (width: number) =>
+    hostTree(
+      <AccountRootGroups
+        groups={[
+          { heading: "billing", rows: [{ section: "billing" }] },
+          { heading: "preferences", rows: [{ section: "language" }] },
+          { heading: "access", rows: [{ section: "security" }] },
+        ]}
+      />,
+      (node) => (
+        <AvailableWidthContext value={width}>
+          <AppLocaleProvider locale="cs-CZ">{node}</AppLocaleProvider>
+        </AvailableWidthContext>
+      )
+    );
+  const headings = (node: React.ReactNode) =>
+    findAll(node, "Text")
+      .filter(({ props }) => props.role === "heading")
+      .map(textOf);
+  const narrow = overview(360);
+  const titles = headings(narrow);
+  expect(titles).toHaveLength(3);
+  const row = find(overview(800), "View");
+  expect(flatStyle(row?.props.style).flexDirection).toBe("row");
+  expect(Children.toArray(row?.props.children).map(headings)).toEqual([
+    titles.filter((_, index) => index !== 1),
+    titles.slice(1, 2),
+  ]);
+});
