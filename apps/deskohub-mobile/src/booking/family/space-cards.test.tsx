@@ -18,9 +18,11 @@ import {
 import type { PragueDate } from "../selection/prague-date";
 import { czk, sampleOfferings } from "../testing/sample-booking-catalog";
 import {
+  includesDay,
   PassOfferSkeletonContent,
   SpaceCards,
   SpaceCardsSkeleton,
+  spaceDates,
 } from "./space-cards";
 import {
   type SpaceCard,
@@ -83,8 +85,18 @@ const render = (
   );
 
 describe("Find space cards", () => {
+  test("a stale catalog cannot offer yesterday after Prague midnight", () => {
+    const next = "2026-11-11" as PragueDate;
+    const dates = spaceDates(next, cards, teamTable);
+    expect(dates?.earliest).toBe(next);
+    expect(includesDay(dates, today)).toBe(false);
+    expect(includesDay(dates, next)).toBe(true);
+    expect(
+      spaceDates("2027-05-11" as PragueDate, [], teamTable)
+    ).toBeUndefined();
+  });
   test.each([
-    [884, 1032, 1, "100%"],
+    [884, 1032, 1, 78],
     [884, 480, 1, 78],
     [884, 1032, 2, 78],
     [360, 780, 1, 78],
@@ -111,6 +123,13 @@ describe("Find space cards", () => {
       const links = findAll(tree, "Pressable").filter(
         ({ props }) => props.role === "link"
       );
+      expect(
+        findAll(tree, "View").some(
+          ({ props }) =>
+            props.role === "group" &&
+            props["aria-label"] === m.booking_browse_date_label({}, { locale })
+        )
+      ).toBe(height === 1032 && fontScale === 1);
       expect(links).toHaveLength(cards.length + 1);
       for (const link of links) {
         const art = findAll(link, "View").find(
@@ -325,7 +344,7 @@ describe("Find space cards", () => {
 describe("SpaceCardsSkeleton", () => {
   test("shows grouped date and product placeholders without controls", () => {
     const tree = hostTree(
-      elementTree(SpaceCardsSkeleton, { label: "Loading" })
+      elementTree(SpaceCardsSkeleton, { locale, label: "Loading" })
     );
     const busy = findAll(tree, "View").filter(
       (view) => view.props["aria-busy"] === true
@@ -355,12 +374,15 @@ describe("SpaceCardsSkeleton", () => {
     expect(findAll(offers, Skeleton).length).toBeGreaterThan(8);
 
     const withKnownOffers = elementTree(SpaceCardsSkeleton, {
+      locale,
       label: "Loading",
       offerCatalog: passCatalog,
     });
     expect(findAll(withKnownOffers, Skeleton).length).toBeGreaterThan(
-      findAll(elementTree(SpaceCardsSkeleton, { label: "Loading" }), Skeleton)
-        .length
+      findAll(
+        elementTree(SpaceCardsSkeleton, { locale, label: "Loading" }),
+        Skeleton
+      ).length
     );
   });
 });

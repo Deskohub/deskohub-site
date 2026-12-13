@@ -32,7 +32,10 @@ function BookTab({ read }: { readonly read: BookingRead<ReactNode> }) {
         read={read}
         onRetry={ignore}
         loading={
-          <SpaceCardsSkeleton label={m.account_loading({}, { locale })} />
+          <SpaceCardsSkeleton
+            locale={locale}
+            label={m.account_loading({}, { locale })}
+          />
         }
         failedTitle={m.booking_spaces_load_failed({}, { locale })}
       >

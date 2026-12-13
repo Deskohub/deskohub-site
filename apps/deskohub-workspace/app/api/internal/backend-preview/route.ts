@@ -8,10 +8,9 @@ import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { defineWorkspaceRoute } from "@/shared/backend/workspace-route";
 import {
-  capabilitiesTransport,
-  emailPreferencesTransport,
   failPreviewBackend,
   previewBackendTarget,
+  previewTransport,
   withPreviewBackendDeadline,
   workspacePreviewBinding,
 } from "@/shared/rpc/workspace-backend-preview.server";
@@ -122,15 +121,11 @@ export const GET = defineWorkspaceRoute(
     if (!(yield* authorized(request))) {
       return notFound();
     }
-    const transport = yield* emailPreferencesTransport.pipe(
-      Effect.orElseSucceed(() => "local")
+    const transport = yield* previewTransport.pipe(
+      Effect.orElseSucceed(() => "unclassified-rpc")
     );
-    const capabilityMode = yield* capabilitiesTransport.pipe(
-      Effect.orElseSucceed(() => "local")
-    );
-    if (transport !== "preview-rpc" && capabilityMode !== "preview-rpc") {
-      return notFound();
-    }
+    if (transport === undefined) return notFound();
+    if (transport !== "preview-rpc") return unavailable();
     return yield* withPreviewBackendDeadline(
       readPreviewBackend,
       "5 seconds"

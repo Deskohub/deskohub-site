@@ -65,7 +65,7 @@ export const teamTablePreselectionOf = (params: RouteParams) => {
   });
 };
 
-export const teamTableDatePreselectionOf = (
+export const bookingDatePreselectionOf = (
   params: RouteParams
 ): Option.Option<PragueDate> => decodePragueDate(single(params.date));
 

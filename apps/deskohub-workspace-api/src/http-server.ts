@@ -8,7 +8,10 @@ const ListenPort = Schema.Int.check(
 );
 
 export const WorkspaceHttpServer = NodeHttpServer.layerConfig(createServer, {
-  host: Config.succeed("0.0.0.0"),
+  host: Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+    Config.withDefault(""),
+    Config.map((stage) => (stage === "development" ? "127.0.0.1" : "0.0.0.0"))
+  ),
   port: Config.schema(ListenPort, "PORT").pipe(Config.withDefault(8080)),
 });
 

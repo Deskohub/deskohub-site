@@ -6,6 +6,7 @@
   "scripts": {
     "build": "bun build.ts main",
     "build:sandbox": "bun build.ts sandbox",
+    "dev:local": "sh start-local.sh",
     "lint": "cd ../.. && biome check apps/deskohub-workspace-api",
     "typecheck": "tsc --project tsconfig.json"
   },
@@ -20,7 +21,8 @@
     "@deskohub/workspace-telemetry": "workspace:*",
     "@effect/platform-node": "4.1.4",
     "@js-temporal/polyfill": "^0.5.1",
-    "effect": "4.1.4"
+    "effect": "4.1.4",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@deskohub/dotypos": "workspace:*",

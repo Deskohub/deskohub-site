@@ -19,7 +19,7 @@ import { Notice } from "../../ui/notice";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { radius, space } from "../../ui/tokens";
 import {
-  teamTableDatePreselectionOf,
+  bookingDatePreselectionOf,
   teamTablePreselectionOf,
 } from "../booking-preselection";
 import { bookCheckoutHref } from "../booking-routes";
@@ -88,7 +88,7 @@ export function TeamTableBookingScreen() {
             title={m.booking_checkout_line_team_table({}, { locale })}
           >
             <TeamTableSkeleton
-              date={Option.getOrUndefined(teamTableDatePreselectionOf(params))}
+              date={Option.getOrUndefined(bookingDatePreselectionOf(params))}
               seats={2}
             />
           </BookingStepSkeleton>
@@ -108,7 +108,7 @@ function TeamTableCatalog() {
   const params = useLocalSearchParams();
   const preselection = Option.getOrUndefined(teamTablePreselectionOf(params));
   const preselectedDate = Option.getOrUndefined(
-    teamTableDatePreselectionOf(params)
+    bookingDatePreselectionOf(params)
   );
   const value = Option.getOrUndefined(readValue(catalog));
   const capacities = teamTableCapacities(value?.offerings ?? []);

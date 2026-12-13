@@ -31,7 +31,7 @@ import { bookingAvailabilityAtom } from "../data/booking-queries";
 import type { DateChoice } from "../selection/booking-selection";
 import { coworkDayQuery } from "../selection/cowork-selection";
 import { addDays, type PragueDate } from "../selection/prague-date";
-import { MonthCalendar } from "../ui/month-calendar";
+import { MonthCalendar, MonthCalendarSkeleton } from "../ui/month-calendar";
 import { formatShortPragueDate } from "../ui/prague-date-format";
 import { SpaceIllustration } from "../ui/space-illustration";
 import { advertisedPriceOn } from "./advertised-price";
@@ -50,10 +50,11 @@ const availableOn = (range: CustomerBookableDates, date: string) =>
   range.earliest <= date && date <= range.latest;
 
 const dateChoice = (
+  today: PragueDate,
   ranges: ReadonlyArray<CustomerBookableDates>
 ): DateChoice | undefined => {
   if (ranges.length === 0) return undefined;
-  const earliest = ranges.reduce(
+  const firstDay = ranges.reduce(
     (first, { earliest: date }) => (date < first ? date : first),
     ranges[0]?.earliest ?? ""
   );
@@ -61,6 +62,8 @@ const dateChoice = (
     (last, { latest: date }) => (date > last ? date : last),
     ranges[0]?.latest ?? ""
   );
+  const earliest = firstDay < today ? today : firstDay;
+  if (earliest > latest) return undefined;
   const unavailable = new Set<string>();
   for (
     let date: PragueDate = earliest;
@@ -98,14 +101,60 @@ function useSpaceLayout() {
   );
   const sideBySide =
     isWide && (contentWidth - space.lg) / (2 * fontScale) >= 300;
-  const stacked = sideBySide && height >= 700;
   return {
     availableWidth,
     fontScale,
     sideBySide,
-    stacked,
-    artHeight: stacked ? Math.min(196, Math.round(height * 0.18)) : 78,
+    expanded: sideBySide && height >= 700,
   };
+}
+
+export function spaceDates(
+  today: PragueDate,
+  cards: ReadonlyArray<SpaceCard>,
+  teamTable?: CustomerTeamTableOfferings
+) {
+  return dateChoice(today, [
+    ...cards.map(({ dates }) => dates),
+    ...(teamTable ? [teamTable.bookableDates] : []),
+  ]);
+}
+
+export function includesDay(dates: DateChoice | undefined, day: PragueDate) {
+  return (
+    dates !== undefined &&
+    day >= dates.earliest &&
+    day <= dates.latest &&
+    !dates.unavailable.has(day)
+  );
+}
+
+export function SpaceCalendar({
+  locale,
+  dates,
+  date,
+  onDateChange,
+  today,
+}: {
+  readonly locale: AppLocale;
+  readonly dates: DateChoice;
+  readonly date: PragueDate | undefined;
+  readonly onDateChange: (day: PragueDate) => void;
+  readonly today: PragueDate;
+}) {
+  return (
+    <MonthCalendar
+      label={m.booking_browse_date_label({}, { locale })}
+      locale={locale}
+      dates={dates}
+      selected={date}
+      onSelect={onDateChange}
+      today={today}
+      previousMonthLabel={m.booking_calendar_previous_month({}, { locale })}
+      nextMonthLabel={m.booking_calendar_next_month({}, { locale })}
+      unavailableLabel={m.booking_calendar_unavailable_day({}, { locale })}
+    />
+  );
 }
 
 /** Date shortcuts and the spaces a customer can open from the Book tab. */
@@ -124,19 +173,19 @@ export function SpaceCards({
   readonly locale: AppLocale;
   readonly today: PragueDate;
   readonly date: PragueDate;
-  readonly onDateChange: (date: PragueDate) => void;
+  readonly onDateChange?: (date: PragueDate) => void;
   readonly readCoworkAvailability?: boolean;
   readonly onOpen: (card: SpaceCard, date: PragueDate) => void;
   readonly teamTable?: CustomerTeamTableOfferings;
   readonly onOpenTeamTable?: (date: PragueDate) => void;
 }) {
-  const { sideBySide } = useSpaceLayout();
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const ranges = [
-    ...cards.map(({ dates }) => dates),
-    ...(teamTable === undefined ? [] : [teamTable.bookableDates]),
-  ];
-  const dates = dateChoice(ranges);
+  const layout = useSpaceLayout();
+  const [open, setOpen] = useState<boolean>();
+  const dates = spaceDates(today, cards, teamTable);
+  const calendarOpen =
+    !!onDateChange && dates !== undefined && (open ?? layout.expanded);
+  const split = calendarOpen && layout.expanded;
+  const sideBySide = layout.sideBySide && !split;
   const tomorrow = addDays(today, 1);
   const rooms = cards.filter(({ section }) => section === "rooms");
   const cowork = cards.filter(({ section }) => section === "cowork");
@@ -146,118 +195,117 @@ export function SpaceCards({
     teamSummary !== undefined &&
     teamTable !== undefined &&
     availableOn(teamTable.bookableDates, date);
-  const selectedInRange = dates !== undefined && !dates.unavailable.has(date);
   return (
     <View style={styles.screenContent}>
-      <View
-        style={styles.dateChoices}
-        role="radiogroup"
-        aria-label={m.booking_browse_date_label({}, { locale })}
-      >
-        <DateShortcut
-          title={m.booking_calendar_legend_today({}, { locale })}
-          date={formatDateShortcut(today, locale)}
-          selected={date === today}
-          disabled={dates === undefined || dates.unavailable.has(today)}
-          onPress={() => onDateChange(today)}
-        />
-        <DateShortcut
-          title={m.reservations_countdown_tomorrow({}, { locale })}
-          date={formatDateShortcut(tomorrow, locale)}
-          selected={date === tomorrow}
-          disabled={dates === undefined || dates.unavailable.has(tomorrow)}
-          onPress={() => onDateChange(tomorrow)}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={m.booking_browse_more_dates({}, { locale })}
-          accessibilityState={{ expanded: calendarOpen }}
-          onPress={() => setCalendarOpen((open) => !open)}
-          style={({ pressed }) => [
-            styles.dateShortcut,
-            date > tomorrow && styles.dateSelected,
-            pressed && styles.datePressed,
-          ]}
+      {onDateChange && (
+        <View
+          style={styles.dateChoices}
+          role="radiogroup"
+          aria-label={m.booking_browse_date_label({}, { locale })}
         >
-          <Icon
-            icon={CalendarDays}
-            size={20}
-            color={date > tomorrow ? color.surface : color.navy}
+          <DateShortcut
+            title={m.booking_calendar_legend_today({}, { locale })}
+            date={formatDateShortcut(today, locale)}
+            selected={date === today}
+            disabled={!includesDay(dates, today)}
+            onPress={() => onDateChange(today)}
           />
-          <Text
-            variant="caption"
-            style={date > tomorrow ? styles.selectedDateLabel : undefined}
+          <DateShortcut
+            title={m.reservations_countdown_tomorrow({}, { locale })}
+            date={formatDateShortcut(tomorrow, locale)}
+            selected={date === tomorrow}
+            disabled={!includesDay(dates, tomorrow)}
+            onPress={() => onDateChange(tomorrow)}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={m.booking_browse_more_dates({}, { locale })}
+            accessibilityState={{ expanded: calendarOpen }}
+            onPress={() => setOpen(!calendarOpen)}
+            style={({ pressed }) => [
+              styles.dateShortcut,
+              date > tomorrow && styles.dateSelected,
+              pressed && styles.datePressed,
+            ]}
           >
-            {date > tomorrow
-              ? formatDateShortcut(date, locale)
-              : m.booking_browse_more_dates({}, { locale })}
-          </Text>
-        </Pressable>
-      </View>
-      {calendarOpen && dates !== undefined && (
-        <View style={styles.calendarCard}>
-          <MonthCalendar
-            label={m.booking_browse_date_label({}, { locale })}
-            locale={locale}
-            dates={dates}
-            selected={selectedInRange ? date : undefined}
-            onSelect={(next) => {
-              onDateChange(next);
-              setCalendarOpen(false);
-            }}
-            today={today}
-            previousMonthLabel={m.booking_calendar_previous_month(
-              {},
-              { locale }
-            )}
-            nextMonthLabel={m.booking_calendar_next_month({}, { locale })}
-            unavailableLabel={m.booking_calendar_unavailable_day(
-              {},
-              { locale }
-            )}
-          />
+            <Icon
+              icon={CalendarDays}
+              size={20}
+              color={date > tomorrow ? color.surface : color.navy}
+            />
+            <Text
+              variant="caption"
+              style={date > tomorrow ? styles.selectedDateLabel : undefined}
+            >
+              {date > tomorrow
+                ? formatDateShortcut(date, locale)
+                : m.booking_browse_more_dates({}, { locale })}
+            </Text>
+          </Pressable>
         </View>
       )}
-      <View style={[styles.sections, sideBySide && styles.sideBySide]}>
-        {cowork.length > 0 && (
-          <SpaceSection
-            title={m.booking_browse_cowork_heading({}, { locale })}
-            first
-            cards={cowork}
-            date={date}
-            locale={locale}
-            onOpen={onOpen}
-            sideBySide={sideBySide}
-            readCoworkAvailability={readCoworkAvailability}
-          />
+      <View style={[styles.sections, split && styles.sideBySide]}>
+        {calendarOpen && onDateChange && (
+          <View style={split && styles.sectionSide}>
+            <SpaceCalendar
+              locale={locale}
+              today={today}
+              dates={dates}
+              date={includesDay(dates, date) ? date : undefined}
+              onDateChange={(day) => {
+                onDateChange(day);
+                if (!split) setOpen(false);
+              }}
+            />
+          </View>
         )}
-        {(rooms.length > 0 || teamSummary !== undefined) && (
-          <SpaceSection
-            title={m.booking_browse_rooms_heading({}, { locale })}
-            first={cowork.length === 0 || sideBySide}
-            cards={rooms}
-            date={date}
-            locale={locale}
-            onOpen={onOpen}
-            sideBySide={sideBySide}
-            readCoworkAvailability={readCoworkAvailability}
-          >
-            {teamSummary !== undefined && teamTable !== undefined && (
-              <TeamTableCard
-                locale={locale}
-                offerings={capacities}
-                summary={teamSummary}
-                disabled={!teamAvailable}
-                date={date}
-                unavailableLabel={m.booking_browse_product_unavailable(
-                  {},
-                  { locale }
-                )}
-                onPress={() => onOpenTeamTable?.(date)}
-              />
-            )}
-          </SpaceSection>
-        )}
+        <View
+          style={[
+            styles.sections,
+            split && styles.sectionSide,
+            sideBySide && styles.sideBySide,
+          ]}
+        >
+          {cowork.length > 0 && (
+            <SpaceSection
+              title={m.booking_browse_cowork_heading({}, { locale })}
+              first
+              cards={cowork}
+              date={date}
+              locale={locale}
+              onOpen={onOpen}
+              sideBySide={sideBySide}
+              readCoworkAvailability={readCoworkAvailability}
+            />
+          )}
+          {(rooms.length > 0 || teamSummary !== undefined) && (
+            <SpaceSection
+              title={m.booking_browse_rooms_heading({}, { locale })}
+              first={cowork.length === 0 || sideBySide}
+              cards={rooms}
+              date={date}
+              locale={locale}
+              onOpen={onOpen}
+              sideBySide={sideBySide}
+              readCoworkAvailability={readCoworkAvailability}
+            >
+              {teamSummary !== undefined && teamTable !== undefined && (
+                <TeamTableCard
+                  locale={locale}
+                  offerings={capacities}
+                  summary={teamSummary}
+                  disabled={!teamAvailable}
+                  date={date}
+                  unavailableLabel={m.booking_browse_product_unavailable(
+                    {},
+                    { locale }
+                  )}
+                  onPress={() => onOpenTeamTable?.(date)}
+                />
+              )}
+            </SpaceSection>
+          )}
+        </View>
       </View>
     </View>
   );
@@ -408,19 +456,13 @@ function CoworkProductCardAvailability({
   );
   const availability = AsyncResult.isSuccess(result) ? result.value : undefined;
   const soldOut = spaceCardIsSoldOut(card, date, availability);
-  const soldOutLabel = soldOut
-    ? m.booking_cowork_tier_full(
-        { date: formatShortPragueDate(date, locale) },
-        { locale }
-      )
-    : undefined;
   return (
     <ProductCard
       card={card}
       date={date}
       locale={locale}
       onPress={onPress}
-      soldOutLabel={soldOutLabel}
+      summaryMode={soldOut ? "full" : "description"}
     />
   );
 }
@@ -430,13 +472,13 @@ function ProductCard({
   date,
   locale,
   onPress,
-  soldOutLabel,
+  summaryMode,
 }: {
   readonly card: SpaceCard;
   readonly date: PragueDate;
   readonly locale: AppLocale;
   readonly onPress: () => void;
-  readonly soldOutLabel?: string;
+  readonly summaryMode?: "full" | "description";
 }) {
   const enabled = spaceCardIncludesDate(card, date);
   const name = card.name;
@@ -457,17 +499,55 @@ function ProductCard({
     advertisedPriceOn(card.offering, date).price,
     locale
   );
+  const soldOutLabel =
+    summaryMode &&
+    m.booking_cowork_tier_full(
+      { date: formatShortPragueDate(date, locale) },
+      { locale }
+    );
+  const detail = !!description && (
+    <Text variant="bodySmall" tone="muted" style={styles.productDescription}>
+      {description}
+    </Text>
+  );
+  // Both labels contribute their wrapped height. The longer one sets the row height even before availability arrives.
+  const summary = summaryMode ? (
+    <View style={styles.summary}>
+      <View
+        style={[
+          styles.summaryLabel,
+          summaryMode !== "description" && styles.measure,
+        ]}
+        aria-hidden={summaryMode !== "description"}
+      >
+        {detail}
+      </View>
+      <View
+        style={[
+          styles.summaryLabel,
+          styles.summaryOverlay,
+          summaryMode !== "full" && styles.measure,
+        ]}
+        aria-hidden={summaryMode !== "full"}
+      >
+        <Text variant="caption" style={styles.soldOutText}>
+          {soldOutLabel}
+        </Text>
+      </View>
+    </View>
+  ) : (
+    detail
+  );
   const label = [
     name,
     description,
     amount,
     unitText(card, locale),
     !enabled ? m.booking_browse_product_unavailable({}, { locale }) : undefined,
-    soldOutLabel,
+    summaryMode === "full" ? soldOutLabel : undefined,
   ]
     .filter(Boolean)
     .join(", ");
-  const { stacked, artHeight } = useSpaceLayout();
   return (
     <Pressable
       role="link"
@@ -477,82 +557,57 @@ function ProductCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.productCard,
-        stacked && styles.stacked,
         !enabled && styles.productDisabled,
         pressed && styles.productPressed,
       ]}
     >
-      <View
-        style={[
-          styles.artwork,
-          { height: artHeight },
-          stacked && styles.banner,
-        ]}
-        aria-hidden
-      >
-        <ProductArtwork card={card} height={artHeight} />
-      </View>
-      <View style={[styles.details, stacked && styles.stackedDetails]}>
-        <View style={styles.productCopy}>
-          <Text variant="title" style={styles.productName}>
-            {name}
+      <ProductArtwork card={card} />
+      <View style={styles.productCopy}>
+        <Text variant="title" style={styles.productName}>
+          {name}
+        </Text>
+        {summary}
+        <View style={styles.priceLine}>
+          <Text variant="bodyStrong" numeric style={styles.priceAmount}>
+            {amount}
           </Text>
-          {!!description && (
-            <Text
-              variant="bodySmall"
-              tone="muted"
-              style={styles.productDescription}
-            >
-              {description}
-            </Text>
-          )}
-          <View style={styles.priceLine}>
-            <Text variant="bodyStrong" numeric style={styles.priceAmount}>
-              {amount}
-            </Text>
-            <Text variant="hint" tone="muted" style={styles.priceUnit}>
-              {unitText(card, locale)}
-            </Text>
-          </View>
-          {!enabled && (
-            <Text variant="caption" tone="muted">
-              {m.booking_browse_product_unavailable({}, { locale })}
-            </Text>
-          )}
-          {enabled && soldOutLabel !== undefined && (
-            <Text variant="caption" style={styles.soldOutText}>
-              {soldOutLabel}
-            </Text>
-          )}
+          <Text variant="hint" tone="muted" style={styles.priceUnit}>
+            {unitText(card, locale)}
+          </Text>
         </View>
-        <Icon
-          icon={ChevronRight}
-          size={22}
-          color={enabled ? color.action : color.ink3}
-        />
+        {!enabled && (
+          <Text variant="caption" tone="muted">
+            {m.booking_browse_product_unavailable({}, { locale })}
+          </Text>
+        )}
       </View>
+      <Icon
+        icon={ChevronRight}
+        size={22}
+        color={enabled ? color.action : color.ink3}
+      />
     </Pressable>
   );
 }
 
-function ProductArtwork({
-  card,
-  height,
-}: {
-  readonly card: SpaceCard;
-  readonly height: number;
-}) {
+function ProductArtwork({ card }: { readonly card: SpaceCard }) {
   if (card.family === "cowork" && card.tier !== undefined) {
     const artwork = tierArtwork(card.tier, false);
     return (
-      <Image
-        source={artwork.source}
-        resizeMode="contain"
-        style={styles.image}
-      />
+      <View style={styles.artwork} aria-hidden>
+        <Image
+          source={artwork.source}
+          resizeMode="contain"
+          style={styles.image}
+        />
+      </View>
     );
   }
-  return <SpaceIllustration family={card.family} height={height} span="half" />;
+  return (
+    <View style={styles.artwork} aria-hidden>
+      <SpaceIllustration family={card.family} height={78} span="half" />
+    </View>
+  );
 }
 
 function TeamTableCard({
@@ -583,7 +638,6 @@ function TeamTableCard({
     { price: formatMoney(summary.minFirstHourPrice, locale) },
     { locale }
   );
-  const { stacked, artHeight } = useSpaceLayout();
   return (
     <Pressable
       role="link"
@@ -601,52 +655,38 @@ function TeamTableCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.productCard,
-        stacked && styles.stacked,
         disabled && styles.productDisabled,
         pressed && styles.productPressed,
       ]}
     >
-      <View
-        style={[
-          styles.artwork,
-          { height: artHeight },
-          stacked && styles.banner,
-        ]}
-        aria-hidden
-      >
-        <SpaceIllustration
-          family="table"
-          height={artHeight}
-          span={stacked ? "full" : "half"}
-        />
+      <View style={styles.artwork} aria-hidden>
+        <SpaceIllustration family="table" height={78} span="half" />
       </View>
-      <View style={[styles.details, stacked && styles.stackedDetails]}>
-        <View style={styles.productCopy}>
-          <Text variant="title" style={styles.productName}>
-            {name}
+      <View style={styles.productCopy}>
+        <Text variant="title" style={styles.productName}>
+          {name}
+        </Text>
+        <Text
+          variant="bodySmall"
+          tone="muted"
+          style={styles.productDescription}
+        >
+          {description}
+        </Text>
+        <Text variant="bodyStrong" numeric style={styles.priceAmount}>
+          {price}
+        </Text>
+        {disabled && (
+          <Text variant="caption" tone="muted">
+            {unavailableLabel}
           </Text>
-          <Text
-            variant="bodySmall"
-            tone="muted"
-            style={styles.productDescription}
-          >
-            {description}
-          </Text>
-          <Text variant="bodyStrong" numeric style={styles.priceAmount}>
-            {price}
-          </Text>
-          {disabled && (
-            <Text variant="caption" tone="muted">
-              {unavailableLabel}
-            </Text>
-          )}
-        </View>
-        <Icon
-          icon={ChevronRight}
-          size={22}
-          color={disabled ? color.ink3 : color.action}
-        />
+        )}
       </View>
+      <Icon
+        icon={ChevronRight}
+        size={22}
+        color={disabled ? color.ink3 : color.action}
+      />
     </Pressable>
   );
 }
@@ -655,36 +695,62 @@ function TeamTableCard({
 export function SpaceCardsSkeleton({
   label,
   offerCatalog,
+  locale,
+  showDates = true,
 }: {
+  readonly locale: AppLocale;
+  readonly showDates?: boolean;
   readonly label: string;
   /** Only shown after the pass catalog confirms which offers are on sale. */
   readonly offerCatalog?: CustomerPassCatalog;
 }) {
-  const { availableWidth, fontScale, sideBySide } = useSpaceLayout();
+  const {
+    availableWidth,
+    fontScale,
+    sideBySide: wide,
+    expanded,
+  } = useSpaceLayout();
+  const split = showDates && expanded;
+  const sideBySide = wide && !split;
   const offersSideBySide =
     availableWidth >= 2 * 286 * fontScale + 2 * wideGutter + space.md;
   return (
     <SkeletonGroup label={label}>
       <View style={styles.screenContent}>
-        <View style={styles.dateChoices}>
-          <DateSkeleton />
-          <DateSkeleton />
-          <DateSkeleton />
-        </View>
-        <View style={[styles.sections, sideBySide && styles.sideBySide]}>
-          <View style={[styles.section, sideBySide && styles.sectionSide]}>
-            <Skeleton width="42%" height={22} />
-            <View style={styles.cards}>
-              <ProductSkeleton />
-              <ProductSkeleton />
-            </View>
+        {showDates && (
+          <View style={styles.dateChoices}>
+            <DateSkeleton />
+            <DateSkeleton />
+            <DateSkeleton />
           </View>
-          <View style={[styles.section, sideBySide && styles.sectionSide]}>
-            <Skeleton width="48%" height={22} />
-            <View style={styles.cards}>
-              <ProductSkeleton />
-              <ProductSkeleton />
-              <ProductSkeleton />
+        )}
+        <View style={[styles.sections, split && styles.sideBySide]}>
+          {split && (
+            <View style={styles.sectionSide}>
+              <MonthCalendarSkeleton locale={locale} label={label} />
+            </View>
+          )}
+          <View
+            style={[
+              styles.sections,
+              split && styles.sectionSide,
+              sideBySide && styles.sideBySide,
+            ]}
+          >
+            <View style={[styles.section, sideBySide && styles.sectionSide]}>
+              <Skeleton width="42%" height={22} />
+              <View style={styles.cards}>
+                <ProductSkeleton />
+                <ProductSkeleton />
+              </View>
+            </View>
+            <View style={[styles.section, sideBySide && styles.sectionSide]}>
+              <Skeleton width="48%" height={22} />
+              <View style={styles.cards}>
+                <ProductSkeleton />
+                <ProductSkeleton />
+                <ProductSkeleton />
+              </View>
             </View>
           </View>
         </View>
@@ -788,22 +854,15 @@ function DateSkeleton() {
 }
 
 function ProductSkeleton() {
-  const { stacked, artHeight } = useSpaceLayout();
   return (
-    <View style={[styles.productCard, stacked && styles.stacked]} aria-hidden>
-      <Skeleton
-        width={stacked ? "100%" : 78}
-        height={artHeight}
-        radius={radius.tile}
-      />
-      <View style={[styles.details, stacked && styles.stackedDetails]}>
-        <View style={styles.skeletonCopy}>
-          <Skeleton width="62%" height={17} />
-          <Skeleton width="84%" height={13} />
-          <Skeleton width="68%" height={15} />
-        </View>
-        <Skeleton width={18} height={18} radius={9} />
+    <View style={styles.productCard} aria-hidden>
+      <Skeleton width={76} height={76} radius={radius.tile} />
+      <View style={styles.skeletonCopy}>
+        <Skeleton width="62%" height={17} />
+        <Skeleton width="84%" height={13} />
+        <Skeleton width="68%" height={15} />
       </View>
+      <Skeleton width={18} height={18} radius={9} />
     </View>
   );
 }
@@ -834,13 +893,6 @@ const styles = StyleSheet.create({
   dateDisabled: { opacity: 0.4 },
   datePressed: { backgroundColor: color.pressed },
   selectedDateLabel: { color: color.surface, fontWeight: "700" },
-  calendarCard: {
-    padding: space.md,
-    backgroundColor: color.surface,
-    borderColor: color.line,
-    borderWidth: 1,
-    borderRadius: radius.card,
-  },
   sections: { gap: space.md },
   sideBySide: { flexDirection: "row", alignItems: "flex-start" },
   section: { minWidth: 0, gap: space.sm },
@@ -862,27 +914,17 @@ const styles = StyleSheet.create({
     ...shadow.group,
   },
   productDisabled: { opacity: 0.55 },
+  summary: { flexDirection: "row", alignItems: "center" },
+  summaryLabel: { width: "100%", flexShrink: 0 },
+  summaryOverlay: { marginStart: "-100%" },
+  measure: { opacity: 0 },
   soldOutText: { color: color.dangerInk },
   productPressed: { backgroundColor: color.pressed },
-  stacked: { flexDirection: "column" },
-  banner: { width: "100%" },
-  details: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: "center",
-    flexDirection: "row",
-    gap: space.md,
-  },
-  stackedDetails: {
-    flex: 0,
-    width: "100%",
-    paddingHorizontal: space.sm,
-    paddingBottom: space.sm,
-  },
   artwork: {
     alignItems: "center",
     backgroundColor: color.illustrationTint,
     borderRadius: radius.tile,
+    height: 78,
     justifyContent: "center",
     overflow: "hidden",
     width: 78,

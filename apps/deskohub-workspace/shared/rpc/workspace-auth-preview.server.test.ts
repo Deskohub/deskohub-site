@@ -1,8 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
+import { previewServiceOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
-import { ConfigProvider, Effect, Fiber, Option } from "effect";
+import { ConfigProvider, Effect, Fiber, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import {
   authBackend,
@@ -11,6 +12,7 @@ import {
   reservationReadsBackend,
 } from "./workspace-backend-preview.server";
 import {
+  authenticatedWorkspaceBackend,
   RequestCaller,
   withWorkspaceRpcClient,
 } from "./workspace-rpc-client.server";
@@ -23,7 +25,7 @@ const resolveAuthBackend = (host: string) =>
       Effect.provide(
         ConfigProvider.layer(
           ConfigProvider.fromEnvRecord({
-            WORKSPACE_AUTH_TRANSPORT: "rpc",
+            WORKSPACE_API_ORIGIN: previewServiceOrigin("api"),
             VERCEL_ENV: "preview",
             VERCEL_URL: host,
             WORKSPACE_PUBLIC_ORIGIN: "https://canonical-workspace.example.test",
@@ -50,7 +52,7 @@ test("standard preview RPCs can complete after five seconds and time out at 25",
   expect(preview).toBeDefined();
   const caller = RequestCaller.customer(new Headers(), "en-US");
   const config = ConfigProvider.fromEnvRecord({
-    WORKSPACE_API_ORIGIN: "https://workspace-preview.run.app",
+    WORKSPACE_API_ORIGIN: previewServiceOrigin("api"),
     WORKSPACE_GCP_PROJECT_NUMBER: "123",
     WORKSPACE_WIF_POOL: "test-pool",
     WORKSPACE_WIF_PROVIDER: "test-provider",
@@ -179,4 +181,44 @@ test("protected reads forward only session and reservation capability cookies", 
   expect(caller.cookie).toBe(allowed.join("; "));
   expect(caller.locale).toBe("en-US");
   expect(Option.getOrUndefined(caller.userAgent)).toBe("Deskohub RPC test");
+});
+
+const developmentSecret = crypto.randomUUID();
+const resolveDevelopmentApi = (overrides: Record<string, string | undefined>) =>
+  authenticatedWorkspaceBackend.pipe(
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromEnvRecord({
+          NODE_ENV: "development",
+          VERCEL_ENV: "development",
+          WORKSPACE_API_ORIGIN: "http://127.0.0.1:8080",
+          WORKSPACE_LOCAL_API_SECRET: developmentSecret,
+          ...overrides,
+        })
+      )
+    ),
+    Effect.runPromise
+  );
+
+test("local development uses only the loopback API credential", async () => {
+  const backend = await resolveDevelopmentApi({});
+  expect(backend.audience).toBe("http://127.0.0.1:8080");
+  const token = await Effect.runPromise(backend.authorization);
+  expect(Redacted.value(token) === developmentSecret).toBe(true);
+});
+
+test.each([
+  { NODE_ENV: "production" },
+  { VERCEL_ENV: "preview" },
+  { VERCEL_ENV: "production" },
+  { VERCEL_ENV: undefined },
+  { VERCEL: "1" },
+  { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+  { WORKSPACE_DEPLOYMENT_STAGE: "preview" },
+  { WORKSPACE_API_ORIGIN: "http://localhost:8080" },
+  { WORKSPACE_API_ORIGIN: "http://127.0.0.1:8080.example.test" },
+  { WORKSPACE_LOCAL_API_SECRET: undefined },
+  { WORKSPACE_LOCAL_API_SECRET: "short" },
+])("rejects unsafe development RPC configuration %#", async (settings) => {
+  await expect(resolveDevelopmentApi(settings)).rejects.toBeDefined();
 });

@@ -10,6 +10,7 @@ import type { AtomRegistry } from "effect/reactivity";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactElement } from "react";
 import { apiOrigin } from "../../auth/auth-client";
+import { bookingOfferingsAtom } from "../../booking/data/booking-queries";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import { nativeCustomerApiTransport } from "../../customer-api/platform-transports";
@@ -147,27 +148,32 @@ test.each([
     const release = registry.mount(reservationHistoryAtom);
     try {
       await settle(registry, reservationHistoryAtom);
+      await settle(registry, bookingOfferingsAtom("en-US"));
       const pending = groupHosts(registry, "upcoming", true, dimensions);
       const resolved = groupHosts(registry, "upcoming", false, dimensions);
-      const art = findAll(resolved, "View").find(
-        ({ props }) =>
-          props.accessibilityElementsHidden &&
-          typeof flatStyle(props.style).height === "number"
-      );
-      const artHeight = flatStyle(art?.props.style).height;
-      expect(artHeight).toBeGreaterThan(0);
       const blocks = findAll(pending, "Animated.View").map(({ props }) =>
         flatStyle(props.style)
       );
-      expect(blocks).toEqual([
-        expect.objectContaining({ width: "100%", height: artHeight }),
-        expect.objectContaining({ width: "60%", height: "100%" }),
+      expect(blocks).toContainEqual(
+        expect.objectContaining({ width: "78%", height: 32 })
+      );
+      expect(blocks).toContainEqual(
+        expect.objectContaining({ width: "60%", height: "100%" })
+      );
+      expect(blocks).toContainEqual(
         expect.objectContaining({
           width: "100%",
           height: "100%",
           borderRadius: radius.pill,
-        }),
-      ]);
+        })
+      );
+      expect(
+        findAll(resolved, "View").some(
+          ({ props }) =>
+            props["aria-label"] ===
+            m.booking_browse_date_label({}, { locale: "en-US" })
+        )
+      ).toBe(true);
       const slots = findAll(pending, "View").filter(
         ({ props }) => props["aria-hidden"] && props.pointerEvents === "none"
       );
@@ -175,7 +181,7 @@ test.each([
       const labels = findAll(resolved, "Text");
       for (const [index, slot] of slots.entries()) {
         const [label] = findAll(slot, "Text");
-        const visible = labels[index];
+        const visible = index === 0 ? labels[0] : labels.at(-1);
         if (!label || !visible) throw new Error("Missing booking prompt label");
         expect(textOf(label)).toBe(textOf(visible));
         expect(flatStyle(label.props.style).lineHeight).toBe(
@@ -193,15 +199,22 @@ test.each([
 );
 
 test.each(["empty", "nothing-upcoming"] as const)(
-  "only illustrates an empty upcoming list (%s)",
+  "only offers the calendar without undated rows (%s)",
   async (kind) => {
     const workspace = withSampleHistory(FakeWorkspace.forKind("linked"), kind);
     const { registry } = makeFakeCustomerData("linked", workspace);
     const release = registry.mount(reservationHistoryAtom);
     try {
       await settle(registry, reservationHistoryAtom);
+      await settle(registry, bookingOfferingsAtom("en-US"));
       const tree = groupHosts(registry, "upcoming");
-      expect(findAll(tree, "Image")).toHaveLength(kind === "empty" ? 1 : 0);
+      expect(
+        findAll(tree, "View").some(
+          ({ props }) =>
+            props["aria-label"] ===
+            m.booking_browse_date_label({}, { locale: "en-US" })
+        )
+      ).toBe(kind === "empty");
       expect(findAll(tree, "Pressable").length).toBeGreaterThan(0);
     } finally {
       release();
