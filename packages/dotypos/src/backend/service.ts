@@ -1269,9 +1269,11 @@ export interface IDotyposService {
     Option.Option<DotyposCustomer>,
     DotyposConditionalWriteFailure
   >;
-  /** Sets an expiry a minute in the past; holds when the customer reads as expired, not deleted. */
+  /** Normally sets an expiry a minute in the past. In confirm-expired mode
+   * only reassert an existing past expiry, returning other states unchanged. */
   readonly expireCustomer: (
-    customerId: DotyposCustomerId
+    customerId: DotyposCustomerId,
+    policy?: "confirm-expired"
   ) => Effect.Effect<
     Option.Option<DotyposCustomer>,
     DotyposConditionalWriteFailure
@@ -3062,9 +3064,26 @@ const makeDotyposService: Effect.Effect<
   });
 
   const expireCustomer = Effect.fn("DotyposService.expireCustomer")(function* (
-    customerId: DotyposCustomerId
+    customerId: DotyposCustomerId,
+    policy?: "confirm-expired"
   ) {
     const now = yield* Clock.currentTimeMillis;
+    if (policy === "confirm-expired") {
+      // Same-value PATCH advances the ETag. If an outstanding activation
+      // wins first, If-Match fails. Never replay a stale expiry against a
+      // different version or change an active customer's state here.
+      return yield* noneWhenCustomerMissing(
+        updateCustomerVersion(
+          customerId,
+          (customer) =>
+            customer.expireDate &&
+            customerLifecycle(customer, new Date(now)) === "expired"
+              ? { expireDate: customer.expireDate }
+              : null,
+          "expireCustomer"
+        )
+      );
+    }
     const expireDate = new Date(
       now - customerExpiryLeadMilliseconds
     ).toISOString();

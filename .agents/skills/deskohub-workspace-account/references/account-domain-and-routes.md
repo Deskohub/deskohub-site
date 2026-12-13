@@ -132,7 +132,9 @@
   the held resolution steps (`resolveHeldCustomerAccountLink`) and creates only on
   `not-found`. After a failed link write the retry verifies the marker on
   the exact-email match and checks the reserved ID before linking. An empty
-  response to a create leaves the intent in place.
+  success array or uncertain create leaves the intent in place. A definitive
+  rejection, including an unreadable authentication response before dispatch,
+  releases the create intent.
 
 ## Authentication supply
 
@@ -559,9 +561,12 @@ Better Auth's public delete endpoint is the only identity-deletion path:
       on a genuine version conflict; a missing profile counts as done, and an
       uncertain expiration fails so deletion stays retryable. For an unlinked
       account, reconcile pending provisioning first. Bind a lost create by
-      its unique marker and expire only proven active targets. A known missing,
-      deleted or expired target needs no write. Unresolved evidence keeps the
-      marker and login for retry. Leave historical unlinked records alone.
+      its unique marker and expire only proven active targets. A known missing
+      or deleted target needs no write. For a known target that reads as
+      expired, confirm the same expiry under If-Match. This advances its
+      version before a late activation can land. A stale version fails the
+      conditional write. Unresolved evidence keeps the marker and login for
+      retry. Leave historical unlinked records alone.
    4. deactivates the account's saved-card contracts at Nexi and re-lists
       them (`SavedCardService.deactivateAllForDeletion`); a contract still
       listed fails `unavailable`;

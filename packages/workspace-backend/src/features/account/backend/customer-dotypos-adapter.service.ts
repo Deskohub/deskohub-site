@@ -295,8 +295,7 @@ export class CustomerDotyposAdapter extends Context.Service<
             Effect.mapError((failure) =>
               // An empty success array also lacks an ID and may hide a
               // committed POST. Only clear intent on definitive refusal.
-              (failure._tag === "DotyposRejected" &&
-                failure.reason !== "invalid-response") ||
+              failure._tag === "DotyposRejected" ||
               (failure._tag === "DotyposUnavailable" &&
                 failure.reason !== "empty-response")
                 ? new CustomerCreationRefused()
@@ -374,9 +373,9 @@ export class CustomerDotyposAdapter extends Context.Service<
       );
 
       const expireCustomer = Effect.fn("CustomerDotyposAdapter.expireCustomer")(
-        (customerId: DotyposCustomerId) =>
+        (customerId: DotyposCustomerId, policy?: "confirm-expired") =>
           refreshOnceOnVersionConflict(() =>
-            dotypos.expireCustomer(customerId)
+            dotypos.expireCustomer(customerId, policy)
           ).pipe(
             Effect.tap((result) =>
               Option.isSome(result) &&
@@ -418,6 +417,13 @@ export class CustomerDotyposAdapter extends Context.Service<
               return { customerId: intent.customerId, active: false };
             if (customer.id !== intent.customerId)
               return yield* new CustomerProvisioningUnresolved();
+            // The read can lag a committed activation, or precede a late one.
+            // Reassert only an existing expiry under If-Match before releasing
+            // this reservation. A concurrent activation requires reconciliation.
+            if (customerLifecycle(customer, new Date()) === "expired") {
+              yield* expireCustomer(intent.customerId, "confirm-expired");
+              return { customerId: intent.customerId, active: false };
+            }
           } else {
             const result = yield* findExactEmailCustomer(email);
             const matches = result.matches.filter((row) =>

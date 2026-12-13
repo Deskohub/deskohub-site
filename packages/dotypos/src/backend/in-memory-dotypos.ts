@@ -618,15 +618,27 @@ export const makeInMemoryDotypos = (
         return written.value;
       }
     ),
-    expireCustomer: (customerId) =>
+    expireCustomer: (customerId, policy) =>
       Clock.currentTimeMillis.pipe(
-        Effect.flatMap((now) =>
-          writeCustomer(customerId, "expireCustomer", () => ({
+        Effect.flatMap((now) => {
+          if (policy === "confirm-expired") {
+            const current = customers.get(customerId);
+            if (
+              !current ||
+              customerLifecycle(current, new Date(now)) !== "expired"
+            ) {
+              return request("expireCustomer").pipe(
+                Effect.as(Option.fromUndefinedOr(current))
+              );
+            }
+            return writeCustomer(customerId, "expireCustomer", () => ({}));
+          }
+          return writeCustomer(customerId, "expireCustomer", () => ({
             expireDate: new Date(
               now - customerExpiryLeadMilliseconds
             ).toISOString(),
-          }))
-        )
+          }));
+        })
       ),
     reactivateCustomer: (customerId, provisioningId) => {
       if (provisioningId === undefined) {

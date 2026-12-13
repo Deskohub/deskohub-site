@@ -8,6 +8,7 @@ import {
 import {
   appendCustomerProvisioningMarker,
   DotyposCustomerSchema,
+  DotyposRejected,
   DotyposService,
   FindCustomerResult,
 } from "@deskohub/dotypos";
@@ -33,11 +34,19 @@ import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
 import { customerAccounts } from "@/db/schema";
 import { authUser } from "@/db/schema/auth";
 import { customerAccountIdSchema } from "@/features/account/customer-account";
-import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
+import {
+  syntheticDotyposCustomerId,
+  workspaceFixtures,
+} from "@/shared/testing/workspace-fixtures.test-utils";
 import {
   connectWorkspacePostgresTestDatabase,
   requireTestDatabase,
 } from "@/shared/testing/workspace-postgres-test-database.test-utils";
+import { CustomerAccountLinkRepository } from "./customer-account-link.repository";
+import { CustomerAccountSections } from "./customer-account-sections";
+import { CustomerAuthentication } from "./customer-authentication.service";
+import { CustomerDotyposAdapter } from "./customer-dotypos-adapter.service";
+import { CustomerProfileService } from "./customer-profile.service";
 
 const testDatabase = await connectWorkspacePostgresTestDatabase();
 const database = () => requireTestDatabase(testDatabase);
@@ -87,6 +96,145 @@ const previewContainerConfig = ConfigProvider.layer(
 describe.skipIf(!testDatabase)(
   "Container account deletion on disposable Postgres",
   () => {
+    test("a rejected pre-dispatch authentication response releases the create intent", async () => {
+      const accountId = customerAccountIdSchema.make(crypto.randomUUID());
+      const { db } = database();
+      await Effect.runPromise(
+        workspaceFixtures(db).account("unsent-create", {
+          id: accountId,
+          email: testEmailAddress(`unsent-${accountId}`),
+          verified: true,
+        })
+      );
+      let attempts = 0;
+      const providers = stubProviders([], {
+        findCustomer: () =>
+          Effect.succeed(FindCustomerResult.NotFound({ matches: [] })),
+        createCustomer: () => {
+          attempts++;
+          return Effect.fail(
+            new DotyposRejected({
+              operation: "createCustomer",
+              reason: "invalid-response",
+            })
+          );
+        },
+      });
+      const creation = CustomerProfileService.Default.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            CustomerAccountSections.Default,
+            CustomerDotyposAdapter.Default,
+            ReviewAccounts.Default
+          )
+        ),
+        Layer.provide(CustomerAccountLinkRepository.Default),
+        Layer.provide(CustomerAuthentication.NoSession),
+        Layer.provide(providers),
+        Layer.provide(databaseLayer())
+      );
+      const create = Effect.flatMap(CustomerProfileService, (service) =>
+        service.create(accountId, { firstName: "Ada" })
+      ).pipe(Effect.provide(creation), Effect.result);
+      expect((await Effect.runPromise(create))._tag).toBe("Failure");
+      expect((await Effect.runPromise(create))._tag).toBe("Failure");
+      expect(attempts).toBe(2);
+      await Effect.runPromise(
+        Effect.flatMap(CustomerAccountDeletionService, (service) =>
+          service.requestDeletion(accountId)
+        ).pipe(
+          Effect.provide(
+            makeContainerAccountDeletion(providers).pipe(
+              Layer.provide(databaseLayer())
+            )
+          ),
+          Effect.provide(previewContainerConfig)
+        )
+      );
+    });
+
+    test.each(["stale", "late"] as const)(
+      "a %s reactivation cannot outlive the account",
+      async (mode) => {
+        const accountId = customerAccountIdSchema.make(crypto.randomUUID());
+        const { db } = database();
+        const email = testEmailAddress(`reactivation-${accountId}`);
+        await Effect.runPromise(
+          workspaceFixtures(db).account("pending-reactivation", {
+            id: accountId,
+            email,
+            verified: true,
+          })
+        );
+        const id = crypto.randomUUID();
+        const previous = DotyposCustomerSchema.make({
+          id: syntheticDotyposCustomerId("pending-reactivation"),
+          _cloudId: "cloud",
+          email,
+          firstName: "Ada",
+          points: "0",
+          flags: "0",
+          deleted: false,
+          display: true,
+          expireDate: "2020-01-01T00:00:00Z",
+        });
+        await Effect.runPromise(
+          db
+            .update(customerAccounts)
+            .set({ provisioningId: id, pendingDotyposCustomerId: previous.id })
+            .where(eq(customerAccounts.id, accountId))
+        );
+        let current = previous;
+        const finishActivation = () => {
+          if (current === previous)
+            current = {
+              ...previous,
+              expireDate: null,
+              internalNote: appendCustomerProvisioningMarker("", id),
+            };
+        };
+        if (mode === "stale") finishActivation();
+        const providers = stubProviders([], {
+          getCustomer: () => Effect.succeed(Option.some(previous)),
+          expireCustomer: (_, policy) => {
+            expect(policy).toBe("confirm-expired");
+            // Only an unchanged expired version can win the conditional write.
+            if (current === previous) current = { ...previous };
+            return Effect.succeed(Option.some(current));
+          },
+        });
+        const outcome = await Effect.runPromise(
+          Effect.flatMap(CustomerAccountDeletionService, (service) =>
+            service.requestDeletion(accountId)
+          ).pipe(
+            Effect.provide(
+              makeContainerAccountDeletion(providers).pipe(
+                Layer.provide(databaseLayer())
+              )
+            ),
+            Effect.provide(previewContainerConfig),
+            Effect.result
+          )
+        );
+        if (mode === "late") finishActivation();
+        const [after] = await Effect.runPromise(
+          db
+            .select()
+            .from(customerAccounts)
+            .where(eq(customerAccounts.id, accountId))
+        );
+        if (mode === "stale") {
+          expect(outcome._tag).toBe("Failure");
+          expect(after.deletedAt).toBeNull();
+          expect(after.provisioningId).toBe(id);
+        } else {
+          expect(outcome._tag).toBe("Success");
+          expect(after.deletedAt).not.toBeNull();
+          expect(current.expireDate).toBe(previous.expireDate);
+        }
+      }
+    );
+
     test.each(["create", "reactivation"] as const)(
       "a lost %s response waits for evidence, then expires the proven profile on retry",
       async (operation) => {

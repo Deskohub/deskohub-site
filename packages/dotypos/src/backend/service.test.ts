@@ -7986,6 +7986,54 @@ describe("DotyposService conditional-write replay", () => {
       })
   );
 
+  test.each(["unchanged", "stale", "active"] as const)(
+    "confirms expiration against the same customer version (%s)",
+    async (mode) => {
+      const row = customer({
+        expireDate: mode === "active" ? null : "2020-01-01T00:00:00.000Z",
+      });
+      const writes: unknown[] = [];
+      const fetchMock = mockDotyposFetch(async (request) => {
+        if (new URL(request.url).pathname === "/signin/token")
+          return tokenResponse();
+        if (request.method === "GET")
+          return Response.json(row, { headers: { ETag: '"original"' } });
+        if (request.method === "PATCH") {
+          writes.push([request.headers.get("if-match"), await request.json()]);
+          return mode === "stale"
+            ? new Response(null, { status: 412 })
+            : Response.json(row);
+        }
+        return new Response(null, { status: 404 });
+      });
+      const result = await runWithServiceRetryingInstantly(
+        Effect.flatMap(DotyposService, (service) =>
+          service.expireCustomer(
+            dotyposCustomerId("customer-id"),
+            "confirm-expired"
+          )
+        ).pipe(Effect.result),
+        fetchMock,
+        Date.UTC(2026, 0, 1)
+      );
+      expect(writes).toEqual(
+        mode === "active"
+          ? []
+          : [['"original"', { expireDate: row.expireDate }]]
+      );
+      if (mode === "stale")
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "DotyposVersionConflict" },
+        });
+      else
+        expect(result).toMatchObject({
+          _tag: "Success",
+          success: { value: { expireDate: row.expireDate } },
+        });
+    }
+  );
+
   test("marked reactivation writes its marker with the expiry change", async () => {
     const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
     const expired = customer({

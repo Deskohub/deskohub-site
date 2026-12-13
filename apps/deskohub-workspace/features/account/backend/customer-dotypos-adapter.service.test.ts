@@ -127,10 +127,9 @@ describe("CustomerDotyposAdapter", () => {
       });
     });
 
-    test("known absent, expired and deleted customers need no write or marker", async () => {
+    test("known absent and deleted customers need no write or marker", async () => {
       for (const row of [
         null,
-        expiredCustomer,
         makeCustomer({ id: expiredCustomer.id, deleted: true }),
       ]) {
         const target = await runWithDotypos(
@@ -604,6 +603,13 @@ describe("CustomerDotyposAdapter", () => {
   describe("profile creation", () => {
     test("only a definitive refusal permits a fresh create", async () => {
       for (const [failure, expected] of [
+        [
+          new DotyposRejected({
+            operation: "createCustomer",
+            reason: "invalid-response",
+          }),
+          "CustomerCreationRefused",
+        ],
         [
           new DotyposRejected({
             operation: "createCustomer",
