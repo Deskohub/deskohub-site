@@ -19,6 +19,7 @@ import {
   previewProjectNumber,
   previewRegion,
   previewRoles,
+  previewRuntimeAccounts,
   previewServiceProps,
   previewStage,
   previewStateBucket,
@@ -85,14 +86,8 @@ export default Alchemy.Stack(
         member: `serviceAccount:service-${previewProjectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`,
       });
       for (const [workload, runtime] of [
-        [
-          "Api",
-          `workspace-preview-api-runtime@${previewProject}.iam.gserviceaccount.com`,
-        ],
-        [
-          "Worker",
-          `workspace-preview-worker@${previewProject}.iam.gserviceaccount.com`,
-        ],
+        ["Api", previewRuntimeAccounts.api],
+        ["Worker", previewRuntimeAccounts.worker],
       ]) {
         yield* IAM.Member(`PreviewCacheInvalidationEnqueuer${workload}`, {
           kind: "cloudtasks.queue",

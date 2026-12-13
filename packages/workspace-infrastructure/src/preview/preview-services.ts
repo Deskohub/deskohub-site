@@ -86,7 +86,31 @@ const PreviewAccountingSnapshotKey = Schema.Struct({
   keyId: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{2,31}$/)),
   version: PreviewNumber,
 });
-export const PreviewCandidate = Schema.Struct({
+export const previewRuntimeAccounts = {
+  api: `workspace-preview-api-runtime@${previewProject}.iam.gserviceaccount.com`,
+  worker: `workspace-preview-worker@${previewProject}.iam.gserviceaccount.com`,
+};
+const PreviewInvoker = Schema.String.check(
+  Schema.isPattern(
+    /^[a-z][a-z0-9-]{4,28}[a-z0-9]@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/
+  )
+);
+const PreviewWorkerInvokers = Schema.Struct({
+  tasks: PreviewInvoker,
+  scheduler: PreviewInvoker,
+}).check(
+  Schema.makeFilter(
+    ({ tasks, scheduler }) =>
+      new Set([
+        tasks,
+        scheduler,
+        previewRuntimeAccounts.api,
+        previewRuntimeAccounts.worker,
+      ]).size === 4
+  )
+);
+
+const previewCandidateFields = {
   pr: PreviewNumber,
   binding: PreviewRuntimeBinding,
   neonBranch: PreviewNeonBranchId,
@@ -104,22 +128,31 @@ export const PreviewCandidate = Schema.Struct({
   cacheInvalidation: Schema.optionalKey(
     Schema.Struct({
       bypassVersion: PreviewNumber,
-      invokerEmail: Schema.String.check(
-        Schema.isPattern(
-          /^[a-z0-9-]+@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/
-        )
-      ),
+      invokerEmail: PreviewInvoker,
     })
   ),
+  workerInvokers: Schema.optionalKey(PreviewWorkerInvokers),
   capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
-});
+};
+const consistentTaskInvoker = Schema.makeFilter(
+  (target: {
+    readonly workerInvokers?: typeof PreviewWorkerInvokers.Type;
+    readonly cacheInvalidation?: { readonly invokerEmail: string };
+  }) =>
+    !target.workerInvokers ||
+    !target.cacheInvalidation ||
+    target.workerInvokers.tasks === target.cacheInvalidation.invokerEmail
+);
+export const PreviewCandidate = Schema.Struct(previewCandidateFields).check(
+  consistentTaskInvoker
+);
 export const PreviewTarget = Schema.Struct({
-  ...PreviewCandidate.fields,
+  ...previewCandidateFields,
   databaseVersion: PreviewNumber,
   legacySeedRoles: Schema.optionalKey(
     Schema.Array(Schema.Literals(previewRoles))
   ),
-});
+}).check(consistentTaskInvoker);
 export type PreviewTarget = typeof PreviewTarget.Type;
 
 export const previewPilot = (pr: string) => `p${pr}`;
@@ -149,6 +182,7 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       ...(target.cacheInvalidation
         ? [{ frontendOrigin: target.publicOrigin, ...target.cacheInvalidation }]
         : []),
+      ...(target.workerInvokers ? [target.workerInvokers] : []),
       ...(target.capabilitySigningVersion
         ? [target.capabilitySigningVersion]
         : []),
@@ -285,14 +319,28 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
       previewWorkerTag(target)
     ),
   },
-  ...(target.cacheInvalidation
+  ...(target.workerInvokers || target.cacheInvalidation
     ? [
         { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },
         { name: "WORKSPACE_TASKS_LOCATION", value: previewRegion },
         { name: "WORKSPACE_TASKS_AUDIENCE", value: target.workerBaseOrigin },
         {
           name: "WORKSPACE_TASKS_INVOKER_EMAIL",
-          value: target.cacheInvalidation.invokerEmail,
+          value:
+            target.workerInvokers?.tasks ??
+            target.cacheInvalidation?.invokerEmail,
+        },
+      ]
+    : []),
+  ...(role === "scheduler-worker" && target.workerInvokers
+    ? [
+        {
+          name: "WORKSPACE_SCHEDULER_AUDIENCE",
+          value: previewServiceOrigin(role),
+        },
+        {
+          name: "WORKSPACE_SCHEDULER_INVOKER_EMAIL",
+          value: target.workerInvokers.scheduler,
         },
       ]
     : []),
@@ -373,7 +421,10 @@ export const previewServiceProps = (
     template: {
       revision: target ? previewRevision(role, target) : seed,
       labels,
-      serviceAccount: `${role === "api" ? "workspace-preview-api-runtime" : "workspace-preview-worker"}@${previewProject}.iam.gserviceaccount.com`,
+      serviceAccount:
+        role === "api"
+          ? previewRuntimeAccounts.api
+          : previewRuntimeAccounts.worker,
       scaling: {
         minInstanceCount: 0,
         maxInstanceCount: target ? maxInstanceCount : 1,

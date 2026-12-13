@@ -23,6 +23,47 @@ import {
   previewWorkerTag,
 } from "./preview-services";
 
+export const PreviewInvokerPolicy = Schema.Struct({
+  bindings: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        members: Schema.Array(Schema.String),
+        condition: Schema.optional(Schema.Unknown),
+      })
+    )
+  ),
+});
+
+export const requirePreviewInvokerPolicy = (
+  role: PreviewRole,
+  policy: typeof PreviewInvokerPolicy.Type,
+  invokers?: PreviewTarget["workerInvokers"]
+) => {
+  const bindings = policy.bindings ?? [];
+  if (
+    bindings.some(({ members }) =>
+      members.some(
+        (member) => member === "allUsers" || member === "allAuthenticatedUsers"
+      )
+    )
+  ) {
+    throw new Error(`The ${role} preview service has a public IAM binding`);
+  }
+  if (!invokers || role === "api") return;
+  const email = role === "tasks-worker" ? invokers.tasks : invokers.scheduler;
+  if (
+    !bindings.some(
+      (binding) =>
+        binding.role === "roles/run.invoker" &&
+        binding.condition === undefined &&
+        binding.members.includes(`serviceAccount:${email}`)
+    )
+  ) {
+    throw new Error(`Cannot confirm the approved ${role} preview invoker`);
+  }
+};
+
 const Environment = Schema.Struct({
   name: Schema.String,
   value: Schema.optional(Schema.String),
@@ -160,14 +201,18 @@ const secretBindingMatches = (
     : reference?.secret === secret && reference.version === version;
 };
 
-const matchesPreviewCacheInvalidation = (
+const matchesPreviewWorkerSettings = (
   role: PreviewRole,
   service: PreviewServiceReadback,
   target: Candidate
 ) => {
   const env = environmentOf(service);
-  const tasks = target.cacheInvalidation;
-  const callback = role === "tasks-worker" ? tasks : undefined;
+  const tasks =
+    target.workerInvokers?.tasks ?? target.cacheInvalidation?.invokerEmail;
+  const scheduler =
+    role === "scheduler-worker" ? target.workerInvokers?.scheduler : undefined;
+  const callback =
+    role === "tasks-worker" ? target.cacheInvalidation : undefined;
   return (
     env.get("WORKSPACE_TASKS_PROJECT_ID") ===
       (tasks ? previewProject : undefined) &&
@@ -175,7 +220,10 @@ const matchesPreviewCacheInvalidation = (
       (tasks ? previewRegion : undefined) &&
     env.get("WORKSPACE_TASKS_AUDIENCE") ===
       (tasks ? target.workerBaseOrigin : undefined) &&
-    env.get("WORKSPACE_TASKS_INVOKER_EMAIL") === tasks?.invokerEmail &&
+    env.get("WORKSPACE_TASKS_INVOKER_EMAIL") === tasks &&
+    env.get("WORKSPACE_SCHEDULER_INVOKER_EMAIL") === scheduler &&
+    env.get("WORKSPACE_SCHEDULER_AUDIENCE") ===
+      (scheduler ? previewServiceOrigin("scheduler-worker") : undefined) &&
     env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===
       (callback ? target.publicOrigin : undefined) &&
     secretBindingMatches(
@@ -240,7 +288,7 @@ export const versionFromAppliedCandidate = (
         target.binding.databaseEndpoint ||
       environment.get("WORKSPACE_PREVIEW_SIGNING_VERSION") !==
         target.signingVersion ||
-      !matchesPreviewCacheInvalidation(role, service, target) ||
+      !matchesPreviewWorkerSettings(role, service, target) ||
       (role === "api" && !matchesPreviewAuth(service, target))
     ) {
       throw new Error(
@@ -300,7 +348,7 @@ export const verifyPreviewRouting = (
   }
   const environment = environmentOf(service);
   if (
-    !matchesPreviewCacheInvalidation(role, service, target) ||
+    !matchesPreviewWorkerSettings(role, service, target) ||
     environment.get("WORKSPACE_PREVIEW_WORKER_ORIGIN") !==
       taggedCloudRunOrigin(target.workerBaseOrigin, previewWorkerTag(target)) ||
     environment.get("WORKSPACE_PREVIEW_DATABASE_VERSION") !==
