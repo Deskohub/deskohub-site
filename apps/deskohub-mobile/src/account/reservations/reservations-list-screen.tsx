@@ -54,18 +54,11 @@ import { ListGroup, SectionHeader } from "../../ui/list";
 import { Masthead } from "../../ui/masthead";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen, StickyFooterGroup } from "../../ui/scroll-screen";
-import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
+import { Skeleton, SkeletonGroup, SkeletonSlot } from "../../ui/skeleton";
 import { SplitPane } from "../../ui/split-pane";
 import { Text } from "../../ui/text";
 import { useToast, useToastObstruction } from "../../ui/toast";
-import {
-  brandText,
-  color,
-  radius,
-  space,
-  touchTarget,
-  typeScale,
-} from "../../ui/tokens";
+import { brandText, color, radius, space } from "../../ui/tokens";
 import { useContentColumn, useViewport } from "../../ui/viewport";
 import { WorkspaceBrand } from "../../ui/workspace-brand";
 import {
@@ -546,12 +539,13 @@ function ReservationsListView<E extends CustomerRequestFailure>({
   return <ReservationsTabPanes list={content} detail={detail} />;
 }
 
-function BookButton() {
+function BookButton({ disabled = false }: { readonly disabled?: boolean }) {
   const locale = useAppLocale();
   const router = useRouter();
   return bookingEntryEnabled ? (
     <Button
       icon={CalendarPlus}
+      disabled={disabled}
       label={m.reservations_book({}, { locale })}
       onPress={() => router.push("/book")}
     />
@@ -891,18 +885,18 @@ function InvitationRows({
 
 function BookingPromptSkeleton() {
   const locale = useAppLocale();
-  const { fontScale } = useViewport();
   return (
     <SkeletonGroup label={m.account_loading({}, { locale })}>
       <BookingPrompt artwork="loading">
-        <View style={styles.promptHeading}>
-          <Skeleton
-            width="60%"
-            height={typeScale.title.lineHeight * fontScale}
-          />
-        </View>
+        <SkeletonSlot width="60%">
+          <Text variant="title" role="heading" style={styles.nothingTitle}>
+            {m.reservations_none_yet({}, { locale })}
+          </Text>
+        </SkeletonSlot>
         {bookingEntryEnabled && (
-          <Skeleton width="100%" height={touchTarget} radius={radius.pill} />
+          <SkeletonSlot radius={radius.pill}>
+            <BookButton disabled />
+          </SkeletonSlot>
         )}
       </BookingPrompt>
     </SkeletonGroup>
@@ -1438,7 +1432,6 @@ const styles = StyleSheet.create({
   },
   pastTitle: { color: color.ink2 },
   compactPrompt: { gap: space.md },
-  promptHeading: { alignItems: "center" },
   nothingTitle: { textAlign: "center" },
   accessTile: {
     alignItems: "center",

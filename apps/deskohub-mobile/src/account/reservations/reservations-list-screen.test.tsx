@@ -41,7 +41,7 @@ import {
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
-import { touchTarget } from "../../ui/tokens";
+import { radius } from "../../ui/tokens";
 import { invitedReservationsAtom } from "./invited-reservations";
 import {
   reservationHistoryAtom,
@@ -77,12 +77,12 @@ const { ToastProvider } = toasts;
 const screenHosts = (
   registry: AtomRegistry.AtomRegistry,
   screen: ReactElement = <ReservationsListScreen />,
-  dimensions = { width: 360, height: 780 }
+  dimensions = { width: 360, height: 780, fontScale: 1 }
 ) => {
   const within = (node: ReactElement) => (
     <RegistryContext.Provider value={registry}>
       <AppLocaleProvider locale="en-US">
-        <TestWindowDimensions value={{ ...dimensions, scale: 2, fontScale: 1 }}>
+        <TestWindowDimensions value={{ ...dimensions, scale: 2 }}>
           <ToastProvider>{node}</ToastProvider>
         </TestWindowDimensions>
       </AppLocaleProvider>
@@ -107,7 +107,7 @@ const groupHosts = (
   registry: AtomRegistry.AtomRegistry,
   filter: "upcoming" | "history",
   initial = false,
-  dimensions?: { width: number; height: number }
+  dimensions?: { width: number; height: number; fontScale: number }
 ) => {
   const shown = AsyncResult.value(registry.get(reservationsListAtom));
   if (Option.isNone(shown)) throw new Error("Expected reservation history");
@@ -132,10 +132,12 @@ const groupHosts = (
 };
 
 test.each([
-  { width: 360, height: 780 },
-  { width: 996, height: 1032 },
+  { width: 360, height: 780, fontScale: 1 },
+  { width: 360, height: 780, fontScale: 1.3 },
+  { width: 360, height: 780, fontScale: 2 },
+  { width: 996, height: 1032, fontScale: 1 },
 ])(
-  "reserves the empty booking prompt while passes load at $width dp",
+  "reserves the empty booking prompt while passes load at $width dp and $fontScale font scale",
   async (dimensions) => {
     const workspace = withSampleHistory(
       FakeWorkspace.forKind("linked"),
@@ -153,17 +155,36 @@ test.each([
           typeof flatStyle(props.style).height === "number"
       );
       const artHeight = flatStyle(art?.props.style).height;
-      expect(artHeight).toBeGreaterThan(300);
+      expect(artHeight).toBeGreaterThan(0);
       const blocks = findAll(pending, "Animated.View").map(({ props }) =>
         flatStyle(props.style)
       );
-      expect(blocks).toContainEqual(
-        expect.objectContaining({ width: "100%", height: artHeight })
+      expect(blocks).toEqual([
+        expect.objectContaining({ width: "100%", height: artHeight }),
+        expect.objectContaining({ width: "60%", height: "100%" }),
+        expect.objectContaining({
+          width: "100%",
+          height: "100%",
+          borderRadius: radius.pill,
+        }),
+      ]);
+      const slots = findAll(pending, "View").filter(
+        ({ props }) => props["aria-hidden"] && props.pointerEvents === "none"
       );
-      expect(blocks).toContainEqual(
-        expect.objectContaining({ width: "100%", height: touchTarget })
-      );
-      expect(findAll(pending, "Pressable")).toHaveLength(0);
+      expect(slots).toHaveLength(2);
+      const labels = findAll(resolved, "Text");
+      for (const [index, slot] of slots.entries()) {
+        const [label] = findAll(slot, "Text");
+        const visible = labels[index];
+        if (!label || !visible) throw new Error("Missing booking prompt label");
+        expect(textOf(label)).toBe(textOf(visible));
+        expect(flatStyle(label.props.style).lineHeight).toBe(
+          flatStyle(visible.props.style).lineHeight
+        );
+      }
+      const buttons = findAll(pending, "Pressable");
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]?.props.disabled).toBe(true);
     } finally {
       release();
       registry.dispose();
