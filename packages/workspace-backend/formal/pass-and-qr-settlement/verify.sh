@@ -46,7 +46,7 @@ run_tlc() {
 
 # Rules the code at the sync commit breaks. Each must still break the
 # faithful model, and every other rule must hold on it.
-findings=(QrCreditHasExit)
+findings=()
 is_finding() {
   local finding
   for finding in "${findings[@]}"; do
@@ -59,7 +59,7 @@ checks=(
   keepEverySettledCredit:QrOneCreditKept:INVARIANT
   claimWithoutUniqueKey:QrCreditDecidedOnce:INVARIANT
   secondCreditLeftUnsettled:QrExactCreditHasExit:INVARIANT
-  secondCreditLeftUnsettled:QrCreditHasExit:INVARIANT
+  hideMismatchedCredit:QrCreditHasExit:INVARIANT
   dropFulfilmentRetries:QrKeptCreditFulfilled:PROPERTY
   ackFailedPoll:QrLateCreditResolves:PROPERTY
   skipSupersededRefund:PackOnePaymentKept:INVARIANT
