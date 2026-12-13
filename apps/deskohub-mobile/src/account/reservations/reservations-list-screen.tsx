@@ -758,6 +758,7 @@ export function ReservationGroupsView({
         onNone: () =>
           !hasInvitations && unlimited.length === 0 ? (
             <NothingUpcoming
+              compact={later.length > 0}
               title={m.reservations_nothing_upcoming({}, { locale })}
             />
           ) : undefined,
@@ -882,7 +883,24 @@ function InvitationRows({
 }
 
 /** No booking ahead: Book is the one action. */
-function NothingUpcoming({ title }: { readonly title: string }) {
+function NothingUpcoming({
+  title,
+  compact = false,
+}: {
+  readonly title: string;
+  readonly compact?: boolean;
+}) {
+  if (compact)
+    return (
+      <Card>
+        <View style={styles.compactPrompt}>
+          <Text variant="headline" role="heading">
+            {title}
+          </Text>
+          <BookButton />
+        </View>
+      </Card>
+    );
   return (
     <BookingPrompt artwork="desk">
       <Text variant="title" role="heading" style={styles.nothingTitle}>
@@ -1392,6 +1410,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.xxl,
   },
   pastTitle: { color: color.ink2 },
+  compactPrompt: { gap: space.md },
   nothingTitle: { textAlign: "center" },
   accessTile: {
     alignItems: "center",

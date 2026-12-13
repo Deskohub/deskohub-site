@@ -93,7 +93,10 @@ const screenHosts = (
 const screenText = (registry: AtomRegistry.AtomRegistry) =>
   findAll(screenHosts(registry), "Text").map(textOf).join("\n");
 
-const historyHosts = (registry: AtomRegistry.AtomRegistry) => {
+const groupHosts = (
+  registry: AtomRegistry.AtomRegistry,
+  filter: "upcoming" | "history"
+) => {
   const shown = AsyncResult.value(registry.get(reservationsListAtom));
   if (Option.isNone(shown)) throw new Error("Expected reservation history");
   return screenHosts(
@@ -109,11 +112,29 @@ const historyHosts = (registry: AtomRegistry.AtomRegistry) => {
         refreshing: false,
         refresh: () => undefined,
       }}
-      filter="history"
+      filter={filter}
       fresh
     />
   );
 };
+
+test.each(["empty", "nothing-upcoming"] as const)(
+  "only illustrates an empty upcoming list (%s)",
+  async (kind) => {
+    const workspace = withSampleHistory(FakeWorkspace.forKind("linked"), kind);
+    const { registry } = makeFakeCustomerData("linked", workspace);
+    const release = registry.mount(reservationHistoryAtom);
+    try {
+      await settle(registry, reservationHistoryAtom);
+      const tree = groupHosts(registry, "upcoming");
+      expect(findAll(tree, "Image")).toHaveLength(kind === "empty" ? 1 : 0);
+      expect(findAll(tree, "Pressable").length).toBeGreaterThan(0);
+    } finally {
+      release();
+      registry.dispose();
+    }
+  }
+);
 
 test.each(["completion-required", "linked"] as const)(
   "lists invitations independently of own history for a %s account",
@@ -387,7 +408,9 @@ const withPastVisits = async (
     await settle(registry, passCatalogAtom);
     await settle(registry, heldPassesAtom(locale));
     check(
-      filter === "history" ? historyHosts(registry) : screenHosts(registry)
+      filter === "history"
+        ? groupHosts(registry, "history")
+        : screenHosts(registry)
     );
   } finally {
     for (const dispose of release) dispose();
