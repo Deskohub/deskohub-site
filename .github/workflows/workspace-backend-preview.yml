@@ -151,6 +151,7 @@ jobs:
       PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION }}
       PREVIEW_CAPABILITY_SIGNING_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_CAPABILITY_SIGNING_VERSION }}
       PREVIEW_WORKER_PROVIDERS: ${{ vars.WORKSPACE_BACKEND_PREVIEW_WORKER_PROVIDERS }}
+      PREVIEW_AUTOMATION_QUEUE: ${{ vars.WORKSPACE_BACKEND_PREVIEW_AUTOMATION_QUEUE }}
       PREVIEW_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION }}
       PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION }}
       PREVIEW_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION }}
@@ -210,7 +211,7 @@ jobs:
           bun-sha256: bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
       - name: Install dependencies from the reviewed lockfile
         run: bun install --frozen-lockfile --ignore-scripts
-      - name: Validate manual worker provider settings before acquiring the lease
+      - name: Validate manual worker provider and automation queue settings before acquiring the lease
         if: inputs.operation == 'deploy'
         run: bun packages/workspace-infrastructure/scripts/backend-preview.ts check-worker-providers
       - name: Acquire the Workspace preview branch lease

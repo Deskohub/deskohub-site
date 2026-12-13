@@ -10,9 +10,13 @@ import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
   PreviewServiceReadback,
+  previewAutomationQueueName,
   previewSnapshotFence,
   requireOwnedServices,
+  requirePreviewAutomationInvoker,
+  requirePreviewAutomationQueue,
   requirePreviewInvokerPolicy,
+  requiresAutomationDrain,
   requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
@@ -23,12 +27,14 @@ import {
   PreviewCandidate,
   type PreviewRole,
   PreviewTarget,
+  previewAutomationQueues,
   previewDatabaseSecret,
   previewImageRepository,
   previewInvokerOwnerLabel,
   previewProject,
   previewRevision,
   previewRoles,
+  previewRuntimeAccounts,
   previewSeedRevision,
   previewServiceProps,
   previewServices,
@@ -1108,5 +1114,222 @@ test("worker provider retries and readback reject version, origin and role drift
   ]);
   expect(() => verifyPreviewRouting("api", api, providerTarget)).toThrow(
     "destination"
+  );
+});
+
+const automationTarget: PreviewTarget = {
+  ...providerTarget,
+  automationQueue: previewAutomationQueues.manual,
+};
+const automationQueueOf = (service: PreviewServiceReadback) =>
+  service.template?.containers[0]?.env?.find(
+    ({ name }) => name === "WORKSPACE_AUTOMATION_TASKS_QUEUE_ID"
+  )?.value;
+
+test("the manual automation queue requires the complete worker provider opt-in", () => {
+  for (const schema of [PreviewCandidate, PreviewTarget]) {
+    const valid = Schema.is(schema);
+    expect(valid(automationTarget)).toBe(true);
+    const { workerProviders: _providers, ...withoutProviders } =
+      automationTarget;
+    for (const invalid of [
+      withoutProviders,
+      { ...b, automationQueue: previewAutomationQueues.manual },
+      { ...cacheTarget, automationQueue: previewAutomationQueues.manual },
+      { ...automationTarget, automationQueue: previewAutomationQueues.nightly },
+      {
+        ...automationTarget,
+        automationQueue: "workspace-email-automation-unit",
+      },
+    ]) {
+      expect(valid(invalid)).toBe(false);
+    }
+  }
+});
+
+test("only manual workers that opt in name the dedicated automation queue", () => {
+  for (const target of [
+    a,
+    cacheTarget,
+    { ...b, dotyposVersions, workerInvokers },
+    providerTarget,
+  ]) {
+    for (const role of previewRoles) {
+      expect(automationQueueOf(readback(role, target))).toBeUndefined();
+    }
+  }
+  for (const role of previewRoles) {
+    const service = readback(role, automationTarget);
+    expect(automationQueueOf(service)).toBe(
+      role === "api" ? undefined : previewAutomationQueues.manual
+    );
+    verifyPreviewRouting(role, service, automationTarget);
+  }
+  expect(previewWorkerTag(automationTarget)).not.toBe(
+    previewWorkerTag(providerTarget)
+  );
+  expect(
+    versionFromAppliedCandidate(snapshot(automationTarget), automationTarget)
+  ).toBe(automationTarget.databaseVersion);
+});
+
+test("automation queue retries and readback reject a missing, nightly or API queue", () => {
+  for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([[role, readback(role, providerTarget)]]),
+        automationTarget
+      )
+    ).toThrow("different backend candidate");
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([[role, readback(role, automationTarget)]]),
+        providerTarget
+      )
+    ).toThrow("different backend candidate");
+    const service = readback(role, automationTarget);
+    for (const drift of [
+      withEnvironment(service, (env) =>
+        env.filter(({ name }) => name !== "WORKSPACE_AUTOMATION_TASKS_QUEUE_ID")
+      ),
+      withEnvironment(service, (env) =>
+        env.map((item) =>
+          item.name === "WORKSPACE_AUTOMATION_TASKS_QUEUE_ID"
+            ? { name: item.name, value: previewAutomationQueues.nightly }
+            : item
+        )
+      ),
+    ]) {
+      expect(() => verifyPreviewRouting(role, drift, automationTarget)).toThrow(
+        "destination"
+      );
+    }
+  }
+  const api = withEnvironment(readback("api", automationTarget), (env) => [
+    ...env,
+    {
+      name: "WORKSPACE_AUTOMATION_TASKS_QUEUE_ID",
+      value: previewAutomationQueues.manual,
+    },
+  ]);
+  expect(() => verifyPreviewRouting("api", api, automationTarget)).toThrow(
+    "destination"
+  );
+});
+
+const enqueuerBinding = {
+  role: "roles/cloudtasks.enqueuer",
+  members: [`serviceAccount:${previewRuntimeAccounts.worker}`],
+};
+const enqueuerPolicy = { bindings: [enqueuerBinding] };
+const runningQueue = { name: previewAutomationQueueName, state: "RUNNING" };
+
+test("the operator-provisioned automation queue must be running, private and open to the workers", () => {
+  expect(previewAutomationQueueName).toBe(
+    `projects/${previewProject}/locations/europe-west1/queues/${previewAutomationQueues.manual}`
+  );
+  requirePreviewAutomationQueue(runningQueue, enqueuerPolicy);
+  for (const queue of [
+    { ...runningQueue, state: "PAUSED" },
+    { ...runningQueue, httpTarget: { uriOverride: {} } },
+    {
+      ...runningQueue,
+      name: runningQueue.name.replace(
+        previewAutomationQueues.manual,
+        previewAutomationQueues.nightly
+      ),
+    },
+  ]) {
+    expect(() => requirePreviewAutomationQueue(queue, enqueuerPolicy)).toThrow(
+      "per-task HTTP targets"
+    );
+  }
+  for (const [policy, message] of [
+    [{}, "may enqueue"],
+    [
+      {
+        bindings: [{ ...enqueuerBinding, condition: { expression: "false" } }],
+      },
+      "may enqueue",
+    ],
+    [
+      {
+        bindings: [
+          {
+            ...enqueuerBinding,
+            members: [`serviceAccount:${previewRuntimeAccounts.api}`],
+          },
+        ],
+      },
+      "may enqueue",
+    ],
+    [
+      {
+        bindings: [
+          {
+            ...enqueuerBinding,
+            members: [...enqueuerBinding.members, "allUsers"],
+          },
+        ],
+      },
+      "public IAM binding",
+    ],
+  ] as const) {
+    expect(() => requirePreviewAutomationQueue(runningQueue, policy)).toThrow(
+      message
+    );
+  }
+});
+
+test("manual workers must be able to sign automation tasks as the tasks invoker", () => {
+  const member = `serviceAccount:${previewRuntimeAccounts.worker}`;
+  requirePreviewAutomationInvoker({
+    bindings: [{ role: "roles/iam.serviceAccountUser", members: [member] }],
+  });
+  for (const policy of [
+    {},
+    {
+      bindings: [
+        { role: "roles/iam.serviceAccountTokenCreator", members: [member] },
+      ],
+    },
+    {
+      bindings: [
+        {
+          role: "roles/iam.serviceAccountUser",
+          members: [member],
+          condition: {},
+        },
+      ],
+    },
+  ]) {
+    expect(() => requirePreviewAutomationInvoker(policy)).toThrow(
+      "act as the tasks invoker"
+    );
+  }
+});
+
+test("cleanup and queue removal require a drain even after the protected setting is cleared", () => {
+  const current = snapshot(automationTarget);
+  expect(requiresAutomationDrain(current)).toBe(true);
+  expect(requiresAutomationDrain(current, a)).toBe(true);
+  expect(requiresAutomationDrain(snapshot(a))).toBe(false);
+  expect(requiresAutomationDrain(snapshot(a), b)).toBe(false);
+  expect(requiresAutomationDrain(snapshot(a), automationTarget)).toBe(true);
+});
+
+test("only a retry with the same ready tasks worker can keep pending automation", () => {
+  const current = snapshot(automationTarget);
+  const version = automationTarget.databaseVersion;
+  expect(requiresAutomationDrain(current, automationTarget, version)).toBe(
+    false
+  );
+  current.set("tasks-worker", readback("tasks-worker", a));
+  expect(requiresAutomationDrain(current, automationTarget, version)).toBe(
+    true
+  );
+  current.delete("tasks-worker");
+  expect(requiresAutomationDrain(current, automationTarget, version)).toBe(
+    true
   );
 });

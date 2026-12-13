@@ -1,9 +1,14 @@
 import { expect, test } from "bun:test";
 import { sandboxServiceAccount } from "../src/config/stack-config.test-utils";
-import { previewProject } from "../src/preview/preview-services";
+import {
+  previewAutomationQueues,
+  previewProject,
+} from "../src/preview/preview-services";
 import {
   checkPilotHead,
+  previewAutomationQueueSettings,
   previewWorkerProviderSettings,
+  requireDrainedAutomationPage,
 } from "./backend-preview";
 
 const pilot = {
@@ -162,4 +167,66 @@ test("provider preflight rejects unpinned versions and shared invokers", () => {
       })
     ).toThrow("Preview worker providers require");
   }
+});
+
+test("the manual automation queue is a separate exact opt-in on top of worker providers", () => {
+  expect(
+    previewAutomationQueueSettings(completeProviderEnvironment)
+  ).toBeUndefined();
+  expect(
+    previewAutomationQueueSettings({
+      ...completeProviderEnvironment,
+      PREVIEW_AUTOMATION_QUEUE: "",
+    })
+  ).toBeUndefined();
+  expect(
+    previewAutomationQueueSettings({
+      ...completeProviderEnvironment,
+      PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    })
+  ).toBe(previewAutomationQueues.manual);
+  for (const queue of [
+    previewAutomationQueues.nightly,
+    "workspace-email-automation-unit",
+    "enabled",
+    ` ${previewAutomationQueues.manual}`,
+  ]) {
+    expect(() =>
+      previewAutomationQueueSettings({
+        ...completeProviderEnvironment,
+        PREVIEW_AUTOMATION_QUEUE: queue,
+      })
+    ).toThrow("Invalid preview automation queue");
+  }
+  const { PREVIEW_WORKER_PROVIDERS: _optIn, ...withoutProviders } =
+    completeProviderEnvironment;
+  const withoutCalendar = Object.fromEntries(
+    Object.entries(withoutProviders).filter(
+      ([name]) => !name.startsWith("PREVIEW_GOOGLE_CALENDAR_")
+    )
+  );
+  expect(() =>
+    previewAutomationQueueSettings({
+      ...withoutCalendar,
+      PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    })
+  ).toThrow("requires the worker provider opt-in");
+  expect(() =>
+    previewAutomationQueueSettings({
+      ...completeProviderEnvironment,
+      PREVIEW_SCHEDULER_INVOKER_EMAIL: "",
+      PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    })
+  ).toThrow("require every Google Calendar and Dotypos version");
+});
+
+test("an empty first page with more results does not prove the queue drained", () => {
+  requireDrainedAutomationPage({});
+  requireDrainedAutomationPage({ tasks: [], nextPageToken: "" });
+  expect(() => requireDrainedAutomationPage({ tasks: [{}] })).toThrow(
+    "not drained"
+  );
+  expect(() => requireDrainedAutomationPage({ nextPageToken: "more" })).toThrow(
+    "not drained"
+  );
 });

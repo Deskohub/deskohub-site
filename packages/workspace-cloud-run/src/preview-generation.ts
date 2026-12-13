@@ -10,6 +10,7 @@ export {
 } from "./preview-identity.mjs";
 
 /** The manual preview and its callers share the sandbox service identities. */
+export const previewProject = "deskohub-workspace-sandbox";
 export const previewProjectNumber = "759037106024";
 export const previewRegion = "europe-west1";
 export const previewServices = {
@@ -26,6 +27,15 @@ export const nightlyWorkerServices = {
 
 export const previewServiceOrigin = (role: PreviewRole) =>
   `https://${previewServices[role]}-${previewProjectNumber}.${previewRegion}.run.app`;
+
+/**
+ * Operator-provisioned sandbox queues for automation units. Each preview
+ * deployment names its queue; none falls back to the shared default queue.
+ */
+export const previewAutomationQueues = {
+  manual: "workspace-email-automation-unit-preview",
+  nightly: "workspace-email-automation-unit-nightly",
+} as const;
 
 export const PreviewPublicOrigin = Schema.String.check(
   Schema.isPattern(
@@ -66,6 +76,15 @@ export const taggedCloudRunOrigin = (serviceOrigin: string, tag: string) => {
   return hostname.split(".").every((label) => label.length <= 63)
     ? `https://${hostname}`
     : undefined;
+};
+
+/** Whether an origin is a generation tag of the manual preview tasks worker. */
+export const isTaggedPreviewWorkerOrigin = (origin: string) => {
+  const tag = URL.parse(origin)?.hostname.split("---")[0] ?? "";
+  return (
+    /^g-[0-9a-f]{16}$/.test(tag) &&
+    origin === taggedCloudRunOrigin(previewServiceOrigin("tasks-worker"), tag)
+  );
 };
 
 export const PreviewRuntimeBinding = Schema.Struct({

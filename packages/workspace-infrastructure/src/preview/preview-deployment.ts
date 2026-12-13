@@ -5,6 +5,8 @@ import {
   type PreviewRole,
   type PreviewTarget,
   previewApiSecrets,
+  previewAutomationQueue,
+  previewAutomationQueues,
   previewCacheBypassSecret,
   previewCommitLabel,
   previewDatabaseSecret,
@@ -18,6 +20,7 @@ import {
   previewProviderSecrets,
   previewRegion,
   previewRevision,
+  previewRuntimeAccounts,
   previewSeedRevision,
   previewServiceOrigin,
   previewTargetGeneration,
@@ -39,15 +42,28 @@ export const PreviewInvokerPolicy = Schema.Struct({
   ),
 });
 
-const hasInvokerGrant = (
+const hasRoleGrant = (
   policy: typeof PreviewInvokerPolicy.Type,
+  role: string,
   email: string
 ) =>
   policy.bindings?.some(
     (binding) =>
-      binding.role === "roles/run.invoker" &&
+      binding.role === role &&
       binding.condition === undefined &&
       binding.members.includes(`serviceAccount:${email}`)
+  );
+
+const hasInvokerGrant = (
+  policy: typeof PreviewInvokerPolicy.Type,
+  email: string
+) => hasRoleGrant(policy, "roles/run.invoker", email);
+
+const hasPublicMember = (policy: typeof PreviewInvokerPolicy.Type) =>
+  (policy.bindings ?? []).some(({ members }) =>
+    members.some(
+      (member) => member === "allUsers" || member === "allAuthenticatedUsers"
+    )
   );
 
 export const requirePreviewInvokerPolicy = (
@@ -55,20 +71,74 @@ export const requirePreviewInvokerPolicy = (
   policy: typeof PreviewInvokerPolicy.Type,
   invokers?: PreviewTarget["workerInvokers"]
 ) => {
-  const bindings = policy.bindings ?? [];
-  if (
-    bindings.some(({ members }) =>
-      members.some(
-        (member) => member === "allUsers" || member === "allAuthenticatedUsers"
-      )
-    )
-  ) {
+  if (hasPublicMember(policy)) {
     throw new Error(`The ${role} preview service has a public IAM binding`);
   }
   if (!invokers || role === "api") return;
   const email = role === "tasks-worker" ? invokers.tasks : invokers.scheduler;
   if (!hasInvokerGrant(policy, email)) {
     throw new Error(`Cannot confirm the approved ${role} preview invoker`);
+  }
+};
+
+export const previewAutomationQueueName = `projects/${previewProject}/locations/${previewRegion}/queues/${previewAutomationQueues.manual}`;
+
+export const PreviewAutomationQueueReadback = Schema.Struct({
+  name: Schema.String,
+  state: Schema.optional(Schema.String),
+  httpTarget: Schema.optional(Schema.Unknown),
+});
+
+/**
+ * The operator provisions the manual automation queue and its grants. The
+ * deployment only reads them, before and after it applies a generation.
+ */
+export const requirePreviewAutomationQueue = (
+  queue: typeof PreviewAutomationQueueReadback.Type,
+  policy: typeof PreviewInvokerPolicy.Type
+) => {
+  // A queue-level HTTP target would override each task's tagged worker URL.
+  if (
+    queue.name !== previewAutomationQueueName ||
+    queue.state !== "RUNNING" ||
+    queue.httpTarget !== undefined
+  ) {
+    throw new Error(
+      "The manual preview automation queue must be running with per-task HTTP targets"
+    );
+  }
+  if (hasPublicMember(policy)) {
+    throw new Error(
+      "The manual preview automation queue has a public IAM binding"
+    );
+  }
+  if (
+    !hasRoleGrant(
+      policy,
+      "roles/cloudtasks.enqueuer",
+      previewRuntimeAccounts.worker
+    )
+  ) {
+    throw new Error(
+      "Cannot confirm the manual preview workers may enqueue automation units"
+    );
+  }
+};
+
+/** Workers sign each automation task's OIDC token as the tasks invoker. */
+export const requirePreviewAutomationInvoker = (
+  policy: typeof PreviewInvokerPolicy.Type
+) => {
+  if (
+    !hasRoleGrant(
+      policy,
+      "roles/iam.serviceAccountUser",
+      previewRuntimeAccounts.worker
+    )
+  ) {
+    throw new Error(
+      "Cannot confirm the manual preview workers may act as the tasks invoker"
+    );
   }
 };
 
@@ -166,6 +236,28 @@ const environmentOf = (service: PreviewServiceReadback) =>
     service.template?.containers[0]?.env?.map((item) => [item.name, item.value])
   );
 
+// A partial apply may have updated only the API. Only the same tasks
+// worker generation can still receive work addressed to its old tag.
+export const requiresAutomationDrain = (
+  services: PreviewSnapshot,
+  candidate?: Candidate,
+  appliedVersion?: string
+) => {
+  const worker = services.get("tasks-worker");
+  const usesQueue = [...services.values()].some((service) =>
+    environmentOf(service).has("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID")
+  );
+  if (!candidate?.automationQueue) return usesQueue;
+  if (!worker || !appliedVersion) return true;
+  const target = { ...candidate, databaseVersion: appliedVersion };
+  return (
+    worker.labels?.[previewGenerationLabel] !==
+      previewTargetGeneration(target) ||
+    revisionName(worker.latestReadyRevision) !==
+      previewRevision("tasks-worker", target)
+  );
+};
+
 export const requireOwnedServices = (
   services: PreviewSnapshot,
   pr: string,
@@ -244,6 +336,8 @@ const matchesPreviewWorkerSettings = (
     env.get("WORKSPACE_SCHEDULER_INVOKER_EMAIL") === scheduler &&
     env.get("WORKSPACE_SCHEDULER_AUDIENCE") ===
       (scheduler ? previewServiceOrigin("scheduler-worker") : undefined) &&
+    env.get("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID") ===
+      previewAutomationQueue(role, target) &&
     env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===
       (callback ? target.publicOrigin : undefined) &&
     secretBindingMatches(

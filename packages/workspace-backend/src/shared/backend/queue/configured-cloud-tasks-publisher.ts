@@ -1,31 +1,84 @@
+import {
+  isTaggedPreviewWorkerOrigin,
+  previewAutomationQueues,
+  previewProject,
+  previewRegion,
+  previewServiceOrigin,
+} from "@deskohub/workspace-cloud-run/preview-generation";
 import { Config, Effect, Layer, Option } from "effect";
 import { deploymentStageConfig } from "../../deployment/deployment-stage.config";
 import { MetadataServerGoogleAccessToken } from "../google-cloud/google-access-token";
-import { CloudTasksQueuePublisher } from "./cloud-tasks-queue-publisher";
+import {
+  CloudTasksQueuePublisher,
+  type CloudTasksQueueSettings,
+} from "./cloud-tasks-queue-publisher";
 import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
 
-const automationTaskDestination = Effect.gen(function* () {
+const automationUnitTopic = "workspace-email-automation-unit";
+
+type CloudTasksSettings = Omit<CloudTasksQueueSettings, "automationQueueId">;
+
+/**
+ * The manual preview queue only delivers to a generation tag of the manual
+ * tasks worker in the approved sandbox, with that worker as the audience.
+ */
+const isManualPreviewDestination = (settings: CloudTasksSettings) =>
+  settings.projectId === previewProject &&
+  settings.location === previewRegion &&
+  settings.audience === previewServiceOrigin("tasks-worker") &&
+  isTaggedPreviewWorkerOrigin(settings.workerUrl);
+
+/** The sandbox queue a preview worker may use, or nothing. */
+const approvedAutomationQueue = (
+  queueId: string,
+  settings: CloudTasksSettings
+) => {
+  const { manual, nightly } = previewAutomationQueues;
+  if (queueId === manual && isManualPreviewDestination(settings)) {
+    return manual;
+  }
+  if (
+    queueId === nightly &&
+    settings.audience !== previewServiceOrigin("tasks-worker") &&
+    !isTaggedPreviewWorkerOrigin(settings.workerUrl)
+  ) {
+    return nightly;
+  }
+  return undefined;
+};
+
+/**
+ * Preview workers must name their sandbox automation queue rather than fall
+ * back to the default queue. Each queue accepts only its own workers.
+ */
+const automationTaskDestination = Effect.fn(
+  "workspace.automationTaskDestination"
+)(function* (settings: CloudTasksSettings) {
   const queueId = yield* Config.option(
     Config.String("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID")
   );
+  // Only Cloud Run sets this; Vercel previews never publish automation units.
+  const cloudRunStage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+    Config.withDefault("")
+  );
   if (Option.isNone(queueId)) {
-    return {};
+    return cloudRunStage === "preview"
+      ? yield* new QueueMessageSendError({ topic: automationUnitTopic })
+      : {};
   }
 
   const stage = yield* deploymentStageConfig;
-  if (
-    stage !== "preview" ||
-    queueId.value !== "workspace-email-automation-unit-nightly"
-  ) {
-    return yield* new QueueMessageSendError({
-      topic: "workspace-email-automation-unit",
-    });
-  }
-
   const workerUrl = yield* Config.NonEmptyString(
     "WORKSPACE_PREVIEW_WORKER_ORIGIN"
   );
-  return { automationQueueId: queueId.value, workerUrl } as const;
+  const automationQueueId = approvedAutomationQueue(queueId.value, {
+    ...settings,
+    workerUrl,
+  });
+  if (stage !== "preview" || automationQueueId === undefined) {
+    return yield* new QueueMessageSendError({ topic: automationUnitTopic });
+  }
+  return { automationQueueId, workerUrl };
 });
 
 export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
@@ -46,8 +99,8 @@ export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
       )
     );
     const destination =
-      publication.topic === "workspace-email-automation-unit"
-        ? yield* automationTaskDestination.pipe(
+      publication.topic === automationUnitTopic
+        ? yield* automationTaskDestination(settings).pipe(
             Effect.mapError(
               () => new QueueMessageSendError({ topic: publication.topic })
             )

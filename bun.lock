@@ -803,6 +803,7 @@
         "@deskohub/standard-schema": "workspace:*",
         "@deskohub/test-email": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",
+        "@deskohub/workspace-cloud-run": "workspace:*",
         "@deskohub/workspace-customer-api": "workspace:*",
         "@deskohub/workspace-domain": "workspace:*",
         "@deskohub/workspace-email-body": "workspace:*",

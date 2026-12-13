@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import {
+  previewAutomationQueues,
+  previewProject,
+  previewRegion,
+  previewServiceOrigin,
+  taggedCloudRunOrigin,
+} from "@deskohub/workspace-cloud-run/preview-generation";
 import { ConfigProvider, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ConfiguredCloudTasksPublisher } from "./configured-cloud-tasks-publisher";
@@ -88,9 +95,121 @@ test("a preview automation task uses the nightly queue and the tagged worker URL
   ]);
 });
 
-test("automation defaults to its logical topic and the override leaves other queues alone", async () => {
+const manualAudience = previewServiceOrigin("tasks-worker");
+const manualWorker = taggedCloudRunOrigin(manualAudience, "g-fedcba9876543210");
+const manualPreview = {
+  WORKSPACE_TASKS_PROJECT_ID: previewProject,
+  WORKSPACE_TASKS_LOCATION: previewRegion,
+  WORKSPACE_TASKS_AUDIENCE: manualAudience,
+  WORKSPACE_PREVIEW_WORKER_ORIGIN: manualWorker,
+  WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: previewAutomationQueues.manual,
+};
+
+test("a manual preview automation task uses its dedicated sandbox queue and tagged worker", async () => {
+  const { requests, result } = await publish(automation, manualPreview);
+  const queue = `projects/${previewProject}/locations/${previewRegion}/queues/${previewAutomationQueues.manual}`;
+  expect(result._tag).toBe("Success");
+  expect(requests).toEqual([
+    {
+      endpoint: `https://cloudtasks.googleapis.com/v2/${queue}/tasks`,
+      body: {
+        task: {
+          name: expect.stringMatching(new RegExp(`^${queue}/tasks/`)),
+          httpRequest: expect.objectContaining({
+            url: `${manualWorker}/api/queues/workspace/email-automation-unit`,
+            oidcToken: {
+              audience: manualAudience,
+              serviceAccountEmail: invokerEmail,
+            },
+          }),
+        },
+      },
+    },
+  ]);
+});
+
+test.each([
+  { WORKSPACE_TASKS_PROJECT_ID: "another-project" },
+  { WORKSPACE_TASKS_LOCATION: "europe-west3" },
+  { WORKSPACE_TASKS_AUDIENCE: audience },
+  { WORKSPACE_TASKS_AUDIENCE: manualWorker },
+  { WORKSPACE_PREVIEW_WORKER_ORIGIN: manualAudience },
+  {
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+      manualAudience,
+      "b-0123456789ab"
+    ),
+  },
+  {
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+      previewServiceOrigin("scheduler-worker"),
+      "g-fedcba9876543210"
+    ),
+  },
+  { WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
+  { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+])(
+  "rejects a manual preview automation destination outside the approved worker %#",
+  async (override) => {
+    const { requests, result } = await publish(automation, {
+      ...manualPreview,
+      ...override,
+    });
+    expect(result._tag).toBe("Failure");
+    expect(requests).toEqual([]);
+  }
+);
+
+test("manual preview workers cannot fall back to the default or nightly queue", async () => {
+  const { WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: _queue, ...unnamed } =
+    manualPreview;
+  for (const config of [
+    unnamed,
+    { ...manualPreview, WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly },
+    {
+      ...manualPreview,
+      WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+      WORKSPACE_TASKS_AUDIENCE: audience,
+    },
+    { ...manualPreview, WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: automation },
+  ]) {
+    const { requests, result } = await publish(automation, config);
+    expect(result._tag).toBe("Failure");
+    expect(requests).toEqual([]);
+  }
+});
+
+test("nightly workers cannot publish to the manual preview queue", async () => {
+  const { requests, result } = await publish(automation, {
+    WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: previewAutomationQueues.manual,
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  });
+  expect(result._tag).toBe("Failure");
+  expect(requests).toEqual([]);
+});
+
+test("preview queue settings leave other topics on their own queues", async () => {
+  const otherTopic = "workspace-cache-invalidation";
+  const { requests, result } = await publish(otherTopic, manualPreview);
+  expect(result._tag).toBe("Success");
+  expect(requests[0]?.endpoint).toEndWith(`/queues/${otherTopic}/tasks`);
+});
+
+test("automation defaults to its logical topic outside Cloud Run previews and the override leaves other queues alone", async () => {
   const otherTopic = "workspace-paid-fulfillment";
-  const standard = await publish(automation);
+  const standard = await publish(automation, {
+    WORKSPACE_DEPLOYMENT_STAGE: "production",
+  });
+  const vercelPreview = await publish(automation, {
+    WORKSPACE_DEPLOYMENT_STAGE: undefined,
+    VERCEL_ENV: "preview",
+  });
+  const unboundPreview = await publish(automation);
+  expect(unboundPreview.result._tag).toBe("Failure");
+  expect(unboundPreview.requests).toEqual([]);
+  expect(vercelPreview.requests[0]?.endpoint).toEndWith(
+    `/queues/${automation}/tasks`
+  );
   const other = await publish(otherTopic, {
     WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
     WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,

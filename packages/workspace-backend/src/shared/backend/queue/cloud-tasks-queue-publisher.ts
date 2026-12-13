@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { previewAutomationQueues } from "@deskohub/workspace-cloud-run/preview-generation";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Duration, Effect, Layer, Match, Option, Schema } from "effect";
 import {
@@ -24,7 +25,8 @@ import {
 export type CloudTasksQueueSettings = {
   readonly projectId: string;
   readonly location: string;
-  readonly automationQueueId?: "workspace-email-automation-unit-nightly";
+  /** A sandbox preview's dedicated queue for automation units. */
+  readonly automationQueueId?: (typeof previewAutomationQueues)[keyof typeof previewAutomationQueues];
   /** Base URL of the private tasks worker that consumes the queues. */
   readonly workerUrl: string;
   /** The service account Cloud Tasks signs each delivery's OIDC token as. */

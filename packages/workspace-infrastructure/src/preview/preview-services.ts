@@ -4,6 +4,8 @@ import {
   PreviewPublicOrigin,
   type PreviewRole,
   PreviewRuntimeBinding,
+  previewAutomationQueues,
+  previewProject,
   previewRegion,
   previewRuntimeGeneration,
   previewServiceOrigin,
@@ -16,13 +18,14 @@ import * as Schema from "effect/Schema";
 
 export {
   type PreviewRole,
+  previewAutomationQueues,
+  previewProject,
   previewProjectNumber,
   previewRegion,
   previewServiceOrigin,
   previewServices,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 
-export const previewProject = "deskohub-workspace-sandbox";
 export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
 export const previewDatabaseSecret = "workspace-backend-preview-database";
@@ -154,6 +157,10 @@ const previewCandidateFields = {
   workerProviders: Schema.optionalKey(
     Schema.Struct({ googleCalendarVersions: PreviewGoogleCalendarVersions })
   ),
+  // Explicit opt-in: workers deliver automation units to the dedicated queue.
+  automationQueue: Schema.optionalKey(
+    Schema.Literal(previewAutomationQueues.manual)
+  ),
   capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
 };
 const consistentTaskInvoker = Schema.makeFilter(
@@ -176,9 +183,17 @@ const completeWorkerProviders = Schema.makeFilter(
     (target.workerInvokers !== undefined &&
       target.dotyposVersions !== undefined)
 );
+// Queued automation runs on the synthetic providers and paired invokers.
+const providedAutomationQueue = Schema.makeFilter(
+  (target: {
+    readonly automationQueue?: unknown;
+    readonly workerProviders?: unknown;
+  }) => !target.automationQueue || target.workerProviders !== undefined
+);
 export const PreviewCandidate = Schema.Struct(previewCandidateFields).check(
   consistentTaskInvoker,
-  completeWorkerProviders
+  completeWorkerProviders,
+  providedAutomationQueue
 );
 export const PreviewTarget = Schema.Struct({
   ...previewCandidateFields,
@@ -186,7 +201,11 @@ export const PreviewTarget = Schema.Struct({
   legacySeedRoles: Schema.optionalKey(
     Schema.Array(Schema.Literals(previewRoles))
   ),
-}).check(consistentTaskInvoker, completeWorkerProviders);
+}).check(
+  consistentTaskInvoker,
+  completeWorkerProviders,
+  providedAutomationQueue
+);
 export type PreviewTarget = typeof PreviewTarget.Type;
 
 export const previewTasksInvoker = (target: typeof PreviewCandidate.Type) =>
@@ -230,6 +249,9 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
         : []),
       ...(target.workerProviders
         ? [{ workerProviders: target.workerProviders }]
+        : []),
+      ...(target.automationQueue
+        ? [{ automationQueue: target.automationQueue }]
         : []),
       ...previewApiSecretEnvironment(target),
       ...previewAccountingKeyEnvironment(target),
@@ -313,6 +335,12 @@ const previewDotyposSecrets = (
       enabled ? target.dotyposVersions?.[key] : undefined,
     ] as const;
   });
+
+/** The automation queue a role publishes to; only workers ever carry one. */
+export const previewAutomationQueue = (
+  role: PreviewRole,
+  target: Pick<PreviewTarget, "automationQueue">
+) => (role === "api" ? undefined : target.automationQueue);
 
 /**
  * Provider secrets each role is checked for. An undefined version means the
@@ -452,6 +480,14 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
       ]
     : []),
   ...previewWorkerProviderEnvironment(role, target),
+  ...(previewAutomationQueue(role, target)
+    ? [
+        {
+          name: "WORKSPACE_AUTOMATION_TASKS_QUEUE_ID",
+          value: previewAutomationQueue(role, target),
+        },
+      ]
+    : []),
   ...(role === "api" && target.capabilitySigningVersion
     ? [
         secretEnvironment(
