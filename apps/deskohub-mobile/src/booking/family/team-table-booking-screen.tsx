@@ -47,7 +47,7 @@ import { BookingBar } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingStepLayout } from "../ui/booking-step-layout";
 import { MonthCalendar, MonthCalendarSkeleton } from "../ui/month-calendar";
-import { SpaceIllustration } from "../ui/space-illustration";
+import { TeamTableIllustration } from "../ui/space-illustration";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import { bookingQueryMessage } from "./booking-family-copy";
@@ -358,7 +358,7 @@ function TeamTableSelectionStep({
       >
         {() => (
           <>
-            <SpaceIllustration family="table" height={132} span="full" />
+            <TeamTableIllustration placement="hero" />
             <BookingSectionHeading
               first
               title={m.booking_office_people_heading({}, { locale })}
@@ -592,7 +592,7 @@ function TeamTableSkeleton({
   const contact = useTeamTableContact();
   return (
     <>
-      <SpaceIllustration family="table" height={132} span="full" />
+      <TeamTableIllustration placement="hero" />
       <BookingSectionHeading
         first
         title={m.booking_office_people_heading({}, { locale })}

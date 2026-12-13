@@ -24,11 +24,7 @@ export function MeetingRoomHero({
 }) {
   return (
     <View style={styles.card}>
-      <SpaceIllustration
-        family="meeting-room"
-        height={pictureHeight}
-        span="full"
-      />
+      <SpaceIllustration family="meeting-room" height={pictureHeight} />
       {facts === undefined && (
         <View style={styles.facts}>
           <Skeleton width="35%" height={20} />

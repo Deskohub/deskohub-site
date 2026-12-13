@@ -402,7 +402,7 @@ function BookingCard({
     <Card padding="none">
       <View style={styles.bookingCard}>
         <View style={styles.what}>
-          <BookingArtwork selection={selection} />
+          <BookingArtwork product={selection} placement="checkout" />
           <View style={styles.whatText}>
             <Text variant="bodyStrong" role="heading">
               {productLabel(selection, locale)}

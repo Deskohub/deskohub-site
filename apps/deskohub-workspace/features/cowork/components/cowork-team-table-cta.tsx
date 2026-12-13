@@ -82,15 +82,15 @@ export function CoworkTeamTableCta({
   return (
     <div
       data-cowork-team-table-cta=""
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-2xl border border-sunset-yellow/55 bg-sunset-yellow/15 px-4 py-3 text-navy-blue"
+      className="@container rounded-2xl border border-sunset-yellow/55 bg-sunset-yellow/15 px-3 py-3 text-navy-blue"
     >
-      <div className="flex min-w-0 flex-auto basis-52 items-center gap-3">
+      <div className="grid grid-cols-[34%_minmax(0,1fr)] items-center gap-x-2 gap-y-2 @md:grid-cols-[8rem_minmax(0,1fr)_auto] @md:gap-x-4 @md:pr-2">
         <Image
           alt=""
           src={teamTableArtwork}
-          width={80}
-          height={60}
-          className="h-auto w-14 shrink-0 sm:w-20"
+          width={128}
+          height={96}
+          className="row-span-2 h-auto w-full @md:row-span-1"
         />
         <div className="min-w-0">
           <p className="text-sm font-semibold leading-tight text-navy-blue">
@@ -113,15 +113,14 @@ export function CoworkTeamTableCta({
             </span>
           </p>
         </div>
+        <Link
+          href={href}
+          className="inline-flex max-w-full items-center justify-self-start gap-1.5 rounded-full bg-burned-orange px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-burned-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-burned-orange"
+        >
+          {m.coworkTeamTableCtaAction({}, { locale })}
+          <ArrowRight aria-hidden="true" className="size-3.5 shrink-0" />
+        </Link>
       </div>
-
-      <Link
-        href={href}
-        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-burned-orange px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-burned-orange/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-burned-orange"
-      >
-        {m.coworkTeamTableCtaAction({}, { locale })}
-        <ArrowRight aria-hidden="true" className="size-3.5 shrink-0" />
-      </Link>
     </div>
   );
 }

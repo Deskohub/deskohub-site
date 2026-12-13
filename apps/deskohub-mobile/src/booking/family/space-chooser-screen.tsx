@@ -49,6 +49,7 @@ export function SpaceChooserScreen() {
   );
   return (
     <ScrollScreen
+      overlap={false}
       contentWidth="wide"
       masthead={
         <Masthead
