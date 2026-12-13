@@ -1,3 +1,4 @@
+import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
@@ -8,6 +9,7 @@ import {
   previewRuntimeGeneration,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
+import { developmentApiSecret } from "@deskohub/workspace-rpc/development";
 import { Config, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { authCleanupRoute } from "./auth-cleanup-route";
@@ -141,6 +143,21 @@ export const rejectPreviewGeneration = HttpRouter.middleware((httpEffect) =>
   )
 ).layer;
 
+// The loopback server has no Cloud Run invoker check.
+const authorizeDevelopment = (secret: Redacted.Redacted<string>) =>
+  HttpRouter.middleware((dispatch) =>
+    Effect.flatMap(HttpServerRequest.HttpServerRequest, ({ headers }) =>
+      isMatchingSecret(
+        headers.authorization ?? "",
+        `Bearer ${Redacted.value(secret)}`
+      )
+        ? dispatch
+        : Effect.succeed(
+            HttpServerResponse.empty({ status: 401, headers: privateHeaders })
+          )
+    )
+  ).layer;
+
 export const workspaceRoutes = <E, R>(
   apiRoutes: (path: WorkspaceRpcPath) => Layer.Layer<never, E, R>
 ) =>
@@ -185,14 +202,18 @@ export const workspaceRoutes = <E, R>(
         HttpRouter.add("GET", "/health", health)
       );
       if (stage !== "preview") {
-        return role === "api"
-          ? Layer.merge(
-              healthRoutes,
-              apiRoutes(workspaceRpcOptions.path).pipe(
-                Layer.provide(rejectPreviewGeneration)
+        if (role !== "api") return healthRoutes;
+        const guards =
+          stage === "development"
+            ? Layer.merge(
+                rejectPreviewGeneration,
+                authorizeDevelopment(yield* developmentApiSecret)
               )
-            )
-          : healthRoutes;
+            : rejectPreviewGeneration;
+        return Layer.merge(
+          healthRoutes,
+          apiRoutes(workspaceRpcOptions.path).pipe(Layer.provide(guards))
+        );
       }
 
       const proof = role === "webhooks" ? undefined : yield* previewProof(role);

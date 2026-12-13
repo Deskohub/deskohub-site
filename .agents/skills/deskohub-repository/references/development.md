@@ -17,6 +17,15 @@ bun turbo build --filter=<package-name>
 - Turbo runs tasks in strict env mode. `TMPDIR` passes through to every task, so don't use `--env-mode=loose`: the env mode is part of every task hash, and a loose run never shares the remote cache with CI.
 - Before you run Workspace database or E2E tasks against a shared or hosted environment, load `deskohub-workspace-operations` or `deskohub-workspace-e2e`.
 
+## Local Workspace API
+
+Use Node 24 and a separate terminal for the API. Run `bun turbo build --filter=deskohub-workspace-api` on a fresh checkout to generate the booking widget and package inputs.
+
+1. In the ignored `apps/deskohub-workspace-api/.env.development.local`, configure a development database (`DATABASE_URL` and `DATABASE_URL_UNPOOLED`), development `BETTER_AUTH_SECRETS` matching the frontend, and any provider settings required for the selected feature. Use synthetic data. The launcher clears inherited settings except for `PATH` and pins the development stage, API role and port.
+2. Store the same randomly generated `WORKSPACE_LOCAL_API_SECRET` in that file and the frontend's ignored `apps/deskohub-workspace/.env.local`. Use 32 random bytes encoded as unpadded base64url. Keep it out of Vercel and Cloud Run.
+3. Run `bun --cwd apps/deskohub-workspace-api run dev:local`. Restart after backend edits. Check `http://127.0.0.1:8080/healthz` for readiness.
+4. In the frontend override set `VERCEL_ENV=development`, `WORKSPACE_API_ORIGIN=http://127.0.0.1:8080` and the selected feature's transport to `rpc` (for example `WORKSPACE_EMAIL_PREFERENCES_TRANSPORT=rpc`). Leave `VERCEL` unset. Start the frontend with `bun turbo dev --filter=deskohub-workspace`. Only opted-in RPC paths use the local API during migration.
+
 ## Turbo task graph
 
 - Compose prerequisites with Turbo `dependsOn`. Keep package scripts as leaf commands, with no shell chains or script-to-script calls.

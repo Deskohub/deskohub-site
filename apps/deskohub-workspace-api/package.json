@@ -6,6 +6,7 @@
   "scripts": {
     "build": "bun build.ts main",
     "build:sandbox": "bun build.ts sandbox",
+    "dev:local": "bun run build && env -i PATH=\"$PATH\" NODE_ENV=development WORKSPACE_SERVICE_ROLE=api WORKSPACE_DEPLOYMENT_STAGE=development PORT=8080 node --env-file=.env.development.local dist/workspace-api.mjs",
     "lint": "cd ../.. && biome check apps/deskohub-workspace-api",
     "typecheck": "tsc --project tsconfig.json"
   },
@@ -20,7 +21,8 @@
     "@deskohub/workspace-telemetry": "workspace:*",
     "@effect/platform-node": "4.1.4",
     "@js-temporal/polyfill": "^0.5.1",
-    "effect": "4.1.4"
+    "effect": "4.1.4",
+    "sharp": "0.35.5"
   },
   "devDependencies": {
     "@deskohub/dotypos": "workspace:*",
