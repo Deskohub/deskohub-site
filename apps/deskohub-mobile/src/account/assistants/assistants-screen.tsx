@@ -19,6 +19,7 @@ import { ListGroup } from "../../ui/list";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { useViewport } from "../../ui/viewport";
+import { AccountRowsSkeleton } from "../account-loading-skeleton";
 import { AssistantConnectionRow } from "./assistant-connection-row";
 import {
   assistantConnectionsAtom,
@@ -107,6 +108,12 @@ export function AssistantsScreen() {
         result={connections}
         onRetry={refresh}
         errorMessage={listErrorMessage(locale)}
+        loading={
+          <AccountRowsSkeleton
+            label={m.account_loading({}, { locale })}
+            rows={2}
+          />
+        }
       >
         {(current) => {
           const rows = assistantRows(current, disconnected, locale);

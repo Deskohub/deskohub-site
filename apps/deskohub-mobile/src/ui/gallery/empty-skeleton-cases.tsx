@@ -5,7 +5,7 @@ import Key from "lucide-react-native/icons/key";
 import Receipt from "lucide-react-native/icons/receipt";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import { StyleSheet, View } from "react-native";
-import { ErrorState, LoadingState, RefreshingIndicator } from "../async-states";
+import { ErrorState, RefreshingIndicator } from "../async-states";
 import { Card } from "../card";
 import { Button } from "../controls";
 import { EmptyState } from "../empty-state";
@@ -110,7 +110,7 @@ export function EmptyAndSkeletonCases() {
       </GalleryCase>
       <GalleryCase label="First load, and a background refresh">
         <View style={{ gap: space.md }}>
-          <LoadingState label={sample("Loading")} />
+          <SkeletonGroup rows={2} label={sample("Loading")} />
           <RefreshingIndicator refreshing label={sample("Refreshing")} />
         </View>
       </GalleryCase>

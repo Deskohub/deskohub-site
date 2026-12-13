@@ -21,6 +21,7 @@ import {
   wideGutter,
 } from "../../ui/viewport";
 import { QuietUpdateOffer } from "../../updates/update-offer-card";
+import { ProfileEditorSkeleton } from "../account-loading-skeleton";
 import { initialsOf } from "../account-root-model";
 import { ReturnToAccountRoot } from "../return-to-account-root";
 import { AvatarSection } from "./avatar/avatar-section";
@@ -53,6 +54,7 @@ export function ProfileScreen({
   readonly hostsUpdateOffer?: boolean;
   readonly presentation?: "checkout";
 } = {}) {
+  const locale = useAppLocale();
   const account = useAtomValue(accountAtom);
   const refresh = useAtomRefresh(accountAtom);
   const contentWidth = useProfileContentWidth(presentation === "checkout");
@@ -72,12 +74,21 @@ export function ProfileScreen({
     );
   return (
     <ScrollScreen
-      refreshing={account.waiting}
+      refreshing={account.waiting && !AsyncResult.isInitial(account)}
       onRefresh={refresh}
       contentWidth={contentWidth}
     >
       {hostsUpdateOffer && <QuietUpdateOffer backdrop="paper" />}
-      <AsyncView result={account} onRetry={refresh}>
+      <AsyncView
+        result={account}
+        onRetry={refresh}
+        loading={
+          <ProfileEditorSkeleton
+            label={m.account_loading({}, { locale })}
+            wideTracks={contentWidth === "wide"}
+          />
+        }
+      >
         {/* The Account tab explains why an account without a profile can't edit it. */}
         {() => <ReturnToAccountRoot />}
       </AsyncView>
@@ -143,11 +154,20 @@ function ProfileForm({
       />
       <ScrollScreen
         contentWidth={contentWidth}
-        refreshing={result.waiting}
+        refreshing={result.waiting && !AsyncResult.isInitial(result)}
         onRefresh={onRefresh}
       >
         {hostsUpdateOffer && <QuietUpdateOffer backdrop="paper" />}
-        <AsyncView result={result} onRetry={onRefresh}>
+        <AsyncView
+          result={result}
+          onRetry={onRefresh}
+          loading={
+            <ProfileEditorSkeleton
+              label={m.account_loading({}, { locale })}
+              wideTracks={contentWidth === "wide"}
+            />
+          }
+        >
           {() => (
             <View
               style={[

@@ -22,7 +22,7 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { formatMoney, formatMoneyReduction } from "../../i18n/money-format";
 import { ActionFooter } from "../../ui/action-footer";
-import { ErrorState, LoadingState } from "../../ui/async-states";
+import { ErrorState } from "../../ui/async-states";
 import { Card } from "../../ui/card";
 import { Button, TextField } from "../../ui/controls";
 import { emailWithBreak } from "../../ui/email-with-break";
@@ -30,8 +30,9 @@ import { EmptyState } from "../../ui/empty-state";
 import { Icon } from "../../ui/icon";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
+import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
-import { color, space } from "../../ui/tokens";
+import { color, radius, space, touchTarget } from "../../ui/tokens";
 import {
   type WithdrawalNameField,
   WithdrawalScreenState,
@@ -74,9 +75,7 @@ export function WithdrawalScreen({
   });
 
   return WithdrawalScreenState.$match(state, {
-    Loading: () => (
-      <LoadingState label={m.withdrawal_loading({}, { locale })} />
-    ),
+    Loading: () => <WithdrawalLoading />,
     QuoteFailed: ({ error }) => (
       <WithdrawalUnavailable
         error={error}
@@ -342,6 +341,50 @@ const refusalMessages: Partial<
   already_withdrawn: m.withdrawal_refused_already,
 };
 
+function WithdrawalLoading() {
+  const locale = useAppLocale();
+  const detailWidths = ["48%", "74%", "48%", "62%"] as const;
+  return (
+    <SkeletonGroup
+      label={m.withdrawal_loading({}, { locale })}
+      style={styles.screen}
+    >
+      <ScrollScreen>
+        <View style={styles.stack}>
+          <Card padding="none">
+            {[0, 1, 2, 3].map((row) => (
+              <View
+                key={row}
+                style={[styles.loadingDetail, row > 0 && styles.divided]}
+              >
+                <Skeleton width={row === 0 ? 116 : 88} height={12} />
+                <Skeleton width={detailWidths[row] ?? "48%"} height={18} />
+              </View>
+            ))}
+          </Card>
+          <Card>
+            <View style={styles.loadingAmounts}>
+              {[0, 1, 2].map((row) => (
+                <View key={row} style={styles.amountRow}>
+                  <Skeleton width={row === 2 ? "52%" : "42%"} height={16} />
+                  <Skeleton width="23%" height={16} />
+                </View>
+              ))}
+              <Skeleton width="92%" height={12} />
+            </View>
+          </Card>
+        </View>
+      </ScrollScreen>
+      <ActionFooter>
+        <View style={styles.loadingActions}>
+          <Skeleton width="100%" height={touchTarget} radius={radius.pill} />
+          <Skeleton width="100%" height={touchTarget} radius={radius.pill} />
+        </View>
+      </ActionFooter>
+    </SkeletonGroup>
+  );
+}
+
 /** Why the customer can't withdraw now, with the way back. */
 function WithdrawalRefused({
   reason,
@@ -380,6 +423,10 @@ const styles = StyleSheet.create({
   stack: { gap: space.lg },
   detail: { gap: 2, paddingHorizontal: space.lg, paddingVertical: 14 },
   divided: { borderTopColor: color.divider, borderTopWidth: 1 },
+  loadingDetail: { gap: 4, paddingHorizontal: space.lg, paddingVertical: 14 },
+  loadingAmounts: { gap: space.sm },
+  // Inline footers shrink to their buttons. Give percentage blocks a basis.
+  loadingActions: { gap: space.sm, minWidth: 196 },
   amountRow: {
     alignItems: "baseline",
     flexDirection: "row",

@@ -7,12 +7,14 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { CheckboxRow } from "../../ui/checkbox";
 import { Button, TextField } from "../../ui/controls";
+import { fieldFrameStyles } from "../../ui/field";
 import { IconButton } from "../../ui/icon-button";
 import { ListGroup } from "../../ui/list";
 import { listRowLayout } from "../../ui/list-row-layout";
 import { PersonRow } from "../../ui/person-row";
+import { Skeleton, SkeletonGroup, SkeletonRow } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
-import { space } from "../../ui/tokens";
+import { radius, space, touchTarget } from "../../ui/tokens";
 import {
   type TableGuest,
   type TablePeople,
@@ -93,6 +95,7 @@ export function TeamTablePeopleList({
               />
             </View>
             <CheckboxRow
+              nested
               label={m.booking_team_table_needs_pin({}, { locale })}
               checked={guest.needsOwnPin}
               onChange={(needsOwnPin) => update({ ...guest, needsOwnPin })}
@@ -120,7 +123,10 @@ export function TeamTablePeopleList({
         );
       })}
       {count < maximumSeats && (
-        <View key="add" style={[listRowLayout.row, styles.guest]}>
+        <View
+          key="add"
+          style={[listRowLayout.row, styles.guest, styles.actions]}
+        >
           <Button
             variant="secondary"
             icon={Plus}
@@ -152,7 +158,82 @@ export function TeamTablePeopleList({
     </ListGroup>
   );
 }
+
+export function TeamTablePeopleSkeleton({
+  contact,
+  locale,
+  seats,
+}: {
+  readonly locale: AppLocale;
+  readonly seats: number;
+  readonly contact: Option.Option<OfficeContact>;
+}) {
+  const you = Option.getOrUndefined(contact);
+  return (
+    <SkeletonGroup label={m.account_loading({}, { locale })}>
+      <ListGroup>
+        {you ? (
+          <PersonRow
+            key="you"
+            {...you}
+            you={m.booking_office_person_you({}, { locale })}
+            action={
+              <View style={styles.actionPlaceholder}>
+                <Skeleton width={18} height={18} />
+              </View>
+            }
+          />
+        ) : (
+          <View key="you" style={listRowLayout.withDescription}>
+            <SkeletonRow />
+          </View>
+        )}
+        {Array.from({ length: seats - 1 }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed guest placeholders
+          <View key={index} style={[listRowLayout.row, styles.guest]}>
+            <View style={styles.placeholderRow}>
+              <Skeleton width="24%" height={16} />
+            </View>
+            <View style={[styles.placeholderRow, styles.pinPlaceholder]}>
+              <Skeleton width={22} height={22} radius={radius.checkbox} />
+              <Text variant="body" style={listRowLayout.text}>
+                {m.booking_team_table_needs_pin({}, { locale })}
+              </Text>
+            </View>
+            <Skeleton
+              width="100%"
+              height={fieldFrameStyles.base.minHeight}
+              radius={radius.field}
+            />
+          </View>
+        ))}
+        <View key="add" style={listRowLayout.row}>
+          <Skeleton width="100%" height={50} radius={radius.pill} />
+        </View>
+      </ListGroup>
+    </SkeletonGroup>
+  );
+}
+
 const styles = StyleSheet.create({
-  guest: { alignItems: "stretch", flexDirection: "column", gap: space.sm },
+  actionPlaceholder: {
+    width: touchTarget,
+    height: touchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pinPlaceholder: {
+    alignItems: "flex-start",
+    paddingVertical: space.xs,
+    gap: listRowLayout.row.gap,
+  },
+  placeholderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    minHeight: touchTarget,
+  },
+  guest: { alignItems: "stretch", flexDirection: "column", gap: 0 },
+  actions: { gap: space.sm },
   heading: { flexDirection: "row", alignItems: "center" },
 });

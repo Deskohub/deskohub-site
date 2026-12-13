@@ -307,7 +307,49 @@ describe("BookingBar", () => {
     );
   });
 
-  test("updating shows the indicator in an announced status, and no total", () => {
+  test("the inline pass summary keeps the same price column through loading", () => {
+    for (const price of [
+      { kind: "loading-rate" },
+      { kind: "from", amount: czk(3490) },
+    ] as const) {
+      const host = wideBar({
+        locale: "cs-CZ",
+        summary: { title: "Pass", price, priceMinWidth: 97 },
+      });
+      const column = findAll(host, "View").find(
+        (view) => flatStyle(view.props.style).minWidth === 97
+      );
+      expect(column).toBeDefined();
+      if (price.kind === "loading-rate") {
+        expect(findAll(column, "Animated.View")).toHaveLength(1);
+      } else {
+        expect(findAll(column, "Text").map(textOf)).toContain(
+          formatMoney(price.amount, "cs-CZ")
+        );
+      }
+    }
+  });
+
+  test("initial rates reserve the total even without a unit and leave unpriced bars empty", () => {
+    for (const render of [bar, wideBar]) {
+      const loading = render({
+        summary: { title: "Desk", price: { kind: "loading-rate" } },
+        reason: m.booking_choose_date_reason({}, { locale }),
+      });
+      expect(findAll(loading, "Animated.View")).toHaveLength(1);
+      expect(findAll(loading, "Text").map(textOf)).toContain(
+        m.booking_choose_date_reason({}, { locale })
+      );
+      expect(
+        findAll(
+          render({ summary: { title: "Desk", price: { kind: "none" } } }),
+          "Animated.View"
+        )
+      ).toHaveLength(0);
+    }
+  });
+
+  test("updating reserves the total and announces the pending price", () => {
     const tree = elementTree(
       BookingBar,
       props({
@@ -321,6 +363,7 @@ describe("BookingBar", () => {
         view.props.role === "status" && view.props["aria-live"] === "polite"
     );
     expect(status).toBeDefined();
+    expect(findAll(host, "Animated.View").length).toBeGreaterThan(0);
     expect(findAll(status, "Text").map(textOf)).toContain(
       m.booking_price_updating({}, { locale })
     );

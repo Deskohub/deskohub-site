@@ -54,6 +54,7 @@ export function Checkbox({
  */
 export function CheckboxRow({
   label,
+  nested = false,
   description,
   checked,
   onChange,
@@ -61,6 +62,8 @@ export function CheckboxRow({
   disabled = false,
 }: {
   readonly label: string;
+  /** The surrounding form row already provides its own gutters. */
+  readonly nested?: boolean;
   readonly description?: string;
   readonly checked: boolean;
   readonly onChange: (checked: boolean) => void;
@@ -70,6 +73,7 @@ export function CheckboxRow({
   return (
     <ToggleRow
       role="checkbox"
+      nested={nested}
       label={label}
       labelWeight="regular"
       description={description}

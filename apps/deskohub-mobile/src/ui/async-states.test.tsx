@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement, type ReactNode } from "react";
 import { AccessibilityInfo, Platform } from "react-native";
 import { clientRoot } from "../testing/client-root";
-import { ErrorState, LoadingState, RefreshingIndicator } from "./async-states";
+import { ErrorState, RefreshingIndicator } from "./async-states";
 import { Button } from "./controls";
 import { EmptyState } from "./empty-state";
 import { LoadingIndicator } from "./loading-indicator";
@@ -25,13 +25,6 @@ const liveRegion = <Props,>(
   )?.props;
 
 describe("loading indicators", () => {
-  test("the first load shows a labelled brand die in place of the section", () => {
-    expect(
-      find(elementTree(LoadingState, { label: "loading" }), LoadingIndicator)
-        ?.props
-    ).toEqual({ size: "section", tone: "brand", label: "loading" });
-  });
-
   test("a refresh draws no die of its own, only its status line", () => {
     for (const refreshing of [false, true]) {
       const tree = hostTree(

@@ -3,6 +3,7 @@ import Monitor from "lucide-react-native/icons/monitor";
 import Users from "lucide-react-native/icons/users";
 import { StyleSheet, View } from "react-native";
 import { Icon } from "../../ui/icon";
+import { Skeleton } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space } from "../../ui/tokens";
 import { SpaceIllustration } from "../ui/space-illustration";
@@ -19,7 +20,7 @@ const factIcon = { capacity: Users, equipment: Monitor } as const;
 export function MeetingRoomHero({
   facts,
 }: {
-  readonly facts: ReadonlyArray<CustomerOfferingFact>;
+  readonly facts: ReadonlyArray<CustomerOfferingFact> | undefined;
 }) {
   return (
     <View style={styles.card}>
@@ -28,7 +29,13 @@ export function MeetingRoomHero({
         height={pictureHeight}
         span="full"
       />
-      {facts.length > 0 && (
+      {facts === undefined && (
+        <View style={styles.facts}>
+          <Skeleton width="35%" height={20} />
+          <Skeleton width="45%" height={20} />
+        </View>
+      )}
+      {facts !== undefined && facts.length > 0 && (
         <View style={styles.facts}>
           {facts.map((fact) => (
             <View key={`${fact.kind}:${fact.text}`} style={styles.fact}>

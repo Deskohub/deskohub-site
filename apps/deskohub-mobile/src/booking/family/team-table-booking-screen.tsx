@@ -14,8 +14,10 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { Button } from "../../ui/controls";
 import { Dialog } from "../../ui/dialog";
+import { FieldLabel, fieldColumnStyle, fieldFrameStyles } from "../../ui/field";
 import { Notice } from "../../ui/notice";
-import { space } from "../../ui/tokens";
+import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
+import { radius, space } from "../../ui/tokens";
 import {
   teamTableDatePreselectionOf,
   teamTablePreselectionOf,
@@ -44,7 +46,7 @@ import {
 import { BookingBar } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingStepLayout } from "../ui/booking-step-layout";
-import { MonthCalendar } from "../ui/month-calendar";
+import { MonthCalendar, MonthCalendarSkeleton } from "../ui/month-calendar";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import { bookingQueryMessage } from "./booking-family-copy";
@@ -60,20 +62,37 @@ import {
 } from "./booking-family-view";
 import { BookingGate } from "./booking-gate";
 import { BookingReadView } from "./booking-read-view";
+import { BookingStepSkeleton } from "./booking-step-skeleton";
 import { chooseStyles, useChooseTracks } from "./choose-layout";
 import { officeContactOf } from "./office-booking-model";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
 import { teamTableBlocker } from "./team-table-booking-model";
 import { teamTableCapacities } from "./team-table-offerings";
-import { TeamTablePeopleList } from "./team-table-people-list";
+import {
+  TeamTablePeopleList,
+  TeamTablePeopleSkeleton,
+} from "./team-table-people-list";
 import { TeamTableTimeField } from "./team-table-time-field";
 
 export function TeamTableBookingScreen() {
   useBookingStarted("table");
+  const locale = useAppLocale();
+  const params = useLocalSearchParams();
   return (
     <View style={styles.screen}>
-      <BookingGate>
+      <BookingGate
+        loading={
+          <BookingStepSkeleton
+            title={m.booking_checkout_line_team_table({}, { locale })}
+          >
+            <TeamTableSkeleton
+              date={Option.getOrUndefined(teamTableDatePreselectionOf(params))}
+              seats={2}
+            />
+          </BookingStepSkeleton>
+        }
+      >
         <TeamTableCatalog />
       </BookingGate>
     </View>
@@ -108,25 +127,19 @@ function TeamTableCatalog() {
     );
   }
   return (
-    <BookingStepLayout
-      step="choose"
-      locale={locale}
-      bar={
-        <BookingBar
-          locale={locale}
-          summary={{
-            title: m.booking_checkout_line_team_table({}, { locale }),
-            price: { kind: "none" },
-          }}
-          action={{
-            label: m.booking_continue({}, { locale }),
-            onPress: () => undefined,
-            disabled: true,
-          }}
-        />
-      }
+    <BookingStepSkeleton
+      title={m.booking_checkout_line_team_table({}, { locale })}
     >
-      <BookingReadView read={catalog} onRetry={refresh}>
+      <BookingReadView
+        read={catalog}
+        onRetry={refresh}
+        loading={
+          <TeamTableSkeleton
+            date={preselection?.date ?? preselectedDate}
+            seats={2}
+          />
+        }
+      >
         {() => (
           <Notice
             tone="warning"
@@ -134,7 +147,7 @@ function TeamTableCatalog() {
           />
         )}
       </BookingReadView>
-    </BookingStepLayout>
+    </BookingStepSkeleton>
   );
 }
 
@@ -162,10 +175,7 @@ function TeamTableSelectionStep({
   const now = useAtomValue(bookingClockAtom);
   const request = useAtomValue(checkoutRequestAtom);
   const setCheckoutRequest = useAtomSet(checkoutRequestAtom);
-  const contact = Option.flatMap(
-    AsyncResult.value(useAtomValue(accountAtom)),
-    officeContactOf
-  );
+  const contact = useTeamTableContact();
   const maxSeats = capacities.reduce(
     (max, capacity) => Math.max(max, capacity.product.seats),
     0
@@ -341,6 +351,7 @@ function TeamTableSelectionStep({
       />
       <BookingReadView
         read={catalog}
+        loading={<TeamTableSkeleton date={date} seats={draft.seats} />}
         onRetry={refreshCatalog}
         retryOnRefreshFailure
       >
@@ -389,6 +400,13 @@ function TeamTableSelectionStep({
                   <BookingSectionHeading title={dateLabel} />
                   <BookingReadView
                     read={calendarRead}
+                    loading={
+                      <MonthCalendarSkeleton
+                        locale={locale}
+                        date={date}
+                        label={m.account_loading({}, { locale })}
+                      />
+                    }
                     onRetry={refreshCalendar}
                     retryOnRefreshFailure
                   >
@@ -446,9 +464,13 @@ function TeamTableSelectionStep({
                   </BookingReadView>
                 </View>
                 <View style={[styles.details, tracks && chooseStyles.track]}>
+                  {calendarRead.kind === "loading" && hasDateToCheck && (
+                    <TeamTableTimesSkeleton />
+                  )}
                   {canReadSlots && (
                     <BookingReadView
                       read={slotsRead}
+                      loading={<TeamTableTimesSkeleton />}
                       onRetry={refreshSlots}
                       retryOnRefreshFailure
                     >
@@ -545,6 +567,73 @@ function TeamTableRestartNotice({
     <RestartNotice
       reason={useRestartReason(onReread, { refreshOnOpen: true })}
     />
+  );
+}
+
+function useTeamTableContact() {
+  return Option.flatMap(
+    AsyncResult.value(useAtomValue(accountAtom)),
+    officeContactOf
+  );
+}
+
+function TeamTableSkeleton({
+  date,
+  seats,
+}: {
+  readonly seats: number;
+  readonly date: PragueDate | undefined;
+}) {
+  const locale = useAppLocale();
+  const tracks = useChooseTracks(2);
+  const label = m.account_loading({}, { locale });
+  const contact = useTeamTableContact();
+  return (
+    <>
+      <BookingSectionHeading
+        first
+        title={m.booking_office_people_heading({}, { locale })}
+      />
+      <TeamTablePeopleSkeleton
+        contact={contact}
+        locale={locale}
+        seats={seats}
+      />
+      <View style={tracks && chooseStyles.row}>
+        <View style={tracks && chooseStyles.calendar}>
+          <BookingSectionHeading
+            title={m.booking_date_heading({}, { locale })}
+          />
+          <MonthCalendarSkeleton locale={locale} label={label} date={date} />
+        </View>
+        <View style={[styles.details, tracks && chooseStyles.track]}>
+          {date !== undefined && <TeamTableTimesSkeleton />}
+        </View>
+      </View>
+    </>
+  );
+}
+
+function TeamTableTimesSkeleton() {
+  const locale = useAppLocale();
+  return (
+    <SkeletonGroup label={m.account_loading({}, { locale })}>
+      <View style={styles.times}>
+        {[
+          m.booking_team_table_start({}, { locale }),
+          m.booking_team_table_end({}, { locale }),
+        ].map((label) => (
+          <View key={label} style={fieldColumnStyle}>
+            <FieldLabel label={label} />
+            <Skeleton
+              width="100%"
+              height={fieldFrameStyles.base.minHeight}
+              radius={radius.field}
+            />
+          </View>
+        ))}
+      </View>
+    </SkeletonGroup>
   );
 }
 

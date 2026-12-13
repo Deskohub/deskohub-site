@@ -20,9 +20,9 @@ import { formatMoney } from "../../i18n/money-format";
 import { Button } from "../../ui/controls";
 import { Icon, type IconComponent } from "../../ui/icon";
 import { useLiveRegionAnnouncement } from "../../ui/live-announcement";
-import { LoadingIndicator } from "../../ui/loading-indicator";
 import { idleLiveRegionLayout } from "../../ui/notice-presentation";
 import { useReducedMotion } from "../../ui/reduced-motion";
+import { Skeleton } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { useToastObstruction } from "../../ui/toast";
 import { color, space, touchTarget, typeScale } from "../../ui/tokens";
@@ -41,6 +41,12 @@ import { PriceLines, wasPriceLabel } from "./price-lines";
 export type BookingBarPrice =
   /** Nothing priced yet: loading, or the quote failed. */
   | { readonly kind: "none" }
+  /** The space for a pending catalog amount and any accompanying unit. */
+  | {
+      readonly kind: "loading-rate";
+      readonly unit?: string;
+      readonly itemized?: boolean;
+    }
   /** A new quote is on its way: "Updating price…", announced. */
   | { readonly kind: "updating" }
   /**
@@ -84,6 +90,8 @@ export interface BookingBarSummary {
   /** The grey line under it, such as the add-ons; one line, truncated. */
   readonly detail?: string;
   readonly price: BookingBarPrice;
+  /** Keep the same column while the catalog amount resolves. */
+  readonly priceMinWidth?: number;
 }
 
 /** The screen's one action, under the summary. */
@@ -288,7 +296,11 @@ export function BookingBar({
               style={styles.summary}
             >
               {summaryText}
-              <BarPrice price={summary.price} locale={locale} />
+              <BarPrice
+                price={summary.price}
+                minWidth={summary.priceMinWidth}
+                locale={locale}
+              />
             </Pressable>
           </View>
         </View>
@@ -305,7 +317,9 @@ export function BookingBar({
               {summaryText}
               <BarPrice
                 price={summary.price}
+                minWidth={summary.priceMinWidth}
                 locale={locale}
+                inline
                 disclosure={disclosure}
               />
             </View>
@@ -353,14 +367,18 @@ const pricedColumn = (
 
 /**
  * The price column, centred against the summary: struck earlier price,
- * total, unit. "Updating price…" shows in a status region that stays
- * mounted across price states, so its arrival is announced.
+ * total, unit. "Updating price…" is announced from a status region that stays
+ * mounted while the placeholder occupies the total’s space.
  */
 function BarPrice({
+  minWidth,
   price,
   locale,
   disclosure,
+  inline = false,
 }: {
+  readonly minWidth?: number;
+  readonly inline?: boolean;
   readonly price: BookingBarPrice;
   readonly locale: AppLocale;
   readonly disclosure?: {
@@ -396,16 +414,23 @@ function BarPrice({
         role="status"
         aria-live="polite"
         accessibilityLiveRegion="polite"
-        style={updating === undefined ? idleLiveRegionLayout : styles.updating}
+        style={idleLiveRegionLayout}
       >
-        {updating !== undefined && (
-          <LoadingIndicator size="inline" tone={{ color: color.action }} />
-        )}
-        <Text style={styles.updatingText}>{updating ?? ""}</Text>
+        <Text>{updating ?? ""}</Text>
       </View>
+      {updating !== undefined && (
+        <Skeleton width={96} height={styles.total.lineHeight} />
+      )}
+      {price.kind === "loading-rate" && (
+        <View style={[styles.price, { minWidth }]}>
+          {inline && price.itemized && <Skeleton width={56} height={22} />}
+          <Skeleton width={minWidth ?? 96} height={styles.total.lineHeight} />
+          {price.unit && <Text style={styles.unit}>{price.unit}</Text>}
+        </View>
+      )}
       {priced !== undefined &&
         (disclosure === undefined ? (
-          <View style={styles.price}>{priceText}</View>
+          <View style={[styles.price, { minWidth }]}>{priceText}</View>
         ) : (
           <Pressable
             role="button"
@@ -421,7 +446,7 @@ function BarPrice({
               .join(", ")}
             aria-expanded={disclosure.open}
             onPress={disclosure.onPress}
-            style={[styles.price, styles.totalDisclosure]}
+            style={[styles.price, styles.totalDisclosure, { minWidth }]}
           >
             <View style={styles.totalLabel}>
               <Text variant="hint" tone="muted">
@@ -568,14 +593,6 @@ const styles = StyleSheet.create({
     lineHeight: 26,
   },
   unit: { ...typeScale.hint, color: color.ink2, fontSize: 12, lineHeight: 16 },
-  updating: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexShrink: 0,
-    gap: 6,
-    minHeight: 26,
-  },
-  updatingText: { ...typeScale.hint, color: color.ink2 },
   reason: {
     alignItems: "center",
     flexDirection: "row",

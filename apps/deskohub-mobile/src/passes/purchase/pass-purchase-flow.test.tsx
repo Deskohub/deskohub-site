@@ -19,12 +19,16 @@ import {
   useEffect,
 } from "react";
 import { PaymentBrowser } from "../../booking/payment-browser.service";
-import type { BookingBarAction } from "../../booking/ui/booking-bar";
+import type {
+  BookingBarAction,
+  BookingBarSummary,
+} from "../../booking/ui/booking-bar";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import { nativeCustomerApiTransport } from "../../customer-api/platform-transports";
 import {
   makeCustomerDataRegistry,
+  makeFakeCustomerData,
   settle,
 } from "../../customer-api/testing/customer-data-test-registry";
 import {
@@ -75,23 +79,39 @@ mock.module("../../booking/payment-browser", () => ({
   }),
   usePaymentBrowserWarmUp: () => undefined,
 }));
+const pendingRate = mock((_width: number | undefined) => undefined);
 mock.module("../../booking/ui/booking-bar", () => ({
-  BookingBar: ({ action }: { action: BookingBarAction }) => (
-    <button
-      type="button"
-      id="continue"
-      onClick={action.onPress}
-      disabled={action.disabled || action.busy}
-    >
-      {action.label}
-    </button>
-  ),
+  BookingBar: ({
+    action,
+    summary,
+  }: {
+    action: BookingBarAction;
+    summary?: BookingBarSummary;
+  }) => {
+    if (summary?.price.kind === "loading-rate")
+      pendingRate(summary.priceMinWidth);
+    return (
+      <button
+        type="button"
+        id="continue"
+        onClick={action.onPress}
+        disabled={action.disabled || action.busy}
+      >
+        {action.label}
+      </button>
+    );
+  },
 }));
 mock.module("../../ui/async-states", () => ({
   ErrorState: ({ message }: { message: string }) => <output>{message}</output>,
-  LoadingState: () => null,
 }));
-mock.module("../../ui/app-bar", () => ({ AppBar: () => null }));
+mock.module("../../ui/app-bar", () => ({
+  AppBar: ({ title, onBack }: { title: string; onBack: () => void }) => (
+    <button type="button" id="back" onClick={onBack}>
+      {title}
+    </button>
+  ),
+}));
 mock.module("../../booking/ui/booking-steps", () => ({
   BookingSteps: () => null,
 }));
@@ -101,6 +121,9 @@ mock.module("../../ui/scroll-screen", () => ({
 }));
 mock.module("../../updates/update-offer-card", () => ({
   QuietUpdateOffer: () => null,
+}));
+mock.module("./pass-purchase-skeleton", () => ({
+  PassPurchaseSkeleton: () => <div id="pending" />,
 }));
 mock.module("./choose/pass-choose", () => ({
   PassChoose: ({
@@ -236,6 +259,34 @@ for (const { language, kind } of [
   { language: "en-US", kind: "entry-pack" },
   { language: "cs-CZ", kind: "unlimited" },
 ] as const) {
+  test(`${kind} retains the title and fallback Back action on catalog failure`, async () => {
+    locale = language;
+    navigate.mockClear();
+    pendingRate.mockClear();
+    const { registry } = makeFakeCustomerData();
+    try {
+      await render(
+        <RegistryContext.Provider value={registry}>
+          <PassPurchaseScreen key={kind} kind={kind} />
+        </RegistryContext.Provider>
+      );
+      const title = (await button("back")).textContent;
+      expect(title).toBeTruthy();
+      expect(pendingRate).toHaveBeenCalledWith(language === "cs-CZ" ? 97 : 117);
+      await act(async () => {
+        expect(await settle(registry, passCatalogAtom)).toMatchObject({
+          _tag: "Failure",
+        });
+      });
+      expect(container().querySelector("output")).not.toBeNull();
+      expect((await button("back")).textContent).toBe(title);
+      await press("back");
+      expect(navigate).toHaveBeenCalledWith("/book");
+    } finally {
+      registry.dispose();
+    }
+  });
+
   test(`pass purchase repricing and hosted return in ${language}`, async () => {
     locale = language;
     routeFocused = true;

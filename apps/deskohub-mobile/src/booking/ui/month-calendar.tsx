@@ -170,7 +170,6 @@ export function MonthCalendar({
   };
   // VoiceOver doesn't announce live regions: tell it the explanation.
   useLiveRegionAnnouncement(dayInfo, "polite");
-  const weekdays = weekdayNames(locale);
   const page = (months: number) =>
     setShownMonth(addMonthsToMonth(calendar.month, months));
 
@@ -197,20 +196,7 @@ export function MonthCalendar({
           onPress={() => page(1)}
         />
       </View>
-      <View aria-hidden style={styles.week}>
-        {weekdayColumns.map((column, columnIndex) => (
-          <Text
-            key={column}
-            variant="badge"
-            tone="muted"
-            style={styles.weekday}
-            // At 200% a weekday shrinks to its column, never splits.
-            {...shrinkToFitLine}
-          >
-            {weekdays[columnIndex]}
-          </Text>
-        ))}
-      </View>
+      {renderWeekdays(locale)}
       <View style={[disabled && styles.inert, stretch && styles.stretch]}>
         {calendar.weeks.map((week) => (
           <View
@@ -257,24 +243,7 @@ export function MonthCalendar({
           </View>
         ))}
       </View>
-      {legend && (
-        <View style={styles.legend}>
-          <View style={styles.legendItem}>
-            <View style={[styles.legendMark, styles.todayDisc]} />
-            <Text variant="caption" tone="muted">
-              {m.booking_calendar_legend_today({}, { locale })}
-            </Text>
-          </View>
-          <View style={styles.legendItem}>
-            <View style={styles.legendMark}>
-              <View style={[styles.strike, styles.legendStrike]} />
-            </View>
-            <Text variant="caption" tone="muted">
-              {m.booking_calendar_legend_unavailable({}, { locale })}
-            </Text>
-          </View>
-        </View>
-      )}
+      {legend && renderLegend(locale)}
       {/* Stays mounted, so the explanation is announced when it appears. */}
       <View aria-live="polite" style={dayInfo !== undefined && styles.dayInfo}>
         {dayInfo !== undefined && (
@@ -376,47 +345,92 @@ function PageButton({
   );
 }
 
+function renderWeekdays(locale: CustomerLocale) {
+  const weekdays = weekdayNames(locale);
+  return (
+    <View aria-hidden style={styles.week}>
+      {weekdayColumns.map((column, columnIndex) => (
+        <Text
+          key={column}
+          variant="badge"
+          tone="muted"
+          style={styles.weekday}
+          // At 200% a weekday shrinks to its column, never splits.
+          {...shrinkToFitLine}
+        >
+          {weekdays[columnIndex]}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+function renderLegend(locale: CustomerLocale) {
+  return (
+    <View style={styles.legend}>
+      <View style={styles.legendItem}>
+        <View style={[styles.legendMark, styles.todayDisc]} />
+        <Text variant="caption" tone="muted">
+          {m.booking_calendar_legend_today({}, { locale })}
+        </Text>
+      </View>
+      <View style={styles.legendItem}>
+        <View style={styles.legendMark}>
+          <View style={[styles.strike, styles.legendStrike]} />
+        </View>
+        <Text variant="caption" tone="muted">
+          {m.booking_calendar_legend_unavailable({}, { locale })}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 /** Use the same weeks, gutters and row heights as the live calendar. */
 export function MonthCalendarSkeleton({
   label,
+  locale,
   date,
+  stretch = false,
+  legend = true,
 }: {
+  readonly locale: CustomerLocale;
   readonly label: string;
   readonly date?: PragueDate | undefined;
+  /** Matches the live calendar when its surrounding booking columns stretch. */
+  readonly stretch?: boolean;
+  readonly legend?: boolean;
 }) {
   const weeks = monthWeeks(monthOf(date ?? pragueToday(new Date())));
   return (
-    <SkeletonGroup label={label}>
-      <View style={styles.calendar}>
+    <SkeletonGroup label={label} style={stretch && styles.stretch}>
+      <View style={[styles.calendar, stretch && styles.stretch]}>
         <View style={styles.header}>
           <Skeleton width={28} height={28} />
           <Skeleton width="44%" height={18} />
           <Skeleton width={28} height={28} />
         </View>
-        <View style={styles.week}>
-          {["mo", "tu", "we", "th", "fr", "sa", "su"].map((day) => (
-            <View key={day} style={styles.weekdayPlaceholder}>
-              <Skeleton width="55%" height={12} />
+        <View style={stretch && styles.stretch}>
+          {renderWeekdays(locale)}
+          {weeks.map((week) => (
+            <View
+              key={week.flatMap((day) => Option.toArray(day))[0]}
+              style={[styles.week, stretch && styles.stretch]}
+            >
+              {week.map((day, index) => (
+                <View
+                  key={Option.getOrElse(day, () => String(index))}
+                  style={styles.cell}
+                >
+                  {Option.isSome(day) && (
+                    <Skeleton width="78%" height={32} radius={16} />
+                  )}
+                </View>
+              ))}
             </View>
           ))}
         </View>
-        {weeks.map((week) => (
-          <View
-            key={week.flatMap((day) => Option.toArray(day))[0]}
-            style={styles.week}
-          >
-            {week.map((day, index) => (
-              <View
-                key={Option.getOrElse(day, () => String(index))}
-                style={styles.cell}
-              >
-                {Option.isSome(day) && (
-                  <Skeleton width="78%" height={32} radius={16} />
-                )}
-              </View>
-            ))}
-          </View>
-        ))}
+        {legend && renderLegend(locale)}
       </View>
     </SkeletonGroup>
   );
@@ -449,11 +463,6 @@ const styles = StyleSheet.create({
     height: touchTarget,
     justifyContent: "center",
     width: touchTarget,
-  },
-  weekdayPlaceholder: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: space.sm,
   },
   week: { flexDirection: "row" },
   weekday: {

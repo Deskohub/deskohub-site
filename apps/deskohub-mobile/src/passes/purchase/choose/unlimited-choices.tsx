@@ -142,6 +142,7 @@ export function UnlimitedChoices({
       ) : (
         !datesFailed && (
           <MonthCalendarSkeleton
+            locale={locale}
             date={startDate}
             label={m.booking_availability_loading({}, { locale })}
           />

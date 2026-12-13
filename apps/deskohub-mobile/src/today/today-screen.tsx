@@ -4,6 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "expo-router";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import MapPin from "lucide-react-native/icons/map-pin";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { reservationsAccess } from "../account/account-gating";
 import { AccessPinButton } from "../account/reservations/access-pin-button";
@@ -62,9 +63,9 @@ import { Button } from "../ui/controls";
 import { Masthead } from "../ui/masthead";
 import { Notice } from "../ui/notice";
 import { ScrollScreen } from "../ui/scroll-screen";
-import { Skeleton } from "../ui/skeleton";
+import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
-import { space } from "../ui/tokens";
+import { radius, space, touchTarget } from "../ui/tokens";
 import { useViewport } from "../ui/viewport";
 import { nextDesk, repeatHref, visitsAt } from "./visits";
 
@@ -107,6 +108,7 @@ function TodayVisits({ available }: { readonly available: boolean }) {
   );
   const accessCards = (
     <>
+      {passes.initial && <VisitActionSkeleton />}
       {passes.unlimited
         .filter((p) => p.status === "active")
         .map((pass) => (
@@ -129,12 +131,7 @@ function TodayVisits({ available }: { readonly available: boolean }) {
         result={list}
         onRetry={refresh}
         errorTitle={m.reservations_load_failed_title({}, { locale })}
-        loading={
-          <BookingTicketSkeleton
-            label={m.account_loading({}, { locale })}
-            stub="button"
-          />
-        }
+        loading={<VisitOverviewSkeleton />}
       >
         {(data) => <VisitOverview list={data} now={now} />}
       </AsyncView>
@@ -170,6 +167,48 @@ function EntryPacks({
   );
 }
 
+function VisitColumns({ children }: { readonly children: ReactNode }) {
+  const { availableWidth, fontScale } = useViewport();
+  return (
+    <View
+      style={[styles.group, availableWidth >= 740 * fontScale && styles.split]}
+    >
+      {children}
+    </View>
+  );
+}
+
+function VisitActionSkeleton() {
+  const locale = useAppLocale();
+  return (
+    <SkeletonGroup label={m.account_loading({}, { locale })}>
+      <Card>
+        <Skeleton width="52%" height={24} />
+        <View style={styles.summary}>
+          <Skeleton width="72%" height={20} />
+        </View>
+        <Skeleton width="100%" height={touchTarget} radius={radius.pill} />
+      </Card>
+    </SkeletonGroup>
+  );
+}
+
+function VisitOverviewSkeleton() {
+  const locale = useAppLocale();
+  const label = m.account_loading({}, { locale });
+  return (
+    <VisitColumns>
+      <View style={styles.track}>
+        <BookingTicketSkeleton label={label} stub="visit" />
+        <DirectionsSkeleton />
+      </View>
+      <View style={styles.track}>
+        <VisitActionSkeleton />
+      </View>
+    </VisitColumns>
+  );
+}
+
 function VisitOverview({
   list,
   now,
@@ -179,18 +218,12 @@ function VisitOverview({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const { availableWidth, fontScale } = useViewport();
   const { first, other, repeat, pending } = visitsAt(list.groups, now);
   const date = pragueToday(now);
   const desk = repeat && nextDesk(repeat, date);
   return (
     <>
-      <View
-        style={[
-          styles.group,
-          availableWidth >= 740 * fontScale && styles.split,
-        ]}
-      >
+      <VisitColumns>
         {first && (
           <View style={styles.track}>
             <VisitTicket row={first} fresh={Option.isNone(list.savedAt)} />
@@ -255,7 +288,7 @@ function VisitOverview({
               </Card>
             ))}
         </View>
-      </View>
+      </VisitColumns>
       {Option.isSome(list.savedAt) && (
         <Notice
           tone="info"
@@ -290,6 +323,15 @@ function DeskQuote({ selection }: { readonly selection: BookingSelection }) {
   );
 }
 
+function DirectionsSkeleton() {
+  return (
+    <View aria-hidden style={styles.directions}>
+      <Skeleton width={20} height={20} radius={10} />
+      <Skeleton width="68%" height={16} />
+    </View>
+  );
+}
+
 function VisitTicket({
   row,
   fresh,
@@ -299,9 +341,8 @@ function VisitTicket({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const place = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(establishmentAtom))
-  );
+  const establishment = useAtomValue(establishmentAtom);
+  const place = Option.getOrUndefined(AsyncResult.value(establishment));
   const visit = nextReservationView(row, DateTime.nowUnsafe(), locale, {
     fresh,
   });
@@ -340,6 +381,7 @@ function VisitTicket({
           />
         )}
       </BookingTicket>
+      {AsyncResult.isInitial(establishment) && <DirectionsSkeleton />}
       {place && (
         <Button
           variant="quiet"
@@ -353,6 +395,13 @@ function VisitTicket({
   );
 }
 const styles = StyleSheet.create({
+  directions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: space.sm,
+    minHeight: touchTarget,
+  },
   quote: {
     flexDirection: "row",
     alignItems: "center",

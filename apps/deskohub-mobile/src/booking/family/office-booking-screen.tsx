@@ -10,6 +10,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { Stack, useRouter } from "expo-router";
 import KeyRound from "lucide-react-native/icons/key-round";
 import RotateCcw from "lucide-react-native/icons/rotate-ccw";
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import type { AppLocale } from "../../i18n/app-locale";
@@ -17,6 +18,7 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { ListGroup } from "../../ui/list";
 import { Notice } from "../../ui/notice";
+import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space } from "../../ui/tokens";
 import { useViewport } from "../../ui/viewport";
@@ -36,12 +38,13 @@ import {
   officeAvailabilityQuery,
   selectOfficeDate,
 } from "../selection/office-selection";
+import type { PragueDate } from "../selection/prague-date";
 import { pragueToday } from "../selection/prague-date";
 import { BookingBar, type BookingBarSummary } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingStepLayout } from "../ui/booking-step-layout";
 import { ChooseHeaderFact, useChooseHeaderFact } from "../ui/choose-header";
-import { MonthCalendar } from "../ui/month-calendar";
+import { MonthCalendar, MonthCalendarSkeleton } from "../ui/month-calendar";
 import { formatShortPragueDate } from "../ui/prague-date-format";
 import { describeOfficePriceLine } from "../ui/price-line-description";
 import { SpaceIllustration } from "../ui/space-illustration";
@@ -70,6 +73,7 @@ import {
 } from "./booking-family-view";
 import { BookingGate } from "./booking-gate";
 import { BookingReadFailure, BookingReadView } from "./booking-read-view";
+import { BookingStepSkeleton } from "./booking-step-skeleton";
 import { chooseStyles, useChooseTracks } from "./choose-layout";
 import { useContinueWhenAvailable } from "./continue-when-available";
 import {
@@ -110,10 +114,45 @@ export function OfficeBookingScreen() {
   const preselection = useBookingPreselection("office");
   return (
     <View style={styles.screen}>
-      <BookingGate>
+      <BookingGate loading={<OfficePendingStep preselection={preselection} />}>
         <OfficeCatalog preselection={preselection} />
       </BookingGate>
     </View>
+  );
+}
+
+function OfficePendingStep({
+  preselection,
+  loading = true,
+  children,
+}: {
+  readonly preselection: Option.Option<CustomerBookedSelection>;
+  readonly children?: ReactNode;
+  readonly loading?: boolean;
+}) {
+  const locale = useAppLocale();
+  const date = Option.getOrUndefined(
+    Option.map(preselection, ({ selection }) => selection.date)
+  );
+  const showRate = date === undefined;
+  return (
+    <BookingStepSkeleton
+      title={m.booking_family_office_title({}, { locale })}
+      loading={loading}
+      rate={
+        showRate
+          ? {
+              unit: m.booking_price_unit_per_day_one_seat({}, { locale }),
+              itemized: true,
+            }
+          : {}
+      }
+      reason={
+        showRate ? m.booking_office_reason_date({}, { locale }) : undefined
+      }
+    >
+      {children ?? <OfficeSkeleton locale={locale} date={date} />}
+    </BookingStepSkeleton>
   );
 }
 
@@ -142,25 +181,22 @@ function OfficeCatalog({
   // Loaded without an office: the office isn't offered now.
   const unoffered = read.kind === "loaded";
   return (
-    <BookingStepLayout
-      step="choose"
-      locale={locale}
-      bar={
-        <BookingBar
-          locale={locale}
-          summary={{
-            title: m.booking_family_office_title({}, { locale }),
-            price: { kind: "none" },
-          }}
-          action={{
-            label: m.booking_continue({}, { locale }),
-            onPress: () => undefined,
-            disabled: true,
-          }}
-        />
-      }
+    <OfficePendingStep
+      preselection={preselection}
+      loading={read.kind === "loading"}
     >
-      <BookingReadView read={read} onRetry={refresh}>
+      <BookingReadView
+        read={read}
+        onRetry={refresh}
+        loading={
+          <OfficeSkeleton
+            locale={locale}
+            date={Option.getOrUndefined(
+              Option.map(preselection, ({ selection }) => selection.date)
+            )}
+          />
+        }
+      >
         {() => (
           <Notice
             tone="warning"
@@ -177,7 +213,7 @@ function OfficeCatalog({
           />
         )}
       </BookingReadView>
-    </BookingStepLayout>
+    </OfficePendingStep>
   );
 }
 
@@ -352,7 +388,16 @@ function OfficeSelection({
       }
     >
       <Stack.Screen options={{ title: name }} />
-      <BookingReadView read={catalog} onRetry={onRetryCatalog}>
+      <BookingReadView
+        read={catalog}
+        onRetry={onRetryCatalog}
+        loading={
+          <OfficeSkeleton
+            locale={locale}
+            date={Option.getOrUndefined(draft.date)}
+          />
+        }
+      >
         {() => (
           <>
             <OfficeRestartNotice
@@ -466,6 +511,60 @@ function OfficeSelection({
   );
 }
 
+function OfficeSkeleton({
+  locale,
+  date,
+}: {
+  readonly locale: AppLocale;
+  readonly date?: PragueDate;
+}) {
+  const tracks = useChooseTracks(2);
+  const { isWide } = useViewport();
+  const label = m.account_loading({}, { locale });
+  return (
+    <SkeletonGroup label={label} style={tracks && styles.stretch}>
+      {isWide && !tracks && (
+        <View style={styles.hero}>
+          <Skeleton width="100%" height={132} radius={0} />
+          <View style={styles.heroText}>
+            <Skeleton width="72%" height={14} />
+            <Skeleton width="42%" height={12} />
+          </View>
+        </View>
+      )}
+      <View style={tracks && chooseStyles.row}>
+        <View style={tracks && chooseStyles.officeCalendar}>
+          <BookingSectionHeading
+            title={m.booking_office_first_day_heading({}, { locale })}
+            first={!isWide || tracks}
+          />
+          <MonthCalendarSkeleton
+            label={label}
+            locale={locale}
+            date={date}
+            stretch={tracks}
+            legend={date === undefined}
+          />
+          <View style={styles.after} />
+        </View>
+        {date !== undefined && (
+          <View style={tracks && chooseStyles.track}>
+            <BookingSectionHeading
+              title={m.booking_office_days_label({}, { locale })}
+              first={tracks}
+            />
+            <SkeletonGroup label={label} rows={1} />
+            <BookingSectionHeading
+              title={m.booking_office_people_heading({}, { locale })}
+            />
+            <SkeletonGroup label={label} rows={2} />
+          </View>
+        )}
+      </View>
+    </SkeletonGroup>
+  );
+}
+
 /** The days stepper on its card, named by the stay's last day. */
 export function OfficeDaysControl({
   days,
@@ -524,6 +623,7 @@ function OfficeRestartNotice({ onReread }: { readonly onReread: () => void }) {
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.paper, flex: 1 },
+  stretch: { flexGrow: 1 },
   after: { marginTop: space.md },
   hero: {
     backgroundColor: color.surface,

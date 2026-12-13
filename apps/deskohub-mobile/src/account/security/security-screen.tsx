@@ -25,6 +25,10 @@ import { ScrollScreen } from "../../ui/scroll-screen";
 import { useToast } from "../../ui/toast";
 import { space } from "../../ui/tokens";
 import { useViewport } from "../../ui/viewport";
+import {
+  AccountRowsSkeleton,
+  PasskeysSkeleton,
+} from "../account-loading-skeleton";
 import { PasskeyListRow } from "./passkey-list-row";
 import {
   deletePasskeyAtom,
@@ -221,7 +225,16 @@ export function SecurityScreen() {
       onRefresh={refreshPasskeys}
     >
       <SectionHeader first title={m.security_methods_title({}, { locale })} />
-      <AsyncView result={account} onRetry={refreshAccount}>
+      <AsyncView
+        result={account}
+        onRetry={refreshAccount}
+        loading={
+          <AccountRowsSkeleton
+            label={m.account_loading({}, { locale })}
+            rows={1}
+          />
+        }
+      >
         {(current) => (
           <ListGroup>
             <ListRow
@@ -251,6 +264,9 @@ export function SecurityScreen() {
             result={passkeys}
             onRetry={refreshPasskeys}
             errorMessage={passkeysErrorMessage(locale)}
+            loading={
+              <PasskeysSkeleton label={m.account_loading({}, { locale })} />
+            }
           >
             {(list) => {
               const listed = list.map((passkey) =>

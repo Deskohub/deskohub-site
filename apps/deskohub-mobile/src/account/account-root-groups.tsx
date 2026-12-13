@@ -175,9 +175,9 @@ export function AccountRootSkeleton({
   const twoColumns =
     menu === undefined && availableWidth >= 700 && fontScale < 1.3;
   const placeholders = [
-    { key: "billing", rows: ["invoice", "details"] },
-    { key: "preferences", rows: ["language", "privacy"] },
-    { key: "membership", rows: ["passes", "invites"] },
+    { key: "billing", rows: ["invoice", "details", "payment-methods"] },
+    { key: "preferences", rows: ["language", "privacy", "delete"] },
+    { key: "membership", rows: ["passes"] },
     { key: "access", rows: ["security", "assistants"] },
   ] as const;
   return (
@@ -196,6 +196,20 @@ export function AccountRootSkeleton({
           </ListGroup>
         </View>
       ))}
+      <View style={twoColumns && styles.resourceWide}>
+        <ListGroup>
+          {[0, 1, 2, 3, 4].map((row) => (
+            <View key={row} style={styles.resourceSkeletonRow}>
+              <Skeleton
+                width={["42%", "35%", "48%", "40%", "31%"][row] ?? "40%"}
+                height={14}
+                radius={6}
+              />
+              <Skeleton width={18} height={18} radius={9} />
+            </View>
+          ))}
+        </ListGroup>
+      </View>
     </View>
   );
 }
@@ -336,6 +350,15 @@ const styles = StyleSheet.create({
     rowGap: space.xl,
   },
   columnGroup: { width: "48%" },
+  resourceWide: { width: "100%" },
+  resourceSkeletonRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 56,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+  },
   profileCard: {
     alignItems: "center",
     borderRadius: radius.card,

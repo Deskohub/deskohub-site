@@ -155,7 +155,9 @@ function CheckoutFlowScreen({
           <StackHeader
             {...props}
             contentWidth={
-              onDetails || Option.isSome(review) ? contentWidth : "form"
+              state === undefined || onDetails || Option.isSome(review)
+                ? contentWidth
+                : "form"
             }
           />
         ),
@@ -207,20 +209,22 @@ function CheckoutFlowScreen({
     );
   }
   return (
-    <ScrollScreen>
-      <QuietUpdateOffer backdrop="paper" />
+    <>
       {title}
       {state === undefined ? (
-        <CheckoutSkeleton label={m.booking_checkout_starting({}, { locale })} />
+        <CheckoutSkeleton request={request} />
       ) : (
-        <CheckoutStateView
-          state={state}
-          flow={flow}
-          request={request}
-          locale={locale}
-        />
+        <ScrollScreen>
+          <QuietUpdateOffer backdrop="paper" />
+          <CheckoutStateView
+            state={state}
+            flow={flow}
+            request={request}
+            locale={locale}
+          />
+        </ScrollScreen>
       )}
-    </ScrollScreen>
+    </>
   );
 }
 
@@ -396,13 +400,7 @@ function DetailsForAccount({
     <AsyncView
       result={account}
       onRetry={refresh}
-      loading={
-        <ScrollScreen>
-          <CheckoutSkeleton
-            label={m.booking_checkout_starting({}, { locale })}
-          />
-        </ScrollScreen>
-      }
+      loading={<CheckoutSkeleton request={request} />}
     >
       {(current) => {
         const access = detailsAccess(current);

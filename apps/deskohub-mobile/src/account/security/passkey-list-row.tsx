@@ -82,6 +82,7 @@ const styles = StyleSheet.create({
   actions: {
     alignItems: "center",
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: space.xs,
     marginTop: space.xxs,
   },

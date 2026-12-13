@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { listRowLayout } from "./list-row-layout";
 import { Text } from "./text";
-import { color } from "./tokens";
+import { color, space, touchTarget } from "./tokens";
 
 /**
  * A list row that is one toggle: the whole row is the `switch` or `checkbox`
@@ -11,6 +11,7 @@ import { color } from "./tokens";
  */
 export function ToggleRow({
   role,
+  nested = false,
   label,
   labelWeight,
   description,
@@ -22,6 +23,7 @@ export function ToggleRow({
   trailing,
   align,
 }: {
+  readonly nested?: boolean;
   readonly role: "switch" | "checkbox";
   readonly label: string;
   /** A switch's title is bold, a checkbox's sentence regular. */
@@ -47,6 +49,7 @@ export function ToggleRow({
       onPress={busy ? undefined : () => onToggle(!checked)}
       style={({ pressed }) => [
         listRowLayout.row,
+        nested && styles.nested,
         description !== undefined && listRowLayout.withDescription,
         align === "top" && styles.top,
         pressed && !disabled && !busy && styles.pressed,
@@ -72,6 +75,11 @@ export function ToggleRow({
 }
 
 const styles = StyleSheet.create({
+  nested: {
+    minHeight: touchTarget,
+    paddingHorizontal: 0,
+    paddingVertical: space.xs,
+  },
   top: { alignItems: "flex-start" },
   pressed: { backgroundColor: color.pressed },
 });

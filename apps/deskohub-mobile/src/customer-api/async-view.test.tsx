@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { AsyncResult } from "effect/reactivity";
 import { Children, isValidElement, type ReactNode } from "react";
 import { AppLocaleProvider } from "../i18n/locale-context";
-import { LoadingState } from "../ui/async-states";
 import { elementTree } from "../ui/testing/element-tree";
 import { AsyncView } from "./async-view";
 import type { CustomerRequestFailure } from "./customer-view-error";
@@ -16,15 +15,14 @@ function Content() {
 
 /** The component types AsyncView shows for `result`, in order. */
 const shown = (
-  result: AsyncResult.AsyncResult<string, CustomerRequestFailure>,
-  loading?: ReactNode
+  result: AsyncResult.AsyncResult<string, CustomerRequestFailure>
 ) => {
   const tree = elementTree(
     AsyncView<string, CustomerRequestFailure>,
     {
       result,
       onRetry: () => undefined,
-      loading,
+      loading: <Pending />,
       children: () => <Content />,
     },
     (probe) => <AppLocaleProvider locale="en-US">{probe}</AppLocaleProvider>
@@ -37,20 +35,14 @@ const shown = (
 };
 
 describe("AsyncView's first load", () => {
-  test("shows the spinner by default", () => {
+  test("reserves the screen's layout until its first result", () => {
     const types = shown(AsyncResult.initial(true));
-    expect(types).toContain(LoadingState);
+    expect(types).toContain(Pending);
     expect(types).not.toContain(Content);
   });
 
-  test("shows the screen's own loading content instead of the spinner", () => {
-    const types = shown(AsyncResult.initial(true), <Pending />);
-    expect(types).toContain(Pending);
-    expect(types).not.toContain(LoadingState);
-  });
-
   test("replaces the loading content with the data once it arrives", () => {
-    const types = shown(AsyncResult.success("order"), <Pending />);
+    const types = shown(AsyncResult.success("order"));
     expect(types).toContain(Content);
     expect(types).not.toContain(Pending);
   });
