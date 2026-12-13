@@ -1,4 +1,5 @@
 import RotateCcw from "lucide-react-native/icons/rotate-ccw";
+import type { ComponentProps, ComponentType, ReactElement } from "react";
 import { StyleSheet, View } from "react-native";
 import type { CustomerViewError } from "../../customer-api/customer-view-error";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
@@ -16,6 +17,12 @@ import { profileFooterView } from "../profile/profile-footer-view";
 import type { ProfileSubmitState } from "../profile/profile-save";
 import type { OnboardingStep } from "./onboarding-model";
 import { OnboardingStepProgress } from "./onboarding-step-head";
+
+const StepControls: ComponentType<
+  ComponentProps<typeof View> & {
+    children: [failure: ReactElement | false, action: ReactElement];
+  }
+> = View;
 
 const fixFieldsMessage = (
   step: OnboardingStep,
@@ -115,7 +122,7 @@ export function OnboardingFooter({
         ) : undefined
       }
     >
-      <View style={[styles.controls, wide && styles.wideControls]}>
+      <StepControls style={[styles.controls, wide && styles.wideControls]}>
         {!wide && failure}
         <Button
           label={buttonLabel}
@@ -123,7 +130,7 @@ export function OnboardingFooter({
           busy={busy}
           onPress={onPress}
         />
-      </View>
+      </StepControls>
     </ActionFooter>
   );
 }

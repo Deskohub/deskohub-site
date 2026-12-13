@@ -31,7 +31,9 @@ export type AccountBindings = {
   };
   profile: {
     read: typeof AccountIndexRoute;
-    complete: OnboardingRoutes[keyof OnboardingRoutes];
+    complete:
+      | typeof import("../../app/(account)/onboarding/_layout").default
+      | OnboardingRoutes[keyof OnboardingRoutes];
     update: typeof ProfileRoute;
     uploadAvatar: typeof ProfileRoute;
     removeAvatar: typeof ProfileRoute;

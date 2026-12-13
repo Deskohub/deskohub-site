@@ -1,5 +1,5 @@
 import { useHeaderHeight } from "expo-router/react-navigation";
-import type { ComponentProps, ReactElement } from "react";
+import { Children, type ComponentProps, type ReactElement } from "react";
 import { KeyboardAvoidingView, StyleSheet } from "react-native";
 import { color } from "../../ui/tokens";
 import { OnboardingFooter } from "./onboarding-footer";
@@ -12,14 +12,17 @@ export function OnboardingForm({
   readonly children: ReactElement;
 }) {
   const headerHeight = useHeaderHeight();
+  const content: [fields: ReactElement, footer: ReactElement] = [
+    children,
+    <OnboardingFooter key="action" {...action} />,
+  ];
   return (
     <KeyboardAvoidingView
       behavior="padding"
       keyboardVerticalOffset={headerHeight}
       style={styles.screen}
     >
-      {children}
-      <OnboardingFooter {...action} />
+      {Children.toArray(content)}
     </KeyboardAvoidingView>
   );
 }
