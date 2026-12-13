@@ -16,6 +16,12 @@ import { formatMoney } from "../../i18n/money-format";
 import { RadioMark } from "../../ui/radio-card";
 import { Text } from "../../ui/text";
 import { color, radius, space } from "../../ui/tokens";
+import type { CoworkOffering } from "../selection/cowork-selection";
+
+export const tierDescription = (offering: CoworkOffering, locale: AppLocale) =>
+  offering.tier === "open-space"
+    ? m.booking_cowork_open_space_description({}, { locale })
+    : (offering.summary ?? offering.usage);
 
 /** Artwork for the cowork tiers. */
 const artwork = {

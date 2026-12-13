@@ -22,7 +22,7 @@ describe("Find space products", () => {
     ]);
   });
 
-  test("uses the catalog's product names, benefits, dates and advertised prices", () => {
+  test("uses the catalog's product names, dates and advertised prices", () => {
     const cards = spaceCards(offerings);
     const openSpace = offerings.find(
       (offering) =>
@@ -35,13 +35,11 @@ describe("Find space products", () => {
     const office = offerings.find(({ family }) => family === "office");
     expect(cards.find(({ tier }) => tier === "open-space")).toMatchObject({
       name: openSpace?.name,
-      description: openSpace?.description,
       offering: openSpace,
       dates: openSpace?.bookableDates,
     });
     expect(cards.find(({ tier }) => tier === "reserved-desk")).toMatchObject({
       name: reservedDesk?.name,
-      description: reservedDesk?.description,
       offering: reservedDesk,
     });
     expect(cards.find(({ family }) => family === "office")).toMatchObject({

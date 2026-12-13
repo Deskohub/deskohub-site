@@ -29,7 +29,7 @@ import { formatShortPragueDate } from "../ui/prague-date-format";
 import { SpaceIllustration } from "../ui/space-illustration";
 import { advertisedPriceOn } from "./advertised-price";
 import { PhysicalTableIcon } from "./cowork-team-table-cta";
-import { tierArtwork } from "./cowork-tier-cards";
+import { tierArtwork, tierDescription } from "./cowork-tier-cards";
 import {
   type SpaceCard,
   spaceCardIncludesDate,
@@ -421,7 +421,10 @@ function ProductCard({
 }) {
   const enabled = spaceCardIncludesDate(card, date);
   const name = card.name;
-  let description = card.description ?? "";
+  let description =
+    card.offering.family === "cowork"
+      ? tierDescription(card.offering, locale)
+      : "";
   if (description === "" && card.facts?.kind === "office-seats") {
     description = m.booking_browse_office_description(
       { count: card.facts.maximum },
