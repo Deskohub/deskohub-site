@@ -35,7 +35,6 @@ import { MonthCalendar } from "../ui/month-calendar";
 import { formatShortPragueDate } from "../ui/prague-date-format";
 import { SpaceIllustration } from "../ui/space-illustration";
 import { advertisedPriceOn } from "./advertised-price";
-import { PhysicalTableIcon } from "./cowork-team-table-cta";
 import { tierArtwork, tierDescription } from "./cowork-tier-cards";
 import {
   type SpaceCard,
@@ -615,7 +614,11 @@ function TeamTableCard({
         ]}
         aria-hidden
       >
-        <PhysicalTableIcon size={stacked ? 96 : 48} stroke={color.navy} />
+        <SpaceIllustration
+          family="table"
+          height={artHeight}
+          span={stacked ? "full" : "half"}
+        />
       </View>
       <View style={[styles.details, stacked && styles.stackedDetails]}>
         <View style={styles.productCopy}>

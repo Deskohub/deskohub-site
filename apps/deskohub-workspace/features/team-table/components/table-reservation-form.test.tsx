@@ -40,6 +40,11 @@ workspaceUseAction.mockReturnValue({
 });
 const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
+mock.module("next/image", () => ({
+  default: ({ src, alt }: { src: string; alt: string }) => (
+    <span data-image={src} data-alt={alt} />
+  ),
+}));
 mock.module("@/features/cookie-consent", () => ({
   useVisitorConsent: () => false,
   visitorConsent: { accepts: () => false },
@@ -294,6 +299,9 @@ test("loads minimum party availability immediately so date and time stay interac
   });
 
   renderForm({ date, seats: 2, startTime: "", endTime: "" });
+  expect(
+    document.querySelector('[data-image$="team-table.png"][data-alt=""]')
+  ).toBeTruthy();
   const start = screen.getByRole("combobox", { name: "Start time" });
   await within(start).findByRole("option", { name: "11:00 AM" });
   expect(start.hasAttribute("disabled")).toBe(false);

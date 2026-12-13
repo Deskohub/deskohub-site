@@ -6,6 +6,7 @@ import { tableMinimumSeats } from "@deskohub/workspace-domain/features/reservati
 import { tableSelectionLink } from "@deskohub/workspace-domain/features/reservation/table-selection-link";
 import { useQuery } from "@tanstack/react-query";
 import { Option } from "effect";
+import Image from "next/image";
 import { useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getWorkspaceTableProductTitle } from "@/features/checkout/product-catalog.i18n";
@@ -37,6 +38,7 @@ import {
   getWorkspaceAvailabilityRange,
 } from "@/features/reservation/workspace-availability";
 import { tableSlotsQueryOptions } from "@/features/reservation/workspace-availability-client";
+import teamTableArtwork from "@/features/team-table/assets/team-table.png";
 import { Button } from "@/shared/components/ui/button";
 import {
   Dialog,
@@ -88,6 +90,18 @@ const tableAdvertisedPrice = {
   amountOf: ({ quote }: Extract<AdvertisedPrice, { kind: "table" }>) =>
     getReservationAdvertisedTotal(quote.payment),
 };
+
+function TeamTableIllustration() {
+  return (
+    <Image
+      alt=""
+      src={teamTableArtwork}
+      width={176}
+      height={132}
+      className="mx-auto h-auto w-44 max-w-full"
+    />
+  );
+}
 
 function TableBookingTimeSelect({
   disabled,
@@ -355,6 +369,7 @@ export function TableReservationForm({
           ],
         }}
       >
+        <TeamTableIllustration />
         <FormField
           control={form.control}
           name="people"
@@ -547,6 +562,7 @@ export function TableReservationFormFallback({
     <ReservationFormFallback
       label={m.reservationAvailabilityLoading({}, { locale })}
     >
+      <TeamTableIllustration />
       <ReservationSkeletonField />
       <div className="grid gap-4 sm:grid-cols-3">
         <ReservationSkeletonField />
