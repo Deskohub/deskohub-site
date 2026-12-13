@@ -1,8 +1,19 @@
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { Children, type ComponentProps, type ReactElement } from "react";
+import type {
+  ComponentProps,
+  JSXElementConstructor,
+  ReactElement,
+} from "react";
 import { KeyboardAvoidingView, StyleSheet } from "react-native";
 import { color } from "../../ui/tokens";
 import { OnboardingFooter } from "./onboarding-footer";
+
+// Narrow the native view at the render site so neither child can be omitted.
+const StepFrame: JSXElementConstructor<
+  Omit<ComponentProps<typeof KeyboardAvoidingView>, "children"> & {
+    children: [fields: ReactElement, footer: ReactElement];
+  }
+> = KeyboardAvoidingView;
 
 /** Each step supplies its own continue or submit action above the keyboard. */
 export function OnboardingForm({
@@ -12,18 +23,15 @@ export function OnboardingForm({
   readonly children: ReactElement;
 }) {
   const headerHeight = useHeaderHeight();
-  const content: [fields: ReactElement, footer: ReactElement] = [
-    children,
-    <OnboardingFooter key="action" {...action} />,
-  ];
   return (
-    <KeyboardAvoidingView
+    <StepFrame
       behavior="padding"
       keyboardVerticalOffset={headerHeight}
       style={styles.screen}
     >
-      {Children.toArray(content)}
-    </KeyboardAvoidingView>
+      {children}
+      <OnboardingFooter {...action} />
+    </StepFrame>
   );
 }
 
