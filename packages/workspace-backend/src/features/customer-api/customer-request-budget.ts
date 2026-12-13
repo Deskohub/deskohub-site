@@ -104,6 +104,8 @@ export const customerRequestBudgetClasses = {
     resendInvitation: "dotypos-mutation",
     // Authorizing the invoice can resolve the account's Dotypos customer.
     getReservationInvoice: "dotypos-read",
+    // Issues the protected invoice handoff after account authorization.
+    getPostOrderInvoiceLink: "dotypos-read",
     // Authorizes like the invoice, then records the page's return target.
     reopenPaymentPage: "dotypos-mutation",
     // May book the order's spot again in Dotypos and asks the payment provider.

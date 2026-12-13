@@ -319,6 +319,8 @@ export type CustomerMeetingRoomUnavailableDates =
  * pack. Checkout confirms availability and holds the selection.
  */
 export const CustomerBookingQuote = Schema.Struct({
+  /** Public selection only. No hold, signed quote, pass funding or personal details. */
+  websiteSelectionPath: Schema.optional(Schema.String),
   family: CustomerReservationFamily,
   total: Money,
   /** The price without the sale. */

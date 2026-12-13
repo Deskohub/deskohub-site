@@ -4,6 +4,7 @@ import Mail from "lucide-react-native/icons/mail";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SignInResources } from "../account/workspace-resources";
 import { trackSignInCompleted } from "../analytics/events";
 import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
@@ -197,6 +198,7 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
             })}
           </>
         )}
+        <SignInResources />
       </View>
     </AuthPhotoSheet>
   );

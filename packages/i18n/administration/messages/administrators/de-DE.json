@@ -34,5 +34,12 @@
   "administratorsRevokeFailed": "Die Administratorrolle konnte nicht entzogen werden. Versuchen Sie es erneut.",
   "administratorsServerUnreachable": "Der Server ist nicht erreichbar. Versuchen Sie es erneut.",
   "administratorsActionTimedOut": "Der Server hat nicht rechtzeitig geantwortet. Versuchen Sie es erneut.",
-  "administratorsActionFailedUnexpectedly": "Auf dem Server ist ein Fehler aufgetreten. Versuchen Sie es erneut."
+  "administratorsActionFailedUnexpectedly": "Auf dem Server ist ein Fehler aufgetreten. Versuchen Sie es erneut.",
+  "staffBackfillProductTitle": "Produktdetails älterer Reservierungen ergänzen",
+  "staffBackfillProductDescription": "Diese Wartungsaufgabe ergänzt fehlende Produktdetails für ältere Meetingraum- und Büroreservierungen aus Dotypos. Führen Sie zuerst einen Probelauf aus und prüfen Sie alle Ergebnisse. Schreiben Sie die Änderungen erst nach Prüfung der Vorschau.",
+  "staffBackfillLegacyTitle": "Alten Administrator migrieren",
+  "staffBackfillLegacyDescription": "Diese Aufgabe erteilt dem angegebenen Workspace-Konto Administratorrechte und verknüpft Datensätze des bisherigen Administrators. Führen Sie zuerst einen Probelauf aus und prüfen Sie das Ergebnis. Schreiben Sie die Änderungen erst, wenn Zielkonto und Benutzername bestätigt sind.",
+  "staffBackfillDryRun": "Probelauf",
+  "staffBackfillApply": "Nach Prüfung des Probelaufs anwenden",
+  "staffBackfillConfirmation": "Die CLI fragt vor dem Schreiben nach einer Bestätigung. Verwenden Sie --yes erst nach Prüfung der Probelaufausgabe."
 }

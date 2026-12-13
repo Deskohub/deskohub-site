@@ -1,5 +1,5 @@
 import Interpolate from "@doist/react-interpolate";
-import { CheckCircle2, ShieldAlert } from "lucide-react";
+import { CheckCircle2, ShieldAlert, Terminal } from "lucide-react";
 import { Suspense } from "react";
 import {
   AdministrationAlert,
@@ -54,6 +54,15 @@ export async function CliAuthenticationRequest({
   readonly searchParams: CliAuthenticationSearchParams;
 }) {
   const params = await searchParams;
+  if (params.code === undefined && params.result === undefined) {
+    return (
+      <AuthenticationMessage
+        description={m.adminCliAuthenticateStartDescription({}, { locale })}
+        icon={Terminal}
+        title="dhw auth"
+      />
+    );
+  }
   const approval = await loadCliAuthenticationApproval(params.code);
 
   if (!approval?.request) {

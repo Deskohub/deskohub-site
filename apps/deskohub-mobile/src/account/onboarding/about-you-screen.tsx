@@ -1,14 +1,13 @@
 import { Option } from "effect";
 import { useRouter } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import Plus from "lucide-react-native/icons/plus";
 import { useEffect, useState } from "react";
-import { KeyboardAvoidingView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { Button } from "../../ui/controls";
 import { ScrollScreen } from "../../ui/scroll-screen";
-import { color, space } from "../../ui/tokens";
+import { space } from "../../ui/tokens";
 import { QuietUpdateOffer } from "../../updates/update-offer-card";
 import { LoginEmailCard } from "../profile/login-email-card";
 import { ProfileTextFields } from "../profile/profile-fields";
@@ -18,7 +17,7 @@ import {
   type CompletionRequiredAccount,
   useOnboardingDraft,
 } from "./onboarding-draft";
-import { OnboardingFooter } from "./onboarding-footer";
+import { OnboardingForm } from "./onboarding-form";
 import { OnboardingGate } from "./onboarding-gate";
 import { useOnboardingLayout } from "./onboarding-layout";
 import { aboutYouFields, aboutYouRefusal } from "./onboarding-model";
@@ -46,7 +45,6 @@ function AboutYouForm({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const headerHeight = useHeaderHeight();
   const { isWide, pairFields } = useOnboardingLayout();
   const draft = useOnboardingDraft(account);
   // Continue's own refusal, else the final submit's when it named fields
@@ -110,11 +108,15 @@ function AboutYouForm({
     locale,
   };
   return (
-    <KeyboardAvoidingView
-      behavior="padding"
-      // The view's frame starts under the stack header.
-      keyboardVerticalOffset={headerHeight}
-      style={styles.screen}
+    <OnboardingForm
+      step="about-you"
+      state={state}
+      shownFields={fields}
+      label={m.profile_complete_continue({}, { locale })}
+      busyLabel={m.profile_complete_submitting({}, { locale })}
+      onPress={onContinue}
+      locale={locale}
+      wide={isWide}
     >
       <ScrollScreen>
         <QuietUpdateOffer backdrop="paper" />
@@ -164,22 +166,11 @@ function AboutYouForm({
           </View>
         )}
       </ScrollScreen>
-      <OnboardingFooter
-        step="about-you"
-        state={state}
-        shownFields={fields}
-        label={m.profile_complete_continue({}, { locale })}
-        busyLabel={m.profile_complete_submitting({}, { locale })}
-        onPress={onContinue}
-        locale={locale}
-        wide={isWide}
-      />
-    </KeyboardAvoidingView>
+    </OnboardingForm>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: color.paper, flex: 1 },
   fields: { gap: space.lg },
   wideFields: { marginTop: space.md },
   pair: { flexDirection: "row" },

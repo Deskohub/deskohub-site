@@ -1,5 +1,5 @@
 import { CustomerReservationLayers as BackendCustomerReservationLayers } from "@deskohub/workspace-backend/features/customer-api/customer-reservation-layers";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
 import { CustomerReservationHistoryWithAccessService } from "@/features/account/backend/customer-reservation-history-with-access.service";
@@ -11,6 +11,7 @@ import { ReferralReleaseGateForRun } from "@/features/referrals/referral-release
 import { ReservationAccessService } from "@/features/reservation/backend/reservation-access.service";
 import { ReservationAuthorizationService } from "@/features/reservation/backend/reservation-authorization.service";
 import { ReservationWithdrawalAvailability } from "@/features/reservation/backend/reservation-withdrawals";
+import { WorkspaceReservationRepository } from "@/features/reservation/backend/workspace-reservation.repository";
 import { addReservationInviteesServices } from "@/features/reservation-invitees/backend/add-reservation-invitees";
 import { resendReservationInvitationServices } from "@/features/reservation-invitees/backend/resend-reservation-invitation";
 import { WithdrawalRepository } from "@/features/withdrawal/backend/withdrawal.repository";
@@ -28,6 +29,13 @@ export type { CustomerReservationServiceLayers } from "@deskohub/workspace-backe
  */
 export class CustomerReservationLayers extends BackendCustomerReservationLayers {
   static Live = Layer.succeed(this, {
+    orderLocale: (orderId) =>
+      Effect.flatMap(WorkspaceReservationRepository, (reservations) =>
+        reservations.findById(orderId)
+      ).pipe(
+        Effect.map((reservation) => reservation?.locale ?? null),
+        Effect.provide(WorkspaceReservationRepository.Live)
+      ),
     currentAccount: CurrentCustomerAccount.ForProvidedAuthentication,
     // The online withdrawal entry points show while their gate is open.
     history: (authorization) =>

@@ -3,20 +3,20 @@ import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "expo-router";
-import { openBrowserAsync } from "expo-web-browser";
 import Mail from "lucide-react-native/icons/mail";
+import { Fragment, type ReactElement } from "react";
 import { StyleSheet, View } from "react-native";
-import { apiOrigin } from "../auth/auth-client";
 import { bookingClockAtom } from "../booking/family/booking-clock";
-
 import { pragueToday } from "../booking/selection/prague-date";
 import { AsyncView } from "../customer-api/async-view";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
+import { useWorkspaceHandoff } from "../routing/use-workspace-handoff";
 import { Badge } from "../ui/badge";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
 import { ListGroup, ListRow, SectionHeader } from "../ui/list";
+import type { WithRequiredChildren } from "../ui/required-children";
 import { ScrollScreen } from "../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
@@ -33,6 +33,37 @@ import {
 import { bookWithEntryPackHref, unlimitedAccessHref } from "./pass-routes";
 import { UnlimitedAutoRenewalControls } from "./unlimited-auto-renewal-controls";
 
+const GiftSection: WithRequiredChildren<
+  typeof Fragment,
+  [heading: ReactElement, cards: ReactElement]
+> = Fragment;
+
+const GiftCards: WithRequiredChildren<typeof View, ReactElement[]> = View;
+
+const GiftDetails: WithRequiredChildren<
+  typeof View,
+  [
+    product: ReactElement,
+    recipient: ReactElement | false,
+    claim: ReactElement,
+    delivery: ReactElement,
+    order: ReactElement,
+    resend: ReactElement | false,
+  ]
+> = View;
+
+// Keep the section order and layout of the fragment, including gated actions.
+const PassSections: WithRequiredChildren<
+  typeof Fragment,
+  [
+    claimGift: ReactElement,
+    current: ReactElement,
+    gifts: ReactElement | false,
+    offers: ReactElement | false,
+    previous: ReactElement | false,
+  ]
+> = Fragment;
+
 export function PassesScreen() {
   const locale = useAppLocale();
   const router = useRouter();
@@ -43,11 +74,10 @@ export function PassesScreen() {
   const catalog = useAtomValue(passCatalogAtom);
   const today = pragueToday(useAtomValue(bookingClockAtom));
 
+  const openAndRefresh = useWorkspaceHandoff(refresh);
   const openRenewal = async (path: string) => {
     try {
-      const url = new URL(path, apiOrigin);
-      if (url.origin !== new URL(apiOrigin).origin) throw new Error();
-      await openBrowserAsync(url.href);
+      await openAndRefresh(path);
     } catch {
       toast.show({
         message: m.passes_renew_failed({}, { locale }),
@@ -94,7 +124,8 @@ export function PassesScreen() {
             (pass) => pass.status !== "active" && pass.status !== "upcoming"
           );
           return (
-            <>
+            <PassSections>
+              <GiftClaimInstructions />
               <View style={styles.cards}>
                 {current.map((pass) =>
                   pass.kind === "entry-pack" ? (
@@ -121,7 +152,7 @@ export function PassesScreen() {
                 )}
               </View>
               {list.boughtForOthers.length > 0 && (
-                <>
+                <GiftSection>
                   <SectionHeader
                     title={m.passes_bought_others({}, { locale })}
                     description={m.passes_bought_others_description(
@@ -129,12 +160,12 @@ export function PassesScreen() {
                       { locale }
                     )}
                   />
-                  <View style={styles.cards}>
+                  <GiftCards style={styles.cards}>
                     {list.boughtForOthers.map((gift) => (
                       <GiftPurchaseCard key={gift.passId} gift={gift} />
                     ))}
-                  </View>
-                </>
+                  </GiftCards>
+                </GiftSection>
               )}
               {AsyncResult.isSuccess(catalog) && (
                 <PassOfferCards
@@ -197,7 +228,7 @@ export function PassesScreen() {
                   </ListGroup>
                 </>
               )}
-            </>
+            </PassSections>
           );
         }}
       </AsyncView>
@@ -212,13 +243,30 @@ export function PassesScreen() {
   );
 }
 
-function GiftPurchaseCard({
+/** The invitation is a private email link, never a secret to paste into the app. */
+export function GiftClaimInstructions() {
+  const locale = useAppLocale();
+  return (
+    <Text variant="caption" tone="muted">
+      {m.passes_claim_gift({}, { locale })}
+    </Text>
+  );
+}
+
+export function GiftPurchaseCard({
   gift,
 }: {
   readonly gift: CustomerPassList["boughtForOthers"][number];
 }) {
   const locale = useAppLocale();
   const toast = useToast();
+  const router = useRouter();
+  const delivery = {
+    not_sent: m.passes_delivery_not_sent,
+    pending: m.passes_delivery_pending,
+    sent: m.passes_delivery_sent,
+    failed: m.passes_delivery_failed,
+  }[gift.invitation];
   const [sending, resend] = useAtom(resendPassInvitationAtom, {
     mode: "promiseExit",
   });
@@ -238,7 +286,7 @@ function GiftPurchaseCard({
   };
   return (
     <Card>
-      <View style={styles.gift}>
+      <GiftDetails style={styles.gift}>
         <Text variant="headline">
           {m.passes_product_tier(
             {
@@ -266,7 +314,22 @@ function GiftPurchaseCard({
             }
           />
         </View>
-        {gift.canResend && (
+        <Text variant="bodySmall" tone="muted">
+          {delivery({}, { locale })}
+        </Text>
+        <Button
+          label={m.passes_gift_order({}, { locale })}
+          variant="secondary"
+          size="small"
+          width="content"
+          onPress={() =>
+            router.push({
+              pathname: "/passes/purchases/[orderId]",
+              params: { orderId: gift.passId },
+            })
+          }
+        />
+        {gift.product.kind === "entry-pack" && gift.canResend && (
           <Button
             label={m.passes_resend({}, { locale })}
             icon={Mail}
@@ -277,7 +340,7 @@ function GiftPurchaseCard({
             onPress={() => void send()}
           />
         )}
-      </View>
+      </GiftDetails>
     </Card>
   );
 }

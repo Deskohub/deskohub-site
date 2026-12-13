@@ -217,6 +217,7 @@
         "@deskohub/next-effect": "workspace:*",
         "@deskohub/phone-number": "workspace:*",
         "@deskohub/qr-code": "workspace:*",
+        "@deskohub/reservation": "workspace:*",
         "@deskohub/secret-comparison": "workspace:*",
         "@deskohub/standard-schema": "workspace:*",
         "@deskohub/test-email": "workspace:*",
@@ -379,7 +380,7 @@
     },
     "apps/dhw": {
       "name": "dhw",
-      "version": "1.42.0",
+      "version": "1.43.0",
       "dependencies": {
         "@deskohub/i18n": "workspace:*",
         "@deskohub/workspace-admin-api": "workspace:*",

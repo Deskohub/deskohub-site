@@ -1,20 +1,25 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Match } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import ExternalLink from "lucide-react-native/icons/external-link";
 import Receipt from "lucide-react-native/icons/receipt";
-import { useState } from "react";
+import { Fragment, type ReactElement, useState } from "react";
 import { AsyncView } from "../../customer-api/async-view";
 import { sharedViewErrorMessage } from "../../customer-api/customer-view-error-message";
 import { DownloadShareFailure } from "../../customer-api/share-downloaded-file";
 import type { AppLocale } from "../../i18n/app-locale";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
+import { openWorkspacePage } from "../../routing/open-workspace-page";
 import { Card } from "../../ui/card";
+import { Button } from "../../ui/controls";
 import { EmptyState } from "../../ui/empty-state";
-import { ListGroup } from "../../ui/list";
+import { ListGroup, SectionHeader } from "../../ui/list";
 import { Notice } from "../../ui/notice";
+import type { WithRequiredChildren } from "../../ui/required-children";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { SkeletonGroup } from "../../ui/skeleton";
+import { useToast } from "../../ui/toast";
 import { useViewport, wideGutter } from "../../ui/viewport";
 import type { InvoiceDownload, InvoiceRow } from "./invoice-list-model";
 import { InvoiceListRow } from "./invoice-list-row";
@@ -23,6 +28,15 @@ import {
   invoiceDownloadState,
   invoiceListAtom,
 } from "./invoices-state";
+
+const InvoiceContent: WithRequiredChildren<
+  typeof Fragment,
+  [exportAction: ReactElement, rows: ReactElement]
+> = Fragment;
+const ExportCard: WithRequiredChildren<
+  typeof Card,
+  [heading: ReactElement, action: ReactElement]
+> = Card;
 
 /**
  * Invoices (board 38): the account's issued invoices, newest first, one row
@@ -56,11 +70,43 @@ export function InvoicesScreen() {
               />
             </Card>
           ) : (
-            <InvoiceRows rows={loaded.rows} />
+            <InvoiceContent>
+              <InvoiceExportHandoff />
+              <InvoiceRows rows={loaded.rows} />
+            </InvoiceContent>
           )
         }
       </AsyncView>
     </ScrollScreen>
+  );
+}
+
+/** CSV export is served by the signed-in website and remains an explicit customer action. */
+function InvoiceExportHandoff() {
+  const locale = useAppLocale();
+  const toast = useToast();
+  const [opening, setOpening] = useState(false);
+  return (
+    <ExportCard>
+      <SectionHeader first title={m.account_section_invoices({}, { locale })} />
+      <Button
+        label={m.invoices_export_website({}, { locale })}
+        icon={ExternalLink}
+        iconPlacement="end"
+        busy={opening}
+        onPress={() => {
+          setOpening(true);
+          void openWorkspacePage("/account/billing", locale)
+            .catch(() =>
+              toast.show({
+                message: m.passes_renewal_open_failed({}, { locale }),
+                tone: "neutral",
+              })
+            )
+            .finally(() => setOpening(false));
+        }}
+      />
+    </ExportCard>
   );
 }
 

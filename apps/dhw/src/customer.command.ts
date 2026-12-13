@@ -1,9 +1,14 @@
 import {
+  accountHandoffs,
+  bindActions,
+  bookingHandoffs,
+  passHandoffs,
+  publicHandoffs,
   type SubscriptionAdapter,
   savedCardHandoff,
   subscriptionHandoffs,
 } from "@deskohub/workspace-ports";
-import { Console, Effect } from "effect";
+import { Console, Effect, String as Strings } from "effect";
 import { Command } from "effect/cli";
 import { runCommand } from "./command-runtime";
 import { DhwConfig } from "./config/dhw-config.service";
@@ -32,29 +37,30 @@ const handoffCommand = (
     )
   ).pipe(Command.withDescription(instruction));
 
-export const billing = handoffCommand("billing", savedCardHandoff);
+const billing = handoffCommand("billing", savedCardHandoff);
 
-const checkout = Command.make("checkout").pipe(
-  Command.withDescription(
-    "Pay for a reservation or check the result on the signed-in website"
-  ),
-  Command.withSubcommands([
-    ...(["cowork", "meeting-room", "office", "table"] as const).map((space) =>
-      handoffCommand(space, {
-        path: `/reservation/${space}`,
-        instruction:
-          "Sign in, choose the reservation and review the total and terms. Select a saved card if offered and complete payment. Check customer checkout status before repeating an uncertain payment.",
-      })
-    ),
-    handoffCommand("status", {
-      path: "/account/reservations",
-      instruction:
-        "Sign in and open the reservation to check payment status. Continue payment only if offered.",
-    }),
-  ])
-);
+const reservationCheckout = (
+  space: "cowork" | "meeting-room" | "office" | "table"
+) =>
+  handoffCommand(space, {
+    path: `/reservation/${space}`,
+    instruction:
+      "Sign in, choose the reservation and review the total and terms. Select a saved card if offered and complete payment. Check customer checkout status before repeating an uncertain payment.",
+  });
 
-export const subscriptions = {
+const checkout = {
+  cowork: reservationCheckout("cowork"),
+  "meeting-room": reservationCheckout("meeting-room"),
+  office: reservationCheckout("office"),
+  table: reservationCheckout("table"),
+  status: handoffCommand("status", {
+    path: "/account/reservations",
+    instruction:
+      "Sign in and open the reservation to check payment status. Continue payment only if offered.",
+  }),
+};
+
+const subscriptions = {
   start: handoffCommand("start", subscriptionHandoffs.start),
   status: handoffCommand("status", subscriptionHandoffs.status),
   cancelRenewal: handoffCommand(
@@ -64,19 +70,69 @@ export const subscriptions = {
   changeCard: handoffCommand("change-card", subscriptionHandoffs.changeCard),
 } satisfies SubscriptionAdapter<ReturnType<typeof handoffCommand>>;
 
-export const customerCommand = Command.make("customer").pipe(
-  Command.withDescription(
-    "Browse Workspace, start checkout, open Billing and manage subscriptions without staff credentials"
-  ),
-  Command.withSubcommands([
-    ...Object.values(discoveryCommands),
-    billing,
-    checkout,
-    Command.make("subscriptions").pipe(
-      Command.withDescription(
-        "Continue Unlimited renewal management on the website"
-      ),
-      Command.withSubcommands(Object.values(subscriptions))
-    ),
-  ])
+const customerActions = bindActions(
+  {
+    ...publicHandoffs,
+    ...accountHandoffs,
+    ...bookingHandoffs,
+    ...passHandoffs,
+  },
+  (_, operation, action) => handoffCommand(Strings.kebabCase(operation), action)
 );
+
+/** Both the executable command and the typechecked port come from this same tree. */
+function registerCustomer<
+  const Groups extends Record<
+    string,
+    Record<string, ReturnType<typeof handoffCommand>>
+  >,
+>(
+  groups: Groups & {
+    checkout: Record<
+      Parameters<typeof reservationCheckout>[0] | "status",
+      ReturnType<typeof handoffCommand>
+    >;
+  }
+) {
+  const commands = Object.entries(groups).map(([capability, operations]) =>
+    (capability === "billing"
+      ? billing
+      : Command.make(Strings.kebabCase(capability)).pipe(
+          Command.withDescription(
+            capability === "checkout"
+              ? "Pay for a reservation or check the result on the signed-in website"
+              : `Continue ${Strings.kebabCase(capability)} actions on the Workspace website`
+          )
+        )
+    ).pipe(Command.withSubcommands(Object.values(operations)))
+  );
+  const registered = {
+    discovery: {
+      bindings: discoveryCommands,
+      commands: Object.values(discoveryCommands),
+    },
+    groups: { bindings: groups, commands },
+  };
+  type Subcommand =
+    (typeof registered)[keyof typeof registered]["commands"][number];
+  return {
+    registered,
+    commands: [
+      Command.make("customer").pipe(
+        Command.withDescription(
+          "Browse Workspace, start checkout, open Billing and manage subscriptions without staff credentials"
+        ),
+        Command.withSubcommands(
+          Object.values(registered).flatMap<Subcommand>(
+            (group) => group.commands
+          )
+        )
+      ),
+    ],
+  };
+}
+export const customerAdapter = registerCustomer({
+  ...customerActions,
+  checkout,
+  subscriptions,
+});

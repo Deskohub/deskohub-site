@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { getRoutes } from "expo-router/build/getRoutesCore";
+import { reset } from "expo-router/build/react-navigation/routers/CommonActions";
+import { StackRouter } from "expo-router/build/react-navigation/routers/StackRouter";
 import type { NavigationState } from "expo-router/react-navigation";
+import { routeFiles } from "../../routing/testing/route-screens";
 import {
   aboutYouBelow,
   closeOnboarding,
@@ -74,3 +78,36 @@ describe("onboarding routes", () => {
     expect(calls).toEqual(["parent back", "replace /"]);
   });
 });
+
+test.each(["android", "web"] as const)(
+  "the %s onboarding navigator handles the finish reset after Billing",
+  (platform) => {
+    const context = Object.assign(() => ({ default: () => null }), {
+      keys: () => routeFiles().map((segments) => `./${segments.join("/")}.tsx`),
+      resolve: (id: string) => id,
+      id: "app",
+    });
+    const root = getRoutes(context, {
+      platform,
+      ignoreEntryPoints: true,
+      skipGenerated: true,
+      getSystemRoute: ({ route }) => {
+        throw new Error(`Unexpected generated route ${route}`);
+      },
+    });
+    const account = root?.children.find((node) => node.route === "(account)");
+    const onboarding = account?.children.find(
+      (node) => node.route === "onboarding"
+    );
+    const routeNames = onboarding?.children.map((node) => node.route) ?? [];
+    const stack = { ...steps, type: "stack" as const, routeNames };
+    const result = StackRouter({}).getStateForAction(
+      stack,
+      reset(finishOnlyState(stack)),
+      { routeNames, routeGetIdList: {} }
+    );
+    expect(result).toMatchObject({
+      state: { index: 0, routes: [{ name: onboardingFinishRoute }] },
+    });
+  }
+);

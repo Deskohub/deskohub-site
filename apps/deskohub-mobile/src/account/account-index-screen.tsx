@@ -3,6 +3,7 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
+import { Fragment, type ReactElement } from "react";
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AsyncView } from "../customer-api/async-view";
@@ -35,6 +36,18 @@ import { accountRootModel } from "./account-root-model";
 import { AdministrationLink } from "./administration-link";
 import { SignupReferralNotice } from "./profile/signup-referral-notice";
 import { SignOutButton } from "./sign-out-button";
+import { WorkspaceResources } from "./workspace-resources";
+
+const accountControls = {
+  profile: AccountProfileCard,
+  complete: ProfileCompletionCard,
+  acknowledgeSignupNotice: SignupReferralNotice,
+  sections: AccountRootGroups,
+  resources: WorkspaceResources,
+  administration: AdministrationLink,
+};
+
+export type AccountIndexControls = typeof accountControls;
 
 const noticeContent: Record<
   // The completion card says it for an account without a profile.
@@ -147,21 +160,36 @@ export function AccountIndexScreen({
       >
         {(loaded) => {
           const model = accountRootModel(loaded, release);
-          return (
-            <>
-              <AccountProfileCard
+          const controls = {
+            profile: (
+              <accountControls.profile
                 identity={model.identity}
                 destination={model.profileDestination}
                 menu={menu}
               />
-              {model.completionCard && <ProfileCompletionCard />}
-              <SignupReferralNotice account={loaded} />
-              <AccountRootGroups groups={model.groups} menu={menu} />
-              {loaded.kind === "linked" && loaded.administrationAvailable && (
-                <AdministrationLink />
-              )}
-            </>
-          );
+            ),
+            complete: model.completionCard && <accountControls.complete />,
+            acknowledgeSignupNotice: (
+              <accountControls.acknowledgeSignupNotice account={loaded} />
+            ),
+            sections: (
+              <accountControls.sections groups={model.groups} menu={menu} />
+            ),
+            resources: <accountControls.resources />,
+            administration: loaded.kind === "linked" &&
+              loaded.administrationAvailable === true && (
+                <accountControls.administration />
+              ),
+          } satisfies {
+            [K in keyof AccountIndexControls]: K extends
+              | "complete"
+              | "administration"
+              ? ReactElement | false
+              : ReactElement;
+          };
+          return Object.entries(controls).map(([name, control]) => (
+            <Fragment key={name}>{control}</Fragment>
+          ));
         }}
       </AsyncView>
       {appVersion !== undefined && (

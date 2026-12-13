@@ -53,7 +53,15 @@ describe("customerAgentCatalog", () => {
         "start_reservation",
         "get_reservation_status",
         "list_my_reservations",
-        ...(client === "chatgpt" ? [] : ["open_subscription", "open_billing"]),
+        ...(client === "chatgpt"
+          ? []
+          : [
+              "open_subscription",
+              "open_billing",
+              "open_account_action",
+              "open_reservation_action",
+              "open_booking_action",
+            ]),
       ]);
     }
   );

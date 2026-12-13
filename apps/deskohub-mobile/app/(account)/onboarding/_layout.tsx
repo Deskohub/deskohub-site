@@ -1,4 +1,6 @@
 import { Stack } from "expo-router";
+import type { ComponentProps } from "react";
+import type { OnboardingRoutes } from "../../../src/account/account-ports";
 import { completeProfileAtom } from "../../../src/account/profile/profile-save";
 import { useSettledResultReset } from "../../../src/customer-api/settled-result-reset";
 import { useAppLocale } from "../../../src/i18n/locale-context";
@@ -23,14 +25,19 @@ export default function OnboardingLayout() {
   // The steps share one submit; it is forgotten once onboarding closes.
   useSettledResultReset(completeProfileAtom);
   const title = m.account_section_complete({}, { locale });
+  const screens = {
+    index: { title, header: renderClosingStackHeader },
+    billing: { title },
+    done: { headerShown: false },
+  } satisfies Record<
+    keyof OnboardingRoutes,
+    ComponentProps<typeof Stack.Screen>["options"]
+  >;
   return (
     <Stack screenOptions={stackScreenOptions(locale)}>
-      <Stack.Screen
-        name="index"
-        options={{ title, header: renderClosingStackHeader }}
-      />
-      <Stack.Screen name="billing" options={{ title }} />
-      <Stack.Screen name="done" options={{ headerShown: false }} />
+      {Object.entries(screens).map(([name, options]) => (
+        <Stack.Screen key={name} name={name} options={options} />
+      ))}
     </Stack>
   );
 }

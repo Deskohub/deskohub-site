@@ -23,6 +23,8 @@ import {
   CustomerMarketingPreferencesRejected,
   type CustomerOrderStatus,
   CustomerPassesUnavailable,
+  type CustomerPassList,
+  type CustomerPassPurchaseStatus,
   type CustomerPaymentPage,
   CustomerPaymentPageClosed,
   type CustomerPaymentPageClosedReason,
@@ -231,6 +233,8 @@ export class FakeWorkspace {
   withdrawalQuoteDelay: Promise<void> | undefined;
   /** Awaited before a withdrawal is recorded, as a slow response. */
   withdrawalDelay: Promise<void> | undefined;
+  passList: CustomerPassList | undefined;
+  passPurchaseStatus: CustomerPassPurchaseStatus | undefined;
   /** Synthetic renewal state for app subscription controls. */
   autoRenewals: CustomerUnlimitedAutoRenewals = {
     enrollmentAvailable: false,
@@ -898,6 +902,12 @@ const serverLayer = (workspace: FakeWorkspace) => {
               : Effect.succeed(found.invoice)
           )
         )
+        .handle("getPostOrderInvoiceLink", ({ params: { orderId } }) =>
+          Effect.map(order(orderId), () => ({
+            path: `/en-US/reservation/invoice/${encodeURIComponent(orderId)}?accessToken=synthetic-invoice-access`,
+            locale: "en-US" as const,
+          }))
+        )
         .handle("reopenPaymentPage", ({ params }) =>
           Effect.andThen(
             order(params.orderId),
@@ -1081,7 +1091,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
     (handlers) =>
       handlers
         .handle("listPassOffers", passesUnavailable)
-        .handle("listPasses", passesUnavailable)
+        .handle("listPasses", () =>
+          workspace.passList
+            ? Effect.succeed(workspace.passList)
+            : passesUnavailable()
+        )
         .handle("getPassBookingOptions", passesUnavailable)
         .handle("getUnlimitedAccess", passesUnavailable)
         .handle("getReservationPassFunding", passesUnavailable)
@@ -1115,7 +1129,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
         )
         .handle("getUnlimitedStartDates", passesUnavailable)
         .handle("beginPassPurchase", passesUnavailable)
-        .handle("getPassPurchaseStatus", passesUnavailable)
+        .handle("getPassPurchaseStatus", ({ params }) =>
+          workspace.passPurchaseStatus?.orderId === params.orderId
+            ? Effect.succeed(workspace.passPurchaseStatus)
+            : passesUnavailable()
+        )
         .handle("submitPassPurchase", passesUnavailable)
         .handle("updatePassPurchasePrice", passesUnavailable)
   );

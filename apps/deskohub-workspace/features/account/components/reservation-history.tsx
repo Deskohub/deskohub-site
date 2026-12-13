@@ -1,5 +1,11 @@
 import { CalendarDays, UserRound, Users } from "lucide-react";
-import { type ReactNode, Suspense, use } from "react";
+import {
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  Suspense,
+  use,
+} from "react";
 import type { AccountPasses } from "@/features/account/account-passes.server";
 import type {
   AccountUnlimitedPass,
@@ -30,7 +36,7 @@ import {
 } from "@/features/reservation/routes";
 import { ReservationWithdrawalLink } from "@/features/withdrawal/components/reservation-withdrawal-link";
 import { GuardedLink } from "@/shared/components/guarded-link";
-import { Button } from "@/shared/components/ui/button";
+import { Button, buttonVariants } from "@/shared/components/ui/button";
 import {
   StatusBadge,
   type StatusTone,
@@ -191,6 +197,19 @@ function ReservationRowWithdrawal({
   );
 }
 
+// This crosses into the app. Keep a document link with a required destination.
+function InvitedReservationsLink(props: {
+  readonly href: "/app/reservations";
+  readonly children: string;
+}) {
+  return (
+    <a
+      {...props}
+      className={buttonVariants({ size: "sm", variant: "secondary" })}
+    />
+  );
+}
+
 export function ReservationHistory({
   entryPacks,
   history,
@@ -219,48 +238,62 @@ export function ReservationHistory({
     (pass) => pass.status === "expired" || pass.status === "ended"
   );
 
+  const sections = {
+    listInvited: (
+      <InvitedReservationsLink href="/app/reservations">
+        {m.accountInvitedReservationsAppLink({}, { locale })}
+      </InvitedReservationsLink>
+    ),
+    listOwn: (
+      <>
+        {((groups?.current.length ?? 0) > 0 || currentPasses.length > 0) && (
+          <CurrentReservationGroup
+            locale={locale}
+            passes={currentPasses}
+            reservations={groups?.current ?? []}
+          />
+        )}
+        {(groups || pastPasses.length > 0) && (
+          <PastReservationGroup
+            footer={
+              entryPacks && (
+                <Suspense fallback={null}>
+                  <PassSavingsOffer
+                    entryPacks={entryPacks}
+                    locale={locale}
+                    past={groups?.past ?? []}
+                    unlimitedPasses={unlimitedPasses}
+                  />
+                </Suspense>
+              )
+            }
+            locale={locale}
+            passes={pastPasses}
+            reservations={groups?.past ?? []}
+          />
+        )}
+        {groups && groups.unavailable.length > 0 && (
+          <UndatedReservationGroup
+            locale={locale}
+            reservations={groups.unavailable}
+          />
+        )}
+        {history?.kind === "unavailable" && (
+          <ProviderUnavailableNotice locale={locale} />
+        )}
+        {unlimitedPasses === "unavailable" && (
+          <p className="text-sm text-muted-foreground">
+            {m.accountUnlimitedPassesUnavailable({}, { locale })}
+          </p>
+        )}
+      </>
+    ),
+  } satisfies Record<"listInvited" | "listOwn", ReactElement>;
   return (
     <div className="min-w-0 space-y-8">
-      {((groups?.current.length ?? 0) > 0 || currentPasses.length > 0) && (
-        <CurrentReservationGroup
-          locale={locale}
-          passes={currentPasses}
-          reservations={groups?.current ?? []}
-        />
-      )}
-      {(groups || pastPasses.length > 0) && (
-        <PastReservationGroup
-          footer={
-            entryPacks && (
-              <Suspense fallback={null}>
-                <PassSavingsOffer
-                  entryPacks={entryPacks}
-                  locale={locale}
-                  past={groups?.past ?? []}
-                  unlimitedPasses={unlimitedPasses}
-                />
-              </Suspense>
-            )
-          }
-          locale={locale}
-          passes={pastPasses}
-          reservations={groups?.past ?? []}
-        />
-      )}
-      {groups && groups.unavailable.length > 0 && (
-        <UndatedReservationGroup
-          locale={locale}
-          reservations={groups.unavailable}
-        />
-      )}
-      {history?.kind === "unavailable" && (
-        <ProviderUnavailableNotice locale={locale} />
-      )}
-      {unlimitedPasses === "unavailable" && (
-        <p className="text-sm text-muted-foreground">
-          {m.accountUnlimitedPassesUnavailable({}, { locale })}
-        </p>
-      )}
+      {Object.entries(sections).map(([name, section]) => (
+        <Fragment key={name}>{section}</Fragment>
+      ))}
     </div>
   );
 }

@@ -27,6 +27,7 @@
   "adminCliAuthenticateRequestExpiresAt": "इस अनुरोध की वैधता <expiresAt/> को समाप्त होगी।",
   "adminCliAuthenticateRestartDescription": "CLI पर वापस जाएँ और नया अनुरोध बनाने के लिए dhw auth फिर से चलाएँ।",
   "adminCliAuthenticateRevokedTitle": "यह CLI सेशन वापस ले लिया गया है",
+  "adminCliAuthenticateStartDescription": "अपने टर्मिनल में dhw auth चलाएँ और फिर वहाँ दिखने वाला निजी लिंक खोलें।",
   "adminCliAuthenticateTitle": "CLI साइन-इन स्वीकृत करें",
   "adminCliRenameCancel": "रद्द करें",
   "adminCliRenameDescription": "ऐसा नाम चुनें जिससे यह कंप्यूटर आसानी से पहचाना जा सके। नाम बदलने से इसकी पहुँच नहीं बदलती।",

@@ -34,5 +34,12 @@
   "administratorsRevokeFailed": "Không thể thu hồi vai trò quản trị viên. Vui lòng thử lại.",
   "administratorsServerUnreachable": "Không thể kết nối với máy chủ. Vui lòng thử lại.",
   "administratorsActionTimedOut": "Máy chủ không phản hồi kịp thời. Vui lòng thử lại.",
-  "administratorsActionFailedUnexpectedly": "Đã xảy ra lỗi trên máy chủ. Vui lòng thử lại."
+  "administratorsActionFailedUnexpectedly": "Đã xảy ra lỗi trên máy chủ. Vui lòng thử lại.",
+  "staffBackfillProductTitle": "Bổ sung chi tiết sản phẩm cho đặt chỗ cũ",
+  "staffBackfillProductDescription": "Tác vụ bảo trì này bổ sung chi tiết sản phẩm còn thiếu cho các đặt chỗ phòng họp và văn phòng cũ từ Dotypos. Hãy chạy thử trước và xem lại từng kết quả. Chỉ ghi thay đổi sau khi đã kiểm tra bản xem trước.",
+  "staffBackfillLegacyTitle": "Chuyển dữ liệu quản trị viên cũ",
+  "staffBackfillLegacyDescription": "Tác vụ này cấp quyền quản trị viên cho tài khoản Workspace được chỉ định và liên kết các bản ghi của quản trị viên cũ. Hãy chạy thử trước và xem lại kết quả. Chỉ ghi thay đổi sau khi xác nhận tài khoản đích và tên người dùng.",
+  "staffBackfillDryRun": "Chạy thử",
+  "staffBackfillApply": "Áp dụng sau khi xem lại kết quả chạy thử",
+  "staffBackfillConfirmation": "CLI sẽ yêu cầu xác nhận trước khi ghi dữ liệu. Chỉ dùng --yes sau khi xem lại kết quả chạy thử."
 }

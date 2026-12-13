@@ -73,7 +73,9 @@ export interface BookingRequest {
    * The same quote's price, which the booking bar shows until checkout holds
    * the order: its lines and the price without the sale.
    */
-  readonly quote: Pick<CustomerBookingQuote, "summary" | "regularPrice">;
+  readonly quote: Pick<CustomerBookingQuote, "summary" | "regularPrice"> & {
+    readonly websiteSelectionPath: string | undefined;
+  };
   /** Meeting room only. */
   readonly earlySetup?: boolean;
   /** Office and Team Table: who is coming, one seat each. */

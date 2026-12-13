@@ -34,5 +34,12 @@
   "administratorsRevokeFailed": "Roli administrátora se nepodařilo odebrat. Zkuste to znovu.",
   "administratorsServerUnreachable": "Server je nedostupný. Zkuste to znovu.",
   "administratorsActionTimedOut": "Server neodpověděl včas. Zkuste to znovu.",
-  "administratorsActionFailedUnexpectedly": "Na serveru se něco pokazilo. Zkuste to znovu."
+  "administratorsActionFailedUnexpectedly": "Na serveru se něco pokazilo. Zkuste to znovu.",
+  "staffBackfillProductTitle": "Doplnění údajů o produktech rezervací",
+  "staffBackfillProductDescription": "Tato údržba doplní z Dotyposu chybějící údaje o produktech starších rezervací meeting roomů a kanceláří. Nejprve spusťte zkušební běh a zkontrolujte všechny výsledky. Zápis potvrďte až po kontrole náhledu.",
+  "staffBackfillLegacyTitle": "Přiřazení starého správce",
+  "staffBackfillLegacyDescription": "Tato úloha udělí určenému účtu Workspace roli správce a propojí záznamy starého správce. Nejprve spusťte zkušební běh a zkontrolujte výsledek. Zápis proveďte až po ověření cílového účtu a uživatelského jména.",
+  "staffBackfillDryRun": "Zkušební běh",
+  "staffBackfillApply": "Provést po kontrole zkušebního běhu",
+  "staffBackfillConfirmation": "CLI si před zápisem vyžádá potvrzení. Parametr --yes použijte až po kontrole výstupu zkušebního běhu."
 }

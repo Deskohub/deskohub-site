@@ -506,6 +506,18 @@ export const CustomerInvoicePdf = Schema.Uint8Array.pipe(
   description: "The issued invoice as a PDF document.",
 });
 
+/**
+ * A private site path for the signed-in customer to manage a reservation
+ * invoice. The path carries a reservation capability and must not be cached,
+ * logged, or shared.
+ */
+export const CustomerReservationInvoiceLink = Schema.Struct({
+  path: Schema.String,
+  locale: CustomerLocale,
+}).annotate({ identifier: "CustomerReservationInvoiceLink" });
+export type CustomerReservationInvoiceLink =
+  typeof CustomerReservationInvoiceLink.Type;
+
 /** Where the booked space is: its address, position, and map links. */
 export const CustomerEstablishment = Schema.Struct({
   name: Schema.String,
@@ -954,6 +966,28 @@ export const CustomerReservationsApi = HttpApiGroup.make("reservations")
       OpenApi.Description,
       "Resends a reservation invitation email to one invitee."
     )
+  )
+  .add(
+    HttpApiEndpoint.get("getPostOrderInvoiceLink", "/:orderId/invoice-access", {
+      params: OrderParams,
+      success: CustomerReservationInvoiceLink,
+      error: [
+        CustomerReservationNotFound.schema,
+        CustomerServiceUnavailable.schema,
+      ],
+    })
+      .annotate(
+        OpenApi.Description,
+        "Returns a private, no-store website path for the signed-in customer to create or resend an eligible reservation invoice. The path contains a reservation access capability and must not be logged or shared."
+      )
+      .annotateMerge(
+        responseHeaders(200, {
+          "Cache-Control": {
+            description:
+              "private, no-store because the response contains an access capability.",
+          },
+        })
+      )
   )
   .add(
     HttpApiEndpoint.get("getReservationInvoice", "/:orderId/invoice", {

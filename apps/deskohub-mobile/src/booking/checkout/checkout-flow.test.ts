@@ -841,7 +841,11 @@ describe("checkoutOvernightStay", () => {
       locale: "en-US",
       selection: overnight,
       advertisedPriceToken: "token",
-      quote: { summary, regularPrice: summary.total },
+      quote: {
+        summary,
+        regularPrice: summary.total,
+        websiteSelectionPath: undefined,
+      },
       overnightStay: { startTime: "11:00", endTime: "11:00" },
     };
     expect(checkoutOvernightStay(booking, Option.some(catalog))).toEqual({

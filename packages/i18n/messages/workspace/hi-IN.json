@@ -2216,5 +2216,7 @@
   "developersCliBody": "dhw, Deskohub Workspace के प्रशासन का कमांड-लाइन टूल है। रिलीज़ की गई बाइनरी डिफ़ॉल्ट रूप से {origin} से जुड़ता है। दूसरा बेस URL इस्तेमाल करने के लिए {variable} सेट करें।",
   "developersCliAuth": "यह कमांड चलाएँ। फिर व्यवस्थापक की भूमिका वाले खाते से Workspace प्रशासन में साइन इन करके लॉग इन को मंज़ूरी दें। इससे उस डिवाइस के लिए दिए गए नाम से सेशन बनता है।",
   "developersCliCommands": "कमांड से बुकिंग, टेबल आरक्षण, कैलेंडर, प्रवेश कोड, ग्राहक, ऑर्डर, इनवॉइस, छूट, वाउचर, ऑफ़र, कैंपेन, व्यवस्थापक और सेशन संभाल सकते हैं और CLI अपडेट कर सकते हैं।",
-  "developersCliPlatforms": "macOS और Linux के लिए नेटिव बाइनरी उपलब्ध हैं। Windows का समर्थन नहीं है।"
+  "developersCliPlatforms": "macOS और Linux के लिए नेटिव बाइनरी उपलब्ध हैं। Windows का समर्थन नहीं है।",
+  "checkoutStatusAddToCalendar": "कैलेंडर में जोड़ें",
+  "accountInvitedReservationsAppLink": "ऐप में आमंत्रित आरक्षण देखें"
 }

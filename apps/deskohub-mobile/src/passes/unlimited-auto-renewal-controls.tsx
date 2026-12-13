@@ -8,14 +8,14 @@ import { subscriptionHandoffs } from "@deskohub/workspace-ports";
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Platform, StyleSheet, View } from "react-native";
-import { apiOrigin } from "../auth/auth-client";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { AsyncView, viewErrorOf } from "../customer-api/async-view";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { formatMoney } from "../i18n/money-format";
-import { openSitePage } from "../routing/open-site-page";
+import { openWorkspacePage } from "../routing/open-workspace-page";
+import { useWorkspaceHandoff } from "../routing/use-workspace-handoff";
 import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Button } from "../ui/controls";
@@ -29,16 +29,6 @@ import {
   unlimitedAutoRenewalsAtom,
 } from "./pass-reads";
 import type { CompleteUnlimitedSubscriptionBindings } from "./unlimited-subscription-adapter";
-
-const websiteHref = (path: string) => {
-  const url = new URL(path, apiOrigin);
-  if (url.origin !== new URL(apiOrigin).origin) throw new Error();
-  return url.href;
-};
-
-function openWebsitePage(path: string) {
-  return openSitePage(websiteHref(path), { failIfBlocked: true });
-}
 
 /**
  * Presents the app's complete automatic-renewal adapter. Sensitive card
@@ -58,29 +48,7 @@ export function UnlimitedAutoRenewalControls({
     mode: "promiseExit",
   });
   const [target, setTarget] = useState<CustomerUnlimitedAutoRenewal>();
-  const refreshOnReturn = useRef(false);
-  const refreshWhenVisible = useCallback(() => {
-    if (refreshOnReturn.current) {
-      refreshOnReturn.current = false;
-      refresh();
-    }
-  }, [refresh]);
-
-  useEffect(() => {
-    const appState = AppState.addEventListener("change", (state) => {
-      if (state === "active") refreshWhenVisible();
-    });
-    const visibilityChanged = () => {
-      if (document.visibilityState === "visible") refreshWhenVisible();
-    };
-    if (Platform.OS === "web")
-      document.addEventListener("visibilitychange", visibilityChanged);
-    return () => {
-      appState.remove();
-      if (Platform.OS === "web")
-        document.removeEventListener("visibilitychange", visibilityChanged);
-    };
-  }, [refreshWhenVisible]);
+  const openAndRefresh = useWorkspaceHandoff(refresh);
 
   const cancelRenewal = async (passId: typeof CustomerPassId.Type) => {
     const outcome = await cancel({ orderId: passId, locale });
@@ -122,13 +90,9 @@ export function UnlimitedAutoRenewalControls({
   };
 
   const openHandoff = async (path: string, localize = true) => {
-    refreshOnReturn.current = true;
     try {
-      const localizedPath = localize ? `/${locale}${path}` : path;
-      const result = await openWebsitePage(localizedPath);
-      if (result.type !== "opened") refreshWhenVisible();
+      await openAndRefresh(path, localize ? locale : undefined);
     } catch {
-      refreshOnReturn.current = false;
       toast.show({
         message: m.passes_renewal_open_failed({}, { locale }),
         tone: "neutral",
@@ -298,7 +262,7 @@ function RenewalCard({
                 size="small"
                 variant="text"
                 onPress={() =>
-                  openWebsitePage(renewal.termsPath).catch(() =>
+                  openWorkspacePage(renewal.termsPath).catch(() =>
                     toast.show({
                       message: m.passes_renewal_open_failed({}, { locale }),
                       tone: "neutral",
@@ -356,7 +320,7 @@ function EnrollmentCard({
             size="small"
             variant="text"
             onPress={() =>
-              openWebsitePage(termsPath).catch(() =>
+              openWorkspacePage(termsPath).catch(() =>
                 toast.show({
                   message: m.passes_renewal_open_failed({}, { locale }),
                   tone: "neutral",
