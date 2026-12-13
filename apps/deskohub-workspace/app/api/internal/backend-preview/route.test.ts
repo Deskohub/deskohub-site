@@ -19,6 +19,7 @@ import {
   previewDatabaseEndpoint,
   previewGenerationHeader,
   previewRuntimeGeneration,
+  previewServiceOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import {
@@ -31,11 +32,30 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { RpcServer } from "effect/rpc";
 
 import {
+  accountBackend,
+  adminApiBackend,
+  administrationBackend,
+  agentToolsBackend,
+  authBackend,
+  avatarBackend,
+  capabilitiesBackend,
+  checkoutBackend,
+  contactBackend,
+  customerApiBackend,
   emailPreferencesBackend,
-  emailPreferencesTransport,
+  galleryBackend,
+  legalBackend,
+  mobileBackend,
+  passesBackend,
+  postOrderInvoiceBackend,
+  protectedReservationReadsBackend,
+  referralsBackend,
+  reservationInviteesBackend,
+  reservationReadsBackend,
+  webMcpBackend,
 } from "@/shared/rpc/workspace-backend-preview.server";
 
-const previewApiOrigin = "https://workspace-api-preview-example.run.app";
+const previewApiOrigin = previewServiceOrigin("api");
 const googleProject = "example-sandbox";
 const branch = "feature/preview-generation";
 const branchTag = previewBackendBranchTag(branch);
@@ -128,7 +148,7 @@ const previewEnv = {
   VERCEL_ENV: "preview",
   WORKSPACE_DEPLOYMENT_STAGE: "preview",
   WORKSPACE_RUNTIME_HOST: "vercel",
-  WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: "rpc",
+  VERCEL_URL: "workspace-immutable-preview.vercel.app",
   WORKSPACE_API_ORIGIN: previewApiOrigin,
   WORKSPACE_GCP_PROJECT_NUMBER: "123456789",
   WORKSPACE_WIF_POOL: "workspace-vercel",
@@ -285,6 +305,11 @@ test("returns 503 when one-click RPC is unavailable", async () => {
 
 test.each([
   { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+  { WORKSPACE_RUNTIME_HOST: "container" },
+  { WORKSPACE_API_ORIGIN: "https://workspace-api-production-example.run.app" },
+  { WORKSPACE_API_ORIGIN: "http://127.0.0.1:8080" },
+  { WORKSPACE_API_ORIGIN: " " },
+  { WORKSPACE_API_ORIGIN: "", WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: "rpc" },
   { DATABASE_URL: "postgres://localhost/workspace" },
 ])("rejects opt-in when the runtime cannot be bound", async (overrides) => {
   const provider = ConfigProvider.fromUnknown({ ...previewEnv, ...overrides });
@@ -299,18 +324,61 @@ test.each([
   });
 });
 
-test("keeps preview local until RPC is explicitly enabled", async () => {
+test("a configured preview binds every RPC adapter to the same generation despite stale local overrides", async () => {
+  const backends = await Effect.all({
+    accountBackend,
+    adminApiBackend,
+    administrationBackend,
+    agentToolsBackend,
+    authBackend,
+    avatarBackend,
+    capabilitiesBackend,
+    checkoutBackend,
+    contactBackend,
+    customerApiBackend,
+    emailPreferencesBackend,
+    galleryBackend,
+    legalBackend,
+    mobileBackend,
+    passesBackend,
+    postOrderInvoiceBackend,
+    protectedReservationReadsBackend,
+    referralsBackend,
+    reservationInviteesBackend,
+    reservationReadsBackend,
+    webMcpBackend,
+  }).pipe(
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromUnknown({
+        ...previewEnv,
+        WORKSPACE_CHECKOUT_TRANSPORT: "local",
+        WORKSPACE_AUTH_TRANSPORT: "local",
+      })
+    ),
+    Effect.runPromise
+  );
+  for (const backend of Object.values(backends)) {
+    expect(backend.transport).toBe("preview-rpc");
+    expect(backend.preview).toEqual({ commitSha, branchTag, generation });
+  }
+  expect(backends.authBackend.publicOrigin).toBe(
+    `https://${previewEnv.VERCEL_URL}`
+  );
+});
+
+test("keeps an unconfigured preview local during migration", async () => {
   const provider = ConfigProvider.fromUnknown({
     VERCEL_ENV: "preview",
     WORKSPACE_DEPLOYMENT_STAGE: "preview",
   });
   const transport = Effect.provideService(
-    emailPreferencesTransport,
+    emailPreferencesBackend,
     ConfigProvider.ConfigProvider,
     provider
   );
 
-  expect(await Effect.runPromise(transport)).toBe("local");
+  expect((await Effect.runPromise(transport)).transport).toBe("local");
 });
 
 test("requires the configured bypass secret in the preview header", async () => {

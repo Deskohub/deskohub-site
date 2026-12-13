@@ -7,10 +7,19 @@ import {
   previewDatabaseEndpoint,
   previewGenerationHeader,
   previewRuntimeGeneration,
+  previewServiceOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import type { BackendUnavailable } from "@deskohub/workspace-rpc";
-import { Config, Data, Duration, Effect, Redacted, Schema } from "effect";
+import {
+  Config,
+  Data,
+  Duration,
+  Effect,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import { selectDeploymentStageSetting } from "@/shared/deployment/deployment-stage-setting";
 
 export class PreviewBackendUnavailable extends Data.TaggedError(
@@ -48,18 +57,34 @@ const runtimeSettings = Config.all({
   ),
 });
 
+// A branch-scoped API origin selects the entire manually deployed generation.
+// A stale per-feature setting must never send a bound preview back to Vercel.
+const selectPreviewTransport = Effect.fnUntraced(function* (
+  settings: Effect.Success<typeof runtimeSettings>
+) {
+  if (settings.VERCEL_ENV !== "preview") return undefined;
+  const origin = yield* Config.option(Config.String("WORKSPACE_API_ORIGIN"));
+  if (Option.isNone(origin)) return undefined;
+  return selectDeploymentStageSetting(settings) === "preview" &&
+    settings.host === "vercel" &&
+    origin.value === previewServiceOrigin("api")
+    ? ("preview-rpc" as const)
+    : ("unclassified-rpc" as const);
+});
+
+export const previewTransport = Effect.flatMap(
+  runtimeSettings,
+  selectPreviewTransport
+);
+
 const resolveTransport = Effect.fnUntraced(function* (name: string) {
-  const transport = yield* transportSetting(name);
-  if (transport === "local") {
-    return transport;
-  }
   const settings = yield* runtimeSettings;
+  const preview = yield* selectPreviewTransport(settings);
+  if (preview !== undefined) return preview;
+  const transport = yield* transportSetting(name);
+  if (transport === "local") return transport;
+  if (settings.VERCEL_ENV === "preview") return "unclassified-rpc";
   const stage = selectDeploymentStageSetting(settings);
-  if (settings.VERCEL_ENV === "preview") {
-    return stage === "preview" && settings.host === "vercel"
-      ? "preview-rpc"
-      : "unclassified-rpc";
-  }
   if (
     (stage === "development" || stage === "production") &&
     (settings.host === "container" || settings.VERCEL_ENV === stage)
@@ -68,10 +93,6 @@ const resolveTransport = Effect.fnUntraced(function* (name: string) {
   }
   return "unclassified-rpc";
 });
-
-export const emailPreferencesTransport = resolveTransport(
-  "WORKSPACE_EMAIL_PREFERENCES_TRANSPORT"
-);
 
 const previewBindingConfig = Config.all({
   commitSha: Config.String("VERCEL_GIT_COMMIT_SHA"),
@@ -131,12 +152,11 @@ const resolveBackend = Effect.fnUntraced(function* (
 });
 
 export const emailPreferencesBackend = resolveBackend(
-  emailPreferencesTransport
+  resolveTransport("WORKSPACE_EMAIL_PREFERENCES_TRANSPORT")
 );
-export const capabilitiesTransport = resolveTransport(
-  "WORKSPACE_CAPABILITIES_TRANSPORT"
+export const capabilitiesBackend = resolveBackend(
+  resolveTransport("WORKSPACE_CAPABILITIES_TRANSPORT")
 );
-export const capabilitiesBackend = resolveBackend(capabilitiesTransport);
 export const accountBackend = resolveBackend(
   resolveTransport("WORKSPACE_ACCOUNT_TRANSPORT")
 );
@@ -217,7 +237,7 @@ export const previewBackendTarget = (
   preview: WorkspacePreviewBinding
 ) => {
   const url = taggedCloudRunOrigin(audience, preview.branchTag);
-  if (url === undefined) {
+  if (audience !== previewServiceOrigin("api") || url === undefined) {
     return failPreviewBackend({ reason: "configuration" });
   }
   const requestHeaders = { [previewGenerationHeader]: preview.generation };
