@@ -12,6 +12,10 @@ import {
   layerWorkspaceRpcProtocol,
   makeWorkspaceRpcClient,
 } from "@deskohub/workspace-rpc";
+import {
+  developmentApiOrigin,
+  developmentApiSecret,
+} from "@deskohub/workspace-rpc/development";
 import { getVercelOidcToken } from "@vercel/oidc";
 import {
   Config,
@@ -70,7 +74,7 @@ const googleIdTokens = shareAcrossRequests(
   GoogleIdToken.Default.pipe(Layer.provide(FetchHttpClient.layer))
 );
 
-export const authenticatedWorkspaceBackend = Effect.gen(function* () {
+const cloudRunBackend = Effect.gen(function* () {
   const { audience, projectNumber, pool, provider, serviceAccount } =
     yield* Effect.mapError(rpcConfig, unavailable);
   const tokens = yield* GoogleIdToken;
@@ -91,6 +95,35 @@ export const authenticatedWorkspaceBackend = Effect.gen(function* () {
       tokens.evict(identity, token),
   };
 }).pipe(Effect.provide(googleIdTokens));
+
+const developmentBackend = Config.all({
+  mode: Config.schema(Schema.Literal("development"), "NODE_ENV"),
+  environment: Config.schema(Schema.Literal("development"), "VERCEL_ENV"),
+  stage: Config.schema(
+    Schema.Literal("development"),
+    "WORKSPACE_DEPLOYMENT_STAGE"
+  ).pipe(Config.withDefault("development")),
+  vercel: Config.schema(Schema.Literal(""), "VERCEL").pipe(
+    Config.withDefault("")
+  ),
+  secret: developmentApiSecret,
+}).pipe(
+  Effect.mapError(unavailable),
+  Effect.map(({ secret }) => ({
+    audience: developmentApiOrigin,
+    authorization: Effect.succeed(secret),
+    invalidateAuthorization: () => Effect.void,
+  }))
+);
+
+export const authenticatedWorkspaceBackend = Config.String(
+  "WORKSPACE_API_ORIGIN"
+).pipe(
+  Effect.mapError(unavailable),
+  Effect.flatMap((origin) =>
+    origin === developmentApiOrigin ? developmentBackend : cloudRunBackend
+  )
+);
 
 const callerFromHeaders = (
   headers: Pick<Headers, "get">,

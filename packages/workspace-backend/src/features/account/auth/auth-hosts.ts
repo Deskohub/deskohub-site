@@ -18,6 +18,7 @@ export type BetterAuthAllowedHostsResult =
   | { readonly kind: "invalid"; readonly message: BetterAuthHostsMessage };
 
 const localDevelopmentHost = "localhost:3000";
+export const localDevelopmentOrigin = `http://${localDevelopmentHost}`;
 
 const toHost = (url: string): string => {
   const withoutProtocol = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
@@ -106,7 +107,7 @@ export const resolveCustomerMcpResource = (
   if (allowedHosts.kind === "invalid") return allowedHosts;
 
   if (environment.vercelEnv === "development") {
-    return { kind: "valid", resource: `http://${localDevelopmentHost}${path}` };
+    return { kind: "valid", resource: `${localDevelopmentOrigin}${path}` };
   }
 
   const resourceUrl =

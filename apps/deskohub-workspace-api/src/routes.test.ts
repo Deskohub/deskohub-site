@@ -318,3 +318,32 @@ test.each([
     }
   }
 );
+
+test("development accepts only authenticated ordinary RPC requests", async () => {
+  const secret = crypto.randomUUID();
+  const server = startRoutes({
+    WORKSPACE_DEPLOYMENT_STAGE: "development",
+    WORKSPACE_LOCAL_API_SECRET: secret,
+  });
+  const request = (preview?: string) => {
+    const message = rpcRequest(preview, workspaceRpcOptions.path);
+    message.headers.set("authorization", `Bearer ${secret}`);
+    return message;
+  };
+  try {
+    const missing = rpcRequest(undefined, workspaceRpcOptions.path);
+    const wrong = request();
+    wrong.headers.set("authorization", `Bearer ${crypto.randomUUID()}`);
+    for (const invalid of [missing, wrong]) {
+      expect((await server.handler(invalid)).status).toBe(401);
+      expect(invalid.bodyUsed).toBe(false);
+    }
+    expect((await server.handler(request(generation))).status).toBe(503);
+    expect((await server.handler(rpcRequest(generation))).status).toBe(404);
+    expect(server.handledMessages).toEqual([]);
+    expect((await server.handler(request())).status).toBe(200);
+    expect(server.handledMessages).toEqual(["dispatched"]);
+  } finally {
+    await server.dispose();
+  }
+});

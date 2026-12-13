@@ -3,7 +3,7 @@ import {
   magicLinkPreviewE2ELogCode,
 } from "@deskohub/workspace-backend/features/account/auth/magic-link-policy";
 import {
-  type AuthorizedMagicLinkLine,
+  emitAuthorizedMagicLinkLine,
   type MagicLinkDeliveryEnvironment,
   type MagicLinkEmailRenderer,
   makeMagicLinkEmailDelivery as makeDelivery,
@@ -25,12 +25,6 @@ export const makeMagicLinkEmailDelivery = (
     WorkspaceEmailLayer,
     emitAuthorizedMagicLinkLine
   );
-
-/** Only the two authorized Vercel or local synthetic bearer channels use this emitter. */
-const emitAuthorizedMagicLinkLine = (line: AuthorizedMagicLinkLine) => {
-  // biome-ignore lint/suspicious/noConsole: Explicitly authorized Preview E2E and local development link delivery channel
-  console.log(JSON.stringify(line));
-};
 
 export const logForwardedPreviewSignInEmail = (email: {
   readonly recipient: string;

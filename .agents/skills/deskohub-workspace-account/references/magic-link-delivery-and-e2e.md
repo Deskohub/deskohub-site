@@ -40,7 +40,7 @@ and `features/account/backend/account-boundary.test.ts` enforces that.
 | Line | Emitted when | Content |
 | --- | --- | --- |
 | `account.magic-link.preview-e2e` | Runtime is Vercel Preview, the recipient matches `delivered+<run-id>-<label>@<EMAIL_TEST_DOMAIN>` exactly, and Console accepted the send | Rendered TEXT body with the link and any sign-in code |
-| `account.magic-link.development` | `VERCEL_ENV` and `NODE_ENV` are both `development` (only `next dev`; Vercel builds run `production`, `bun test` runs `test`) and Console accepted the send | Recipient, bearer URL, and any `signInCode` |
+| `account.magic-link.development` | `VERCEL_ENV` and `NODE_ENV` are both `development` (`next dev` or the loopback Workspace API launcher; Vercel builds run `production`, `bun test` runs `test`) and Console accepted the send | Recipient, bearer URL, and any `signInCode` |
 
 Both lines bypass the Effect/OTel censorship layer on purpose. Links delivered
 through Resend are never printed. Never extend either line to real Preview

@@ -200,6 +200,7 @@
         "$TURBO_ROOT$/{.agents,apps/*,packages/*}/package.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/app.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/.gitignore",
         "$TURBO_ROOT$/{apps,packages}/*/.gitignore",
         "!$TURBO_ROOT$/**/node_modules/**"
@@ -235,6 +236,7 @@
         "$TURBO_ROOT$/{.agents,apps/*,packages/*}/package.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/app.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/.gitignore",
         "$TURBO_ROOT$/{apps,packages}/*/.gitignore",
         "!$TURBO_ROOT$/**/node_modules/**"
@@ -270,6 +272,7 @@
         "$TURBO_ROOT$/{.agents,apps/*,packages/*}/package.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/app.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/.gitignore",
         "$TURBO_ROOT$/{apps,packages}/*/.gitignore",
         "!$TURBO_ROOT$/**/node_modules/**"
@@ -305,6 +308,7 @@
         "$TURBO_ROOT$/{.agents,apps/*,packages/*}/package.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/app.json",
         "$TURBO_ROOT$/apps/deskohub-mobile/public/**",
+        "$TURBO_ROOT$/apps/deskohub-workspace-api/start-local.sh",
         "$TURBO_ROOT$/.gitignore",
         "$TURBO_ROOT$/{apps,packages}/*/.gitignore",
         "!$TURBO_ROOT$/**/node_modules/**"

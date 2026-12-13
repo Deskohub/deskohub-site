@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./development": "./src/development.ts",
     "./mobile": "./src/mobile.ts",
     "./gallery": "./src/gallery.ts",
     "./web-mcp": "./src/web-mcp.ts",

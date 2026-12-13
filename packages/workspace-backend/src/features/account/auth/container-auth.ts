@@ -1,4 +1,5 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
+import { deploymentStageSchema } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import {
   authGatewayPasskeyGateHeader,
@@ -31,6 +32,7 @@ import { containerAccountDeletion } from "../backend/container-account-deletion"
 import { CustomerAccountDeletionService } from "../backend/customer-account-deletion";
 import {
   type BetterAuthHostEnvironment,
+  localDevelopmentOrigin,
   resolveBetterAuthAllowedHosts,
   resolveCustomerMcpResource,
   resolvePasskeyRelyingParty,
@@ -100,16 +102,24 @@ const authConfigurationInvalid = () => new ContainerAuthConfigurationInvalid();
 export const ContainerAuthLive = Layer.effectContext(
   Effect.gen(function* () {
     const configuredOrigin = yield* Config.option(
-      Config.schema(httpsOrigin, "WORKSPACE_PUBLIC_ORIGIN")
+      Config.String("WORKSPACE_PUBLIC_ORIGIN")
     );
     if (Option.isNone(configuredOrigin)) {
       return Context.make(ContainerAuthGateway, null);
     }
-    const publicOrigin = configuredOrigin.value;
     const stage = yield* Config.schema(
-      Schema.Literals(["preview", "production"]),
+      deploymentStageSchema,
       "WORKSPACE_DEPLOYMENT_STAGE"
     );
+    const publicOrigin = yield* Schema.decodeUnknownEffect(
+      stage === "development"
+        ? Schema.Literal(localDevelopmentOrigin)
+        : httpsOrigin
+    )(configuredOrigin.value).pipe(Effect.mapError(authConfigurationInvalid));
+    if (stage === "development") {
+      yield* Config.schema(Schema.Literal("development"), "NODE_ENV");
+      yield* Config.schema(Schema.Literal("development"), "VERCEL_ENV");
+    }
     const customerFacingHost = workspaceSiteConstants.brand.domain;
     const hosts: BetterAuthHostEnvironment = {
       vercelEnv: stage,
@@ -172,12 +182,12 @@ export const ContainerAuthLive = Layer.effectContext(
       }),
       secrets: secrets.secrets,
       allowedHosts:
-        stage === "preview" ? [new URL(publicOrigin).host] : allowed.hosts,
+        stage === "production" ? allowed.hosts : [new URL(publicOrigin).host],
       publicOrigin,
       nativeAppLinkOrigin: `https://${customerFacingHost}`,
       passkeyRelyingParty: passkey.relyingParty,
       customerMcpResource: mcp.resource,
-      httpsOnly: true,
+      httpsOnly: stage !== "development",
       reviewAccountCredentials: reviewAccounts ?? [],
       sendMagicLink: containerSendMagicLink(database, runEffect, stage),
       runEffect,

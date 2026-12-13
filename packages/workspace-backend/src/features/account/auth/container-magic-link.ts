@@ -27,6 +27,7 @@ import ukUA from "@deskohub/i18n/messages/workspace-auth/uk-UA.json" with {
 import viVN from "@deskohub/i18n/messages/workspace-auth/vi-VN.json" with {
   type: "json",
 };
+import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Config, Effect, Layer, Match, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -36,6 +37,7 @@ import { lookupMagicLinkDeliveryLocale } from "./customer-locale-preference";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
 import type { RunAuthEffect } from "./run-auth-effect";
 import {
+  emitAuthorizedMagicLinkLine,
   type MagicLinkDeliveryRequest,
   makeMagicLinkEmailDelivery,
   workspaceDefaultFromAddress,
@@ -120,13 +122,18 @@ const emailLayer = (production: boolean) =>
 export const containerSendMagicLink = (
   database: WorkspaceDatabase["Service"],
   runEffect: RunAuthEffect,
-  stage: "preview" | "production"
+  stage: DeploymentStage
 ): MagicLinkSendFunction => {
   const delivery = makeMagicLinkEmailDelivery(
     renderMagicLinkEmail,
-    { isVercelPreview: stage === "preview", isLocalDevelopment: false },
+    {
+      isVercelPreview: stage === "preview",
+      isLocalDevelopment: stage === "development",
+    },
     emailLayer(stage === "production"),
-    reportPreviewAuthDelivery
+    stage === "development"
+      ? emitAuthorizedMagicLinkLine
+      : reportPreviewAuthDelivery
   );
   return (data) =>
     runEffect("account.magic-link.deliver", { boundary: "task" })(
