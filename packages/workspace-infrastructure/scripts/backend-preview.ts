@@ -24,8 +24,11 @@ import {
 } from "../src/preview/preview-deployment";
 import {
   PreviewCandidate,
+  PreviewDotyposVariable,
+  PreviewGoogleCalendarVariable,
   type PreviewRole,
   PreviewTarget,
+  PreviewWorkerProviderInputs,
   previewDatabaseSecret,
   previewImageRepository,
   previewProject,
@@ -145,6 +148,50 @@ export const checkPilotHead = async (
   ) {
     throw new Error("Pilot pull request moved or changed state");
   }
+};
+
+const providerVersions = (
+  env: NodeJS.ProcessEnv,
+  variables: readonly string[]
+) =>
+  Object.fromEntries(
+    variables.map((name) => [name, env[`PREVIEW_${name}_VERSION`] || undefined])
+  );
+
+/**
+ * Worker provider configuration is a separate protected opt-in. Existing
+ * API-only and cache pilots keep providers off even with Dotypos versions set.
+ */
+export const previewWorkerProviderSettings = (env: NodeJS.ProcessEnv) => {
+  const optIn = env.PREVIEW_WORKER_PROVIDERS || undefined;
+  const googleCalendarVersions = providerVersions(
+    env,
+    PreviewGoogleCalendarVariable.literals
+  );
+  if (optIn === undefined) {
+    if (Object.values(googleCalendarVersions).some(Boolean)) {
+      throw new Error(
+        "Preview Google Calendar versions require the worker provider opt-in"
+      );
+    }
+    return undefined;
+  }
+  if (optIn !== "enabled") {
+    throw new Error("Invalid preview worker provider opt-in");
+  }
+  parse(
+    PreviewWorkerProviderInputs,
+    "Preview worker providers require every Google Calendar and Dotypos version, a signing version and both worker invokers"
+  )({
+    googleCalendarVersions,
+    signingVersion: env.PREVIEW_SIGNING_SECRET_VERSION,
+    dotyposVersions: providerVersions(env, PreviewDotyposVariable.literals),
+    workerInvokers: {
+      tasks: env.PREVIEW_TASKS_INVOKER_EMAIL,
+      scheduler: env.PREVIEW_SCHEDULER_INVOKER_EMAIL,
+    },
+  });
+  return { googleCalendarVersions };
 };
 
 const cloudRunRead = async (path: string) => {
@@ -390,20 +437,11 @@ const deploy = async (pilot: Pilot) => {
     CLOUDINARY_API_SECRET:
       process.env.PREVIEW_CLOUDINARY_API_SECRET_VERSION || undefined,
   };
-  const dotyposVersions = {
-    DOTYPOS_API_URL: process.env.PREVIEW_DOTYPOS_API_URL_VERSION || undefined,
-    DOTYPOS_BRANCH_ID:
-      process.env.PREVIEW_DOTYPOS_BRANCH_ID_VERSION || undefined,
-    DOTYPOS_CLIENT_ID:
-      process.env.PREVIEW_DOTYPOS_CLIENT_ID_VERSION || undefined,
-    DOTYPOS_CLIENT_SECRET:
-      process.env.PREVIEW_DOTYPOS_CLIENT_SECRET_VERSION || undefined,
-    DOTYPOS_CLOUD_ID: process.env.PREVIEW_DOTYPOS_CLOUD_ID_VERSION || undefined,
-    DOTYPOS_EMPLOYEE_ID:
-      process.env.PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION || undefined,
-    DOTYPOS_REFRESH_TOKEN:
-      process.env.PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION || undefined,
-  };
+  const dotyposVersions = providerVersions(
+    process.env,
+    PreviewDotyposVariable.literals
+  );
+  const workerProviders = previewWorkerProviderSettings(process.env);
   const optionalSettings: {
     workerInvokers?: {
       tasks: string | undefined;
@@ -420,6 +458,7 @@ const deploy = async (pilot: Pilot) => {
     sealedStateKeysVersion?: string;
     cloudinaryVersions?: typeof cloudinaryVersions;
     dotyposVersions?: typeof dotyposVersions;
+    workerProviders?: typeof workerProviders;
     accountingSnapshotKey?: {
       keyId: string | undefined;
       version: string | undefined;
@@ -457,6 +496,9 @@ const deploy = async (pilot: Pilot) => {
   }
   if (Object.values(dotyposVersions).some(Boolean)) {
     optionalSettings.dotyposVersions = dotyposVersions;
+  }
+  if (workerProviders) {
+    optionalSettings.workerProviders = workerProviders;
   }
   const accountingSnapshotKey = {
     keyId: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
@@ -534,6 +576,10 @@ const cleanup = async (pilot: Pilot) => {
 
 const main = async () => {
   const mode = process.argv[2];
+  if (mode === "check-worker-providers") {
+    previewWorkerProviderSettings(process.env);
+    return;
+  }
   if (mode === "seed" && process.env.GITHUB_ACTIONS !== "true") {
     if (!canResumePreviewSeed(await readSnapshot())) {
       throw new Error(

@@ -150,6 +150,11 @@ jobs:
       PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_DOTYPOS_EMPLOYEE_ID_VERSION }}
       PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION }}
       PREVIEW_CAPABILITY_SIGNING_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_CAPABILITY_SIGNING_VERSION }}
+      PREVIEW_WORKER_PROVIDERS: ${{ vars.WORKSPACE_BACKEND_PREVIEW_WORKER_PROVIDERS }}
+      PREVIEW_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION }}
+      PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION }}
+      PREVIEW_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION }}
+      PREVIEW_GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID_VERSION }}
       GOOGLE_PROJECT_ID: deskohub-workspace-sandbox
     steps:
       - name: Check out only the reviewed deploy code
@@ -205,6 +210,9 @@ jobs:
           bun-sha256: bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
       - name: Install dependencies from the reviewed lockfile
         run: bun install --frozen-lockfile --ignore-scripts
+      - name: Validate manual worker provider settings before acquiring the lease
+        if: inputs.operation == 'deploy'
+        run: bun packages/workspace-infrastructure/scripts/backend-preview.ts check-worker-providers
       - name: Acquire the Workspace preview branch lease
         id: lease
         uses: ./.github/actions/workspace-e2e-allocation

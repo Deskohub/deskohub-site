@@ -15,6 +15,7 @@ import {
   previewPilot,
   previewPilotLabel,
   previewProject,
+  previewProviderSecrets,
   previewRegion,
   previewRevision,
   previewSeedRevision,
@@ -208,6 +209,19 @@ const secretBindingMatches = (
     : reference?.secret === secret && reference.version === version;
 };
 
+// The API keeps its own public origin; workers carry one only with providers.
+const matchesPreviewProviders = (
+  role: PreviewRole,
+  service: PreviewServiceReadback,
+  target: Candidate
+) =>
+  (role === "api" ||
+    environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
+      (target.workerProviders ? target.publicOrigin : undefined)) &&
+  previewProviderSecrets(role, target).every(([name, secret, version]) =>
+    secretBindingMatches(service, name, secret, version)
+  );
+
 const matchesPreviewWorkerSettings = (
   role: PreviewRole,
   service: PreviewServiceReadback,
@@ -237,7 +251,8 @@ const matchesPreviewWorkerSettings = (
       "VERCEL_AUTOMATION_BYPASS_SECRET",
       previewCacheBypassSecret,
       callback?.bypassVersion
-    )
+    ) &&
+    matchesPreviewProviders(role, service, target)
   );
 };
 

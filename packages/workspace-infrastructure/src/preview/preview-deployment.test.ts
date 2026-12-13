@@ -912,3 +912,201 @@ test("retries cannot silently drop worker identities or leave scheduler settings
     "destination"
   );
 });
+
+const googleCalendarVersions = {
+  GOOGLE_CALENDAR_PRIVATE_KEY: "21",
+  GOOGLE_CALENDAR_SALES_ID: "22",
+  GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: "23",
+  GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "24",
+};
+const providerTarget: PreviewTarget = {
+  ...b,
+  dotyposVersions,
+  workerInvokers,
+  workerProviders: { googleCalendarVersions },
+};
+const secret = (name: string, secretId: string, version: string) => ({
+  name,
+  valueSource: { secretKeyRef: { secret: secretId, version } },
+});
+const secretName = (name: string) =>
+  `workspace-backend-preview-${name.toLowerCase().replaceAll("_", "-")}`;
+const providerBindings = (service: PreviewServiceReadback) =>
+  service.template?.containers[0]?.env?.filter(
+    ({ name }) =>
+      name === "BETTER_AUTH_SECRETS" ||
+      name === "WORKSPACE_PUBLIC_ORIGIN" ||
+      name.startsWith("DOTYPOS_") ||
+      name.startsWith("GOOGLE_CALENDAR_")
+  );
+const withEnvironment = (
+  service: PreviewServiceReadback,
+  change: (
+    env: NonNullable<
+      NonNullable<
+        PreviewServiceReadback["template"]
+      >["containers"][number]["env"]
+    >
+  ) => NonNullable<
+    NonNullable<PreviewServiceReadback["template"]>["containers"][number]["env"]
+  >
+): PreviewServiceReadback => ({
+  ...service,
+  template: {
+    ...service.template,
+    containers: [
+      {
+        image: providerTarget.image,
+        env: change(service.template?.containers[0]?.env ?? []),
+      },
+    ],
+  },
+});
+
+test("worker providers require an explicit complete opt-in with paired invokers and pinned Dotypos", () => {
+  for (const schema of [PreviewCandidate, PreviewTarget]) {
+    const valid = Schema.is(schema);
+    expect(valid(providerTarget)).toBe(true);
+    const { workerInvokers: _invokers, ...withoutInvokers } = providerTarget;
+    const { dotyposVersions: _dotypos, ...withoutDotypos } = providerTarget;
+    for (const invalid of [
+      withoutInvokers,
+      withoutDotypos,
+      { ...withoutInvokers, cacheInvalidation: cacheTarget.cacheInvalidation },
+      {
+        ...providerTarget,
+        workerProviders: {
+          googleCalendarVersions: { GOOGLE_CALENDAR_PRIVATE_KEY: "21" },
+        },
+      },
+      {
+        ...providerTarget,
+        workerProviders: {
+          googleCalendarVersions: {
+            ...googleCalendarVersions,
+            GOOGLE_CALENDAR_SALES_ID: "latest",
+          },
+        },
+      },
+      { ...providerTarget, workerProviders: {} },
+    ]) {
+      expect(valid(invalid)).toBe(false);
+    }
+  }
+});
+
+test("existing API-only, cache and manual worker pilots keep providers off the workers", () => {
+  for (const target of [
+    { ...b, dotyposVersions },
+    { ...cacheTarget, dotyposVersions },
+    { ...b, dotyposVersions, workerInvokers },
+  ]) {
+    for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+      const service = readback(role, target);
+      expect(providerBindings(service)).toEqual([]);
+      verifyPreviewRouting(role, service, target);
+    }
+    expect(
+      providerBindings(readback("api", target))?.some(({ name }) =>
+        name.startsWith("GOOGLE_CALENDAR_")
+      )
+    ).toBe(false);
+  }
+  expect(previewWorkerTag(providerTarget)).not.toBe(
+    previewWorkerTag({ ...b, dotyposVersions, workerInvokers })
+  );
+});
+
+test("worker providers pin signing, public origin, Dotypos and dedicated calendar versions on workers only", () => {
+  for (const role of previewRoles) {
+    const service = readback(role, providerTarget);
+    const bindings = providerBindings(service) ?? [];
+    const calendar = bindings.filter(({ name }) =>
+      name.startsWith("GOOGLE_CALENDAR_")
+    );
+    if (role === "api") {
+      expect(calendar).toEqual([]);
+    } else {
+      expect(bindings).toEqual([
+        { name: "WORKSPACE_PUBLIC_ORIGIN", value: providerTarget.publicOrigin },
+        secret(
+          "BETTER_AUTH_SECRETS",
+          "workspace-backend-preview-signing",
+          providerTarget.signingVersion
+        ),
+        ...Object.entries(dotyposVersions).map(([name, version]) =>
+          secret(name, secretName(name), version)
+        ),
+        ...Object.entries(googleCalendarVersions).map(([name, version]) =>
+          secret(name, secretName(name), version)
+        ),
+      ]);
+    }
+    verifyPreviewRouting(role, service, providerTarget);
+  }
+  expect(
+    versionFromAppliedCandidate(snapshot(providerTarget), providerTarget)
+  ).toBe(providerTarget.databaseVersion);
+});
+
+test("worker provider retries and readback reject version, origin and role drift", () => {
+  const rotated = {
+    ...providerTarget,
+    workerProviders: {
+      googleCalendarVersions: {
+        ...googleCalendarVersions,
+        GOOGLE_CALENDAR_PRIVATE_KEY: "25",
+      },
+    },
+  };
+  const { workerProviders: _providers, ...dropped } = providerTarget;
+  for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+    const applied = new Map([[role, readback(role, providerTarget)]]);
+    for (const retry of [rotated, dropped]) {
+      expect(() => versionFromAppliedCandidate(applied, retry)).toThrow(
+        "different backend candidate"
+      );
+    }
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([[role, readback(role, dropped)]]),
+        providerTarget
+      )
+    ).toThrow("different backend candidate");
+    const service = readback(role, providerTarget);
+    for (const drift of [
+      withEnvironment(service, (env) =>
+        env.filter(({ name }) => name !== "GOOGLE_CALENDAR_SALES_ID")
+      ),
+      withEnvironment(service, (env) =>
+        env.map((item) =>
+          item.name === "DOTYPOS_REFRESH_TOKEN"
+            ? secret(item.name, secretName(item.name), "99")
+            : item
+        )
+      ),
+      withEnvironment(service, (env) =>
+        env.map((item) =>
+          item.name === "WORKSPACE_PUBLIC_ORIGIN"
+            ? { name: item.name, value: a.publicOrigin }
+            : item
+        )
+      ),
+    ]) {
+      expect(() => verifyPreviewRouting(role, drift, providerTarget)).toThrow(
+        "destination"
+      );
+    }
+  }
+  const api = withEnvironment(readback("api", providerTarget), (env) => [
+    ...env,
+    secret(
+      "GOOGLE_CALENDAR_PRIVATE_KEY",
+      secretName("GOOGLE_CALENDAR_PRIVATE_KEY"),
+      "21"
+    ),
+  ]);
+  expect(() => verifyPreviewRouting("api", api, providerTarget)).toThrow(
+    "destination"
+  );
+});
