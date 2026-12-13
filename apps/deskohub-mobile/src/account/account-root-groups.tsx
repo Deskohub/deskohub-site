@@ -3,6 +3,7 @@ import { Match } from "effect";
 import { useRouter } from "expo-router";
 import Bot from "lucide-react-native/icons/bot";
 import Building from "lucide-react-native/icons/building";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import CreditCard from "lucide-react-native/icons/credit-card";
 import FileText from "lucide-react-native/icons/file-text";
 import Gift from "lucide-react-native/icons/gift";
@@ -12,16 +13,20 @@ import Shield from "lucide-react-native/icons/shield";
 import Ticket from "lucide-react-native/icons/ticket";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import User from "lucide-react-native/icons/user";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
+import { emailWithBreak } from "../ui/email-with-break";
 import { Icon, type IconComponent } from "../ui/icon";
 import { ListGroup, ListRow, SectionHeader } from "../ui/list";
+import { Skeleton, SkeletonRow } from "../ui/skeleton";
 import { Text } from "../ui/text";
-import { color, space } from "../ui/tokens";
+import { color, radius, space } from "../ui/tokens";
+import { useViewport } from "../ui/viewport";
+import { AccountAvatar } from "./account-avatar";
 import {
   type AccountDetailSection,
   accountSectionHref,
@@ -30,6 +35,7 @@ import type { AccountSectionMenu } from "./account-root";
 import type {
   AccountGroup,
   AccountGroupHeading,
+  AccountIdentity,
   AccountRowSection,
   AccountRowSubtitle,
 } from "./account-root-model";
@@ -66,11 +72,136 @@ const rowLabel = (section: AccountRowSection, locale: AppLocale) =>
 
 const headingLabel = (heading: AccountGroupHeading, locale: AppLocale) =>
   ({
-    "your-account": m.account_group_your_account,
-    rewards: m.account_group_rewards,
-    privacy: m.account_group_privacy,
-    danger: m.account_group_danger,
+    billing: m.account_group_billing,
+    preferences: m.account_group_preferences,
+    membership: m.account_group_membership,
+    access: m.account_group_access,
   })[heading]({}, { locale });
+
+/** The linked profile card at the top of the Account overview. */
+export function AccountProfileCard({
+  identity,
+  destination,
+  menu,
+}: {
+  readonly identity: AccountIdentity;
+  readonly destination: "complete" | "profile" | undefined;
+  readonly menu?: AccountSectionMenu;
+}) {
+  const locale = useAppLocale();
+  const router = useRouter();
+  const { activeSection, openSection } = menu ?? {};
+  const noProfile = destination === "complete";
+  const name = noProfile
+    ? m.account_identity_no_profile({}, { locale })
+    : identity.name;
+  const identityContent = (
+    <>
+      <AccountAvatar
+        tone="on-paper"
+        {...(identity.initials !== undefined && {
+          initials: identity.initials,
+        })}
+        {...(identity.photoUrl !== undefined && {
+          photoUrl: identity.photoUrl,
+        })}
+      />
+      <View style={styles.profileText}>
+        {name !== undefined && name !== "" && (
+          <Text variant="dialogTitle" role="heading" aria-level={2}>
+            {name}
+          </Text>
+        )}
+        <Text variant="bodySmall" style={styles.profileEmail}>
+          {emailWithBreak(identity.email)}
+        </Text>
+      </View>
+    </>
+  );
+  if (!destination)
+    return (
+      <Card padding="none">
+        <View style={styles.profileCard}>{identityContent}</View>
+      </Card>
+    );
+  return (
+    <Card padding="none">
+      <Pressable
+        role="link"
+        aria-label={
+          noProfile
+            ? m.account_gate_profile_title({}, { locale })
+            : m.account_section_profile({}, { locale })
+        }
+        aria-current={activeSection === "profile" ? "page" : undefined}
+        onPress={() => {
+          if (noProfile) router.push(accountSectionHref.complete);
+          else if (menu !== undefined) openSection?.("profile");
+          else router.push(accountSectionHref.profile);
+        }}
+        style={({ pressed }) => [
+          styles.profileCard,
+          activeSection === "profile" && styles.activeProfile,
+          pressed && styles.pressed,
+        ]}
+      >
+        {identityContent}
+        <Icon icon={ChevronRight} size={22} color={color.action} />
+      </Pressable>
+    </Card>
+  );
+}
+
+/** The profile card's loading shape, used with the same account skeleton pulse. */
+export function AccountProfileSkeleton() {
+  return (
+    <Card padding="none">
+      <View aria-hidden style={styles.profileCard}>
+        <Skeleton width={56} height={56} radius={28} />
+        <View style={styles.profileText}>
+          <Skeleton width="58%" height={17} radius={7} />
+          <Skeleton width="72%" height={12} radius={6} />
+        </View>
+        <Skeleton width={20} height={20} radius={10} />
+      </View>
+    </Card>
+  );
+}
+
+/** Skeleton cards mirror the overview's category layout at the current width. */
+export function AccountRootSkeleton({
+  menu,
+}: {
+  readonly menu?: AccountSectionMenu;
+}) {
+  const { availableWidth, fontScale } = useViewport();
+  const twoColumns =
+    menu === undefined && availableWidth >= 700 && fontScale < 1.3;
+  const placeholders = [
+    { key: "billing", rows: ["invoice", "details"] },
+    { key: "preferences", rows: ["language", "privacy"] },
+    { key: "membership", rows: ["passes", "invites"] },
+    { key: "access", rows: ["security", "assistants"] },
+  ] as const;
+  return (
+    <View aria-hidden style={[styles.groups, twoColumns && styles.twoColumns]}>
+      {placeholders.map(({ key, rows }) => (
+        <View key={key} style={twoColumns ? styles.columnGroup : undefined}>
+          <Skeleton
+            width={key === "membership" ? "68%" : "43%"}
+            height={18}
+            radius={7}
+          />
+          <ListGroup>
+            {rows.map((row) => (
+              <SkeletonRow key={row} />
+            ))}
+          </ListGroup>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 /** A row's second line, worded for the locale. */
 export const accountRowSubtitleText = (
@@ -135,12 +266,18 @@ export function AccountRootGroups({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
+  const { availableWidth, fontScale } = useViewport();
+  const twoColumns =
+    menu === undefined && availableWidth >= 700 && fontScale < 1.3;
   return (
-    <View>
+    <View style={[styles.groups, twoColumns && styles.twoColumns]}>
       {groups.map((group) => (
-        <View key={group.heading ?? "first"}>
+        <View
+          key={group.heading ?? "first"}
+          style={twoColumns ? styles.columnGroup : undefined}
+        >
           {group.heading !== undefined && (
-            <SectionHeader title={headingLabel(group.heading, locale)} />
+            <SectionHeader title={headingLabel(group.heading, locale)} first />
           )}
           <ListGroup>
             {group.rows.map(({ section, subtitle }) => (
@@ -201,6 +338,27 @@ export function ProfileCompletionCard() {
 }
 
 const styles = StyleSheet.create({
+  groups: { gap: space.xl },
+  twoColumns: {
+    columnGap: space.lg,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    rowGap: space.xl,
+  },
+  columnGroup: { width: "48%" },
+  profileCard: {
+    alignItems: "center",
+    borderRadius: radius.card,
+    flexDirection: "row",
+    gap: space.md,
+    minHeight: 88,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+  },
+  activeProfile: { backgroundColor: color.actionTint },
+  pressed: { backgroundColor: color.pressed },
+  profileText: { flex: 1, gap: space.xxs, minWidth: 0 },
+  profileEmail: { color: color.ink3 },
   card: { gap: space.md },
   titleLine: { alignItems: "center", flexDirection: "row", gap: space.md },
   title: { flex: 1 },

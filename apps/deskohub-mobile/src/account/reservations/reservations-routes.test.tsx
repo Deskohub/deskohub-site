@@ -250,21 +250,20 @@ test.each(["loading", "failed", "gated"] as const)(
   }
 );
 
-test("the past list stays expanded while opening one of its bookings", async () => {
+test("History stays expanded while opening one of its bookings", async () => {
   const screen = await fixture("four-past");
   const bookings = () => pressables('[data-pressable][role="link"]');
   try {
     activeRoute = <ReservationsRoute />;
     await screen.render(1024, <ReservationsLayout />);
-    expect(bookings()).toHaveLength(2);
-    expect(root.container().querySelector("[aria-current]")).toBeNull();
-    const label = m.reservations_show_all_past({}, { locale: "en-US" });
-    const showAll = Array.from(pressables()).find(
-      (button) => button.textContent === label
+    const historyLabel = m.reservations_filter_history({}, { locale: "en-US" });
+    const history = Array.from(pressables('[data-pressable][role="tab"]')).find(
+      (tab) => tab.textContent === historyLabel
     );
-    if (showAll === undefined) throw new Error("Expected past list expansion");
-    await act(async () => showAll.click());
+    if (history === undefined) throw new Error("Expected History tab");
+    await act(async () => history.click());
     expect(bookings()).toHaveLength(4);
+    expect(root.container().querySelector("[aria-current]")).toBeNull();
     const fourth = screen.workspace.data.history.past[3]?.orderId;
     const third = screen.workspace.data.history.past[2]?.orderId;
     if (fourth === undefined || third === undefined)

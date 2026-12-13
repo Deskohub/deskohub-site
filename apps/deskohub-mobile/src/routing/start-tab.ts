@@ -7,17 +7,17 @@ import {
 import { customerDataRuntime } from "../customer-api/customer-data-runtime";
 
 /** The tabs the app can open on. */
-export type StartTab = "reservations" | "book";
+export type StartTab = "today" | "book";
 
 /** Where each start tab lives. */
 export const startTabHref = {
-  reservations: "/reservations",
+  today: "/today",
   book: "/book",
 } as const satisfies Record<StartTab, string>;
 
 /**
  * The tab the app opens on (and system back returns to before leaving):
- * Reservations when a reservation is coming up or under way, otherwise
+ * Today when a reservation is coming up or under way, otherwise
  * Book. A cancelled booking isn't coming up.
  */
 export const startTabOf = (list: Option.Option<ReservationsList>): StartTab =>
@@ -26,7 +26,7 @@ export const startTabOf = (list: Option.Option<ReservationsList>): StartTab =>
       (reservation) => reservation.status !== "cancelled"
     )
   )
-    ? "reservations"
+    ? "today"
     : "book";
 
 /**

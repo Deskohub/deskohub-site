@@ -10,6 +10,7 @@ import { upperFirst } from "../../i18n/sentence-case";
 import { Icon, type IconComponent } from "../../ui/icon";
 import { useLiveRegionAnnouncement } from "../../ui/live-announcement";
 import { shrinkToFitLine } from "../../ui/shrink-to-fit";
+import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import {
   color,
@@ -23,8 +24,11 @@ import {
 import type { DateChoice } from "../selection/booking-selection";
 import {
   addMonthsToMonth,
+  monthOf,
+  monthWeeks,
   type PragueDate,
   type PragueMonth,
+  pragueToday,
 } from "../selection/prague-date";
 import {
   type CalendarDay,
@@ -372,6 +376,52 @@ function PageButton({
   );
 }
 
+/** Use the same weeks, gutters and row heights as the live calendar. */
+export function MonthCalendarSkeleton({
+  label,
+  date,
+}: {
+  readonly label: string;
+  readonly date?: PragueDate | undefined;
+}) {
+  const weeks = monthWeeks(monthOf(date ?? pragueToday(new Date())));
+  return (
+    <SkeletonGroup label={label}>
+      <View style={styles.calendar}>
+        <View style={styles.header}>
+          <Skeleton width={28} height={28} />
+          <Skeleton width="44%" height={18} />
+          <Skeleton width={28} height={28} />
+        </View>
+        <View style={styles.week}>
+          {["mo", "tu", "we", "th", "fr", "sa", "su"].map((day) => (
+            <View key={day} style={styles.weekdayPlaceholder}>
+              <Skeleton width="55%" height={12} />
+            </View>
+          ))}
+        </View>
+        {weeks.map((week) => (
+          <View
+            key={week.flatMap((day) => Option.toArray(day))[0]}
+            style={styles.week}
+          >
+            {week.map((day, index) => (
+              <View
+                key={Option.getOrElse(day, () => String(index))}
+                style={styles.cell}
+              >
+                {Option.isSome(day) && (
+                  <Skeleton width="78%" height={32} radius={16} />
+                )}
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+    </SkeletonGroup>
+  );
+}
+
 const discSize = 40;
 
 const styles = StyleSheet.create({
@@ -399,6 +449,11 @@ const styles = StyleSheet.create({
     height: touchTarget,
     justifyContent: "center",
     width: touchTarget,
+  },
+  weekdayPlaceholder: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: space.sm,
   },
   week: { flexDirection: "row" },
   weekday: {

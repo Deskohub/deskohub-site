@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
 import {
   Children,
   isValidElement,
@@ -6,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { StyleSheet } from "react-native";
+import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/controls";
 import { AssistantConnectionRow } from "./assistant-connection-row";
 import type { AssistantRow } from "./connected-assistants";
@@ -66,12 +68,16 @@ describe("AssistantConnectionRow", () => {
     );
   });
 
-  test("lists one item per granted scope, plus the administrator marker", () => {
+  test("lists granted scopes and puts administrator access in a shield badge", () => {
     const items = (shown: AssistantRow) =>
       findAll(render(shown), (element) => element.props.role === "listitem");
 
     expect(items(row())).toHaveLength(2);
-    expect(items(row({ administration: true }))).toHaveLength(3);
+    expect(items(row({ administration: true }))).toHaveLength(2);
+    const admin = render(row({ administration: true }));
+    expect(admin.props.badge.type).toBe(Badge);
+    expect(admin.props.badge.props.tone).toBe("danger");
+    expect(admin.props.badge.props.icon).toBe(ShieldCheck);
   });
 
   test("the scope list is a labelled list", () => {

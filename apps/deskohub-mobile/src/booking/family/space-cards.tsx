@@ -1,498 +1,752 @@
+import { formatDisjunctiveList } from "@deskohub/i18n";
 import type {
-  CustomerReservationFamily,
+  CustomerBookableCoworkTier,
+  CustomerBookableDates,
   CustomerTeamTableOfferings,
 } from "@deskohub/workspace-customer-api";
-import { Option } from "effect";
+import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
+import { Icon } from "../../ui/icon";
+import { SectionHeader } from "../../ui/list";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
-import { brandText, color, radius, shadow, space } from "../../ui/tokens";
+import { color, radius, shadow, space, touchTarget } from "../../ui/tokens";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
-import type { BookingFamily } from "../selection/booking-selection";
+import { bookingAvailabilityAtom } from "../data/booking-queries";
+import type { DateChoice } from "../selection/booking-selection";
+import { coworkDayQuery } from "../selection/cowork-selection";
+import { addDays, type PragueDate } from "../selection/prague-date";
+import { MonthCalendar } from "../ui/month-calendar";
+import { formatShortPragueDate } from "../ui/prague-date-format";
 import { SpaceIllustration } from "../ui/space-illustration";
-import { familyTitle } from "./booking-family-copy";
+import { advertisedPriceOn } from "./advertised-price";
+import { PhysicalTableIcon } from "./cowork-team-table-cta";
+import { tierArtwork } from "./cowork-tier-cards";
 import {
   type SpaceCard,
-  type SpaceFacts,
-  type SpaceRow,
-  type SpaceUnit,
-  spaceColumnsFit,
-  spaceRows,
+  spaceCardIncludesDate,
+  spaceCardIsSoldOut,
 } from "./space-chooser";
 import {
   teamTableCapacities,
-  teamTableCapacityLabel,
-  teamTableRateLines,
+  teamTableOfferSummary,
 } from "./team-table-offerings";
 
-/** The board's picture heights: a half-width and a full-width card. */
-const pictureHeight = { half: 104, full: 148 } as const;
-/** A half card's text inset on each side. */
-const halfPadding = 10;
-/** The loaded cards and the skeleton use the same width and text budget. */
-const useSpaceGrid = () => {
-  const { width, availableWidth, fontScale, isWide, isExpanded } =
-    useViewport();
-  const contentWidth = isWide
-    ? Math.min(availableWidth - 2 * wideGutter, contentColumnWidth.wide)
-    : Math.min(width - 2 * space.gutter, contentColumnWidth.form);
-  const padding = isWide ? space.lg : halfPadding;
-  const gap = isWide ? space.lg : space.md;
-  const geometry = {
-    contentWidth,
-    fontScale,
-    gap,
-    padding,
-    minimumTextWidth: isWide ? 176 : undefined,
-  };
-  const pair = spaceColumnsFit({ columns: 2, ...geometry });
-  const expanded = isExpanded && spaceColumnsFit({ columns: 3, ...geometry });
-  return { isWide, pair, expanded };
-};
+const availableOn = (range: CustomerBookableDates, date: string) =>
+  range.earliest <= date && date <= range.latest;
 
-const spaceName = (card: SpaceCard, locale: AppLocale) =>
-  Option.getOrElse(card.name, () => familyTitle(card.family, locale));
-
-const factsText = (facts: SpaceFacts, locale: AppLocale) => {
-  switch (facts.kind) {
-    case "catalog":
-      return facts.text;
-    case "office-seats":
-      return m.booking_space_office_seats({ count: facts.maximum }, { locale });
-    case "always-open":
-      return m.booking_space_always_open({}, { locale });
+const dateChoice = (
+  ranges: ReadonlyArray<CustomerBookableDates>
+): DateChoice | undefined => {
+  if (ranges.length === 0) return undefined;
+  const earliest = ranges.reduce(
+    (first, { earliest: date }) => (date < first ? date : first),
+    ranges[0]?.earliest ?? ""
+  );
+  const latest = ranges.reduce(
+    (last, { latest: date }) => (date > last ? date : last),
+    ranges[0]?.latest ?? ""
+  );
+  const unavailable = new Set<string>();
+  for (
+    let date: PragueDate = earliest;
+    date <= latest;
+    date = addDays(date, 1)
+  ) {
+    if (!ranges.some((range) => availableOn(range, date)))
+      unavailable.add(date);
   }
+  return { earliest, latest, unavailable };
 };
 
-const unitText = (unit: SpaceUnit, locale: AppLocale) => {
-  switch (unit.kind) {
+const unitText = (card: SpaceCard, locale: AppLocale) => {
+  switch (card.unit.kind) {
     case "day":
       return m.booking_tier_price_per_day({}, { locale });
+    case "day-one-seat":
+      return m.booking_price_unit_per_day_one_seat({}, { locale });
     case "hour":
       return m.booking_space_per_hour({}, { locale });
     case "length":
-      return m.booking_space_per_length({ length: unit.label }, { locale });
+      return m.booking_space_per_length(
+        { length: card.unit.label },
+        { locale }
+      );
   }
 };
 
-/** The unit in words, for assistive tech, which reads no "/". */
-const unitWords = (unit: SpaceUnit, locale: AppLocale) => {
-  switch (unit.kind) {
-    case "day":
-      return m.booking_price_unit_per_day({}, { locale });
-    case "hour":
-      return m.booking_price_unit_per_hour({}, { locale });
-    case "length":
-      return unit.label;
-  }
-};
-
-/** The card read as one link: name, price with its unit, then the facts. */
-const cardLabel = (card: SpaceCard, locale: AppLocale) =>
-  [
-    spaceName(card, locale),
-    `${m.booking_family_from_price(
-      { price: formatMoney(card.fromPrice, locale) },
-      { locale }
-    )} ${unitWords(card.unit, locale)}`,
-    factsText(card.facts, locale),
-  ].join(", ");
-
-/**
- * The spaces to book as picture cards, office and meeting room side by side
- * when both are offered and fit, every other card full width. A card opens
- * its space's booking.
- */
+/** Date shortcuts and the spaces a customer can open from the Book tab. */
 export function SpaceCards({
   cards,
   locale,
+  today,
+  date,
+  onDateChange,
+  readCoworkAvailability = false,
   onOpen,
-  afterCowork,
   teamTable,
+  onOpenTeamTable,
 }: {
   readonly cards: ReadonlyArray<SpaceCard>;
   readonly locale: AppLocale;
-  readonly onOpen: (family: BookingFamily) => void;
-  readonly afterCowork?: ReactNode;
-  readonly teamTable?: AsyncResult.AsyncResult<
-    CustomerTeamTableOfferings,
-    unknown
-  >;
+  readonly today: PragueDate;
+  readonly date: PragueDate;
+  readonly onDateChange: (date: PragueDate) => void;
+  readonly readCoworkAvailability?: boolean;
+  readonly onOpen: (card: SpaceCard, date: PragueDate) => void;
+  readonly teamTable?: CustomerTeamTableOfferings;
+  readonly onOpenTeamTable?: (date: PragueDate) => void;
 }) {
-  const { isWide, pair, expanded } = useSpaceGrid();
-  const rows = spaceRows(cards, pair, expanded);
+  const { availableWidth, fontScale, isWide } = useViewport();
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const ranges = [
+    ...cards.map(({ dates }) => dates),
+    ...(teamTable === undefined ? [] : [teamTable.bookableDates]),
+  ];
+  const dates = dateChoice(ranges);
+  const tomorrow = addDays(today, 1);
+  const rooms = cards.filter(({ section }) => section === "rooms");
+  const cowork = cards.filter(({ section }) => section === "cowork");
+  const capacities = teamTable ? teamTableCapacities(teamTable.offerings) : [];
+  const teamSummary = teamTableOfferSummary(teamTable?.offerings ?? [], date);
+  const teamAvailable =
+    teamSummary !== undefined &&
+    teamTable !== undefined &&
+    availableOn(teamTable.bookableDates, date);
+  const contentWidth = Math.min(
+    Math.max(0, availableWidth - 2 * (isWide ? wideGutter : space.gutter)),
+    contentColumnWidth.wide
+  );
+  const sideBySide =
+    isWide && (contentWidth - space.lg) / (2 * fontScale) >= 300;
+  const selectedInRange = dates !== undefined && !dates.unavailable.has(date);
   return (
-    <View style={[styles.cards, isWide && styles.wideGap]}>
-      {rows.map((row) => (
-        <SpaceCardRow
-          key={row.map(({ family }) => family).join(":")}
-          row={row}
-          wide={isWide}
-          locale={locale}
-          onOpen={onOpen}
-          afterCowork={afterCowork}
+    <View style={styles.screenContent}>
+      <View
+        style={styles.dateChoices}
+        role="radiogroup"
+        aria-label={m.booking_browse_date_label({}, { locale })}
+      >
+        <DateShortcut
+          title={m.booking_calendar_legend_today({}, { locale })}
+          date={formatDateShortcut(today, locale)}
+          selected={date === today}
+          disabled={dates === undefined || dates.unavailable.has(today)}
+          onPress={() => onDateChange(today)}
         />
-      ))}
-      {teamTable !== undefined && AsyncResult.isSuccess(teamTable) && (
-        <TeamTableCard
-          offerings={teamTable.value.offerings}
-          locale={locale}
-          onOpen={() => onOpen("table")}
+        <DateShortcut
+          title={m.reservations_countdown_tomorrow({}, { locale })}
+          date={formatDateShortcut(tomorrow, locale)}
+          selected={date === tomorrow}
+          disabled={dates === undefined || dates.unavailable.has(tomorrow)}
+          onPress={() => onDateChange(tomorrow)}
         />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={m.booking_browse_more_dates({}, { locale })}
+          accessibilityState={{ expanded: calendarOpen }}
+          onPress={() => setCalendarOpen((open) => !open)}
+          style={({ pressed }) => [
+            styles.dateShortcut,
+            date > tomorrow && styles.dateSelected,
+            pressed && styles.datePressed,
+          ]}
+        >
+          <Icon
+            icon={CalendarDays}
+            size={20}
+            color={date > tomorrow ? color.surface : color.navy}
+          />
+          <Text
+            variant="caption"
+            style={date > tomorrow ? styles.selectedDateLabel : undefined}
+          >
+            {date > tomorrow
+              ? formatDateShortcut(date, locale)
+              : m.booking_browse_more_dates({}, { locale })}
+          </Text>
+        </Pressable>
+      </View>
+      {calendarOpen && dates !== undefined && (
+        <View style={styles.calendarCard}>
+          <MonthCalendar
+            label={m.booking_browse_date_label({}, { locale })}
+            locale={locale}
+            dates={dates}
+            selected={selectedInRange ? date : undefined}
+            onSelect={(next) => {
+              onDateChange(next);
+              setCalendarOpen(false);
+            }}
+            today={today}
+            previousMonthLabel={m.booking_calendar_previous_month(
+              {},
+              { locale }
+            )}
+            nextMonthLabel={m.booking_calendar_next_month({}, { locale })}
+            unavailableLabel={m.booking_calendar_unavailable_day(
+              {},
+              { locale }
+            )}
+          />
+        </View>
       )}
+      <View style={[styles.sections, sideBySide && styles.sideBySide]}>
+        {cowork.length > 0 && (
+          <SpaceSection
+            title={m.booking_browse_cowork_heading({}, { locale })}
+            first
+            cards={cowork}
+            date={date}
+            locale={locale}
+            onOpen={onOpen}
+            sideBySide={sideBySide}
+            readCoworkAvailability={readCoworkAvailability}
+          />
+        )}
+        {(rooms.length > 0 || teamSummary !== undefined) && (
+          <SpaceSection
+            title={m.booking_browse_rooms_heading({}, { locale })}
+            first={cowork.length === 0 || sideBySide}
+            cards={rooms}
+            date={date}
+            locale={locale}
+            onOpen={onOpen}
+            sideBySide={sideBySide}
+            readCoworkAvailability={readCoworkAvailability}
+          >
+            {teamSummary !== undefined && teamTable !== undefined && (
+              <TeamTableCard
+                locale={locale}
+                offerings={capacities}
+                summary={teamSummary}
+                disabled={!teamAvailable}
+                date={date}
+                unavailableLabel={m.booking_browse_product_unavailable(
+                  {},
+                  { locale }
+                )}
+                onPress={() => onOpenTeamTable?.(date)}
+              />
+            )}
+          </SpaceSection>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function DateShortcut({
+  title,
+  date,
+  selected,
+  disabled,
+  onPress,
+}: {
+  readonly title: string;
+  readonly date: string;
+  readonly selected: boolean;
+  readonly disabled: boolean;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Pressable
+      role="radio"
+      aria-checked={selected}
+      aria-disabled={disabled}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.dateShortcut,
+        selected && styles.dateSelected,
+        disabled && !selected && styles.dateDisabled,
+        pressed && !selected && styles.datePressed,
+      ]}
+    >
+      <Text
+        variant="caption"
+        style={selected ? styles.selectedDateLabel : undefined}
+      >
+        {title}
+      </Text>
+      <Text
+        variant="label"
+        style={selected ? styles.selectedDateLabel : undefined}
+      >
+        {date}
+      </Text>
+    </Pressable>
+  );
+}
+
+function SpaceSection({
+  title,
+  first,
+  cards,
+  date,
+  locale,
+  onOpen,
+  sideBySide,
+  readCoworkAvailability,
+  children,
+}: {
+  readonly title: string;
+  readonly first: boolean;
+  readonly cards: ReadonlyArray<SpaceCard>;
+  readonly date: PragueDate;
+  readonly locale: AppLocale;
+  readonly onOpen: (card: SpaceCard, date: PragueDate) => void;
+  readonly sideBySide: boolean;
+  readonly readCoworkAvailability: boolean;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <View
+      style={[
+        styles.section,
+        sideBySide && styles.sectionSide,
+        !first && !sideBySide && styles.sectionGap,
+      ]}
+    >
+      <SectionHeader title={title} first={first} />
+      <View style={styles.cards}>
+        {cards.map((card) => (
+          <ProductCardAvailability
+            key={card.id}
+            card={card}
+            date={date}
+            locale={locale}
+            onPress={() => onOpen(card, date)}
+            readCoworkAvailability={readCoworkAvailability}
+          />
+        ))}
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/** Reads cowork availability outside the pure product-card presentation. */
+function ProductCardAvailability({
+  card,
+  date,
+  locale,
+  onPress,
+  readCoworkAvailability,
+}: {
+  readonly card: SpaceCard;
+  readonly date: PragueDate;
+  readonly locale: AppLocale;
+  readonly onPress: () => void;
+  readonly readCoworkAvailability: boolean;
+}) {
+  if (
+    !readCoworkAvailability ||
+    card.tier === undefined ||
+    !spaceCardIncludesDate(card, date)
+  ) {
+    return (
+      <ProductCard card={card} date={date} locale={locale} onPress={onPress} />
+    );
+  }
+  return (
+    <CoworkProductCardAvailability
+      card={card}
+      tier={card.tier}
+      date={date}
+      locale={locale}
+      onPress={onPress}
+    />
+  );
+}
+
+/** A missing, pending or failed read leaves the choice open for validation. */
+function CoworkProductCardAvailability({
+  card,
+  tier,
+  date,
+  locale,
+  onPress,
+}: {
+  readonly card: SpaceCard;
+  readonly tier: CustomerBookableCoworkTier;
+  readonly date: PragueDate;
+  readonly locale: AppLocale;
+  readonly onPress: () => void;
+}) {
+  const result = useAtomValue(
+    bookingAvailabilityAtom({
+      query: coworkDayQuery({ tier, stay: "day" })(date),
+    })
+  );
+  const availability = AsyncResult.isSuccess(result) ? result.value : undefined;
+  const soldOut = spaceCardIsSoldOut(card, date, availability);
+  const soldOutLabel = soldOut
+    ? m.booking_cowork_tier_full(
+        { date: formatShortPragueDate(date, locale) },
+        { locale }
+      )
+    : undefined;
+  return (
+    <ProductCard
+      card={card}
+      date={date}
+      locale={locale}
+      onPress={onPress}
+      soldOutLabel={soldOutLabel}
+    />
+  );
+}
+
+function ProductCard({
+  card,
+  date,
+  locale,
+  onPress,
+  soldOutLabel,
+}: {
+  readonly card: SpaceCard;
+  readonly date: PragueDate;
+  readonly locale: AppLocale;
+  readonly onPress: () => void;
+  readonly soldOutLabel?: string;
+}) {
+  const enabled = spaceCardIncludesDate(card, date);
+  const name = card.name;
+  let description = card.description ?? "";
+  if (description === "" && card.facts?.kind === "office-seats") {
+    description = m.booking_browse_office_description(
+      { count: card.facts.maximum },
+      { locale }
+    );
+  }
+  if (description === "" && card.facts?.kind === "catalog") {
+    description = card.facts.text;
+  }
+  const amount = formatMoney(
+    advertisedPriceOn(card.offering, date).price,
+    locale
+  );
+  const label = [
+    name,
+    description,
+    amount,
+    unitText(card, locale),
+    !enabled ? m.booking_browse_product_unavailable({}, { locale }) : undefined,
+    soldOutLabel,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <Pressable
+      role="link"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !enabled }}
+      disabled={!enabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.productCard,
+        !enabled && styles.productDisabled,
+        pressed && styles.productPressed,
+      ]}
+    >
+      <ProductArtwork card={card} />
+      <View style={styles.productCopy}>
+        <Text variant="title" style={styles.productName}>
+          {name}
+        </Text>
+        {!!description && (
+          <Text
+            variant="bodySmall"
+            tone="muted"
+            style={styles.productDescription}
+          >
+            {description}
+          </Text>
+        )}
+        <View style={styles.priceLine}>
+          <Text variant="bodyStrong" numeric style={styles.priceAmount}>
+            {amount}
+          </Text>
+          <Text variant="hint" tone="muted" style={styles.priceUnit}>
+            {unitText(card, locale)}
+          </Text>
+        </View>
+        {!enabled && (
+          <Text variant="caption" tone="muted">
+            {m.booking_browse_product_unavailable({}, { locale })}
+          </Text>
+        )}
+        {enabled && soldOutLabel !== undefined && (
+          <Text variant="caption" style={styles.soldOutText}>
+            {soldOutLabel}
+          </Text>
+        )}
+      </View>
+      <Icon
+        icon={ChevronRight}
+        size={22}
+        color={enabled ? color.action : color.ink3}
+      />
+    </Pressable>
+  );
+}
+
+function ProductArtwork({ card }: { readonly card: SpaceCard }) {
+  if (card.family === "cowork" && card.tier !== undefined) {
+    const artwork = tierArtwork(card.tier, false);
+    return (
+      <View style={styles.artwork} aria-hidden>
+        <Image
+          source={artwork.source}
+          resizeMode="contain"
+          style={styles.image}
+        />
+      </View>
+    );
+  }
+  return (
+    <View style={styles.artwork} aria-hidden>
+      <SpaceIllustration family={card.family} height={78} span="half" />
     </View>
   );
 }
 
 function TeamTableCard({
-  offerings,
   locale,
-  onOpen,
+  offerings,
+  summary,
+  disabled,
+  date,
+  unavailableLabel,
+  onPress,
 }: {
-  readonly offerings: CustomerTeamTableOfferings["offerings"];
   readonly locale: AppLocale;
-  readonly onOpen: () => void;
+  readonly offerings: ReturnType<typeof teamTableCapacities>;
+  readonly summary: NonNullable<ReturnType<typeof teamTableOfferSummary>>;
+  readonly disabled: boolean;
+  readonly date: PragueDate;
+  readonly unavailableLabel: string;
+  readonly onPress: () => void;
 }) {
-  const capacities = teamTableCapacities(offerings);
-  const name = capacities[0]?.name;
-  if (name === undefined) return null;
-  const rates = capacities.map((offering) => ({
-    seats: offering.product.seats,
-    label: teamTableCapacityLabel(offering.product.seats, locale),
-    ...teamTableRateLines(offering, locale),
-  }));
+  const seats = formatDisjunctiveList(summary.seatCounts.map(String), locale);
+  const name =
+    offerings[0]?.name ?? m.booking_checkout_line_team_table({}, { locale });
+  const description = m.booking_cowork_team_table_seats_label(
+    { seats },
+    { locale }
+  );
+  const price = m.booking_cowork_team_table_from_price(
+    { price: formatMoney(summary.minFirstHourPrice, locale) },
+    { locale }
+  );
   return (
     <Pressable
       role="link"
       accessibilityLabel={[
         name,
-        ...rates.map(({ label, primary, followingHour }) =>
-          [label, primary, followingHour].filter(Boolean).join(", ")
-        ),
-      ].join(", ")}
-      onPress={onOpen}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-    >
-      <Image
-        aria-hidden
-        source={require("../../../assets/images/booking/open-space.webp")}
-        resizeMode="cover"
-        style={styles.teamTablePicture}
-      />
-      <View style={styles.teamTableText}>
-        <Text tone="default" style={styles.fullTitle}>
-          {name}
-        </Text>
-        {rates.map(({ seats, label, primary, followingHour }) => (
-          <View key={seats} style={styles.teamTableRate}>
-            <Text variant="hint">{label}</Text>
-            <View style={styles.teamTableRatePrices}>
-              <Text variant="bodyStrong">{primary}</Text>
-              {followingHour && <Text variant="hint">{followingHour}</Text>}
-            </View>
-          </View>
-        ))}
-      </View>
-    </Pressable>
-  );
-}
-
-function SpaceCardRow({
-  row,
-  wide,
-  locale,
-  onOpen,
-  afterCowork,
-}: {
-  readonly row: SpaceRow;
-  readonly wide: boolean;
-  readonly locale: AppLocale;
-  readonly onOpen: (family: CustomerReservationFamily) => void;
-  readonly afterCowork?: ReactNode;
-}) {
-  if (row.length === 1) {
-    return (
-      <>
-        <FullCard card={row[0]} locale={locale} onOpen={onOpen} />
-        {row[0].family === "cowork" && afterCowork}
-      </>
-    );
-  }
-  const pairStyle = [styles.pair, wide && styles.wideGap];
-  return (
-    <>
-      <View style={pairStyle}>
-        {row.map((card) => (
-          <HalfCard
-            key={card.family}
-            card={card}
-            wide={wide}
-            locale={locale}
-            onOpen={onOpen}
-          />
-        ))}
-      </View>
-      {afterCowork && row.some(({ family }) => family === "cowork") && (
-        <View style={pairStyle}>
-          {row.map(({ family }) => (
-            <View key={family} style={styles.half}>
-              {family === "cowork" && afterCowork}
-            </View>
-          ))}
-        </View>
-      )}
-    </>
-  );
-}
-
-function CardShell({
-  card,
-  locale,
-  onOpen,
-  half,
-  wide = false,
-  children,
-}: {
-  readonly card: SpaceCard;
-  readonly locale: AppLocale;
-  readonly onOpen: (family: CustomerReservationFamily) => void;
-  readonly half: boolean;
-  readonly wide?: boolean;
-  readonly children: ReactNode;
-}) {
-  return (
-    <Pressable
-      // It opens the space's booking, as a list row that navigates does.
-      role="link"
-      accessibilityLabel={cardLabel(card, locale)}
-      onPress={() => onOpen(card.family)}
+        description,
+        price,
+        formatDateShortcut(date, locale),
+        !disabled ? undefined : unavailableLabel,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
       style={({ pressed }) => [
-        styles.card,
-        half && styles.half,
-        pressed && styles.pressed,
+        styles.productCard,
+        disabled && styles.productDisabled,
+        pressed && styles.productPressed,
       ]}
     >
-      <SpaceIllustration
-        family={card.family}
-        height={half && !wide ? pictureHeight.half : pictureHeight.full}
-        span={half ? "half" : "full"}
+      <View style={styles.artwork} aria-hidden>
+        <PhysicalTableIcon size={48} stroke={color.navy} />
+      </View>
+      <View style={styles.productCopy}>
+        <Text variant="title" style={styles.productName}>
+          {name}
+        </Text>
+        <Text
+          variant="bodySmall"
+          tone="muted"
+          style={styles.productDescription}
+        >
+          {description}
+        </Text>
+        <Text variant="bodyStrong" numeric style={styles.priceAmount}>
+          {price}
+        </Text>
+        {disabled && (
+          <Text variant="caption" tone="muted">
+            {unavailableLabel}
+          </Text>
+        )}
+      </View>
+      <Icon
+        icon={ChevronRight}
+        size={22}
+        color={disabled ? color.ink3 : color.action}
       />
-      {children}
     </Pressable>
   );
 }
 
-function HalfCard({
-  card,
-  wide,
-  locale,
-  onOpen,
-}: {
-  readonly card: SpaceCard;
-  readonly wide: boolean;
-  readonly locale: AppLocale;
-  readonly onOpen: (family: CustomerReservationFamily) => void;
-}) {
-  return (
-    <CardShell card={card} locale={locale} onOpen={onOpen} half wide={wide}>
-      <View style={[styles.halfText, wide && styles.wideText]}>
-        <Text variant={wide ? "title" : "bodyStrong"}>
-          {spaceName(card, locale)}
-        </Text>
-        <FromPrice card={card} locale={locale} size={wide ? "full" : "half"} />
-        <Text variant="hint">{factsText(card.facts, locale)}</Text>
-      </View>
-    </CardShell>
-  );
-}
-
-function FullCard({
-  card,
-  locale,
-  onOpen,
-}: {
-  readonly card: SpaceCard;
-  readonly locale: AppLocale;
-  readonly onOpen: (family: CustomerReservationFamily) => void;
-}) {
-  return (
-    <CardShell card={card} locale={locale} onOpen={onOpen} half={false}>
-      <View style={styles.fullText}>
-        <View style={styles.fullName}>
-          <Text tone="default" style={styles.fullTitle}>
-            {spaceName(card, locale)}
-          </Text>
-          <Text variant="hint">{factsText(card.facts, locale)}</Text>
-        </View>
-        <FromPrice card={card} locale={locale} size="full" />
-      </View>
-    </CardShell>
-  );
-}
-
-/** The price with its unit on one line, a small "from" above. */
-function FromPrice({
-  card,
-  locale,
-  size,
-}: {
-  readonly card: SpaceCard;
-  readonly locale: AppLocale;
-  readonly size: "half" | "full";
-}) {
-  return (
-    <View style={styles.price}>
-      <Text variant="hint" style={styles.from}>
-        {m.booking_space_from({}, { locale })}
-      </Text>
-      <View style={styles.amountLine}>
-        <Text
-          tone="default"
-          numeric
-          style={size === "half" ? styles.amountHalf : styles.amountFull}
-        >
-          {formatMoney(card.fromPrice, locale)}
-        </Text>
-        <Text
-          variant="hint"
-          style={size === "half" ? styles.unitHalf : styles.unitFull}
-        >
-          {unitText(card.unit, locale)}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-/**
- * The cards still loading, in their final layout: the office and meeting
- * room side by side, the cowork desk full width under them.
- */
+/** Skeleton cards match the grouped browse layout while its catalog loads. */
 export function SpaceCardsSkeleton({ label }: { readonly label: string }) {
-  const { isWide, pair, expanded } = useSpaceGrid();
+  const { isWide, availableWidth, fontScale } = useViewport();
+  const contentWidth = Math.min(
+    Math.max(0, availableWidth - 2 * (isWide ? wideGutter : space.gutter)),
+    contentColumnWidth.wide
+  );
+  const sideBySide =
+    isWide && (contentWidth - space.lg) / (2 * fontScale) >= 300;
   return (
     <SkeletonGroup label={label}>
-      <View style={[styles.cards, isWide && styles.wideGap]}>
-        {pair ? (
-          <View style={[styles.pair, isWide && styles.wideGap]}>
-            <HalfSkeleton wide={isWide} />
-            <HalfSkeleton wide={isWide} />
-            {expanded && <HalfSkeleton wide={isWide} />}
+      <View style={styles.screenContent}>
+        <View style={styles.dateChoices}>
+          <DateSkeleton />
+          <DateSkeleton />
+          <DateSkeleton />
+        </View>
+        <View style={[styles.sections, sideBySide && styles.sideBySide]}>
+          <View style={[styles.section, sideBySide && styles.sectionSide]}>
+            <Skeleton width="42%" height={22} />
+            <View style={styles.cards}>
+              <ProductSkeleton />
+              <ProductSkeleton />
+            </View>
           </View>
-        ) : (
-          <>
-            <FullSkeleton />
-            <FullSkeleton />
-          </>
-        )}
-        {!expanded && <FullSkeleton />}
+          <View style={[styles.section, sideBySide && styles.sectionSide]}>
+            <Skeleton width="48%" height={22} />
+            <View style={styles.cards}>
+              <ProductSkeleton />
+              <ProductSkeleton />
+              <ProductSkeleton />
+            </View>
+          </View>
+        </View>
       </View>
     </SkeletonGroup>
   );
 }
 
-function HalfSkeleton({ wide }: { readonly wide: boolean }) {
+function DateSkeleton() {
   return (
-    <View style={[styles.card, styles.half]}>
-      <Skeleton
-        width="100%"
-        height={wide ? pictureHeight.full : pictureHeight.half}
-        radius={0}
-      />
-      <View style={[styles.halfSkeletonText, wide && styles.wideText]}>
-        <Skeleton width="70%" height={16} />
-        <Skeleton width="55%" height={12} />
-        <Skeleton width="80%" height={12} />
-      </View>
+    <View style={styles.dateShortcut} aria-hidden>
+      <Skeleton width="48%" height={10} />
+      <Skeleton width="70%" height={14} />
     </View>
   );
 }
 
-function FullSkeleton() {
+function ProductSkeleton() {
   return (
-    <View style={styles.card}>
-      <Skeleton width="100%" height={pictureHeight.full} radius={0} />
-      <View style={styles.fullSkeletonText}>
-        <Skeleton width="45%" height={18} />
-        <Skeleton width="70%" height={12} />
+    <View style={styles.productCard} aria-hidden>
+      <Skeleton width={76} height={76} radius={radius.tile} />
+      <View style={styles.skeletonCopy}>
+        <Skeleton width="62%" height={17} />
+        <Skeleton width="84%" height={13} />
+        <Skeleton width="68%" height={15} />
       </View>
+      <Skeleton width={18} height={18} radius={9} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  // The board keeps the first card's top edge clear of the masthead's edge.
-  cards: { gap: space.md, paddingTop: space.xs },
-  pair: { alignItems: "stretch", flexDirection: "row", gap: space.md },
-  wideGap: { gap: space.lg },
-  card: {
+  screenContent: { gap: space.md },
+  dateChoices: {
+    flexDirection: "row",
+    gap: space.xs,
+    padding: space.xs,
+    borderRadius: radius.group,
+    backgroundColor: color.surface,
+    borderColor: color.line,
+    borderWidth: 1,
+    ...shadow.group,
+  },
+  dateShortcut: {
+    alignItems: "center",
+    justifyContent: "center",
+    flex: 1,
+    gap: space.xxs,
+    minHeight: 58,
+    minWidth: touchTarget,
+    paddingHorizontal: space.xs,
+    borderRadius: radius.field,
+  },
+  dateSelected: { backgroundColor: color.navy },
+  dateDisabled: { opacity: 0.4 },
+  datePressed: { backgroundColor: color.pressed },
+  selectedDateLabel: { color: color.surface, fontWeight: "700" },
+  calendarCard: {
+    padding: space.md,
+    backgroundColor: color.surface,
+    borderColor: color.line,
+    borderWidth: 1,
+    borderRadius: radius.card,
+  },
+  sections: { gap: space.md },
+  sideBySide: { flexDirection: "row", alignItems: "flex-start" },
+  section: { minWidth: 0, gap: space.sm },
+  sectionSide: { flex: 1 },
+  sectionGap: { marginTop: space.lg },
+  cards: { gap: space.sm },
+  productCard: {
+    alignItems: "center",
     backgroundColor: color.surface,
     borderColor: color.line,
     borderRadius: radius.card,
     borderWidth: 1,
+    flexDirection: "row",
+    gap: space.md,
+    minHeight: 100,
+    minWidth: 0,
     overflow: "hidden",
+    padding: space.sm,
     ...shadow.group,
   },
-  half: { flex: 1, minWidth: 0 },
-  pressed: { backgroundColor: color.pressed },
-  halfText: {
-    gap: space.xxs,
-    paddingBottom: 14,
-    paddingHorizontal: halfPadding,
-    paddingTop: space.md,
-  },
-  wideText: { paddingHorizontal: space.lg },
-  fullText: {
+  productDisabled: { opacity: 0.55 },
+  soldOutText: { color: color.dangerInk },
+  productPressed: { backgroundColor: color.pressed },
+  artwork: {
     alignItems: "center",
-    columnGap: space.md,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    paddingBottom: 14,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    rowGap: space.xs,
+    backgroundColor: color.illustrationTint,
+    borderRadius: radius.tile,
+    height: 78,
+    justifyContent: "center",
+    overflow: "hidden",
+    width: 78,
+    flexShrink: 0,
   },
-  // The name keeps at least 40% of the row; a price that no longer fits
-  // beside it, with long names or large text, moves under it.
-  fullName: { flexGrow: 1, flexShrink: 1, gap: space.xxs, minWidth: "40%" },
-  teamTablePicture: { height: pictureHeight.full, width: "100%" },
-  teamTableText: { gap: space.xs, padding: space.lg },
-  teamTableRatePrices: {
-    alignItems: "flex-end",
-    flexShrink: 1,
-  },
-  teamTableRate: {
+  image: { height: "100%", width: "100%" },
+  productCopy: { flex: 1, gap: 1, minWidth: 0 },
+  productName: { flexShrink: 1 },
+  productDescription: { flexShrink: 1 },
+  priceLine: {
     alignItems: "baseline",
-    columnGap: space.md,
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
+    columnGap: 4,
   },
-  // Off the type scale, as the board sizes it: between headline and title.
-  fullTitle: brandText(18, 24, 600),
-  price: { alignItems: "flex-start" },
-  from: { fontSize: 10, lineHeight: 11, marginBottom: -2 },
-  amountLine: {
-    alignItems: "baseline",
-    columnGap: 3,
-    flexDirection: "row",
-    flexWrap: "wrap",
-  },
-  amountHalf: brandText(16, 22, 700),
-  amountFull: brandText(18, 22, 700),
-  unitHalf: { fontSize: 11, lineHeight: 16 },
-  unitFull: { fontSize: 12, lineHeight: 16 },
-  halfSkeletonText: { gap: 10, padding: space.md },
-  fullSkeletonText: {
-    gap: 10,
-    paddingBottom: space.lg,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-  },
+  priceAmount: { flexShrink: 1 },
+  priceUnit: { flexShrink: 1 },
+  skeletonCopy: { flex: 1, gap: space.xs },
 });
+
+const formatDateShortcut = (date: PragueDate, locale: AppLocale) =>
+  new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T12:00:00Z`));

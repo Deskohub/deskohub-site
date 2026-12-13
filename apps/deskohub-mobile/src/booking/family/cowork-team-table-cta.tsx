@@ -10,7 +10,7 @@ import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
 import type { TeamTableOfferSummary } from "./team-table-offerings";
 
-function PhysicalTableIcon({
+export function PhysicalTableIcon({
   size,
   stroke,
 }: {

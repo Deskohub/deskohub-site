@@ -72,6 +72,7 @@ describe("app route tree", () => {
         "/reservations/[orderId]/access",
         "/reservations/[orderId]/withdraw",
         "/sign-in",
+        "/today",
       ].sort()
     );
   });
@@ -141,7 +142,7 @@ describe("app route tree", () => {
       onboardingHref,
       onboardingBillingHref,
       startTabHref.book,
-      startTabHref.reservations,
+      startTabHref.today,
     ]) {
       expect({ href, resolves: resolves(href) }).toEqual({
         href,

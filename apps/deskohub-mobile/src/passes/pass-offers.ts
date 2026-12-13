@@ -46,12 +46,12 @@ export const unlimitedOffer = (
  * days.
  */
 export const unlimitedOfferExpiry = (
-  draft: CoworkDraft,
+  draft: CoworkDraft | undefined,
   today: PragueDate,
   validityDays: number
 ): PragueDate =>
   addDays(
-    Option.getOrElse(draft.date, () => today),
+    draft ? Option.getOrElse(draft.date, () => today) : today,
     validityDays
   );
 

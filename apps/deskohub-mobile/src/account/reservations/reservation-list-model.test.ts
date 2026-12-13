@@ -101,7 +101,7 @@ describe("reservationRowView", () => {
       { locale: "en-US" }
     );
     const compact = reservationRowView(table, "later", "en-US");
-    const featured = nextReservationView(table, now, "en-US");
+    const featured = nextReservationView(table, now, "en-US", { fresh: true });
     expect(compact.detail).toContain(expected);
     expect(compact.detail).toContain(
       m.reservations_seats({ count: 6 }, { locale: "en-US" })
@@ -215,10 +215,27 @@ describe("nextReservationView", () => {
     const view = nextReservationView(
       row("t", { todayAccess: access }),
       now,
-      "en-US"
+      "en-US",
+      { fresh: true }
     );
     expect(view.access).toMatchObject({ _tag: "Pin", code: access.code });
     expect(view.countdown).toEqual(Option.some({ kind: "open-now" }));
+  });
+
+  test("ineligible tickets suppress even a supplied access field", () => {
+    for (const [fields, fresh] of [
+      [{ reviewSandbox: true }, true],
+      [{ party: { kind: "booked-for", customerName: null } }, true],
+      [{}, false],
+    ] as const) {
+      const view = nextReservationView(
+        row("restricted", { ...fields, todayAccess: access }),
+        now,
+        "en-US",
+        { fresh }
+      );
+      expect(view.access._tag).toBe("Unavailable");
+    }
   });
 
   test("a confirmed booking without today's PIN points to it", () => {
@@ -229,7 +246,8 @@ describe("nextReservationView", () => {
         accessStartsAt: "2026-11-25T23:00:00Z",
       }),
       now,
-      "en-US"
+      "en-US",
+      { fresh: true }
     );
     expect(view.access._tag).toBe("Ready");
     expect(
@@ -243,7 +261,8 @@ describe("nextReservationView", () => {
         nextReservationView(
           row("p", { status, todayAccess: access }),
           now,
-          "en-US"
+          "en-US",
+          { fresh: true }
         ).access
       ).toEqual({ _tag: "AfterPayment" });
     }

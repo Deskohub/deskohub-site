@@ -24,7 +24,6 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { StackHeader } from "../../navigation/navigation";
 import { openSitePage } from "../../routing/open-site-page";
-import { LoadingState } from "../../ui/async-states";
 import { Button } from "../../ui/controls";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
@@ -61,6 +60,7 @@ import {
   holdEndedReview,
   leaveCheckout,
 } from "./checkout-navigation";
+import { CheckoutSkeleton } from "./checkout-skeleton";
 import {
   detailsDraftAtom,
   keepsDetailsDraft,
@@ -210,7 +210,7 @@ function CheckoutFlowScreen({
       <QuietUpdateOffer backdrop="paper" />
       {title}
       {state === undefined ? (
-        <LoadingState label={m.booking_checkout_starting({}, { locale })} />
+        <CheckoutSkeleton label={m.booking_checkout_starting({}, { locale })} />
       ) : (
         <CheckoutStateView
           state={state}
@@ -392,7 +392,17 @@ function DetailsForAccount({
   const account = useAtomValue(accountAtom);
   const refresh = useAtomRefresh(accountAtom);
   return (
-    <AsyncView result={account} onRetry={refresh}>
+    <AsyncView
+      result={account}
+      onRetry={refresh}
+      loading={
+        <ScrollScreen>
+          <CheckoutSkeleton
+            label={m.booking_checkout_starting({}, { locale })}
+          />
+        </ScrollScreen>
+      }
+    >
       {(current) => {
         const access = detailsAccess(current);
         if (access._tag === "Unavailable") {

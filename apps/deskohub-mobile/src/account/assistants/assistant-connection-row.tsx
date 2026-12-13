@@ -1,9 +1,10 @@
 import Bot from "lucide-react-native/icons/bot";
 import Check from "lucide-react-native/icons/check";
-import TriangleAlert from "lucide-react-native/icons/triangle-alert";
+import ShieldCheck from "lucide-react-native/icons/shield-check";
 import { StyleSheet, View } from "react-native";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
+import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/controls";
 import { Icon } from "../../ui/icon";
 import { ListRow } from "../../ui/list";
@@ -55,10 +56,19 @@ export function AssistantConnectionRow({
     <ListRow
       icon={Bot}
       label={name}
+      badge={
+        row.administration ? (
+          <Badge
+            tone="danger"
+            icon={ShieldCheck}
+            label={m.assistants_administration({}, { locale })}
+          />
+        ) : undefined
+      }
       description={detailsText(row, locale)}
       below={
         <View style={inlineActions && styles.inlineActions}>
-          {(row.scopes.length > 0 || row.administration) && (
+          {row.scopes.length > 0 && (
             <View
               role="list"
               aria-label={m.assistants_scopes_label({ name }, { locale })}
@@ -72,21 +82,6 @@ export function AssistantConnectionRow({
                   </Text>
                 </View>
               ))}
-              {row.administration && (
-                <View role="listitem" style={styles.scope}>
-                  <Icon
-                    icon={TriangleAlert}
-                    size={16}
-                    color={color.warningInk}
-                  />
-                  <Text
-                    variant="bodySmall"
-                    style={[styles.scopeLabel, styles.administration]}
-                  >
-                    {m.assistants_administration({}, { locale })}
-                  </Text>
-                </View>
-              )}
             </View>
           )}
           <View

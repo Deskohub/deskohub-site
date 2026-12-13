@@ -27,7 +27,13 @@ const unavailableNotice = (notice: AccountNotice, locale: AppLocale) =>
  * because it spent its read budget, `children` show under that notice: the
  * checkout still checks the account.
  */
-export function BookingGate({ children }: { readonly children: ReactNode }) {
+export function BookingGate({
+  children,
+  loading,
+}: {
+  readonly children: ReactNode;
+  readonly loading?: ReactNode;
+}) {
   const locale = useAppLocale();
   const account = useAtomValue(accountAtom);
   const refresh = useAtomRefresh(accountAtom);
@@ -43,7 +49,7 @@ export function BookingGate({ children }: { readonly children: ReactNode }) {
     );
   }
   return (
-    <AsyncView result={account} onRetry={refresh}>
+    <AsyncView result={account} onRetry={refresh} loading={loading}>
       {(current) => {
         const access = reservationsAccess(current);
         const gate = tabGate("book", access);

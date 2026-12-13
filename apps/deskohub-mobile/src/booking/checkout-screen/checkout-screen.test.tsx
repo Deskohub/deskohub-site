@@ -453,7 +453,7 @@ test("an expired hold keeps the review visible and offers the selection or Book"
         root
           .container()
           .querySelector(
-            `[role="link"][aria-label^="${m.booking_family_cowork_title({}, language)}"]`
+            `[role="radiogroup"][aria-label="${m.booking_browse_date_label({}, language)}"]`
           ),
       "Book tab space chooser"
     );

@@ -102,6 +102,7 @@ export function SpaceIllustration({
 
 const styles = StyleSheet.create({
   box: {
+    alignSelf: "stretch",
     alignItems: "center",
     backgroundColor: color.illustrationTint,
     overflow: "hidden",

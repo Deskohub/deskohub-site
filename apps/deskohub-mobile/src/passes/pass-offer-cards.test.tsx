@@ -26,7 +26,6 @@ mock.module("expo-router", () =>
 );
 
 const { PassOfferCards } = await import("./pass-offer-cards");
-const { EntryPackOfferLink } = await import("./entry-pack-offer-link");
 
 const prices = (value: number) => ({ value, exponent: 2, currency: "CZK" });
 const catalog: CustomerPassCatalog = {
@@ -252,18 +251,19 @@ test("at 200% text the stub widens and the ticket keeps every label", () => {
   }
 });
 
-test("the Book chooser's Entry pack link still opens the pack purchase for its draft", () => {
+test("Account opens each purchase without preselecting a space or date", () => {
   const tree = hostTree(
-    <EntryPackOfferLink catalog={catalog} draft={openSpace} />,
+    <PassOfferCards
+      catalog={catalog}
+      today="2026-12-03"
+      heading="Packs and memberships"
+    />,
     (node) => <AppLocaleProvider locale="en-US">{node}</AppLocaleProvider>
   );
-  const link = findAll(tree, "Pressable").find(
-    ({ props }) => props.role === "link"
-  );
-  expect(press(link)).toEqual({
-    pathname: "/passes/entry-pack",
-    params: { tier: "open-space" },
-  });
+  expect(links(tree).map((link) => press(link))).toEqual([
+    "/passes/entry-pack",
+    "/passes/unlimited",
+  ]);
 });
 
 test("Enter on a focused card follows it once, to the route a press opens", () => {
@@ -288,4 +288,12 @@ test("Enter on a focused card follows it once, to the route a press opens", () =
     expect(push.mock.calls[0]?.[0]).toEqual(pressed);
     expect(prevented).toBe(true);
   }
+});
+
+test("the shop shows a visible heading with both purchase actions", () => {
+  const tree = render({ heading: "Offer choices" });
+  expect(findAll(tree, "Text").map(textOf)).toContain("Offer choices");
+  const [ticket, membership] = links(tree);
+  expect(press(ticket)).toMatchObject({ pathname: "/passes/entry-pack" });
+  expect(press(membership)).toMatchObject({ pathname: "/passes/unlimited" });
 });

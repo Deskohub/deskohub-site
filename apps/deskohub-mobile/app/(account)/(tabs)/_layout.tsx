@@ -4,8 +4,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Tabs } from "expo-router";
 import { getFocusedRouteNameFromRoute } from "expo-router/react-navigation";
 import CalendarCheck from "lucide-react-native/icons/calendar-check";
-import CalendarPlus from "lucide-react-native/icons/calendar-plus";
 import CircleUser from "lucide-react-native/icons/circle-user";
+import House from "lucide-react-native/icons/house";
+import Search from "lucide-react-native/icons/search";
 import { accountTabOptions } from "../../../src/account/account-root";
 import { accountAtom } from "../../../src/customer-api/customer-data-runtime";
 import { useAppLocale } from "../../../src/i18n/locale-context";
@@ -22,12 +23,13 @@ const tabItems = (
   profileMissing: boolean
 ): Readonly<Record<string, TabBarItem>> => ({
   account: { icon: CircleUser, dot: profileMissing },
-  book: { icon: CalendarPlus, raised: true },
+  today: { icon: House },
+  book: { icon: Search },
   reservations: { icon: CalendarCheck },
 });
 
 /**
- * Account, Book and Reservations, each its own stack. The app opens on the
+ * Today, Find space, My bookings and Account. The app opens on the
  * start tab (see `startTabAtom` and the `/` route), and system back from
  * another tab's root returns to it before leaving the app.
  */
@@ -65,19 +67,23 @@ export default function AccountTabsLayout() {
       }}
     >
       <Tabs.Screen
+        name="today"
+        options={{ title: m.passes_today({}, { locale }) }}
+      />
+      <Tabs.Screen
+        name="book"
+        options={{ title: m.navigation_reserve({}, { locale }) }}
+      />
+      <Tabs.Screen
+        name="reservations"
+        options={{ title: m.account_tab_reservations({}, { locale }) }}
+      />
+      <Tabs.Screen
         name="account"
         options={{
           ...accountTabOptions,
           title: m.account_tab_account({}, { locale }),
         }}
-      />
-      <Tabs.Screen
-        name="book"
-        options={{ title: m.booking_stack_title({}, { locale }) }}
-      />
-      <Tabs.Screen
-        name="reservations"
-        options={{ title: m.account_tab_reservations({}, { locale }) }}
       />
     </Tabs>
   );

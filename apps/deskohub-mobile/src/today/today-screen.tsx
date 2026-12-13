@@ -1,0 +1,367 @@
+import { useAtomMount, useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { DateTime, Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { useRouter } from "expo-router";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import MapPin from "lucide-react-native/icons/map-pin";
+import { StyleSheet, View } from "react-native";
+import { reservationsAccess } from "../account/account-gating";
+import { AccessPinButton } from "../account/reservations/access-pin-button";
+import {
+  BookingTicket,
+  BookingTicketSkeleton,
+} from "../account/reservations/booking-ticket";
+import {
+  countdownText,
+  ticketBadge,
+} from "../account/reservations/booking-ticket-text";
+import {
+  establishmentAtom,
+  openDirections,
+} from "../account/reservations/establishment";
+import { invitedReservationsAtom } from "../account/reservations/invited-reservations";
+import { reservationProductTitle } from "../account/reservations/reservation-labels";
+import {
+  nextReservationView,
+  type ReservationListRow,
+  reservationStatusTarget,
+} from "../account/reservations/reservation-list-model";
+import {
+  InvitedReservations,
+  ReservationsGate,
+  useReservationPasses,
+} from "../account/reservations/reservations-list-screen";
+import {
+  type ReservationsList,
+  reservationHistoryAtom,
+  reservationsListAtom,
+  savedReservationsAtom,
+  savedReservationsBeforeAccountAtom,
+} from "../account/reservations/reservations-list-state";
+import {
+  bookHref,
+  orderStatusHref,
+  reservationsHref,
+} from "../booking/booking-routes";
+import { bookingQuoteAtom } from "../booking/data/booking-queries";
+import { bookingClockAtom } from "../booking/family/booking-clock";
+import type { BookingSelection } from "../booking/selection/booking-selection";
+import { pragueToday } from "../booking/selection/prague-date";
+import { formatPragueDate } from "../booking/ui/prague-date-format";
+import { AsyncView } from "../customer-api/async-view";
+import { accountAtom } from "../customer-api/customer-data-runtime";
+import { formatInstant } from "../i18n/date-time-format";
+import { useAppLocale } from "../i18n/locale-context";
+import { m } from "../i18n/messages";
+import { formatMoney } from "../i18n/money-format";
+import { HeldEntryPackCard } from "../passes/held-pass-cards";
+import { bookWithEntryPackHref } from "../passes/pass-routes";
+import { UnlimitedPeriodItem } from "../passes/unlimited-period-item";
+import { Card } from "../ui/card";
+import { Button } from "../ui/controls";
+import { Masthead } from "../ui/masthead";
+import { Notice } from "../ui/notice";
+import { ScrollScreen } from "../ui/scroll-screen";
+import { Skeleton } from "../ui/skeleton";
+import { Text } from "../ui/text";
+import { space } from "../ui/tokens";
+import { useViewport } from "../ui/viewport";
+import { nextDesk, repeatHref, visitsAt } from "./visits";
+
+export function TodayScreen() {
+  useAtomMount(savedReservationsAtom);
+  const account = useAtomValue(accountAtom);
+  const access = Option.getOrUndefined(
+    Option.map(AsyncResult.value(account), reservationsAccess)
+  );
+  if (access && access.kind !== "available")
+    return <ReservationsGate access={access} inDetailRoute={false} />;
+  return <TodayVisits available={access !== undefined} />;
+}
+
+function TodayVisits({ available }: { readonly available: boolean }) {
+  const locale = useAppLocale();
+  const now = useAtomValue(bookingClockAtom);
+  const list = useAtomValue(
+    available ? reservationsListAtom : savedReservationsBeforeAccountAtom
+  );
+  const refreshAccount = useAtomRefresh(accountAtom);
+  const refreshHistory = useAtomRefresh(reservationHistoryAtom);
+  const refreshInvited = useAtomRefresh(invitedReservationsAtom);
+  const passes = useReservationPasses(available);
+  const refresh = () => {
+    if (available) refreshHistory();
+    else refreshAccount();
+    refreshInvited();
+    passes.refresh();
+  };
+  const title = formatPragueDate(pragueToday(now), locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "long",
+  });
+  // Keep a guest or membership entry action ahead of a suggestion to book.
+  const accessFirst = Option.exists(
+    AsyncResult.value(list),
+    ({ groups }) => !visitsAt(groups, now).active
+  );
+  const accessCards = (
+    <>
+      {passes.unlimited
+        .filter((p) => p.status === "active")
+        .map((pass) => (
+          <UnlimitedPeriodItem key={pass.passId} pass={pass} />
+        ))}
+      <InvitedReservations currentOnly />
+    </>
+  );
+  return (
+    <ScrollScreen
+      contentWidth="wide"
+      masthead={<Masthead branded title={title} contentWidth="wide" />}
+      refreshing={
+        (list.waiting && !AsyncResult.isInitial(list)) || passes.refreshing
+      }
+      onRefresh={refresh}
+    >
+      {accessFirst && accessCards}
+      <AsyncView
+        result={list}
+        onRetry={refresh}
+        errorTitle={m.reservations_load_failed_title({}, { locale })}
+        loading={
+          <BookingTicketSkeleton
+            label={m.account_loading({}, { locale })}
+            stub="button"
+          />
+        }
+      >
+        {(data) => <VisitOverview list={data} now={now} />}
+      </AsyncView>
+      {!accessFirst && accessCards}
+      {passes.failed && (
+        <Notice tone="error" message={m.passes_load_failed({}, { locale })} />
+      )}
+      <EntryPacks passes={passes} />
+    </ScrollScreen>
+  );
+}
+
+function EntryPacks({
+  passes,
+}: {
+  readonly passes: ReturnType<typeof useReservationPasses>;
+}) {
+  const router = useRouter();
+  return (
+    <>
+      {passes.held?.map((pass) =>
+        pass.kind === "entry-pack" &&
+        pass.status === "active" &&
+        pass.entriesLeft > 0 ? (
+          <HeldEntryPackCard
+            key={pass.passId}
+            pack={pass}
+            onBook={() => router.push(bookWithEntryPackHref(pass.passId))}
+          />
+        ) : null
+      )}
+    </>
+  );
+}
+
+function VisitOverview({
+  list,
+  now,
+}: {
+  readonly list: ReservationsList;
+  readonly now: Date;
+}) {
+  const locale = useAppLocale();
+  const router = useRouter();
+  const { availableWidth, fontScale } = useViewport();
+  const { first, other, repeat, pending } = visitsAt(list.groups, now);
+  const date = pragueToday(now);
+  const desk = repeat && nextDesk(repeat, date);
+  return (
+    <>
+      <View
+        style={[
+          styles.group,
+          availableWidth >= 740 * fontScale && styles.split,
+        ]}
+      >
+        {first && (
+          <View style={styles.track}>
+            <VisitTicket row={first} fresh={Option.isNone(list.savedAt)} />
+          </View>
+        )}
+        <View style={[styles.track, styles.group]}>
+          {pending && (
+            <Card>
+              <Text variant="bodyStrong">
+                {reservationProductTitle(pending.row.product, locale)}
+              </Text>
+              <Button
+                label={m.booking_checkout_show_status({}, { locale })}
+                onPress={() => router.push(orderStatusHref(pending.orderId))}
+              />
+            </Card>
+          )}
+          {other.length > 0 && (
+            <Button
+              variant="secondary"
+              label={m.account_tab_reservations({}, { locale })}
+              onPress={() => router.navigate(reservationsHref)}
+            />
+          )}
+          {!pending &&
+            (repeat ? (
+              <Card>
+                <Text variant="headline" role="heading">
+                  {m.reservations_book_again({}, { locale })}
+                </Text>
+                <View style={styles.summary}>
+                  <Text variant="body">
+                    {reservationProductTitle(repeat.product, locale)}
+                  </Text>
+                  {desk && <DeskQuote selection={desk} />}
+                </View>
+                <Button
+                  variant={first ? "secondary" : "primary"}
+                  icon={ChevronRight}
+                  iconPlacement="end"
+                  label={
+                    desk
+                      ? m.today_review_booking({}, { locale })
+                      : m.navigation_reserve({}, { locale })
+                  }
+                  onPress={() => router.push(repeatHref(repeat, date))}
+                />
+                {desk && (
+                  <Button
+                    variant="text"
+                    label={m.today_choose_another({}, { locale })}
+                    onPress={() => router.navigate(bookHref)}
+                  />
+                )}
+              </Card>
+            ) : (
+              <Card>
+                <Button
+                  label={m.navigation_reserve({}, { locale })}
+                  onPress={() => router.navigate(bookHref)}
+                />
+              </Card>
+            ))}
+        </View>
+      </View>
+      {Option.isSome(list.savedAt) && (
+        <Notice
+          tone="info"
+          message={m.reservations_last_updated(
+            { time: formatInstant(list.savedAt.value, locale, "date-time") },
+            { locale }
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+function DeskQuote({ selection }: { readonly selection: BookingSelection }) {
+  const locale = useAppLocale();
+  const quote = useAtomValue(bookingQuoteAtom(selection, locale));
+  const amount = AsyncResult.isSuccess(quote)
+    ? formatMoney(quote.value.summary.total, locale)
+    : undefined;
+  return (
+    <View style={styles.quote}>
+      <Text variant="bodySmall" tone="muted">
+        {formatPragueDate(selection.date, locale)}
+      </Text>
+      {AsyncResult.isInitial(quote) && <Skeleton width={72} height={16} />}
+      {amount && (
+        <Text variant="bodyStrong" numeric>
+          {amount}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function VisitTicket({
+  row,
+  fresh,
+}: {
+  readonly row: ReservationListRow;
+  readonly fresh: boolean;
+}) {
+  const locale = useAppLocale();
+  const router = useRouter();
+  const place = Option.getOrUndefined(
+    AsyncResult.value(useAtomValue(establishmentAtom))
+  );
+  const visit = nextReservationView(row, DateTime.nowUnsafe(), locale, {
+    fresh,
+  });
+  const order = Option.getOrUndefined(reservationStatusTarget(row));
+  const open = order ? () => router.push(orderStatusHref(order)) : undefined;
+  return (
+    <>
+      <BookingTicket
+        title={visit.title}
+        date={Option.getOrUndefined(visit.date)}
+        lines={[visit.when]}
+        badge={ticketBadge(visit.badge, locale)}
+        lead={Option.getOrUndefined(
+          Option.map(visit.countdown, (c) => ({
+            kind: "countdown" as const,
+            text: countdownText(c, locale),
+          }))
+        )}
+        onPress={open}
+      >
+        {order &&
+          (visit.access._tag === "Pin" || visit.access._tag === "Ready") && (
+            <AccessPinButton orderId={order} />
+          )}
+        {open && (
+          <Button
+            variant={visit.access._tag === "AfterPayment" ? "primary" : "text"}
+            label={
+              visit.access._tag === "AfterPayment"
+                ? m.booking_checkout_show_status({}, { locale })
+                : m.today_visit_details({}, { locale })
+            }
+            icon={ChevronRight}
+            iconPlacement="end"
+            onPress={open}
+          />
+        )}
+      </BookingTicket>
+      {place && (
+        <Button
+          variant="quiet"
+          icon={MapPin}
+          label={place.formattedAddress}
+          accessibilityLabel={m.reservations_access_directions({}, { locale })}
+          onPress={() => openDirections(place)}
+        />
+      )}
+    </>
+  );
+}
+const styles = StyleSheet.create({
+  quote: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: space.xs,
+  },
+  group: { gap: space.md },
+  track: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
+  split: { flexDirection: "row", alignItems: "flex-start" },
+  summary: { marginVertical: space.md },
+});

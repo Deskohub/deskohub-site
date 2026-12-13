@@ -1,6 +1,6 @@
 import type { CustomerLegalDocument } from "@deskohub/workspace-customer-api";
 import Interpolate from "@doist/react-interpolate";
-import { DateTime, Option } from "effect";
+import { Option } from "effect";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import Lock from "lucide-react-native/icons/lock";
 import Mail from "lucide-react-native/icons/mail";
@@ -14,13 +14,11 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { DateTile } from "../../account/reservations/booking-ticket";
-import { dateTileParts } from "../../account/reservations/booking-time";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import { upperFirst } from "../../i18n/sentence-case";
-import { ErrorState, LoadingState } from "../../ui/async-states";
+import { ErrorState } from "../../ui/async-states";
 import { Card } from "../../ui/card";
 import { Checkbox } from "../../ui/checkbox";
 import { Button, TextField } from "../../ui/controls";
@@ -33,6 +31,7 @@ import { ListGroup } from "../../ui/list";
 import { LoadingIndicator } from "../../ui/loading-indicator";
 import { Notice } from "../../ui/notice";
 import { PersonRow } from "../../ui/person-row";
+import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, space, touchTarget } from "../../ui/tokens";
 import { useKeyboardShown } from "../../ui/use-keyboard-shown";
@@ -53,7 +52,8 @@ import type {
   CoworkDayHours,
   CoworkOvernightStay,
 } from "../selection/cowork-selection";
-import { type PragueDate, pragueMidnight } from "../selection/prague-date";
+import { BookingArtwork } from "../ui/booking-artwork";
+
 import { BookingBar, type BookingBarAction } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingSteps } from "../ui/booking-steps";
@@ -61,7 +61,7 @@ import { bookingSummaryParts } from "../ui/booking-summary";
 import { useHoldCountdown } from "../ui/hold-timer";
 import { describePriceLine } from "../ui/price-line-description";
 import { PriceLines } from "../ui/price-lines";
-import { bookingOverviewOf } from "./booking-overview";
+
 import { productLabel, retryMessage } from "./checkout-copy";
 import { checkoutTrackStyles, useCheckoutLayout } from "./checkout-layout";
 import {
@@ -214,6 +214,9 @@ export function ReviewStep({
                       locale={locale}
                     />
                   )}
+                  {!view.retry && !isEntryPassBooking(selection) && (
+                    <CodeRow code={view.code} send={send} locale={locale} />
+                  )}
                   <PriceLines
                     breakdown={view.price.breakdown}
                     describeLine={describePriceLine(selection, locale)}
@@ -226,11 +229,6 @@ export function ReviewStep({
                   />
                 </View>
               </Card>
-              {!view.retry && !isEntryPassBooking(selection) && (
-                <View style={styles.code}>
-                  <CodeRow code={view.code} send={send} locale={locale} />
-                </View>
-              )}
               <LegalConsent
                 consent={view.consent}
                 send={send}
@@ -302,12 +300,6 @@ const payLabel = (
       );
 };
 
-/** The booking's first day as a date tile. */
-const startDay = (selection: BookingSelection) => {
-  const overview = bookingOverviewOf(selection, false);
-  return overview._tag === "Office" ? overview.firstDate : overview.date;
-};
-
 /** What, when, for whom and the invoice (`.bk-card` with `what_block`). */
 function BookingCard({
   selection,
@@ -339,9 +331,7 @@ function BookingCard({
     <Card padding="none">
       <View style={styles.bookingCard}>
         <View style={styles.what}>
-          <DateTile
-            parts={dateTileParts(pragueDateTime(startDay(selection)), locale)}
-          />
+          <BookingArtwork selection={selection} />
           <View style={styles.whatText}>
             <Text variant="bodyStrong" role="heading">
               {productLabel(selection, locale)}
@@ -451,9 +441,6 @@ function PartyRows({
     </>
   );
 }
-
-const pragueDateTime = (date: PragueDate) =>
-  DateTime.makeUnsafe(pragueMidnight(date));
 
 const invoiceText = (invoice: ReviewInvoice, locale: AppLocale) => {
   switch (invoice._tag) {
@@ -685,9 +672,15 @@ function LegalConsent({
   switch (legal._tag) {
     case "Loading":
       return (
-        <LoadingState
-          label={m.booking_checkout_legal_loading({}, { locale })}
-        />
+        <SkeletonGroup label={m.booking_checkout_legal_loading({}, { locale })}>
+          <View style={styles.agreement}>
+            <Skeleton width={22} height={22} radius={6} />
+            <View style={styles.legalPlaceholder}>
+              <Skeleton width="92%" height={14} />
+              <Skeleton width="64%" height={14} />
+            </View>
+          </View>
+        </SkeletonGroup>
       );
     case "Failed":
       return (
@@ -863,7 +856,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingTop: space.lg,
   },
-  what: { flexDirection: "row", gap: space.md, paddingBottom: space.sm },
+  what: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: space.md,
+    paddingBottom: space.sm,
+  },
   whatText: { flex: 1, gap: 2, minWidth: 0 },
   row: {
     borderTopColor: color.line,
@@ -885,7 +883,7 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: space.sm,
   },
-  code: { marginTop: space.sm },
+
   retryNotice: { marginBottom: space.sm },
   addRow: {
     alignItems: "center",
@@ -914,6 +912,7 @@ const styles = StyleSheet.create({
     width: touchTarget,
   },
   group: { gap: space.sm, marginTop: space.lg },
+  legalPlaceholder: { flex: 1, gap: space.xs },
   agreement: {
     alignItems: "flex-start",
     flexDirection: "row",
