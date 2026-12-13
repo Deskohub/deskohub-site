@@ -9,9 +9,15 @@ import type PaymentMethodsRoute from "../../app/(account)/(tabs)/account/payment
 import type ProfileRoute from "../../app/(account)/(tabs)/account/profile";
 import type ReferralsRoute from "../../app/(account)/(tabs)/account/referrals";
 import type SecurityRoute from "../../app/(account)/(tabs)/account/security";
-import type OnboardingRoute from "../../app/(account)/onboarding/index";
 import type SignInRoute from "../../app/sign-in";
+import type { AccountIndexControls } from "./account-index-screen";
 import type { SignOutButton } from "./sign-out-button";
+
+export type OnboardingRoutes = {
+  index: typeof import("../../app/(account)/onboarding/index").default;
+  billing: typeof import("../../app/(account)/onboarding/billing").default;
+  done: typeof import("../../app/(account)/onboarding/done").default;
+};
 
 /**
  * Expo screens and visible controls that implement each account action.
@@ -25,7 +31,7 @@ export type AccountBindings = {
   };
   profile: {
     read: typeof AccountIndexRoute;
-    complete: typeof OnboardingRoute;
+    complete: OnboardingRoutes[keyof OnboardingRoutes];
     update: typeof ProfileRoute;
     uploadAvatar: typeof ProfileRoute;
     removeAvatar: typeof ProfileRoute;
@@ -70,7 +76,7 @@ export type AccountBindings = {
   };
   referrals: {
     summary: typeof ReferralsRoute;
-    acknowledgeSignupNotice: typeof ReferralsRoute;
+    acknowledgeSignupNotice: AccountIndexControls["acknowledgeSignupNotice"];
   };
   privacy: {
     exportDataAvailability: typeof DangerZoneRoute;
