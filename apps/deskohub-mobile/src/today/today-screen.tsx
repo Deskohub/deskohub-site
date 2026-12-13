@@ -48,6 +48,7 @@ import { bookingQuoteAtom } from "../booking/data/booking-queries";
 import { bookingClockAtom } from "../booking/family/booking-clock";
 import type { BookingSelection } from "../booking/selection/booking-selection";
 import { pragueToday } from "../booking/selection/prague-date";
+import { BookingPrompt } from "../booking/ui/booking-prompt";
 import { formatPragueDate } from "../booking/ui/prague-date-format";
 import { AsyncView } from "../customer-api/async-view";
 import { accountAtom } from "../customer-api/customer-data-runtime";
@@ -248,44 +249,48 @@ function VisitOverview({
               onPress={() => router.navigate(reservationsHref)}
             />
           )}
-          {!pending &&
-            (repeat ? (
-              <Card>
-                <Text variant="headline" role="heading">
-                  {m.reservations_book_again({}, { locale })}
+          {!pending && repeat && (
+            <Card>
+              <Text variant="headline" role="heading">
+                {m.reservations_book_again({}, { locale })}
+              </Text>
+              <View style={styles.summary}>
+                <Text variant="body">
+                  {reservationProductTitle(repeat.product, locale)}
                 </Text>
-                <View style={styles.summary}>
-                  <Text variant="body">
-                    {reservationProductTitle(repeat.product, locale)}
-                  </Text>
-                  {desk && <DeskQuote selection={desk} />}
-                </View>
+                {desk && <DeskQuote selection={desk} />}
+              </View>
+              <Button
+                variant={first ? "secondary" : "primary"}
+                icon={ChevronRight}
+                iconPlacement="end"
+                label={
+                  desk
+                    ? m.today_review_booking({}, { locale })
+                    : m.navigation_reserve({}, { locale })
+                }
+                onPress={() => router.push(repeatHref(repeat, date))}
+              />
+              {desk && (
                 <Button
-                  variant={first ? "secondary" : "primary"}
-                  icon={ChevronRight}
-                  iconPlacement="end"
-                  label={
-                    desk
-                      ? m.today_review_booking({}, { locale })
-                      : m.navigation_reserve({}, { locale })
-                  }
-                  onPress={() => router.push(repeatHref(repeat, date))}
-                />
-                {desk && (
-                  <Button
-                    variant="text"
-                    label={m.today_choose_another({}, { locale })}
-                    onPress={() => router.navigate(bookHref)}
-                  />
-                )}
-              </Card>
-            ) : (
-              <Card>
-                <Button
-                  label={m.navigation_reserve({}, { locale })}
+                  variant="text"
+                  label={m.today_choose_another({}, { locale })}
                   onPress={() => router.navigate(bookHref)}
                 />
+              )}
+            </Card>
+          )}
+          {!pending &&
+            !repeat &&
+            (first ? (
+              <Card>
+                <FindSpaceButton />
               </Card>
+            ) : (
+              <BookingPrompt artwork="venue">
+                <Directions />
+                <FindSpaceButton />
+              </BookingPrompt>
             ))}
         </View>
       </VisitColumns>
@@ -341,8 +346,6 @@ function VisitTicket({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const establishment = useAtomValue(establishmentAtom);
-  const place = Option.getOrUndefined(AsyncResult.value(establishment));
   const visit = nextReservationView(row, DateTime.nowUnsafe(), locale, {
     fresh,
   });
@@ -381,6 +384,28 @@ function VisitTicket({
           />
         )}
       </BookingTicket>
+      <Directions />
+    </>
+  );
+}
+
+function FindSpaceButton() {
+  const locale = useAppLocale();
+  const router = useRouter();
+  return (
+    <Button
+      label={m.navigation_reserve({}, { locale })}
+      onPress={() => router.navigate(bookHref)}
+    />
+  );
+}
+
+function Directions() {
+  const locale = useAppLocale();
+  const establishment = useAtomValue(establishmentAtom);
+  const place = Option.getOrUndefined(AsyncResult.value(establishment));
+  return (
+    <>
       {AsyncResult.isInitial(establishment) && <DirectionsSkeleton />}
       {place && (
         <Button

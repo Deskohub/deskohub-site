@@ -12,7 +12,6 @@ import {
 import { DateTime, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useIsFocused, useRouter } from "expo-router";
-import CalendarIcon from "lucide-react-native/icons/calendar";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CalendarPlus from "lucide-react-native/icons/calendar-plus";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -34,6 +33,7 @@ import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { orderStatusHref } from "../../booking/booking-routes";
 import { unneededReadAtom } from "../../booking/family/booking-family-atoms";
+import { BookingPrompt } from "../../booking/ui/booking-prompt";
 import { AsyncView } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
@@ -54,7 +54,7 @@ import { ListGroup, SectionHeader } from "../../ui/list";
 import { Masthead } from "../../ui/masthead";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen, StickyFooterGroup } from "../../ui/scroll-screen";
-import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
+import { Skeleton, SkeletonGroup, SkeletonSlot } from "../../ui/skeleton";
 import { SplitPane } from "../../ui/split-pane";
 import { Text } from "../../ui/text";
 import { useToast, useToastObstruction } from "../../ui/toast";
@@ -539,12 +539,13 @@ function ReservationsListView<E extends CustomerRequestFailure>({
   return <ReservationsTabPanes list={content} detail={detail} />;
 }
 
-function BookButton() {
+function BookButton({ disabled = false }: { readonly disabled?: boolean }) {
   const locale = useAppLocale();
   const router = useRouter();
   return bookingEntryEnabled ? (
     <Button
       icon={CalendarPlus}
+      disabled={disabled}
       label={m.reservations_book({}, { locale })}
       onPress={() => router.push("/book")}
     />
@@ -731,16 +732,9 @@ export function ReservationGroupsView({
     return (
       <View style={styles.stack}>
         {passNotice}
-        {passes.initial && <ReservationsListSkeleton />}
+        {passes.initial && <BookingPromptSkeleton />}
         {!passes.initial && !passes.failed && (
-          <Card>
-            <EmptyState
-              icon={CalendarIcon}
-              title={m.reservations_none_yet({}, { locale })}
-            >
-              <BookButton />
-            </EmptyState>
-          </Card>
+          <NothingUpcoming title={m.reservations_none_yet({}, { locale })} />
         )}
         {savedNotice}
       </View>
@@ -764,7 +758,10 @@ export function ReservationGroupsView({
           ),
         onNone: () =>
           !hasInvitations && unlimited.length === 0 ? (
-            <NothingUpcoming />
+            <NothingUpcoming
+              compact={later.length > 0}
+              title={m.reservations_nothing_upcoming({}, { locale })}
+            />
           ) : undefined,
       })}
       {savedNotice}
@@ -886,23 +883,52 @@ function InvitationRows({
   );
 }
 
-/** No booking ahead: Book is the one action. */
-function NothingUpcoming() {
+function BookingPromptSkeleton() {
   const locale = useAppLocale();
   return (
-    <Card>
-      <View style={styles.nothing}>
-        <View style={styles.nothingHead}>
-          <View style={styles.nothingDisc}>
-            <Icon icon={CalendarPlus} color={color.action} />
-          </View>
-          <Text variant="headline" style={styles.rowText}>
-            {m.reservations_nothing_upcoming({}, { locale })}
+    <SkeletonGroup label={m.account_loading({}, { locale })}>
+      <BookingPrompt artwork="loading">
+        <SkeletonSlot width="60%">
+          <Text variant="title" role="heading" style={styles.nothingTitle}>
+            {m.reservations_none_yet({}, { locale })}
           </Text>
+        </SkeletonSlot>
+        {bookingEntryEnabled && (
+          <SkeletonSlot radius={radius.pill}>
+            <BookButton disabled />
+          </SkeletonSlot>
+        )}
+      </BookingPrompt>
+    </SkeletonGroup>
+  );
+}
+
+/** No booking ahead: Book is the one action. */
+function NothingUpcoming({
+  title,
+  compact = false,
+}: {
+  readonly title: string;
+  readonly compact?: boolean;
+}) {
+  if (compact)
+    return (
+      <Card>
+        <View style={styles.compactPrompt}>
+          <Text variant="headline" role="heading">
+            {title}
+          </Text>
+          <BookButton />
         </View>
-        <BookButton />
-      </View>
-    </Card>
+      </Card>
+    );
+  return (
+    <BookingPrompt artwork="desk">
+      <Text variant="title" role="heading" style={styles.nothingTitle}>
+        {title}
+      </Text>
+      <BookButton />
+    </BookingPrompt>
   );
 }
 
@@ -1405,16 +1431,8 @@ const styles = StyleSheet.create({
     paddingVertical: space.xxl,
   },
   pastTitle: { color: color.ink2 },
-  nothing: { gap: space.md },
-  nothingHead: { alignItems: "center", flexDirection: "row", gap: 14 },
-  nothingDisc: {
-    alignItems: "center",
-    backgroundColor: color.actionTint,
-    borderRadius: 14,
-    height: 48,
-    justifyContent: "center",
-    width: 48,
-  },
+  compactPrompt: { gap: space.md },
+  nothingTitle: { textAlign: "center" },
   accessTile: {
     alignItems: "center",
     backgroundColor: color.positiveTint,
