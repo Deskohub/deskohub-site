@@ -21,7 +21,7 @@ import {
   legacyPreviewSeedRevision,
   PreviewCandidate,
   type PreviewRole,
-  type PreviewTarget,
+  PreviewTarget,
   previewDatabaseSecret,
   previewImageRepository,
   previewProject,
@@ -722,6 +722,9 @@ test("manual workers require distinct sandbox invokers and a consistent cache se
     },
   ]) {
     expect(valid({ ...cacheTarget, workerInvokers: invalid })).toBe(false);
+    expect(
+      Schema.is(PreviewTarget)({ ...cacheTarget, workerInvokers: invalid })
+    ).toBe(false);
   }
 });
 
@@ -812,4 +815,60 @@ test("private preview services must admit the configured worker identity for the
       })
     ).toThrow("public IAM");
   }
+});
+
+test("a new deployment cannot transfer the same task invoker grant between the stack and the operator", () => {
+  const previousCache = {
+    ...a,
+    cacheInvalidation: cacheTarget.cacheInvalidation,
+  };
+  const previousCombined = { ...previousCache, workerInvokers };
+  expect(() =>
+    versionFromAppliedCandidate(snapshot(previousCache), {
+      ...b,
+      workerInvokers,
+    })
+  ).toThrow("ownership");
+  expect(() =>
+    versionFromAppliedCandidate(snapshot(previousCombined), cacheTarget)
+  ).toThrow("ownership");
+  expect(
+    versionFromAppliedCandidate(snapshot(previousCombined), {
+      ...b,
+      workerInvokers,
+    })
+  ).toBeUndefined();
+  expect(
+    versionFromAppliedCandidate(snapshot(previousCache), {
+      ...b,
+      workerInvokers: {
+        ...workerInvokers,
+        tasks: sandboxServiceAccount("separate-tasks", previewProject),
+      },
+    })
+  ).toBeUndefined();
+});
+
+test("retries cannot silently drop worker identities or leave scheduler settings on the API", () => {
+  const target = { ...b, workerInvokers };
+  for (const [role, service] of snapshot(target)) {
+    expect(() =>
+      versionFromAppliedCandidate(new Map([[role, service]]), b)
+    ).toThrow("different backend candidate");
+  }
+  const api = readback("api", target);
+  const env = [
+    ...(api.template?.containers[0]?.env ?? []),
+    {
+      name: "WORKSPACE_SCHEDULER_AUDIENCE",
+      value: originFor("scheduler-worker"),
+    },
+  ];
+  const drift = {
+    ...api,
+    template: { ...api.template, containers: [{ image: target.image, env }] },
+  };
+  expect(() => verifyPreviewRouting("api", drift, target)).toThrow(
+    "destination"
+  );
 });

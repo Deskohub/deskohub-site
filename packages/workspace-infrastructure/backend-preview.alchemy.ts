@@ -71,14 +71,16 @@ export default Alchemy.Stack(
           maxDoublings: 4,
         },
       });
-      const worker = services[0];
       const invoker = target.cacheInvalidation.invokerEmail;
-      yield* IAM.Member("PreviewCacheInvalidationInvoker", {
-        kind: "run.service",
-        name: worker.name,
-        role: "roles/run.invoker",
-        member: `serviceAccount:${invoker}`,
-      });
+      // Paired invokers are granted outside this stack and survive cache removal.
+      if (!target.workerInvokers) {
+        yield* IAM.Member("PreviewCacheInvalidationInvoker", {
+          kind: "run.service",
+          name: services[0].name,
+          role: "roles/run.invoker",
+          member: `serviceAccount:${invoker}`,
+        });
+      }
       yield* IAM.Member("PreviewCloudTasksTokenCreator", {
         kind: "iam.serviceAccount",
         name: `projects/${previewProject}/serviceAccounts/${invoker}`,

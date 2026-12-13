@@ -10,6 +10,7 @@ import {
   previewDatabaseSecret,
   previewEmailSecret,
   previewGenerationLabel,
+  previewInvokerOwnerLabel,
   previewNeonBranchLabel,
   previewPilot,
   previewPilotLabel,
@@ -261,6 +262,23 @@ export const versionFromAppliedCandidate = (
   services: PreviewSnapshot,
   target: Candidate
 ) => {
+  // Legacy cache-only deployments let Alchemy manage the Run binding.
+  // Removing that member revokes the grant even when the next deployment needs it.
+  const nextInvoker =
+    target.workerInvokers?.tasks ?? target.cacheInvalidation?.invokerEmail;
+  const previous = services.get("tasks-worker");
+  if (
+    previous &&
+    nextInvoker &&
+    environmentOf(previous).get("WORKSPACE_TASKS_INVOKER_EMAIL") ===
+      nextInvoker &&
+    (previous.labels?.[previewInvokerOwnerLabel] === "operator") !==
+      Boolean(target.workerInvokers)
+  ) {
+    throw new Error(
+      "Cannot change ownership of the same preview task invoker grant"
+    );
+  }
   const versions = new Set<string>();
   for (const [role, service] of services) {
     const environment = environmentOf(service);
@@ -328,6 +346,8 @@ export const verifyPreviewRouting = (
     service.terminalCondition?.state !== "CONDITION_SUCCEEDED" ||
     service.labels?.[previewGenerationLabel] !==
       previewTargetGeneration(target) ||
+    service.labels[previewInvokerOwnerLabel] !==
+      (target.workerInvokers ? "operator" : undefined) ||
     service.labels[previewCommitLabel] !== target.binding.commitSha ||
     service.labels[previewNeonBranchLabel] !== target.neonBranch ||
     revisionName(service.latestReadyRevision) !== revision ||

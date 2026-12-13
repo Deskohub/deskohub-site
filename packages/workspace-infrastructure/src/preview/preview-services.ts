@@ -31,6 +31,7 @@ export const previewCacheBypassSecret =
   "workspace-backend-preview-vercel-bypass";
 export const previewEmailSecret = "workspace-backend-preview-email-api-key";
 const previewCapabilitySecret = "workspace-backend-preview-reservation-access";
+export const previewInvokerOwnerLabel = "workspace-preview-invoker-owner";
 export const previewPilotLabel = "workspace-preview-pilot";
 export const previewGenerationLabel = "workspace-preview-generation";
 export const previewCommitLabel = "workspace-preview-commit";
@@ -411,6 +412,9 @@ export const previewServiceProps = (
         [previewNeonBranchLabel]: target.neonBranch,
       }
     : {};
+  if (target?.workerInvokers) {
+    labels[previewInvokerOwnerLabel] = "operator";
+  }
   return {
     serviceId,
     location: previewRegion,
