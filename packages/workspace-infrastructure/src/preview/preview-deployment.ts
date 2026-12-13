@@ -5,6 +5,7 @@ import {
   type PreviewRole,
   type PreviewTarget,
   previewApiSecrets,
+  previewCacheBypassSecret,
   previewCommitLabel,
   previewDatabaseSecret,
   previewEmailSecret,
@@ -12,6 +13,8 @@ import {
   previewNeonBranchLabel,
   previewPilot,
   previewPilotLabel,
+  previewProject,
+  previewRegion,
   previewRevision,
   previewSeedRevision,
   previewServiceOrigin,
@@ -142,29 +145,66 @@ export const requireOwnedServices = (
 
 type Candidate = Omit<PreviewTarget, "databaseVersion">;
 
+const secretBindingMatches = (
+  service: PreviewServiceReadback,
+  name: string,
+  secret: string,
+  version: string | undefined
+) => {
+  const entry = service.template?.containers[0]?.env?.find(
+    (item) => item.name === name
+  );
+  const reference = entry?.valueSource?.secretKeyRef;
+  return version === undefined
+    ? entry === undefined
+    : reference?.secret === secret && reference.version === version;
+};
+
+const matchesPreviewCacheInvalidation = (
+  role: PreviewRole,
+  service: PreviewServiceReadback,
+  target: Candidate
+) => {
+  const env = environmentOf(service);
+  const tasks = target.cacheInvalidation;
+  const callback = role === "tasks-worker" ? tasks : undefined;
+  return (
+    env.get("WORKSPACE_TASKS_PROJECT_ID") ===
+      (tasks ? previewProject : undefined) &&
+    env.get("WORKSPACE_TASKS_LOCATION") ===
+      (tasks ? previewRegion : undefined) &&
+    env.get("WORKSPACE_TASKS_AUDIENCE") ===
+      (tasks ? target.workerBaseOrigin : undefined) &&
+    env.get("WORKSPACE_TASKS_INVOKER_EMAIL") === tasks?.invokerEmail &&
+    env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===
+      (callback ? target.publicOrigin : undefined) &&
+    secretBindingMatches(
+      service,
+      "VERCEL_AUTOMATION_BYPASS_SECRET",
+      previewCacheBypassSecret,
+      callback?.bypassVersion
+    )
+  );
+};
+
 const matchesPreviewAuth = (
   service: PreviewServiceReadback,
   target: Candidate
 ) => {
-  const environment = service.template?.containers[0]?.env;
-  const email = environment?.find((item) => item.name === "EMAIL_API_KEY");
-  const reference = email?.valueSource?.secretKeyRef;
   return (
     environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
       target.publicOrigin &&
-    (target.emailApiKeyVersion
-      ? reference?.secret === previewEmailSecret &&
-        reference.version === target.emailApiKeyVersion
-      : email === undefined) &&
+    secretBindingMatches(
+      service,
+      "EMAIL_API_KEY",
+      previewEmailSecret,
+      target.emailApiKeyVersion
+    ) &&
     environmentOf(service).get("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID") ===
       target.accountingSnapshotKey?.keyId &&
-    previewApiSecrets(target).every(([name, secret, version]) => {
-      const entry = environment?.find((item) => item.name === name);
-      const binding = entry?.valueSource?.secretKeyRef;
-      return version
-        ? binding?.secret === secret && binding.version === version
-        : entry === undefined;
-    })
+    previewApiSecrets(target).every(([name, secret, version]) =>
+      secretBindingMatches(service, name, secret, version)
+    )
   );
 };
 
@@ -194,6 +234,7 @@ export const versionFromAppliedCandidate = (
         target.binding.databaseEndpoint ||
       environment.get("WORKSPACE_PREVIEW_SIGNING_VERSION") !==
         target.signingVersion ||
+      !matchesPreviewCacheInvalidation(role, service, target) ||
       (role === "api" && !matchesPreviewAuth(service, target))
     ) {
       throw new Error(
@@ -226,9 +267,6 @@ export const verifyPreviewRouting = (
   const reportedTagOrigin =
     service?.uri && taggedCloudRunOrigin(service.uri, tag);
   const container = service?.template?.containers[0];
-  const databaseReference = container?.env?.find(
-    (item) => item.name === "DATABASE_URL"
-  )?.valueSource?.secretKeyRef;
   if (
     !service ||
     service.reconciling ||
@@ -255,11 +293,16 @@ export const verifyPreviewRouting = (
     );
   }
   if (
+    !matchesPreviewCacheInvalidation(role, service, target) ||
     environmentOf(service).get("WORKSPACE_PREVIEW_WORKER_ORIGIN") !==
       taggedCloudRunOrigin(target.workerBaseOrigin, previewWorkerTag(target)) ||
     (role === "api" &&
-      (databaseReference?.secret !== previewDatabaseSecret ||
-        databaseReference.version !== target.databaseVersion ||
+      (!secretBindingMatches(
+        service,
+        "DATABASE_URL",
+        previewDatabaseSecret,
+        target.databaseVersion
+      ) ||
         !matchesPreviewAuth(service, target)))
   ) {
     throw new Error(

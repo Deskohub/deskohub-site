@@ -3,10 +3,14 @@ import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
   PreviewNeonBranchId,
+  type PreviewRole,
   PreviewRuntimeBinding,
   previewDatabaseEndpoint,
   previewGenerationHeader,
   previewRuntimeGeneration,
+  previewServiceOrigin,
+  previewServices,
+  taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
 import { developmentApiSecret } from "@deskohub/workspace-rpc/development";
@@ -42,15 +46,6 @@ import {
 } from "./rpc-options";
 import { webhookRoutes } from "./webhooks/webhook-routes";
 
-/** The public `webhooks` service has no backend preview. */
-type PreviewServiceRole = Exclude<WorkspaceServiceRole, "webhooks">;
-
-const previewServices = {
-  api: "workspace-api-preview",
-  "tasks-worker": "workspace-tasks-preview",
-  "scheduler-worker": "workspace-scheduler-preview",
-} satisfies Record<PreviewServiceRole, string>;
-
 const previewBinding = Config.all({
   commitSha: Config.schema(
     PreviewRuntimeBinding.fields.commitSha,
@@ -70,7 +65,7 @@ const previewBinding = Config.all({
   ),
 });
 
-const previewProof = (role: PreviewServiceRole) =>
+const previewProof = (role: PreviewRole) =>
   Effect.gen(function* () {
     const binding = yield* previewBinding;
     yield* Config.schema(
@@ -90,13 +85,9 @@ const previewProof = (role: PreviewServiceRole) =>
       return undefined;
     }
 
-    // Only deterministic Cloud Run URLs identify the service in the hostname.
-    const workerOriginPrefix = `https://${workerTag}---${previewServices["tasks-worker"]}-`;
     if (
-      !workerOrigin.startsWith(workerOriginPrefix) ||
-      !/^[0-9]{1,12}\.europe-west1\.run\.app$/.test(
-        workerOrigin.slice(workerOriginPrefix.length)
-      )
+      workerOrigin !==
+      taggedCloudRunOrigin(previewServiceOrigin("tasks-worker"), workerTag)
     ) {
       return undefined;
     }

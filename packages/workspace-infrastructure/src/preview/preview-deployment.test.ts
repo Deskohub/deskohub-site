@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import {
   previewBackendBranchTag,
+  previewFrontendOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as Schema from "effect/Schema";
+import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
@@ -20,6 +22,7 @@ import {
   type PreviewRole,
   type PreviewTarget,
   previewImageRepository,
+  previewProject,
   previewRevision,
   previewRoles,
   previewSeedRevision,
@@ -516,4 +519,103 @@ test("binds preview auth to the API revision and refuses drift on retry", () => 
         name === "WORKSPACE_PUBLIC_ORIGIN" || name === "EMAIL_API_KEY"
     )
   ).toBe(false);
+});
+
+const cacheTarget = {
+  ...b,
+  cacheInvalidation: {
+    bypassVersion: "11",
+    invokerEmail: sandboxServiceAccount("preview-tasks", previewProject),
+  },
+};
+
+test("cache callbacks follow the approved immutable frontend on the tasks worker only", () => {
+  const services = snapshot(cacheTarget);
+  for (const [role, service] of services) {
+    const env = service.template?.containers[0]?.env;
+    const origin = env?.find(
+      ({ name }) => name === "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN"
+    );
+    const bypass = env?.find(
+      ({ name }) => name === "VERCEL_AUTOMATION_BYPASS_SECRET"
+    );
+    if (role === "tasks-worker") {
+      expect(origin?.value).toBe(b.publicOrigin);
+      expect(origin?.value).toBe(
+        previewFrontendOrigin(new URL(b.publicOrigin).hostname)
+      );
+      expect(bypass?.valueSource?.secretKeyRef.version).toBe("11");
+    } else {
+      expect(origin).toBeUndefined();
+      expect(bypass).toBeUndefined();
+    }
+    expect(() =>
+      verifyPreviewRouting(role, service, cacheTarget)
+    ).not.toThrow();
+  }
+  expect(versionFromAppliedCandidate(services, cacheTarget)).toBe(
+    b.databaseVersion
+  );
+});
+
+test.each([
+  { publicOrigin: a.publicOrigin },
+  {
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      bypassVersion: "12",
+    },
+  },
+  {
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      invokerEmail: sandboxServiceAccount("other", previewProject),
+    },
+  },
+])(
+  "rejects cache routing drift on partial retry and deployment readback %j",
+  (change) => {
+    const worker = readback("tasks-worker", cacheTarget);
+    const stale = readback("tasks-worker", { ...cacheTarget, ...change });
+    const drift = { ...worker, template: stale.template };
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([["tasks-worker", drift]]),
+        cacheTarget
+      )
+    ).toThrow("different backend candidate");
+    expect(() =>
+      verifyPreviewRouting("tasks-worker", drift, cacheTarget)
+    ).toThrow("destination");
+  }
+);
+
+test("an API retry rejects a changed cache invoker", () => {
+  const api = readback("api", cacheTarget);
+  const target = {
+    ...cacheTarget,
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      invokerEmail: sandboxServiceAccount("other", previewProject),
+    },
+  };
+  expect(() =>
+    versionFromAppliedCandidate(new Map([["api", api]]), target)
+  ).toThrow("different backend candidate");
+});
+
+test("preview cache configuration requires both settings and a sandbox invoker", () => {
+  const { bypassVersion, invokerEmail } = cacheTarget.cacheInvalidation;
+  const valid = Schema.is(PreviewCandidate);
+  expect(valid(cacheTarget)).toBe(true);
+  for (const cacheInvalidation of [
+    { bypassVersion },
+    { invokerEmail },
+    {
+      bypassVersion,
+      invokerEmail: sandboxServiceAccount("other", "other-project"),
+    },
+  ]) {
+    expect(valid({ ...b, cacheInvalidation })).toBe(false);
+  }
 });

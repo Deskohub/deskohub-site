@@ -387,7 +387,6 @@ const deploy = async (pilot: Pilot) => {
     );
   }
   await checkPrivateServices();
-  const frontendOrigin = process.env.PREVIEW_CACHE_INVALIDATION_FRONTEND_ORIGIN;
   const bypassVersion = process.env.PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION;
   const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
   const capabilitySigningVersion =
@@ -416,7 +415,6 @@ const deploy = async (pilot: Pilot) => {
   };
   const optionalSettings: {
     cacheInvalidation?: {
-      frontendOrigin: string | undefined;
       bypassVersion: string | undefined;
       invokerEmail: string | undefined;
     };
@@ -432,9 +430,8 @@ const deploy = async (pilot: Pilot) => {
       version: string | undefined;
     };
   } = {};
-  if (frontendOrigin || bypassVersion || invokerEmail) {
+  if (bypassVersion || invokerEmail) {
     optionalSettings.cacheInvalidation = {
-      frontendOrigin,
       bypassVersion,
       invokerEmail,
     };
