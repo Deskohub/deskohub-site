@@ -1,15 +1,16 @@
-import type PaymentMethodsScreen from "../../app/(account)/(tabs)/account/payment-methods";
-import type { SignInScreen } from "../auth/sign-in-screen";
-import type { AccountIndexScreen } from "./account-index-screen";
-import type { AssistantsScreen } from "./assistants/assistants-screen";
-import type { BillingScreen } from "./billing/billing-screen";
-import type { DangerZoneScreen } from "./danger/danger-zone-screen";
-import type { InvoicesScreen } from "./invoices/invoices-screen";
-import type { LanguageScreen } from "./language/language-screen";
-import type { LegalScreen } from "./legal/legal-screen";
-import type { ProfileScreen } from "./profile/profile-screen";
-import type { ReferralsScreen } from "./referrals/referrals-screen";
-import type { SecurityScreen } from "./security/security-screen";
+import type AssistantsRoute from "../../app/(account)/(tabs)/account/assistants";
+import type BillingRoute from "../../app/(account)/(tabs)/account/billing";
+import type DangerZoneRoute from "../../app/(account)/(tabs)/account/danger";
+import type AccountIndexRoute from "../../app/(account)/(tabs)/account/index";
+import type InvoicesRoute from "../../app/(account)/(tabs)/account/invoices";
+import type LanguageRoute from "../../app/(account)/(tabs)/account/language";
+import type LegalRoute from "../../app/(account)/(tabs)/account/legal";
+import type PaymentMethodsRoute from "../../app/(account)/(tabs)/account/payment-methods";
+import type ProfileRoute from "../../app/(account)/(tabs)/account/profile";
+import type ReferralsRoute from "../../app/(account)/(tabs)/account/referrals";
+import type SecurityRoute from "../../app/(account)/(tabs)/account/security";
+import type OnboardingRoute from "../../app/(account)/onboarding/index";
+import type SignInRoute from "../../app/sign-in";
 import type { SignOutButton } from "./sign-out-button";
 
 /**
@@ -18,62 +19,62 @@ import type { SignOutButton } from "./sign-out-button";
  */
 export type AccountBindings = {
   session: {
-    signIn: typeof SignInScreen;
-    read: typeof AccountIndexScreen;
+    signIn: typeof SignInRoute;
+    read: typeof AccountIndexRoute;
     signOut: typeof SignOutButton;
   };
   profile: {
-    read: typeof AccountIndexScreen;
-    complete: typeof AccountIndexScreen;
-    update: typeof ProfileScreen;
-    uploadAvatar: typeof ProfileScreen;
-    removeAvatar: typeof ProfileScreen;
+    read: typeof AccountIndexRoute;
+    complete: typeof OnboardingRoute;
+    update: typeof ProfileRoute;
+    uploadAvatar: typeof ProfileRoute;
+    removeAvatar: typeof ProfileRoute;
   };
   billing: {
-    update: typeof BillingScreen;
-    lookupCompany: typeof BillingScreen;
+    update: typeof BillingRoute;
+    lookupCompany: typeof BillingRoute;
   };
   security: {
-    listPasskeys: typeof SecurityScreen;
-    addPasskey: typeof SecurityScreen;
-    renamePasskey: typeof SecurityScreen;
-    removePasskey: typeof SecurityScreen;
+    listPasskeys: typeof SecurityRoute;
+    addPasskey: typeof SecurityRoute;
+    renamePasskey: typeof SecurityRoute;
+    removePasskey: typeof SecurityRoute;
   };
   assistants: {
-    list: typeof AssistantsScreen;
-    disconnect: typeof AssistantsScreen;
+    list: typeof AssistantsRoute;
+    disconnect: typeof AssistantsRoute;
   };
   paymentMethods: {
-    list: typeof PaymentMethodsScreen;
-    startEnrollment: typeof PaymentMethodsScreen;
-    remove: typeof PaymentMethodsScreen;
+    list: typeof PaymentMethodsRoute;
+    startEnrollment: typeof PaymentMethodsRoute;
+    remove: typeof PaymentMethodsRoute;
   };
   invoices: {
-    list: typeof InvoicesScreen;
-    download: typeof InvoicesScreen;
-    downloadCorrectiveDocument: typeof InvoicesScreen;
-    export: typeof InvoicesScreen;
+    list: typeof InvoicesRoute;
+    download: typeof InvoicesRoute;
+    downloadCorrectiveDocument: typeof InvoicesRoute;
+    export: typeof InvoicesRoute;
   };
   language: {
-    read: typeof LanguageScreen;
-    update: typeof LanguageScreen;
+    read: typeof LanguageRoute;
+    update: typeof LanguageRoute;
   };
   legal: {
-    getMarketingPreferences: typeof LegalScreen;
-    saveMarketingPreferences: typeof LegalScreen;
-    openMarketingPreferences: typeof LegalScreen;
-    unsubscribeOneClick: typeof LegalScreen;
-    getAnalyticsPreference: typeof LegalScreen;
-    saveAnalyticsPreference: typeof LegalScreen;
+    getMarketingPreferences: typeof LegalRoute;
+    saveMarketingPreferences: typeof LegalRoute;
+    openMarketingPreferences: typeof LegalRoute;
+    unsubscribeOneClick: typeof LegalRoute;
+    getAnalyticsPreference: typeof LegalRoute;
+    saveAnalyticsPreference: typeof LegalRoute;
     recordDeviceAnalyticsConsent: typeof import("../consent/account-consent-sync").syncAccountAnalyticsConsent;
   };
   referrals: {
-    summary: typeof ReferralsScreen;
-    acknowledgeSignupNotice: typeof ReferralsScreen;
+    summary: typeof ReferralsRoute;
+    acknowledgeSignupNotice: typeof ReferralsRoute;
   };
   privacy: {
-    exportDataAvailability: typeof DangerZoneScreen;
-    exportData: typeof DangerZoneScreen;
-    requestDeletion: typeof DangerZoneScreen;
+    exportDataAvailability: typeof DangerZoneRoute;
+    exportData: typeof DangerZoneRoute;
+    requestDeletion: typeof DangerZoneRoute;
   };
 };

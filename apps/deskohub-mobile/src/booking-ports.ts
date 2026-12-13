@@ -1,14 +1,16 @@
-import type { InvoicesScreen } from "./account/invoices/invoices-screen";
-import type { ReservationAccessScreen } from "./account/reservations/access-screen";
+import type InvoicesRoute from "../app/(account)/(tabs)/account/invoices";
+import type OrderStatusRoute from "../app/(account)/(tabs)/reservations/[orderId]/index";
+import type ReservationsListRoute from "../app/(account)/(tabs)/reservations/index";
+import type CheckoutRoute from "../app/(account)/book/checkout";
+import type CoworkBookingRoute from "../app/(account)/book/cowork";
+import type MeetingRoomBookingRoute from "../app/(account)/book/meeting-room";
+import type OfficeBookingRoute from "../app/(account)/book/office";
+import type TeamTableBookingRoute from "../app/(account)/book/table";
+import type ReservationAccessRoute from "../app/(account)/reservations/[orderId]/access";
+import type WithdrawalRoute from "../app/(account)/reservations/[orderId]/withdraw";
 import type { OrderPeopleSection } from "./account/reservations/order-people-section";
-import type {
-  OrderControlBindings,
-  OrderStatusScreen,
-} from "./account/reservations/order-status-screen";
-import type { ReservationsListScreen } from "./account/reservations/reservations-list-screen";
+import type { OrderControlBindings } from "./account/reservations/order-status-screen";
 import type { TeamTableInviteeForm } from "./account/reservations/team-table-invitee-form";
-import type { WithdrawalScreen } from "./account/reservations/withdrawal-screen";
-import type { CheckoutScreen } from "./booking/checkout-screen/checkout-screen";
 import type {
   bookingDiscovery,
   legalDocumentsAtom,
@@ -17,31 +19,27 @@ import type {
   teamTableOfferingsAtom,
   teamTableSlotsAtom,
 } from "./booking/data/booking-queries";
-import type { CoworkBookingScreen } from "./booking/family/cowork-booking-screen";
-import type { MeetingRoomBookingScreen } from "./booking/family/meeting-room-booking-screen";
-import type { OfficeBookingScreen } from "./booking/family/office-booking-screen";
-import type { TeamTableBookingScreen } from "./booking/family/team-table-booking-screen";
 
 /** Expo screens and customer API adapters for booking journeys. */
 export type BookingBindings = {
   booking: {
     meetingRoomStartTimes: typeof meetingRoomStartTimesAtom;
-    meetingRoomUnavailableDates: typeof MeetingRoomBookingScreen;
+    meetingRoomUnavailableDates: typeof MeetingRoomBookingRoute;
     legalDocuments: typeof legalDocumentsAtom;
-    prepareCheckout: typeof CheckoutScreen;
-    applyDiscountCode: typeof CheckoutScreen;
-    clearDiscountCode: typeof CheckoutScreen;
-    acceptPriceChange: typeof CheckoutScreen;
+    prepareCheckout: typeof CheckoutRoute;
+    applyDiscountCode: typeof CheckoutRoute;
+    clearDiscountCode: typeof CheckoutRoute;
+    acceptPriceChange: typeof CheckoutRoute;
     choosePaymentMethod: typeof import("./booking/checkout-screen/details-step").DetailsStep;
-    submitCheckout: typeof CheckoutScreen;
-    continuePayment: typeof OrderStatusScreen;
-    paymentState: typeof OrderStatusScreen;
-    paymentReturn: typeof CheckoutScreen;
-    refreshStatus: typeof OrderStatusScreen;
-    calendarLimitations: typeof CoworkBookingScreen;
-    officeSeatCapacity: typeof OfficeBookingScreen;
+    submitCheckout: typeof CheckoutRoute;
+    continuePayment: typeof OrderStatusRoute;
+    paymentState: typeof OrderStatusRoute;
+    paymentReturn: typeof CheckoutRoute;
+    refreshStatus: typeof OrderStatusRoute;
+    calendarLimitations: typeof CoworkBookingRoute;
+    officeSeatCapacity: typeof OfficeBookingRoute;
     calendarDiscounts: typeof bookingDiscovery.offerings;
-    previewDiscountCode: typeof CheckoutScreen;
+    previewDiscountCode: typeof CheckoutRoute;
     webQuote: typeof bookingDiscovery.quote;
   };
   teamTable: {
@@ -49,25 +47,25 @@ export type BookingBindings = {
     availability: typeof teamTableCalendarAtom;
     slots: typeof teamTableSlotsAtom;
     quote: typeof bookingDiscovery.quote;
-    prepareCheckout: typeof TeamTableBookingScreen;
-    status: typeof OrderStatusScreen;
+    prepareCheckout: typeof TeamTableBookingRoute;
+    status: typeof OrderStatusRoute;
     addInvitees: typeof TeamTableInviteeForm;
   };
   reservations: {
-    listOwn: typeof ReservationsListScreen;
-    listInvited: typeof ReservationsListScreen;
-    establishment: typeof OrderStatusScreen;
-    status: typeof OrderStatusScreen;
-    access: typeof ReservationAccessScreen;
-    paymentPage: typeof OrderStatusScreen;
-    retryPayment: typeof OrderStatusScreen;
-    withdrawalQuote: typeof WithdrawalScreen;
-    withdraw: typeof WithdrawalScreen;
+    listOwn: typeof ReservationsListRoute;
+    listInvited: typeof ReservationsListRoute;
+    establishment: typeof OrderStatusRoute;
+    status: typeof OrderStatusRoute;
+    access: typeof ReservationAccessRoute;
+    paymentPage: typeof OrderStatusRoute;
+    retryPayment: typeof OrderStatusRoute;
+    withdrawalQuote: typeof WithdrawalRoute;
+    withdraw: typeof WithdrawalRoute;
     addInvitees: typeof OrderPeopleSection | typeof TeamTableInviteeForm;
     resendInvitation: typeof OrderPeopleSection;
-    invoice: typeof InvoicesScreen;
+    invoice: typeof InvoicesRoute;
     postOrderInvoice: OrderControlBindings["postOrderInvoice"];
-    invoiceState: typeof OrderStatusScreen;
+    invoiceState: typeof OrderStatusRoute;
     calendar: OrderControlBindings["calendar"];
   };
 };

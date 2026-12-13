@@ -107,15 +107,17 @@ const listCustomerAgentTools = (
     : startOrdinaryReservationTool;
   // Enumerate the required registrations once, then apply the client gates.
   const groups = {
+    discovery: { enabled: true, tools: discoveryToolsFor(checkout, passes) },
     common: {
       enabled: true,
-      tools: [
-        ...Object.values(discoveryToolsFor(checkout, passes)),
-        makeShowBookingTool({ admitsCheckout: checkout }),
-        checkout ? startReservation : startReservationOnWebsite,
-        getReservationStatusTool,
-        listMyReservationsTool,
-      ],
+      tools: {
+        showBooking: makeShowBookingTool({ admitsCheckout: checkout }),
+        startReservation: checkout
+          ? startReservation
+          : startReservationOnWebsite,
+        status: getReservationStatusTool,
+        reservations: listMyReservationsTool,
+      },
     },
     passes: { enabled: passes, tools: [listPassesTool, showPassAccessTool] },
     passSales: {
@@ -129,7 +131,18 @@ const listCustomerAgentTools = (
     },
     actions: { enabled: checkout, tools: customerActionTools },
   } satisfies {
-    common: { enabled: true; tools: CustomerAgentTool[] };
+    discovery: { enabled: true; tools: DiscoveryAdapter<CustomerAgentTool> };
+    common: {
+      enabled: true;
+      tools: {
+        showBooking: ReturnType<typeof makeShowBookingTool>;
+        startReservation:
+          | typeof startReservation
+          | typeof startReservationOnWebsite;
+        status: typeof getReservationStatusTool;
+        reservations: typeof listMyReservationsTool;
+      };
+    };
     passes: {
       enabled: boolean;
       tools: [typeof listPassesTool, typeof showPassAccessTool];

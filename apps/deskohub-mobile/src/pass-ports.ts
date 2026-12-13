@@ -1,18 +1,17 @@
-import type { ReservationsListScreen } from "./account/reservations/reservations-list-screen";
+import type PassesRoute from "../app/(account)/(tabs)/account/passes";
+import type ReservationsListRoute from "../app/(account)/(tabs)/reservations/index";
+import type UnlimitedAccessRoute from "../app/(account)/passes/access/[passId]";
+import type PassPurchaseStatusRoute from "../app/(account)/passes/purchases/[orderId]";
 import type { HeldEntryPackCard } from "./passes/held-pass-cards";
 import type {
   GiftClaimInstructions,
   GiftPurchaseCard,
-  PassesScreen,
   PassPurchaseLinks,
 } from "./passes/passes-screen";
 import type { UnlimitedChoices } from "./passes/purchase/choose/unlimited-choices";
 import type { PassPurchaseAgreement } from "./passes/purchase/pass-purchase-agreement";
 import type { PassPurchaseCode } from "./passes/purchase/pass-purchase-code";
 import type { PassPurchaseDetails } from "./passes/purchase/pass-purchase-details";
-
-import type { PassPurchaseStatusScreen } from "./passes/purchase/status/pass-purchase-status-screen";
-import type { UnlimitedAccessScreen } from "./passes/unlimited-access-screen";
 
 export type AppPassBindings = {
   offers: typeof PassPurchaseLinks;
@@ -24,10 +23,10 @@ export type AppPassBindings = {
   resendGift: typeof GiftPurchaseCard;
   reviewPrice: typeof PassPurchaseCode;
   pay: typeof PassPurchaseAgreement;
-  status: typeof PassPurchaseStatusScreen;
-  holdings: typeof PassesScreen;
+  status: typeof PassPurchaseStatusRoute;
+  holdings: typeof PassesRoute;
   redeem: typeof HeldEntryPackCard;
-  funding: typeof ReservationsListScreen;
-  access: typeof UnlimitedAccessScreen;
+  funding: typeof ReservationsListRoute;
+  access: typeof UnlimitedAccessRoute;
   extend: typeof import("./passes/held-pass-cards").HeldUnlimitedPassCard;
 };

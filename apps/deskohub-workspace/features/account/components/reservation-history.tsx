@@ -36,7 +36,7 @@ import {
 } from "@/features/reservation/routes";
 import { ReservationWithdrawalLink } from "@/features/withdrawal/components/reservation-withdrawal-link";
 import { GuardedLink } from "@/shared/components/guarded-link";
-import { Button } from "@/shared/components/ui/button";
+import { Button, buttonVariants } from "@/shared/components/ui/button";
 import {
   StatusBadge,
   type StatusTone,
@@ -197,6 +197,19 @@ function ReservationRowWithdrawal({
   );
 }
 
+// This crosses into the app. Keep a document link with a required destination.
+function InvitedReservationsLink(props: {
+  readonly href: "/app/reservations";
+  readonly children: string;
+}) {
+  return (
+    <a
+      {...props}
+      className={buttonVariants({ size: "sm", variant: "secondary" })}
+    />
+  );
+}
+
 export function ReservationHistory({
   entryPacks,
   history,
@@ -227,11 +240,9 @@ export function ReservationHistory({
 
   const sections = {
     listInvited: (
-      <Button asChild size="sm" variant="secondary">
-        <a href="/app/reservations">
-          {m.accountInvitedReservationsAppLink({}, { locale })}
-        </a>
-      </Button>
+      <InvitedReservationsLink href="/app/reservations">
+        {m.accountInvitedReservationsAppLink({}, { locale })}
+      </InvitedReservationsLink>
     ),
     listOwn: (
       <>
