@@ -212,13 +212,14 @@ describe("SavedCardService.startEnrollment", () => {
   test("opens a zero-amount verification bound to the account's customer reference", async () => {
     const harness = makeHarness();
 
-    const { hostedPage } = await harness.run((service) =>
+    const { hostedPage, orderId } = await harness.run((service) =>
       service.startEnrollment(accountId, locale)
     );
 
     const [input] = harness.nexi.calls.createHostedPaymentPage;
     if (!input) throw new Error("No hosted page was requested");
     expect(hostedPage).toBe(`https://hpp.nexi.test/${input.orderId}`);
+    expect(orderId).toBe(input.orderId);
     expect(input).toMatchObject({
       amount: "0",
       currency: "CZK",
@@ -237,6 +238,20 @@ describe("SavedCardService.startEnrollment", () => {
       { accountId, recheck: "active" },
     ]);
     expect(harness.sections.held).toBe(0);
+  });
+
+  test("targets native app returns without changing Nexi's notification URL", async () => {
+    const harness = makeHarness();
+    await harness.run((service) =>
+      service.startEnrollment(accountId, locale, undefined, "native-app")
+    );
+    const [input] = harness.nexi.calls.createHostedPaymentPage;
+    if (!input) throw new Error("No hosted page was requested");
+    expect(input.resultUrl).toContain("?returnTarget=native-app");
+    expect(input.cancelUrl).toContain("?returnTarget=native-app");
+    expect(input.notificationUrl).toBe(
+      `${callbackOrigin}/api/webhooks/nexi/cards`
+    );
   });
 
   test("stores the enrollment after Nexi returns the page, with a digest of the token only", async () => {

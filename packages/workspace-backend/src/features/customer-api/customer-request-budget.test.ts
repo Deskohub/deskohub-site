@@ -38,6 +38,10 @@ describe("customer request budget classes", () => {
   test("classify the endpoints that never reach Dotypos as workspace-only", () => {
     expect(customerRequestBudgetClasses.account).toMatchObject({
       updateLocale: "workspace-only",
+      getSavedCards: "workspace-only",
+      startSavedCardEnrollment: "workspace-only",
+      verifySavedCardEnrollment: "workspace-only",
+      removeSavedCard: "workspace-only",
       listPasskeys: "workspace-only",
       listAssistantConnections: "workspace-only",
       syncAnalyticsConsent: "workspace-only",

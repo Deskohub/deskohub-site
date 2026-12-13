@@ -156,6 +156,7 @@ const onDetails = (details: DetailsState, event: CheckoutEvent) =>
     ClearCode: () => stay(details),
     AcceptPrice: () => stay(details),
     ToggleConsent: () => stay(details),
+    SavedCardSelected: () => stay(details),
     Pay: () => stay(details),
     ReloadLegalDocuments: () => stay(details),
     HoldTimerElapsed: () => stay(details),
@@ -224,6 +225,7 @@ const onCreating = (creating: CreatingState, event: CheckoutEvent) =>
     ClearCode: () => stay(creating),
     AcceptPrice: () => stay(creating),
     ToggleConsent: () => stay(creating),
+    SavedCardSelected: () => stay(creating),
     Pay: () => stay(creating),
     Retry: () => stay(creating),
     ReloadLegalDocuments: () => stay(creating),
@@ -367,6 +369,14 @@ const onReview = (review: ReviewState, event: CheckoutEvent) =>
       Option.isSome(review.pending)
         ? stay(review)
         : toggleConsent(review, accepted),
+    SavedCardSelected: ({ savedCardId }) => {
+      if (Option.isSome(review.pending)) return stay(review);
+      if (savedCardId === undefined) {
+        const { savedCardId: _savedCardId, ...withoutSavedCard } = review;
+        return stay(CheckoutState.Review(withoutSavedCard));
+      }
+      return stay(CheckoutState.Review({ ...review, savedCardId }));
+    },
     Pay: () =>
       canPay(review)
         ? review.consent.pipe(
@@ -530,6 +540,10 @@ const submit = (
         // The one checkbox also asks to start before the withdrawal period ends.
         ...(review.checkout.earlyPerformanceConsent.required
           ? { earlyPerformanceConsent: true }
+          : {}),
+        ...(review.savedCardId !== undefined &&
+        review.checkout.summary.total.value > 0
+          ? { savedCardId: review.savedCardId }
           : {}),
       },
       referralCode: flow.rememberedReferralCode,
@@ -911,6 +925,7 @@ const onUncertain = (
     ClearCode: () => stay(uncertain),
     AcceptPrice: () => stay(uncertain),
     ToggleConsent: () => stay(uncertain),
+    SavedCardSelected: () => stay(uncertain),
     Pay: () => stay(uncertain),
     ReloadLegalDocuments: () => stay(uncertain),
     PaymentEnded: () => stay(uncertain),
@@ -1074,6 +1089,7 @@ const onPaying = (paying: PayingState, event: CheckoutEvent) =>
     ClearCode: () => stay(paying),
     AcceptPrice: () => stay(paying),
     ToggleConsent: () => stay(paying),
+    SavedCardSelected: () => stay(paying),
     Pay: () => stay(paying),
     ReloadLegalDocuments: () => stay(paying),
     // The submit went through; the hold is the gateway's now.

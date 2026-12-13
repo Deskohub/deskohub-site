@@ -1,6 +1,8 @@
 import type { CustomerLegalDocument } from "@deskohub/workspace-customer-api";
 import Interpolate from "@doist/react-interpolate";
+import { useAtomValue } from "@effect/atom-react";
 import { DateTime, Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import Lock from "lucide-react-native/icons/lock";
 import Mail from "lucide-react-native/icons/mail";
@@ -14,8 +16,10 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { savedCardLabel } from "../../account/payment-methods/saved-card-label";
 import { DateTile } from "../../account/reservations/booking-ticket";
 import { dateTileParts } from "../../account/reservations/booking-time";
+import { savedCardsAtom } from "../../customer-api/saved-cards";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
@@ -23,6 +27,7 @@ import { upperFirst } from "../../i18n/sentence-case";
 import { ErrorState, LoadingState } from "../../ui/async-states";
 import { Card } from "../../ui/card";
 import { Checkbox } from "../../ui/checkbox";
+import { type Choice, ChoiceList } from "../../ui/choice-list";
 import { Button, TextField } from "../../ui/controls";
 import {
   FocusedFieldContext,
@@ -231,6 +236,14 @@ export function ReviewStep({
                   <CodeRow code={view.code} send={send} locale={locale} />
                 </View>
               )}
+              {view.price.breakdown.total.value > 0 && (
+                <SavedCardPaymentChoice
+                  savedCardId={review.savedCardId}
+                  busy={view.busy}
+                  send={send}
+                  locale={locale}
+                />
+              )}
               <LegalConsent
                 consent={view.consent}
                 send={send}
@@ -284,6 +297,64 @@ const payAction = (
   busy: view.submitting,
   icon: view.canPay ? Lock : undefined,
 });
+
+const ordinaryCardChoice = "ordinary-card";
+const savedCardChoice = (contractId: string) => `saved-card:${contractId}`;
+function SavedCardPaymentChoice({
+  savedCardId,
+  busy,
+  send,
+  locale,
+}: {
+  readonly savedCardId: string | undefined;
+  readonly busy: boolean;
+  readonly send: Send;
+  readonly locale: AppLocale;
+}) {
+  const savedCards = Option.getOrUndefined(
+    AsyncResult.value(useAtomValue(savedCardsAtom))
+  );
+  if (!savedCards?.enabled || savedCards.cards.length === 0) {
+    return null;
+  }
+  const choices: Choice<string>[] = [
+    {
+      value: ordinaryCardChoice,
+      label: m.booking_review_card_payment({}, { locale }),
+    },
+    ...savedCards.cards.map((card) => ({
+      value: savedCardChoice(card.contractId),
+      label: savedCardLabel(card, locale),
+    })),
+  ];
+  return (
+    <View style={styles.paymentMethod}>
+      <BookingSectionHeading
+        title={m.booking_review_payment_method_heading({}, { locale })}
+      />
+      <ChoiceList
+        label={m.booking_review_payment_method_heading({}, { locale })}
+        choices={choices}
+        selected={
+          savedCardId === undefined
+            ? ordinaryCardChoice
+            : savedCardChoice(savedCardId)
+        }
+        onSelect={(choice) =>
+          send(
+            CheckoutEvent.SavedCardSelected({
+              savedCardId:
+                choice === ordinaryCardChoice
+                  ? undefined
+                  : choice.slice("saved-card:".length),
+            })
+          )
+        }
+        disabled={busy}
+      />
+    </View>
+  );
+}
 
 const payLabel = (
   view: ReviewView,
@@ -886,6 +957,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   code: { marginTop: space.sm },
+  paymentMethod: { gap: space.xs, marginTop: space.sm },
   retryNotice: { marginBottom: space.sm },
   addRow: {
     alignItems: "center",

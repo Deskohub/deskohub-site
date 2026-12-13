@@ -2,6 +2,21 @@ import { expect, test } from "bun:test";
 import { dhwRunTimeout, runDhw } from "./testing/dhw-process";
 
 test(
+  "customer billing directs the customer to the site without contacting a provider",
+  async () => {
+    const workspace = "https://workspace.example.test";
+    const run = await runDhw(["customer", "billing", "--json"], { workspace });
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      status: "customer_action_required",
+      url: `${workspace}/account/billing`,
+    });
+    expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);
+
+test(
   "leaves stopping renewal to the signed-in customer without making a staff request",
   async () => {
     const requests: string[] = [];
@@ -91,6 +106,32 @@ test(
     } finally {
       server.stop(true);
     }
+  },
+  dhwRunTimeout
+);
+
+test.each([
+  ["cowork", "/reservation/cowork"],
+  ["meeting-room", "/reservation/meeting-room"],
+  ["office", "/reservation/office"],
+  ["table", "/reservation/table"],
+  ["status", "/account/reservations"],
+] as const)(
+  "customer checkout %s leaves consent, saved-card selection and status with the signed-in customer",
+  async (operation, path) => {
+    const workspace = "https://workspace.example.test";
+    const run = await runDhw(["customer", "checkout", operation, "--json"], {
+      workspace,
+    });
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual({
+      status: "customer_action_required",
+      url: new URL(path, workspace).href,
+      instruction: expect.stringContaining(
+        operation === "status" ? "payment status" : "saved card"
+      ),
+    });
+    expect(run.egress).toEqual([]);
   },
   dhwRunTimeout
 );

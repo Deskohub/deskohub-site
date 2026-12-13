@@ -18,14 +18,14 @@ const { useAccountRelease } = await import("./account-release");
 const { render } = clientRoot();
 
 describe("useAccountRelease", () => {
-  test("payment methods stay hidden while their flag hasn't loaded", async () => {
+  test("payment methods stay hidden when the server says they are unavailable", async () => {
     const seen: { release?: AccountRelease } = {};
     function Probe() {
       seen.release = useAccountRelease();
       return null;
     }
 
-    const { registry } = makeFakeCustomerData();
+    const { registry, workspace } = makeFakeCustomerData();
     try {
       await render(
         <RegistryContext.Provider value={registry}>
@@ -34,7 +34,65 @@ describe("useAccountRelease", () => {
           </AppLocaleProvider>
         </RegistryContext.Provider>
       );
+      await Effect.runPromise(
+        eventually(() => workspace.calls.includes("getSavedCards"))
+      );
       expect(seen.release).toEqual({ paymentMethods: false });
+    } finally {
+      registry.dispose();
+    }
+  });
+
+  test("shows payment methods when the customer API enables them", async () => {
+    const seen: { release?: AccountRelease } = {};
+    function Probe() {
+      seen.release = useAccountRelease();
+      return null;
+    }
+
+    const { registry, workspace } = makeFakeCustomerData();
+    workspace.savedCards = {
+      enabled: true,
+      cards: [
+        { contractId: "dh123456789abc", circuit: "VISA", suffix: "4242" },
+      ],
+    };
+    try {
+      await render(
+        <RegistryContext.Provider value={registry}>
+          <AppLocaleProvider locale="en-US">
+            <Probe />
+          </AppLocaleProvider>
+        </RegistryContext.Provider>
+      );
+      await Effect.runPromise(
+        eventually(() => seen.release?.paymentMethods === true)
+      );
+      expect(workspace.calls).toContain("getSavedCards");
+    } finally {
+      registry.dispose();
+    }
+  });
+
+  test("does not request saved-card availability for an unlinked account", async () => {
+    const seen: { release?: AccountRelease } = {};
+    function Probe() {
+      seen.release = useAccountRelease();
+      return null;
+    }
+
+    const { registry, workspace } = makeFakeCustomerData("completion-required");
+    try {
+      await render(
+        <RegistryContext.Provider value={registry}>
+          <AppLocaleProvider locale="en-US">
+            <Probe />
+          </AppLocaleProvider>
+        </RegistryContext.Provider>
+      );
+      await Effect.runPromise(eventually(() => seen.release !== undefined));
+      expect(seen.release?.paymentMethods).toBe(false);
+      expect(workspace.calls).not.toContain("getSavedCards");
     } finally {
       registry.dispose();
     }

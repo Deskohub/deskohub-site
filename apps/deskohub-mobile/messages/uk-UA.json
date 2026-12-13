@@ -1195,5 +1195,24 @@
     }
   ],
   "booking_team_table_access_code_modal_title": "Доступ для гостей",
-  "booking_team_table_access_acknowledge": "Зрозуміло"
+  "booking_team_table_access_acknowledge": "Зрозуміло",
+  "payment_methods_add": "Додати картку",
+  "payment_methods_empty": "Немає збережених карток",
+  "payment_methods_remove": "Видалити",
+  "payment_methods_remove_title": "Видалити цю картку?",
+  "payment_methods_remove_body": "Ви можете додати її знову будь-коли.",
+  "payment_methods_add_confirmed": "Картку збережено",
+  "payment_methods_change_unconfirmed": "Не вдалося підтвердити зміну. Оновіть і перевірте список карток перед повторною спробою.",
+  "payment_methods_add_pending": "Перевірка картки ще триває. Оновіть сторінку, щоб перевірити стан.",
+  "payment_methods_add_cancelled": "Перевірку картки скасовано.",
+  "payment_methods_add_failed": "Не вдалося зберегти картку. Спробуйте ще раз.",
+  "payment_methods_remove_success": "Картку видалено",
+  "payment_methods_remove_failed": "Не вдалося видалити картку. Спробуйте ще раз.",
+  "payment_methods_card": "Картка з останніми цифрами {suffix}",
+  "payment_methods_card_brand": "{brand} з останніми цифрами {suffix}",
+  "payment_methods_card_unknown": "Збережена картка",
+  "payment_methods_remove_card": "Видалити – {card}",
+  "payment_methods_busy": "Зачекайте…",
+  "booking_review_payment_method_heading": "Спосіб оплати",
+  "booking_review_card_payment": "Оплатити карткою"
 }

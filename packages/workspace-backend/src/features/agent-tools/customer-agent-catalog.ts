@@ -22,6 +22,7 @@ import { getOrdinaryQuoteTool, getQuoteTool } from "./get-quote.tool";
 import { getReservationStatusTool } from "./get-reservation-status.tool";
 import { listMyReservationsTool } from "./list-my-reservations.tool";
 import { listOfferingsTool } from "./list-offerings.tool";
+import { openBillingTool } from "./open-billing.tool";
 import { passFundingScope, withoutPassFunding } from "./pass-funding";
 import { makeShowBookingTool } from "./show-booking.tool";
 import {
@@ -49,6 +50,7 @@ export type CustomerAgentToolServices = ToolServices<
   | typeof listMyReservationsTool
   | typeof listPassesTool
   | typeof showPassAccessTool
+  | typeof openBillingTool
   | typeof openSubscriptionTool
   | typeof startPassPurchaseTool
 >;
@@ -108,7 +110,7 @@ const listCustomerAgentTools = (
     ...(passes ? [listPassesTool, showPassAccessTool] : []),
     ...(passes && checkout ? [startPassPurchaseTool] : []),
     // Existing contracts remain manageable even when sales are closed.
-    ...(checkout ? [openSubscriptionTool] : []),
+    ...(checkout ? [openSubscriptionTool, openBillingTool] : []),
   ];
 };
 

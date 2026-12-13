@@ -29,13 +29,12 @@ export const accountSectionOrder = [
 export type AccountSection = (typeof accountSectionOrder)[number];
 
 /** The sections whose row opens a screen of its own. */
-export type AccountScreenSection = Exclude<AccountSection, "payment-methods">;
+export type AccountScreenSection = AccountSection;
 
 export type AccountDetailSection = Exclude<AccountScreenSection, "complete">;
 
 /**
- * Where each section's row on the Account tab leads. Payment methods has no
- * screen yet: its row only shows, behind its release.
+ * Where each section's row on the Account tab leads.
  */
 export const accountSectionHref = {
   referrals: "/account/referrals",
@@ -47,6 +46,7 @@ export const accountSectionHref = {
   security: "/account/security",
   assistants: "/account/assistants",
   billing: "/account/billing",
+  "payment-methods": "/account/payment-methods",
   invoices: "/account/invoices",
   legal: "/account/legal",
   danger: "/account/danger",
@@ -60,9 +60,7 @@ export const accountDetailSection = (segments: readonly string[]) => {
   }
   return accountSectionOrder.find(
     (section): section is AccountDetailSection =>
-      section === detail &&
-      section !== "complete" &&
-      section !== "payment-methods"
+      section === detail && section !== "complete"
   );
 };
 
@@ -90,7 +88,7 @@ const noticeOf = (account: CustomerAccountState): AccountNotice | undefined =>
  * reads each release, so the model never sees a feature flag.
  */
 export interface AccountRelease {
-  /** Saved payment methods (issue #412); off until that feature ships. */
+  /** Saved payment methods evaluated by the customer API. */
   readonly paymentMethods: boolean;
   readonly passes?: { readonly activeCount: number | undefined };
 }

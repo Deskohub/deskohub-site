@@ -10,6 +10,7 @@ export interface PublicPort {
 }
 
 export interface CustomerPort {
+  readonly savedCards: "manage";
   readonly subscriptions: SubscriptionOperation;
 }
 

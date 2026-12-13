@@ -77,6 +77,8 @@ export const savedCardReturnPath = (locale: string, orderId: string) =>
 export const savedCardCancelPath = (locale: string, orderId: string) =>
   `/${locale}/account/billing/cards/cancel/${orderId}`;
 
+export type SavedCardReturnTarget = "native-app" | "web-app";
+
 /**
  * At most this many enrollments may be pending within the abandonment
  * window, and a card listing reconciles at most this many.
@@ -161,17 +163,22 @@ const newCorrelationId = () => NexiCorrelationIdSchema.make(randomUUID());
 /** The hosted page's return, cancel, and notification URLs. */
 const enrollmentCallbackUrls = Effect.fn(
   "SavedCardService.enrollmentCallbackUrls"
-)(function* (locale: SupportedLocale, orderId: NexiOrderId) {
+)(function* (
+  locale: SupportedLocale,
+  orderId: NexiOrderId,
+  returnTarget?: SavedCardReturnTarget
+) {
   const origin = yield* workspaceCallbackOriginConfig;
   const bypassSecret = yield* vercelPreviewProtectionBypassSecretConfig;
-  const callbackUrl = (path: string) => {
+  const callbackUrl = (path: string, target?: SavedCardReturnTarget) => {
     const url = new URL(path, origin);
+    if (target) url.searchParams.set("returnTarget", target);
     appendVercelPreviewProtectionBypass(url, bypassSecret);
     return url.toString();
   };
   return {
-    resultUrl: callbackUrl(savedCardReturnPath(locale, orderId)),
-    cancelUrl: callbackUrl(savedCardCancelPath(locale, orderId)),
+    resultUrl: callbackUrl(savedCardReturnPath(locale, orderId), returnTarget),
+    cancelUrl: callbackUrl(savedCardCancelPath(locale, orderId), returnTarget),
     notificationUrl: callbackUrl(savedCardNotificationPath),
   };
 });
@@ -331,8 +338,12 @@ interface ISavedCardService {
   readonly startEnrollment: (
     accountId: CustomerAccountId,
     locale: SupportedLocale,
-    renewalOrderId?: OrderId
-  ) => Effect.Effect<{ readonly hostedPage: string }, SavedCardFailure>;
+    renewalOrderId?: OrderId,
+    returnTarget?: SavedCardReturnTarget
+  ) => Effect.Effect<
+    { readonly hostedPage: string; readonly orderId: NexiOrderId },
+    SavedCardFailure
+  >;
   /**
    * Checks an enrollment the customer returned from. Another account's order
    * reads `not_found`, like an unknown one. An enrollment that isn't
@@ -619,7 +630,8 @@ const makeSavedCardService = Effect.gen(function* () {
     (
       accountId: CustomerAccountId,
       locale: SupportedLocale,
-      renewalOrderId?: OrderId
+      renewalOrderId?: OrderId,
+      returnTarget?: SavedCardReturnTarget
     ) =>
       inSection(
         accountId,
@@ -664,7 +676,9 @@ const makeSavedCardService = Effect.gen(function* () {
                   contractType: "CIT" as const,
                 },
               };
-          const urls = yield* stored(enrollmentCallbackUrls(locale, orderId));
+          const urls = yield* stored(
+            enrollmentCallbackUrls(locale, orderId, returnTarget)
+          );
           const currency = (yield* nexiCurrencyOverride) ?? "CZK";
           // Hosted page creation has no idempotency key and is never
           // retried. The enrollment is stored only once Nexi returned the
@@ -697,7 +711,7 @@ const makeSavedCardService = Effect.gen(function* () {
               securityTokenDigest: sha256Hex(page.securityToken),
             })
           );
-          return { hostedPage: page.hostedPage };
+          return { hostedPage: page.hostedPage, orderId };
         })
       )
   );

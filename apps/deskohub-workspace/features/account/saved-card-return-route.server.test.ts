@@ -97,12 +97,14 @@ const visit = (
   {
     locale = "en-US",
     order = orderId,
+    target,
     currentAccount = signedIn,
     service = savedCards,
     signal,
   }: {
     readonly locale?: string;
     readonly order?: string;
+    readonly target?: string;
     readonly currentAccount?: Layer.Layer<CurrentCustomerAccount, unknown>;
     readonly service?: Layer.Layer<SavedCardService, unknown>;
     readonly signal?: AbortSignal;
@@ -110,7 +112,7 @@ const visit = (
 ) =>
   routes[exit]({ savedCards: service, currentAccount })(
     new Request(
-      `https://workspace.test/${locale}/account/billing/cards/${exit}/${order}`,
+      `https://workspace.test/${locale}/account/billing/cards/${exit}/${order}${target ? `?returnTarget=${target}` : ""}`,
       signal ? { signal } : {}
     ),
     { params: Promise.resolve({ locale, orderId: order }) }
@@ -138,6 +140,33 @@ const loggedText = () =>
   );
 
 describe("saved card return route", () => {
+  test.each(["return", "cancel"] as const)(
+    "returns to the app for authenticated verification on %s",
+    async (exit) => {
+      const order = "dhcard123456789abc";
+      const query = `?enrollment=${order}${exit === "cancel" ? "&cancelled=1" : ""}`;
+      const native = await visit(exit, { order, target: "native-app" });
+      expectPrivate(native);
+      expect(native.headers.get("location")).toBe(
+        `deskohub://account/payment-methods${query}`
+      );
+      const web = await visit(exit, { order, target: "web-app" });
+      expect(redirectPath(web)).toBe(`/app/account/payment-methods${query}`);
+      expect(settled).toEqual([]);
+    }
+  );
+
+  test("an app return hint cannot divert a renewal replacement", async () => {
+    expect(
+      redirectPath(
+        await visit("return", {
+          order: replacementOrderId,
+          target: "native-app",
+        })
+      )
+    ).toBe(getUnlimitedRenewalCardReplacementPath("en-US", replacementOrderId));
+  });
+
   test.each<SavedCardOutcome>(["confirmed", "pending", "cancelled", "failed"])(
     "routes a verified renewal card replacement with %s feedback to memberships",
     async (outcome) => {
