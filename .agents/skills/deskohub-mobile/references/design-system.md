@@ -94,6 +94,8 @@ shows something none of them draws.
   (IntendedVsync to FrameCompleted). Check playback visually in a separate
   run. A skipped or failed animation can look cheap. This isolates the reveal
   from route startup and does not measure a cold launch or physical GPU.
+- On sparse tabs, give the space to useful booking choices. Keep venue photos
+  and product illustrations small enough to leave the actions in view.
 - Use skeletons for initial reads. Match the size and position of the final
   artwork, text, controls and columns at each breakpoint. Supply a layout
   for every read, including nested reads after changes to dates, filters,

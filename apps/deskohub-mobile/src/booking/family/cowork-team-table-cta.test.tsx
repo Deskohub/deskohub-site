@@ -8,8 +8,8 @@ import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import { elementTree, type HostProps } from "../../ui/testing/element-tree";
 import {
+  bookingDatePreselectionOf,
   teamTableBookingHref,
-  teamTableDatePreselectionOf,
 } from "../booking-preselection";
 import { openingTeamTableDraft } from "../selection/team-table-selection";
 import { czk } from "../testing/sample-booking-catalog";
@@ -52,11 +52,11 @@ describe("teamTableBookingHref and date preselection", () => {
     expect(teamTableBookingHref()).toBe("/book/table");
     expect(teamTableBookingHref(date)).toBe("/book/table?date=2026-12-01");
 
-    const decoded = teamTableDatePreselectionOf({ date: "2026-12-01" });
+    const decoded = bookingDatePreselectionOf({ date: "2026-12-01" });
     expect(Option.getOrUndefined(decoded)).toBe(date);
-    expect(
-      Option.isNone(teamTableDatePreselectionOf({ date: "invalid" }))
-    ).toBe(true);
+    expect(Option.isNone(bookingDatePreselectionOf({ date: "invalid" }))).toBe(
+      true
+    );
 
     const draft = openingTeamTableDraft(2, undefined, undefined, date);
     expect(draft.seats).toBe(2);
