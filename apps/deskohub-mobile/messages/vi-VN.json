@@ -1193,5 +1193,8 @@
   "staff_workflow_hide": "Ẩn quy trình quản trị",
   "booking_website_payment_options": "Thêm phương thức thanh toán trên trang web",
   "reservations_invoice_manage": "Quản lý hóa đơn trên trang web",
-  "reservations_invoice_manage_failed": "Không thể mở trang quản lý hóa đơn. Hãy thử lại."
+  "reservations_invoice_manage_failed": "Không thể mở trang quản lý hóa đơn. Hãy thử lại.",
+  "staff_workflow_product_backfill": "Bổ sung chi tiết sản phẩm cho đặt chỗ cũ",
+  "staff_workflow_legacy_admin_backfill": "Chuyển dữ liệu quản trị viên cũ",
+  "account_workspace_faq": "Câu hỏi thường gặp và tình hình sử dụng chỗ ngồi"
 }

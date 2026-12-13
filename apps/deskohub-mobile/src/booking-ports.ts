@@ -1,8 +1,10 @@
 import type { InvoicesScreen } from "./account/invoices/invoices-screen";
 import type { ReservationAccessScreen } from "./account/reservations/access-screen";
 import type { OrderPeopleSection } from "./account/reservations/order-people-section";
-import type { OrderStatusScreen } from "./account/reservations/order-status-screen";
-import type { PostOrderInvoiceAction } from "./account/reservations/post-order-invoice-action";
+import type {
+  OrderControlBindings,
+  OrderStatusScreen,
+} from "./account/reservations/order-status-screen";
 import type { ReservationsListScreen } from "./account/reservations/reservations-list-screen";
 import type { TeamTableInviteeForm } from "./account/reservations/team-table-invitee-form";
 import type { WithdrawalScreen } from "./account/reservations/withdrawal-screen";
@@ -37,8 +39,6 @@ export type BookingBindings = {
     paymentReturn: typeof CheckoutScreen;
     refreshStatus: typeof OrderStatusScreen;
     calendarLimitations: typeof CoworkBookingScreen;
-    activeReservations: typeof ReservationsListScreen;
-    faqOccupancy: typeof CoworkBookingScreen;
     officeSeatCapacity: typeof OfficeBookingScreen;
     calendarDiscounts: typeof bookingDiscovery.offerings;
     previewDiscountCode: typeof CheckoutScreen;
@@ -65,9 +65,9 @@ export type BookingBindings = {
     withdraw: typeof WithdrawalScreen;
     addInvitees: typeof OrderPeopleSection | typeof TeamTableInviteeForm;
     resendInvitation: typeof OrderPeopleSection;
-    invoice: typeof OrderStatusScreen | typeof InvoicesScreen;
-    postOrderInvoice: typeof PostOrderInvoiceAction;
+    invoice: typeof InvoicesScreen;
+    postOrderInvoice: OrderControlBindings["postOrderInvoice"];
     invoiceState: typeof OrderStatusScreen;
-    calendar: typeof OrderStatusScreen;
+    calendar: OrderControlBindings["calendar"];
   };
 };

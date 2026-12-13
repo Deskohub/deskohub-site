@@ -1204,5 +1204,8 @@
   "staff_workflow_hide": "Arbeitsabläufe ausblenden",
   "booking_website_payment_options": "Weitere Zahlungsarten auf der Website",
   "reservations_invoice_manage": "Rechnung auf der Website verwalten",
-  "reservations_invoice_manage_failed": "Die Rechnungsverwaltung konnte nicht geöffnet werden. Bitte versuche es erneut."
+  "reservations_invoice_manage_failed": "Die Rechnungsverwaltung konnte nicht geöffnet werden. Bitte versuche es erneut.",
+  "staff_workflow_product_backfill": "Produktdetails älterer Reservierungen ergänzen",
+  "staff_workflow_legacy_admin_backfill": "Alten Administrator migrieren",
+  "account_workspace_faq": "Häufige Fragen und Auslastung"
 }

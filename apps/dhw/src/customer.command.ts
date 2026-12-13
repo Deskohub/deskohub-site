@@ -71,19 +71,24 @@ function registerCustomer<
       Command.withSubcommands(Object.values(operations))
     )
   );
+  const registered = { discovery: discoveryCommands, groups: commands };
   return {
     groups,
-    command: Command.make("customer").pipe(
-      Command.withDescription(
-        "Browse Workspace and continue customer actions without using staff credentials"
+    discovery: registered.discovery,
+    commands: [
+      Command.make("customer").pipe(
+        Command.withDescription(
+          "Browse Workspace and continue customer actions without using staff credentials"
+        ),
+        Command.withSubcommands([
+          ...Object.values(registered.discovery),
+          ...registered.groups,
+        ])
       ),
-      Command.withSubcommands([
-        ...Object.values(discoveryCommands),
-        ...commands,
-      ])
-    ),
+    ],
   };
 }
-const registered = registerCustomer({ ...customerActions, subscriptions });
-export type CustomerCommands = typeof registered.groups;
-export const customerCommand = registered.command;
+export const customerAdapter = registerCustomer({
+  ...customerActions,
+  subscriptions,
+});

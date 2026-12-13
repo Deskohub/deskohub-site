@@ -34,5 +34,12 @@
   "administratorsRevokeFailed": "The administrator role could not be revoked. Try again.",
   "administratorsServerUnreachable": "The server could not be reached. Try again.",
   "administratorsActionTimedOut": "The server took too long to respond. Try again.",
-  "administratorsActionFailedUnexpectedly": "Something went wrong on the server. Try again."
+  "administratorsActionFailedUnexpectedly": "Something went wrong on the server. Try again.",
+  "staffBackfillProductTitle": "Backfill reservation product details",
+  "staffBackfillProductDescription": "This maintenance task fills missing meeting-room and office product details on older reservations from Dotypos. Start with a dry run and inspect every result. Run the write only after you confirm the preview.",
+  "staffBackfillLegacyTitle": "Backfill a legacy administrator",
+  "staffBackfillLegacyDescription": "This task grants the administrator role to the specified Workspace account and links records for the legacy administrator. Start with a dry run and inspect the result. Run the write only after you confirm the target account and username.",
+  "staffBackfillDryRun": "Dry run",
+  "staffBackfillApply": "Apply after reviewing the dry run",
+  "staffBackfillConfirmation": "The CLI asks you to confirm before writing. Do not use --yes until you have reviewed the dry-run output."
 }

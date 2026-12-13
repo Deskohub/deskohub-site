@@ -1204,5 +1204,8 @@
   "staff_workflow_hide": "Hide staff workflows",
   "booking_website_payment_options": "More payment options on the website",
   "reservations_invoice_manage": "Manage invoice on website",
-  "reservations_invoice_manage_failed": "We couldn't open invoice management. Try again."
+  "reservations_invoice_manage_failed": "We couldn't open invoice management. Try again.",
+  "staff_workflow_product_backfill": "Backfill reservation product details",
+  "staff_workflow_legacy_admin_backfill": "Backfill a legacy administrator",
+  "account_workspace_faq": "FAQs and occupancy"
 }

@@ -34,5 +34,12 @@
   "administratorsRevokeFailed": "व्यवस्थापक की भूमिका वापस नहीं ली जा सकी। फिर से कोशिश करें।",
   "administratorsServerUnreachable": "सर्वर उपलब्ध नहीं है। फिर से कोशिश करें।",
   "administratorsActionTimedOut": "सर्वर ने समय पर जवाब नहीं दिया। फिर से कोशिश करें।",
-  "administratorsActionFailedUnexpectedly": "सर्वर पर कुछ गड़बड़ हो गई। फिर से कोशिश करें।"
+  "administratorsActionFailedUnexpectedly": "सर्वर पर कुछ गड़बड़ हो गई। फिर से कोशिश करें।",
+  "staffBackfillProductTitle": "पुरानी बुकिंग के उत्पाद विवरण भरें",
+  "staffBackfillProductDescription": "यह रखरखाव कार्य पुरानी मीटिंग रूम और कार्यालय बुकिंग में Dotypos से उत्पाद के छूटे हुए विवरण भरता है। पहले ड्राई रन करें और हर परिणाम देखें। पूर्वावलोकन जाँचने के बाद ही बदलाव लिखें।",
+  "staffBackfillLegacyTitle": "पुराने व्यवस्थापक का डेटा जोड़ें",
+  "staffBackfillLegacyDescription": "यह कार्य चुने गए Workspace खाते को व्यवस्थापक भूमिका देता है और पुराने व्यवस्थापक के रिकॉर्ड जोड़ता है। पहले ड्राई रन करें और परिणाम देखें। लक्षित खाते और उपयोगकर्ता नाम की पुष्टि के बाद ही बदलाव लिखें।",
+  "staffBackfillDryRun": "ड्राई रन",
+  "staffBackfillApply": "ड्राई रन की समीक्षा के बाद लागू करें",
+  "staffBackfillConfirmation": "लिखने से पहले CLI आपसे पुष्टि माँगेगा। ड्राई रन परिणाम देखने के बाद ही --yes इस्तेमाल करें।"
 }

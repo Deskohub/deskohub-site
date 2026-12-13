@@ -41,3 +41,25 @@ test("the collapsed staff menu opens localized invoices without forwarding the a
   await act(async () => row("Skrýt pracovní postupy")?.click());
   expect(row("Faktury")).toBeUndefined();
 });
+
+test("the staff menu exposes each data backfill with its own protected workflow", async () => {
+  await render(
+    <AppLocaleProvider locale="cs-CZ">
+      <AdministrationLink />
+    </AppLocaleProvider>
+  );
+  await act(async () => row("Další pracovní postupy")?.click());
+  expect(row("Doplnit údaje o produktech rezervací")).toBeTruthy();
+  expect(row("Přiřadit staré záznamy správce")).toBeTruthy();
+
+  await act(async () => row("Doplnit údaje o produktech rezervací")?.click());
+  expect(open).toHaveBeenLastCalledWith(
+    "/admin/reservations?workflow=product-details-backfill",
+    "cs-CZ"
+  );
+  await act(async () => row("Přiřadit staré záznamy správce")?.click());
+  expect(open).toHaveBeenLastCalledWith(
+    "/admin/administrators?workflow=legacy-administrator-backfill",
+    "cs-CZ"
+  );
+});

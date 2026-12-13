@@ -22,6 +22,7 @@ export type WebsitePorts = SurfaceBindings<
         privacy: typeof import("../app/[locale]/(site)/(full-header)/account/legal/page").default;
         contact: typeof import("../app/[locale]/(site)/(full-header)/contact/page").default;
         gallery: typeof import("../app/[locale]/(site)/(full-header)/gallery/page").default;
+        faq: typeof import("../app/[locale]/(site)/(full-header)/faq/page").default;
         android: typeof import("../app/[locale]/(site)/(full-header)/android/page").default;
       };
       discovery: typeof bookingDiscovery & { offerings: typeof PricingPage };

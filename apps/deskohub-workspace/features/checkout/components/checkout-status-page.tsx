@@ -3,7 +3,7 @@ import { getSelectionPath } from "@deskohub/workspace-domain/features/reservatio
 import { Match } from "effect";
 import { Undo2 } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { CheckoutStatusViewModel } from "@/features/checkout/backend/checkout";
 import {
   type CheckoutStatusKind,
@@ -278,6 +278,9 @@ const getReservationAccessHref = (
     ? `/${locale}${reservationAccessPath}/${encodeURIComponent(status.orderId)}`
     : undefined;
 
+const statusControls = { calendar: ReservationCalendarDownload };
+export type StatusControlBindings = typeof statusControls;
+
 export function CheckoutStatusPage({
   addInvitees,
   locale,
@@ -407,109 +410,123 @@ export function CheckoutStatusPage({
       presentation={presentation}
       reserveAgainPath={offersNewReservation ? reserveAgainPath : undefined}
     >
-      <CheckoutStatusAnnouncement locale={locale} title={copy.title} />
-      {canSwitchPayment && status.status !== "not_found" ? (
-        <CheckoutStatusPaymentMethods
-          cardAvailable={canSwitchPayment.cardAvailable}
-          continuePaymentAction={canSwitchPayment.continuePaymentAction}
-          expiresAt={canSwitchPayment.expiresAt}
-          headline={headline}
-          locale={locale}
-          orderId={status.orderId}
-          qrWait={
-            canSwitchPayment.qrPayment && {
-              payment: canSwitchPayment.qrPayment,
-              supportHref: getSupportContactHref(
-                status,
-                locale,
-                summaryPresentation,
-                "payment_pending"
-              ),
-            }
-          }
-        />
-      ) : (
-        headline
-      )}
+      {{
+        summary: (
+          <>
+            <CheckoutStatusAnnouncement locale={locale} title={copy.title} />
+            {canSwitchPayment && status.status !== "not_found" ? (
+              <CheckoutStatusPaymentMethods
+                cardAvailable={canSwitchPayment.cardAvailable}
+                continuePaymentAction={canSwitchPayment.continuePaymentAction}
+                expiresAt={canSwitchPayment.expiresAt}
+                headline={headline}
+                locale={locale}
+                orderId={status.orderId}
+                qrWait={
+                  canSwitchPayment.qrPayment && {
+                    payment: canSwitchPayment.qrPayment,
+                    supportHref: getSupportContactHref(
+                      status,
+                      locale,
+                      summaryPresentation,
+                      "payment_pending"
+                    ),
+                  }
+                }
+              />
+            ) : (
+              headline
+            )}
 
-      {!!supportContactHref && (
-        <Button asChild size="lg" fullWidth className="mt-6">
-          <Link
-            href={supportContactHref}
-            id="checkout-status-support-contact"
-            prefetch={false}
-          >
-            {m.checkoutStatusFulfillmentFailedContactButton({}, { locale })}
-          </Link>
-        </Button>
-      )}
+            {!!supportContactHref && (
+              <Button asChild size="lg" fullWidth className="mt-6">
+                <Link
+                  href={supportContactHref}
+                  id="checkout-status-support-contact"
+                  prefetch={false}
+                >
+                  {m.checkoutStatusFulfillmentFailedContactButton(
+                    {},
+                    { locale }
+                  )}
+                </Link>
+              </Button>
+            )}
 
-      {showReservationDetails && (
-        <CheckoutStatusReservationDetails
-          locale={locale}
-          reservationPeople={
-            summaryPresentation ? undefined : reservationPeople || undefined
-          }
-          status={status}
-          summaryPresentation={summaryPresentation}
-          withdrawalOffered={withdrawalOffered}
-        />
-      )}
-
-      {!withdrawn &&
-        (status.status === "fulfilled" ||
-          status.status === "paid_delivery_delayed") &&
-        status.summary &&
-        !reviewSandbox &&
-        summaryPresentation?.reservationTitle && (
-          <ReservationCalendarDownload
-            event={{
-              uid: status.orderId,
-              title: summaryPresentation.reservationTitle,
-              start: status.summary.reservedFrom.toString(),
-              end: status.summary.reservedUntil.toString(),
-            }}
-            label={m.checkoutStatusAddToCalendar({}, { locale })}
-          />
-        )}
-
-      {/* Phone: the withdrawal link sits centred right above the actions. */}
-      {withdrawalOffered && (
-        <ReservationWithdrawalLink
-          className="mt-3 -mb-5 block w-full text-center underline sm:hidden"
-          locale={locale}
-          orderId={status.orderId}
-          reference={status.orderId}
-        />
-      )}
-      <CheckoutStatusActions
-        locale={locale}
-        offersNewReservation={offersNewReservation}
-        presentation={presentation}
-        reservationAccessHref={
-          withdrawn
-            ? undefined
-            : getReservationAccessHref(status, locale, reviewSandbox)
-        }
-        reserveAgainLabel={getReserveAgainLabel(
-          offersRetry,
-          !!repeatReservationSearchParams,
-          locale
-        )}
-        reserveAgainPath={reserveAgainPath}
-        reopensPaymentPageFor={
-          !canSwitchPayment &&
-          checkoutStatusTraits[status.status].offersPaymentPageReopening &&
-          paymentPageReopenable
-            ? status.orderId
-            : undefined
-        }
-        retriesPaymentFor={
-          checkoutStatusTraits[status.status].offersPaymentRetryInPlace
-            ? status.orderId
-            : undefined
-        }
-      />
+            {showReservationDetails && (
+              <CheckoutStatusReservationDetails
+                locale={locale}
+                reservationPeople={
+                  summaryPresentation
+                    ? undefined
+                    : reservationPeople || undefined
+                }
+                status={status}
+                summaryPresentation={summaryPresentation}
+                withdrawalOffered={withdrawalOffered}
+              />
+            )}
+          </>
+        ),
+        calendar: !withdrawn &&
+          (status.status === "fulfilled" ||
+            status.status === "paid_delivery_delayed") &&
+          status.summary &&
+          !reviewSandbox &&
+          summaryPresentation?.reservationTitle && (
+            <statusControls.calendar
+              event={{
+                uid: status.orderId,
+                title: summaryPresentation.reservationTitle,
+                start: status.summary.reservedFrom.toString(),
+                end: status.summary.reservedUntil.toString(),
+              }}
+              label={m.checkoutStatusAddToCalendar({}, { locale })}
+            />
+          ),
+        actions: (
+          <>
+            {/* Phone: the withdrawal link sits centred right above the actions. */}
+            {withdrawalOffered && (
+              <ReservationWithdrawalLink
+                className="mt-3 -mb-5 block w-full text-center underline sm:hidden"
+                locale={locale}
+                orderId={status.orderId}
+                reference={status.orderId}
+              />
+            )}
+            <CheckoutStatusActions
+              locale={locale}
+              offersNewReservation={offersNewReservation}
+              presentation={presentation}
+              reservationAccessHref={
+                withdrawn
+                  ? undefined
+                  : getReservationAccessHref(status, locale, reviewSandbox)
+              }
+              reserveAgainLabel={getReserveAgainLabel(
+                offersRetry,
+                !!repeatReservationSearchParams,
+                locale
+              )}
+              reserveAgainPath={reserveAgainPath}
+              reopensPaymentPageFor={
+                !canSwitchPayment &&
+                checkoutStatusTraits[status.status]
+                  .offersPaymentPageReopening &&
+                paymentPageReopenable
+                  ? status.orderId
+                  : undefined
+              }
+              retriesPaymentFor={
+                checkoutStatusTraits[status.status].offersPaymentRetryInPlace
+                  ? status.orderId
+                  : undefined
+              }
+            />
+          </>
+        ),
+      }}
     </CheckoutStatusFrame>
   );
 }
@@ -525,7 +542,10 @@ function CheckoutStatusFrame({
   presentation,
   reserveAgainPath,
 }: {
-  readonly children: ReactNode;
+  readonly children: Record<
+    "summary" | keyof StatusControlBindings | "actions",
+    ReactNode
+  >;
   readonly locale: Locale;
   readonly presentation: CheckoutStatusPresentation;
   readonly reserveAgainPath: string | undefined;
@@ -538,7 +558,9 @@ function CheckoutStatusFrame({
           : "rounded-hero border border-white/55 bg-white/94 p-6 text-navy-blue shadow-panel-lg backdrop-blur-sm sm:p-10"
       }
     >
-      {children}
+      {Object.entries(children).map(([slot, content]) => (
+        <Fragment key={slot}>{content}</Fragment>
+      ))}
     </div>
   );
 

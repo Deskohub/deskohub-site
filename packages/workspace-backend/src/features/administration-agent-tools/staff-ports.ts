@@ -5,17 +5,24 @@ import {
 } from "@deskohub/workspace-ports";
 import {
   administrationOperationAgentCalls,
+  administrationOperationTools,
+  makeAdministrationAgentTools,
   staffWorkflowTool,
 } from "./administration-agent-tools";
 
-const handoffAction = staffWorkflowTool.call;
+/** Both authorization and the capability bindings consume the same registered tools. */
+const registeredTools = {
+  direct: makeAdministrationAgentTools(administrationOperationTools),
+  workflows: [staffWorkflowTool],
+} as const;
 
-/** Existing API handlers are reused; the browser tool covers RPC-only workflows. */
-export const staffActions = bindActions(
-  staffHandoffs,
-  (_capability, operation) =>
-    administrationOperationAgentCalls.get(staffApiReference(operation)) ??
-    handoffAction
-);
-
-export type StaffBindings = typeof staffActions;
+export const staffRegistration = {
+  tools: Object.values(registeredTools).flat(),
+  bindings: bindActions(
+    staffHandoffs,
+    (_capability, operation) =>
+      administrationOperationAgentCalls.get(staffApiReference(operation)) ??
+      registeredTools.workflows[0].call
+  ),
+};
+export type StaffBindings = typeof staffRegistration.bindings;

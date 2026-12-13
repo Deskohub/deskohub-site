@@ -17,6 +17,8 @@ type StaffWorkflowPath = {
 const labels = {
   "/admin/access-codes": m.staff_workflow_access_codes,
   "/admin/administrators": m.staff_workflow_administrators,
+  "/admin/administrators?workflow=legacy-administrator-backfill":
+    m.staff_workflow_legacy_admin_backfill,
   "/admin/bookings": m.staff_workflow_bookings,
   "/admin/cli/authenticate": m.staff_workflow_cli_authentication,
   "/admin/cli/sessions": m.staff_workflow_cli_sessions,
@@ -31,6 +33,8 @@ const labels = {
   "/admin/orders": m.staff_workflow_orders,
   "/admin/passes": m.staff_workflow_passes,
   "/admin/reservations": m.staff_workflow_reservations,
+  "/admin/reservations?workflow=product-details-backfill":
+    m.staff_workflow_product_backfill,
   "/admin/sales": m.staff_workflow_sales,
   "/admin/vouchers": m.staff_workflow_vouchers,
 } satisfies Record<StaffWorkflowPath, typeof m.staff_workflow_more>;

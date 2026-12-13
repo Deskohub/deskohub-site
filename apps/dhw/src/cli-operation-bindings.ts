@@ -106,6 +106,7 @@ export const defineDhwAdministrationAdapter = <
   }
 
   return {
+    root,
     commands: [
       ...commandLeaves(root),
       ...groups.map((group): Groups[number]["command"] => group.command),

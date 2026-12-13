@@ -22,3 +22,14 @@ test("choosing the gallery before sign-in opens the preview's localized gallery 
   await gallery?.props.onPress?.();
   expect(open).toHaveBeenCalledWith("/gallery", "cs-CZ");
 });
+
+test("the public FAQ is available from the resource links", async () => {
+  const tree = elementTree(WorkspaceResources, {}, (children) => (
+    <AppLocaleProvider locale="cs-CZ">{children}</AppLocaleProvider>
+  ));
+  const faq = findAll(tree, ListRow).find(
+    (row) => row.props.label === "Časté dotazy a obsazenost"
+  );
+  await faq?.props.onPress?.();
+  expect(open).toHaveBeenCalledWith("/faq", "cs-CZ");
+});

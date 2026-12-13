@@ -168,11 +168,11 @@ export const accountHandoffs = {
   },
   privacy: {
     exportDataAvailability: handoff(
-      "/account/danger",
+      "/account/legal",
       "Sign in to review the personal data export available for your account."
     ),
     exportData: handoff(
-      "/account/danger",
+      "/account/legal",
       "Sign in and request a copy of your personal data on the Workspace website."
     ),
     requestDeletion: handoff(

@@ -1,4 +1,5 @@
 import { publicHandoffs } from "@deskohub/workspace-ports";
+import { Struct } from "effect";
 import { useState } from "react";
 import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
@@ -12,22 +13,24 @@ const resource = (path: `/${string}`) => (locale: AppLocale) =>
   openWorkspacePage(path, locale);
 const { resources } = publicHandoffs;
 export const resourceLinks = {
-  privacy: resource(resources.privacy.path),
   contact: resource(resources.contact.path),
   gallery: resource(resources.gallery.path),
+  faq: resource(resources.faq.path),
   android: resource(resources.android.path),
+  privacy: resource(resources.privacy.path),
 };
 export function WorkspaceResources() {
   const locale = useAppLocale();
   const [failed, setFailed] = useState(false);
   const labels: Record<
     keyof typeof resourceLinks,
-    typeof m.account_contact_us
+    typeof m.account_workspace_about
   > = {
-    privacy: m.legal_documents_heading,
     contact: m.account_contact_us,
     gallery: m.account_workspace_gallery,
+    faq: m.account_workspace_faq,
     android: m.account_workspace_android,
+    privacy: m.legal_documents_heading,
   };
   const row = (name: keyof typeof resourceLinks) => (
     <ListRow
@@ -41,12 +44,7 @@ export function WorkspaceResources() {
   );
   return (
     <>
-      <ListGroup>
-        {row("contact")}
-        {row("gallery")}
-        {row("android")}
-        {row("privacy")}
-      </ListGroup>
+      <ListGroup>{Struct.keys(resourceLinks).map(row)}</ListGroup>
       {failed && (
         <Notice
           tone="error"

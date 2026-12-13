@@ -121,6 +121,26 @@ const invoiceFailureMessage = (
       ),
   });
 
+const orderControls = {
+  calendar: ListRow,
+  invoice: ListRow,
+  postOrderInvoice: PostOrderInvoiceAction,
+};
+
+export type OrderControlBindings = typeof orderControls;
+
+/** Keep every registered control in the list, applying eligibility per order. */
+function ReservationActions({
+  children,
+}: {
+  readonly children: Record<
+    keyof OrderControlBindings | "contact" | "withdraw",
+    ReactNode
+  >;
+}) {
+  return <ListGroup>{Object.values(children)}</ListGroup>;
+}
+
 /** Calendar, invoice and Contact us: the quiet rows under a confirmed ticket. */
 function MoreActions({
   order,
@@ -148,57 +168,63 @@ function MoreActions({
     : undefined;
   return (
     <>
-      <ListGroup>
-        {event !== undefined && (
-          <ListRow
-            kind="action"
-            icon={CalendarPlus}
-            label={m.reservations_add_to_calendar({}, { locale })}
-            trailing="none"
-            disabled={calendar.waiting}
-            onPress={() => shareEvent(event)}
-          />
-        )}
-        {invoiceAllowed && offersInvoice(order) && (
-          <ListRow
-            kind="action"
-            icon={FileText}
-            label={m.reservations_invoice_row({}, { locale })}
-            trailing={<Icon icon={Download} size={20} color={color.ink3} />}
-            disabled={invoice.waiting}
-            onPress={() => shareInvoice()}
-          />
-        )}
-        {invoiceAllowed && offersInvoice(order) && (
-          <PostOrderInvoiceAction orderId={order.orderId} />
-        )}
-        <ListRow
-          kind="action"
-          icon={Mail}
-          label={m.reservations_contact({}, { locale })}
-          trailing={<Icon icon={ChevronRight} size={20} color={color.ink3} />}
-          onPress={() => openContactPage()}
-        />
-        {!withdrawn && !order.reservationCancelled && (
-          <WhenWithdrawable orderId={order.orderId}>
+      <ReservationActions>
+        {{
+          calendar: event !== undefined && (
+            <orderControls.calendar
+              kind="action"
+              icon={CalendarPlus}
+              label={m.reservations_add_to_calendar({}, { locale })}
+              trailing="none"
+              disabled={calendar.waiting}
+              onPress={() => shareEvent(event)}
+            />
+          ),
+          invoice: invoiceAllowed && offersInvoice(order) && (
+            <orderControls.invoice
+              kind="action"
+              icon={FileText}
+              label={m.reservations_invoice_row({}, { locale })}
+              trailing={<Icon icon={Download} size={20} color={color.ink3} />}
+              disabled={invoice.waiting}
+              onPress={() => shareInvoice()}
+            />
+          ),
+          postOrderInvoice: invoiceAllowed && offersInvoice(order) && (
+            <orderControls.postOrderInvoice orderId={order.orderId} />
+          ),
+          contact: (
             <ListRow
               kind="action"
-              destructive
-              icon={Undo2}
-              label={m.reservationWithdrawalAction({}, { locale })}
+              icon={Mail}
+              label={m.reservations_contact({}, { locale })}
               trailing={
                 <Icon icon={ChevronRight} size={20} color={color.ink3} />
               }
-              onPress={() =>
-                router.push({
-                  pathname: "/reservations/[orderId]/withdraw",
-                  params: { orderId: order.orderId },
-                })
-              }
+              onPress={() => openContactPage()}
             />
-          </WhenWithdrawable>
-        )}
-      </ListGroup>
+          ),
+          withdraw: !withdrawn && !order.reservationCancelled && (
+            <WhenWithdrawable orderId={order.orderId}>
+              <ListRow
+                kind="action"
+                destructive
+                icon={Undo2}
+                label={m.reservationWithdrawalAction({}, { locale })}
+                trailing={
+                  <Icon icon={ChevronRight} size={20} color={color.ink3} />
+                }
+                onPress={() =>
+                  router.push({
+                    pathname: "/reservations/[orderId]/withdraw",
+                    params: { orderId: order.orderId },
+                  })
+                }
+              />
+            </WhenWithdrawable>
+          ),
+        }}
+      </ReservationActions>
       <LiveMessage
         role="status"
         message={

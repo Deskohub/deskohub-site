@@ -77,14 +77,6 @@ export const bookingHandoffs = {
       "/reservation/cowork",
       "Review the current booking calendar on the Workspace website."
     ),
-    activeReservations: read(
-      "/account",
-      "Sign in to review your reservations and their current status."
-    ),
-    faqOccupancy: read(
-      "/reservation/cowork",
-      "Open the booking page and review the availability information shown there."
-    ),
     officeSeatCapacity: read(
       "/reservation/office",
       "Choose office dates on the Workspace website to review available seats."
@@ -178,8 +170,8 @@ export const bookingHandoffs = {
       "Sign in and open the reservation to resend an eligible invitation."
     ),
     invoice: read(
-      "/account",
-      "Sign in and open the reservation to review or download its issued invoice."
+      "/account/billing",
+      "Sign in, open Billing, and download the issued invoice from your invoice history."
     ),
     postOrderInvoice: read(
       "/app/reservations",

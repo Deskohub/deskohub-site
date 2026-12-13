@@ -96,6 +96,12 @@ export const publicHandoffs = {
       instruction: "Browse the Workspace photo gallery.",
       scope: "navigation",
     },
+    faq: {
+      path: "/faq",
+      instruction:
+        "Read the public FAQ and current occupancy information on the Workspace website.",
+      scope: "navigation",
+    },
     android: {
       path: "/android",
       instruction: "Review available Android releases and download the app.",

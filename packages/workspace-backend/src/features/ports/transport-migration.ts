@@ -49,6 +49,7 @@ type Migrated = Bind<
       "public.resources.privacy": "Legal.resolveSilentAnalyticsGrant";
       "public.resources.contact": "Contact.submit";
       "public.resources.gallery": "Gallery.images";
+      "public.resources.faq": "ReservationAvailability.faqOccupancy";
       "public.resources.android":
         | "Mobile.androidRelease"
         | "Mobile.androidReleaseVersions"
@@ -83,7 +84,8 @@ type Migrated = Bind<
       "public.discovery.offerings": "booking.listOfferings";
       "public.discovery.availability":
         | "booking.getAvailability"
-        | "ReservationAvailability.query";
+        | "ReservationAvailability.query"
+        | "ReservationAvailability.activeReservations";
       "public.discovery.quote":
         | "booking.getQuote"
         | "ReservationPricing.advertisement";

@@ -86,5 +86,6 @@ export {
   type StaffOperation,
   type StaffPort,
   staffApiReference,
+  staffBackfillCommands,
   staffHandoffs,
 } from "./staff";

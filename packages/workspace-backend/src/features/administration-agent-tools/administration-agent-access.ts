@@ -4,12 +4,8 @@ import { AdministratorAgentAuthorization } from "../administrators/backend/admin
 import type { AgentTool } from "../agent-tools/agent-tool";
 import type { CustomerAgentCaller } from "../agent-tools/customer-agent-caller";
 import type { AdministrationAgentDocuments } from "./administration-agent-documents";
-import {
-  administrationOperationTools,
-  makeAdministrationAgentTools,
-  staffWorkflowTool,
-} from "./administration-agent-tools";
 import type { AdministrationApiClient } from "./administration-api-client";
+import { staffRegistration } from "./staff-ports";
 
 /**
  * The administrator grant couldn't be checked, so whether the caller may
@@ -56,10 +52,6 @@ export class AdministrationAgentAccess extends Context.Service<
     this,
     Effect.gen(function* () {
       const authorization = yield* AdministratorAgentAuthorization;
-      const tools = [
-        ...makeAdministrationAgentTools(administrationOperationTools),
-        staffWorkflowTool,
-      ];
       const none: AdministrationAgentTools = [];
 
       return {
@@ -72,7 +64,7 @@ export class AdministrationAgentAccess extends Context.Service<
               onNone: () => Effect.succeed(none),
               onSome: (administrationCaller) =>
                 authorization.authorize(administrationCaller).pipe(
-                  Effect.as(tools),
+                  Effect.as(staffRegistration.tools),
                   Effect.catchTag(
                     "AdministratorAgentAuthorizationError",
                     ({ reason }) =>

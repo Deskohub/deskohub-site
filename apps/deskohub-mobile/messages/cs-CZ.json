@@ -1215,5 +1215,8 @@
   "staff_workflow_hide": "Skrýt pracovní postupy",
   "booking_website_payment_options": "Další možnosti platby na webu",
   "reservations_invoice_manage": "Spravovat fakturu na webu",
-  "reservations_invoice_manage_failed": "Správu faktury se nepodařilo otevřít. Zkus to znovu."
+  "reservations_invoice_manage_failed": "Správu faktury se nepodařilo otevřít. Zkus to znovu.",
+  "staff_workflow_product_backfill": "Doplnit údaje o produktech rezervací",
+  "staff_workflow_legacy_admin_backfill": "Přiřadit staré záznamy správce",
+  "account_workspace_faq": "Časté dotazy a obsazenost"
 }

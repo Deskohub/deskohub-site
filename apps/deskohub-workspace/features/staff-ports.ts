@@ -1,6 +1,6 @@
 import type { staffHandoffs } from "@deskohub/workspace-ports";
 
-type WorkflowPages = {
+type WorkflowPageModules = {
   "/admin/access-codes": typeof import("@/app/[locale]/admin/access-codes/page").default;
   "/admin/administrators": typeof import("@/app/[locale]/admin/administrators/page").default;
   "/admin/bookings": typeof import("@/app/[locale]/admin/bookings/page").default;
@@ -21,16 +21,32 @@ type WorkflowPages = {
   "/admin/vouchers": typeof import("@/app/[locale]/admin/vouchers/page").default;
 };
 
+type WorkflowDestination =
+  | keyof WorkflowPageModules
+  | `/admin/reservations?workflow=product-details-backfill`
+  | `/admin/administrators?workflow=legacy-administrator-backfill`;
+
 /** A new staff destination requires its real page module before it can be registered. */
 type WorkflowBindings<
   Groups extends Record<
     string,
-    Record<string, { readonly path: keyof WorkflowPages }>
+    Record<string, { readonly path: WorkflowDestination }>
   >,
 > = {
   readonly [Capability in keyof Groups]: {
-    readonly [Operation in keyof Groups[Capability]]: WorkflowPages[Groups[Capability][Operation]["path"]];
+    readonly [Operation in keyof Groups[Capability]]: WorkflowPageFor<
+      Groups[Capability][Operation]["path"]
+    >;
   };
 };
+
+type WorkflowPageFor<Path extends string> =
+  Path extends `${infer Page}?workflow=${string}`
+    ? Page extends keyof WorkflowPageModules
+      ? WorkflowPageModules[Page]
+      : never
+    : Path extends keyof WorkflowPageModules
+      ? WorkflowPageModules[Path]
+      : never;
 
 export type StaffBindings = WorkflowBindings<typeof staffHandoffs>;

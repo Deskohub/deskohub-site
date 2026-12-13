@@ -97,8 +97,12 @@ test(
 
 test.each([
   ["resources", "gallery", "/gallery"],
+  ["resources", "faq", "/faq"],
   ["passes", "resend-gift", "/account/passes"],
   ["profile", "read", "/account/profile"],
+  ["privacy", "export-data", "/account/legal"],
+  ["privacy", "export-data-availability", "/account/legal"],
+  ["reservations", "invoice", "/account/billing"],
   ["team-table", "prepare-checkout", "/reservation/table"],
   ["reservations", "list-invited", "/app/reservations"],
   ["booking", "choose-payment-method", "/pricing"],

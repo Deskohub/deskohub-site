@@ -72,18 +72,22 @@ mock.module("@/features/administration/reservation-lookup", () => ({
   ReservationLookup: () => null,
 }));
 
-async function prerenderReservationsPage() {
+async function prerenderReservationsPage(workflow?: string) {
   const { default: ReservationsAdministrationPage } = await import("./page");
   const { prelude } = await prerender(
     <RouteLocaleProvider locale={routeLocale}>
-      <ReservationsAdministrationPage searchParams={Promise.resolve({})} />
+      <ReservationsAdministrationPage
+        searchParams={Promise.resolve(
+          workflow === undefined ? {} : { workflow }
+        )}
+      />
     </RouteLocaleProvider>,
     // Inline every completed boundary instead of streaming hidden segments.
     { progressiveChunkSize: Number.POSITIVE_INFINITY }
   );
   const container = document.createElement("div");
   container.innerHTML = await new Response(prelude).text();
-  return within(container);
+  return { ...within(container), container };
 }
 
 describe("ReservationsAdministrationPage", () => {
@@ -96,6 +100,25 @@ describe("ReservationsAdministrationPage", () => {
   afterAll(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await unregisterWorkspaceComponentTestEnv();
+  });
+
+  test("opens the protected product-details workflow with its dry-run and confirmation steps", async () => {
+    const view = await prerenderReservationsPage("product-details-backfill");
+    expect(view.getByText("Backfill reservation product details")).toBeTruthy();
+    expect(view.container.querySelector("details[open]")).toBeTruthy();
+    expect(
+      view.getByText("dhw reservations backfill-product-details --dry-run")
+    ).toBeTruthy();
+    expect(
+      view.getByText("dhw reservations backfill-product-details")
+    ).toBeTruthy();
+  });
+
+  test("shows the product-details workflow disclosure on the ordinary page", async () => {
+    const view = await prerenderReservationsPage();
+    expect(view.getByText("Backfill reservation product details")).toBeTruthy();
+    expect(view.container.querySelector("details[open]")).toBeNull();
+    expect(view.container.querySelector("details")).toBeTruthy();
   });
 
   test("waits for request input before reading the default date", async () => {

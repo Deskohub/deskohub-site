@@ -1204,5 +1204,8 @@
   "staff_workflow_hide": "स्टाफ़ वर्कफ़्लो छिपाएँ",
   "booking_website_payment_options": "वेबसाइट पर भुगतान के और विकल्प",
   "reservations_invoice_manage": "वेबसाइट पर इनवॉइस प्रबंधित करें",
-  "reservations_invoice_manage_failed": "इनवॉइस प्रबंधन नहीं खुला। फिर से कोशिश करें।"
+  "reservations_invoice_manage_failed": "इनवॉइस प्रबंधन नहीं खुला। फिर से कोशिश करें।",
+  "staff_workflow_product_backfill": "पुरानी बुकिंग के उत्पाद विवरण भरें",
+  "staff_workflow_legacy_admin_backfill": "पुराने व्यवस्थापक का डेटा जोड़ें",
+  "account_workspace_faq": "अक्सर पूछे जाने वाले सवाल और उपलब्ध सीटें"
 }

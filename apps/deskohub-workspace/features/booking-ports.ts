@@ -1,3 +1,4 @@
+import type { InvoiceHistoryPanel } from "./account/components/billing/invoice-history";
 import type { ReservationHistory } from "./account/components/reservation-history";
 import type { managePostOrderInvoice } from "./accounting/actions/manage-post-order-invoice";
 import type { PostOrderInvoicePage } from "./accounting/components/post-order-invoice-page";
@@ -6,9 +7,11 @@ import type { clearDiscountCodeForm } from "./checkout/actions/clear-discount-co
 import type { continueReservationPayment } from "./checkout/actions/continue-reservation-payment";
 import type { preparePaymentRetry } from "./checkout/actions/prepare-payment-retry";
 import type { AddCheckoutStatusInvitee } from "./checkout/components/checkout-status-add-invitee-form";
-import type { CheckoutStatusPage } from "./checkout/components/checkout-status-page";
+import type {
+  CheckoutStatusPage,
+  StatusControlBindings,
+} from "./checkout/components/checkout-status-page";
 import type { CheckoutStatusRoute } from "./checkout/components/checkout-status-route";
-import type { ReservationCalendarDownload } from "./checkout/components/reservation-calendar-download";
 import type { coworkReservationPage } from "./cowork/components/cowork-reservation-page";
 import type { meetingRoomReservationPage } from "./meeting-room/components/meeting-room-reservation-page";
 import type { officeReservationPage } from "./office/components/office-reservation-page";
@@ -38,8 +41,6 @@ export type BookingBindings = {
     paymentReturn: typeof CheckoutStatusRoute;
     refreshStatus: typeof CheckoutStatusRoute;
     calendarLimitations: typeof coworkReservationPage.loadContent;
-    activeReservations: typeof ReservationHistory;
-    faqOccupancy: typeof coworkReservationPage.loadContent;
     officeSeatCapacity: typeof officeReservationPage.loadContent;
     calendarDiscounts: typeof getAdvertisedPrices;
     previewDiscountCode: typeof applyDiscountCodeForm;
@@ -66,11 +67,11 @@ export type BookingBindings = {
     withdraw: typeof ReservationWithdrawalLink;
     addInvitees: AddCheckoutStatusInvitee;
     resendInvitation: typeof CheckoutStatusPage;
-    invoice: typeof ReservationHistory;
+    invoice: typeof InvoiceHistoryPanel;
     postOrderInvoice:
       | typeof PostOrderInvoicePage
       | typeof managePostOrderInvoice;
     invoiceState: typeof PostOrderInvoicePage;
-    calendar: typeof ReservationCalendarDownload;
+    calendar: StatusControlBindings["calendar"];
   };
 };

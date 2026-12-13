@@ -36,3 +36,18 @@ test(
   },
   dhwRunTimeout
 );
+
+test(
+  "booking lookup and withdrawal settlement stay with the direct commands",
+  async () => {
+    const run = await runDhw(["staff", "reservations", "--help"], {
+      workspace,
+    });
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain("admin-reservations-export-reservations");
+    expect(run.stdout).not.toMatch(/^[ \t]*admin-reservations-get-booking\s/m);
+    expect(run.stdout).not.toContain("admin-reservations-settle-withdrawal");
+    expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);

@@ -87,13 +87,13 @@ export const createStaffAdapter = (existingCommands: ExistingCommands) => {
 
   return {
     bindings,
-    command: Command.make("staff").pipe(
-      Command.withDescription(
-        "Open protected Workspace workflows the CLI API does not expose; existing API operations remain in their normal commands"
+    commands: [
+      Command.make("staff").pipe(
+        Command.withDescription(
+          "Open protected Workspace workflows the CLI API does not expose; existing API operations remain in their normal commands"
+        ),
+        Command.withSubcommands(groups)
       ),
-      Command.withSubcommands(groups)
-    ),
+    ],
   };
 };
-
-export type StaffBindings = ReturnType<typeof createStaffAdapter>["bindings"];

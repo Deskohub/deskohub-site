@@ -29,8 +29,6 @@ export type BookingJourneys = {
   "customer.booking.paymentReturn": "Checkout.paymentReturnDestination";
   "customer.booking.refreshStatus": "Checkout.refreshReservationStatus";
   "customer.booking.calendarLimitations": "ReservationAvailability.calendarLimitations";
-  "customer.booking.activeReservations": "ReservationAvailability.activeReservations";
-  "customer.booking.faqOccupancy": "ReservationAvailability.faqOccupancy";
   "customer.booking.officeSeatCapacity": "ReservationAvailability.officeSeatCapacity";
   "customer.booking.calendarDiscounts": "ReservationPricing.calendarDiscounts";
   "customer.booking.previewDiscountCode": "ReservationPricing.previewCode";

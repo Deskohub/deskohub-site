@@ -730,6 +730,45 @@ describe("cowork passes through agent transports", () => {
     expect(browserSessionReads).toBe(0);
   });
 
+  test.each([
+    ["privacy.exportData", "/cs-CZ/account/legal"],
+    ["privacy.exportDataAvailability", "/cs-CZ/account/legal"],
+    ["resources.faq", "/cs-CZ/faq"],
+  ])(
+    "public navigation %s returns its actual page",
+    async (operation, path) => {
+      const response = await postRpc(
+        "tools/call",
+        {
+          name: "open_account_action",
+          arguments: { operation, locale: "cs-CZ" },
+        },
+        {}
+      );
+      const result = (await readJsonRpc(response)).result.structuredContent;
+      expect(result.status).toBe("customer_action_required");
+      expect(new URL(result.customer_url).pathname).toBe(path);
+      expect(browserSessionReads).toBe(0);
+    }
+  );
+
+  test("reservation invoice handoff opens invoice history under Billing", async () => {
+    accessTokens.set("reservation-reader", "reservations:read");
+    const response = await postRpc(
+      "tools/call",
+      {
+        name: "open_reservation_action",
+        arguments: { operation: "reservations.invoice", locale: "en-US" },
+      },
+      { authorization: "Bearer reservation-reader" }
+    );
+    const result = (await readJsonRpc(response)).result.structuredContent;
+    expect(result.status).toBe("customer_action_required");
+    expect(new URL(result.customer_url).pathname).toBe(
+      "/en-US/account/billing"
+    );
+  });
+
   test("hands invited reservations to the app outside the website locale prefix", async () => {
     accessTokens.set("invited-reader", "reservations:read");
     const response = await postRpc(
@@ -2267,6 +2306,15 @@ describe("customer MCP route for administration tools", () => {
         operation: "AdminReservations.listReservations",
       })
     );
+
+    for (const operation of [
+      "AdminReservations.getBooking",
+      "AdminReservations.settleWithdrawal",
+    ]) {
+      expect(workflows).not.toContainEqual(
+        expect.objectContaining({ operation })
+      );
+    }
 
     const listed = await callToolAs(
       "admin_open_staff_workflow",

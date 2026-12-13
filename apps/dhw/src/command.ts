@@ -102,7 +102,7 @@ import {
   runCommand,
 } from "./command-runtime";
 import { DhwConfig } from "./config/dhw-config.service";
-import { customerCommand } from "./customer.command";
+import { customerAdapter } from "./customer.command";
 import {
   formatCustomerContact,
   formatCustomerSummaryRow,
@@ -203,7 +203,7 @@ const overviewCommand = Command.make("overview", {}, () =>
   )
 ).pipe(Command.withDescription("Show the administration overview"));
 
-export const overviewOperationBindings = defineDhwOperationBindings({
+const overviewOperationBindings = defineDhwOperationBindings({
   "administration.getOverview": overviewCommand,
 });
 
@@ -2880,18 +2880,24 @@ const staffCommands = defineDhwAdministrationAdapter(
   sessionsCommand,
   vouchersCommand
 );
-const staffAdapter = createStaffAdapter(staffCommands.operationCommands);
+const commandAdapters = {
+  system: { commands: [versionCommand, apiCommand, authCommand] },
+  customer: customerAdapter,
+  staff: createStaffAdapter(staffCommands.operationCommands),
+  administration: staffCommands,
+  updates: { commands: [updateCommand] },
+};
+
+export type RegisteredAdapters = typeof commandAdapters;
+type RegisteredCommand =
+  RegisteredAdapters[keyof RegisteredAdapters]["commands"][number];
 
 export const dhwCommand = rootCommand.pipe(
-  Command.withSubcommands([
-    versionCommand,
-    apiCommand,
-    authCommand,
-    customerCommand,
-    staffAdapter.command,
-    ...staffCommands.commands,
-    updateCommand,
-  ])
+  Command.withSubcommands(
+    Object.values(commandAdapters).flatMap<RegisteredCommand>(
+      (adapter) => adapter.commands
+    )
+  )
 );
 
 const waitForCliAuthentication = Effect.fn(
