@@ -1,17 +1,27 @@
 import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
 import {
   PreviewNeonBranchId,
+  type PreviewRole,
   PreviewRuntimeBinding,
+  previewRegion,
   previewRuntimeGeneration,
+  previewServiceOrigin,
+  previewServices,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import { Option } from "effect";
 import * as Schema from "effect/Schema";
 
+export {
+  type PreviewRole,
+  previewProjectNumber,
+  previewRegion,
+  previewServiceOrigin,
+  previewServices,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+
 export const previewProject = "deskohub-workspace-sandbox";
-export const previewProjectNumber = "759037106024";
-export const previewRegion = "europe-west1";
 export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
 export const previewDatabaseSecret = "workspace-backend-preview-database";
@@ -24,21 +34,6 @@ export const previewGenerationLabel = "workspace-preview-generation";
 export const previewCommitLabel = "workspace-preview-commit";
 export const previewNeonBranchLabel = "workspace-preview-neon-branch";
 export const previewImageRepository = `${previewRegion}-docker.pkg.dev/${previewProject}/workspace-backend-preview/backend`;
-
-/**
- * The preview backend's services. The public webhooks service has no
- * preview counterpart: providers keep calling the preview's Vercel webhook
- * routes, and no preview service ever turns its invoker IAM check off.
- */
-export const previewServices = {
-  api: "workspace-api-preview",
-  "tasks-worker": "workspace-tasks-preview",
-  "scheduler-worker": "workspace-scheduler-preview",
-} as const;
-
-export type PreviewRole = keyof typeof previewServices;
-export const previewServiceOrigin = (role: PreviewRole) =>
-  `https://${previewServices[role]}-${previewProjectNumber}.${previewRegion}.run.app`;
 
 export const previewRoles = [
   "tasks-worker",

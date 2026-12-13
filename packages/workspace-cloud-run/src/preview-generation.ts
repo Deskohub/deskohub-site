@@ -9,6 +9,19 @@ export {
   previewRuntimeGeneration,
 } from "./preview-identity.mjs";
 
+/** The manual preview and its callers share the sandbox service identities. */
+export const previewProjectNumber = "759037106024";
+export const previewRegion = "europe-west1";
+export const previewServices = {
+  api: "workspace-api-preview",
+  "tasks-worker": "workspace-tasks-preview",
+  "scheduler-worker": "workspace-scheduler-preview",
+} as const;
+
+export type PreviewRole = keyof typeof previewServices;
+export const previewServiceOrigin = (role: PreviewRole) =>
+  `https://${previewServices[role]}-${previewProjectNumber}.${previewRegion}.run.app`;
+
 export const PreviewCommitSha = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{40}$/)
 );

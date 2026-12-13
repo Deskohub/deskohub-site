@@ -1,6 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { expect, test } from "bun:test";
+import { previewServiceOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import { BackendUnavailable } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Fiber, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
@@ -24,7 +25,7 @@ const resolveAuthBackend = (host: string) =>
       Effect.provide(
         ConfigProvider.layer(
           ConfigProvider.fromEnvRecord({
-            WORKSPACE_AUTH_TRANSPORT: "rpc",
+            WORKSPACE_API_ORIGIN: previewServiceOrigin("api"),
             VERCEL_ENV: "preview",
             VERCEL_URL: host,
             WORKSPACE_PUBLIC_ORIGIN: "https://canonical-workspace.example.test",
@@ -51,7 +52,7 @@ test("standard preview RPCs can complete after five seconds and time out at 25",
   expect(preview).toBeDefined();
   const caller = RequestCaller.customer(new Headers(), "en-US");
   const config = ConfigProvider.fromEnvRecord({
-    WORKSPACE_API_ORIGIN: "https://workspace-preview.run.app",
+    WORKSPACE_API_ORIGIN: previewServiceOrigin("api"),
     WORKSPACE_GCP_PROJECT_NUMBER: "123",
     WORKSPACE_WIF_POOL: "test-pool",
     WORKSPACE_WIF_PROVIDER: "test-provider",
