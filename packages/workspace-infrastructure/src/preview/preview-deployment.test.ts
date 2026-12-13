@@ -4,6 +4,7 @@ import {
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as Schema from "effect/Schema";
+import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
@@ -20,6 +21,7 @@ import {
   type PreviewRole,
   type PreviewTarget,
   previewImageRepository,
+  previewProject,
   previewRevision,
   previewRoles,
   previewSeedRevision,
@@ -522,8 +524,7 @@ const cacheTarget = {
   ...b,
   cacheInvalidation: {
     bypassVersion: "11",
-    invokerEmail:
-      "preview-tasks@deskohub-workspace-sandbox.iam.gserviceaccount.com",
+    invokerEmail: sandboxServiceAccount("preview-tasks", previewProject),
   },
 };
 
@@ -564,7 +565,7 @@ test.each([
   {
     cacheInvalidation: {
       ...cacheTarget.cacheInvalidation,
-      invokerEmail: "other@deskohub-workspace-sandbox.iam.gserviceaccount.com",
+      invokerEmail: sandboxServiceAccount("other", previewProject),
     },
   },
 ])(
