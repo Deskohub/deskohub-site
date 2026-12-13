@@ -11,12 +11,13 @@ import { useAppLocale } from "../../../i18n/locale-context";
 import { m } from "../../../i18n/messages";
 import { formatMoney } from "../../../i18n/money-format";
 import { useWorkspaceHandoff } from "../../../routing/use-workspace-handoff";
-import { LoadingState, RefreshingIndicator } from "../../../ui/async-states";
+import { RefreshingIndicator } from "../../../ui/async-states";
 import { Card } from "../../../ui/card";
 import { Button } from "../../../ui/controls";
 import { useLiveRegionAnnouncement } from "../../../ui/live-announcement";
 import { Notice } from "../../../ui/notice";
 import { ScrollScreen } from "../../../ui/scroll-screen";
+import { Skeleton, SkeletonGroup } from "../../../ui/skeleton";
 import { Text } from "../../../ui/text";
 import {
   hasPassLegalDocuments,
@@ -130,7 +131,11 @@ export function PassPurchaseStatusScreen({
       {outcome === undefined &&
         !confirmed &&
         !AsyncResult.isFailure(progress) && (
-          <LoadingState label={m.account_loading({}, { locale })} />
+          <SkeletonGroup label={m.account_loading({}, { locale })}>
+            <Card>
+              <Skeleton width="75%" height={28} />
+            </Card>
+          </SkeletonGroup>
         )}
       <Notice
         tone="error"

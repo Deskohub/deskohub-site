@@ -1,12 +1,8 @@
-import type {
-  CustomerPassCatalog,
-  CustomerPassTier,
-} from "@deskohub/workspace-customer-api";
+import type { CustomerPassTier } from "@deskohub/workspace-customer-api";
 import type { PragueDate } from "../booking/selection/prague-date";
 import { formatPragueDate } from "../booking/ui/prague-date-format";
 import type { AppLocale } from "../i18n/app-locale";
 import { m } from "../i18n/messages";
-import { formatMoney } from "../i18n/money-format";
 
 export const passTierName = (tier: CustomerPassTier, locale: AppLocale) =>
   ({
@@ -34,16 +30,3 @@ export const passPeriod = (
     },
     { locale }
   );
-
-export const cheapestPackDay = (
-  catalog: CustomerPassCatalog,
-  locale: AppLocale
-) => {
-  const price = catalog.entryPacks
-    .map(({ product, price }) => ({
-      ...price,
-      value: Math.round(price.value / product.size),
-    }))
-    .sort((first, second) => first.value - second.value)[0];
-  return price === undefined ? undefined : formatMoney(price, locale);
-};

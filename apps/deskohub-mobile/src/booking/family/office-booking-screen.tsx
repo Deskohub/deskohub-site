@@ -46,6 +46,7 @@ import { formatShortPragueDate } from "../ui/prague-date-format";
 import { describeOfficePriceLine } from "../ui/price-line-description";
 import { SpaceIllustration } from "../ui/space-illustration";
 import { Stepper } from "../ui/stepper";
+import { advertisedPriceOn } from "./advertised-price";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import {
@@ -281,10 +282,15 @@ function OfficeSelection({
   const quoteFailure =
     failedQuote?.kind === "failed" && !quoteRepeats ? failedQuote : undefined;
 
+  const steppers = Option.getOrUndefined(model.steppers);
+  const advertisedPrice = advertisedPriceOn(
+    offering,
+    steppers?.days.lastDate ?? chosenDate ?? today
+  );
   const bar = selectionBar({
     from: {
       title: name,
-      amount: offering.advertisedPrice.price,
+      amount: advertisedPrice.price,
       unit: m.booking_price_unit_per_day_one_seat({}, { locale }),
     },
     selection: model.selection,
@@ -300,7 +306,7 @@ function OfficeSelection({
           ...bar.summary,
           price: {
             ...bar.summary.price,
-            ...Option.match(officeFromPrice(offering), {
+            ...Option.match(officeFromPrice({ ...offering, advertisedPrice }), {
               onNone: () => ({}),
               onSome: (breakdown) => ({
                 itemized: {
@@ -312,7 +318,7 @@ function OfficeSelection({
           },
         }
       : bar.summary;
-  const steppers = Option.getOrUndefined(model.steppers);
+
   const range =
     steppers === undefined || chosenDate === undefined
       ? undefined

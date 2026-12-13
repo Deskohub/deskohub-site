@@ -26,6 +26,7 @@ import { Button } from "../ui/controls";
 import { Icon } from "../ui/icon";
 import { Notice } from "../ui/notice";
 import { ScrollScreen } from "../ui/scroll-screen";
+import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
 import { color, radius, space } from "../ui/tokens";
 import { UnlimitedDayMeter } from "./held-pass-cards";
@@ -93,6 +94,7 @@ function HeldUnlimitedAccess({ passId }: { readonly passId: string }) {
     expiration !== undefined &&
     expiration > now;
 
+  const loading = AsyncResult.isInitial(result);
   const starting = value?.state === "before-start" && value.validFrom <= today;
   const notice =
     value === undefined || canShow
@@ -123,7 +125,7 @@ function HeldUnlimitedAccess({ passId }: { readonly passId: string }) {
           header: (props) => (
             <StackHeader
               {...props}
-              tone={canShow ? "navy" : "paper"}
+              tone={canShow || loading ? "navy" : "paper"}
               backFallback="/account/passes"
             />
           ),
@@ -133,9 +135,19 @@ function HeldUnlimitedAccess({ passId }: { readonly passId: string }) {
         overlap={false}
         refreshing={result.waiting && !AsyncResult.isInitial(result)}
         onRefresh={refresh}
-        masthead={canShow ? <DoorCodeBand access={value} /> : undefined}
+        masthead={
+          canShow ? <DoorCodeBand access={value} /> : loading && <LoadingBand />
+        }
       >
         <AsyncView
+          loading={
+            <Card>
+              <View style={styles.period}>
+                <Skeleton width="52%" height={22} />
+                <Skeleton width="100%" height={18} />
+              </View>
+            </Card>
+          }
           result={result}
           onRetry={refresh}
           errorMessage={(error) =>
@@ -162,6 +174,29 @@ function HeldUnlimitedAccess({ passId }: { readonly passId: string }) {
         </AsyncView>
       </ScrollScreen>
     </>
+  );
+}
+
+function LoadingBand() {
+  const locale = useAppLocale();
+  return (
+    <SkeletonGroup label={m.account_loading({}, { locale })}>
+      <View style={styles.hero}>
+        <View style={styles.heroHead}>
+          <View style={styles.headingPlaceholder}>
+            <Skeleton width="70%" height={18} />
+          </View>
+          <Skeleton width={48} height={48} radius={24} />
+        </View>
+        <PinDigits groups={accessPinGroups("0".repeat(7))} placeholder />
+        <View style={styles.how}>
+          <Skeleton width="72%" height={18} />
+        </View>
+        <View style={styles.how}>
+          <Skeleton width="58%" height={26} radius={13} />
+        </View>
+      </View>
+    </SkeletonGroup>
   );
 }
 
@@ -263,6 +298,7 @@ const styles = StyleSheet.create({
     paddingBottom: space.xl,
     backgroundColor: color.navy,
   },
+  headingPlaceholder: { flex: 1, alignItems: "center" },
   heroHead: { flexDirection: "row", alignItems: "center" },
   heading: { flex: 1, textAlign: "center", color: color.onNavyMuted },
   how: {

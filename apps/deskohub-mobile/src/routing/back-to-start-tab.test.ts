@@ -7,8 +7,8 @@ const { backToStartTab } = await import("./back-to-start-tab");
 
 const tabs = (open: string, stackIndex?: number) => ({
   key: "tabs",
-  index: ["account", "book", "reservations"].indexOf(open),
-  routes: ["account", "book", "reservations"].map((name) => ({
+  index: ["today", "book", "reservations", "account"].indexOf(open),
+  routes: ["today", "book", "reservations", "account"].map((name) => ({
     name,
     ...(name === open && stackIndex !== undefined
       ? { state: { index: stackIndex } }
@@ -19,20 +19,14 @@ const tabs = (open: string, stackIndex?: number) => ({
 describe("backToStartTab", () => {
   test("from another tab's root, back goes to the start tab", () => {
     expect(backToStartTab(tabs("account"), "book")).toBe("book");
-    expect(backToStartTab(tabs("account", 0), "reservations")).toBe(
-      "reservations"
-    );
-    expect(backToStartTab(tabs("book", 0), "reservations")).toBe(
-      "reservations"
-    );
-    expect(backToStartTab(tabs("reservations"), "book")).toBe("book");
+    expect(backToStartTab(tabs("account", 0), "today")).toBe("today");
+    expect(backToStartTab(tabs("book", 0), "today")).toBe("today");
+    expect(backToStartTab(tabs("today"), "book")).toBe("book");
   });
 
   test("from the start tab's root, back leaves it to the app (out)", () => {
     expect(backToStartTab(tabs("book", 0), "book")).toBeUndefined();
-    expect(
-      backToStartTab(tabs("reservations", 0), "reservations")
-    ).toBeUndefined();
+    expect(backToStartTab(tabs("today", 0), "today")).toBeUndefined();
   });
 
   test("on a tab's sub-screen, its stack goes back first", () => {

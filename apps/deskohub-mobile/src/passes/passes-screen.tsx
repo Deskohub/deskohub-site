@@ -3,37 +3,45 @@ import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Exit } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "expo-router";
-import CalendarRange from "lucide-react-native/icons/calendar-range";
 import Mail from "lucide-react-native/icons/mail";
-import Ticket from "lucide-react-native/icons/ticket";
+import { Fragment, type JSXElementConstructor, type ReactElement } from "react";
 import { StyleSheet, View } from "react-native";
+import { bookingClockAtom } from "../booking/family/booking-clock";
+import { pragueToday } from "../booking/selection/prague-date";
 import { AsyncView } from "../customer-api/async-view";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
-import { formatMoney } from "../i18n/money-format";
 import { useWorkspaceHandoff } from "../routing/use-workspace-handoff";
 import { Badge } from "../ui/badge";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
 import { ListGroup, ListRow, SectionHeader } from "../ui/list";
 import { ScrollScreen } from "../ui/scroll-screen";
+import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
 import { useToast } from "../ui/toast";
 import { space } from "../ui/tokens";
 import { HeldEntryPackCard, HeldUnlimitedPassCard } from "./held-pass-cards";
-import { cheapestPackDay, passPeriod, passTierName } from "./pass-copy";
+import { passPeriod, passTierName } from "./pass-copy";
+import { PassOfferCards } from "./pass-offer-cards";
 import {
   heldPassesAtom,
   passCatalogAtom,
   resendPassInvitationAtom,
 } from "./pass-reads";
-import {
-  bookWithEntryPackHref,
-  entryPackPurchaseHref,
-  unlimitedAccessHref,
-  unlimitedPurchaseHref,
-} from "./pass-routes";
+import { bookWithEntryPackHref, unlimitedAccessHref } from "./pass-routes";
 import { UnlimitedAutoRenewalControls } from "./unlimited-auto-renewal-controls";
+
+// Keep the section order and layout of the fragment, including gated actions.
+const PassSections: JSXElementConstructor<{
+  children: [
+    claimGift: ReactElement,
+    current: ReactElement,
+    gifts: ReactElement | false,
+    offers: ReactElement | false,
+    previous: ReactElement | false,
+  ];
+}> = Fragment;
 
 export function PassesScreen() {
   const locale = useAppLocale();
@@ -43,6 +51,7 @@ export function PassesScreen() {
   const passes = useAtomValue(atom);
   const refresh = useAtomRefresh(atom);
   const catalog = useAtomValue(passCatalogAtom);
+  const today = pragueToday(useAtomValue(bookingClockAtom));
 
   const openAndRefresh = useWorkspaceHandoff(refresh);
   const openRenewal = async (path: string) => {
@@ -62,6 +71,21 @@ export function PassesScreen() {
       onRefresh={refresh}
     >
       <AsyncView
+        loading={
+          <SkeletonGroup label={m.account_loading({}, { locale })}>
+            <View style={styles.cards}>
+              <Card>
+                <Skeleton width="58%" height={20} />
+                <View style={styles.cards}>
+                  <Skeleton width="100%" height={12} />
+                  <Skeleton width="100%" height={48} />
+                </View>
+              </Card>
+              <Skeleton width="100%" height={132} />
+              <Skeleton width="100%" height={132} />
+            </View>
+          </SkeletonGroup>
+        }
         result={passes}
         onRetry={refresh}
         errorTitle={m.account_section_passes({}, { locale })}
@@ -79,7 +103,7 @@ export function PassesScreen() {
             (pass) => pass.status !== "active" && pass.status !== "upcoming"
           );
           return (
-            <>
+            <PassSections>
               <GiftClaimInstructions />
               <View style={styles.cards}>
                 {current.map((pass) =>
@@ -123,7 +147,11 @@ export function PassesScreen() {
                 </>
               )}
               {AsyncResult.isSuccess(catalog) && (
-                <PassPurchaseLinks catalog={catalog.value} />
+                <PassOfferCards
+                  heading={m.passes_buy({}, { locale })}
+                  catalog={catalog.value}
+                  today={today}
+                />
               )}
               {previous.length > 0 && (
                 <>
@@ -179,7 +207,7 @@ export function PassesScreen() {
                   </ListGroup>
                 </>
               )}
-            </>
+            </PassSections>
           );
         }}
       </AsyncView>
@@ -201,49 +229,6 @@ export function GiftClaimInstructions() {
     <Text variant="caption" tone="muted">
       {m.passes_claim_gift({}, { locale })}
     </Text>
-  );
-}
-
-export function PassPurchaseLinks({
-  catalog,
-}: {
-  readonly catalog: Parameters<typeof cheapestPackDay>[0];
-}) {
-  const locale = useAppLocale();
-  const router = useRouter();
-  const packDay = cheapestPackDay(catalog, locale);
-  const unlimited = [...catalog.unlimited].sort(
-    (first, second) => first.price.value - second.price.value
-  )[0];
-  if (packDay === undefined && unlimited === undefined) return null;
-  return (
-    <>
-      <SectionHeader title={m.passes_buy({}, { locale })} />
-      <ListGroup>
-        {packDay !== undefined && (
-          <ListRow
-            icon={Ticket}
-            label={m.passes_entry_pack({}, { locale })}
-            description={m.passes_entry_price({ price: packDay }, { locale })}
-            onPress={() => router.push(entryPackPurchaseHref)}
-          />
-        )}
-        {unlimited !== undefined && (
-          <ListRow
-            icon={CalendarRange}
-            label={m.passes_membership({}, { locale })}
-            description={m.passes_unlimited_price(
-              {
-                price: formatMoney(unlimited.price, locale),
-                days: unlimited.validityDays,
-              },
-              { locale }
-            )}
-            onPress={() => router.push(unlimitedPurchaseHref)}
-          />
-        )}
-      </ListGroup>
-    </>
   );
 }
 

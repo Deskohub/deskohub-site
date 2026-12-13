@@ -41,6 +41,8 @@ export const color = {
   actionTint: "#FFF4EC",
   /** Destructive fills and field errors (crimson). */
   danger: "#C8173F",
+  /** Red sign-out glyph against the navy account header. */
+  onNavyDanger: "#FF5665",
   dangerInk: "#A3112F",
   dangerTint: "#FDECEF",
   /** Brand aquamarine: an accent on navy only, never text on light. */
@@ -328,6 +330,3 @@ export const typeScale = {
 } as const;
 
 export type TypeVariant = keyof typeof typeScale;
-
-/** How far the tab bar's raised Book circle rises above the bar, over content. */
-export const tabBarRaisedOverhang = 26;

@@ -6,8 +6,8 @@ Paths are relative to `apps/deskohub-mobile`.
 
 - `app/` holds the Expo Router routes. `app/_layout.tsx` gates the signed-in
   routes and mounts analytics, locale, customer-data cleanup and the update
-  banner. `app/(account)/(tabs)` holds the Account, Book and Reservations
-  tabs, drawn by the custom `TabBar` (`src/ui/tab-bar.tsx`); Book's root is
+  banner. `app/(account)/(tabs)` holds the Today, Find space, My bookings and Account
+  tabs, drawn by the custom `TabBar` (`src/ui/tab-bar.tsx`); Find space's root is
   the choice of spaces, while booking a space and checkout stack outside the
   tab bar in `app/(account)/book`. A hidden tab (`href: null`) that gains
   focus redirects to the initial tab, so keep screens without the bar out of

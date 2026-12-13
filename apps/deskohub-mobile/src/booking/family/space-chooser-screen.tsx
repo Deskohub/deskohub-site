@@ -1,19 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
-import { EntryPackOfferLink } from "../../passes/entry-pack-offer-link";
+import { PassOfferCards } from "../../passes/pass-offer-cards";
 import { passCatalogAtom } from "../../passes/pass-reads";
 import { Masthead } from "../../ui/masthead";
 import { ScrollScreen } from "../../ui/scroll-screen";
-import { bookFamilyHref } from "../booking-routes";
+import { teamTableBookingHref } from "../booking-preselection";
 import { teamTableOfferingsAtom } from "../data/booking-queries";
-import { defaultCoworkDraft } from "../selection/cowork-selection";
+import {
+  defaultCoworkDraft,
+  selectCoworkDate,
+} from "../selection/cowork-selection";
+import { type PragueDate, pragueToday } from "../selection/prague-date";
+import { bookingClockAtom } from "./booking-clock";
 import { BookingGate } from "./booking-gate";
 import { BookingOfferingsView } from "./booking-offerings-view";
 import { SpaceCards, SpaceCardsSkeleton } from "./space-cards";
-import { spaceCards } from "./space-chooser";
+import { spaceCardHref, spaceCards } from "./space-chooser";
 
 /**
  * The Book tab's root: under its masthead, a card for each space the
@@ -25,17 +31,27 @@ export function SpaceChooserScreen() {
   const router = useRouter();
   const passes = useAtomValue(passCatalogAtom);
   const teamTable = useAtomValue(teamTableOfferingsAtom(locale));
+  const now = useAtomValue(bookingClockAtom);
+  const today = pragueToday(now);
+  const [chosenDate, onDateChange] = useState<PragueDate>();
+  const date =
+    chosenDate !== undefined && chosenDate >= today ? chosenDate : today;
   return (
     <ScrollScreen
       contentWidth="wide"
       masthead={
         <Masthead
           contentWidth="wide"
-          title={m.booking_stack_title({}, { locale })}
+          title={m.navigation_reserve({}, { locale })}
+          branded
         />
       }
     >
-      <BookingGate>
+      <BookingGate
+        loading={
+          <SpaceCardsSkeleton label={m.account_loading({}, { locale })} />
+        }
+      >
         <BookingOfferingsView
           loading={
             <SpaceCardsSkeleton label={m.account_loading({}, { locale })} />
@@ -43,20 +59,34 @@ export function SpaceChooserScreen() {
           failedTitle={m.booking_spaces_load_failed({}, { locale })}
         >
           {(catalog) => (
-            <SpaceCards
-              cards={spaceCards(catalog.offerings)}
-              locale={locale}
-              onOpen={(family) => router.push(bookFamilyHref(family))}
-              teamTable={teamTable}
-              afterCowork={
-                AsyncResult.isSuccess(passes) ? (
-                  <EntryPackOfferLink
-                    catalog={passes.value}
-                    draft={defaultCoworkDraft(catalog.offerings)}
-                  />
-                ) : undefined
-              }
-            />
+            <>
+              <SpaceCards
+                cards={spaceCards(catalog.offerings)}
+                locale={locale}
+                today={today}
+                date={date}
+                onDateChange={onDateChange}
+                readCoworkAvailability
+                onOpen={(card, date) => router.push(spaceCardHref(card, date))}
+                teamTable={
+                  AsyncResult.isSuccess(teamTable) ? teamTable.value : undefined
+                }
+                onOpenTeamTable={(date) =>
+                  router.push(teamTableBookingHref(date))
+                }
+              />
+              {AsyncResult.isSuccess(passes) && (
+                <PassOfferCards
+                  catalog={passes.value}
+                  draft={selectCoworkDate(
+                    defaultCoworkDraft(catalog.offerings),
+                    date
+                  )}
+                  today={today}
+                  heading={m.passes_offers_heading({}, { locale })}
+                />
+              )}
+            </>
           )}
         </BookingOfferingsView>
       </BookingGate>

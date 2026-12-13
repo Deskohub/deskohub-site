@@ -5,6 +5,7 @@ import { FocusedStatusBar } from "./focused-status-bar";
 import { Text } from "./text";
 import { color, space } from "./tokens";
 import { type ContentWidth, useContentColumn, useViewport } from "./viewport";
+import { WorkspaceBrand } from "./workspace-brand";
 
 /**
  * The navy band at the top of a tab root, under the status bar (whose
@@ -20,6 +21,7 @@ export function Masthead({
   title,
   subtitle,
   children,
+  branded = false,
   compact = false,
   actions,
   contentWidth,
@@ -28,13 +30,24 @@ export function Masthead({
   readonly subtitle?: string;
   readonly children?: ReactNode;
   readonly compact?: boolean;
-  /** Buttons at the end of a compact masthead's title line. */
+  readonly branded?: boolean;
+  /** Buttons at the end of the title line. */
   readonly actions?: ReactNode;
   readonly contentWidth?: ContentWidth;
 }) {
   const insets = useSafeAreaInsets();
   const { isWide } = useViewport();
   const column = useContentColumn(contentWidth);
+  const heading = (
+    <Text
+      variant="display"
+      tone="inverse"
+      role="heading"
+      style={actions !== undefined && styles.heading}
+    >
+      {title}
+    </Text>
+  );
 
   return (
     <View
@@ -46,6 +59,7 @@ export function Masthead({
     >
       <FocusedStatusBar style="light" />
       <View style={isWide ? column : undefined}>
+        {branded && <WorkspaceBrand />}
         {compact ? (
           <View style={styles.compactTitleLine}>
             <Text variant="headline" role="heading" style={styles.compactTitle}>
@@ -57,11 +71,15 @@ export function Masthead({
           </View>
         ) : null}
         {children}
-        {!compact && (
-          <Text variant="display" tone="inverse" role="heading">
-            {title}
-          </Text>
-        )}
+        {!compact &&
+          (actions === undefined ? (
+            heading
+          ) : (
+            <View style={styles.headingRow}>
+              {heading}
+              <View style={styles.actions}>{actions}</View>
+            </View>
+          ))}
         {!compact && subtitle !== undefined && (
           <Text variant="lead" style={styles.subtitle}>
             {subtitle}
@@ -73,6 +91,8 @@ export function Masthead({
 }
 
 const styles = StyleSheet.create({
+  heading: { flex: 1, minWidth: 0 },
+  headingRow: { alignItems: "center", flexDirection: "row", gap: space.sm },
   band: {
     backgroundColor: color.navy,
     paddingBottom: space.md,
@@ -95,7 +115,6 @@ const styles = StyleSheet.create({
   // growing the band.
   actions: {
     flexDirection: "row",
-    marginRight: -space.md,
     marginVertical: -space.md,
   },
 });

@@ -6,7 +6,6 @@ import type { HeldEntryPackCard } from "./passes/held-pass-cards";
 import type {
   GiftClaimInstructions,
   GiftPurchaseCard,
-  PassPurchaseLinks,
 } from "./passes/passes-screen";
 import type { UnlimitedChoices } from "./passes/purchase/choose/unlimited-choices";
 import type { PassPurchaseAgreement } from "./passes/purchase/pass-purchase-agreement";
@@ -14,7 +13,7 @@ import type { PassPurchaseCode } from "./passes/purchase/pass-purchase-code";
 import type { PassPurchaseDetails } from "./passes/purchase/pass-purchase-details";
 
 export type AppPassBindings = {
-  offers: typeof PassPurchaseLinks;
+  offers: typeof import("./passes/pass-offer-cards").PassOfferCards;
   startDates: typeof UnlimitedChoices;
   buyPack: typeof import("../app/(account)/passes/entry-pack").default;
   buyUnlimited: typeof import("../app/(account)/passes/unlimited").default;

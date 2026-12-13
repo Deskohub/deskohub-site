@@ -51,7 +51,7 @@ export function EntryPackTicket({
       onLayout={({ nativeEvent }) => setFrame(nativeEvent.layout)}
       style={({ pressed }) => [styles.ticket, pressed && styles.pressed]}
     >
-      {frame !== undefined && stubFrame !== undefined && (
+      {frame && frame.width > 0 && frame.height > 0 && stubFrame && (
         <TicketArtwork
           width={frame.width}
           height={frame.height}
@@ -126,8 +126,10 @@ function TicketArtwork({
   return (
     <Svg
       style={StyleSheet.absoluteFill}
-      width={width}
-      height={height}
+      width="100%"
+      height="100%"
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
       pointerEvents="none"
       {...iconHiddenProps(Platform.OS)}
     >

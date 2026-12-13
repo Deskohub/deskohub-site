@@ -47,6 +47,7 @@ const ignore = () => undefined;
 const props = (
   overrides: Partial<DetailsStepProps> = {}
 ): DetailsStepProps => ({
+  onWebsiteCheckout: undefined,
   profile: {
     self: {
       email: testEmailAddress("booker"),

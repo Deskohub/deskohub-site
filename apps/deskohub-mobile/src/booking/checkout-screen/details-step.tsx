@@ -1,9 +1,13 @@
 import { Option } from "effect";
 import ExternalLink from "lucide-react-native/icons/external-link";
+import Pencil from "lucide-react-native/icons/pencil";
 import User from "lucide-react-native/icons/user";
 import UserPlus from "lucide-react-native/icons/user-plus";
 import {
+  type ComponentPropsWithRef,
   type ComponentRef,
+  type JSXElementConstructor,
+  type ReactElement,
   type ReactNode,
   useEffect,
   useRef,
@@ -33,6 +37,7 @@ import {
   useFocusedFieldScroll,
 } from "../../ui/focused-field-scroll";
 import { Icon } from "../../ui/icon";
+import { IconButton } from "../../ui/icon-button";
 import { Notice } from "../../ui/notice";
 import { SegmentedChoice } from "../../ui/segmented-choice";
 import { Text } from "../../ui/text";
@@ -71,6 +76,17 @@ import {
 
 type Locale = { readonly locale: AppLocale };
 
+const DetailsBody: JSXElementConstructor<
+  Omit<ComponentPropsWithRef<typeof ScrollView>, "children"> & {
+    children: [
+      update: ReactElement,
+      websiteCheckout: ReactElement | false | undefined,
+      fields: ReactElement,
+      retry: ReactElement,
+    ];
+  }
+> = ScrollView;
+
 export interface DetailsStepProps extends Locale {
   readonly profile: DetailsProfile;
   /** The "Booking as" card: initials for its avatar; none without a name. */
@@ -80,7 +96,7 @@ export interface DetailsStepProps extends Locale {
   readonly draft: DetailsDraft;
   readonly holderOnly?: boolean;
   /** Start on the website before this app creates a hold. */
-  readonly onWebsiteCheckout?: () => Promise<void>;
+  readonly onWebsiteCheckout: (() => Promise<void>) | undefined;
   readonly onDraftChange: (draft: DetailsDraft) => void;
   readonly notice: Option.Option<DetailsNotice>;
   /** The hold is being created: the form holds still, readable. */
@@ -241,7 +257,7 @@ export function DetailsStep(props: DetailsStepProps) {
         contentWidth={contentWidth}
       />
       <FocusedFieldContext value={focusedField.tracker}>
-        <ScrollView
+        <DetailsBody
           ref={scroll}
           onLayout={focusedField.onLayout}
           style={styles.body}
@@ -338,7 +354,7 @@ export function DetailsStep(props: DetailsStepProps) {
             onRetry={onRetry}
             locale={locale}
           />
-        </ScrollView>
+        </DetailsBody>
       </FocusedFieldContext>
       <BookingBar
         locale={locale}
@@ -428,9 +444,6 @@ function SelfSection({
     );
   return (
     <>
-      <BookingSectionHeading
-        title={m.booking_checkout_booking_as({}, { locale })}
-      />
       <View style={styles.card}>
         {Option.isSome(initials) && (
           <View style={styles.avatar} aria-hidden>
@@ -446,19 +459,11 @@ function SelfSection({
                 {Option.getOrElse(self.name, () => "")}
               </Text>
               {Option.isSome(onEditProfile) && (
-                <Pressable
-                  role="button"
-                  aria-label={m.booking_details_edit_profile_label(
-                    {},
-                    { locale }
-                  )}
-                  hitSlop={space.md}
+                <IconButton
+                  icon={Pencil}
+                  label={m.booking_details_edit_profile_label({}, { locale })}
                   onPress={onEditProfile.value}
-                >
-                  <Text variant="label" tone="action">
-                    {m.booking_details_edit({}, { locale })}
-                  </Text>
-                </Pressable>
+                />
               )}
             </View>
           )}
@@ -1017,6 +1022,7 @@ const styles = StyleSheet.create({
   // The lookup sits right under the Company ID field it reads (board 30b).
   companyIdLookup: { gap: space.sm },
   card: {
+    marginTop: space.sm,
     ...shadow.group,
     alignItems: "flex-start",
     backgroundColor: color.surface,

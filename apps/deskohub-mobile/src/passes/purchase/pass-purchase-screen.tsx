@@ -29,6 +29,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { initialsOf } from "../../account/account-root-model";
 import { checkoutReturnTarget } from "../../booking/checkout/checkout-commands";
+import { CheckoutSkeleton } from "../../booking/checkout-screen/checkout-skeleton";
 import { detailsDraftAtom } from "../../booking/checkout-screen/details-draft";
 import {
   type DetailsProfile,
@@ -54,7 +55,7 @@ import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import { AppBar } from "../../ui/app-bar";
-import { ErrorState, LoadingState } from "../../ui/async-states";
+import { ErrorState } from "../../ui/async-states";
 import { FocusedStatusBar } from "../../ui/focused-status-bar";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
@@ -153,7 +154,10 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
               }}
             />
           ) : (
-            <LoadingState label={m.pass_purchase_loading({}, { locale })} />
+            <CheckoutSkeleton
+              label={m.pass_purchase_loading({}, { locale })}
+              choices
+            />
           )}
         </ScrollScreen>
       </>

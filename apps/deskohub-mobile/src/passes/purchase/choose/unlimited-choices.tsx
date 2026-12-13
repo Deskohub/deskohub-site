@@ -5,18 +5,18 @@ import type {
   Money,
 } from "@deskohub/workspace-customer-api";
 import Coffee from "lucide-react-native/icons/coffee";
-import { StyleSheet, View } from "react-native";
 import { addDays } from "../../../booking/selection/prague-date";
 import { AddonToggle } from "../../../booking/ui/addon-toggle";
 import { BookingSectionHeading } from "../../../booking/ui/booking-section-heading";
-import { MonthCalendar } from "../../../booking/ui/month-calendar";
+import {
+  MonthCalendar,
+  MonthCalendarSkeleton,
+} from "../../../booking/ui/month-calendar";
 import type { AppLocale } from "../../../i18n/app-locale";
 import { m } from "../../../i18n/messages";
 import { formatMoney } from "../../../i18n/money-format";
-import { LoadingIndicator } from "../../../ui/loading-indicator";
 import { Notice } from "../../../ui/notice";
 import { Text } from "../../../ui/text";
-import { space } from "../../../ui/tokens";
 import { ChooseCards, ChooseNote } from "./choose-cards";
 import type { PassOptionProps } from "./pass-choose";
 
@@ -141,13 +141,10 @@ export function UnlimitedChoices({
         />
       ) : (
         !datesFailed && (
-          <View style={styles.loading}>
-            <LoadingIndicator
-              size="section"
-              tone="navy"
-              label={m.booking_availability_loading({}, { locale })}
-            />
-          </View>
+          <MonthCalendarSkeleton
+            date={startDate}
+            label={m.booking_availability_loading({}, { locale })}
+          />
         )
       )}
       {tier === "open-space" && (
@@ -251,7 +248,3 @@ function CoffeeChoice({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  loading: { alignItems: "center", padding: space.xl },
-});

@@ -1,48 +1,21 @@
 import type { BottomTabBarProps } from "expo-router/tabs";
 import { BottomTabBarHeightCallbackContext } from "expo-router/tabs";
-import { use } from "react";
+import { use, useState } from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { Icon, type IconComponent } from "./icon";
+import { Text } from "./text";
 import { useToastObstruction } from "./toast";
-import { color, radius, tabBarRaisedOverhang } from "./tokens";
+import { brandText, color, radius, space, touchTarget } from "./tokens";
+import { useViewport } from "./viewport";
 
-/** How a tab shows in the bar: its icon, and whether it is the raised one. */
 export interface TabBarItem {
   readonly icon: IconComponent;
-  /** The main action: a large orange circle raised out of the bar. */
-  readonly raised?: boolean;
-  /** A small orange dot on the icon: something there needs the customer. */
   readonly dot?: boolean;
 }
 
-/** The bar's height above the bottom safe area. */
-export const tabBarHeight = 56;
+export const tabBarHeight = 68;
 
-/**
- * How much of the screen's bottom the bar covers, for toasts: nothing while
- * hidden, else the bar with its safe area plus the raised circle's overhang
- * when a tab is raised.
- */
-export function tabBarObstruction(
-  height: number,
-  items: Readonly<Record<string, TabBarItem>>,
-  hidden: boolean
-): number {
-  if (hidden) return 0;
-  const raised = Object.values(items).some((item) => item.raised === true);
-  return height + (raised ? tabBarRaisedOverhang : 0);
-}
-
-/**
- * The app's bottom tab bar: icons only, no titles and no top border, in the
- * order the navigator lists its tabs. A `raised` tab is a large orange
- * circle that rises out of the bar; the others show the open tab as a
- * tinted pill. Each tab's name (its screen `title`, or
- * `tabBarAccessibilityLabel`) is its accessible label. Presses emit
- * `tabPress` and `tabLongPress` as the default bar does, so a tab's stack
- * still returns to its root when its open tab is pressed again. A `hidden`
- * bar draws nothing and leaves toasts the whole bottom.
- */
+/** The measured height includes wrapped labels and the bottom safe area. */
 export function TabBar({
   state,
   descriptors,
@@ -59,15 +32,28 @@ export function TabBar({
   /** The open screen has its own footer: the bar takes no room at all. */
   readonly hidden?: boolean;
 }) {
+  const [measured, setMeasured] = useState(0);
+  const { availableWidth } = useViewport();
   const height = tabBarHeight + insets.bottom;
   const onHeightChange = use(BottomTabBarHeightCallbackContext);
-  useToastObstruction(tabBarObstruction(height, items, hidden));
+  useToastObstruction(hidden ? 0 : measured || height);
   if (hidden) return null;
   return (
     <View
       role="tablist"
-      onLayout={(event) => onHeightChange?.(event.nativeEvent.layout.height)}
-      style={[styles.bar, { height, paddingBottom: insets.bottom }]}
+      onLayout={({ nativeEvent: { layout } }) => {
+        setMeasured(layout.height);
+        onHeightChange?.(layout.height);
+      }}
+      style={[
+        styles.bar,
+        {
+          minHeight: height,
+          paddingBottom: insets.bottom + space.xs,
+          paddingLeft: insets.left + space.xs,
+          paddingRight: insets.right + space.xs,
+        },
+      ]}
     >
       {state.routes.map((route, index) => {
         const item = items[route.name];
@@ -94,39 +80,36 @@ export function TabBar({
             aria-selected={focused}
             onPress={onPress}
             onLongPress={onLongPress}
-            style={item.raised ? styles.raisedTab : styles.tab}
+            style={styles.tab}
           >
-            {({ pressed }) =>
-              item.raised ? (
-                <View
+            {({ pressed }) => (
+              <View
+                style={[
+                  styles.pill,
+                  pressed && styles.pillPressed,
+                  focused && styles.pillActive,
+                ]}
+              >
+                <View>
+                  <Icon
+                    icon={item.icon}
+                    size={26}
+                    color={focused ? color.action : color.ink2}
+                  />
+                  {item.dot === true && <View aria-hidden style={styles.dot} />}
+                </View>
+                <Text
+                  variant="caption"
+                  tone={focused ? "action" : "muted"}
                   style={[
-                    styles.circle,
-                    (focused || pressed) && styles.circleActive,
+                    styles.label,
+                    availableWidth < 350 && styles.compactLabel,
                   ]}
                 >
-                  <Icon icon={item.icon} size={30} color={color.white} />
-                </View>
-              ) : (
-                <View
-                  style={[
-                    styles.pill,
-                    pressed && styles.pillPressed,
-                    focused && styles.pillActive,
-                  ]}
-                >
-                  <View>
-                    <Icon
-                      icon={item.icon}
-                      size={26}
-                      color={focused ? color.action : color.ink2}
-                    />
-                    {item.dot === true && (
-                      <View aria-hidden style={styles.dot} />
-                    )}
-                  </View>
-                </View>
-              )
-            }
+                  {options?.title ?? label}
+                </Text>
+              </View>
+            )}
           </Pressable>
         );
       })}
@@ -134,31 +117,32 @@ export function TabBar({
   );
 }
 
-const raisedSize = 72;
-
 const styles = StyleSheet.create({
   bar: {
     backgroundColor: color.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: color.line,
     flexDirection: "row",
-    gap: 12,
-    justifyContent: "center",
-    // The raised circle reaches above the bar.
-    overflow: "visible",
+    paddingTop: space.xs,
+    gap: space.xxs,
   },
   tab: {
-    alignItems: "center",
-    height: tabBarHeight,
-    justifyContent: "center",
-    width: 96,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: touchTarget,
+    minHeight: touchTarget,
   },
-  raisedTab: { alignItems: "center", height: tabBarHeight, width: 84 },
   pill: {
+    flex: 1,
+    borderRadius: radius.card,
     alignItems: "center",
-    borderRadius: 16,
-    height: 32,
     justifyContent: "center",
-    width: 56,
+    gap: space.xxs,
+    paddingVertical: space.xs,
+    paddingHorizontal: space.xxs,
   },
+  compactLabel: { ...brandText(11, 15, 500), letterSpacing: -0.25 },
+  label: { textAlign: "center", maxWidth: "100%" },
   pillPressed: { backgroundColor: color.pressed },
   dot: {
     backgroundColor: color.action,
@@ -173,15 +157,4 @@ const styles = StyleSheet.create({
     width: 12,
   },
   pillActive: { backgroundColor: color.actionTint },
-  circle: {
-    alignItems: "center",
-    backgroundColor: color.action,
-    borderRadius: radius.pill,
-    boxShadow: "0 10px 18px -8px rgba(150, 48, 4, 0.75)",
-    height: raisedSize,
-    justifyContent: "center",
-    marginTop: -tabBarRaisedOverhang,
-    width: raisedSize,
-  },
-  circleActive: { backgroundColor: color.actionPressed },
 });

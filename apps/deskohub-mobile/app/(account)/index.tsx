@@ -4,7 +4,7 @@ import { Redirect } from "expo-router";
 import { startTabAtom, startTabHref } from "../../src/routing/start-tab";
 
 /**
- * The signed-in app opens on its start tab: Reservations when a booking is
+ * The signed-in app opens on its start tab: Today when a booking is
  * coming up, otherwise Book. Nothing shows during the device read it takes
  * (see `startTabAtom`).
  */

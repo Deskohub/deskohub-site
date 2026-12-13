@@ -83,6 +83,7 @@ import {
   formatPragueTime,
   formatShortPragueDate,
 } from "../ui/prague-date-format";
+import { advertisedPriceOn, selectionRate } from "./advertised-price";
 import { bookingClockAtom } from "./booking-clock";
 import { unneededReadAtom } from "./booking-family-atoms";
 import {
@@ -250,10 +251,6 @@ function CoworkSelection({
   const now = useAtomValue(bookingClockAtom);
   const today = pragueToday(now);
   const teamTableResult = useAtomValue(teamTableOfferingsAtom(locale));
-  const teamTableSummary = AsyncResult.isSuccess(teamTableResult)
-    ? teamTableOfferSummary(teamTableResult.value.offerings)
-    : undefined;
-
   const { key: routeKey } = useRoute();
   const { passId: passParam, restart: restartParam } = useLocalSearchParams<{
     passId?: string;
@@ -382,6 +379,13 @@ function CoworkSelection({
   ]);
 
   const chosenDate = Option.getOrUndefined(model.draft.date);
+  const teamTableSummary = AsyncResult.isSuccess(teamTableResult)
+    ? teamTableOfferSummary(
+        teamTableResult.value.offerings,
+        chosenDate ?? today
+      )
+    : undefined;
+
   const chosenWorkstation = Option.getOrUndefined(model.draft.workstation);
   const optionsAtom =
     chosenDate !== undefined &&
@@ -559,7 +563,7 @@ function CoworkSelection({
       : selectionBar({
           from: {
             title: chosen.name,
-            amount: chosen.advertisedPrice.price,
+            amount: advertisedPriceOn(chosen, chosenDate ?? today).price,
             ...(model.draft.stay === "overnight" && {
               unit: m.booking_price_unit_per_night({}, { locale }),
             }),
@@ -581,14 +585,12 @@ function CoworkSelection({
     (offering): CoworkTierCard => ({
       tier: offering.tier,
       name: offering.name,
-      price: offering.advertisedPrice.price,
+      ...selectionRate(offering, chosenDate ?? today),
       ...(activePack !== undefined &&
         offering.tier === model.draft.tier && {
           entryPrice: m.booking_pass_one_entry({}, { locale }),
         }),
-      ...(offering.advertisedPrice.discount.value > 0 && {
-        was: offering.price,
-      }),
+
       description:
         offering.tier === "open-space"
           ? m.booking_cowork_open_space_description({}, { locale })

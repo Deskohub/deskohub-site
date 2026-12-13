@@ -28,22 +28,12 @@ const subtitleOf = (model: AccountRootModel, section: string) =>
     .find((row) => row.section === section)?.subtitle;
 
 describe("accountRootModel", () => {
-  test("a linked account: its sections on the masthead, then Rewards, Privacy and the Danger zone", () => {
+  test("a linked account: billing, preferences, membership and access", () => {
     const sections: ReturnType<typeof layout> = [
-      [
-        "first",
-        [
-          "profile",
-          "security",
-          "assistants",
-          "billing",
-          "invoices",
-          "language",
-        ],
-      ],
-      ["rewards", ["referrals"]],
-      ["privacy", ["legal"]],
-      ["danger", ["danger"]],
+      ["billing", ["invoices", "billing"]],
+      ["preferences", ["language", "legal", "danger"]],
+      ["membership", ["referrals"]],
+      ["access", ["security", "assistants"]],
     ];
     for (const release of [undefined, { paymentMethods: false }]) {
       const model = accountRootModel(linked(), release);
@@ -56,51 +46,63 @@ describe("accountRootModel", () => {
     const model = accountRootModel(linked(), { paymentMethods: true });
 
     expect(layout(model)[0]?.[1]).toEqual([
-      "profile",
-      "security",
-      "assistants",
+      "invoices",
       "billing",
       "payment-methods",
-      "invoices",
-      "language",
     ]);
     // Neither row says anything about its section yet.
     expect(subtitleOf(model, "payment-methods")).toBeUndefined();
     expect(subtitleOf(model, "invoices")).toBeUndefined();
   });
 
-  test("before the profile exists: the card, then the reachable sections under Your account", () => {
+  test("before the profile exists: the profile card and reachable account sections", () => {
     const model = accountRootModel(accountOf("completion-required"));
 
     expect(model.completionCard).toBe(true);
     expect(layout(model)).toEqual([
-      ["your-account", ["security", "assistants", "language", "legal"]],
-      ["danger", ["danger"]],
+      ["preferences", ["language", "legal", "danger"]],
+      ["access", ["security", "assistants"]],
     ]);
     // Marketing emails need a profile, so the row doesn't name them.
     expect(subtitleOf(model, "legal")).toBeUndefined();
   });
 
   test.each([
-    [
-      "support-required",
-      ["security", "assistants", "language", "legal", "danger"],
-    ],
-    [
-      "authenticated-unavailable",
-      ["security", "assistants", "language", "legal", "danger"],
-    ],
-    ["review-account", ["security", "assistants", "language", "legal"]],
-    ["deletion-pending", ["security", "legal", "danger"]],
+    {
+      kind: "support-required",
+      expected: [
+        ["preferences", ["language", "legal", "danger"]],
+        ["access", ["security", "assistants"]],
+      ],
+    },
+    {
+      kind: "authenticated-unavailable",
+      expected: [
+        ["preferences", ["language", "legal", "danger"]],
+        ["access", ["security", "assistants"]],
+      ],
+    },
+    {
+      kind: "review-account",
+      expected: [
+        ["preferences", ["language", "legal"]],
+        ["access", ["security", "assistants"]],
+      ],
+    },
+    {
+      kind: "deletion-pending",
+      expected: [
+        ["preferences", ["legal", "danger"]],
+        ["access", ["security"]],
+      ],
+    },
   ] as const)(
-    "%s shows its reachable rows without a completion card",
-    (kind, sections) => {
+    "$kind shows its reachable rows without a completion card",
+    ({ kind, expected }) => {
       const model = accountRootModel(accountOf(kind));
 
       expect(model.completionCard).toBe(false);
-      expect<ReadonlyArray<string>>(
-        model.groups.flatMap((group) => group.rows.map((row) => row.section))
-      ).toEqual(sections);
+      expect<unknown>(layout(model)).toEqual(expected);
     }
   );
 

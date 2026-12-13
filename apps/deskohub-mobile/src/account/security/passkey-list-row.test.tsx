@@ -1,42 +1,70 @@
 import { describe, expect, test } from "bun:test";
+import Laptop from "lucide-react-native/icons/laptop";
+import Smartphone from "lucide-react-native/icons/smartphone";
+import {
+  Children,
+  type ComponentProps,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { AppLocaleProvider } from "../../i18n/locale-context";
+import { Button } from "../../ui/controls";
 import { ListRow } from "../../ui/list";
+import { elementTree } from "../../ui/testing/element-tree";
 import { PasskeyListRow } from "./passkey-list-row";
 
-const row = (disabled = false) => {
+type RowElement = ReactElement<ComponentProps<typeof ListRow>>;
+type ButtonElement = ReactElement<ComponentProps<typeof Button>>;
+
+const row = (name = "Personal phone", disabled = false) => {
   const opened: Array<string> = [];
-  const element = PasskeyListRow({
-    name: "Synthetic phone",
-    details: "Synthetic provider",
-    menuLabel: "menu",
-    disabled,
-    onOpenMenu: () => opened.push("menu"),
-  });
+  const element = elementTree(
+    PasskeyListRow,
+    {
+      name,
+      details: "Synthetic provider",
+      disabled,
+      onRename: () => opened.push("rename"),
+      onDelete: () => opened.push("delete"),
+    },
+    (child) => <AppLocaleProvider locale="en-US">{child}</AppLocaleProvider>
+  ) as RowElement;
   return { element, opened };
 };
 
-// The menu is the row's own action, never a control nested inside a row
-// that assistive technology reads as one element.
+const actions = (element: RowElement) => {
+  const below = element.props.below as ReactElement<{ children?: ReactNode }>;
+  return Children.toArray(below.props.children).filter(
+    isValidElement
+  ) as Array<ButtonElement>;
+};
+
 describe("PasskeyListRow", () => {
-  test("is a list row action that opens the menu", () => {
+  test("uses a device icon from the passkey's name", () => {
+    expect(row("Personal phone").element.props.icon).toBe(Smartphone);
+    expect(row("Laptop").element.props.icon).toBe(Laptop);
+  });
+
+  test("keeps rename and remove actions beside the passkey details", () => {
     const { element, opened } = row();
     expect(element.type).toBe(ListRow);
-    expect(element.props.kind).toBe("action");
-    element.props.onPress();
-    expect(opened).toEqual(["menu"]);
+    expect(element.props.onPress).toBeUndefined();
+    const [rename, remove] = actions(element);
+    expect(rename?.type).toBe(Button);
+    expect(rename?.props.label).toBe("Rename");
+    expect(rename?.props.accessibilityLabel).toBe("Rename Personal phone");
+    expect(remove?.type).toBe(Button);
+    expect(remove?.props.label).toBe("Remove");
+    expect(remove?.props.accessibilityLabel).toBe("Delete Personal phone");
+    rename?.props.onPress();
+    remove?.props.onPress();
+    expect(opened).toEqual(["rename", "delete"]);
   });
 
-  test("reads the menu it opens together with the passkey's details", () => {
-    const { element } = row();
-    expect(element.props.accessibilityLabel).toContain("menu");
-    expect(element.props.accessibilityLabel).toContain("Synthetic provider");
-  });
-
-  test("its trailing ⋮ is a picture, not a second control", () => {
-    const { element } = row();
-    expect(element.props.trailing.props.onPress).toBeUndefined();
-  });
-
-  test("is disabled while a passkey is being added", () => {
-    expect(row(true).element.props.disabled).toBe(true);
+  test("disables both actions while a passkey is being added", () => {
+    const [rename, remove] = actions(row("Laptop", true).element);
+    expect(rename?.props.disabled).toBe(true);
+    expect(remove?.props.disabled).toBe(true);
   });
 });

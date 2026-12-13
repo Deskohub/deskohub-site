@@ -92,8 +92,9 @@ describe("InvoiceListRow", () => {
         });
 
         expect(row.type).toBe(ListRow);
-        expect(row.props.badge.type).toBe(Badge);
-        expect(row.props.badge.props.tone).toBe("neutral");
+        const status = findAll(row.props.trailing ?? row.props.badge, Badge)[0];
+        expect(status?.type).toBe(Badge);
+        expect(status?.props.tone).toBe("positive");
         // Its buttons act; the row itself doesn't.
         expect(row.props.onPress).toBeUndefined();
         const buttons = downloadButtons(row);
@@ -131,16 +132,16 @@ describe("InvoiceListRow", () => {
         ({ props }) => props.children
       );
 
-      expect(row.props.description).toBe(details.when);
+      expect(row.props.description).toBe(
+        model._tag === "Described"
+          ? `${details.when}\nNo. ${invoice.invoiceNumber}`
+          : details.when
+      );
       expect(row.props.accessibilityLabel).toBe(
         compact.props.accessibilityLabel
       );
       expect(compact.props.description).toContain(details.amount);
-      expect(columnText).toEqual(
-        model._tag === "Described"
-          ? [details.amount, `No. ${invoice.invoiceNumber}`]
-          : [details.amount]
-      );
+      expect(columnText).toEqual([details.amount]);
     }
   });
 

@@ -2,6 +2,8 @@ import type { CustomerTeamTableOfferings } from "@deskohub/workspace-customer-ap
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
+import type { PragueDate } from "../selection/prague-date";
+import { advertisedPriceOn } from "./advertised-price";
 
 type TeamTableOffering = CustomerTeamTableOfferings["offerings"][number];
 
@@ -58,7 +60,8 @@ export type TeamTableOfferSummary = {
 };
 
 export const teamTableOfferSummary = (
-  offerings: CustomerTeamTableOfferings["offerings"]
+  offerings: CustomerTeamTableOfferings["offerings"],
+  date?: PragueDate
 ): TeamTableOfferSummary | undefined => {
   const capacities = teamTableCapacities(offerings).filter(
     (offering) =>
@@ -67,7 +70,11 @@ export const teamTableOfferSummary = (
   if (capacities.length === 0) return undefined;
 
   let minFirstHourPrice: TeamTableOffering["price"] | undefined;
-  for (const { price } of capacities) {
+  for (const offering of capacities) {
+    const price =
+      date === undefined
+        ? offering.price
+        : advertisedPriceOn(offering, date).price;
     if (!Number.isFinite(price.value) || price.value <= 0) continue;
     if (
       minFirstHourPrice === undefined ||
