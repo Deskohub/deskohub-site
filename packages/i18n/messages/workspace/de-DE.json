@@ -2216,5 +2216,7 @@
   "developersCliBody": "Mit dhw verwaltest du Deskohub Workspace über die Kommandozeile. Die veröffentlichten Binärdateien verbinden sich standardmäßig mit {origin}. Über die Variable {variable} kannst du eine andere Basis-URL festlegen.",
   "developersCliAuth": "Führe diesen Befehl aus und bestätige anschließend die Anmeldung in der Workspace-Verwaltung mit einem Administratorkonto. Dadurch entsteht eine benannte Sitzung für das Gerät.",
   "developersCliCommands": "Es gibt Befehle für Reservierungen, Tischreservierungen, Kalender, Zugangscodes, Kunden, Bestellungen, Rechnungen, Rabatte, Gutscheine, Rabattaktionen, Kampagnen, Admins, Sitzungen und die Aktualisierung der CLI.",
-  "developersCliPlatforms": "Native Programme sind für macOS und Linux verfügbar. Windows wird nicht unterstützt."
+  "developersCliPlatforms": "Native Programme sind für macOS und Linux verfügbar. Windows wird nicht unterstützt.",
+  "checkoutStatusAddToCalendar": "Zum Kalender hinzufügen",
+  "accountInvitedReservationsAppLink": "Eingeladene Reservierungen in der App ansehen"
 }

@@ -19,6 +19,7 @@ import {
   getBookableDates,
 } from "@deskohub/workspace-domain/features/reservation/bookable-dates";
 import { getCurrentWorkspaceDate } from "@deskohub/workspace-domain/features/reservation/reservation-date";
+import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { getTableReservationProductIdentity } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import {
   getTableAvailabilityQuery,
@@ -338,6 +339,10 @@ const quoteTeamTable = Effect.fn("customerApi.getTeamTableQuote")(function* (
   return {
     family: reservation.kind,
     product: getTableReservationProductIdentity(reservation),
+    websiteSelectionPath: getSelectionPath(
+      locale,
+      resolved.reservationSelection
+    ),
     ...customerQuoteFields(advertised, now),
   } satisfies CustomerTeamTableQuote;
 });

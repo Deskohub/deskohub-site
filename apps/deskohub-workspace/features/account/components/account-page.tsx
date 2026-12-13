@@ -19,6 +19,13 @@ import type {
 import type { CustomerAccountPageState } from "@/features/account/page-data.server";
 import type { Locale } from "@/features/i18n";
 
+const accountPanels = {
+  invoices: InvoiceHistoryPanel,
+  paymentMethods: SavedPaymentCards,
+  passes: AccountPassesPanel,
+};
+export type AccountPanelBindings = typeof accountPanels;
+
 export function AccountPage({
   loadInvoiceHistory,
   loadPasses,
@@ -63,7 +70,7 @@ export function AccountPage({
       <SignedInAccount
         invoices={
           (state.kind === "linked" || state.kind === "review-account") && (
-            <InvoiceHistoryPanel
+            <accountPanels.invoices
               history={loadInvoiceHistory()}
               locale={locale}
             />
@@ -73,12 +80,15 @@ export function AccountPage({
         paymentMethods={
           state.kind === "linked" &&
           loadSavedCards && (
-            <SavedPaymentCards cards={loadSavedCards()} locale={locale} />
+            <accountPanels.paymentMethods
+              cards={loadSavedCards()}
+              locale={locale}
+            />
           )
         }
         passes={
           entryPacks && (
-            <AccountPassesPanel
+            <accountPanels.passes
               locale={locale}
               packs={entryPacks}
               purchasesEnabled={passPurchasesEnabled}

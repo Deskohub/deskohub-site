@@ -19,6 +19,7 @@ const siteToolNames = [
   "list_offerings",
   "check_availability",
   "get_quote",
+  "open_account_action",
   "prepare_reservation",
 ].sort();
 
@@ -178,7 +179,20 @@ test("registers the public agent tools as site tools and runs one through /api/m
     },
     { timeout: workspaceE2ETimeouts.customerMcpRequest }
   );
-  // No other tool registered while the call ran.
+  await test.step(
+    "hands off saved-card management to the signed-in Billing page",
+    async () => {
+      const result = await fakeSiteTools(page).execute("open_account_action", {
+        operation: "paymentMethods.list",
+      });
+      expect(result).toMatchObject({
+        status: "customer_action_required",
+        customer_url: expect.stringMatching(/\/en-US\/account\/billing$/),
+      });
+    },
+    { timeout: workspaceE2ETimeouts.customerMcpRequest }
+  );
+  // No other tool registered while the calls ran.
   expect(
     Object.keys((await fakeSiteTools(page).titles()) ?? {}).sort()
   ).toEqual(siteToolNames);

@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.44.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.43.0...dhw-v1.44.0) (2026-12-13)
+
+
+### Features
+
+* **dhw:** bind Workspace capabilities across web, app, MCP and CLI ([668b537](https://github.com/Deskohub/deskohub-site/commit/668b53721ce9ae2970cee3a2bad8c76dfc62a73d))
+* **dhw:** enforce Workspace capability ports across web, app, MCP and CLI ([0feb062](https://github.com/Deskohub/deskohub-site/commit/0feb062f636771fd4ae2d8ba3fd506e5c94214bf))
+* **dhw:** show the customer Billing handoff in command help ([6355c22](https://github.com/Deskohub/deskohub-site/commit/6355c22d9fc0026478940b68d64f887499019279))
+
+
+### Bug Fixes
+
+* **dhw:** derive customer commands and staff tools from required registrations ([2c9a3c7](https://github.com/Deskohub/deskohub-site/commit/2c9a3c76c80413b9d54810873578c4b081cb49eb))
+* **dhw:** enforce live registrations and route Workspace handoffs to the correct workflows ([d6a7564](https://github.com/Deskohub/deskohub-site/commit/d6a7564ddc867b8c3dea52ecaa579075347db0e7))
+
 ## [1.43.0](https://github.com/Deskohub/deskohub-site/compare/dhw-v1.42.0...dhw-v1.43.0) (2026-12-12)
 
 

@@ -1123,6 +1123,15 @@ describe("getQuote", () => {
         items.map(({ key }) => key)
       )
     ).toEqual(["product:cowork:open-space", "addon:coffee", "total:final"]);
+    const selection = new URL(
+      body.websiteSelectionPath,
+      "https://workspace.example"
+    );
+    expect(selection.pathname).toBe("/en-US/reservation/cowork");
+    expect(selection.searchParams.get("date")).toBe(workspaceDateFromToday(1));
+    expect(selection.searchParams.get("entryTier")).toBe("open-space");
+    expect(selection.searchParams.get("coffee")).toBe("true");
+    expect(selection.searchParams.has("advertisedPriceToken")).toBe(false);
     expect(body.advertisedPriceToken).toEqual(expect.any(String));
     expect(body.advertisedPriceToken.length).toBeGreaterThan(0);
   });
@@ -1148,6 +1157,7 @@ describe("getQuote", () => {
 
     expect(response.status).toBe(200);
     const body = await response.json();
+    expect(body.websiteSelectionPath).toBeUndefined();
     expect(body.total).toMatchObject({ currency: "CZK", value: total });
     expect(body.summary.total).toEqual(body.total);
     expect(database.statements[0]?.params).toEqual(
@@ -1323,6 +1333,13 @@ describe("getQuote", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     const [product] = body.summary.sections[0].items;
+    const prefill = new URL(
+      body.websiteSelectionPath,
+      "https://workspace.example"
+    );
+    expect(prefill.pathname).toBe("/en-US/reservation/meeting-room");
+    expect(prefill.searchParams.get("earlySetup")).toBe("true");
+    expect(prefill.searchParams.get("startDateTime")).toBe(`${date}T10:00`);
     expect(product.earlySetup.amount).toEqual({ ...body.total, value: 0 });
     expect(
       Temporal.Instant.from(product.earlySetup.startsAt).epochMilliseconds

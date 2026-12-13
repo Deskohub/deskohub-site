@@ -713,6 +713,98 @@ describe("cowork passes through agent transports", () => {
     passToolSessionAccountId = undefined;
   });
 
+  test("navigation hands off in the requested language without looking up an account", async () => {
+    const response = await postRpc(
+      "tools/call",
+      {
+        name: "open_account_action",
+        arguments: { operation: "profile.read", locale: "cs-CZ" },
+      },
+      {}
+    );
+    const result = (await readJsonRpc(response)).result.structuredContent;
+    expect(result.status).toBe("customer_action_required");
+    expect(new URL(result.customer_url).pathname).toBe(
+      "/cs-CZ/account/profile"
+    );
+    expect(browserSessionReads).toBe(0);
+  });
+
+  test.each([
+    ["paymentMethods.list", "/cs-CZ/account/billing"],
+    ["paymentMethods.startEnrollment", "/cs-CZ/account/billing"],
+    ["paymentMethods.remove", "/cs-CZ/account/billing"],
+    ["privacy.exportData", "/cs-CZ/account/legal"],
+    ["privacy.exportDataAvailability", "/cs-CZ/account/legal"],
+    ["resources.faq", "/cs-CZ/faq"],
+  ])(
+    "public navigation %s returns its actual page",
+    async (operation, path) => {
+      const response = await postRpc(
+        "tools/call",
+        {
+          name: "open_account_action",
+          arguments: { operation, locale: "cs-CZ" },
+        },
+        {}
+      );
+      const result = (await readJsonRpc(response)).result.structuredContent;
+      expect(result.status).toBe("customer_action_required");
+      expect(new URL(result.customer_url).pathname).toBe(path);
+      expect(browserSessionReads).toBe(0);
+    }
+  );
+
+  test("reservation invoice handoff opens invoice history under Billing", async () => {
+    accessTokens.set("reservation-reader", "reservations:read");
+    const response = await postRpc(
+      "tools/call",
+      {
+        name: "open_reservation_action",
+        arguments: { operation: "reservations.invoice", locale: "en-US" },
+      },
+      { authorization: "Bearer reservation-reader" }
+    );
+    const result = (await readJsonRpc(response)).result.structuredContent;
+    expect(result.status).toBe("customer_action_required");
+    expect(new URL(result.customer_url).pathname).toBe(
+      "/en-US/account/billing"
+    );
+  });
+
+  test("hands invited reservations to the app outside the website locale prefix", async () => {
+    accessTokens.set("invited-reader", "reservations:read");
+    const response = await postRpc(
+      "tools/call",
+      {
+        name: "open_reservation_action",
+        arguments: { operation: "reservations.listInvited", locale: "cs-CZ" },
+      },
+      { authorization: "Bearer invited-reader" }
+    );
+    const result = (await readJsonRpc(response)).result.structuredContent;
+    expect(result.status).toBe("customer_action_required");
+    expect(new URL(result.customer_url).pathname).toBe("/app/reservations");
+  });
+
+  test("gates the gift handoff and never sends an invitation on the customer's behalf", async () => {
+    const call = (grant: string) =>
+      postRpc(
+        "tools/call",
+        {
+          name: "open_pass_action",
+          arguments: { operation: "passes.resendGift" },
+        },
+        { authorization: `Bearer ${grant}` }
+      );
+    expect((await call("reservation-grant")).status).toBe(403);
+    const result = (await readJsonRpc(await call("pass-grant"))).result
+      .structuredContent;
+    expect(result.status).toBe("customer_action_required");
+    expect(new URL(result.customer_url).pathname).toBe("/en-US/account/passes");
+    expect(passOperations).toEqual([]);
+  });
+
   test("offers only a signed-in Billing link to customers with read access", async () => {
     accessTokens.set("billing-reader", "reservations:read");
     const call = (grant: string) =>
@@ -1312,6 +1404,7 @@ describe("customer MCP route", () => {
         "list_offerings",
         "check_availability",
         "get_quote",
+        "open_account_action",
       ]);
     } finally {
       globalThis.fetch = originalFetch;
@@ -1332,6 +1425,9 @@ describe("customer MCP route", () => {
       "list_my_reservations",
       "open_subscription",
       "open_billing",
+      "open_account_action",
+      "open_reservation_action",
+      "open_booking_action",
       "whoami",
     ]);
     expect(
@@ -1351,6 +1447,9 @@ describe("customer MCP route", () => {
       list_my_reservations: "signed-in",
       open_subscription: "signed-in",
       open_billing: "signed-in",
+      open_account_action: "public",
+      open_reservation_action: "signed-in",
+      open_booking_action: "signed-in",
       whoami: "signed-in",
     });
     // A different selection cancels the earlier unpaid hold; the same one
@@ -1961,6 +2060,7 @@ describe("customer MCP route for administration tools", () => {
     ).toBe(true);
     expect(names).toContain("admin_list_sessions");
     expect(names).toContain("admin_revoke_session");
+    expect(names).toContain("admin_open_staff_workflow");
   });
 
   test("publishes the administration access and the contract's annotations", async () => {
@@ -2005,16 +2105,27 @@ describe("customer MCP route for administration tools", () => {
   });
 
   test.each([
-    ["without a token", undefined],
-    ["with a customer's token", "customer"],
-    ["after the administrator grant is gone", "administrator"],
-  ])("treats an administration tool called %s as unknown", async (_, token) => {
+    ["admin_list_sessions", "without a token", undefined],
+    ["admin_list_sessions", "with a customer's token", "customer"],
+    [
+      "admin_list_sessions",
+      "after the administrator grant is gone",
+      "administrator",
+    ],
+    ["admin_open_staff_workflow", "without a token", undefined],
+    ["admin_open_staff_workflow", "with a customer's token", "customer"],
+    [
+      "admin_open_staff_workflow",
+      "after the administrator grant is gone",
+      "administrator",
+    ],
+  ])("treats %s as unknown %s", async (name, _, token) => {
     accessTokens.set("customer", "reservations:read");
     accessTokens.set("administrator", "administration");
     administratorGrant = "revoked";
 
     const response = await callToolAs(
-      "admin_list_sessions",
+      name,
       {},
       token === undefined ? {} : bearer(token)
     );
@@ -2186,6 +2297,93 @@ describe("customer MCP route for administration tools", () => {
       },
     ]);
     expect(memoryBudget.spends()).toEqual([]);
+  });
+
+  test("opens a protected staff workflow without performing its operation", async () => {
+    accessTokens.set("administrator", "administration");
+
+    const catalog = await callToolAs(
+      "admin_open_staff_workflow",
+      {},
+      bearer("administrator")
+    );
+
+    expect(catalog.result?.structuredContent).toMatchObject({
+      status: "workflow_list",
+    });
+    const workflows = catalog.result?.structuredContent?.workflows;
+    expect(workflows).toContainEqual(
+      expect.objectContaining({
+        operation: "AdminReservations.exportReservations",
+        path: "/admin/reservations",
+      })
+    );
+    expect(workflows).not.toContainEqual(
+      expect.objectContaining({
+        operation: "administration.listReservations",
+      })
+    );
+
+    expect(workflows).not.toContainEqual(
+      expect.objectContaining({
+        operation: "AdminReservations.listReservations",
+      })
+    );
+
+    for (const operation of [
+      "AdminReservations.getBooking",
+      "AdminReservations.settleWithdrawal",
+    ]) {
+      expect(workflows).not.toContainEqual(
+        expect.objectContaining({ operation })
+      );
+    }
+
+    const listed = await callToolAs(
+      "admin_open_staff_workflow",
+      {
+        operation: "AdminReservations.exportReservations",
+        locale: "en-US",
+      },
+      bearer("administrator")
+    );
+
+    expect(listed.result?.isError).toBeFalsy();
+    expect(listed.result?.structuredContent).toMatchObject({
+      status: "staff_action_required",
+      operation: "AdminReservations.exportReservations",
+      staff_url: "http://deskohub.test/en-US/admin/reservations",
+      instruction:
+        "Sign in to the Workspace administration site to review and manage reservations.",
+    });
+    expect(administrationRequests).toEqual([]);
+  });
+
+  test("refuses a staff workflow call if the administrator grant ends after listing", async () => {
+    accessTokens.set("administrator", "administration");
+    checkRateLimit.mockImplementationOnce(async () => {
+      administratorGrant = "revoked";
+      return { rateLimited: false };
+    });
+
+    const refused = await callToolAs(
+      "admin_open_staff_workflow",
+      {
+        operation: "AdminReservations.exportReservations",
+        locale: "en-US",
+      },
+      bearer("administrator")
+    );
+
+    expect(refused.result?.isError).toBe(true);
+    expect(refused.result?.structuredContent).toMatchObject({
+      error: {
+        code: "administration_failed",
+        error: { _tag: "CliSessionUnauthorized" },
+      },
+    });
+    expect(administratorAuthorizationCalls).toBe(2);
+    expect(administrationRequests).toEqual([]);
   });
 
   test.each([
@@ -2535,7 +2733,15 @@ describe("customer MCP route per client", () => {
 
     expect(tools.map(({ name }) => name)).toEqual([
       ...customerTools,
-      ...(headers === chatGpt ? [] : ["open_subscription", "open_billing"]),
+      ...(headers === chatGpt
+        ? []
+        : [
+            "open_subscription",
+            "open_billing",
+            "open_account_action",
+            "open_reservation_action",
+            "open_booking_action",
+          ]),
       "whoami",
     ]);
     for (const tool of tools.filter(({ name }) =>
@@ -2645,6 +2851,9 @@ describe("customer MCP route per client", () => {
       "list_my_reservations",
       "open_subscription",
       "open_billing",
+      "open_account_action",
+      "open_reservation_action",
+      "open_booking_action",
       "whoami",
     ]);
     expect(
@@ -2661,6 +2870,13 @@ describe("customer MCP route per client", () => {
       list_my_reservations: [{ type: "oauth2", scopes: ["reservations:read"] }],
       open_subscription: [{ type: "oauth2", scopes: ["passes:manage"] }],
       open_billing: [{ type: "oauth2", scopes: ["reservations:read"] }],
+      open_account_action: [{ type: "noauth" }],
+      open_reservation_action: [
+        { type: "oauth2", scopes: ["reservations:read"] },
+      ],
+      open_booking_action: [
+        { type: "oauth2", scopes: ["reservations:create"] },
+      ],
       whoami: [{ type: "oauth2", scopes: ["reservations:read"] }],
     });
     for (const tool of tools) {
@@ -2693,7 +2909,7 @@ describe("customer MCP route per client", () => {
     ["ChatGPT", "openai-mcp", {}, 8],
     // Claude Code through Anthropic's gateway shares the Claude apps'
     // User-Agent but names itself.
-    ["Claude Code", "claude-code", claudeApp, 10],
+    ["Claude Code", "claude-code", claudeApp, 13],
   ])(
     "identifies %s by the clientInfo a 2026-era request carries",
     async (_, name, headers, count) => {

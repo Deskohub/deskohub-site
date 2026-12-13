@@ -27,6 +27,7 @@
   "adminCliAuthenticateRequestExpiresAt": "Platnost této žádosti vyprší <expiresAt/>.",
   "adminCliAuthenticateRestartDescription": "Vraťte se do CLI a spusťte znovu dhw auth, aby vznikla nová žádost.",
   "adminCliAuthenticateRevokedTitle": "Tato relace CLI byla odvolána",
+  "adminCliAuthenticateStartDescription": "V terminálu spusťte dhw auth a otevřete soukromý odkaz, který se zobrazí.",
   "adminCliAuthenticateTitle": "Schválení přihlášení CLI",
   "adminCliRenameCancel": "Zrušit",
   "adminCliRenameDescription": "Zvolte označení, podle kterého tento počítač snadno poznáte. Přejmenování nemění jeho přístup.",

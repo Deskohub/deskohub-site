@@ -7,6 +7,8 @@ mock.module("expo-router", () =>
   expoRouterStandIn({ useFocusEffect: () => undefined })
 );
 
+const { Button } = await import("../../ui/controls");
+const { OnboardingForm } = await import("./onboarding-form");
 const { ActionFooter } = await import("../../ui/action-footer");
 const { elementTree, find, findAll, hostTree } = await import(
   "../../ui/testing/element-tree"
@@ -56,3 +58,28 @@ test("compact field errors use the footer's shared announcement", () => {
   expect(error?.message).toBe("Fix 1 field to continue");
   expect(error?.aside).toBeUndefined();
 });
+
+test.each(["about-you", "billing"] as const)(
+  "the %s form forwards the step action to its rendered button",
+  (step) => {
+    const onPress = mock(() => undefined);
+    const label = step === "billing" ? "Create profile" : "Continue";
+    const form = elementTree(OnboardingForm, {
+      step,
+      state: ProfileSubmitState.Idle(),
+      shownFields: [],
+      label,
+      busyLabel: "Working",
+      onPress,
+      locale: "en-US",
+      wide: false,
+      children: <></>,
+    });
+    const footer = find(form, OnboardingFooter);
+    if (!footer) throw new Error("Missing step footer");
+    const button = find(elementTree(OnboardingFooter, footer.props), Button);
+    expect(button?.props.label).toBe(label);
+    button?.props.onPress();
+    expect(onPress).toHaveBeenCalledTimes(1);
+  }
+);

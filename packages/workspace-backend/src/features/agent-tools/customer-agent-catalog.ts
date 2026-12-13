@@ -17,6 +17,10 @@ import {
 } from "./agent-tool";
 import { getToolCalls } from "./agent-tool-mcp-authorization";
 import { checkAvailabilityTool } from "./check-availability.tool";
+import {
+  customerActionTools,
+  openPassActionTool,
+} from "./customer-actions.tool";
 import type { SignedInAgentToolRequirements } from "./customer-agent-caller";
 import { getOrdinaryQuoteTool, getQuoteTool } from "./get-quote.tool";
 import { getReservationStatusTool } from "./get-reservation-status.tool";
@@ -101,17 +105,61 @@ const listCustomerAgentTools = (
   const startReservation = passes
     ? startReservationTool
     : startOrdinaryReservationTool;
-  return [
-    ...Object.values(discoveryToolsFor(checkout, passes)),
-    makeShowBookingTool({ admitsCheckout: checkout }),
-    checkout ? startReservation : startReservationOnWebsite,
-    getReservationStatusTool,
-    listMyReservationsTool,
-    ...(passes ? [listPassesTool, showPassAccessTool] : []),
-    ...(passes && checkout ? [startPassPurchaseTool] : []),
+  // Enumerate the required registrations once, then apply the client gates.
+  const groups = {
+    discovery: { enabled: true, tools: discoveryToolsFor(checkout, passes) },
+    common: {
+      enabled: true,
+      tools: {
+        showBooking: makeShowBookingTool({ admitsCheckout: checkout }),
+        startReservation: checkout
+          ? startReservation
+          : startReservationOnWebsite,
+        status: getReservationStatusTool,
+        reservations: listMyReservationsTool,
+      },
+    },
+    passes: { enabled: passes, tools: [listPassesTool, showPassAccessTool] },
+    passSales: {
+      enabled: passes && checkout,
+      tools: [startPassPurchaseTool, openPassActionTool],
+    },
     // Existing contracts remain manageable even when sales are closed.
-    ...(checkout ? [openSubscriptionTool, openBillingTool] : []),
-  ];
+    management: {
+      enabled: checkout,
+      tools: [openSubscriptionTool, openBillingTool],
+    },
+    actions: { enabled: checkout, tools: customerActionTools },
+  } satisfies {
+    discovery: { enabled: true; tools: DiscoveryAdapter<CustomerAgentTool> };
+    common: {
+      enabled: true;
+      tools: {
+        showBooking: ReturnType<typeof makeShowBookingTool>;
+        startReservation:
+          | typeof startReservation
+          | typeof startReservationOnWebsite;
+        status: typeof getReservationStatusTool;
+        reservations: typeof listMyReservationsTool;
+      };
+    };
+    passes: {
+      enabled: boolean;
+      tools: [typeof listPassesTool, typeof showPassAccessTool];
+    };
+    passSales: {
+      enabled: boolean;
+      tools: [typeof startPassPurchaseTool, typeof openPassActionTool];
+    };
+    management: {
+      enabled: boolean;
+      tools: [typeof openSubscriptionTool, typeof openBillingTool];
+    };
+    actions: { enabled: boolean; tools: typeof customerActionTools };
+  };
+  return Object.values(groups).flatMap<CustomerAgentTool>(
+    ({ enabled, tools }) => (enabled ? Object.values(tools) : [])
+  );
 };
 
 const { brand, location, openingHours } = workspaceSiteConstants;
@@ -212,6 +260,7 @@ const passCheckoutListing = makeListing(true, true);
 const passWebsiteHandoffListing = makeListing(false, true);
 
 const passToolNames = new Set([
+  openPassActionTool.name,
   listPassesTool.name,
   showPassAccessTool.name,
   startPassPurchaseTool.name,

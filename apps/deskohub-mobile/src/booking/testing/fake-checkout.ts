@@ -137,7 +137,11 @@ export const makeFakeCheckout = async (kind: SampleAccountKind = "linked") => {
       locale: "en-US",
       selection,
       advertisedPriceToken: booking.issueQuoteToken(selection),
-      quote: { summary, regularPrice: summary.total },
+      quote: {
+        summary,
+        regularPrice: summary.total,
+        websiteSelectionPath: undefined,
+      },
     };
   };
 

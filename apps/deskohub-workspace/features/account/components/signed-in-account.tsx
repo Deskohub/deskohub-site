@@ -69,13 +69,13 @@ type SignedInAccountProps = {
    * The Billing section's invoice history panel, rendered on the server so
    * it streams in apart from the page; none for states without one.
    */
-  readonly invoices?: ReactNode;
+  readonly invoices: ReactElement | false;
   /**
    * The Billing section's saved payment methods, rendered on the server so
    * the cards stream in apart from the page; none for states without them.
    */
-  readonly paymentMethods?: ReactNode;
-  readonly passes?: ReactElement;
+  readonly paymentMethods: ReactElement | false | undefined;
+  readonly passes: ReactElement | undefined;
 };
 
 /**

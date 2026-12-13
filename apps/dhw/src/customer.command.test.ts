@@ -135,3 +135,35 @@ test.each([
   },
   dhwRunTimeout
 );
+
+test.each([
+  ["resources", "gallery", "/gallery"],
+  ["resources", "faq", "/faq"],
+  ["passes", "resend-gift", "/account/passes"],
+  ["profile", "read", "/account/profile"],
+  ["payment-methods", "list", "/account/billing"],
+  ["payment-methods", "start-enrollment", "/account/billing"],
+  ["payment-methods", "remove", "/account/billing"],
+  ["billing", "update", "/account/billing"],
+  ["billing", "lookup-company", "/account/billing"],
+  ["privacy", "export-data", "/account/legal"],
+  ["privacy", "export-data-availability", "/account/legal"],
+  ["reservations", "invoice", "/account/billing"],
+  ["team-table", "prepare-checkout", "/reservation/table"],
+  ["reservations", "list-invited", "/app/reservations"],
+  ["booking", "choose-payment-method", "/pricing"],
+])(
+  "customer %s %s returns a pending browser action without sending a request",
+  async (group, operation, path) => {
+    const run = await runDhw(["customer", group, operation, "--json"], {
+      workspace: "http://127.0.0.1:3018",
+    });
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      status: "customer_action_required",
+      url: `http://127.0.0.1:3018${path}`,
+    });
+    expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);

@@ -1176,6 +1176,7 @@ function Details({
       <FocusedStatusBar style="dark" />
       <AppBar title={m.booking_details_title({}, { locale })} onBack={onBack} />
       <DetailsStep
+        onWebsiteCheckout={undefined}
         profile={
           state === "errors"
             ? {

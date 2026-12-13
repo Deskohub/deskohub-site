@@ -1,4 +1,7 @@
-import { baseLocale as defaultLocale } from "@deskohub/i18n/locale-registry";
+import {
+  baseLocale as defaultLocale,
+  isSupportedLocale,
+} from "@deskohub/i18n/locale-registry";
 import {
   CurrentCustomerSession,
   CustomerAccessCodeUnavailable,
@@ -29,6 +32,8 @@ import {
 } from "@deskohub/workspace-customer-api";
 import { getReservationSummaryStay } from "@deskohub/workspace-domain/features/account/reservation-summary-stay";
 import type { ReservationBillingSelection } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
+import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { reservationInvoicePath } from "@deskohub/workspace-domain/features/reservation/routes";
 import { tableReservationDetailsSchema } from "@deskohub/workspace-domain/features/reservation/table-reservation";
 import { getTableReservationDurationMinutes } from "@deskohub/workspace-domain/features/reservation/table-reservation-time";
 import { reservationWithdrawalRefundBasis } from "@deskohub/workspace-domain/features/withdrawal/withdrawal-assessment";
@@ -42,6 +47,7 @@ import {
   workspaceGoogleDirectionsUrl,
   workspaceGoogleMapUrl,
 } from "@deskohub/workspace-domain/shared/utils/workspace-location-map";
+import { reservationAccessTokenQueryParam } from "@deskohub/workspace-rpc";
 import { Effect, Layer, Match, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { providePerRequest } from "../../shared/backend/provide-per-request";
@@ -68,7 +74,8 @@ import type { CheckoutStatusViewModel } from "../checkout/checkout-status-view-m
 import type { RebookingSelection } from "../reservation/backend/booking-selection";
 import { ReservationAccessService } from "../reservation/backend/reservation-access.service";
 import type { ReservationAccessViewModel } from "../reservation/backend/reservation-access-reader";
-import type { ReservationAuthorizationService } from "../reservation/backend/reservation-authorization.service";
+import { createReservationAccessToken } from "../reservation/backend/reservation-access-token";
+import { ReservationAuthorizationService } from "../reservation/backend/reservation-authorization.service";
 import { resendAuthorizedReservationInvitation } from "../reservation-invitees/backend/resend-reservation-invitation";
 import {
   type ContractWithdrawal,
@@ -278,6 +285,45 @@ export const CustomerReservationsApiHandlers = HttpApiBuilder.group(
             answerSessionApiFailure("customerApi.getReservationAccess"),
             Effect.flatMap(answerReservationAccess)
           )
+        )
+        // The invoice page accepts only a reservation capability. A signed-in
+        // account that already has invoice permission may receive the same
+        // private path; the customer's session itself is never put in the URL.
+        .handle(
+          "getPostOrderInvoiceLink",
+          Effect.fn(function* ({ params: { orderId: customerOrderId } }) {
+            const orderId = workspaceReservationIdSchema.make(customerOrderId);
+            const onFailure = answerSessionApiFailure(
+              "customerApi.getPostOrderInvoiceLink"
+            );
+            const allowed = yield* Effect.flatMap(
+              ReservationAuthorizationService,
+              (access) =>
+                access.authorize({
+                  orderId,
+                  locale: defaultLocale,
+                  permission: "view-invoice",
+                })
+            ).pipe(Effect.provide(authorization), onFailure);
+            if (!allowed) return yield* new CustomerReservationNotFound();
+            const locale = yield* reservations
+              .orderLocale(orderId)
+              .pipe(onFailure);
+            if (!locale || !isSupportedLocale(locale))
+              return yield* new CustomerReservationNotFound();
+            const token = yield* createReservationAccessToken({
+              orderId,
+              locale,
+            }).pipe(onFailure);
+            // Email delivery can add preview credentials. This response is for the app only.
+            const query = new URLSearchParams({
+              [reservationAccessTokenQueryParam]: token,
+            });
+            return {
+              locale,
+              path: `/${locale}${reservationInvoicePath}/${encodeURIComponent(orderId)}?${query}`,
+            };
+          })
         )
         .handle(
           "getWithdrawalQuote",

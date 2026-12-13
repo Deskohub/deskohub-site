@@ -5,6 +5,8 @@ import User from "lucide-react-native/icons/user";
 import UserPlus from "lucide-react-native/icons/user-plus";
 import {
   type ComponentRef,
+  Fragment,
+  type ReactElement,
   type ReactNode,
   useEffect,
   useRef,
@@ -36,6 +38,7 @@ import {
 import { Icon } from "../../ui/icon";
 import { IconButton } from "../../ui/icon-button";
 import { Notice } from "../../ui/notice";
+import type { WithRequiredChildren } from "../../ui/required-children";
 import { SegmentedChoice } from "../../ui/segmented-choice";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space, touchTarget } from "../../ui/tokens";
@@ -71,7 +74,22 @@ import {
   withRejectedSavedFields,
 } from "./details-form";
 
+const WebsiteCheckout: WithRequiredChildren<
+  typeof Fragment,
+  [action: ReactElement, error: false | ReactElement]
+> = Fragment;
+
 type Locale = { readonly locale: AppLocale };
+
+const DetailsBody: WithRequiredChildren<
+  typeof ScrollView,
+  [
+    update: ReactElement,
+    websiteCheckout: ReactElement | false | undefined,
+    fields: ReactElement,
+    retry: ReactElement,
+  ]
+> = ScrollView;
 
 export interface DetailsStepProps extends Locale {
   readonly profile: DetailsProfile;
@@ -81,6 +99,8 @@ export interface DetailsStepProps extends Locale {
   readonly onEditProfile: Option.Option<() => void>;
   readonly draft: DetailsDraft;
   readonly holderOnly?: boolean;
+  /** Start on the website before this app creates a hold. */
+  readonly onWebsiteCheckout: (() => Promise<void>) | undefined;
   readonly onDraftChange: (draft: DetailsDraft) => void;
   readonly notice: Option.Option<DetailsNotice>;
   /** The hold is being created: the form holds still, readable. */
@@ -116,7 +136,7 @@ export function DetailsStep(props: DetailsStepProps) {
     holderOnly = false,
     onDraftChange,
     notice,
-    busy,
+    busy: creating,
     summary,
     onContinue,
     onRetry,
@@ -129,6 +149,9 @@ export function DetailsStep(props: DetailsStepProps) {
       : storedDraft;
   const [problems, setProblems] =
     useState<DetailsFieldProblems>(initialProblems);
+  const [openingSite, setOpeningSite] = useState(false);
+  const busy = creating || openingSite;
+  const [websiteFailed, setWebsiteFailed] = useState(false);
   const [raised, setRaised] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const focusedField = useFocusedFieldScroll(scroll);
@@ -200,6 +223,7 @@ export function DetailsStep(props: DetailsStepProps) {
   });
 
   const submit = () => {
+    if (busy) return;
     const validation = validateDetails({ ...profile, self }, draft);
     if (validation._tag === "Invalid") {
       setProblems(validation.problems);
@@ -237,7 +261,7 @@ export function DetailsStep(props: DetailsStepProps) {
         contentWidth={contentWidth}
       />
       <FocusedFieldContext value={focusedField.tracker}>
-        <ScrollView
+        <DetailsBody
           ref={scroll}
           onLayout={focusedField.onLayout}
           style={styles.body}
@@ -247,6 +271,33 @@ export function DetailsStep(props: DetailsStepProps) {
           scrollEventThrottle={32}
         >
           <QuietUpdateOffer backdrop="paper" style={styles.updateOffer} />
+          {props.onWebsiteCheckout && !holderOnly && (
+            <WebsiteCheckout>
+              <Button
+                variant="quiet"
+                label={m.booking_website_payment_options({}, { locale })}
+                disabled={busy}
+                onPress={async () => {
+                  if (busy || !props.onWebsiteCheckout) return;
+                  setOpeningSite(true);
+                  setWebsiteFailed(false);
+                  try {
+                    await props.onWebsiteCheckout();
+                  } catch {
+                    setWebsiteFailed(true);
+                  } finally {
+                    setOpeningSite(false);
+                  }
+                }}
+              />
+              {websiteFailed && (
+                <Notice
+                  tone="error"
+                  message={m.assistants_help_open_failed({}, { locale })}
+                />
+              )}
+            </WebsiteCheckout>
+          )}
           <View style={split && checkoutTrackStyles.container}>
             <View style={split && checkoutTrackStyles.track}>
               <BookingSectionHeading
@@ -307,7 +358,7 @@ export function DetailsStep(props: DetailsStepProps) {
             onRetry={onRetry}
             locale={locale}
           />
-        </ScrollView>
+        </DetailsBody>
       </FocusedFieldContext>
       <BookingBar
         locale={locale}
@@ -315,7 +366,7 @@ export function DetailsStep(props: DetailsStepProps) {
         // With the keyboard up only the button rides above it (board 30).
         summary={keyboardShown ? undefined : summary}
         action={{
-          label: busy
+          label: creating
             ? m.booking_details_holding({}, { locale })
             : m.booking_details_continue({}, { locale }),
           onPress: submit,

@@ -27,6 +27,7 @@
   "adminCliAuthenticateRequestExpiresAt": "Термін дії цього запиту закінчиться: <expiresAt/>.",
   "adminCliAuthenticateRestartDescription": "Поверніться до CLI і знову запустіть dhw auth, щоб створити новий запит.",
   "adminCliAuthenticateRevokedTitle": "Цей сеанс CLI відкликано",
+  "adminCliAuthenticateStartDescription": "Виконайте команду dhw auth у терміналі та відкрийте приватне посилання, яке з’явиться.",
   "adminCliAuthenticateTitle": "Схвалення входу CLI",
   "adminCliRenameCancel": "Скасувати",
   "adminCliRenameDescription": "Оберіть назву, за якою ви легко впізнаєте цей компʼютер. Перейменування не змінює його доступу.",

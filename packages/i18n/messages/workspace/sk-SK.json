@@ -2262,5 +2262,7 @@
   "developersCliBody": "Nástroj dhw slúži na správu Deskohub Workspace z príkazového riadka. Vydané binárne súbory sa predvolene pripájajú k {origin}. Inú základnú adresu URL nastavíš premennou {variable}.",
   "developersCliAuth": "Spusti tento príkaz a schváľ prihlásenie v administrácii Workspace pod účtom administrátora. Tým sa pre zariadenie vytvorí pomenovaná relácia.",
   "developersCliCommands": "Príkazy pokrývajú rezervácie, rezervácie stolov, kalendár, prístupové kódy, zákazníkov, objednávky, faktúry, zľavy, poukážky, zľavové akcie, kampane, administrátorov, relácie a aktualizáciu CLI.",
-  "developersCliPlatforms": "Natívne spustiteľné súbory sú dostupné pre macOS a Linux. Windows nie je podporovaný."
+  "developersCliPlatforms": "Natívne spustiteľné súbory sú dostupné pre macOS a Linux. Windows nie je podporovaný.",
+  "checkoutStatusAddToCalendar": "Pridať do kalendára",
+  "accountInvitedReservationsAppLink": "Pozvané rezervácie zobrazíš v aplikácii"
 }

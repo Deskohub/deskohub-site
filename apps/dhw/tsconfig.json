@@ -6,5 +6,6 @@
     "composite": false,
     "noEmit": true
   },
+  "files": ["src/workspace-ports.typecheck.ts"],
   "include": ["src/**/*.ts"]
 }

@@ -1,5 +1,1 @@
-import { OnboardingFinishScreen } from "../../../src/account/onboarding/onboarding-finish-screen";
-
-export default function OnboardingFinishRoute() {
-  return <OnboardingFinishScreen />;
-}
+export { OnboardingFinishScreen as default } from "../../../src/account/onboarding/onboarding-finish-screen";

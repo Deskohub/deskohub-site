@@ -2193,5 +2193,7 @@
   "developersCliBody": "dhw là công cụ dòng lệnh để quản trị Deskohub Workspace. Các bản thực thi đã phát hành mặc định kết nối với {origin}. Hãy đặt biến {variable} để dùng địa chỉ cơ sở khác.",
   "developersCliAuth": "Hãy chạy lệnh này rồi xác nhận đăng nhập trên trang quản trị Workspace khi đang đăng nhập với vai trò quản trị viên. Thao tác này tạo một phiên có tên riêng cho thiết bị.",
   "developersCliCommands": "Các lệnh hỗ trợ quản lý đặt chỗ, đặt bàn, lịch, mã ra vào, khách hàng, đơn hàng, hóa đơn, giảm giá, phiếu ưu đãi, khuyến mãi, chiến dịch, quản trị viên, phiên đăng nhập và cập nhật CLI.",
-  "developersCliPlatforms": "Có bản thực thi dành riêng cho macOS và Linux. Windows chưa được hỗ trợ."
+  "developersCliPlatforms": "Có bản thực thi dành riêng cho macOS và Linux. Windows chưa được hỗ trợ.",
+  "checkoutStatusAddToCalendar": "Thêm vào lịch",
+  "accountInvitedReservationsAppLink": "Xem các lượt đặt chỗ được mời trong ứng dụng"
 }
