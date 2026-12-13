@@ -11,10 +11,13 @@ import * as Schema from "effect/Schema";
 import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
+  PreviewInvokerPolicy,
   PreviewServiceReadback,
   type PreviewSnapshot,
   previewSnapshotFence,
   requireOwnedServices,
+  requirePreviewInvokerPolicy,
+  requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
   versionFromAppliedCandidate,
@@ -90,16 +93,6 @@ const RegistryImages = Schema.Array(
   })
 );
 
-const InvokerPolicy = Schema.Struct({
-  bindings: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        members: Schema.Array(Schema.String),
-      })
-    )
-  ),
-});
-
 const parse = <S extends Schema.Decoder<unknown, never>>(
   schema: S,
   message: string
@@ -164,7 +157,10 @@ const cloudRunRead = async (path: string) => {
   return authenticatedRequest(`${servicesUrl}${path}`, token);
 };
 
-const checkPrivateServices = async () => {
+const checkPrivateServices = async (
+  target?: typeof PreviewCandidate.Type,
+  previous?: PreviewSnapshot
+) => {
   await Promise.all(
     previewRoles.map(async (role) => {
       const response = await cloudRunRead(
@@ -173,18 +169,12 @@ const checkPrivateServices = async () => {
       if (!response.ok)
         throw new Error(`Could not verify the ${role} preview invoker policy`);
       const policy = parse(
-        InvokerPolicy,
+        PreviewInvokerPolicy,
         "Invalid preview invoker policy"
       )(await response.json());
-      if (
-        policy.bindings?.some((binding) =>
-          binding.members.some(
-            (member) =>
-              member === "allUsers" || member === "allAuthenticatedUsers"
-          )
-        )
-      ) {
-        throw new Error(`The ${role} preview service has a public IAM binding`);
+      requirePreviewInvokerPolicy(role, policy, target?.workerInvokers);
+      if (role === "tasks-worker" && target && previous) {
+        requireTaskInvokerOwnership(previous, target, policy);
       }
     })
   );
@@ -386,7 +376,8 @@ const deploy = async (pilot: Pilot) => {
       "Preview services or approved database must be provisioned before deploy"
     );
   }
-  await checkPrivateServices();
+  const tasks = process.env.PREVIEW_TASKS_INVOKER_EMAIL;
+  const scheduler = process.env.PREVIEW_SCHEDULER_INVOKER_EMAIL;
   const bypassVersion = process.env.PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION;
   const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
   const capabilitySigningVersion =
@@ -414,6 +405,10 @@ const deploy = async (pilot: Pilot) => {
       process.env.PREVIEW_DOTYPOS_REFRESH_TOKEN_VERSION || undefined,
   };
   const optionalSettings: {
+    workerInvokers?: {
+      tasks: string | undefined;
+      scheduler: string | undefined;
+    };
     cacheInvalidation?: {
       bypassVersion: string | undefined;
       invokerEmail: string | undefined;
@@ -430,6 +425,8 @@ const deploy = async (pilot: Pilot) => {
       version: string | undefined;
     };
   } = {};
+  if (tasks || scheduler)
+    optionalSettings.workerInvokers = { tasks, scheduler };
   if (bypassVersion || invokerEmail) {
     optionalSettings.cacheInvalidation = {
       bypassVersion,
@@ -486,6 +483,7 @@ const deploy = async (pilot: Pilot) => {
     workerBaseOrigin,
     ...optionalSettings,
   });
+  await checkPrivateServices(candidate, services);
   await checkTagCapacity();
   await checkPilotHead(pilot, "open");
   const databaseVersion =
@@ -501,7 +499,7 @@ const deploy = async (pilot: Pilot) => {
   });
   await checkPilotHead(pilot, "open");
   await applyStack("deploy", target);
-  await checkPrivateServices();
+  await checkPrivateServices(target);
   const deployed = await readSnapshot();
   for (const role of previewRoles) {
     verifyPreviewRouting(role, deployed.get(role), target);

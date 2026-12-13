@@ -369,6 +369,12 @@ for (const [role, service, path, method] of [
   test(`${role} distinguishes manual from nightly workers without generation metadata`, async () => {
     for (const [name, status] of [
       [service, 503],
+      [
+        role === "tasks-worker"
+          ? "workspace-scheduler-nightly"
+          : "workspace-tasks-nightly",
+        503,
+      ],
       [undefined, 503],
       [service.replace("-preview", "-nightly"), 200],
     ] as const) {

@@ -12,6 +12,8 @@ import {
   PreviewServiceReadback,
   previewSnapshotFence,
   requireOwnedServices,
+  requirePreviewInvokerPolicy,
+  requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
   versionFromAppliedCandidate,
@@ -20,9 +22,10 @@ import {
   legacyPreviewSeedRevision,
   PreviewCandidate,
   type PreviewRole,
-  type PreviewTarget,
+  PreviewTarget,
   previewDatabaseSecret,
   previewImageRepository,
+  previewInvokerOwnerLabel,
   previewProject,
   previewRevision,
   previewRoles,
@@ -32,6 +35,7 @@ import {
   previewStateBucket,
   previewTrafficTag,
   previewWorkerTag,
+  stackManagedTasksInvoker,
 } from "./preview-services";
 
 const originFor = (role: PreviewRole) =>
@@ -636,6 +640,22 @@ for (const role of previewRoles) {
         false
       );
     }
+    for (const name of [
+      "WORKSPACE_PREVIEW_DATABASE_VERSION",
+      "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
+    ]) {
+      const settings = env.map((item) =>
+        item.name === name ? { name, value: "stale" } : item
+      );
+      const drift = {
+        ...service,
+        template: {
+          ...service.template,
+          containers: [{ image: b.image, env: settings }],
+        },
+      };
+      expect(() => verifyPreviewRouting(role, drift, b)).toThrow("database");
+    }
     const withoutDatabase = env.filter((item) => item.name !== "DATABASE_URL");
     const wrongVersion = {
       name: "DATABASE_URL",
@@ -664,3 +684,231 @@ for (const role of previewRoles) {
     }
   });
 }
+
+const workerInvokers = {
+  tasks: cacheTarget.cacheInvalidation.invokerEmail,
+  scheduler: sandboxServiceAccount("preview-scheduler", previewProject),
+};
+
+test("manual workers require distinct sandbox invokers and a consistent cache sender", () => {
+  const valid = Schema.is(PreviewCandidate);
+  expect(valid({ ...cacheTarget, workerInvokers })).toBe(true);
+  for (const invalid of [
+    { tasks: workerInvokers.tasks },
+    { scheduler: workerInvokers.scheduler },
+    { ...workerInvokers, scheduler: workerInvokers.tasks },
+    {
+      ...workerInvokers,
+      scheduler: sandboxServiceAccount(
+        "workspace-preview-worker",
+        previewProject
+      ),
+    },
+    {
+      ...workerInvokers,
+      scheduler: sandboxServiceAccount(
+        "workspace-preview-api-runtime",
+        previewProject
+      ),
+    },
+    {
+      ...workerInvokers,
+      tasks: sandboxServiceAccount("preview-tasks", "other-project"),
+    },
+    {
+      ...workerInvokers,
+      scheduler: sandboxServiceAccount("preview-scheduler", "other-project"),
+    },
+    {
+      ...workerInvokers,
+      tasks: sandboxServiceAccount("other-tasks", previewProject),
+    },
+  ]) {
+    expect(valid({ ...cacheTarget, workerInvokers: invalid })).toBe(false);
+    expect(
+      Schema.is(PreviewTarget)({ ...cacheTarget, workerInvokers: invalid })
+    ).toBe(false);
+  }
+});
+
+test("manual workers use private service audiences independently of cache delivery", () => {
+  const target = { ...b, workerInvokers };
+  expect(previewWorkerTag(target)).not.toBe(previewWorkerTag(b));
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    const env = new Map(
+      service.template?.containers[0]?.env?.map(({ name, value }) => [
+        name,
+        value,
+      ])
+    );
+    expect(env.get("WORKSPACE_TASKS_AUDIENCE")).toBe(originFor("tasks-worker"));
+    expect(env.get("WORKSPACE_TASKS_INVOKER_EMAIL")).toBe(workerInvokers.tasks);
+    expect(env.get("WORKSPACE_SCHEDULER_AUDIENCE")).toBe(
+      role === "scheduler-worker" ? originFor(role) : undefined
+    );
+    expect(env.get("WORKSPACE_SCHEDULER_INVOKER_EMAIL")).toBe(
+      role === "scheduler-worker" ? workerInvokers.scheduler : undefined
+    );
+    expect(env.has("VERCEL_AUTOMATION_BYPASS_SECRET")).toBe(false);
+    expect(() => verifyPreviewRouting(role, service, target)).not.toThrow();
+  }
+  expect(versionFromAppliedCandidate(snapshot(target), target)).toBe(
+    b.databaseVersion
+  );
+});
+
+test("readback and partial retries reject scheduler identity or audience drift", () => {
+  const target = { ...cacheTarget, workerInvokers };
+  const worker = readback("scheduler-worker", target);
+  for (const name of [
+    "WORKSPACE_SCHEDULER_AUDIENCE",
+    "WORKSPACE_SCHEDULER_INVOKER_EMAIL",
+  ]) {
+    const env = worker.template?.containers[0]?.env?.map((item) =>
+      item.name === name ? { name, value: "wrong" } : item
+    );
+    const drift = {
+      ...worker,
+      template: {
+        ...worker.template,
+        containers: [{ image: target.image, env }],
+      },
+    };
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([["scheduler-worker", drift]]),
+        target
+      )
+    ).toThrow("different backend candidate");
+    expect(() =>
+      verifyPreviewRouting("scheduler-worker", drift, target)
+    ).toThrow("destination");
+  }
+});
+
+test("private preview services must admit the configured worker identity for their own role", () => {
+  for (const [role, email, other] of [
+    ["tasks-worker", workerInvokers.tasks, workerInvokers.scheduler],
+    ["scheduler-worker", workerInvokers.scheduler, workerInvokers.tasks],
+  ] as const) {
+    const binding = {
+      role: "roles/run.invoker",
+      members: [`serviceAccount:${email}`],
+    };
+    expect(() =>
+      requirePreviewInvokerPolicy(role, { bindings: [binding] }, workerInvokers)
+    ).not.toThrow();
+    for (const bindings of [
+      [],
+      [{ ...binding, role: "roles/run.viewer" }],
+      [{ ...binding, members: [`serviceAccount:${other}`] }],
+      [{ ...binding, condition: { expression: "false" } }],
+    ]) {
+      expect(() =>
+        requirePreviewInvokerPolicy(role, { bindings }, workerInvokers)
+      ).toThrow("preview invoker");
+    }
+    expect(() => requirePreviewInvokerPolicy(role, {})).not.toThrow();
+  }
+  for (const role of previewRoles) {
+    expect(() =>
+      requirePreviewInvokerPolicy(role, {
+        bindings: [{ role: "roles/run.invoker", members: ["allUsers"] }],
+      })
+    ).toThrow("public IAM");
+  }
+});
+
+test("only cache-only deployments manage the tasks worker grant", () => {
+  expect(stackManagedTasksInvoker(cacheTarget)).toBe(workerInvokers.tasks);
+  for (const target of [
+    a,
+    { ...a, workerInvokers },
+    { ...cacheTarget, workerInvokers },
+  ]) {
+    expect(stackManagedTasksInvoker(target)).toBeUndefined();
+  }
+});
+
+test("operator and stack grants stay separate across intervening deployments", () => {
+  const policy = {
+    bindings: [
+      {
+        role: "roles/run.invoker",
+        members: [`serviceAccount:${workerInvokers.tasks}`],
+      },
+    ],
+  };
+  const combined = { ...cacheTarget, workerInvokers };
+  const different = {
+    ...cacheTarget,
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      invokerEmail: sandboxServiceAccount("separate-tasks", previewProject),
+    },
+  };
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(cacheTarget), combined, policy)
+  ).toThrow("ownership");
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(combined), cacheTarget, policy)
+  ).toThrow("ownership");
+  for (const previous of [a, different]) {
+    expect(() =>
+      requireTaskInvokerOwnership(snapshot(previous), cacheTarget, policy)
+    ).toThrow("adopt");
+    expect(() =>
+      requireTaskInvokerOwnership(snapshot(previous), cacheTarget, {})
+    ).not.toThrow();
+  }
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(cacheTarget), cacheTarget, policy)
+  ).not.toThrow();
+  expect(() =>
+    requireTaskInvokerOwnership(
+      snapshot(combined),
+      { ...b, workerInvokers },
+      policy
+    )
+  ).not.toThrow();
+  expect(() =>
+    requireTaskInvokerOwnership(snapshot(different), combined, policy)
+  ).not.toThrow();
+});
+
+test("readback rejects missing and unexpected operator ownership labels", () => {
+  for (const target of [cacheTarget, { ...cacheTarget, workerInvokers }]) {
+    const service = readback("tasks-worker", target);
+    const labels = { ...service.labels };
+    if (target.workerInvokers) delete labels[previewInvokerOwnerLabel];
+    else labels[previewInvokerOwnerLabel] = "operator";
+    expect(() =>
+      verifyPreviewRouting("tasks-worker", { ...service, labels }, target)
+    ).toThrow("converge");
+  }
+});
+
+test("retries cannot silently drop worker identities or leave scheduler settings on the API", () => {
+  const target = { ...b, workerInvokers };
+  for (const [role, service] of snapshot(target)) {
+    expect(() =>
+      versionFromAppliedCandidate(new Map([[role, service]]), b)
+    ).toThrow("different backend candidate");
+  }
+  const api = readback("api", target);
+  const env = [
+    ...(api.template?.containers[0]?.env ?? []),
+    {
+      name: "WORKSPACE_SCHEDULER_AUDIENCE",
+      value: originFor("scheduler-worker"),
+    },
+  ];
+  const drift = {
+    ...api,
+    template: { ...api.template, containers: [{ image: target.image, env }] },
+  };
+  expect(() => verifyPreviewRouting("api", drift, target)).toThrow(
+    "destination"
+  );
+});

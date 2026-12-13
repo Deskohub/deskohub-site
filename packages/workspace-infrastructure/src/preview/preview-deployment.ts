@@ -10,6 +10,7 @@ import {
   previewDatabaseSecret,
   previewEmailSecret,
   previewGenerationLabel,
+  previewInvokerOwnerLabel,
   previewNeonBranchLabel,
   previewPilot,
   previewPilotLabel,
@@ -19,9 +20,56 @@ import {
   previewSeedRevision,
   previewServiceOrigin,
   previewTargetGeneration,
+  previewTasksInvoker,
   previewTrafficTag,
   previewWorkerTag,
+  stackManagedTasksInvoker,
 } from "./preview-services";
+
+export const PreviewInvokerPolicy = Schema.Struct({
+  bindings: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        role: Schema.String,
+        members: Schema.Array(Schema.String),
+        condition: Schema.optional(Schema.Unknown),
+      })
+    )
+  ),
+});
+
+const hasInvokerGrant = (
+  policy: typeof PreviewInvokerPolicy.Type,
+  email: string
+) =>
+  policy.bindings?.some(
+    (binding) =>
+      binding.role === "roles/run.invoker" &&
+      binding.condition === undefined &&
+      binding.members.includes(`serviceAccount:${email}`)
+  );
+
+export const requirePreviewInvokerPolicy = (
+  role: PreviewRole,
+  policy: typeof PreviewInvokerPolicy.Type,
+  invokers?: PreviewTarget["workerInvokers"]
+) => {
+  const bindings = policy.bindings ?? [];
+  if (
+    bindings.some(({ members }) =>
+      members.some(
+        (member) => member === "allUsers" || member === "allAuthenticatedUsers"
+      )
+    )
+  ) {
+    throw new Error(`The ${role} preview service has a public IAM binding`);
+  }
+  if (!invokers || role === "api") return;
+  const email = role === "tasks-worker" ? invokers.tasks : invokers.scheduler;
+  if (!hasInvokerGrant(policy, email)) {
+    throw new Error(`Cannot confirm the approved ${role} preview invoker`);
+  }
+};
 
 const Environment = Schema.Struct({
   name: Schema.String,
@@ -160,14 +208,17 @@ const secretBindingMatches = (
     : reference?.secret === secret && reference.version === version;
 };
 
-const matchesPreviewCacheInvalidation = (
+const matchesPreviewWorkerSettings = (
   role: PreviewRole,
   service: PreviewServiceReadback,
   target: Candidate
 ) => {
   const env = environmentOf(service);
-  const tasks = target.cacheInvalidation;
-  const callback = role === "tasks-worker" ? tasks : undefined;
+  const tasks = previewTasksInvoker(target);
+  const scheduler =
+    role === "scheduler-worker" ? target.workerInvokers?.scheduler : undefined;
+  const callback =
+    role === "tasks-worker" ? target.cacheInvalidation : undefined;
   return (
     env.get("WORKSPACE_TASKS_PROJECT_ID") ===
       (tasks ? previewProject : undefined) &&
@@ -175,7 +226,10 @@ const matchesPreviewCacheInvalidation = (
       (tasks ? previewRegion : undefined) &&
     env.get("WORKSPACE_TASKS_AUDIENCE") ===
       (tasks ? target.workerBaseOrigin : undefined) &&
-    env.get("WORKSPACE_TASKS_INVOKER_EMAIL") === tasks?.invokerEmail &&
+    env.get("WORKSPACE_TASKS_INVOKER_EMAIL") === tasks &&
+    env.get("WORKSPACE_SCHEDULER_INVOKER_EMAIL") === scheduler &&
+    env.get("WORKSPACE_SCHEDULER_AUDIENCE") ===
+      (scheduler ? previewServiceOrigin("scheduler-worker") : undefined) &&
     env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===
       (callback ? target.publicOrigin : undefined) &&
     secretBindingMatches(
@@ -206,6 +260,35 @@ const matchesPreviewAuth = (
       secretBindingMatches(service, name, secret, version)
     )
   );
+};
+
+// A pre-existing grant may belong to a prior operator deployment even if
+// the current generation has no invokers. Alchemy deletes members it adopts.
+export const requireTaskInvokerOwnership = (
+  services: PreviewSnapshot,
+  target: Candidate,
+  policy: typeof PreviewInvokerPolicy.Type
+) => {
+  const previous = services.get("tasks-worker");
+  const email = previewTasksInvoker(target);
+  if (!email) return;
+  const sameInvoker =
+    previous &&
+    environmentOf(previous).get("WORKSPACE_TASKS_INVOKER_EMAIL") === email;
+  const operatorOwned =
+    previous?.labels?.[previewInvokerOwnerLabel] === "operator";
+  if (sameInvoker && operatorOwned !== Boolean(target.workerInvokers)) {
+    throw new Error(
+      "Cannot change ownership of the same preview task invoker grant"
+    );
+  }
+  if (
+    !sameInvoker &&
+    stackManagedTasksInvoker(target) &&
+    hasInvokerGrant(policy, email)
+  ) {
+    throw new Error("Cannot adopt an existing preview task invoker grant");
+  }
 };
 
 /** Reuse a version from a partial apply or exact retry, and refuse drift. */
@@ -240,7 +323,7 @@ export const versionFromAppliedCandidate = (
         target.binding.databaseEndpoint ||
       environment.get("WORKSPACE_PREVIEW_SIGNING_VERSION") !==
         target.signingVersion ||
-      !matchesPreviewCacheInvalidation(role, service, target) ||
+      !matchesPreviewWorkerSettings(role, service, target) ||
       (role === "api" && !matchesPreviewAuth(service, target))
     ) {
       throw new Error(
@@ -280,6 +363,8 @@ export const verifyPreviewRouting = (
     service.terminalCondition?.state !== "CONDITION_SUCCEEDED" ||
     service.labels?.[previewGenerationLabel] !==
       previewTargetGeneration(target) ||
+    service.labels[previewInvokerOwnerLabel] !==
+      (target.workerInvokers ? "operator" : undefined) ||
     service.labels[previewCommitLabel] !== target.binding.commitSha ||
     service.labels[previewNeonBranchLabel] !== target.neonBranch ||
     revisionName(service.latestReadyRevision) !== revision ||
@@ -300,7 +385,7 @@ export const verifyPreviewRouting = (
   }
   const environment = environmentOf(service);
   if (
-    !matchesPreviewCacheInvalidation(role, service, target) ||
+    !matchesPreviewWorkerSettings(role, service, target) ||
     environment.get("WORKSPACE_PREVIEW_WORKER_ORIGIN") !==
       taggedCloudRunOrigin(target.workerBaseOrigin, previewWorkerTag(target)) ||
     environment.get("WORKSPACE_PREVIEW_DATABASE_VERSION") !==

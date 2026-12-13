@@ -19,9 +19,11 @@ import {
   previewProjectNumber,
   previewRegion,
   previewRoles,
+  previewRuntimeAccounts,
   previewServiceProps,
   previewStage,
   previewStateBucket,
+  stackManagedTasksInvoker,
 } from "./src/preview/preview-services";
 import { verifyStackTarget } from "./src/stack-target";
 
@@ -70,14 +72,17 @@ export default Alchemy.Stack(
           maxDoublings: 4,
         },
       });
-      const worker = services[0];
       const invoker = target.cacheInvalidation.invokerEmail;
-      yield* IAM.Member("PreviewCacheInvalidationInvoker", {
-        kind: "run.service",
-        name: worker.name,
-        role: "roles/run.invoker",
-        member: `serviceAccount:${invoker}`,
-      });
+      // Paired invokers are granted outside this stack and survive cache removal.
+      const managedInvoker = stackManagedTasksInvoker(target);
+      if (managedInvoker) {
+        yield* IAM.Member("PreviewCacheInvalidationInvoker", {
+          kind: "run.service",
+          name: services[0].name,
+          role: "roles/run.invoker",
+          member: `serviceAccount:${managedInvoker}`,
+        });
+      }
       yield* IAM.Member("PreviewCloudTasksTokenCreator", {
         kind: "iam.serviceAccount",
         name: `projects/${previewProject}/serviceAccounts/${invoker}`,
@@ -85,14 +90,8 @@ export default Alchemy.Stack(
         member: `serviceAccount:service-${previewProjectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`,
       });
       for (const [workload, runtime] of [
-        [
-          "Api",
-          `workspace-preview-api-runtime@${previewProject}.iam.gserviceaccount.com`,
-        ],
-        [
-          "Worker",
-          `workspace-preview-worker@${previewProject}.iam.gserviceaccount.com`,
-        ],
+        ["Api", previewRuntimeAccounts.api],
+        ["Worker", previewRuntimeAccounts.worker],
       ]) {
         yield* IAM.Member(`PreviewCacheInvalidationEnqueuer${workload}`, {
           kind: "cloudtasks.queue",
