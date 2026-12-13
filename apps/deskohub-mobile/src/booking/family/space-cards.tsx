@@ -23,7 +23,7 @@ import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import { Icon } from "../../ui/icon";
 import { SectionHeader } from "../../ui/list";
-import { Skeleton, SkeletonGroup, SkeletonSlot } from "../../ui/skeleton";
+import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space, touchTarget } from "../../ui/tokens";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
@@ -457,15 +457,13 @@ function CoworkProductCardAvailability({
   );
   const availability = AsyncResult.isSuccess(result) ? result.value : undefined;
   const soldOut = spaceCardIsSoldOut(card, date, availability);
-  const settled = soldOut ? "full" : "description";
-  const summaryMode = AsyncResult.isInitial(result) ? "pending" : settled;
   return (
     <ProductCard
       card={card}
       date={date}
       locale={locale}
       onPress={onPress}
-      summaryMode={summaryMode}
+      summaryMode={soldOut ? "full" : "description"}
     />
   );
 }
@@ -481,7 +479,7 @@ function ProductCard({
   readonly date: PragueDate;
   readonly locale: AppLocale;
   readonly onPress: () => void;
-  readonly summaryMode?: "pending" | "full" | "description";
+  readonly summaryMode?: "full" | "description";
 }) {
   const enabled = spaceCardIncludesDate(card, date);
   const name = card.name;
@@ -569,11 +567,7 @@ function ProductCard({
         <Text variant="title" style={styles.productName}>
           {name}
         </Text>
-        {summaryMode === "pending" ? (
-          <SkeletonSlot width="70%">{summary}</SkeletonSlot>
-        ) : (
-          summary
-        )}
+        {summary}
         <View style={styles.priceLine}>
           <Text variant="bodyStrong" numeric style={styles.priceAmount}>
             {amount}

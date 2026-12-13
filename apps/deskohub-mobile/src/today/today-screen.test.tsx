@@ -242,7 +242,7 @@ test("Find space forwards each incoming date to the desk, including a replacemen
   }
 });
 
-test("Today's pending desk reserves the sold-out label without announcing it", async () => {
+test("Today shows the desk description until availability confirms it is sold out", async () => {
   const workspace = FakeWorkspace.forKind("linked");
   const { registry } = makeFakeCustomerData("linked", workspace);
   const today = pragueToday(registry.get(bookingClockAtom));
@@ -260,11 +260,21 @@ test("Today's pending desk reserves the sold-out label without announcing it", a
   try {
     await settle(registry, bookingOfferingsAtom("en-US"));
     const pending = desk();
-    expect(findAll(pending, "Animated.View")).toHaveLength(1);
+    expect(findAll(pending, "Animated.View")).toHaveLength(0);
+    const hiddenText = (card: typeof pending) =>
+      findAll(card, "View")
+        .filter(({ props }) => props["aria-hidden"])
+        .flatMap((view) => findAll(view, "Text").map(textOf));
+    expect(hiddenText(pending)).toEqual([
+      expect.stringContaining("Fully booked"),
+    ]);
     expect(pending?.props.accessibilityLabel).not.toContain("Fully booked");
     await settle(registry, availability);
     const loaded = desk();
     expect(loaded?.props.accessibilityLabel).toContain("Fully booked");
+    expect(hiddenText(loaded)).toEqual([
+      expect.not.stringContaining("Fully booked"),
+    ]);
     expect(findAll(loaded, "Animated.View")).toHaveLength(0);
     expect(findAll(pending, "Text").map(textOf)).toEqual(
       findAll(loaded, "Text").map(textOf)
