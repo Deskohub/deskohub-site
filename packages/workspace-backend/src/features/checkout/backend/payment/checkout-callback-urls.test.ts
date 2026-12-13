@@ -11,10 +11,10 @@ const origin = "https://workspace.example.test";
 test("adds the preview bypass to Nexi callbacks and status links only", () => {
   const urls = makeCheckoutCallbackUrls({ origin, bypassSecret: "synthetic" });
   expect(urls.notificationUrl("nexi")).toBe(
-    `${origin}/api/webhooks/nexi?x-vercel-protection-bypass=synthetic`
+    `${origin}/api/preview-payments/nexi?x-vercel-protection-bypass=synthetic`
   );
   expect(urls.notificationUrl("mock")).toBe(
-    `${origin}/api/webhooks/mock-payment`
+    `${origin}/api/preview-payments/mock-payment`
   );
   expect(
     urls.payReturnUrl("cs-CZ", "order-1", "nexi", "cancelled", "native-app")

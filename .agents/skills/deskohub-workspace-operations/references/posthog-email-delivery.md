@@ -46,8 +46,7 @@ message; transactional email stays on Resend. Delivery rules are in the `deskohu
 - PostHog's per-message status API (`queued`, `sent`, `failed`, `delivered`,
   `bounced`, `complained`) is the source of truth, and it keeps a message
   for 30 days. Engagement events only trigger a read.
-- `POST /api/webhooks/posthog` (`app/api/webhooks/posthog/route.ts`; `GET`
-  is a health check) verifies the Standard Webhooks headers (`webhook-id`,
+- `POST /webhooks/posthog` on `workspace-webhooks` verifies the Standard Webhooks headers (`webhook-id`,
   `webhook-timestamp`, `webhook-signature`; HMAC-SHA256, 5-minute timestamp
   tolerance) with `POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET` (the `whsec_` form
   is accepted). A bad or missing signature gets 401. An unset or unusable
@@ -91,7 +90,7 @@ and the sending domain's DNS.
    `$workflows_email_*` events carry `$email_to` and `$email_subject`; the
    owner accepted that on 2026-11-09.
 5. Destination: Data pipelines → + New → Destination → Webhook, URL
-   `https://workspace.deskohub.cz/api/webhooks/posthog`, method POST,
+   `https://webhooks.workspace.deskohub.cz/webhooks/posthog`, method POST,
    filtered to the `$workflows_email_*` events; the default body is fine,
    because the route ignores it. Set a signing secret (Standard Webhooks)
    and store it as `POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET`.

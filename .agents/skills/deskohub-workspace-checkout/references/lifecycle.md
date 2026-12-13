@@ -34,7 +34,7 @@ Paths are under `apps/deskohub-workspace/`.
 | Replacement occupancy exclusion (a supersedable current hold) | `features/reservation/backend/workspace-availability-loader.ts`, rule `features/reservation/backend/reservation-supersession.ts` |
 | Lookup keys | `features/checkout/backend/checkout/checkout-lookup-keys.server.ts` |
 | Status page | `features/checkout/backend/checkout/checkout-status.service.ts` |
-| Nexi webhook | `app/api/webhooks/nexi/route.ts`, `features/checkout/backend/payment/nexi-webhook.service.ts` |
+| Nexi webhook | `apps/deskohub-workspace-api/src/webhooks/payment-webhook-routes.ts`, `features/checkout/backend/payment/nexi-webhook.service.ts` |
 | Finalization from status and cleanup | `features/checkout/backend/payment/provider-payment-finalization.service.ts` |
 | Late payment | `features/checkout/backend/payment/late-payment-*.ts`, queue `app/api/queues/workspace/late-payment-recovery` |
 | Refund reconciliation | `features/checkout/backend/payment/payment-refund.service.ts`, scheduler route `apps/deskohub-workspace-api/src/payment-refunds-route.ts` |
@@ -44,7 +44,7 @@ Paths are under `apps/deskohub-workspace/`.
 | Discount-code and voucher claims (admission, redemption, readmission, release) inside payment, late-recovery, and cancellation transactions | `features/discounts/promotion-claims.ts` (`PromotionClaims`); see [pricing.md](pricing.md#payment) |
 | Referral invitation claims (first-booking admission, claim admission, first-paid check, redemption with attribution, readmission, release) and the referral lock step inside payment and late-recovery transactions | `features/referrals/referral-invitation-ledger.ts` (`ReferralInvitationLedger`); see the referrals skill |
 | Paid fulfillment | `features/checkout/backend/fulfillment/reservation-fulfillment.service.ts`, trigger adapter `paid-fulfillment-triggers.ts` for queue `app/api/queues/workspace/paid-fulfillment`; daily stalled-fulfillment sweep `apps/deskohub-workspace-api/src/paid-fulfillment-routes.ts` |
-| Email delivery webhook | `app/api/webhooks/resend/route.ts` composes the ingress `shared/backend/email/delivery-reports.ts` with the handlers `customerAccessDeliveryReports` (`features/checkout/backend/fulfillment/reservation-delivery-reports.ts`; `ReservationFulfillment.recordDelivery` applies) and `campaignDeliveryReports`. PostHog-sent campaign mail reports through `app/api/webhooks/posthog/route.ts` and the `posthog-email-deliveries` cron, which poll PostHog's status API into the same handlers (`deskohub-workspace-operations` skill, `references/posthog-email-delivery.md`) |
+| Email delivery webhook | `apps/deskohub-workspace-api/src/webhooks/email-webhook-routes.ts` composes the ingress `shared/backend/email/delivery-reports.ts` with the handlers `customerAccessDeliveryReports` (`features/checkout/backend/fulfillment/reservation-delivery-reports.ts`; `ReservationFulfillment.recordDelivery` applies) and `campaignDeliveryReports`. PostHog-sent campaign mail reports through `POST /webhooks/posthog` and the `posthog-email-deliveries` cron, which poll PostHog's status API into the same handlers (`deskohub-workspace-operations` skill, `references/posthog-email-delivery.md`) |
 
 Cloud Scheduler runs the cron schedules declared in `workspaceScheduleContracts` (`packages/workspace-infrastructure/src/contracts/schedule-contracts.ts`); `vercel.json` has no crons. Queue payloads are versionless; evolve their strict decoders directly and never add `schemaVersion`.
 
@@ -223,7 +223,7 @@ new attempt. Stale approvals return the buyer to private status.
 The mock payment page requires a session capability. Its database table holds
 the capability digest and the first approved or declined outcome, independently
 of the checkout attempt. The form redirects through the standard checkout
-return. `POST /api/webhooks/mock-payment` takes `eventId`, `paymentId`, and
+return. `POST /api/preview-payments/mock-payment` takes `eventId`, `paymentId`, and
 `token`. The webhook verifies the session's authoritative state before
 applying the shared payment lifecycle.
 

@@ -115,7 +115,7 @@ const { POST } = await import("./route");
 
 const notify = (body: string, signal?: AbortSignal) =>
   POST(
-    new Request("https://workspace.test/api/webhooks/nexi", {
+    new Request("https://workspace.test/api/preview-payments/nexi", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
@@ -145,7 +145,7 @@ beforeEach(() => {
   remoteNotifications.length = 0;
 });
 
-describe("POST /api/webhooks/nexi on the Workspace backend", () => {
+describe("POST /api/preview-payments/nexi on the Workspace backend", () => {
   test("publishes the backend's queue messages, analytics, and cache tags", async () => {
     reply = Effect.succeed({
       result: {

@@ -7,20 +7,10 @@ bucket, a cache, or logs. PostHog owns the schedule and the stored copy.
 
 ## Code
 
-Paths are relative to `apps/deskohub-workspace` unless they start with
-`packages/`.
-
-- Route: `app/api/analytics-warehouse/dotypos-customers/route.ts`.
-- HTTP mapping (contract error tags to status, `Retry-After`,
-  `WWW-Authenticate`): `features/analytics-warehouse/backend/dotypos-customer-source.ts`.
-- Transport switch: `features/analytics-warehouse/backend/dotypos-customer-source-transport.server.ts`.
-  `WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT` (`local`, the default, or `rpc`)
-  picks the in-process read or the Workspace API RPC
-  `AnalyticsWarehouse.dotyposCustomers`.
-- RPC contract and error tags: `packages/workspace-rpc/src/analytics-warehouse.ts`.
+- Cloud Run route: `apps/deskohub-workspace-api/src/webhooks/analytics-warehouse-route.ts`.
+- HTTP mapping: `packages/workspace-backend/src/features/analytics-warehouse/dotypos-customer-source-response.ts`.
 - Workflow, field allowlist, cursor, and failure classification:
   `packages/workspace-backend/src/features/analytics-warehouse/dotypos-customer-source.ts`.
-  Both transports run it.
 - Access gate: `packages/workspace-backend/src/features/analytics-warehouse/dotypos-customer-source-access.ts`.
 - Dotypos read: `DotyposService.listCustomerChanges` in
   `packages/dotypos/src/backend/service.ts`.
@@ -31,18 +21,8 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
 ## Access
 
 - `ANALYTICS_WAREHOUSE_SOURCE_TOKEN` (at least 32 characters) enables the
-  source. The host that checks it depends on
-  `WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT` in Vercel Production:
-  - `local`: the Vercel function checks it, so the value lives in the
-    Production Vercel environment only.
-  - `rpc`: the route forwards to the Cloud Run `workspace-api`, which checks
-    it. The value lives in Secret Manager secret
-    `workspace-analytics-warehouse-source-token` (project
-    `deskohub-workspace-production`). The deploy job binds it to the API
-    only after the `workspace-gcp-production` environment variable
-    `GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION` names a
-    version; without it the API answers 404.
-  Keep the same value in both places, so either transport serves PostHog.
+  source. The `workspace-webhooks` service checks the value bound from
+  Secret Manager in `deskohub-workspace-production`.
 - The source answers 404 without calling Dotypos unless the deployment stage
   (`WORKSPACE_DEPLOYMENT_STAGE`, else `VERCEL_ENV`) is `production` and the
   token is set. An unknown stage answers 503. Previews and development run unreviewed
@@ -50,7 +30,7 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
   must not open the source.
 - PostHog sends `Authorization: Bearer <token>`. The route compares digests in
   constant time and answers 401 with `WWW-Authenticate: Bearer` otherwise.
-- To provision the `rpc` copy, create the secret once
+- To provision the Cloud Run credential, create the secret once
   (`gcloud secrets create workspace-analytics-warehouse-source-token
   --project deskohub-workspace-production --replication-policy=automatic`),
   add the value as a version from stdin (`gcloud secrets versions add
@@ -59,13 +39,13 @@ Paths are relative to `apps/deskohub-workspace` unless they start with
   number with `gh variable set
   GCP_PRODUCTION_ANALYTICS_WAREHOUSE_SOURCE_TOKEN_VERSION --env
   workspace-gcp-production --body <version>` and run the production deploy.
-- To rotate the token, set the new value in Vercel Production, add it as a new
+- To rotate the token, add the new value as a
   Secret Manager version and pin that version, redeploy, then update the
   PostHog source.
 
 ## Contract
 
-`GET https://workspace.deskohub.cz/api/analytics-warehouse/dotypos-customers`
+`GET https://webhooks.workspace.deskohub.cz/analytics-warehouse/dotypos-customers`
 
 | Query | Meaning |
 | --- | --- |
@@ -322,7 +302,7 @@ over at the same pace and the budget still caps what it takes from bookings.
 
 In PostHog, open **Data pipelines → Sources → New source → Custom REST**:
 
-1. Base URL: `https://workspace.deskohub.cz`.
+1. Base URL: `https://webhooks.workspace.deskohub.cz`.
 2. Authentication: **Bearer token**, with the
    `ANALYTICS_WAREHOUSE_SOURCE_TOKEN` value. Enter it in PostHog directly;
    never paste it into chat, issues, or logs.
@@ -330,7 +310,7 @@ In PostHog, open **Data pipelines → Sources → New source → Custom REST**:
    `custom.dotypos_customers` and snake-cases the JSON keys into column names:
    the incremental cursor is `version_date`, and the deletion flag is
    `deleted`.
-   - Path `/api/analytics-warehouse/dotypos-customers`, method `GET`.
+   - Path `/analytics-warehouse/dotypos-customers`, method `GET`.
    - Records JSONPath `results`.
    - Primary key `id`.
    - Pagination: **Cursor in JSON body** with cursor JSONPath `next_cursor`

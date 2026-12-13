@@ -13,6 +13,7 @@ import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publis
 import { defineWebhookRoute } from "@/shared/backend/service-route";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { isParsedJson } from "@/shared/utils/parsed-json";
+import { previewPaymentsEnabled } from "../preview-payments.server";
 
 const processWebhookRequest = Effect.fn("processNexiWebhookRequest")(function* (
   request: Request
@@ -50,12 +51,7 @@ const processWebhookRequest = Effect.fn("processNexiWebhookRequest")(function* (
   return result;
 }, Effect.scoped);
 
-/**
- * POST /api/webhooks/nexi
- *
- * Receives Nexi payment notifications and verifies payment state server-side.
- */
-export const POST = defineWebhookRoute(
+const handleNexiWebhook = defineWebhookRoute(
   {
     operation: "nexiWebhook",
     failureMessage: "Nexi webhook processing failed",
@@ -74,15 +70,21 @@ export const POST = defineWebhookRoute(
     )
 );
 
+export const POST = async (request: Request) =>
+  previewPaymentsEnabled()
+    ? handleNexiWebhook(request)
+    : new Response(null, { status: 404 });
+
 /**
- * GET /api/webhooks/nexi
+ * GET /api/preview-payments/nexi
  *
  * Health check endpoint.
  */
 export async function GET() {
+  if (!previewPaymentsEnabled()) return new Response(null, { status: 404 });
   return NextResponse.json({
     status: "ok",
-    endpoint: "/api/webhooks/nexi",
+    endpoint: "/api/preview-payments/nexi",
     paymentProvider: (
       await runWorkspaceEffect("checkout.payment-provider-settings")(
         paymentProviderSettings
