@@ -3,6 +3,13 @@ export type CapabilityAdapter<Operations extends string, Handler> = {
   readonly [Operation in Operations]: Handler;
 };
 
+/** Only a customer in the signed-in UI can view or change a stored card. */
+export const savedCardHandoff = {
+  path: "/account/billing",
+  instruction:
+    "Sign in and open Payment methods in Billing if available. Add or remove cards there and check the result after returning from Nexi.",
+} as const;
+
 export const subscriptionOperations = [
   "start",
   "status",

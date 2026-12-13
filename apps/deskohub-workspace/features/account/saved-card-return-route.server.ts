@@ -182,8 +182,28 @@ const makeSavedCardRouteGet = (
               Effect.succeed(
                 markPrivateResponse(new NextResponse(null, { status: 404 }))
               ),
-            onSome: (route) =>
-              savedCardDestination(exit, route, {
+            onSome: (route) => {
+              // The browser may have no app session. Only the authenticated
+              // app can settle its enrollment through the customer API.
+              const target = new URL(request.url).searchParams.get(
+                "returnTarget"
+              );
+              if (
+                (target === "native-app" || target === "web-app") &&
+                /^dhcard[0-9a-f]{12}$/.test(route.orderId)
+              ) {
+                const destination =
+                  target === "native-app"
+                    ? new URL("deskohub://account/payment-methods")
+                    : publicUrl("/app/account/payment-methods", request.url);
+                destination.searchParams.set("enrollment", route.orderId);
+                if (exit === "cancel")
+                  destination.searchParams.set("cancelled", "1");
+                return Effect.succeed(
+                  markPrivateResponse(NextResponse.redirect(destination))
+                );
+              }
+              return savedCardDestination(exit, route, {
                 savedCards,
                 currentAccount,
               }).pipe(
@@ -192,7 +212,8 @@ const makeSavedCardRouteGet = (
                     NextResponse.redirect(publicUrl(path, request.url))
                   )
                 )
-              ),
+              );
+            },
           })
         )
       )

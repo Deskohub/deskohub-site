@@ -1,6 +1,7 @@
 import {
   CustomerAccountLinkRequired,
   CustomerFeatureUnavailable,
+  CustomerSavedPaymentMethodsUnavailable,
   CustomerServiceUnavailable,
   CustomerSessionRequired,
 } from "@deskohub/workspace-customer-api";
@@ -68,7 +69,11 @@ export const accountAccessApiFailure = (
  */
 export type CustomerApiFailure<E> =
   | CustomerAccountApiFailure
-  | WithheldFeatureAnswer<E>;
+  | WithheldFeatureAnswer<E>
+  | PossibleFailureAnswer<
+      Extract<E, CustomerSavedPaymentMethodsUnavailable>,
+      CustomerSavedPaymentMethodsUnavailable
+    >;
 
 /**
  * `Answer` when a failure of type `Failure` can occur, and nothing when it
@@ -108,6 +113,11 @@ const isFeatureWithheld = <E>(
 ): failure is Extract<E, AccountFeatureWithheldError> =>
   failure instanceof AccountFeatureWithheldError;
 
+const isSavedPaymentMethodsUnavailable = <E>(
+  failure: E
+): failure is Extract<E, CustomerSavedPaymentMethodsUnavailable> =>
+  failure instanceof CustomerSavedPaymentMethodsUnavailable;
+
 type FailureAnswer<E> = {
   readonly answer: CustomerApiFailure<E>;
   /** The fixed codes the failure's log carries; never a raw cause. */
@@ -115,6 +125,12 @@ type FailureAnswer<E> = {
 };
 
 const answerFailure = <E>(failure: E): FailureAnswer<E> => {
+  if (isSavedPaymentMethodsUnavailable(failure)) {
+    return {
+      answer: answerOccurredFailure(failure, failure),
+      codes: { feature: "saved_payment_methods" },
+    };
+  }
   if (failure instanceof CustomerAccountAccessError) {
     return {
       answer: accountAccessApiFailure(failure),
@@ -191,7 +207,8 @@ export const answerSessionApiFailure =
       Effect.catch((failure) => {
         const { answer, codes } = answerFailure(failure);
         const sessionAnswer: CustomerSessionApiFailure<E> =
-          answer instanceof CustomerAccountLinkRequired
+          answer instanceof CustomerAccountLinkRequired ||
+          answer instanceof CustomerSavedPaymentMethodsUnavailable
             ? new CustomerServiceUnavailable()
             : answer;
         return logFailedRequest(operation, sessionAnswer._tag, codes).pipe(

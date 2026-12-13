@@ -802,6 +802,24 @@ describe("cowork passes through agent transports", () => {
     expect(passOperations).toEqual([]);
   });
 
+  test("offers only a signed-in Billing link to customers with read access", async () => {
+    accessTokens.set("billing-reader", "reservations:read");
+    const call = (grant: string) =>
+      postRpc(
+        "tools/call",
+        { name: "open_billing", arguments: { locale: "en-US" } },
+        { authorization: `Bearer ${grant}` }
+      );
+    expect((await call("reservation-grant")).status).toBe(403);
+    const result = (await readJsonRpc(await call("billing-reader"))).result
+      .structuredContent;
+    expect(result).toEqual({
+      status: "customer_action_required",
+      customer_url: expect.stringMatching(/\/en-US\/account\/billing$/),
+      instruction: expect.stringContaining("Sign in"),
+    });
+  });
+
   test("limits subscription reads to the grant and leaves cancellation with the customer when enrollment closes", async () => {
     const call = (operation: string, grant: string) =>
       postRpc(
@@ -1403,6 +1421,7 @@ describe("customer MCP route", () => {
       "get_reservation_status",
       "list_my_reservations",
       "open_subscription",
+      "open_billing",
       "open_account_action",
       "open_reservation_action",
       "open_booking_action",
@@ -1424,6 +1443,7 @@ describe("customer MCP route", () => {
       get_reservation_status: "signed-in",
       list_my_reservations: "signed-in",
       open_subscription: "signed-in",
+      open_billing: "signed-in",
       open_account_action: "public",
       open_reservation_action: "signed-in",
       open_booking_action: "signed-in",
@@ -2714,6 +2734,7 @@ describe("customer MCP route per client", () => {
         ? []
         : [
             "open_subscription",
+            "open_billing",
             "open_account_action",
             "open_reservation_action",
             "open_booking_action",
@@ -2826,6 +2847,7 @@ describe("customer MCP route per client", () => {
       "get_reservation_status",
       "list_my_reservations",
       "open_subscription",
+      "open_billing",
       "open_account_action",
       "open_reservation_action",
       "open_booking_action",
@@ -2844,6 +2866,7 @@ describe("customer MCP route per client", () => {
       ],
       list_my_reservations: [{ type: "oauth2", scopes: ["reservations:read"] }],
       open_subscription: [{ type: "oauth2", scopes: ["passes:manage"] }],
+      open_billing: [{ type: "oauth2", scopes: ["reservations:read"] }],
       open_account_action: [{ type: "noauth" }],
       open_reservation_action: [
         { type: "oauth2", scopes: ["reservations:read"] },
@@ -2883,7 +2906,7 @@ describe("customer MCP route per client", () => {
     ["ChatGPT", "openai-mcp", {}, 8],
     // Claude Code through Anthropic's gateway shares the Claude apps'
     // User-Agent but names itself.
-    ["Claude Code", "claude-code", claudeApp, 12],
+    ["Claude Code", "claude-code", claudeApp, 13],
   ])(
     "identifies %s by the clientInfo a 2026-era request carries",
     async (_, name, headers, count) => {

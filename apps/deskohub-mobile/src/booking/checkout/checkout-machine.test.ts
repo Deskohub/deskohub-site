@@ -636,6 +636,55 @@ describe("review", () => {
     ).toBe(true);
   });
 
+  test("pay submits the saved-card choice on a payable reservation", () => {
+    const selected = run(
+      consented().state,
+      CheckoutEvent.SavedCardSelected({ savedCardId: "contract-saved-1" })
+    );
+    const result = paid(selected.state);
+    expect(commandOf(result, "SubmitCheckout").request.savedCardId).toBe(
+      "contract-saved-1"
+    );
+  });
+
+  test("an unsettled saved-card payment retries with the same selected card", () => {
+    const selected = run(
+      consented().state,
+      CheckoutEvent.SavedCardSelected({ savedCardId: "contract-saved-1" })
+    );
+    const sent = paid(selected.state);
+    const first = commandOf(sent, "SubmitCheckout");
+    const lost = run(
+      sent.state,
+      failed(first.operationId, BookingProblem.Unconfirmed())
+    );
+    const retried = run(lost.state, CheckoutEvent.Retry());
+    expect(commandOf(retried, "SubmitCheckout").request).toEqual(first.request);
+  });
+
+  test("clearing the saved-card choice uses ordinary card payment", () => {
+    const selected = run(
+      consented().state,
+      CheckoutEvent.SavedCardSelected({ savedCardId: "contract-saved-1" }),
+      CheckoutEvent.SavedCardSelected({ savedCardId: undefined })
+    );
+    const result = paid(selected.state);
+    expect(commandOf(result, "SubmitCheckout").request).not.toHaveProperty(
+      "savedCardId"
+    );
+  });
+
+  test("a free reservation never submits a saved-card ID", () => {
+    const selected = run(
+      consented(checkout({ summary: summary(0) })).state,
+      CheckoutEvent.SavedCardSelected({ savedCardId: "contract-saved-1" })
+    );
+    const result = paid(selected.state);
+    expect(commandOf(result, "SubmitCheckout").request).not.toHaveProperty(
+      "savedCardId"
+    );
+  });
+
   test("opens payment with an app return URL when the status URL is on the site", () => {
     const paying = paid(consented().state);
     const result = run(

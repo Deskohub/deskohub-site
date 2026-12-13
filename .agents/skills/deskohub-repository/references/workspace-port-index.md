@@ -52,6 +52,10 @@ Grouped by the prefix in [WorkspaceRpcs.requests](../../../../packages/workspace
 | Operation | Method and route | App reference |
 | --- | --- | --- |
 | `account.getAccount` | `GET /api/customer/account` | [`customer-data-runtime.ts`](../../../../apps/deskohub-mobile/src/customer-api/customer-data-runtime.ts) |
+| `account.getSavedCards` | `GET /api/customer/account/saved-cards` | [`saved-cards.ts`](../../../../apps/deskohub-mobile/src/customer-api/saved-cards.ts) |
+| `account.startSavedCardEnrollment` | `POST /api/customer/account/saved-cards/enrollments` | [`saved-cards.ts`](../../../../apps/deskohub-mobile/src/customer-api/saved-cards.ts) |
+| `account.verifySavedCardEnrollment` | `POST /api/customer/account/saved-cards/enrollments/verify` | [`saved-cards.ts`](../../../../apps/deskohub-mobile/src/customer-api/saved-cards.ts) |
+| `account.removeSavedCard` | `POST /api/customer/account/saved-cards/remove` | [`saved-cards.ts`](../../../../apps/deskohub-mobile/src/customer-api/saved-cards.ts) |
 | `account.updateProfile` | `PUT /api/customer/account/profile` | [`profile-save.ts`](../../../../apps/deskohub-mobile/src/account/profile/profile-save.ts) |
 | `account.updateLocale` | `PUT /api/customer/account/locale` | [`language-save.ts`](../../../../apps/deskohub-mobile/src/account/language/language-save.ts) |
 | `account.completeProfile` | `POST /api/customer/account/profile` | [`profile-save.ts`](../../../../apps/deskohub-mobile/src/account/profile/profile-save.ts) |
@@ -135,6 +139,7 @@ Read the [remote catalog](../../../../packages/workspace-backend/src/features/ag
 | `open_account_action` | Public navigation only. Returns a localized static link and instructions for public resources and account settings. No session data | Public read registration |
 | `open_booking_action`, `open_reservation_action` | Scoped navigation with `reservations:create` or `reservations:read` respectively. The website checks ownership and requires confirmation | No registration |
 | `open_pass_action` | Pass management grant, pass availability and checkout-capable clients. Returns guidance without accepting invitations, spending entries or charging a card | No registration |
+| `open_billing` | Signed-in link to Billing on clients that admit checkout. No card data or payment authority. | No registration |
 | `open_subscription` | Scoped status read and customer handoffs. Requires a client that admits checkout. Only enrollment requires both sales gates. Handoffs report `customer_action_required` | No registration |
 | `list_passes`, `show_pass_access`, `start_pass_purchase` | Pass gate and grants. Purchase excluded for ChatGPT | Signed-in browser pass tools, conditional on the pass catalog |
 
@@ -146,7 +151,7 @@ Use `dhw customer --help` and `dhw customer <group> --help` to discover the same
 
 [Discovery](../../../../apps/dhw/src/discovery.command.ts) calls the public MCP endpoint with `customer offerings`, `customer availability` and `customer quote`. Use `--schema` for the argument contract and `--input` for a JSON object.
 
-[Subscription commands](../../../../apps/dhw/src/customer.command.ts) return a browser handoff for `customer subscriptions start`, `customer subscriptions status`, `customer subscriptions cancel-renewal` and `customer subscriptions change-card`. None use the staff session or report a successful change.
+`dhw customer billing` links to the signed-in Billing page. `dhw customer checkout <space>` starts a browser handoff for a reservation, and `dhw customer checkout status` opens reservation history. [Subscription commands](../../../../apps/dhw/src/customer.command.ts) return a browser handoff for `customer subscriptions start`, `customer subscriptions status`, `customer subscriptions cancel-renewal` and `customer subscriptions change-card`. None use the staff session or report a successful change.
 
 ## Staff operations, MCP and CLI
 

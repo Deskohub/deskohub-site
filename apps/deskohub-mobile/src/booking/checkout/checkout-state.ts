@@ -221,6 +221,8 @@ interface ReviewFields {
   readonly flow: CheckoutFlow;
   readonly kind: ReviewKind;
   readonly checkout: HeldCheckout;
+  /** Selected Nexi contract ID, kept through the held checkout's mutations. */
+  readonly savedCardId?: string;
   /**
    * The total shown before the price changed, while a price review waits;
    * none when the review opened on a changed price (the quote's total was
@@ -316,6 +318,8 @@ export type CheckoutEvent = Data.TaggedEnum<{
   ClearCode: Record<never, never>;
   AcceptPrice: Record<never, never>;
   ToggleConsent: { readonly accepted: boolean };
+  /** Select the account's card for this payable reservation. */
+  SavedCardSelected: { readonly savedCardId: string | undefined };
   Pay: Record<never, never>;
   Retry: Record<never, never>;
   ReloadLegalDocuments: Record<never, never>;

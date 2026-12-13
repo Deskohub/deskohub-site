@@ -7,7 +7,10 @@ import {
 } from "../customer-api.service";
 import type { CustomerDataServices } from "../customer-data-runtime";
 import { deviceCapabilitiesLayer } from "../device-capabilities-layer";
-import type { SampleAccountKind } from "../sample-data-mode";
+import {
+  resolveSampleFeatureFlags,
+  type SampleAccountKind,
+} from "../sample-data-mode";
 import { fakeCustomerApiLayer } from "./fake-customer-data";
 import {
   FakeWorkspace,
@@ -39,6 +42,15 @@ export const sampleCustomerDataLayer = (
   configure?: (workspace: FakeWorkspace) => void
 ): Layer.Layer<CustomerDataServices> => {
   const workspace = withSampleHistory(FakeWorkspace.forKind(kind), history);
+  if (
+    kind === "linked" &&
+    resolveSampleFeatureFlags({
+      mode: { enabled: true, kind },
+      flags: process.env.EXPO_PUBLIC_ACCOUNT_SAMPLE_FLAGS,
+    }).has("saved_payment_methods")
+  ) {
+    workspace.savedCards = { enabled: true, cards: [] };
+  }
   configure?.(workspace);
   for (const [endpoint, outcome] of sampleRequestOutcomes(
     process.env.EXPO_PUBLIC_ACCOUNT_SAMPLE_OUTCOMES

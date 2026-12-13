@@ -37,6 +37,8 @@ import {
   CustomerReservationNotFound,
   type CustomerReservationOrderId,
   type CustomerReservationsApi,
+  type CustomerSavedCards,
+  CustomerSavedPaymentMethodsUnavailable,
   CustomerServiceUnavailable,
   CustomerSessionAuthentication,
   CustomerSessionRequired,
@@ -78,6 +80,7 @@ import {
   fakeBookingGroup,
   fakeTeamTableGroup,
 } from "../../booking/testing/fake-booking-api";
+import { issueFakePaymentPage } from "../../booking/testing/fake-payment-gateway";
 import {
   type FakeWorkspaceData,
   type SampleAccountKind,
@@ -175,6 +178,7 @@ export class FakeWorkspace {
    * How the next deletion request ends. Only `deleted` deletes the account
    * and ends the session.
    */
+  savedCards: CustomerSavedCards = { enabled: false, cards: [] };
   deletionOutcome: CustomerAccountDeletionResult["status"] = "deleted";
   /** Endpoint names in the order requests reached them. */
   readonly calls: EndpointName[] = [];
@@ -543,11 +547,58 @@ const serverLayer = (workspace: FakeWorkspace) => {
       workspace.data = change(workspace.data);
     });
 
+  const savedCardsUnavailable = () =>
+    Effect.fail(new CustomerSavedPaymentMethodsUnavailable());
+
   const account = HttpApiBuilder.group(
     WorkspaceCustomerApi,
     "account",
     (handlers) =>
       handlers
+        .handle("getSavedCards", () => Effect.sync(() => workspace.savedCards))
+        .handle("startSavedCardEnrollment", () =>
+          workspace.savedCards.enabled
+            ? Effect.succeed({
+                orderId: "dhcard123456789abc",
+                hostedPage: issueFakePaymentPage(
+                  "dhcard123456789abc",
+                  () => undefined
+                ),
+              })
+            : savedCardsUnavailable()
+        )
+        .handle("verifySavedCardEnrollment", ({ payload }) =>
+          Effect.sync(() => {
+            if (payload.orderId !== "dhcard123456789abc")
+              return { status: "not_found" as const };
+            if (payload.cancelled) return { status: "cancelled" as const };
+            const card = {
+              contractId: "dh123456789abc",
+              circuit: "VISA",
+              suffix: "1234",
+            };
+            const { cards } = workspace.savedCards;
+            if (!cards.some((item) => item.contractId === card.contractId))
+              workspace.savedCards = {
+                ...workspace.savedCards,
+                cards: [...cards, card],
+              };
+            return { status: "confirmed" as const };
+          })
+        )
+        .handle("removeSavedCard", ({ payload }) =>
+          workspace.savedCards.enabled
+            ? Effect.sync(() => {
+                workspace.savedCards = {
+                  enabled: true,
+                  cards: workspace.savedCards.cards.filter(
+                    (card) => card.contractId !== payload.contractId
+                  ),
+                };
+                return { status: "removed" as const };
+              })
+            : savedCardsUnavailable()
+        )
         .handle("getAccount", () =>
           Effect.sync(() => accountView(workspace.data))
         )

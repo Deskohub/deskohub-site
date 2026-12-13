@@ -8,13 +8,6 @@ import {
   accountIndexModel,
 } from "./account-gating";
 
-/**
- * Workspace evaluates this key on the server for web checkout and Billing.
- * The mobile row remains off while PostHog omits it from client evaluations.
- * The screen reads it; the model only takes `AccountRelease`.
- */
-export const paymentMethodsFeatureFlag = "saved_payment_methods";
-
 /** Initials for an account without a photo, from the saved name. */
 export const initialsOf = (profile: CustomerProfile) =>
   [profile.firstName, profile.lastName ?? ""]

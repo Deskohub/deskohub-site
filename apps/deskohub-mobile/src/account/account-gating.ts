@@ -34,8 +34,7 @@ export type AccountScreenSection = AccountSection;
 export type AccountDetailSection = Exclude<AccountScreenSection, "complete">;
 
 /**
- * Where each section's row on the Account tab leads. Payment methods opens
- * a browser handoff that is itself protected by the same release flag.
+ * Where each section's row on the Account tab leads.
  */
 export const accountSectionHref = {
   referrals: "/account/referrals",
@@ -89,7 +88,7 @@ const noticeOf = (account: CustomerAccountState): AccountNotice | undefined =>
  * reads each release, so the model never sees a feature flag.
  */
 export interface AccountRelease {
-  /** Saved payment methods (issue #412); off until that feature ships. */
+  /** Saved payment methods evaluated by the customer API. */
   readonly paymentMethods: boolean;
   readonly passes?: { readonly activeCount: number | undefined };
 }

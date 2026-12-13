@@ -6,7 +6,7 @@ import type { DangerZoneScreen } from "./danger/danger-zone-screen";
 import type { InvoicesScreen } from "./invoices/invoices-screen";
 import type { LanguageScreen } from "./language/language-screen";
 import type { LegalScreen } from "./legal/legal-screen";
-import type { PaymentMethodsHandoffScreen } from "./payment-methods-handoff";
+import type { PaymentMethodsScreen } from "./payment-methods/payment-methods-screen";
 import type { ProfileScreen } from "./profile/profile-screen";
 import type { ReferralsScreen } from "./referrals/referrals-screen";
 import type { SecurityScreen } from "./security/security-screen";
@@ -14,8 +14,7 @@ import type { SignOutButton } from "./sign-out-button";
 
 /**
  * Expo screens and visible controls that implement each account action.
- * Native and PWA share these bindings; browser-only card handling and invoice
- * export continue on the authenticated Workspace website through handoffs.
+ * Native and PWA share these bindings; invoice export continues on the authenticated Workspace website.
  */
 export type AccountBindings = {
   session: {
@@ -45,9 +44,9 @@ export type AccountBindings = {
     disconnect: typeof AssistantsScreen;
   };
   paymentMethods: {
-    list: typeof PaymentMethodsHandoffScreen;
-    startEnrollment: typeof PaymentMethodsHandoffScreen;
-    remove: typeof PaymentMethodsHandoffScreen;
+    list: typeof PaymentMethodsScreen;
+    startEnrollment: typeof PaymentMethodsScreen;
+    remove: typeof PaymentMethodsScreen;
   };
   invoices: {
     list: typeof InvoicesScreen;

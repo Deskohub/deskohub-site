@@ -1,5 +1,5 @@
-import { PaymentMethodsHandoffScreen } from "../../../../src/account/payment-methods-handoff";
+import { PaymentMethodsScreen } from "../../../../src/account/payment-methods/payment-methods-screen";
 
 export default function PaymentMethodsRoute() {
-  return <PaymentMethodsHandoffScreen />;
+  return <PaymentMethodsScreen />;
 }

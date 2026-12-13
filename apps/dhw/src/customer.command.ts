@@ -5,6 +5,7 @@ import {
   passHandoffs,
   publicHandoffs,
   type SubscriptionAdapter,
+  savedCardHandoff,
   subscriptionHandoffs,
 } from "@deskohub/workspace-ports";
 import { Console, Effect, String as Strings } from "effect";
@@ -36,6 +37,28 @@ const handoffCommand = (
     )
   ).pipe(Command.withDescription(instruction));
 
+const billing = handoffCommand("billing", savedCardHandoff);
+
+const checkout = Command.make("checkout").pipe(
+  Command.withDescription(
+    "Pay for a reservation or check the result on the signed-in website"
+  ),
+  Command.withSubcommands([
+    ...(["cowork", "meeting-room", "office", "table"] as const).map((space) =>
+      handoffCommand(space, {
+        path: `/reservation/${space}`,
+        instruction:
+          "Sign in, choose the reservation and review the total and terms. Select a saved card if offered and complete payment. Check customer checkout status before repeating an uncertain payment.",
+      })
+    ),
+    handoffCommand("status", {
+      path: "/account/reservations",
+      instruction:
+        "Sign in and open the reservation to check payment status. Continue payment only if offered.",
+    }),
+  ])
+);
+
 const subscriptions = {
   start: handoffCommand("start", subscriptionHandoffs.start),
   status: handoffCommand("status", subscriptionHandoffs.status),
@@ -64,12 +87,14 @@ function registerCustomer<
   >,
 >(groups: Groups) {
   const commands = Object.entries(groups).map(([capability, operations]) =>
-    Command.make(Strings.kebabCase(capability)).pipe(
-      Command.withDescription(
-        `Continue ${Strings.kebabCase(capability)} actions on the Workspace website`
-      ),
-      Command.withSubcommands(Object.values(operations))
-    )
+    (capability === "billing"
+      ? billing
+      : Command.make(Strings.kebabCase(capability)).pipe(
+          Command.withDescription(
+            `Continue ${Strings.kebabCase(capability)} actions on the Workspace website`
+          )
+        )
+    ).pipe(Command.withSubcommands(Object.values(operations)))
   );
   const registered = {
     discovery: {
@@ -77,6 +102,7 @@ function registerCustomer<
       commands: Object.values(discoveryCommands),
     },
     groups: { bindings: groups, commands },
+    checkout: { commands: [checkout] },
   };
   type Subcommand =
     (typeof registered)[keyof typeof registered]["commands"][number];
@@ -85,7 +111,7 @@ function registerCustomer<
     commands: [
       Command.make("customer").pipe(
         Command.withDescription(
-          "Browse Workspace and continue customer actions without using staff credentials"
+          "Browse Workspace, start checkout, open Billing and manage subscriptions without staff credentials"
         ),
         Command.withSubcommands(
           Object.values(registered).flatMap<Subcommand>(

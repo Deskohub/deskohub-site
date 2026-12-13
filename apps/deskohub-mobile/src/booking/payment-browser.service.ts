@@ -21,7 +21,8 @@ interface IPaymentBrowser {
    */
   readonly open: (
     paymentUrl: string,
-    returnUrl: string
+    returnUrl: string,
+    cancelUrl?: string
   ) => Effect.Effect<PaymentBrowserResult, PaymentBrowserUnavailable>;
 }
 
@@ -42,11 +43,17 @@ export class PaymentBrowser extends Context.Service<
 >()("deskohub-mobile/PaymentBrowser") {
   static fromAuthSession = (openAuthSession: AuthSessionSource) =>
     Layer.succeed(this, {
-      open: (paymentUrl, returnUrl) =>
+      open: (paymentUrl, returnUrl, cancelUrl) =>
         Effect.tryPromise({
           try: () => openAuthSession(paymentUrl, returnUrl),
           catch: (cause) => new PaymentBrowserUnavailable({ cause }),
-        }).pipe(Effect.flatMap(authSessionResult)),
+        }).pipe(
+          Effect.flatMap((result) =>
+            cancelUrl && result.type === "success" && result.url === cancelUrl
+              ? Effect.succeed("dismissed" as const)
+              : authSessionResult(result)
+          )
+        ),
     });
 
   static fromLocation = (location: PaymentLocation) =>

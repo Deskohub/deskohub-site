@@ -4,6 +4,7 @@ import {
 } from "@deskohub/workspace-backend/features/customer-api/customer-account-layers";
 import { Layer } from "effect";
 import { AccountDataExportService } from "@/features/account/backend/account-data-export.service";
+import { SavedPaymentMethodsReleaseGateForRun } from "@/features/account/backend/account-release-gates-run";
 import {
   liveAccountServiceLayers,
   runAccountReleaseLayers,
@@ -14,6 +15,7 @@ import { avatarUploadsDirectly } from "@/features/account/backend/avatar-transpo
 import { CompanyLookupService } from "@/features/account/backend/company-lookup.service";
 import { CustomerInvoiceService } from "@/features/account/backend/customer-invoice.service";
 import { CustomerLocalePreference } from "@/features/account/backend/customer-locale-preference.service";
+import { SavedCardService } from "@/features/account/backend/saved-card.service";
 import { AccountRoleGrants } from "@/features/administrators/backend/account-role-grants.service";
 import { AnalyticsConsentLedger } from "@/features/legal/backend/analytics-consent-ledger";
 import { MarketingConsentLedger } from "@/features/legal/backend/marketing-consent-ledger";
@@ -36,6 +38,7 @@ export class CustomerAccountLayers extends Layers {
   static Live = Layer.succeed(Layers, {
     services: {
       ...liveAccountServiceLayers,
+      savedCards: SavedCardService.Live,
       marketingPreferences: MarketingPreferences.AccountScoped,
       consentLedger: MarketingConsentLedger.Live,
       roleGrants: AccountRoleGrants.Live,
@@ -48,6 +51,7 @@ export class CustomerAccountLayers extends Layers {
       companyLookup: CompanyLookupService.ForCurrentAccount,
     },
     releases: runAccountReleaseLayers,
+    savedPaymentMethodsRelease: SavedPaymentMethodsReleaseGateForRun,
     host: websiteAccountHost,
   });
 }

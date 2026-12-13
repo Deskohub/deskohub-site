@@ -77,6 +77,340 @@
         "description": "Returns the signed-in customer's account state: profile, billing details and what the account still needs before booking."
       }
     },
+    "/api/customer/account/saved-cards": {
+      "get": {
+        "tags": ["account"],
+        "operationId": "account.getSavedCards",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "CustomerSavedCards",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavedCards"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CustomerAccountLinkRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountLinkRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Lists the signed-in customer's saved cards when the feature is released."
+      }
+    },
+    "/api/customer/account/saved-cards/enrollments": {
+      "post": {
+        "tags": ["account"],
+        "operationId": "account.startSavedCardEnrollment",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "CustomerSavedCardEnrollment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavedCardEnrollment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CustomerSavedPaymentMethodsUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavedPaymentMethodsUnavailableEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CustomerAccountLinkRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountLinkRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Starts a zero-amount hosted verification to save a card for the signed-in customer.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSavedCardEnrollment"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/customer/account/saved-cards/enrollments/verify": {
+      "post": {
+        "tags": ["account"],
+        "operationId": "account.verifySavedCardEnrollment",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "CustomerSavedCardEnrollmentVerification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavedCardEnrollmentVerification"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CustomerAccountLinkRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountLinkRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Checks the signed-in customer's card enrollment after the hosted page returns.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifySavedCardEnrollment"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/customer/account/saved-cards/remove": {
+      "post": {
+        "tags": ["account"],
+        "operationId": "account.removeSavedCard",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "CustomerSavedCardRemoval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavedCardRemoval"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "CustomerSessionRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSessionRequiredEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CustomerRequestRejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRequestRejectedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "CustomerSavedPaymentMethodsUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSavedPaymentMethodsUnavailableEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CustomerAccountLinkRequired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerAccountLinkRequiredEncoded"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "CustomerRateLimited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRateLimitedEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CustomerServiceUnavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerServiceUnavailableEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Removes one of the signed-in customer's saved cards.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveSavedCard"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/customer/account/profile": {
       "put": {
         "tags": ["account"],
@@ -9048,6 +9382,9 @@
             "type": "string",
             "minLength": 1
           },
+          "savedCardId": {
+            "$ref": "#/components/schemas/CustomerSavedCardId"
+          },
           "legalConsent": {
             "type": "boolean"
           },
@@ -9081,6 +9418,9 @@
           "acceptedLegalDocuments"
         ],
         "additionalProperties": false
+      },
+      "CustomerSavedCardId": {
+        "type": "string"
       },
       "AcceptCustomerCheckoutPriceChange": {
         "type": "object",
@@ -12106,6 +12446,124 @@
           }
         },
         "required": ["firstName"],
+        "additionalProperties": false
+      },
+      "CustomerSavedPaymentMethodsUnavailableEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["CustomerSavedPaymentMethodsUnavailable"]
+          }
+        },
+        "required": ["_tag"],
+        "additionalProperties": false
+      },
+      "CustomerSavedCardRemoval": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["removed"]
+          }
+        },
+        "required": ["status"],
+        "additionalProperties": false
+      },
+      "RemoveSavedCard": {
+        "type": "object",
+        "properties": {
+          "contractId": {
+            "$ref": "#/components/schemas/CustomerSavedCardId"
+          }
+        },
+        "required": ["contractId"],
+        "additionalProperties": false
+      },
+      "CustomerSavedCardEnrollmentVerification": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/CustomerSavedCardEnrollmentStatus"
+          }
+        },
+        "required": ["status"],
+        "additionalProperties": false
+      },
+      "CustomerSavedCardEnrollmentStatus": {
+        "type": "string",
+        "enum": ["confirmed", "pending", "cancelled", "failed", "not_found"]
+      },
+      "VerifySavedCardEnrollment": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "string"
+          },
+          "cancelled": {
+            "type": "boolean"
+          }
+        },
+        "required": ["orderId"],
+        "additionalProperties": false
+      },
+      "CustomerSavedCardEnrollment": {
+        "type": "object",
+        "properties": {
+          "hostedPage": {
+            "type": "string"
+          },
+          "orderId": {
+            "type": "string"
+          }
+        },
+        "required": ["hostedPage", "orderId"],
+        "additionalProperties": false
+      },
+      "StartSavedCardEnrollment": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "$ref": "#/components/schemas/CustomerLocale"
+          },
+          "returnTarget": {
+            "type": "string",
+            "enum": ["native-app", "web-app"]
+          }
+        },
+        "required": ["locale", "returnTarget"],
+        "additionalProperties": false
+      },
+      "CustomerSavedCards": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerSavedCard"
+            }
+          }
+        },
+        "required": ["enabled", "cards"],
+        "additionalProperties": false
+      },
+      "CustomerSavedCard": {
+        "type": "object",
+        "properties": {
+          "contractId": {
+            "$ref": "#/components/schemas/CustomerSavedCardId"
+          },
+          "circuit": {
+            "type": "string"
+          },
+          "suffix": {
+            "type": "string"
+          }
+        },
+        "required": ["contractId"],
         "additionalProperties": false
       },
       "CustomerAccountState": {

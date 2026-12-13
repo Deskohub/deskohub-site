@@ -3,6 +3,11 @@
  * Local Server Actions remain in the website binding and have no RPC tag.
  */
 export type AccountJourneys = {
+  "customer.paymentMethods.list": "account.getSavedCards";
+  "customer.paymentMethods.startEnrollment":
+    | "account.startSavedCardEnrollment"
+    | "account.verifySavedCardEnrollment";
+  "customer.paymentMethods.remove": "account.removeSavedCard";
   "customer.session.read": "auth.getSession";
   "customer.session.signOut": "auth.signOut";
   "customer.profile.read": "Account.customerLink" | "account.getAccount";

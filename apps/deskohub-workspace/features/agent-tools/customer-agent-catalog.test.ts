@@ -57,6 +57,7 @@ describe("customerAgentCatalog", () => {
           ? []
           : [
               "open_subscription",
+              "open_billing",
               "open_account_action",
               "open_reservation_action",
               "open_booking_action",

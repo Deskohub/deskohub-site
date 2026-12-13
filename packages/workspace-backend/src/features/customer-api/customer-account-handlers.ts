@@ -1,3 +1,4 @@
+import { NexiContractIdSchema, NexiOrderIdSchema } from "@deskohub/nexi";
 import {
   type AccountPasskey,
   CurrentCustomerSession,
@@ -8,12 +9,16 @@ import {
   type CustomerAnalyticsPreferenceSaved,
   CustomerDataExportUnavailable,
   CustomerMarketingPreferencesRejected,
+  CustomerSavedPaymentMethodsUnavailable,
   CustomerServiceUnavailable,
   type CustomerSession,
   CustomerSessionRequired,
   customerReferralCodeHeader,
   profileCompletionSaveOf,
   profileUpdateSaveOf,
+  type RemoveSavedCard as RemoveSavedCardInput,
+  type StartSavedCardEnrollment as StartSavedCardEnrollmentInput,
+  type VerifySavedCardEnrollment as VerifySavedCardEnrollmentInput,
   WorkspaceCustomerApi,
 } from "@deskohub/workspace-customer-api";
 import { CustomerAccountAccessError } from "@deskohub/workspace-domain/features/account/customer-account";
@@ -32,8 +37,10 @@ import { Effect, Layer, Match, Option } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { providePerRequest } from "../../shared/backend/provide-per-request";
+import { runToCompletion } from "../../shared/backend/run-to-completion";
 import { currentRequestHeaders } from "../../shared/backend/workspace-request-context";
 import { AccountDataExportService } from "../account/backend/account-data-export.service";
+import { SavedPaymentMethodsReleaseGate } from "../account/backend/account-release-gates";
 import { makeAccountStateLoaders } from "../account/backend/account-state";
 import { accountStateCapabilitiesForRun } from "../account/backend/account-state-capabilities";
 import { CustomerAgentConnections } from "../account/backend/auth/customer-agent-connections.service";
@@ -51,6 +58,11 @@ import {
   completeCurrentCustomerProfile,
   updateCurrentCustomerProfile,
 } from "../account/backend/customer-profile-saving";
+import {
+  linkedAccountFailure,
+  peekLinkedCustomerAccount,
+} from "../account/backend/linked-customer-account";
+import { SavedCardService } from "../account/backend/saved-card/saved-card.service";
 import { acknowledgeCurrentSignupReferral } from "../account/backend/signup-referral";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import type {
@@ -87,7 +99,8 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
   WorkspaceCustomerApi,
   "account",
   Effect.fn(function* (handlers) {
-    const { services, releases, host } = yield* CustomerAccountLayers;
+    const { services, releases, host, savedPaymentMethodsRelease } =
+      yield* CustomerAccountLayers;
     // The referral overview, its links at this deployment's origin.
     const referralOverview = (summary: ReferralAccountSummary) =>
       Effect.map(host.callbackOrigin, (origin) =>
@@ -109,6 +122,17 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
       Layer.provide(authentication)
     );
     const profile = services.profile.pipe(Layer.provide(authentication));
+    const savedCardSessionServices = Layer.mergeAll(
+      authentication,
+      currentAccount
+    );
+    const savedCardReleaseServices = Layer.merge(
+      savedCardSessionServices,
+      savedPaymentMethodsRelease
+    );
+    const savedCardOperationServices = services.savedCards.pipe(
+      Layer.provideMerge(savedCardReleaseServices)
+    );
 
     /**
      * What a profile save reads: the session, its account's Dotypos
@@ -151,6 +175,77 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
       services.analyticsConsentLedger
     );
 
+    const getSavedCards = Effect.fn("customerApi.getSavedCards")(function* () {
+      const enabled = yield* SavedPaymentMethodsReleaseGate.isOpen;
+      if (!enabled) return { enabled: false, cards: [] };
+      const current = yield* CurrentCustomerAccount;
+      const standing = yield* current.peek;
+      if (
+        standing.kind === "unlinked" ||
+        standing.kind === "review" ||
+        standing.kind === "deletion-pending"
+      ) {
+        return { enabled: false, cards: [] };
+      }
+      if (standing.kind === "unavailable") {
+        return yield* Effect.fail(standing.failure);
+      }
+      if (standing.kind !== "linked") {
+        return yield* Effect.fail(linkedAccountFailure(standing));
+      }
+      const cards = yield* Effect.gen(function* () {
+        const saved = yield* SavedCardService;
+        return yield* runToCompletion(
+          saved.listCards(standing.account.accountId)
+        );
+      }).pipe(Effect.provide(services.savedCards));
+      return { enabled: true, cards };
+    });
+
+    const startSavedCardEnrollment = Effect.fn(
+      "customerApi.startSavedCardEnrollment"
+    )(function* (payload: StartSavedCardEnrollmentInput) {
+      if (!(yield* SavedPaymentMethodsReleaseGate.isOpen)) {
+        return yield* Effect.fail(new CustomerSavedPaymentMethodsUnavailable());
+      }
+      const linked = yield* peekLinkedCustomerAccount;
+      return yield* Effect.flatMap(SavedCardService, (saved) =>
+        saved.startEnrollment(
+          linked.accountId,
+          payload.locale,
+          undefined,
+          payload.returnTarget
+        )
+      );
+    });
+
+    const verifySavedCardEnrollment = Effect.fn(
+      "customerApi.verifySavedCardEnrollment"
+    )(function* (payload: VerifySavedCardEnrollmentInput) {
+      const linked = yield* peekLinkedCustomerAccount;
+      const saved = yield* SavedCardService;
+      const orderId = NexiOrderIdSchema.make(payload.orderId);
+      const status = yield* payload.cancelled
+        ? saved.cancelEnrollment(linked.accountId, orderId)
+        : saved.verifyEnrollment(linked.accountId, orderId);
+      return { status };
+    });
+
+    const removeSavedCard = Effect.fn("customerApi.removeSavedCard")(function* (
+      payload: RemoveSavedCardInput
+    ) {
+      if (!(yield* SavedPaymentMethodsReleaseGate.isOpen)) {
+        return yield* Effect.fail(new CustomerSavedPaymentMethodsUnavailable());
+      }
+      const linked = yield* peekLinkedCustomerAccount;
+      const saved = yield* SavedCardService;
+      yield* saved.removeCard(
+        linked.accountId,
+        NexiContractIdSchema.make(payload.contractId)
+      );
+      return { status: "removed" as const };
+    });
+
     return (
       handlers
         .handle("getAccount", ({ headers }) =>
@@ -164,6 +259,34 @@ export const CustomerAccountApiHandlers = HttpApiBuilder.group(
             ),
             Effect.flatMap(answerAccountState),
             Effect.provide(services.roleGrants)
+          )
+        )
+        .handle("getSavedCards", () =>
+          getSavedCards().pipe(
+            providePerRequest(savedCardReleaseServices),
+            answerCustomerApiFailure("customerApi.getSavedCards")
+          )
+        )
+        .handle("startSavedCardEnrollment", ({ payload }) =>
+          startSavedCardEnrollment(payload).pipe(
+            providePerRequest(savedCardOperationServices),
+            answerCustomerApiFailure("customerApi.startSavedCardEnrollment")
+          )
+        )
+        .handle("verifySavedCardEnrollment", ({ payload }) =>
+          verifySavedCardEnrollment(payload).pipe(
+            providePerRequest(
+              services.savedCards.pipe(
+                Layer.provideMerge(savedCardSessionServices)
+              )
+            ),
+            answerCustomerApiFailure("customerApi.verifySavedCardEnrollment")
+          )
+        )
+        .handle("removeSavedCard", ({ payload }) =>
+          removeSavedCard(payload).pipe(
+            providePerRequest(savedCardOperationServices),
+            answerCustomerApiFailure("customerApi.removeSavedCard")
           )
         )
         .handle("updateProfile", ({ payload }) =>

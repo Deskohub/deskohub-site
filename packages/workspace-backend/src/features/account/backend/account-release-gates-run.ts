@@ -3,6 +3,7 @@ import {
   AccountAvatarReleaseGate,
   accountReleaseRunPolicy,
   PasskeyReleaseGate,
+  SavedPaymentMethodsReleaseGate,
   SignInCodeReleaseGate,
 } from "./account-release-gates";
 
@@ -31,4 +32,10 @@ export const PasskeyReleaseGateForRun = releaseGateForRun(
 export const AccountAvatarReleaseGateForRun = releaseGateForRun(
   AccountAvatarReleaseGate,
   accountReleaseRunPolicy
+);
+
+/** Saved-card operations close when the run cannot decide their release. */
+export const SavedPaymentMethodsReleaseGateForRun = releaseGateForRun(
+  SavedPaymentMethodsReleaseGate,
+  { whenRunFails: "close", failureCode: "saved_payment_methods_unavailable" }
 );

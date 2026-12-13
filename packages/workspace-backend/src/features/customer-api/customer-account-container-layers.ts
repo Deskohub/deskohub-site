@@ -1,6 +1,7 @@
 import { Data, Effect, Layer, Option } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
+import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
 import { WorkspaceCloudinaryFromConfig } from "../../shared/cloudinary";
 import { ContainerDotypos } from "../../shared/container-dotypos";
 import { workspaceCallbackOriginConfig } from "../../shared/deployment/workspace-url.config";
@@ -11,6 +12,7 @@ import { AccountDataExportRecords } from "../account/backend/account-data-export
 import {
   AccountAvatarReleaseGateForRun,
   PasskeyReleaseGateForRun,
+  SavedPaymentMethodsReleaseGateForRun,
 } from "../account/backend/account-release-gates-run";
 import { AnalyticsPersonAnonymisation } from "../account/backend/analytics-person-anonymisation";
 import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
@@ -28,6 +30,8 @@ import { CustomerInvoiceService } from "../account/backend/customer-invoice.serv
 import { CustomerInvoiceRecords } from "../account/backend/customer-invoice-records";
 import { CustomerLocalePreference } from "../account/backend/customer-locale-preference.service";
 import { CustomerProfileService } from "../account/backend/customer-profile.service";
+import { SavedCardService } from "../account/backend/saved-card/saved-card.service";
+import { SavedCardContractRepository } from "../account/backend/saved-card/saved-card-contract.repository";
 import { AccountingSnapshotKeyService } from "../accounting/accounting-snapshot-key.service";
 import { AccountRoleGrants } from "../administrators/backend/account-role-grants.service";
 import { StandaloneFeatureFlagSourcesLayer } from "../feature-flags/backend/standalone-feature-flag-sources";
@@ -171,6 +175,16 @@ export const CustomerAccountContainerLayers = Layer.effect(
           ),
           Layer.provide(container)
         ),
+        savedCards: SavedCardService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              WorkspaceNexiLayer,
+              SavedCardContractRepository.Default,
+              sections
+            )
+          ),
+          Layer.provide(container)
+        ),
         companyLookup: CompanyLookupService.ForCurrentAccount,
         localePreference: CustomerLocalePreference.Default.pipe(
           Layer.provide(sections),
@@ -204,6 +218,9 @@ export const CustomerAccountContainerLayers = Layer.effect(
           Layer.provide(StandaloneFeatureFlagSourcesLayer)
         ),
       },
+      savedPaymentMethodsRelease: SavedPaymentMethodsReleaseGateForRun.pipe(
+        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+      ),
     });
   })
 );

@@ -142,7 +142,6 @@ type LocalOrShared =
   | "customer.session.signIn"
   | "customer.billing.update"
   | "customer.security.addPasskey"
-  | `customer.paymentMethods.${"list" | "startEnrollment" | "remove"}`
   | "customer.invoices.export"
   | "customer.booking.choosePaymentMethod"
   | "customer.reservations.calendar"

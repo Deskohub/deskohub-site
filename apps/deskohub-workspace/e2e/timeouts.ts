@@ -111,11 +111,26 @@ export const workspaceE2ETimeouts = {
   zeroTotalCheckoutCase: 5 * MINUTE,
 } as const;
 
+/**
+ * Saved-card E2E enrolls in both the website and app, then pays in both
+ * checkouts. Each checkout gets its normal case budget and each enrollment
+ * gets the hosted-payment budget inside the account journey.
+ */
+export const workspaceE2ESavedPaymentCardCaseTimeout = (
+  timeouts: WorkspaceE2ETimeouts = workspaceE2ETimeouts
+) =>
+  timeouts.savedPaymentCardCase +
+  2 * timeouts.checkoutCase +
+  2 * timeouts.hostedPayment;
+
 // Keep the Playwright watchdog outside the longest semantic case plus the
 // artifact-capture and cleanup budgets, for both the checkout lanes and the
 // serial account lane whose cases also wait out the magic-link rate window.
 const checkoutWatchdogRequirement =
-  workspaceE2ETimeouts.checkoutCase * 2 +
+  Math.max(
+    workspaceE2ETimeouts.checkoutCase * 2,
+    workspaceE2ESavedPaymentCardCaseTimeout()
+  ) +
   workspaceE2ETimeouts.artifactCapture +
   workspaceE2ETimeouts.cleanupAction +
   workspaceE2ETimeouts.datasource;
