@@ -121,7 +121,9 @@ export const GET = defineWorkspaceRoute(
     if (!(yield* authorized(request))) {
       return notFound();
     }
-    const transport = yield* previewTransport;
+    const transport = yield* previewTransport.pipe(
+      Effect.orElseSucceed(() => "unclassified-rpc")
+    );
     if (transport === undefined) return notFound();
     if (transport !== "preview-rpc") return unavailable();
     return yield* withPreviewBackendDeadline(
