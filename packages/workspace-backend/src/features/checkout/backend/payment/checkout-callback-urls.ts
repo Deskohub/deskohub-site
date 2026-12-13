@@ -43,12 +43,11 @@ export const makeCheckoutCallbackUrls = ({
     appendVercelPreviewProtectionBypass(url, bypassSecret, { setBypassCookie });
   return {
     notificationUrl: (provider: PaymentProvider) => {
-      const path =
-        provider === "nexi" ? "webhooks/nexi" : "webhooks/mock-payment";
+      const path = provider === "nexi" ? "nexi" : "mock-payment";
       if (webhooksOrigin !== undefined) {
-        return new URL(`/${path}`, webhooksOrigin).toString();
+        return new URL(`/webhooks/${path}`, webhooksOrigin).toString();
       }
-      const url = new URL(`/api/${path}`, origin);
+      const url = new URL(`/api/preview-payments/${path}`, origin);
       if (provider === "nexi") appendBypass(url);
       return url.toString();
     },

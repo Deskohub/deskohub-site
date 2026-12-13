@@ -141,7 +141,7 @@ The optional backend preview pilot uses `workspace-backend-preview-e2e` for prot
 `e2e/e2e-env.ts` selects, validates, and decodes these once and passes typed config to telemetry, Layers, and child processes. The `test:e2e` entry in the root `turbo.json` lists them in `passThroughEnv`.
 
 - `WORKSPACE_E2E_BASE_URL`: the one target origin. The runner validates it as an immutable HTTPS Vercel deployment and uses it for browser cases, availability, readiness, webhook replays, and checkout status.
-- `WORKSPACE_E2E_PAYMENT_PROVIDER`: the expected preview mode, `nexi` by default. A manual run can choose `nexi`, `mock`, or `fallback` to override the repository Actions variable of the same name. Checkout and administrator navigation setup verify the value returned by the protected `GET /api/webhooks/nexi` before seeding data. A mismatch requires a preview built with the matching application setting or a run whose expected value matches that preview.
+- `WORKSPACE_E2E_PAYMENT_PROVIDER`: the expected preview mode, `nexi` by default. A manual run can choose `nexi`, `mock`, or `fallback` to override the repository Actions variable of the same name. Checkout and administrator navigation setup verify the value returned by the protected `GET /api/preview-payments/nexi` before seeding data. A mismatch requires a preview built with the matching application setting or a run whose expected value matches that preview.
 - `DATABASE_URL` (pooled), `WORKSPACE_E2E_DATABASE_URL_UNPOOLED`, `WORKSPACE_E2E_DATABASE_ALLOWLIST` (direct): must identify the database behind that same preview.
 - `NEXI_API_ORIGIN`: the sandbox origin, supplied explicitly.
 - `WORKSPACE_E2E_ALLOCATION_SHARD`, `WORKSPACE_E2E_PROVIDER_PERMIT_REQUIRED`, `WORKSPACE_E2E_PROVIDER_PERMIT_DATABASE_URL`: see [suite orchestration](suite-orchestration.md).
@@ -178,7 +178,7 @@ Put database integration assertions inside the normal E2E runner and use its sco
 - Non-production callback origins come from `VERCEL_URL`; production uses `VERCEL_PROJECT_PRODUCTION_URL`.
 - Preview visitor GET and HEAD navigation redirects to the immutable callback origin before sign-in and reservation preparation, so host-only session and checkout cookies live on the host Nexi returns to. The immutable-host suite doesn't cover this; when you change the boundary, check direct alias page loads and client navigation by hand.
 - BotID runs only in Vercel production. Read the `deskohub-workspace-botid` skill before changing that boundary.
-- Replay targets `/api/webhooks/nexi` or `/api/webhooks/mock-payment` according to the provider persisted for the attempt. The handler reads authoritative payment state from that provider.
+- Replay targets `/api/preview-payments/nexi` or `/api/preview-payments/mock-payment` according to the provider persisted for the attempt. The handler reads authoritative payment state from that provider.
 
 ## CI workflow rules
 

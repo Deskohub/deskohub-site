@@ -28,7 +28,6 @@ import { ReservationAccessRepository } from "@/features/reservation-access/backe
 import { ReservationAccessService } from "@/features/reservation-access/backend/reservation-access.service";
 import { workspaceFixtures } from "@/shared/testing/workspace-fixtures.test-utils";
 import { connectWorkspacePostgresTestDatabase } from "@/shared/testing/workspace-postgres-test-database.test-utils";
-import { createReservationWebhook } from "./handler";
 
 const database = await connectWorkspacePostgresTestDatabase();
 const now = Temporal.Instant.from("2099-12-01T10:00:00Z");
@@ -129,29 +128,6 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
         })
       )
     );
-    const deliverWebhook = async (
-      at = now,
-      callbackId = dotyposReservationId
-    ) => {
-      const tasks: Promise<void>[] = [];
-      const post = createReservationWebhook("fixture-secret", (ids) => {
-        for (const id of ids)
-          tasks.push(
-            run(reconcileReservationAccess(id, at).pipe(Effect.ignore), at)
-          );
-      });
-      const response = await post(
-        new Request(
-          "https://workspace.example/api/webhooks/reservation?secret=fixture-secret",
-          {
-            method: "POST",
-            body: JSON.stringify([{ reservationid: callbackId, status: 0 }]),
-          }
-        )
-      );
-      expect(response.status).toBe(202);
-      await Promise.all(tasks);
-    };
     return {
       id,
       issue,
@@ -162,7 +138,8 @@ describe.skipIf(!database)("reconcile Dotypos reservation access", () => {
       reject: () => {
         reject = true;
       },
-      reconcile: deliverWebhook,
+      reconcile: (at = now, callbackId = dotyposReservationId) =>
+        run(reconcileReservationAccess(callbackId, at).pipe(Effect.ignore), at),
       getReservationsByIds,
       run,
       grant: () =>

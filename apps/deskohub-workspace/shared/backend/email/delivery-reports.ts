@@ -3,7 +3,6 @@ export {
   DeliveryReportError,
   type DeliveryReportEvent,
   type DeliveryReportHandler,
-  DeliveryRequestError,
   deliveryReportEmailId,
   deliveryReportEventId,
   deliveryReportHandler,

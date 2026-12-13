@@ -35,7 +35,7 @@ test.each(["nexi", "mock", "fallback"] as const)(
 
     expect(requests).toHaveLength(1);
     expect(requests[0]?.url).toBe(
-      "https://deskohub-workspace-a1b2c3d4e-deskohub-bar.vercel.app/api/webhooks/nexi"
+      "https://deskohub-workspace-a1b2c3d4e-deskohub-bar.vercel.app/api/preview-payments/nexi"
     );
     expect(requests[0]?.headers.get("x-vercel-protection-bypass")).toBe(
       "test-protection-bypass"
@@ -102,7 +102,7 @@ test("starts all preview readiness requests before any request completes", async
   });
   const fetchMock = mock(async (input: URL | RequestInfo) => {
     startedRequestCount += 1;
-    if (startedRequestCount === 4) releaseRequests();
+    if (startedRequestCount === 3) releaseRequests();
     await allRequestsStarted;
 
     if (String(input).endsWith(".jpeg")) {
@@ -117,7 +117,7 @@ test("starts all preview readiness requests before any request completes", async
         headers: { "cache-control": "private, no-store" },
       });
     }
-    if (String(input).endsWith("/api/webhooks/nexi")) {
+    if (String(input).endsWith("/api/preview-payments/nexi")) {
       return Response.json({ paymentProvider: "nexi" });
     }
     return new Response(null, { status: 200 });
@@ -129,7 +129,7 @@ test("starts all preview readiness requests before any request completes", async
     )
   );
 
-  expect(startedRequestCount).toBe(4);
+  expect(startedRequestCount).toBe(3);
 });
 
 test("requires a healthy null auth session with private/no-store on the exact preview", async () => {

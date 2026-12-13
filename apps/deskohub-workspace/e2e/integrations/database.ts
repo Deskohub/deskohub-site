@@ -245,7 +245,9 @@ export const replayPaymentWebhook = (
 
     const webhookUrl = yield* makeUrl(
       "build payment webhook replay URL",
-      isNexi ? "/api/webhooks/nexi" : "/api/webhooks/mock-payment",
+      isNexi
+        ? "/api/preview-payments/nexi"
+        : "/api/preview-payments/mock-payment",
       config.baseUrl
     );
     const httpClient = yield* HttpClient.HttpClient;

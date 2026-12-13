@@ -11,6 +11,7 @@ import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publis
 import { defineWebhookRoute } from "@/shared/backend/service-route";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import { isParsedJson } from "@/shared/utils/parsed-json";
+import { previewPaymentsEnabled } from "../preview-payments.server";
 
 const processMockWebhookRequest = Effect.fn("processMockPaymentWebhookRequest")(
   function* (request: Request) {
@@ -53,6 +54,7 @@ const handleMockPaymentWebhook = defineWebhookRoute(
 );
 
 export const POST = async (request: Request) =>
+  previewPaymentsEnabled() &&
   (
     await runWorkspaceEffect("checkout.payment-provider-settings")(
       paymentProviderSettings
