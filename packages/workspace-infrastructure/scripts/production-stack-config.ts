@@ -430,7 +430,7 @@ if (import.meta.main) {
     reservationAccessVersion,
     webhooksCustomDomain:
       process.env.WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN || undefined,
-    webhooksOrigin: process.env.WORKSPACE_WEBHOOKS_ORIGIN || undefined,
+    webhooksOrigin: required("WORKSPACE_WEBHOOKS_ORIGIN"),
     capabilitiesTransport: process.env.WORKSPACE_CAPABILITIES_TRANSPORT,
     stateBucket: required("GCP_PRODUCTION_STATE_BUCKET"),
     databaseVersion: required("GCP_PRODUCTION_DATABASE_URL_VERSION"),

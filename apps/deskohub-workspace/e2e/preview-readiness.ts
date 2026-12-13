@@ -21,7 +21,6 @@ export const assertPreviewEndpointsReady = (
   Effect.all(
     [
       assertPreviewPaymentProvider(config),
-      assertPreviewEndpointReady(config, "/api/webhooks/resend"),
       assertPreviewJpegReady(config, "/workspace-location-map.jpeg"),
       assertPreviewAuthSessionReady(config),
     ],
@@ -31,7 +30,7 @@ export const assertPreviewEndpointsReady = (
 export const assertPreviewPaymentProvider = Effect.fn(
   "previewReadiness.assertPaymentProvider"
 )(function* (config: WorkspaceE2EConfig) {
-  const path = "/api/webhooks/nexi";
+  const path = "/api/preview-payments/nexi";
   const operation = "check preview payment provider";
   const response = yield* requestPreviewEndpoint(config, path).pipe(
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" })
@@ -147,24 +146,6 @@ export const isPreviewPageAvailable = (
     return yield* workspaceE2EError(
       `${path} preview page did not render its expected content`,
       { operation: `check ${path} preview page` }
-    );
-  });
-
-const assertPreviewEndpointReady = (
-  config: WorkspaceE2EConfig,
-  path: string
-): Effect.Effect<void, WorkspaceE2EError, HttpClient.HttpClient> =>
-  Effect.gen(function* () {
-    const response = yield* requestPreviewEndpoint(config, path);
-    yield* Effect.succeed(response).pipe(
-      Effect.filterOrFail(
-        ({ status }) => status >= 200 && status < 300,
-        ({ status }) =>
-          workspaceE2EError(
-            `${path} preview readiness check failed with ${status}`,
-            { operation: `check ${path} preview endpoint` }
-          )
-      )
     );
   });
 

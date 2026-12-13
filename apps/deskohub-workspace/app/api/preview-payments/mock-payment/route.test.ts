@@ -55,7 +55,7 @@ test.each([
       );
       const request = Object.assign(
         new Request(
-          "https://workspace.example.test/api/webhooks/mock-payment",
+          "https://workspace.example.test/api/preview-payments/mock-payment",
           {
             method: "POST",
             body: "{",
@@ -80,10 +80,13 @@ test("returns a retryable refusal without falling back from RPC settlement", asy
   });
   try {
     const response = await POST(
-      new Request("https://workspace.example.test/api/webhooks/mock-payment", {
-        method: "POST",
-        body: JSON.stringify({ eventId: "synthetic-mock-event" }),
-      })
+      new Request(
+        "https://workspace.example.test/api/preview-payments/mock-payment",
+        {
+          method: "POST",
+          body: JSON.stringify({ eventId: "synthetic-mock-event" }),
+        }
+      )
     );
     expect(processMockPaymentWebhook).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(500);

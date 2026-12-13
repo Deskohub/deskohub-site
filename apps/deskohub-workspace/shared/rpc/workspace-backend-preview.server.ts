@@ -133,9 +133,6 @@ const resolveBackend = Effect.fnUntraced(function* (
 export const emailPreferencesBackend = resolveBackend(
   emailPreferencesTransport
 );
-export const emailWebhooksBackend = resolveBackend(
-  resolveTransport("WORKSPACE_EMAIL_WEBHOOKS_TRANSPORT")
-);
 export const capabilitiesTransport = resolveTransport(
   "WORKSPACE_CAPABILITIES_TRANSPORT"
 );
@@ -172,9 +169,6 @@ export const mobileBackend = resolveBackend(
 );
 export const passesBackend = resolveBackend(
   resolveTransport("WORKSPACE_PASSES_TRANSPORT")
-);
-export const analyticsWarehouseBackend = resolveBackend(
-  resolveTransport("WORKSPACE_ANALYTICS_WAREHOUSE_TRANSPORT")
 );
 export const galleryBackend = resolveBackend(
   resolveTransport("WORKSPACE_GALLERY_TRANSPORT")

@@ -343,6 +343,7 @@ const runEntrypoint = (environment: Record<string, string>) =>
   Bun.spawnSync(["bun", `${import.meta.dir}/production-stack-config.ts`], {
     env: {
       PATH: process.env.PATH ?? "",
+      WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.deskohub.cz",
       GCP_PRODUCTION_STATE_BUCKET: inputs.stateBucket,
       GCP_PRODUCTION_DATABASE_URL_VERSION: "5",
       GCP_PRODUCTION_AUTH_SIGNING_KEYS_VERSION: "9",
@@ -513,35 +514,13 @@ test("maps the webhooks custom domain only when the deploy job sets it", () => {
   ).not.toBe(0);
 });
 
-test("advertises the webhooks origin only when the deploy job sets it, apart from the mapping", () => {
-  const configured = (environment: Record<string, string>) => {
-    const result = runEntrypoint(environment);
-    expect(result.exitCode).toBe(0);
-    const { webhooksCustomDomain, webhooksOrigin } = JSON.parse(
-      result.stdout.toString()
-    );
-    return { webhooksCustomDomain, webhooksOrigin };
-  };
-
-  expect(configured({ WORKSPACE_WEBHOOKS_ORIGIN: "" })).toEqual({
-    webhooksCustomDomain: undefined,
-    webhooksOrigin: undefined,
+test("requires a public HTTPS origin for production payment callbacks", () => {
+  expect(runEntrypoint({ WORKSPACE_WEBHOOKS_ORIGIN: "" }).exitCode).not.toBe(0);
+  const deployed = runEntrypoint({
+    WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: "webhooks.workspace.deskohub.cz",
   });
-  // A mapped domain whose certificate is still pending is not advertised.
-  expect(
-    configured({
-      WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: "webhooks.workspace.deskohub.cz",
-    })
-  ).toEqual({
-    webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
-    webhooksOrigin: undefined,
-  });
-  expect(
-    configured({
-      WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN: "webhooks.workspace.deskohub.cz",
-      WORKSPACE_WEBHOOKS_ORIGIN: "https://webhooks.workspace.deskohub.cz",
-    })
-  ).toEqual({
+  expect(deployed.exitCode).toBe(0);
+  expect(JSON.parse(deployed.stdout.toString())).toMatchObject({
     webhooksCustomDomain: "webhooks.workspace.deskohub.cz",
     webhooksOrigin: "https://webhooks.workspace.deskohub.cz",
   });

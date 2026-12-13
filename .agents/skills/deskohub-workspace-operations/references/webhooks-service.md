@@ -10,7 +10,7 @@
 - It joins `backendWorkloads` in `scripts/production-stack-config.ts` and gets every backend secret, plus `RESEND_WEBHOOK_SECRET`, `POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET`, `ANALYTICS_WAREHOUSE_SOURCE_TOKEN` and the optional `DOTYPOS_RESERVATION_WEBHOOK_SECRET`.
 - It publishes to the paid-fulfillment, late-payment-recovery and (when cache invalidation is enabled) cache-invalidation queues. The stack grants its runtime account `roles/cloudtasks.enqueuer` on each of those queues and `roles/iam.serviceAccountUser` on the tasks invoker. Without them a publish is rejected and the payment webhook refuses Nexi's delivery, so Nexi retries.
 - Cloud Run request logs keep the full request URL. Dotypos sends its reservation secret as the `?secret=` query parameter, so the secret lands in Cloud Logging's request logs for the service. The stack manages no log exclusions; treat read access to the project's request logs as access to that secret, and rotate it if the logs are shared.
-- Preview has no webhooks service. Preview providers keep calling the Vercel `/api/webhooks/*` routes.
+- Preview has no webhooks service. Preview checkout and E2E replay use `/api/preview-payments/nexi` and `/api/preview-payments/mock-payment`. Production rejects both. The separate saved-card enrollment callback stays on `/api/webhooks/nexi/cards` until it has a Cloud Run receiver.
 - The production deploy checks `https://workspace-webhooks-967395433381.europe-west1.run.app/health` anonymously after promoting Cloud Run and before promoting Vercel.
 
 ## Releases
@@ -24,7 +24,7 @@
 Two GitHub variables in the `workspace-gcp-production` environment control the domain, and they are set apart on purpose:
 
 - `WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN` (for example `webhooks.workspace.deskohub.cz`) makes the stack map the domain to the service with the package's `DeskohubWorkspace.CloudRunDomainMapping` resource (Cloud Run Admin API v1 `domainmappings`, certificate mode automatic). Unset, no mapping is declared.
-- `WORKSPACE_WEBHOOKS_ORIGIN` (for example `https://webhooks.workspace.deskohub.cz`) gives every backend workload `WORKSPACE_WEBHOOKS_ORIGIN`, which checkout hands Nexi for its notification URLs. Unset, checkout keeps the Vercel route. Google issues the mapped domain's certificate some time after the mapping exists, so set this only once the domain serves valid TLS.
+- `WORKSPACE_WEBHOOKS_ORIGIN` (for example `https://webhooks.workspace.deskohub.cz`) gives every backend workload `WORKSPACE_WEBHOOKS_ORIGIN`, which checkout hands Nexi for its notification URLs. The production deployment requires this setting. Google issues the mapped domain's certificate some time after the mapping exists, so set this only once the domain serves valid TLS.
 
 Domain mappings are a Preview feature of Cloud Run (europe-west1 is supported). The API has no update method: changing the domain replaces the mapping.
 
@@ -40,7 +40,7 @@ Before merging the first release that declares the service:
 To map the custom domain after the service serves, in this order:
 
 1. In Google Search Console, verify `deskohub.cz` and add `workspace-deployer@deskohub-workspace-production.iam.gserviceaccount.com` under Verified owners. A domain is verified only for the account that verified it, so the deployer must be listed before it can map a subdomain.
-2. Set `WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN` and let the next production deploy run.
+2. Keep `WORKSPACE_WEBHOOKS_ORIGIN` on a working service URL while setting `WORKSPACE_WEBHOOKS_CUSTOM_DOMAIN` and deploying the mapping.
 3. Create every DNS record the mapping reports under `resourceRecords`. The deploy logs them, the stack output `webhooksDnsRecords` carries them, and `gcloud beta run domain-mappings describe --domain <domain> --region europe-west1 --project deskohub-workspace-production` shows them. Use those values, not a remembered CNAME target.
 4. Wait until `https://<domain>/health` answers `ok` over valid TLS.
 5. Set `WORKSPACE_WEBHOOKS_ORIGIN=https://<domain>` and let the next production deploy run.
@@ -52,5 +52,5 @@ Change providers one at a time, in this order for each:
 
 1. Deploy, then check `/health` on the run.app URL and on the custom domain.
 2. Point the provider at `https://<domain>/webhooks/<provider>` (or `/analytics-warehouse/dotypos-customers` for the warehouse pull). Nexi's notification URL follows `WORKSPACE_WEBHOOKS_ORIGIN` for new payments; Resend, PostHog, Dotypos, Cloudinary and the warehouse are changed in their dashboards.
-3. Soak for 24 hours: watch the service's request logs and the provider's delivery status. Keep the Vercel routes serving so a rollback is a dashboard change.
-4. Delete the Vercel `/api/webhooks/*` route in a follow-up release only after every provider has soaked.
+3. Monitor the service request logs and provider delivery status for 24 hours. Keep the previous endpoint available throughout the switch.
+4. The migrated Vercel webhook and warehouse routes have been retired. A rollback to those paths requires restoring their handlers before switching providers back.

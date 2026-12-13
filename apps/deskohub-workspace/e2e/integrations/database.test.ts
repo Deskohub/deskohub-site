@@ -340,7 +340,7 @@ test("replays Nexi notification against the exact protected preview", async () =
   });
   const request = requests[0];
   expect(request?.url).toBe(
-    "https://deskohub-workspace-a1b2c3d4e-deskohub-bar.vercel.app/api/webhooks/nexi"
+    "https://deskohub-workspace-a1b2c3d4e-deskohub-bar.vercel.app/api/preview-payments/nexi"
   );
   expect(request?.method).toBe("POST");
   expect(request?.headers.get("content-type")).toBe("application/json");
@@ -428,7 +428,7 @@ test("replays mock payment on the protected preview with a stable event ID", asy
   expect(requests).toHaveLength(2);
   for (const { request, body } of requests) {
     expect(request.url).toBe(
-      new URL("/api/webhooks/mock-payment", config.baseUrl).href
+      new URL("/api/preview-payments/mock-payment", config.baseUrl).href
     );
     expect(request.method).toBe("POST");
     expect(request.headers.get("x-vercel-protection-bypass")).toBe(

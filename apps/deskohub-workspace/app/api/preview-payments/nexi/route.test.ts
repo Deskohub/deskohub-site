@@ -57,6 +57,11 @@ mock.module(
   })
 );
 
+const environment = await import("@/env");
+const initialStage = environment.env.VERCEL_ENV;
+const testEnv = { ...environment.env };
+mock.module("@/env", () => ({ ...environment, env: testEnv }));
+
 const { GET, POST } = await import("./route");
 
 test("reports the configured provider mode to preview readiness checks", async () => {
@@ -67,7 +72,7 @@ test("reports the configured provider mode to preview readiness checks", async (
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         status: "ok",
-        endpoint: "/api/webhooks/nexi",
+        endpoint: "/api/preview-payments/nexi",
         paymentProvider: mode,
       });
     }
@@ -78,14 +83,24 @@ test("reports the configured provider mode to preview readiness checks", async (
 
 const notify = (body: string) =>
   POST(
-    new Request("https://workspace.test/api/webhooks/nexi", {
+    new Request("https://workspace.test/api/preview-payments/nexi", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
     })
   );
 
-describe("POST /api/webhooks/nexi", () => {
+test("production refuses preview probes and notifications before processing", async () => {
+  testEnv.VERCEL_ENV = "production";
+  try {
+    expect((await GET()).status).toBe(404);
+    expect((await notify("{")).status).toBe(404);
+  } finally {
+    testEnv.VERCEL_ENV = initialStage;
+  }
+});
+
+describe("POST /api/preview-payments/nexi", () => {
   beforeEach(() => {
     failureCode = undefined;
     notifications.length = 0;
