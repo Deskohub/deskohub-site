@@ -96,13 +96,13 @@ describe("Find space cards", () => {
     ).toBeUndefined();
   });
   test.each([
-    [884, 1032, 1, 78],
-    [884, 480, 1, 78],
-    [884, 1032, 2, 78],
-    [360, 780, 1, 78],
+    [884, 1032, 1],
+    [884, 480, 1],
+    [884, 1032, 2],
+    [360, 780, 1],
   ] as const)(
     "sizes product artwork for %i × %i at scale %i",
-    (width, height, fontScale, expectedWidth) => {
+    (width, height, fontScale) => {
       const tree = hostTree(
         <SpaceCards
           cards={cards}
@@ -135,7 +135,12 @@ describe("Find space cards", () => {
         const art = findAll(link, "View").find(
           ({ props }) => props["aria-hidden"]
         );
-        expect(flatStyle(art?.props.style).width).toBe(expectedWidth);
+        const frame = flatStyle(art?.props.style);
+        expect(frame.width).toBe("30%");
+        expect(frame.backgroundColor).toBeUndefined();
+        expect(frame.overflow).not.toBe("hidden");
+        const [image] = findAll(link, "Image");
+        expect(image?.props.resizeMode).toBe("contain");
       }
     }
   );

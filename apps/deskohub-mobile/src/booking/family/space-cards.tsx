@@ -11,13 +11,7 @@ import CalendarDays from "lucide-react-native/icons/calendar-days";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import {
-  Image,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
@@ -31,11 +25,11 @@ import { bookingAvailabilityAtom } from "../data/booking-queries";
 import type { DateChoice } from "../selection/booking-selection";
 import { coworkDayQuery } from "../selection/cowork-selection";
 import { addDays, type PragueDate } from "../selection/prague-date";
+import { BookingArtwork, bookingArtworkSize } from "../ui/booking-artwork";
 import { MonthCalendar, MonthCalendarSkeleton } from "../ui/month-calendar";
 import { formatShortPragueDate } from "../ui/prague-date-format";
-import { SpaceIllustration } from "../ui/space-illustration";
 import { advertisedPriceOn } from "./advertised-price";
-import { tierArtwork, tierDescription } from "./cowork-tier-cards";
+import { tierDescription } from "./cowork-tier-cards";
 import {
   type SpaceCard,
   spaceCardIncludesDate,
@@ -561,7 +555,7 @@ function ProductCard({
         pressed && styles.productPressed,
       ]}
     >
-      <ProductArtwork card={card} />
+      <BookingArtwork product={card} placement="picker" />
       <View style={styles.productCopy}>
         <Text variant="title" style={styles.productName}>
           {name}
@@ -587,26 +581,6 @@ function ProductCard({
         color={enabled ? color.action : color.ink3}
       />
     </Pressable>
-  );
-}
-
-function ProductArtwork({ card }: { readonly card: SpaceCard }) {
-  if (card.family === "cowork" && card.tier !== undefined) {
-    const artwork = tierArtwork(card.tier, false);
-    return (
-      <View style={styles.artwork} aria-hidden>
-        <Image
-          source={artwork.source}
-          resizeMode="contain"
-          style={styles.image}
-        />
-      </View>
-    );
-  }
-  return (
-    <View style={styles.artwork} aria-hidden>
-      <SpaceIllustration family={card.family} height={78} span="half" />
-    </View>
   );
 }
 
@@ -659,9 +633,7 @@ function TeamTableCard({
         pressed && styles.productPressed,
       ]}
     >
-      <View style={styles.artwork} aria-hidden>
-        <SpaceIllustration family="table" height={78} span="half" />
-      </View>
+      <BookingArtwork product={{ family: "table" }} placement="picker" />
       <View style={styles.productCopy}>
         <Text variant="title" style={styles.productName}>
           {name}
@@ -856,7 +828,13 @@ function DateSkeleton() {
 function ProductSkeleton() {
   return (
     <View style={styles.productCard} aria-hidden>
-      <Skeleton width={76} height={76} radius={radius.tile} />
+      <View style={bookingArtworkSize}>
+        <Skeleton
+          width="100%"
+          height={bookingArtworkSize.height}
+          radius={radius.tile}
+        />
+      </View>
       <View style={styles.skeletonCopy}>
         <Skeleton width="62%" height={17} />
         <Skeleton width="84%" height={13} />
@@ -906,7 +884,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.card,
     borderWidth: 1,
     flexDirection: "row",
-    gap: space.md,
+    gap: space.sm,
     minHeight: 100,
     minWidth: 0,
     overflow: "hidden",
@@ -920,17 +898,6 @@ const styles = StyleSheet.create({
   measure: { opacity: 0 },
   soldOutText: { color: color.dangerInk },
   productPressed: { backgroundColor: color.pressed },
-  artwork: {
-    alignItems: "center",
-    backgroundColor: color.illustrationTint,
-    borderRadius: radius.tile,
-    height: 78,
-    justifyContent: "center",
-    overflow: "hidden",
-    width: 78,
-    flexShrink: 0,
-  },
-  image: { height: "100%", width: "100%" },
   productCopy: { flex: 1, gap: 1, minWidth: 0 },
   productName: { flexShrink: 1 },
   productDescription: { flexShrink: 1 },

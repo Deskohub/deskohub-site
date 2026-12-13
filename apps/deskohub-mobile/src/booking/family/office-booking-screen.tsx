@@ -604,7 +604,7 @@ function OfficeBookingHero({
 }) {
   return (
     <View style={styles.hero}>
-      <SpaceIllustration family="office" height={132} span="full" />
+      <SpaceIllustration family="office" height={132} />
       <View style={styles.heroText}>
         <Text variant="bodySmall">{description}</Text>
         <ChooseHeaderFact icon={KeyRound} text={access} />
