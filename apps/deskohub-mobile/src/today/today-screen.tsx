@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import MapPin from "lucide-react-native/icons/map-pin";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 import { reservationsAccess } from "../account/account-gating";
 import { AccessPinButton } from "../account/reservations/access-pin-button";
 import {
@@ -46,9 +46,9 @@ import {
 } from "../booking/booking-routes";
 import { bookingQuoteAtom } from "../booking/data/booking-queries";
 import { bookingClockAtom } from "../booking/family/booking-clock";
+import { TodaySpaces } from "../booking/family/space-chooser-screen";
 import type { BookingSelection } from "../booking/selection/booking-selection";
 import { pragueToday } from "../booking/selection/prague-date";
-import { BookingPrompt } from "../booking/ui/booking-prompt";
 import { formatPragueDate } from "../booking/ui/prague-date-format";
 import { AsyncView } from "../customer-api/async-view";
 import { accountAtom } from "../customer-api/customer-data-runtime";
@@ -61,12 +61,13 @@ import { bookWithEntryPackHref } from "../passes/pass-routes";
 import { UnlimitedPeriodItem } from "../passes/unlimited-period-item";
 import { Card } from "../ui/card";
 import { Button } from "../ui/controls";
+import { Icon } from "../ui/icon";
 import { Masthead } from "../ui/masthead";
 import { Notice } from "../ui/notice";
 import { ScrollScreen } from "../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
-import { radius, space, touchTarget } from "../ui/tokens";
+import { color, radius, space, touchTarget } from "../ui/tokens";
 import { useViewport } from "../ui/viewport";
 import { nextDesk, repeatHref, visitsAt } from "./visits";
 
@@ -141,7 +142,25 @@ function TodayVisits({ available }: { readonly available: boolean }) {
         <Notice tone="error" message={m.passes_load_failed({}, { locale })} />
       )}
       <EntryPacks passes={passes} />
+      {available &&
+        AsyncResult.isSuccess(list) &&
+        Option.isNone(list.value.savedAt) && (
+          <EmptyDaySpaces list={list.value} now={now} />
+        )}
     </ScrollScreen>
+  );
+}
+
+function EmptyDaySpaces({
+  list,
+  now,
+}: {
+  readonly list: ReservationsList;
+  readonly now: Date;
+}) {
+  const { first, repeat, pending } = visitsAt(list.groups, now);
+  return first || repeat || pending ? null : (
+    <TodaySpaces today={pragueToday(now)} />
   );
 }
 
@@ -287,10 +306,12 @@ function VisitOverview({
                 <FindSpaceButton />
               </Card>
             ) : (
-              <BookingPrompt artwork="venue">
-                <Directions />
-                <FindSpaceButton />
-              </BookingPrompt>
+              <Card>
+                <View style={styles.group}>
+                  <Directions venue />
+                  <FindSpaceButton />
+                </View>
+              </Card>
             ))}
         </View>
       </VisitColumns>
@@ -400,10 +421,45 @@ function FindSpaceButton() {
   );
 }
 
-function Directions() {
+function Directions({ venue = false }: { readonly venue?: boolean }) {
   const locale = useAppLocale();
   const establishment = useAtomValue(establishmentAtom);
   const place = Option.getOrUndefined(AsyncResult.value(establishment));
+  if (venue && AsyncResult.isInitial(establishment))
+    return (
+      <View style={styles.venue} aria-hidden>
+        <Skeleton width={72} height={72} radius={radius.tile} />
+        <View style={[styles.address, styles.group]}>
+          <Skeleton width="70%" height={20} />
+          <Skeleton width="95%" height={16} />
+        </View>
+        <Skeleton width={22} height={22} radius={radius.disc} />
+      </View>
+    );
+  if (venue && place)
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={m.reservations_access_directions({}, { locale })}
+        accessibilityHint={place.formattedAddress}
+        onPress={() => openDirections(place)}
+        style={styles.venue}
+      >
+        <Image
+          aria-hidden
+          source={require("../../assets/images/sign-in-hero.jpg")}
+          resizeMode="cover"
+          style={styles.thumbnail}
+        />
+        <View style={styles.address}>
+          <Text variant="headline">{place.name}</Text>
+          <Text variant="bodySmall" tone="muted">
+            {place.formattedAddress}
+          </Text>
+        </View>
+        <Icon icon={MapPin} size={22} color={color.action} />
+      </Pressable>
+    );
   return (
     <>
       {AsyncResult.isInitial(establishment) && <DirectionsSkeleton />}
@@ -420,6 +476,9 @@ function Directions() {
   );
 }
 const styles = StyleSheet.create({
+  venue: { flexDirection: "row", alignItems: "center", gap: space.md },
+  thumbnail: { width: 72, height: 72, borderRadius: radius.tile },
+  address: { flex: 1 },
   directions: {
     flexDirection: "row",
     alignItems: "center",

@@ -32,8 +32,23 @@ import {
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { orderStatusHref } from "../../booking/booking-routes";
+import {
+  bookingOfferingsAtom,
+  teamTableOfferingsAtom,
+} from "../../booking/data/booking-queries";
+import { bookingClockAtom } from "../../booking/family/booking-clock";
 import { unneededReadAtom } from "../../booking/family/booking-family-atoms";
-import { BookingPrompt } from "../../booking/ui/booking-prompt";
+import {
+  includesDay,
+  SpaceCalendar,
+  spaceDates,
+} from "../../booking/family/space-cards";
+import { spaceCards } from "../../booking/family/space-chooser";
+import {
+  type PragueDate,
+  pragueToday,
+} from "../../booking/selection/prague-date";
+import { MonthCalendarSkeleton } from "../../booking/ui/month-calendar";
 import { AsyncView } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
@@ -539,7 +554,13 @@ function ReservationsListView<E extends CustomerRequestFailure>({
   return <ReservationsTabPanes list={content} detail={detail} />;
 }
 
-function BookButton({ disabled = false }: { readonly disabled?: boolean }) {
+function BookButton({
+  disabled = false,
+  date,
+}: {
+  readonly disabled?: boolean;
+  readonly date?: PragueDate | undefined;
+}) {
   const locale = useAppLocale();
   const router = useRouter();
   return bookingEntryEnabled ? (
@@ -547,7 +568,9 @@ function BookButton({ disabled = false }: { readonly disabled?: boolean }) {
       icon={CalendarPlus}
       disabled={disabled}
       label={m.reservations_book({}, { locale })}
-      onPress={() => router.push("/book")}
+      onPress={() =>
+        router.push(date ? { pathname: "/book", params: { date } } : "/book")
+      }
     />
   ) : null;
 }
@@ -734,7 +757,10 @@ export function ReservationGroupsView({
         {passNotice}
         {passes.initial && <BookingPromptSkeleton />}
         {!passes.initial && !passes.failed && (
-          <NothingUpcoming title={m.reservations_none_yet({}, { locale })} />
+          <NothingUpcoming
+            compact={!fresh || !bookingEntryEnabled}
+            title={m.reservations_none_yet({}, { locale })}
+          />
         )}
         {savedNotice}
       </View>
@@ -759,7 +785,7 @@ export function ReservationGroupsView({
         onNone: () =>
           !hasInvitations && unlimited.length === 0 ? (
             <NothingUpcoming
-              compact={later.length > 0}
+              compact={later.length > 0 || !fresh || !bookingEntryEnabled}
               title={m.reservations_nothing_upcoming({}, { locale })}
             />
           ) : undefined,
@@ -887,18 +913,27 @@ function BookingPromptSkeleton() {
   const locale = useAppLocale();
   return (
     <SkeletonGroup label={m.account_loading({}, { locale })}>
-      <BookingPrompt artwork="loading">
-        <SkeletonSlot width="60%">
-          <Text variant="title" role="heading" style={styles.nothingTitle}>
-            {m.reservations_none_yet({}, { locale })}
-          </Text>
-        </SkeletonSlot>
-        {bookingEntryEnabled && (
-          <SkeletonSlot radius={radius.pill}>
-            <BookButton disabled />
+      <Card>
+        <View style={styles.compactPrompt}>
+          <SkeletonSlot width="60%">
+            <Text variant="title" role="heading" style={styles.nothingTitle}>
+              {m.reservations_none_yet({}, { locale })}
+            </Text>
           </SkeletonSlot>
-        )}
-      </BookingPrompt>
+          <Text variant="bodySmall" tone="muted" style={styles.nothingTitle}>
+            {m.booking_browse_date_label({}, { locale })}
+          </Text>
+          <MonthCalendarSkeleton
+            locale={locale}
+            label={m.account_loading({}, { locale })}
+          />
+          {bookingEntryEnabled && (
+            <SkeletonSlot radius={radius.pill}>
+              <BookButton disabled />
+            </SkeletonSlot>
+          )}
+        </View>
+      </Card>
     </SkeletonGroup>
   );
 }
@@ -922,13 +957,54 @@ function NothingUpcoming({
         </View>
       </Card>
     );
+  return <PlanVisit title={title} />;
+}
+
+function PlanVisit({ title }: { readonly title: string }) {
+  const locale = useAppLocale();
+  const catalog = useAtomValue(bookingOfferingsAtom(locale));
+  const team = useAtomValue(teamTableOfferingsAtom(locale));
+  const today = pragueToday(useAtomValue(bookingClockAtom));
+  const [chosen, select] = useState<PragueDate>();
+  const dates = AsyncResult.isSuccess(catalog)
+    ? spaceDates(
+        spaceCards(catalog.value.offerings),
+        AsyncResult.isSuccess(team) ? team.value : undefined
+      )
+    : undefined;
+  const date =
+    chosen && chosen >= today && includesDay(dates, chosen)
+      ? chosen
+      : undefined;
   return (
-    <BookingPrompt artwork="desk">
-      <Text variant="title" role="heading" style={styles.nothingTitle}>
-        {title}
-      </Text>
-      <BookButton />
-    </BookingPrompt>
+    <Card>
+      <View style={styles.compactPrompt}>
+        <Text variant="title" role="heading" style={styles.nothingTitle}>
+          {title}
+        </Text>
+        {(AsyncResult.isInitial(catalog) || dates) && (
+          <Text variant="bodySmall" tone="muted" style={styles.nothingTitle}>
+            {m.booking_browse_date_label({}, { locale })}
+          </Text>
+        )}
+        {AsyncResult.isInitial(catalog) && (
+          <MonthCalendarSkeleton
+            locale={locale}
+            label={m.account_loading({}, { locale })}
+          />
+        )}
+        {dates && (
+          <SpaceCalendar
+            dates={dates}
+            today={today}
+            date={date}
+            locale={locale}
+            onDateChange={select}
+          />
+        )}
+        <BookButton date={date} />
+      </View>
+    </Card>
   );
 }
 

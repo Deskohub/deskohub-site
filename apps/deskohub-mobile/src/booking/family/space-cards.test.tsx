@@ -84,7 +84,7 @@ const render = (
 
 describe("Find space cards", () => {
   test.each([
-    [884, 1032, 1, "100%"],
+    [884, 1032, 1, 78],
     [884, 480, 1, 78],
     [884, 1032, 2, 78],
     [360, 780, 1, 78],
@@ -111,6 +111,13 @@ describe("Find space cards", () => {
       const links = findAll(tree, "Pressable").filter(
         ({ props }) => props.role === "link"
       );
+      expect(
+        findAll(tree, "View").some(
+          ({ props }) =>
+            props.role === "group" &&
+            props["aria-label"] === m.booking_browse_date_label({}, { locale })
+        )
+      ).toBe(height === 1032 && fontScale === 1);
       expect(links).toHaveLength(cards.length + 1);
       for (const link of links) {
         const art = findAll(link, "View").find(
@@ -323,7 +330,7 @@ describe("Find space cards", () => {
 describe("SpaceCardsSkeleton", () => {
   test("shows grouped date and product placeholders without controls", () => {
     const tree = hostTree(
-      elementTree(SpaceCardsSkeleton, { label: "Loading" })
+      elementTree(SpaceCardsSkeleton, { locale, label: "Loading" })
     );
     const busy = findAll(tree, "View").filter(
       (view) => view.props["aria-busy"] === true
@@ -353,12 +360,15 @@ describe("SpaceCardsSkeleton", () => {
     expect(findAll(offers, Skeleton).length).toBeGreaterThan(8);
 
     const withKnownOffers = elementTree(SpaceCardsSkeleton, {
+      locale,
       label: "Loading",
       offerCatalog: passCatalog,
     });
     expect(findAll(withKnownOffers, Skeleton).length).toBeGreaterThan(
-      findAll(elementTree(SpaceCardsSkeleton, { label: "Loading" }), Skeleton)
-        .length
+      findAll(
+        elementTree(SpaceCardsSkeleton, { locale, label: "Loading" }),
+        Skeleton
+      ).length
     );
   });
 });

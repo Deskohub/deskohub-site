@@ -1,14 +1,17 @@
 import { useAtomValue } from "@effect/atom-react";
+import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { PassOfferCards } from "../../passes/pass-offer-cards";
 import { passCatalogAtom } from "../../passes/pass-reads";
 import { Masthead } from "../../ui/masthead";
 import { ScrollScreen } from "../../ui/scroll-screen";
-import { teamTableBookingHref } from "../booking-preselection";
+import {
+  bookingDatePreselectionOf,
+  teamTableBookingHref,
+} from "../booking-preselection";
 import { teamTableOfferingsAtom } from "../data/booking-queries";
 import {
   defaultCoworkDraft,
@@ -18,7 +21,12 @@ import { type PragueDate, pragueToday } from "../selection/prague-date";
 import { bookingClockAtom } from "./booking-clock";
 import { BookingGate } from "./booking-gate";
 import { BookingOfferingsView } from "./booking-offerings-view";
-import { SpaceCards, SpaceCardsSkeleton } from "./space-cards";
+import {
+  includesDay,
+  SpaceCards,
+  SpaceCardsSkeleton,
+  spaceDates,
+} from "./space-cards";
 import { spaceCardHref, spaceCards } from "./space-chooser";
 
 /**
@@ -36,9 +44,9 @@ export function SpaceChooserScreen() {
   const teamTable = useAtomValue(teamTableOfferingsAtom(locale));
   const now = useAtomValue(bookingClockAtom);
   const today = pragueToday(now);
-  const [chosenDate, onDateChange] = useState<PragueDate>();
-  const date =
-    chosenDate !== undefined && chosenDate >= today ? chosenDate : today;
+  const chosenDate = Option.getOrUndefined(
+    bookingDatePreselectionOf(useLocalSearchParams())
+  );
   return (
     <ScrollScreen
       contentWidth="wide"
@@ -53,6 +61,7 @@ export function SpaceChooserScreen() {
       <BookingGate
         loading={
           <SpaceCardsSkeleton
+            locale={locale}
             label={m.account_loading({}, { locale })}
             offerCatalog={passOfferCatalog}
           />
@@ -61,44 +70,88 @@ export function SpaceChooserScreen() {
         <BookingOfferingsView
           loading={
             <SpaceCardsSkeleton
+              locale={locale}
               label={m.account_loading({}, { locale })}
               offerCatalog={passOfferCatalog}
             />
           }
           failedTitle={m.booking_spaces_load_failed({}, { locale })}
         >
-          {(catalog) => (
-            <>
-              <SpaceCards
-                cards={spaceCards(catalog.offerings)}
-                locale={locale}
-                today={today}
-                date={date}
-                onDateChange={onDateChange}
-                readCoworkAvailability
-                onOpen={(card, date) => router.push(spaceCardHref(card, date))}
-                teamTable={
-                  AsyncResult.isSuccess(teamTable) ? teamTable.value : undefined
-                }
-                onOpenTeamTable={(date) =>
-                  router.push(teamTableBookingHref(date))
-                }
-              />
-              {AsyncResult.isSuccess(passes) && (
-                <PassOfferCards
-                  catalog={passes.value}
-                  draft={selectCoworkDate(
-                    defaultCoworkDraft(catalog.offerings),
-                    date
-                  )}
+          {(catalog) => {
+            const cards = spaceCards(catalog.offerings);
+            const team = AsyncResult.isSuccess(teamTable)
+              ? teamTable.value
+              : undefined;
+            const date =
+              chosenDate &&
+              chosenDate >= today &&
+              includesDay(spaceDates(cards, team), chosenDate)
+                ? chosenDate
+                : today;
+            return (
+              <>
+                <SpaceCards
+                  cards={cards}
+                  locale={locale}
                   today={today}
-                  heading={m.passes_offers_heading({}, { locale })}
+                  date={date}
+                  onDateChange={(date) => router.setParams({ date })}
+                  readCoworkAvailability
+                  onOpen={(card, date) =>
+                    router.push(spaceCardHref(card, date))
+                  }
+                  teamTable={team}
+                  onOpenTeamTable={(date) =>
+                    router.push(teamTableBookingHref(date))
+                  }
                 />
-              )}
-            </>
-          )}
+                {AsyncResult.isSuccess(passes) && (
+                  <PassOfferCards
+                    catalog={passes.value}
+                    draft={selectCoworkDate(
+                      defaultCoworkDraft(catalog.offerings),
+                      date
+                    )}
+                    today={today}
+                    heading={m.passes_offers_heading({}, { locale })}
+                  />
+                )}
+              </>
+            );
+          }}
         </BookingOfferingsView>
       </BookingGate>
     </ScrollScreen>
+  );
+}
+
+export function TodaySpaces({ today }: { readonly today: PragueDate }) {
+  const locale = useAppLocale();
+  const router = useRouter();
+  const team = useAtomValue(teamTableOfferingsAtom(locale));
+  return (
+    <BookingOfferingsView
+      loading={
+        <SpaceCardsSkeleton
+          label={m.account_loading({}, { locale })}
+          locale={locale}
+          showDates={false}
+        />
+      }
+      failedTitle={m.booking_spaces_load_failed({}, { locale })}
+    >
+      {(catalog) => (
+        <SpaceCards
+          cards={spaceCards(catalog.offerings)}
+          locale={locale}
+          today={today}
+          date={today}
+          readCoworkAvailability
+          onOpen={(card, day) => router.push(spaceCardHref(card, day))}
+          teamTable={AsyncResult.isSuccess(team) ? team.value : undefined}
+          onOpenTeamTable={(day) => router.push(teamTableBookingHref(day))}
+        />
+      )}
+    </BookingOfferingsView>
   );
 }

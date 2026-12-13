@@ -11,6 +11,7 @@ import {
   reservationHistoryAtom,
   savedReservationsAtom,
 } from "../account/reservations/reservations-list-state";
+import { bookingOfferingsAtom } from "../booking/data/booking-queries";
 import { accountStorageKey } from "../customer-api/account-scoped-storage";
 import { accountAtom } from "../customer-api/customer-data-runtime";
 import {
@@ -73,7 +74,15 @@ test.each([
     try {
       await settle(registry, accountAtom);
       await settle(registry, reservationHistoryAtom);
+      await settle(registry, bookingOfferingsAtom("en-US"));
       const hosts = renderScreen(registry);
+      expect(
+        findAll(hosts, "Text").some(
+          (node) =>
+            textOf(node) ===
+            m.booking_browse_cowork_heading({}, { locale: "en-US" })
+        )
+      ).toBe(kind === "empty");
       const action = label({}, { locale: "en-US" });
       expect(
         findAll(hosts, "Text").some((node) => textOf(node) === action)
