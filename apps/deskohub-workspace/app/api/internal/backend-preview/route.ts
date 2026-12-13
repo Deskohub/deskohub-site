@@ -3,6 +3,7 @@ import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
   previewGenerationHeader,
+  previewServices,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -89,7 +90,7 @@ const readPreviewBackend = Effect.gen(function* () {
   if (
     proof.commitSha !== preview.commitSha ||
     proof.generation !== preview.generation ||
-    proof.cloudRunRevision !== `workspace-api-preview-${proof.workerTag}` ||
+    proof.cloudRunRevision !== `${previewServices.api}-${proof.workerTag}` ||
     proof.cloudRunRevision !== upstream.headers[cloudRunRevisionHeader]
   ) {
     return yield* failPreviewBackend({
