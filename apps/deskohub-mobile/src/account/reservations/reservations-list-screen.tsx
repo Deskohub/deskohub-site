@@ -58,7 +58,14 @@ import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { SplitPane } from "../../ui/split-pane";
 import { Text } from "../../ui/text";
 import { useToast, useToastObstruction } from "../../ui/toast";
-import { brandText, color, radius, space } from "../../ui/tokens";
+import {
+  brandText,
+  color,
+  radius,
+  space,
+  touchTarget,
+  typeScale,
+} from "../../ui/tokens";
 import { useContentColumn, useViewport } from "../../ui/viewport";
 import { WorkspaceBrand } from "../../ui/workspace-brand";
 import {
@@ -731,7 +738,7 @@ export function ReservationGroupsView({
     return (
       <View style={styles.stack}>
         {passNotice}
-        {passes.initial && <ReservationsListSkeleton />}
+        {passes.initial && <BookingPromptSkeleton />}
         {!passes.initial && !passes.failed && (
           <NothingUpcoming title={m.reservations_none_yet({}, { locale })} />
         )}
@@ -879,6 +886,26 @@ function InvitationRows({
         })}
       </View>
     </View>
+  );
+}
+
+function BookingPromptSkeleton() {
+  const locale = useAppLocale();
+  const { fontScale } = useViewport();
+  return (
+    <SkeletonGroup label={m.account_loading({}, { locale })}>
+      <BookingPrompt artwork="loading">
+        <View style={styles.promptHeading}>
+          <Skeleton
+            width="60%"
+            height={typeScale.title.lineHeight * fontScale}
+          />
+        </View>
+        {bookingEntryEnabled && (
+          <Skeleton width="100%" height={touchTarget} radius={radius.pill} />
+        )}
+      </BookingPrompt>
+    </SkeletonGroup>
   );
 }
 
@@ -1411,6 +1438,7 @@ const styles = StyleSheet.create({
   },
   pastTitle: { color: color.ink2 },
   compactPrompt: { gap: space.md },
+  promptHeading: { alignItems: "center" },
   nothingTitle: { textAlign: "center" },
   accessTile: {
     alignItems: "center",

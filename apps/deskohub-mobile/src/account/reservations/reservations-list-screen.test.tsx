@@ -34,7 +34,14 @@ import { m } from "../../i18n/messages";
 import { heldPassesAtom, passCatalogAtom } from "../../passes/pass-reads";
 import { sitePageUrl } from "../../routing/site-page";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
-import { findAll, hostTree, textOf } from "../../ui/testing/element-tree";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
+import {
+  findAll,
+  flatStyle,
+  hostTree,
+  textOf,
+} from "../../ui/testing/element-tree";
+import { touchTarget } from "../../ui/tokens";
 import { invitedReservationsAtom } from "./invited-reservations";
 import {
   reservationHistoryAtom,
@@ -69,12 +76,15 @@ const { ToastProvider } = toasts;
 
 const screenHosts = (
   registry: AtomRegistry.AtomRegistry,
-  screen: ReactElement = <ReservationsListScreen />
+  screen: ReactElement = <ReservationsListScreen />,
+  dimensions = { width: 360, height: 780 }
 ) => {
   const within = (node: ReactElement) => (
     <RegistryContext.Provider value={registry}>
       <AppLocaleProvider locale="en-US">
-        <ToastProvider>{node}</ToastProvider>
+        <TestWindowDimensions value={{ ...dimensions, scale: 2, fontScale: 1 }}>
+          <ToastProvider>{node}</ToastProvider>
+        </TestWindowDimensions>
       </AppLocaleProvider>
     </RegistryContext.Provider>
   );
@@ -95,7 +105,9 @@ const screenText = (registry: AtomRegistry.AtomRegistry) =>
 
 const groupHosts = (
   registry: AtomRegistry.AtomRegistry,
-  filter: "upcoming" | "history"
+  filter: "upcoming" | "history",
+  initial = false,
+  dimensions?: { width: number; height: number }
 ) => {
   const shown = AsyncResult.value(registry.get(reservationsListAtom));
   if (Option.isNone(shown)) throw new Error("Expected reservation history");
@@ -107,16 +119,57 @@ const groupHosts = (
       passes={{
         held: [],
         unlimited: [],
-        initial: false,
+        initial,
         failed: false,
         refreshing: false,
         refresh: () => undefined,
       }}
       filter={filter}
       fresh
-    />
+    />,
+    dimensions
   );
 };
+
+test.each([
+  { width: 360, height: 780 },
+  { width: 996, height: 1032 },
+])(
+  "reserves the empty booking prompt while passes load at $width dp",
+  async (dimensions) => {
+    const workspace = withSampleHistory(
+      FakeWorkspace.forKind("linked"),
+      "empty"
+    );
+    const { registry } = makeFakeCustomerData("linked", workspace);
+    const release = registry.mount(reservationHistoryAtom);
+    try {
+      await settle(registry, reservationHistoryAtom);
+      const pending = groupHosts(registry, "upcoming", true, dimensions);
+      const resolved = groupHosts(registry, "upcoming", false, dimensions);
+      const art = findAll(resolved, "View").find(
+        ({ props }) =>
+          props.accessibilityElementsHidden &&
+          typeof flatStyle(props.style).height === "number"
+      );
+      const artHeight = flatStyle(art?.props.style).height;
+      expect(artHeight).toBeGreaterThan(300);
+      const blocks = findAll(pending, "Animated.View").map(({ props }) =>
+        flatStyle(props.style)
+      );
+      expect(blocks).toContainEqual(
+        expect.objectContaining({ width: "100%", height: artHeight })
+      );
+      expect(blocks).toContainEqual(
+        expect.objectContaining({ width: "100%", height: touchTarget })
+      );
+      expect(findAll(pending, "Pressable")).toHaveLength(0);
+    } finally {
+      release();
+      registry.dispose();
+    }
+  }
+);
 
 test.each(["empty", "nothing-upcoming"] as const)(
   "only illustrates an empty upcoming list (%s)",

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Image, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Card } from "../../ui/card";
+import { Skeleton } from "../../ui/skeleton";
 import { radius, space } from "../../ui/tokens";
 import { contentColumnWidth } from "../../ui/viewport";
 import { SpaceIllustration } from "./space-illustration";
@@ -10,7 +11,7 @@ export function BookingPrompt({
   artwork,
   children,
 }: {
-  readonly artwork: "venue" | "desk";
+  readonly artwork: "venue" | "desk" | "loading";
   readonly children: ReactNode;
 }) {
   const { height, fontScale } = useWindowDimensions();
@@ -22,13 +23,17 @@ export function BookingPrompt({
     <View style={styles.prompt}>
       <Card padding="none">
         <View style={styles.art} aria-hidden>
-          {artwork === "venue" ? (
+          {artwork === "venue" && (
             <Image
               source={require("../../../assets/images/sign-in-hero.jpg")}
               resizeMode="cover"
               style={[styles.photo, { height: artHeight }]}
             />
-          ) : (
+          )}
+          {artwork === "loading" && (
+            <Skeleton width="100%" height={artHeight} radius={0} />
+          )}
+          {artwork === "desk" && (
             <SpaceIllustration family="cowork" span="full" height={artHeight} />
           )}
         </View>
