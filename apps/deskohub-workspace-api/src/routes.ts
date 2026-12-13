@@ -2,11 +2,16 @@ import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
+  nightlyWorkerServices,
   PreviewNeonBranchId,
+  type PreviewRole,
   PreviewRuntimeBinding,
   previewDatabaseEndpoint,
   previewGenerationHeader,
   previewRuntimeGeneration,
+  previewServiceOrigin,
+  previewServices,
+  taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { WorkspaceServiceRole } from "@deskohub/workspace-cloud-run/service-role";
 import { developmentApiSecret } from "@deskohub/workspace-rpc/development";
@@ -42,15 +47,6 @@ import {
 } from "./rpc-options";
 import { webhookRoutes } from "./webhooks/webhook-routes";
 
-/** The public `webhooks` service has no backend preview. */
-type PreviewServiceRole = Exclude<WorkspaceServiceRole, "webhooks">;
-
-const previewServices = {
-  api: "workspace-api-preview",
-  "tasks-worker": "workspace-tasks-preview",
-  "scheduler-worker": "workspace-scheduler-preview",
-} satisfies Record<PreviewServiceRole, string>;
-
 const previewBinding = Config.all({
   commitSha: Config.schema(
     PreviewRuntimeBinding.fields.commitSha,
@@ -70,7 +66,7 @@ const previewBinding = Config.all({
   ),
 });
 
-const previewProof = (role: PreviewServiceRole) =>
+const previewProof = (role: PreviewRole) =>
   Effect.gen(function* () {
     const binding = yield* previewBinding;
     yield* Config.schema(
@@ -90,33 +86,19 @@ const previewProof = (role: PreviewServiceRole) =>
       return undefined;
     }
 
-    // Only deterministic Cloud Run URLs identify the service in the hostname.
-    const workerOriginPrefix = `https://${workerTag}---${previewServices["tasks-worker"]}-`;
     if (
-      !workerOrigin.startsWith(workerOriginPrefix) ||
-      !/^[0-9]{1,12}\.europe-west1\.run\.app$/.test(
-        workerOrigin.slice(workerOriginPrefix.length)
-      )
+      workerOrigin !==
+      taggedCloudRunOrigin(previewServiceOrigin("tasks-worker"), workerTag)
     ) {
       return undefined;
     }
 
-    if (role === "api") {
-      const databaseUrl = yield* Config.Redacted("DATABASE_URL");
-      const connectionString = Redacted.value(databaseUrl);
-      const url = URL.parse(connectionString);
-      // The Postgres driver lets query parameters override the URL endpoint.
-      if (
-        !url ||
-        (url.port !== "" && url.port !== "5432") ||
-        url.searchParams.has("host") ||
-        url.searchParams.has("port") ||
-        url.searchParams.has("dbname") ||
-        url.searchParams.has("options") ||
-        previewDatabaseEndpoint(connectionString) !== binding.databaseEndpoint
-      ) {
-        return undefined;
-      }
+    const databaseUrl = yield* Config.Redacted("DATABASE_URL");
+    if (
+      previewDatabaseEndpoint(Redacted.value(databaseUrl)) !==
+      binding.databaseEndpoint
+    ) {
+      return undefined;
     }
 
     return {
@@ -170,6 +152,27 @@ export const workspaceRoutes = <E, R>(
       const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
         Config.withDefault("")
       );
+      const proof =
+        stage === "preview" && role !== "webhooks"
+          ? yield* previewProof(role)
+          : undefined;
+      // Nightly workers share the preview stage but use a separate leased database.
+      if (
+        stage === "preview" &&
+        !proof &&
+        (role === "tasks-worker" || role === "scheduler-worker")
+      ) {
+        const service = yield* Config.String("K_SERVICE").pipe(
+          Config.withDefault("")
+        );
+        if (service !== nightlyWorkerServices[role]) {
+          return Layer.mergeAll(
+            HttpRouter.add("GET", "/healthz", unavailable),
+            HttpRouter.add("GET", "/health", unavailable),
+            HttpRouter.add("GET", probePath, unavailable)
+          );
+        }
+      }
       const health = HttpServerResponse.text("ok");
       const healthRoutes = Layer.mergeAll(
         role === "tasks-worker"
@@ -216,7 +219,6 @@ export const workspaceRoutes = <E, R>(
         );
       }
 
-      const proof = role === "webhooks" ? undefined : yield* previewProof(role);
       if (!proof) {
         const rpcUnavailable =
           role === "api"
@@ -249,7 +251,6 @@ export const workspaceRoutes = <E, R>(
         probePath,
         HttpServerResponse.json(proof, { headers: privateHeaders })
       );
-      // Worker handlers move to Cloud Run in their own cutovers.
       const roleRoutes =
         role === "api" ? apiRoutes(previewRpcPath) : Layer.empty;
       return Layer.merge(

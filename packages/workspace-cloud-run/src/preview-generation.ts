@@ -19,8 +19,25 @@ export const previewServices = {
 } as const;
 
 export type PreviewRole = keyof typeof previewServices;
+export const nightlyWorkerServices = {
+  "tasks-worker": "workspace-tasks-nightly",
+  "scheduler-worker": "workspace-scheduler-nightly",
+} as const;
+
 export const previewServiceOrigin = (role: PreviewRole) =>
   `https://${previewServices[role]}-${previewProjectNumber}.${previewRegion}.run.app`;
+
+export const PreviewPublicOrigin = Schema.String.check(
+  Schema.isPattern(
+    /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/
+  ),
+  Schema.makeFilter((origin) => !origin.includes("-git-"))
+);
+
+export const previewFrontendOrigin = (host: string | undefined) => {
+  const origin = `https://${host}`;
+  return Schema.is(PreviewPublicOrigin)(origin) ? origin : undefined;
+};
 
 export const PreviewCommitSha = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{40}$/)

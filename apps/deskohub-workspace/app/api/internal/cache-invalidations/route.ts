@@ -1,3 +1,4 @@
+import { previewFrontendOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import { CacheInvalidationRequest } from "@deskohub/workspace-rpc/cache-tags";
 import { Effect, Option, Schema } from "effect";
 import { revalidatePath, revalidateTag } from "next/cache";
@@ -8,8 +9,26 @@ import {
   defineWorkspaceRoute,
   WorkspaceRouteFailure,
 } from "@/shared/backend/workspace-route";
+import { previewTransport } from "@/shared/rpc/workspace-backend-preview.server";
 
 const decodeRequest = Schema.decodeUnknownOption(CacheInvalidationRequest);
+
+const cacheCallbackAudience = Effect.gen(function* () {
+  if (env.VERCEL_ENV === "preview") {
+    const transport = yield* previewTransport;
+    if (transport === "preview-rpc")
+      return previewFrontendOrigin(env.VERCEL_URL);
+    if (transport !== undefined) return undefined;
+  }
+  const hosts = workspaceDeploymentHosts();
+  const host =
+    env.VERCEL_ENV === "production"
+      ? hosts.productionUrl
+      : (hosts.branchUrl ?? hosts.deploymentUrl);
+  return host === undefined
+    ? undefined
+    : URL.parse(host.includes("://") ? host : `https://${host}`)?.origin;
+}).pipe(Effect.orElseSucceed(() => undefined));
 
 export const POST = defineWorkspaceRoute(
   {
@@ -23,15 +42,7 @@ export const POST = defineWorkspaceRoute(
         .map((email) => email.trim())
         .filter(Boolean)
     );
-    const hosts = workspaceDeploymentHosts();
-    const host =
-      env.VERCEL_ENV === "production"
-        ? hosts.productionUrl
-        : (hosts.branchUrl ?? hosts.deploymentUrl);
-    const origin =
-      host === undefined
-        ? undefined
-        : URL.parse(host.includes("://") ? host : `https://${host}`)?.origin;
+    const origin = yield* cacheCallbackAudience;
     yield* requireGoogleInvoker(
       request,
       origin !== undefined && emails.size > 0

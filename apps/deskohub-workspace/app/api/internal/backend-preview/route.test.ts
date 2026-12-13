@@ -31,6 +31,7 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcServer } from "effect/rpc";
 
+import * as previewRouting from "@/shared/rpc/workspace-backend-preview.server";
 import {
   accountBackend,
   adminApiBackend,
@@ -90,6 +91,23 @@ const idToken = `e30.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() /
 
 mock.module("@vercel/oidc", () => ({
   getVercelOidcToken: async () => subjectToken,
+}));
+
+// Effect caches the process environment on first use. Supply each probe's
+// routing settings explicitly while keeping the real transport selection.
+const selectTransport = previewRouting.previewTransport;
+let probeSettings: Record<string, string | undefined> | undefined;
+mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...previewRouting,
+  previewTransport: Effect.suspend(() =>
+    probeSettings === undefined
+      ? selectTransport
+      : Effect.provideService(
+          selectTransport,
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromUnknown(probeSettings)
+        )
+  ),
 }));
 
 const { GET, POST } = await import("../../email-campaigns/unsubscribe/route");
@@ -393,6 +411,27 @@ test("requires the configured bypass secret in the preview header", async () => 
   }
   expect(requests).toHaveLength(0);
 });
+
+test.each([
+  { origin: undefined, status: 404 },
+  { origin: previewServiceOrigin("tasks-worker"), status: 503 },
+])(
+  "protected probe returns $status without contacting an unbound or incorrect API",
+  async ({ origin, status }) => {
+    const priorMints = mintRequests;
+    try {
+      probeSettings = { ...previewEnv, WORKSPACE_API_ORIGIN: origin };
+      const response = await probe(probeRequest(authorizedHeaders));
+      expect(response.status).toBe(status);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe("");
+      expect(mintRequests).toBe(priorMints);
+      expect(requests).toHaveLength(0);
+    } finally {
+      probeSettings = undefined;
+    }
+  }
+);
 
 test("returns only matching proof and headers from the protected probe", async () => {
   const response = await probe(probeRequest(authorizedHeaders));
