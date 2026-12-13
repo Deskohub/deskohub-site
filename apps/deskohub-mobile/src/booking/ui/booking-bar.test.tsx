@@ -307,7 +307,7 @@ describe("BookingBar", () => {
     );
   });
 
-  test("updating shows the indicator in an announced status, and no total", () => {
+  test("updating reserves the total and announces the pending price", () => {
     const tree = elementTree(
       BookingBar,
       props({
@@ -321,6 +321,7 @@ describe("BookingBar", () => {
         view.props.role === "status" && view.props["aria-live"] === "polite"
     );
     expect(status).toBeDefined();
+    expect(findAll(host, "Animated.View").length).toBeGreaterThan(0);
     expect(findAll(status, "Text").map(textOf)).toContain(
       m.booking_price_updating({}, { locale })
     );

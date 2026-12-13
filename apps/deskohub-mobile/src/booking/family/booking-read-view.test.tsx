@@ -3,7 +3,8 @@ import { Option } from "effect";
 import type { ReactElement } from "react";
 import { CustomerViewError } from "../../customer-api/customer-view-error";
 import { AppLocaleProvider } from "../../i18n/locale-context";
-import { ErrorState, LoadingState } from "../../ui/async-states";
+import { ErrorState } from "../../ui/async-states";
+import { LoadingIndicator } from "../../ui/loading-indicator";
 import { elementTree, find, findAll } from "../../ui/testing/element-tree";
 import type { BookingRead } from "./booking-family-view";
 import { BookingReadView } from "./booking-read-view";
@@ -35,7 +36,7 @@ describe("BookingReadView", () => {
   test("shows the screen's placeholder while the first read runs", () => {
     const tree = render({ kind: "loading" });
     expect(find(tree, Placeholder)).toBeDefined();
-    expect(find(tree, LoadingState)).toBeUndefined();
+    expect(find(tree, LoadingIndicator)).toBeUndefined();
     expect(find(tree, Content)).toBeUndefined();
   });
 

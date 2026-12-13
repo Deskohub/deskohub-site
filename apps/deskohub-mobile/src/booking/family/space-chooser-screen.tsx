@@ -30,6 +30,9 @@ export function SpaceChooserScreen() {
   const locale = useAppLocale();
   const router = useRouter();
   const passes = useAtomValue(passCatalogAtom);
+  const passOfferCatalog = AsyncResult.isSuccess(passes)
+    ? passes.value
+    : undefined;
   const teamTable = useAtomValue(teamTableOfferingsAtom(locale));
   const now = useAtomValue(bookingClockAtom);
   const today = pragueToday(now);
@@ -49,12 +52,18 @@ export function SpaceChooserScreen() {
     >
       <BookingGate
         loading={
-          <SpaceCardsSkeleton label={m.account_loading({}, { locale })} />
+          <SpaceCardsSkeleton
+            label={m.account_loading({}, { locale })}
+            offerCatalog={passOfferCatalog}
+          />
         }
       >
         <BookingOfferingsView
           loading={
-            <SpaceCardsSkeleton label={m.account_loading({}, { locale })} />
+            <SpaceCardsSkeleton
+              label={m.account_loading({}, { locale })}
+              offerCatalog={passOfferCatalog}
+            />
           }
           failedTitle={m.booking_spaces_load_failed({}, { locale })}
         >

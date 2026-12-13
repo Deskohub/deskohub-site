@@ -297,7 +297,7 @@ export function ReservationsGate({
     shownNotice === undefined ? undefined : gateNotice[shownNotice](locale);
   const list = (
     <ReservationsScreen
-      refreshing={account.waiting}
+      refreshing={account.waiting && !AsyncResult.isInitial(account)}
       onRefresh={refresh}
       inPane={isExpanded}
     >
@@ -307,12 +307,50 @@ export function ReservationsGate({
         result={account}
         onRetry={refresh}
         errorTitle={m.reservations_load_failed_title({}, { locale })}
+        loading={
+          <SkeletonGroup label={m.account_loading({}, { locale })}>
+            <Card padding="none">
+              <View style={styles.gateSkeleton}>
+                <Skeleton width={64} height={64} radius={32} />
+                <Skeleton width="58%" height={22} />
+                <Skeleton width="88%" height={16} />
+                <Skeleton width="100%" height={48} radius={24} />
+              </View>
+            </Card>
+          </SkeletonGroup>
+        }
       >
         {() => gate !== undefined && <TabGateCard gate={gate} />}
       </AsyncView>
     </ReservationsScreen>
   );
-  return inDetailRoute ? list : <ReservationsTabPanes list={list} />;
+  return inDetailRoute ? (
+    list
+  ) : (
+    <ReservationsTabPanes
+      list={list}
+      detail={
+        isExpanded && AsyncResult.isInitial(account) ? (
+          <ReservationDetailLoading />
+        ) : undefined
+      }
+    />
+  );
+}
+
+function ReservationDetailLoading() {
+  const locale = useAppLocale();
+  return (
+    <>
+      <ReservationPaneHeading />
+      <ScrollScreen>
+        <BookingTicketSkeleton
+          label={m.account_loading({}, { locale })}
+          stub="button"
+        />
+      </ScrollScreen>
+    </>
+  );
 }
 
 /** Before the account is read: the saved reservations, if any. */
@@ -481,25 +519,24 @@ function ReservationsListView<E extends CustomerRequestFailure>({
     </SelectionContext>
   );
   if (selection !== undefined) return content;
-  return (
-    <ReservationsTabPanes
-      list={content}
-      detail={
-        previewOrderId !== undefined ? (
-          <OrderStatusScreen
-            orderId={previewOrderId}
-            visit="normal"
-            active={isExpanded}
-            heading={isExpanded ? <ReservationPaneHeading /> : undefined}
-            onMissingReturn={() => {
-              setPreview(null);
-              refresh();
-            }}
-          />
-        ) : undefined
-      }
-    />
-  );
+  let detail: ReactNode;
+  if (previewOrderId !== undefined) {
+    detail = (
+      <OrderStatusScreen
+        orderId={previewOrderId}
+        visit="normal"
+        active={isExpanded}
+        heading={isExpanded ? <ReservationPaneHeading /> : undefined}
+        onMissingReturn={() => {
+          setPreview(null);
+          refresh();
+        }}
+      />
+    );
+  } else if (isExpanded && AsyncResult.isInitial(list)) {
+    detail = <ReservationDetailLoading />;
+  }
+  return <ReservationsTabPanes list={content} detail={detail} />;
 }
 
 function BookButton() {
@@ -1361,6 +1398,12 @@ const styles = StyleSheet.create({
   stubText: { flexBasis: 0, flexGrow: 1 },
   skeletonText: { gap: space.sm },
   sectionSkeleton: { paddingBottom: space.sm, paddingTop: space.xl },
+  gateSkeleton: {
+    alignItems: "flex-start",
+    gap: space.md,
+    paddingHorizontal: space.xl,
+    paddingVertical: space.xxl,
+  },
   pastTitle: { color: color.ink2 },
   nothing: { gap: space.md },
   nothingHead: { alignItems: "center", flexDirection: "row", gap: 14 },

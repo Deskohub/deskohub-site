@@ -6,6 +6,7 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { choiceIndexForKey, tabStopIndex } from "../../ui/choice-group-keys";
 import { Icon } from "../../ui/icon";
+import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import {
   color,
@@ -60,8 +61,7 @@ export function MeetingRoomStartTimes({
   readonly locale: AppLocale;
   readonly maxColumns?: 2 | 4 | 5;
 }) {
-  const { fontScale } = useWindowDimensions();
-  const [width, setWidth] = useState(0);
+  const { chipWidth, setWidth } = useStartTimeGrid(maxColumns);
   const [opened, setOpened] = useState(false);
   const chosenOutside = outside.some(({ startTime }) => startTime === selected);
   const expanded = opened || chosenOutside;
@@ -70,16 +70,6 @@ export function MeetingRoomStartTimes({
         first.startTime.localeCompare(second.startTime)
       )
     : daytime;
-  const columns = startTimeColumns(width, fontScale, maxColumns);
-  // Every chip gets the same share of the row, the last row's too.
-  // Floored to half a point so rounding never pushes the last chip of a
-  // row onto the next.
-  const chipWidth =
-    width > 0
-      ? Math.floor(((width - gap * (columns - 1)) / columns) * 2) / 2
-      : undefined;
-  const unmeasured = { width: `${100 / maxColumns - 3}%` as const };
-
   const chipRefs = useRef<Array<ComponentRef<typeof Pressable> | null>>([]);
   const free = shown.flatMap((choice, index) => (choice.taken ? [] : [index]));
   const tabStop =
@@ -140,7 +130,7 @@ export function MeetingRoomStartTimes({
               style={({ pressed }) => [
                 styles.chip,
                 maxColumns === 2 && styles.tallChip,
-                chipWidth === undefined ? unmeasured : { width: chipWidth },
+                { width: chipWidth },
                 chipLook(choice.taken, checked),
                 pressed && !checked && !choice.taken && styles.pressed,
               ]}
@@ -181,6 +171,56 @@ export function MeetingRoomStartTimes({
       )}
     </View>
   );
+}
+
+/** Placeholder chips keep the time grid's columns and row height while starts load. */
+export function MeetingRoomStartTimesSkeleton({
+  label,
+  maxColumns = 4,
+}: {
+  readonly label: string;
+  readonly maxColumns?: 2 | 4 | 5;
+}) {
+  const { chipWidth, setWidth } = useStartTimeGrid(maxColumns);
+  return (
+    <SkeletonGroup label={label}>
+      <View
+        style={styles.grid}
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      >
+        {Array.from({ length: 24 }, (_, index) => `start-${index}`).map(
+          (key) => (
+            <Skeleton
+              key={key}
+              width={chipWidth}
+              height={
+                maxColumns === 2
+                  ? styles.tallChip.minHeight
+                  : styles.chip.minHeight
+              }
+              radius={radius.tile}
+            />
+          )
+        )}
+      </View>
+    </SkeletonGroup>
+  );
+}
+
+// Web layout reports whole pixels even for fractional tracks. Reserve
+// the rounding error before dividing so the last chip stays on its row.
+export const startTimeChipWidth = (width: number, columns: number) =>
+  Math.floor(((width - 0.5 - gap * (columns - 1)) / columns) * 2) / 2;
+
+function useStartTimeGrid(maxColumns: number) {
+  const { fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const columns = startTimeColumns(width, fontScale, maxColumns);
+  const chipWidth =
+    width > 0
+      ? startTimeChipWidth(width, columns)
+      : (`${100 / maxColumns - 3}%` as const);
+  return { chipWidth, setWidth };
 }
 
 const chipLook = (taken: boolean, checked: boolean) => {

@@ -29,7 +29,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { initialsOf } from "../../account/account-root-model";
 import { checkoutReturnTarget } from "../../booking/checkout/checkout-commands";
-import { CheckoutSkeleton } from "../../booking/checkout-screen/checkout-skeleton";
 import { detailsDraftAtom } from "../../booking/checkout-screen/details-draft";
 import {
   type DetailsProfile,
@@ -94,6 +93,7 @@ import {
   readPassPurchasePrefill,
   selectedPassProduct,
 } from "./pass-purchase-selection";
+import { PassPurchaseSkeleton } from "./pass-purchase-skeleton";
 import { readPassPurchaseStatus } from "./status/pass-purchase-status-state";
 
 const reconcilePassOrder = customerDataRuntime.fn(
@@ -130,8 +130,29 @@ const needsStatus = (error: unknown) =>
   purchaseRefusal(error) === "payment-in-progress" ||
   purchaseRefusal(error) === "billing-changed";
 
+function PurchaseHeader({
+  title,
+  onBack,
+  gestureEnabled = true,
+}: {
+  readonly title: string;
+  readonly onBack: () => void;
+  readonly gestureEnabled?: boolean;
+}) {
+  return (
+    <>
+      <Stack.Screen options={{ headerShown: false, gestureEnabled }} />
+      <SafeAreaView edges={["top", "left", "right"]}>
+        <FocusedStatusBar style="dark" />
+        <AppBar title={title} onBack={onBack} alignToContent />
+      </SafeAreaView>
+    </>
+  );
+}
+
 export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
   const locale = useAppLocale();
+  const router = useRouter();
   const params = useLocalSearchParams();
   const prefill = readPassPurchasePrefill(kind, params);
   const account = useAtomValue(accountAtom);
@@ -139,12 +160,25 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
   const refreshAccount = useAtomRefresh(accountAtom);
   const refreshCatalog = useAtomRefresh(passCatalogAtom);
 
+  const title = passTitle(kind, locale);
+  const header = (
+    <PurchaseHeader
+      title={title}
+      onBack={() => {
+        if (router.canGoBack()) router.back();
+        else router.replace("/book");
+      }}
+    />
+  );
+
   if (!AsyncResult.isSuccess(catalog) || !AsyncResult.isSuccess(account)) {
-    return (
-      <>
-        <Stack.Screen options={{ title: passTitle(kind, locale) }} />
-        <ScrollScreen contentWidth="wide">
-          {AsyncResult.isFailure(catalog) || AsyncResult.isFailure(account) ? (
+    const unavailable =
+      AsyncResult.isFailure(catalog) || AsyncResult.isFailure(account);
+    if (unavailable) {
+      return (
+        <>
+          {header}
+          <ScrollScreen contentWidth="wide">
             <ErrorState
               message={m.pass_purchase_unavailable({}, { locale })}
               retryLabel={m.booking_checkout_retry({}, { locale })}
@@ -153,31 +187,71 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
                 refreshCatalog();
               }}
             />
-          ) : (
-            <CheckoutSkeleton
-              label={m.pass_purchase_loading({}, { locale })}
-              choices
-            />
-          )}
+          </ScrollScreen>
+        </>
+      );
+    }
+
+    const tier = passTierTitle(prefill.tier, locale);
+    const summary: BookingBarSummary = {
+      title:
+        kind === "entry-pack"
+          ? m.pass_purchase_product_summary(
+              { title, units: passEntryLabel(prefill.size, locale) },
+              { locale }
+            )
+          : title,
+      detail:
+        kind === "entry-pack"
+          ? tier
+          : m.pass_purchase_product_summary({ title, units: tier }, { locale }),
+      price: { kind: "none" },
+    };
+
+    return (
+      <KeyboardAvoidingView
+        style={styles.screen}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        {header}
+        <BookingSteps current="choose" locale={locale} contentWidth="wide" />
+        <ScrollScreen contentWidth="wide">
+          <QuietUpdateOffer backdrop="paper" />
+          <PassPurchaseSkeleton
+            kind={kind}
+            locale={locale}
+            selection={prefill}
+          />
         </ScrollScreen>
-      </>
+        <BookingBar
+          locale={locale}
+          summary={summary}
+          action={{
+            label: m.booking_continue({}, { locale }),
+            onPress: () => undefined,
+            disabled: true,
+          }}
+        />
+      </KeyboardAvoidingView>
     );
   }
 
   const access = detailsAccess(account.value);
   if (access._tag === "Unavailable") {
     return (
-      <ScrollScreen contentWidth="wide">
-        <Stack.Screen options={{ title: passTitle(kind, locale) }} />
-        <ErrorState
-          message={m.booking_checkout_blocked_account_unavailable(
-            {},
-            { locale }
-          )}
-          retryLabel={m.booking_checkout_retry({}, { locale })}
-          onRetry={refreshAccount}
-        />
-      </ScrollScreen>
+      <>
+        {header}
+        <ScrollScreen contentWidth="wide">
+          <ErrorState
+            message={m.booking_checkout_blocked_account_unavailable(
+              {},
+              { locale }
+            )}
+            retryLabel={m.booking_checkout_retry({}, { locale })}
+            onRetry={refreshAccount}
+          />
+        </ScrollScreen>
+      </>
     );
   }
   return (
@@ -622,16 +696,11 @@ function PassPurchaseFlow({
       style={styles.screen}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <Stack.Screen
-        options={{
-          headerShown: false,
-          gestureEnabled: step === "choose" && !busy,
-        }}
+      <PurchaseHeader
+        title={title}
+        onBack={goBack}
+        gestureEnabled={step === "choose" && !busy}
       />
-      <SafeAreaView edges={["top", "left", "right"]}>
-        <FocusedStatusBar style="dark" />
-        <AppBar title={title} onBack={goBack} alignToContent />
-      </SafeAreaView>
       <BookingSteps current={step} locale={locale} contentWidth="wide" />
       <ScrollScreen key={step} contentWidth="wide">
         <QuietUpdateOffer backdrop="paper" />

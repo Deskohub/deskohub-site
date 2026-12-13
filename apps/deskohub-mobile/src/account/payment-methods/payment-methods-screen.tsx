@@ -21,6 +21,10 @@ import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
 import { useToast } from "../../ui/toast";
 import { space } from "../../ui/tokens";
+import {
+  AccountRowsSkeleton,
+  PaymentMethodsSkeleton,
+} from "../account-loading-skeleton";
 import { ReturnToAccountRoot } from "../return-to-account-root";
 import { savedCardLabel } from "./saved-card-label";
 
@@ -30,13 +34,26 @@ export function PaymentMethodsScreen() {
   const refresh = useAtomRefresh(accountAtom);
   const refreshCards = useAtomRefresh(savedCardsAtom);
   const current = Option.getOrUndefined(AsyncResult.value(account));
+  const locale = useAppLocale();
   const refreshCurrent = () => {
     refresh();
     if (current?.kind === "linked") refreshCards();
   };
   return (
-    <ScrollScreen refreshing={account.waiting} onRefresh={refreshCurrent}>
-      <AsyncView result={account} onRetry={refreshCurrent}>
+    <ScrollScreen
+      refreshing={account.waiting && !AsyncResult.isInitial(account)}
+      onRefresh={refreshCurrent}
+    >
+      <AsyncView
+        result={account}
+        onRetry={refreshCurrent}
+        loading={
+          <AccountRowsSkeleton
+            label={m.account_loading({}, { locale })}
+            rows={2}
+          />
+        }
+      >
         {(current) =>
           current.kind === "linked" ? (
             <LinkedPaymentMethodsScreen onRefresh={refreshCards} />
@@ -132,7 +149,13 @@ function LinkedPaymentMethodsScreen({
   };
 
   return (
-    <AsyncView result={cards} onRetry={onRefresh}>
+    <AsyncView
+      result={cards}
+      onRetry={onRefresh}
+      loading={
+        <PaymentMethodsSkeleton label={m.account_loading({}, { locale })} />
+      }
+    >
       {(current) => {
         if (!current.enabled) return <ReturnToAccountRoot />;
         return (

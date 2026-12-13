@@ -6,22 +6,9 @@ import { Card } from "./card";
 import { Button } from "./controls";
 import { EmptyState } from "./empty-state";
 import { useLiveRegionAnnouncement } from "./live-announcement";
-import { LoadingIndicator } from "./loading-indicator";
 import { idleLiveRegionLayout } from "./notice-presentation";
 import { Text } from "./text";
 import { space } from "./tokens";
-
-/**
- * Fills the screen while its content first loads. The indicator carries
- * `label` for assistive tech; there is no visible loading copy.
- */
-export function LoadingState({ label }: { readonly label: string }) {
-  return (
-    <View style={[styles.centered, styles.centeredAcross]}>
-      <LoadingIndicator size="section" tone="brand" label={label} />
-    </View>
-  );
-}
 
 /**
  * Replaces the screen's content when it couldn't load: a card in the
@@ -102,13 +89,6 @@ export function RefreshingIndicator({
 }
 
 const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    justifyContent: "center",
-    minHeight: 200,
-    padding: space.lg,
-  },
-  centeredAcross: { alignItems: "center" },
   errorCard: {
     paddingBottom: space.xxl,
     paddingHorizontal: space.xs,

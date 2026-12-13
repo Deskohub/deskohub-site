@@ -2,6 +2,7 @@ import { formatDisjunctiveList } from "@deskohub/i18n";
 import type {
   CustomerBookableCoworkTier,
   CustomerBookableDates,
+  CustomerPassCatalog,
   CustomerTeamTableOfferings,
 } from "@deskohub/workspace-customer-api";
 import { useAtomValue } from "@effect/atom-react";
@@ -602,7 +603,14 @@ function TeamTableCard({
 }
 
 /** Skeleton cards match the grouped browse layout while its catalog loads. */
-export function SpaceCardsSkeleton({ label }: { readonly label: string }) {
+export function SpaceCardsSkeleton({
+  label,
+  offerCatalog,
+}: {
+  readonly label: string;
+  /** Only shown after the pass catalog confirms which offers are on sale. */
+  readonly offerCatalog?: CustomerPassCatalog;
+}) {
   const { isWide, availableWidth, fontScale } = useViewport();
   const contentWidth = Math.min(
     Math.max(0, availableWidth - 2 * (isWide ? wideGutter : space.gutter)),
@@ -610,6 +618,8 @@ export function SpaceCardsSkeleton({ label }: { readonly label: string }) {
   );
   const sideBySide =
     isWide && (contentWidth - space.lg) / (2 * fontScale) >= 300;
+  const offersSideBySide =
+    availableWidth >= 2 * 286 * fontScale + 2 * wideGutter + space.md;
   return (
     <SkeletonGroup label={label}>
       <View style={styles.screenContent}>
@@ -635,8 +645,93 @@ export function SpaceCardsSkeleton({ label }: { readonly label: string }) {
             </View>
           </View>
         </View>
+        {offerCatalog !== undefined &&
+          (offerCatalog.entryPacks.length > 0 ||
+            offerCatalog.unlimited.length > 0) && (
+            <View style={styles.offerSkeletons}>
+              <Skeleton width="44%" height={22} />
+              <PassOfferSkeletonContent
+                catalog={offerCatalog}
+                sideBySide={offersSideBySide}
+              />
+            </View>
+          )}
       </View>
     </SkeletonGroup>
+  );
+}
+
+/** Ticket and credential placeholders shown only when the catalog sells them. */
+export function PassOfferSkeletonContent({
+  catalog,
+  sideBySide,
+  withRule = false,
+}: {
+  readonly catalog: CustomerPassCatalog;
+  readonly sideBySide: boolean;
+  readonly withRule?: boolean;
+}) {
+  const { isWide } = useViewport();
+  const hasEntryPack = catalog.entryPacks.length > 0;
+  const hasUnlimited = catalog.unlimited.length > 0;
+  if (!hasEntryPack && !hasUnlimited) return null;
+  return (
+    <View style={styles.passOfferSkeletons}>
+      {withRule && (
+        <View
+          style={[
+            styles.passOfferRule,
+            { marginHorizontal: -(isWide ? wideGutter : space.gutter) },
+          ]}
+        />
+      )}
+      <View
+        style={[styles.offerSkeletonCards, sideBySide && styles.sideBySide]}
+      >
+        {hasEntryPack && (
+          <View
+            style={[styles.entryOfferSkeleton, sideBySide && styles.offerSide]}
+          >
+            <View style={styles.entryOfferBodySkeleton}>
+              <View>
+                <Skeleton width="58%" height={19} />
+                <Skeleton width="68%" height={13} />
+              </View>
+              <Skeleton width="42%" height={15} />
+            </View>
+            <View style={styles.offerStubSkeleton}>
+              <Skeleton width="70%" height={22} />
+              <Skeleton width="48%" height={11} />
+            </View>
+          </View>
+        )}
+        {hasUnlimited && (
+          <View
+            style={[
+              styles.unlimitedOfferSkeleton,
+              sideBySide && styles.offerSide,
+            ]}
+          >
+            <View style={styles.unlimitedIssuerSkeleton}>
+              <Skeleton width="35%" height={11} />
+              <View style={styles.unlimitedRuleSkeleton} />
+              <Skeleton width={28} height={4} radius={2} />
+            </View>
+            <View style={styles.unlimitedIdentitySkeleton}>
+              <Skeleton width={38} height={38} radius={radius.tile} />
+              <View style={styles.offerTextSkeleton}>
+                <Skeleton width="54%" height={19} />
+                <Skeleton width="72%" height={13} />
+              </View>
+            </View>
+            <View style={styles.unlimitedFooterSkeleton}>
+              <Skeleton width="40%" height={12} />
+              <Skeleton width="28%" height={13} />
+            </View>
+          </View>
+        )}
+      </View>
+    </View>
   );
 }
 
@@ -742,6 +837,80 @@ const styles = StyleSheet.create({
   priceAmount: { flexShrink: 1 },
   priceUnit: { flexShrink: 1 },
   skeletonCopy: { flex: 1, gap: space.xs },
+  offerSkeletons: { gap: space.md, marginTop: space.lg },
+  passOfferSkeletons: { gap: space.md },
+  passOfferRule: {
+    borderColor: color.offerRule,
+    borderStyle: "dotted",
+    borderTopWidth: 2,
+    height: 2,
+    marginBottom: space.sm,
+  },
+  offerSkeletonCards: { gap: space.md },
+  offerSide: { flex: 1, minWidth: 0 },
+  entryOfferSkeleton: {
+    backgroundColor: color.ticketPaper,
+    borderColor: color.ticketEdge,
+    borderLeftColor: color.ticketAccent,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    flexDirection: "row",
+    minHeight: 96,
+    overflow: "hidden",
+  },
+  entryOfferBodySkeleton: {
+    flex: 1,
+    gap: space.sm,
+    justifyContent: "space-between",
+    paddingHorizontal: space.md,
+    paddingVertical: space.md,
+  },
+  offerStubSkeleton: {
+    alignItems: "center",
+    backgroundColor: color.ticketStub,
+    borderLeftColor: color.ticketPerforation,
+    borderLeftWidth: 1,
+    justifyContent: "center",
+    paddingHorizontal: space.sm,
+    paddingVertical: space.md,
+    width: "27%",
+  },
+  unlimitedOfferSkeleton: {
+    backgroundColor: color.credentialBase,
+    borderColor: color.credentialEdge,
+    borderRadius: radius.group,
+    borderWidth: 1,
+    gap: 6,
+    justifyContent: "space-between",
+    minHeight: 104,
+    paddingHorizontal: space.md,
+    paddingVertical: 10,
+  },
+  unlimitedIssuerSkeleton: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: space.sm,
+  },
+  unlimitedRuleSkeleton: {
+    backgroundColor: color.credentialLine,
+    flex: 1,
+    height: 1,
+  },
+  unlimitedIdentitySkeleton: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 10,
+  },
+  offerTextSkeleton: { flex: 1, gap: space.xs },
+  unlimitedFooterSkeleton: {
+    alignItems: "center",
+    borderTopColor: color.credentialLine,
+    borderTopWidth: 1,
+    columnGap: space.sm,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingTop: 6,
+  },
 });
 
 const formatDateShortcut = (date: PragueDate, locale: AppLocale) =>

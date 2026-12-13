@@ -20,9 +20,9 @@ import { formatMoney } from "../../i18n/money-format";
 import { Button } from "../../ui/controls";
 import { Icon, type IconComponent } from "../../ui/icon";
 import { useLiveRegionAnnouncement } from "../../ui/live-announcement";
-import { LoadingIndicator } from "../../ui/loading-indicator";
 import { idleLiveRegionLayout } from "../../ui/notice-presentation";
 import { useReducedMotion } from "../../ui/reduced-motion";
+import { Skeleton } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { useToastObstruction } from "../../ui/toast";
 import { color, space, touchTarget, typeScale } from "../../ui/tokens";
@@ -41,6 +41,8 @@ import { PriceLines, wasPriceLabel } from "./price-lines";
 export type BookingBarPrice =
   /** Nothing priced yet: loading, or the quote failed. */
   | { readonly kind: "none" }
+  /** A catalog rate with a denominator, before its amount is known. */
+  | { readonly kind: "loading-rate"; readonly unit: string }
   /** A new quote is on its way: "Updating price…", announced. */
   | { readonly kind: "updating" }
   /**
@@ -306,6 +308,7 @@ export function BookingBar({
               <BarPrice
                 price={summary.price}
                 locale={locale}
+                inline
                 disclosure={disclosure}
               />
             </View>
@@ -353,14 +356,16 @@ const pricedColumn = (
 
 /**
  * The price column, centred against the summary: struck earlier price,
- * total, unit. "Updating price…" shows in a status region that stays
- * mounted across price states, so its arrival is announced.
+ * total, unit. "Updating price…" is announced from a status region that stays
+ * mounted while the placeholder occupies the total’s space.
  */
 function BarPrice({
   price,
   locale,
   disclosure,
+  inline = false,
 }: {
+  readonly inline?: boolean;
   readonly price: BookingBarPrice;
   readonly locale: AppLocale;
   readonly disclosure?: {
@@ -396,13 +401,20 @@ function BarPrice({
         role="status"
         aria-live="polite"
         accessibilityLiveRegion="polite"
-        style={updating === undefined ? idleLiveRegionLayout : styles.updating}
+        style={idleLiveRegionLayout}
       >
-        {updating !== undefined && (
-          <LoadingIndicator size="inline" tone={{ color: color.action }} />
-        )}
-        <Text style={styles.updatingText}>{updating ?? ""}</Text>
+        <Text>{updating ?? ""}</Text>
       </View>
+      {updating !== undefined && (
+        <Skeleton width={96} height={styles.total.lineHeight} />
+      )}
+      {price.kind === "loading-rate" && (
+        <View style={styles.price}>
+          {inline && <Skeleton width={56} height={22} />}
+          <Skeleton width={96} height={styles.total.lineHeight} />
+          <Text style={styles.unit}>{price.unit}</Text>
+        </View>
+      )}
       {priced !== undefined &&
         (disclosure === undefined ? (
           <View style={styles.price}>{priceText}</View>
@@ -568,14 +580,6 @@ const styles = StyleSheet.create({
     lineHeight: 26,
   },
   unit: { ...typeScale.hint, color: color.ink2, fontSize: 12, lineHeight: 16 },
-  updating: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexShrink: 0,
-    gap: 6,
-    minHeight: 26,
-  },
-  updatingText: { ...typeScale.hint, color: color.ink2 },
   reason: {
     alignItems: "center",
     flexDirection: "row",

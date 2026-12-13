@@ -100,7 +100,6 @@ export function FoundationSection() {
       <GalleryCase label="Loading indicator: inline, section, screen">
         <View style={styles.loading}>
           <LoadingIndicator size="inline" tone="navy" />
-          <LoadingIndicator size="section" tone={{ color: color.action }} />
           <LoadingIndicator size="screen" tone="brand" label="Loading" />
         </View>
       </GalleryCase>

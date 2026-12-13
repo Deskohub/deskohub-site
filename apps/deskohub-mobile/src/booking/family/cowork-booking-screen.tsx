@@ -1,6 +1,7 @@
 import type {
   CustomerBookedSelection,
   CustomerOffering,
+  CustomerPassCatalog,
 } from "@deskohub/workspace-customer-api";
 import { CustomerPassId } from "@deskohub/workspace-customer-api";
 import {
@@ -44,7 +45,7 @@ import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { Button } from "../../ui/controls";
 import { Notice } from "../../ui/notice";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
-import { color, radius, space } from "../../ui/tokens";
+import { color, radius, space, touchTarget } from "../../ui/tokens";
 import {
   bookingPreselectionKey,
   teamTableBookingHref,
@@ -77,7 +78,7 @@ import { AddonOptions, AddonToggle } from "../ui/addon-toggle";
 import { BookingBar } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingStepLayout } from "../ui/booking-step-layout";
-import { MonthCalendar } from "../ui/month-calendar";
+import { MonthCalendar, MonthCalendarSkeleton } from "../ui/month-calendar";
 import {
   formatPragueDate,
   formatPragueTime,
@@ -108,6 +109,7 @@ import {
 } from "./booking-family-view";
 import { BookingGate } from "./booking-gate";
 import { BookingReadFailure, BookingReadView } from "./booking-read-view";
+import { BookingStepSkeleton } from "./booking-step-skeleton";
 import {
   chooseStyles,
   useChooseTracks,
@@ -129,6 +131,7 @@ import {
 } from "./cowork-tier-cards";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
+import { PassOfferSkeletonContent } from "./space-cards";
 import { teamTableOfferSummary } from "./team-table-offerings";
 
 /**
@@ -168,9 +171,23 @@ const blockerMessage = (blocker: CoworkBlocker, locale: AppLocale) => {
 export function CoworkBookingScreen() {
   useBookingStarted("cowork");
   const preselection = useBookingPreselection("cowork");
+  const locale = useAppLocale();
   return (
     <View style={styles.screen}>
-      <BookingGate>
+      <BookingGate
+        loading={
+          <BookingStepSkeleton
+            title={m.booking_family_cowork_title({}, { locale })}
+          >
+            <CoworkSkeleton
+              locale={locale}
+              date={Option.getOrUndefined(
+                Option.map(preselection, ({ selection }) => selection.date)
+              )}
+            />
+          </BookingStepSkeleton>
+        }
+      >
         <CoworkCatalog preselection={preselection} />
       </BookingGate>
     </View>
@@ -223,7 +240,14 @@ function CoworkCatalog({
       <BookingReadView
         read={read}
         onRetry={refresh}
-        loading={<CoworkSkeleton locale={locale} />}
+        loading={
+          <CoworkSkeleton
+            locale={locale}
+            date={Option.getOrUndefined(
+              Option.map(preselection, ({ selection }) => selection.date)
+            )}
+          />
+        }
       >
         {() => null}
       </BookingReadView>
@@ -714,7 +738,17 @@ function CoworkSelection({
         )
       }
     >
-      <BookingReadView read={catalog} onRetry={onRetryCatalog}>
+      <BookingReadView
+        read={catalog}
+        onRetry={onRetryCatalog}
+        loading={
+          <CoworkSkeleton
+            locale={locale}
+            date={Option.getOrUndefined(model.draft.date)}
+            offerCatalog={offerCatalog}
+          />
+        }
+      >
         {() => (
           <>
             <CoworkRestartNotice
@@ -1023,43 +1057,141 @@ function CoworkRestartNotice({ onReread }: { readonly onReread: () => void }) {
   return <RestartNotice reason={useRestartReason(onReread)} />;
 }
 
-/** The first load: the tiers and the calendar in their final layout. */
-export function CoworkSkeleton({ locale }: { readonly locale: AppLocale }) {
+/** The first load: the tiers and calendar in their final layout. */
+export function CoworkSkeleton({
+  locale,
+  date,
+  offerCatalog,
+}: {
+  readonly locale: AppLocale;
+  readonly date?: PragueDate;
+  readonly offerCatalog?: CustomerPassCatalog;
+}) {
+  const tracks = useChooseTracks(3);
+  const tierPair = useCoworkTierPair(tracks);
   return (
-    <SkeletonGroup label={m.account_loading({}, { locale })}>
-      <BookingSectionHeading
-        title={m.booking_cowork_tier_heading({}, { locale })}
-        first
-      />
-      <View style={styles.skeletonTiers}>
-        {(["first", "second"] as const).map((key) => (
-          <View key={key} style={[styles.skeletonCard, styles.skeletonTier]}>
-            <Skeleton width={20} height={20} radius={10} />
-            <View style={styles.skeletonText}>
-              <Skeleton width="50%" height={14} />
-              <Skeleton width="30%" height={12} />
-              <Skeleton width="90%" height={10} />
+    <SkeletonGroup
+      label={m.account_loading({}, { locale })}
+      style={tracks && styles.coworkSkeletonStretch}
+    >
+      <View style={tracks && chooseStyles.row}>
+        <View style={tracks && chooseStyles.track}>
+          <BookingSectionHeading
+            title={m.booking_cowork_tier_heading({}, { locale })}
+            first
+          />
+          <View style={tracks && styles.skeletonTierColumnStretch}>
+            <View
+              style={[
+                styles.skeletonTiers,
+                tracks && styles.skeletonTiersStretch,
+                tierPair && styles.skeletonTierPair,
+              ]}
+            >
+              <CoworkTierSkeleton
+                largeArtwork={false}
+                paired={tierPair}
+                selected
+                stretch={tracks}
+              />
+              <CoworkTierSkeleton
+                largeArtwork
+                paired={tierPair}
+                selected={false}
+                stretch={tracks}
+              />
             </View>
-            <Skeleton width={72} height={56} radius={radius.tile} />
-          </View>
-        ))}
-      </View>
-      <BookingSectionHeading title={m.booking_date_heading({}, { locale })} />
-      <View style={styles.skeletonCard}>
-        <View style={styles.skeletonMonth}>
-          <Skeleton width="40%" height={14} />
-        </View>
-        {(["a", "b", "c", "d"] as const).map((week) => (
-          <View key={week} style={styles.skeletonWeek}>
-            {(["1", "2", "3", "4", "5", "6", "7"] as const).map((dayKey) => (
-              <View key={dayKey} style={styles.skeletonDay}>
-                <Skeleton width="100%" height={28} radius={14} />
+            <View style={styles.teamTableSkeleton}>
+              <Skeleton width={32} height={22} radius={4} />
+              <View style={styles.teamTableCopySkeleton}>
+                <Skeleton width="70%" height={13} />
+                <Skeleton width="96%" height={11} />
               </View>
-            ))}
+              <Skeleton width={86} height={26} radius={radius.pill} />
+            </View>
           </View>
-        ))}
+        </View>
+        <View style={tracks && chooseStyles.calendar}>
+          <BookingSectionHeading
+            first={tracks}
+            title={m.booking_date_heading({}, { locale })}
+          />
+          <MonthCalendarSkeleton
+            label={m.account_loading({}, { locale })}
+            locale={locale}
+            date={date}
+            stretch={tracks}
+          />
+        </View>
+        <View style={tracks && chooseStyles.track}>
+          <BookingSectionHeading
+            first={tracks}
+            title={m.booking_checkout_line_coffee({}, { locale })}
+          />
+          <View style={styles.skeletonAddon}>
+            <Skeleton width={24} height={24} radius={6} />
+            <Skeleton width={48} height={28} radius={14} />
+            <Skeleton width="38%" height={13} />
+          </View>
+        </View>
       </View>
+      {offerCatalog !== undefined && (
+        <PassOfferSkeletonContent
+          catalog={offerCatalog}
+          sideBySide={false}
+          withRule
+        />
+      )}
     </SkeletonGroup>
+  );
+}
+
+function CoworkTierSkeleton({
+  largeArtwork,
+  paired,
+  selected,
+  stretch,
+}: {
+  readonly largeArtwork: boolean;
+  readonly paired: boolean;
+  readonly selected: boolean;
+  readonly stretch: boolean;
+}) {
+  return (
+    <View
+      style={[
+        styles.coworkTierSkeleton,
+        largeArtwork && styles.coworkTierSkeletonLarge,
+        paired && styles.coworkTierSkeletonPaired,
+        stretch && styles.coworkTierSkeletonStretch,
+        selected && styles.coworkTierSkeletonSelected,
+      ]}
+    >
+      <View
+        style={[
+          styles.coworkTierArtworkSkeleton,
+          largeArtwork && styles.coworkTierArtworkSkeletonLarge,
+        ]}
+      >
+        <Skeleton
+          width="100%"
+          height={largeArtwork ? 150 : 116}
+          radius={radius.tile}
+        />
+      </View>
+      <View style={styles.coworkTierHeadSkeleton}>
+        <Skeleton width="54%" height={19} />
+        <Skeleton width={20} height={20} radius={10} />
+      </View>
+      <View style={styles.coworkTierPriceSkeleton}>
+        <Skeleton width={96} height={20} />
+        <Skeleton width={36} height={12} />
+      </View>
+      <View style={styles.coworkTierDescriptionSkeleton}>
+        <Skeleton width="52%" height={12} />
+        {largeArtwork && <Skeleton width="44%" height={12} />}
+      </View>
+    </View>
   );
 }
 
@@ -1067,24 +1199,84 @@ const styles = StyleSheet.create({
   screen: { backgroundColor: color.paper, flex: 1 },
   after: { marginTop: space.sm },
   skeletonTiers: { gap: space.sm },
-  skeletonCard: {
+  skeletonTierColumnStretch: { flexGrow: 1 },
+  skeletonTiersStretch: { flexGrow: 1 },
+  coworkSkeletonStretch: { flexGrow: 1 },
+  skeletonTierPair: { flexDirection: "row" },
+  coworkTierSkeleton: {
     backgroundColor: color.surface,
     borderColor: color.line,
     borderRadius: radius.group,
     borderWidth: 1,
+    minHeight: 148,
+    overflow: "hidden",
     padding: space.lg,
   },
-  skeletonTier: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    gap: space.md,
+  coworkTierSkeletonLarge: { minHeight: 232 },
+  coworkTierSkeletonPaired: { flex: 1, minWidth: 0 },
+  coworkTierSkeletonStretch: { flexGrow: 1 },
+  coworkTierSkeletonSelected: {
+    backgroundColor: color.actionTint,
+    borderColor: color.action,
+    borderWidth: 2,
   },
-  skeletonText: { flex: 1, gap: space.sm },
-  skeletonMonth: {
+  coworkTierHeadSkeleton: {
     alignItems: "center",
-    marginBottom: 18,
-    marginTop: space.xs,
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
-  skeletonWeek: { flexDirection: "row", gap: 10, marginBottom: 14 },
-  skeletonDay: { flex: 1 },
+  coworkTierPriceSkeleton: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: color.overArtPanel,
+    borderRadius: radius.tile,
+    flexDirection: "row",
+    gap: space.sm,
+    marginLeft: -space.sm,
+    marginTop: space.sm,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+  },
+  coworkTierArtworkSkeleton: {
+    alignItems: "flex-end",
+    bottom: 0,
+    justifyContent: "flex-end",
+    left: "42%",
+    position: "absolute",
+    right: 0,
+  },
+  coworkTierArtworkSkeletonLarge: { left: "30%" },
+  coworkTierDescriptionSkeleton: {
+    gap: space.xs,
+    marginLeft: -space.xs,
+    marginTop: space.sm,
+    maxWidth: "58%",
+  },
+  skeletonAddon: {
+    alignItems: "center",
+    backgroundColor: color.surface,
+    borderColor: color.line,
+    borderRadius: radius.group,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 14,
+    minHeight: 56,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+  },
+  teamTableSkeleton: {
+    alignItems: "center",
+    backgroundColor: color.warningTint,
+    borderColor: color.warning,
+    borderRadius: radius.group,
+    borderWidth: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: space.sm,
+    marginTop: space.md,
+    minHeight: touchTarget,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+  },
+  teamTableCopySkeleton: { flex: 1, gap: space.xxs, minWidth: 120 },
 });

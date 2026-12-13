@@ -19,8 +19,8 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { useAppLocale } from "../../i18n/locale-context";
 import { m } from "../../i18n/messages";
 import { CheckboxRow } from "../../ui/checkbox";
-import { LoadingIndicator } from "../../ui/loading-indicator";
 import { Notice } from "../../ui/notice";
+import { SkeletonGroup } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
@@ -49,7 +49,7 @@ import { BookingBar, type BookingBarSummary } from "../ui/booking-bar";
 import { BookingSectionHeading } from "../ui/booking-section-heading";
 import { BookingStepLayout } from "../ui/booking-step-layout";
 import { useChooseHeaderFact } from "../ui/choose-header";
-import { MonthCalendar } from "../ui/month-calendar";
+import { MonthCalendar, MonthCalendarSkeleton } from "../ui/month-calendar";
 import {
   formatPragueTime,
   formatShortPragueDate,
@@ -78,6 +78,7 @@ import {
 } from "./booking-family-view";
 import { BookingGate } from "./booking-gate";
 import { BookingReadFailure, BookingReadView } from "./booking-read-view";
+import { BookingStepSkeleton } from "./booking-step-skeleton";
 import { chooseStyles, useChooseTracks } from "./choose-layout";
 import { useContinueWhenAvailable } from "./continue-when-available";
 import {
@@ -87,9 +88,15 @@ import {
   openingMeetingRoomDraft,
 } from "./meeting-room-booking-model";
 import { MeetingRoomHero } from "./meeting-room-hero";
-import { MeetingRoomLengths } from "./meeting-room-lengths";
+import {
+  MeetingRoomLengths,
+  MeetingRoomLengthsSkeleton,
+} from "./meeting-room-lengths";
 import { MeetingRoomNoneLeft } from "./meeting-room-none-left";
-import { MeetingRoomStartTimes } from "./meeting-room-start-times";
+import {
+  MeetingRoomStartTimes,
+  MeetingRoomStartTimesSkeleton,
+} from "./meeting-room-start-times";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
 
@@ -136,9 +143,30 @@ const earlySetupTime = (startTime: string) => {
 export function MeetingRoomBookingScreen() {
   useBookingStarted("meeting-room");
   const preselection = useBookingPreselection("meeting-room");
+  const date = Option.getOrUndefined(
+    Option.map(preselection, ({ selection }) => selection.date)
+  );
+  const duration = Option.getOrUndefined(
+    Option.map(preselection, ({ selection }) =>
+      selection.family === "meeting-room" ? selection.duration : undefined
+    )
+  );
+  const locale = useAppLocale();
   return (
     <View style={styles.screen}>
-      <BookingGate>
+      <BookingGate
+        loading={
+          <BookingStepSkeleton
+            title={m.booking_family_meeting_room_title({}, { locale })}
+          >
+            <MeetingRoomSkeleton
+              locale={locale}
+              date={date}
+              duration={duration}
+            />
+          </BookingStepSkeleton>
+        }
+      >
         <MeetingRoomCatalog preselection={preselection} />
       </BookingGate>
     </View>
@@ -154,6 +182,14 @@ function MeetingRoomCatalog({
   const catalogAtom = bookingOfferingsAtom(locale);
   const read = bookingReadOf(useAtomValue(catalogAtom));
   const refresh = useAtomRefresh(catalogAtom);
+  const date = Option.getOrUndefined(
+    Option.map(preselection, ({ selection }) => selection.date)
+  );
+  const duration = Option.getOrUndefined(
+    Option.map(preselection, ({ selection }) =>
+      selection.family === "meeting-room" ? selection.duration : undefined
+    )
+  );
   const offerings = Option.map(readValue(read), (catalog) =>
     meetingRoomOfferings(catalog.offerings)
   );
@@ -187,7 +223,17 @@ function MeetingRoomCatalog({
         />
       }
     >
-      <BookingReadView read={read} onRetry={refresh}>
+      <BookingReadView
+        read={read}
+        onRetry={refresh}
+        loading={
+          <MeetingRoomSkeleton
+            locale={locale}
+            date={date}
+            duration={duration}
+          />
+        }
+      >
         {() => null}
       </BookingReadView>
     </BookingStepLayout>
@@ -304,16 +350,9 @@ function MeetingRoomSelection({
   const lengthLabel = (duration: CustomerMeetingRoomDuration) =>
     lengthOf(duration)?.durationLabel ?? duration;
   const shortDate = (date: PragueDate) => formatShortPragueDate(date, locale);
-  const tracks = useChooseTracks(3);
+  const { tracks, isWide, durationRow, stackedStartColumns } =
+    useMeetingRoomLayout();
   useChooseHeaderFact(Users, tracks ? capacity : undefined);
-  const { availableWidth, fontScale, isWide } = useViewport();
-  const columnWidth = Math.min(
-    availableWidth - 2 * wideGutter,
-    contentColumnWidth.wide
-  );
-  const durationRow =
-    isWide && !tracks && (columnWidth - 2 * space.sm) / (3 * fontScale) >= 152;
-  const stackedStartColumns = isWide ? 5 : 4;
   const chosenDate = Option.getOrUndefined(model.draft.date);
   const chosenDuration = Option.getOrUndefined(model.draft.duration);
   const chosenStart = Option.getOrUndefined(model.draft.startTime);
@@ -439,7 +478,17 @@ function MeetingRoomSelection({
       }
     >
       <Stack.Screen options={{ title: name }} />
-      <BookingReadView read={catalog} onRetry={onRetryCatalog}>
+      <BookingReadView
+        read={catalog}
+        onRetry={onRetryCatalog}
+        loading={
+          <MeetingRoomSkeleton
+            locale={locale}
+            date={chosenDate}
+            duration={chosenDuration}
+          />
+        }
+      >
         {() => (
           <>
             <MeetingRoomRestartNotice
@@ -476,14 +525,13 @@ function MeetingRoomSelection({
               />
             )}
 
-            <View style={tracks && chooseStyles.row}>
+            <View style={tracks && styles.trackRow}>
               <View style={tracks && chooseStyles.meetingCalendar}>
                 <BookingSectionHeading
                   title={m.booking_date_heading({}, { locale })}
                   first={tracks}
                 />
                 <MonthCalendar
-                  stretch={tracks}
                   label={m.booking_date_heading({}, { locale })}
                   locale={locale}
                   dates={enablement.dates}
@@ -616,13 +664,10 @@ function MeetingRoomSelection({
                     chosenDate !== undefined &&
                     hourly &&
                     (startChoices === undefined ? (
-                      <View style={styles.loading}>
-                        <LoadingIndicator
-                          size="section"
-                          tone="brand"
-                          label={m.booking_availability_loading({}, { locale })}
-                        />
-                      </View>
+                      <MeetingRoomStartTimesSkeleton
+                        label={m.booking_availability_loading({}, { locale })}
+                        maxColumns={tracks ? 2 : stackedStartColumns}
+                      />
                     ) : (
                       <MeetingRoomStartTimes
                         label={m.booking_meeting_room_start_heading(
@@ -757,10 +802,75 @@ function MeetingRoomRestartNotice({
   return <RestartNotice reason={useRestartReason(onReread)} />;
 }
 
+function useMeetingRoomLayout() {
+  const tracks = useChooseTracks(3);
+  const { availableWidth, fontScale, isWide } = useViewport();
+  const columnWidth = Math.min(
+    availableWidth - 2 * wideGutter,
+    contentColumnWidth.wide
+  );
+  const durationRow =
+    isWide && !tracks && (columnWidth - 2 * space.sm) / (3 * fontScale) >= 152;
+  const stackedStartColumns = isWide ? 5 : 4;
+  return { tracks, isWide, durationRow, stackedStartColumns } as const;
+}
+
+function MeetingRoomSkeleton({
+  locale,
+  date,
+  duration,
+}: {
+  readonly locale: AppLocale;
+  readonly date?: PragueDate;
+  readonly duration?: CustomerMeetingRoomDuration;
+}) {
+  const { tracks, durationRow, stackedStartColumns } = useMeetingRoomLayout();
+  const hourly = duration !== undefined && duration !== "day:1";
+  const label = m.account_loading({}, { locale });
+  return (
+    <SkeletonGroup label={label}>
+      {!tracks && <MeetingRoomHero facts={undefined} />}
+      <View style={tracks && styles.trackRow}>
+        <View style={tracks && chooseStyles.meetingCalendar}>
+          <BookingSectionHeading
+            title={m.booking_date_heading({}, { locale })}
+            first={tracks}
+          />
+          <MonthCalendarSkeleton locale={locale} label={label} date={date} />
+        </View>
+        {date !== undefined && (
+          <View style={tracks && chooseStyles.track}>
+            <BookingSectionHeading
+              first={tracks}
+              title={m.booking_meeting_room_duration_heading({}, { locale })}
+            />
+            <MeetingRoomLengthsSkeleton
+              cards={tracks || durationRow}
+              horizontal={durationRow}
+            />
+          </View>
+        )}
+        {date !== undefined && hourly && (
+          <View style={tracks && chooseStyles.track}>
+            <BookingSectionHeading
+              first={tracks}
+              title={m.booking_meeting_room_start_heading({}, { locale })}
+            />
+            <MeetingRoomStartTimesSkeleton
+              label={label}
+              maxColumns={tracks ? 2 : stackedStartColumns}
+            />
+          </View>
+        )}
+      </View>
+    </SkeletonGroup>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { backgroundColor: color.paper, flex: 1 },
+  trackRow: { alignItems: "flex-start", flexDirection: "row", gap: space.xxl },
   after: { marginTop: space.md },
-  loading: { alignItems: "center", paddingVertical: space.xl },
   // The row's own gutter would inset the box; the board puts it on the
   // screen's.
   earlySetup: { marginHorizontal: -space.lg, marginTop: space.xl },

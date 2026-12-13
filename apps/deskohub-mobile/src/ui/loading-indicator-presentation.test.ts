@@ -5,7 +5,6 @@ import { loadingIndicatorLayout } from "./loading-indicator-presentation";
 describe("loadingIndicatorLayout", () => {
   test.each([
     ["inline", "inPlace", 20],
-    ["section", "tumble", 32],
     ["screen", "tumble", 64],
     ["splash", "tumble", 120],
   ] as const)(

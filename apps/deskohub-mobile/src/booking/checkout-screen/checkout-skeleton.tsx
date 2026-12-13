@@ -1,54 +1,128 @@
 import { StyleSheet, View } from "react-native";
+import { useAppLocale } from "../../i18n/locale-context";
+import { m } from "../../i18n/messages";
 import { Card } from "../../ui/card";
+import { radioGroupStyle } from "../../ui/radio-card";
+import { ScrollScreen } from "../../ui/scroll-screen";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
-import { space, touchTarget } from "../../ui/tokens";
+import { radius, space } from "../../ui/tokens";
+import { QuietUpdateOffer } from "../../updates/update-offer-card";
+import type { CheckoutRequest } from "../checkout/checkout-flow";
+import { isEntryPassBooking } from "../selection/booking-selection";
+import { BookingBar } from "../ui/booking-bar";
+import { BookingSectionHeading } from "../ui/booking-section-heading";
+import { BookingSteps } from "../ui/booking-steps";
+import { quotedBarSummary } from "../ui/booking-summary";
 import { checkoutTrackStyles, useCheckoutLayout } from "./checkout-layout";
 
 export function CheckoutSkeleton({
-  label,
-  choices = false,
+  request,
 }: {
-  readonly label: string;
-  readonly choices?: boolean;
+  readonly request: CheckoutRequest;
 }) {
-  const split = useCheckoutLayout().contentWidth === "wide";
+  const locale = useAppLocale();
+  const { contentWidth } = useCheckoutLayout();
+  const split = contentWidth === "wide";
+  const retry = request._tag === "PaymentRetry";
+  const holderOnly = isEntryPassBooking(request.selection);
   return (
-    <SkeletonGroup label={label}>
-      <View style={[styles.group, split && checkoutTrackStyles.container]}>
-        <View style={[styles.group, split && checkoutTrackStyles.track]}>
-          <Skeleton width="44%" height={20} />
-          <Card>
-            <View style={styles.row}>
-              <Skeleton width={choices ? 72 : 44} height={choices ? 60 : 44} />
-              <View style={styles.lines}>
-                <Skeleton width="60%" height={18} />
-                <Skeleton width="88%" height={14} />
+    <>
+      <BookingSteps
+        current={retry ? "pay" : "details"}
+        locale={locale}
+        contentWidth={contentWidth}
+      />
+      <ScrollScreen contentWidth={contentWidth}>
+        <QuietUpdateOffer backdrop="paper" />
+        <SkeletonGroup label={m.booking_checkout_starting({}, { locale })}>
+          {retry ? (
+            <Skeleton width="100%" height={76} />
+          ) : (
+            !holderOnly &&
+            Boolean(request.quote.websiteSelectionPath) && (
+              <Skeleton width="100%" height={48} />
+            )
+          )}
+          <View style={split && checkoutTrackStyles.container}>
+            <View style={split && checkoutTrackStyles.track}>
+              <BookingSectionHeading
+                first={!retry}
+                title={
+                  retry
+                    ? m.booking_review_booking_heading({}, { locale })
+                    : m.booking_details_who_heading({}, { locale })
+                }
+              />
+              {!retry && !holderOnly && (
+                <Skeleton width="100%" height={122} radius={radius.group} />
+              )}
+              <View style={styles.summary}>
+                <Card padding="none">
+                  <View style={styles.row}>
+                    {!retry && <Skeleton width={44} height={44} radius={22} />}
+                    <View style={styles.lines}>
+                      <Skeleton width="60%" height={20} />
+                      <Skeleton width="88%" height={16} />
+                      <Skeleton width="54%" height={16} />
+                    </View>
+                  </View>
+                </Card>
               </View>
             </View>
-          </Card>
-          {choices && (
-            <Card>
-              <View style={styles.row}>
-                <Skeleton width={72} height={60} />
-                <View style={styles.lines}>
-                  <Skeleton width="55%" height={18} />
-                  <Skeleton width="75%" height={14} />
+            <View style={split && checkoutTrackStyles.track}>
+              <BookingSectionHeading
+                first={split && !retry}
+                title={
+                  retry
+                    ? m.booking_review_price_heading({}, { locale })
+                    : m.booking_details_invoice_heading({}, { locale })
+                }
+              />
+              {retry ? (
+                <Skeleton width="100%" height={144} radius={radius.group} />
+              ) : (
+                <View style={radioGroupStyle}>
+                  <Skeleton width="100%" height={56} radius={radius.field} />
+                  <Skeleton width="100%" height={76} radius={radius.field} />
+                  <Skeleton width="100%" height={76} radius={radius.field} />
                 </View>
-              </View>
-            </Card>
-          )}
-        </View>
-        <View style={[styles.group, split && checkoutTrackStyles.track]}>
-          <Skeleton width="36%" height={20} />
-          <Skeleton width="100%" height={touchTarget} />
-          <Skeleton width="100%" height={touchTarget} />
-        </View>
-      </View>
-    </SkeletonGroup>
+              )}
+            </View>
+          </View>
+        </SkeletonGroup>
+      </ScrollScreen>
+      <BookingBar
+        contentWidth={contentWidth}
+        locale={locale}
+        summary={
+          retry
+            ? undefined
+            : quotedBarSummary(
+                request.selection,
+                request.quote,
+                locale,
+                request
+              )
+        }
+        action={{
+          label: retry
+            ? m.booking_checkout_starting({}, { locale })
+            : m.booking_details_continue({}, { locale }),
+          disabled: true,
+          onPress: () => undefined,
+        }}
+      />
+    </>
   );
 }
 const styles = StyleSheet.create({
-  group: { gap: space.md },
-  row: { flexDirection: "row", alignItems: "center", gap: space.md },
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: 14,
+  },
   lines: { flex: 1, gap: space.sm },
+  summary: { marginTop: space.sm },
 });

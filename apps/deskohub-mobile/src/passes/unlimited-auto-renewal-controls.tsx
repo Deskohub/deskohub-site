@@ -20,6 +20,7 @@ import { Card } from "../ui/card";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import { Button } from "../ui/controls";
 import { SectionHeader } from "../ui/list";
+import { Skeleton, SkeletonGroup } from "../ui/skeleton";
 import { Text } from "../ui/text";
 import { useToast } from "../ui/toast";
 import { space } from "../ui/tokens";
@@ -130,6 +131,9 @@ export function UnlimitedAutoRenewalControls({
         result={renewals}
         onRetry={subscriptions.status}
         errorTitle={m.passes_renewal_title({}, { locale })}
+        loading={
+          <UnlimitedRenewalsSkeleton locale={locale} count={passes.length} />
+        }
       >
         {(data) => (
           <RenewalContent
@@ -156,6 +160,36 @@ export function UnlimitedAutoRenewalControls({
         irreversible
       />
     </>
+  );
+}
+
+function UnlimitedRenewalsSkeleton({
+  locale,
+  count,
+}: {
+  readonly locale: ReturnType<typeof useAppLocale>;
+  readonly count: number;
+}) {
+  return (
+    <SkeletonGroup label={m.account_loading({}, { locale })}>
+      <SectionHeader title={m.passes_renewal_title({}, { locale })} />
+      <View style={styles.list}>
+        {Array.from({ length: Math.max(1, count) }, (_, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed skeleton rows never reorder
+          <Card key={index}>
+            <View style={styles.card}>
+              <Skeleton width="48%" height={20} />
+              <Skeleton width="76%" height={16} />
+              <Skeleton width="62%" height={12} />
+              <View style={styles.actions}>
+                <Skeleton width={112} height={40} radius={20} />
+                <Skeleton width={142} height={48} radius={24} />
+              </View>
+            </View>
+          </Card>
+        ))}
+      </View>
+    </SkeletonGroup>
   );
 }
 

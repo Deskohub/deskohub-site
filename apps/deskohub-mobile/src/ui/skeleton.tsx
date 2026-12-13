@@ -5,7 +5,14 @@ import {
   useEffect,
   useRef,
 } from "react";
-import { Animated, type DimensionValue, Platform, View } from "react-native";
+import {
+  Animated,
+  type DimensionValue,
+  Platform,
+  type StyleProp,
+  View,
+  type ViewStyle,
+} from "react-native";
 import { ListGroup } from "./list";
 import { listRowLayout } from "./list-row-layout";
 import { loadingIndicatorSemantics } from "./loading-indicator-presentation";
@@ -103,15 +110,17 @@ export function SkeletonGroup({
   rows,
   label,
   children,
+  style,
 }: {
   readonly rows?: number;
   readonly label: string;
   readonly children?: ReactNode;
+  readonly style?: StyleProp<ViewStyle>;
 }) {
   const pulse = usePulse(useReducedMotion() === false);
   return (
     <PulseContext.Provider value={pulse}>
-      <View {...loadingIndicatorSemantics(label)}>
+      <View style={style} {...loadingIndicatorSemantics(label)}>
         {rows !== undefined && (
           <ListGroup>
             {Array.from({ length: rows }, (_, row) => (

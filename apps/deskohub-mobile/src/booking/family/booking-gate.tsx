@@ -1,5 +1,5 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { AccountNotice } from "../../account/account-gating";
 import { reservationsAccess, tabGate } from "../../account/account-gating";
 import { TabGateCard } from "../../account/tab-gate-card";
@@ -32,7 +32,7 @@ export function BookingGate({
   loading,
 }: {
   readonly children: ReactNode;
-  readonly loading?: ReactNode;
+  readonly loading: ReactElement;
 }) {
   const locale = useAppLocale();
   const account = useAtomValue(accountAtom);

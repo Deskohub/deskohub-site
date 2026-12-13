@@ -163,3 +163,23 @@ test.each([
     }
   }
 );
+
+test("Today reserves the visit and booking actions while account data loads", () => {
+  const { registry } = makeFakeCustomerData(
+    "linked",
+    FakeWorkspace.forKind("linked")
+  );
+  try {
+    const hosts = renderScreen(registry);
+    const placeholders = findAll(hosts, "View").filter(
+      ({ props }) => props.role === "progressbar" && props["aria-busy"]
+    );
+    expect(placeholders.length).toBeGreaterThanOrEqual(2);
+    for (const placeholder of placeholders) {
+      expect(findAll(placeholder, "Animated.View").length).toBeGreaterThan(0);
+      expect(findAll(placeholder, "Pressable")).toHaveLength(0);
+    }
+  } finally {
+    registry.dispose();
+  }
+});

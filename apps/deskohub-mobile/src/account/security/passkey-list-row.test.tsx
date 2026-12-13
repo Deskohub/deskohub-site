@@ -11,7 +11,7 @@ import {
 import { AppLocaleProvider } from "../../i18n/locale-context";
 import { Button } from "../../ui/controls";
 import { ListRow } from "../../ui/list";
-import { elementTree } from "../../ui/testing/element-tree";
+import { elementTree, flatStyle } from "../../ui/testing/element-tree";
 import { PasskeyListRow } from "./passkey-list-row";
 
 type RowElement = ReactElement<ComponentProps<typeof ListRow>>;
@@ -60,6 +60,14 @@ describe("PasskeyListRow", () => {
     rename?.props.onPress();
     remove?.props.onPress();
     expect(opened).toEqual(["rename", "delete"]);
+  });
+
+  test("wraps the inline icon actions in a narrow 280 px detail column", () => {
+    const below = row().element.props.below as ReactElement<{
+      readonly style?: unknown;
+    }>;
+
+    expect(flatStyle(below.props.style).flexWrap).toBe("wrap");
   });
 
   test("disables both actions while a passkey is being added", () => {
