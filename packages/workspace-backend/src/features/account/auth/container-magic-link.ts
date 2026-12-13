@@ -27,6 +27,7 @@ import ukUA from "@deskohub/i18n/messages/workspace-auth/uk-UA.json" with {
 import viVN from "@deskohub/i18n/messages/workspace-auth/vi-VN.json" with {
   type: "json",
 };
+import type { DeploymentStage } from "@deskohub/workspace-domain/shared/deployment/deployment-stage";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
 import { Config, Effect, Layer, Match, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -120,11 +121,14 @@ const emailLayer = (production: boolean) =>
 export const containerSendMagicLink = (
   database: WorkspaceDatabase["Service"],
   runEffect: RunAuthEffect,
-  stage: "preview" | "production"
+  stage: DeploymentStage
 ): MagicLinkSendFunction => {
   const delivery = makeMagicLinkEmailDelivery(
     renderMagicLinkEmail,
-    { isVercelPreview: stage === "preview", isLocalDevelopment: false },
+    {
+      isVercelPreview: stage === "preview",
+      isLocalDevelopment: stage === "development",
+    },
     emailLayer(stage === "production"),
     reportPreviewAuthDelivery
   );

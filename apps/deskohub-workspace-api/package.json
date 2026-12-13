@@ -6,7 +6,7 @@
   "scripts": {
     "build": "bun build.ts main",
     "build:sandbox": "bun build.ts sandbox",
-    "dev:local": "bun run build && env -i PATH=\"$PATH\" NODE_ENV=development WORKSPACE_SERVICE_ROLE=api WORKSPACE_DEPLOYMENT_STAGE=development PORT=8080 node --env-file=.env.development.local dist/workspace-api.mjs",
+    "dev:local": "sh start-local.sh",
     "lint": "cd ../.. && biome check apps/deskohub-workspace-api",
     "typecheck": "tsc --project tsconfig.json"
   },

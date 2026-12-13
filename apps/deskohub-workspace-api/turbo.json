@@ -10,6 +10,11 @@
       ],
       "outputs": ["dist/workspace-api.mjs"]
     },
+    "dev:local": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "persistent": true
+    },
     "build:sandbox": {
       "dependsOn": [
         "^build",
