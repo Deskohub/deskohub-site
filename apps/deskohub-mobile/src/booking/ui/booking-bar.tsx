@@ -41,8 +41,13 @@ import { PriceLines, wasPriceLabel } from "./price-lines";
 export type BookingBarPrice =
   /** Nothing priced yet: loading, or the quote failed. */
   | { readonly kind: "none" }
-  /** A catalog rate with a denominator, before its amount is known. */
-  | { readonly kind: "loading-rate"; readonly unit: string }
+  /** The space for a pending catalog amount and any accompanying unit. */
+  | {
+      readonly kind: "loading-rate";
+      readonly amountWidth?: number;
+      readonly unit?: string;
+      readonly itemized?: boolean;
+    }
   /** A new quote is on its way: "Updating price…", announced. */
   | { readonly kind: "updating" }
   /**
@@ -410,9 +415,12 @@ function BarPrice({
       )}
       {price.kind === "loading-rate" && (
         <View style={styles.price}>
-          {inline && <Skeleton width={56} height={22} />}
-          <Skeleton width={96} height={styles.total.lineHeight} />
-          <Text style={styles.unit}>{price.unit}</Text>
+          {inline && price.itemized && <Skeleton width={56} height={22} />}
+          <Skeleton
+            width={price.amountWidth ?? 96}
+            height={styles.total.lineHeight}
+          />
+          {price.unit && <Text style={styles.unit}>{price.unit}</Text>}
         </View>
       )}
       {priced !== undefined &&

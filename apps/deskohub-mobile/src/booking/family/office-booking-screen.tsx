@@ -134,14 +134,18 @@ function OfficePendingStep({
   const date = Option.getOrUndefined(
     Option.map(preselection, ({ selection }) => selection.date)
   );
-  const showRate = loading && date === undefined;
+  const showRate = date === undefined;
   return (
     <BookingStepSkeleton
       title={m.booking_family_office_title({}, { locale })}
-      rateUnit={
+      loading={loading}
+      rate={
         showRate
-          ? m.booking_price_unit_per_day_one_seat({}, { locale })
-          : undefined
+          ? {
+              unit: m.booking_price_unit_per_day_one_seat({}, { locale }),
+              itemized: true,
+            }
+          : {}
       }
       reason={
         showRate ? m.booking_office_reason_date({}, { locale }) : undefined

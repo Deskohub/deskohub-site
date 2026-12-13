@@ -4,16 +4,21 @@ import { m } from "../../i18n/messages";
 import { BookingBar } from "../ui/booking-bar";
 import { BookingStepLayout } from "../ui/booking-step-layout";
 
-/** Keeps first-read skeletons inside the same scroll and pinned bar as booking content. */
+export interface PendingBookingBar {
+  readonly title: string;
+  readonly rate?: { readonly unit?: string; readonly itemized?: boolean };
+  readonly reason?: string;
+}
+
+/** Keep the same footer through the account and catalog reads. */
 export function BookingStepSkeleton({
   title,
-  rateUnit,
+  rate,
   reason,
+  loading = true,
   children,
-}: {
-  readonly title: string;
-  readonly rateUnit?: string;
-  readonly reason?: string;
+}: PendingBookingBar & {
+  readonly loading?: boolean;
   readonly children: ReactNode;
 }) {
   const locale = useAppLocale();
@@ -26,11 +31,12 @@ export function BookingStepSkeleton({
           locale={locale}
           summary={{
             title,
-            price: rateUnit
-              ? { kind: "loading-rate", unit: rateUnit }
-              : { kind: "none" },
+            price:
+              loading && rate
+                ? { kind: "loading-rate", ...rate }
+                : { kind: "none" },
           }}
-          reason={reason}
+          reason={loading ? reason : undefined}
           action={{
             label: m.booking_continue({}, { locale }),
             onPress: () => undefined,

@@ -205,7 +205,10 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
         kind === "entry-pack"
           ? tier
           : m.pass_purchase_product_summary({ title, units: tier }, { locale }),
-      price: { kind: "none" },
+      price: {
+        kind: "loading-rate",
+        amountWidth: kind === "entry-pack" ? 110 : 116,
+      },
     };
 
     return (

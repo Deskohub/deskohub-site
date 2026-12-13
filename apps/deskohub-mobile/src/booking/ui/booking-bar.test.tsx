@@ -307,6 +307,25 @@ describe("BookingBar", () => {
     );
   });
 
+  test("initial rates reserve the total even without a unit and leave unpriced bars empty", () => {
+    for (const render of [bar, wideBar]) {
+      const loading = render({
+        summary: { title: "Desk", price: { kind: "loading-rate" } },
+        reason: m.booking_choose_date_reason({}, { locale }),
+      });
+      expect(findAll(loading, "Animated.View")).toHaveLength(1);
+      expect(findAll(loading, "Text").map(textOf)).toContain(
+        m.booking_choose_date_reason({}, { locale })
+      );
+      expect(
+        findAll(
+          render({ summary: { title: "Desk", price: { kind: "none" } } }),
+          "Animated.View"
+        )
+      ).toHaveLength(0);
+    }
+  });
+
   test("updating reserves the total and announces the pending price", () => {
     const tree = elementTree(
       BookingBar,

@@ -78,7 +78,10 @@ import {
 } from "./booking-family-view";
 import { BookingGate } from "./booking-gate";
 import { BookingReadFailure, BookingReadView } from "./booking-read-view";
-import { BookingStepSkeleton } from "./booking-step-skeleton";
+import {
+  BookingStepSkeleton,
+  type PendingBookingBar,
+} from "./booking-step-skeleton";
 import { chooseStyles, useChooseTracks } from "./choose-layout";
 import { useContinueWhenAvailable } from "./continue-when-available";
 import {
@@ -152,13 +155,22 @@ export function MeetingRoomBookingScreen() {
     )
   );
   const locale = useAppLocale();
+  const pendingBar: PendingBookingBar = {
+    title: m.booking_family_meeting_room_title({}, { locale }),
+    rate:
+      duration === undefined
+        ? { unit: m.booking_price_unit_per_hour({}, { locale }) }
+        : {},
+    reason:
+      date === undefined
+        ? m.booking_meeting_room_reason_date({}, { locale })
+        : undefined,
+  };
   return (
     <View style={styles.screen}>
       <BookingGate
         loading={
-          <BookingStepSkeleton
-            title={m.booking_family_meeting_room_title({}, { locale })}
-          >
+          <BookingStepSkeleton {...pendingBar}>
             <MeetingRoomSkeleton
               locale={locale}
               date={date}
@@ -167,7 +179,10 @@ export function MeetingRoomBookingScreen() {
           </BookingStepSkeleton>
         }
       >
-        <MeetingRoomCatalog preselection={preselection} />
+        <MeetingRoomCatalog
+          preselection={preselection}
+          pendingBar={pendingBar}
+        />
       </BookingGate>
     </View>
   );
@@ -175,7 +190,9 @@ export function MeetingRoomBookingScreen() {
 
 function MeetingRoomCatalog({
   preselection,
+  pendingBar,
 }: {
+  readonly pendingBar: PendingBookingBar;
   readonly preselection: Option.Option<CustomerBookedSelection>;
 }) {
   const locale = useAppLocale();
@@ -205,24 +222,7 @@ function MeetingRoomCatalog({
     );
   }
   return (
-    <BookingStepLayout
-      step="choose"
-      locale={locale}
-      bar={
-        <BookingBar
-          locale={locale}
-          summary={{
-            title: m.booking_family_meeting_room_title({}, { locale }),
-            price: { kind: "none" },
-          }}
-          action={{
-            label: m.booking_continue({}, { locale }),
-            onPress: () => undefined,
-            disabled: true,
-          }}
-        />
-      }
-    >
+    <BookingStepSkeleton {...pendingBar} loading={read.kind === "loading"}>
       <BookingReadView
         read={read}
         onRetry={refresh}
@@ -236,7 +236,7 @@ function MeetingRoomCatalog({
       >
         {() => null}
       </BookingReadView>
-    </BookingStepLayout>
+    </BookingStepSkeleton>
   );
 }
 

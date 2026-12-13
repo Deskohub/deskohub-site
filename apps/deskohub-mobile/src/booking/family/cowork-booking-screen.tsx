@@ -109,7 +109,10 @@ import {
 } from "./booking-family-view";
 import { BookingGate } from "./booking-gate";
 import { BookingReadFailure, BookingReadView } from "./booking-read-view";
-import { BookingStepSkeleton } from "./booking-step-skeleton";
+import {
+  BookingStepSkeleton,
+  type PendingBookingBar,
+} from "./booking-step-skeleton";
 import {
   chooseStyles,
   useChooseTracks,
@@ -173,13 +176,19 @@ export function CoworkBookingScreen() {
   useBookingStarted("cowork");
   const preselection = useBookingPreselection("cowork");
   const locale = useAppLocale();
+  const { passId } = useLocalSearchParams<{ passId?: string }>();
+  const pendingBar: PendingBookingBar = {
+    title: m.booking_family_cowork_title({}, { locale }),
+    rate: passId === undefined ? {} : undefined,
+    reason: Option.isNone(preselection)
+      ? m.booking_choose_date_reason({}, { locale })
+      : undefined,
+  };
   return (
     <View style={styles.screen}>
       <BookingGate
         loading={
-          <BookingStepSkeleton
-            title={m.booking_family_cowork_title({}, { locale })}
-          >
+          <BookingStepSkeleton {...pendingBar}>
             <CoworkSkeleton
               locale={locale}
               date={Option.getOrUndefined(
@@ -189,7 +198,7 @@ export function CoworkBookingScreen() {
           </BookingStepSkeleton>
         }
       >
-        <CoworkCatalog preselection={preselection} />
+        <CoworkCatalog preselection={preselection} pendingBar={pendingBar} />
       </BookingGate>
     </View>
   );
@@ -197,7 +206,9 @@ export function CoworkBookingScreen() {
 
 function CoworkCatalog({
   preselection,
+  pendingBar,
 }: {
+  readonly pendingBar: PendingBookingBar;
   readonly preselection: Option.Option<CustomerBookedSelection>;
 }) {
   const locale = useAppLocale();
@@ -220,24 +231,7 @@ function CoworkCatalog({
     );
   }
   return (
-    <BookingStepLayout
-      step="choose"
-      locale={locale}
-      bar={
-        <BookingBar
-          locale={locale}
-          summary={{
-            title: m.booking_family_cowork_title({}, { locale }),
-            price: { kind: "none" },
-          }}
-          action={{
-            label: m.booking_continue({}, { locale }),
-            onPress: () => undefined,
-            disabled: true,
-          }}
-        />
-      }
-    >
+    <BookingStepSkeleton {...pendingBar} loading={read.kind === "loading"}>
       <BookingReadView
         read={read}
         onRetry={refresh}
@@ -252,7 +246,7 @@ function CoworkCatalog({
       >
         {() => null}
       </BookingReadView>
-    </BookingStepLayout>
+    </BookingStepSkeleton>
   );
 }
 
