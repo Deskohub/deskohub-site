@@ -50,9 +50,8 @@ describe("Account overview status bar", () => {
   });
 });
 
-const { AccountProfileCard, AccountRootGroups } = await import(
-  "./account-root-groups"
-);
+const { AccountProfileCard, AccountRootGroups, AccountRootSkeleton } =
+  await import("./account-root-groups");
 const { accountRootModel } = await import("./account-root-model");
 const { sampleWorkspaceData } = await import(
   "../customer-api/testing/sample-fixtures"
@@ -90,33 +89,48 @@ test.each([
   }
 );
 
-test("wide Account stacks Access under Billing independently of Preferences", () => {
-  const overview = (width: number) =>
-    hostTree(
-      <AccountRootGroups
-        groups={[
-          { heading: "billing", rows: [{ section: "billing" }] },
-          { heading: "preferences", rows: [{ section: "language" }] },
-          { heading: "access", rows: [{ section: "security" }] },
-        ]}
-      />,
-      (node) => (
-        <AvailableWidthContext value={width}>
-          <AppLocaleProvider locale="cs-CZ">{node}</AppLocaleProvider>
-        </AvailableWidthContext>
-      )
-    );
-  const headings = (node: React.ReactNode) =>
-    findAll(node, "Text")
-      .filter(({ props }) => props.role === "heading")
-      .map(textOf);
-  const narrow = overview(360);
-  const titles = headings(narrow);
-  expect(titles).toHaveLength(3);
-  const row = find(overview(800), "View");
-  expect(flatStyle(row?.props.style).flexDirection).toBe("row");
-  expect(Children.toArray(row?.props.children).map(headings)).toEqual([
-    titles.filter((_, index) => index !== 1),
-    titles.slice(1, 2),
+const accountTree = (node: React.ReactNode, width: number) =>
+  hostTree(node, (child) => (
+    <AvailableWidthContext value={width}>
+      <AppLocaleProvider locale="cs-CZ">{child}</AppLocaleProvider>
+    </AvailableWidthContext>
+  ));
+
+const wideColumns = (node: React.ReactNode) => {
+  const row = findAll(accountTree(node, 800), "View").find(
+    ({ props }) => flatStyle(props.style).flexDirection === "row"
+  );
+  return Children.toArray(row?.props.children);
+};
+
+test.each([true, false])(
+  "Access follows Billing with referrals enabled = %j",
+  (referralsEnabled) => {
+    const account = sampleWorkspaceData("linked").account;
+    if (account.kind !== "linked") throw new Error("expected linked fixture");
+    const { groups } = accountRootModel({ ...account, referralsEnabled });
+    const overview = <AccountRootGroups groups={groups} />;
+    const headings = (node: React.ReactNode) =>
+      findAll(node, "Text")
+        .filter(({ props }) => props.role === "heading")
+        .map(textOf);
+    const titles = headings(accountTree(overview, 360));
+    expect(titles).toHaveLength(referralsEnabled ? 4 : 3);
+    expect(wideColumns(overview).map(headings)).toEqual([
+      [...titles.slice(0, 1), ...titles.slice(-1)],
+      titles.slice(1, -1),
+    ]);
+  }
+);
+
+test("wide skeleton stacks the two Access rows below Billing and Membership below Preferences", () => {
+  const rowCounts = wideColumns(<AccountRootSkeleton />).map((column) =>
+    Children.toArray(find(column, "View")?.props.children).map((card) =>
+      Children.count(findAll(card, "View")[1]?.props.children)
+    )
+  );
+  expect(rowCounts).toEqual([
+    [3, 2],
+    [3, 1],
   ]);
 });

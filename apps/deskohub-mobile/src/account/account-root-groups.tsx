@@ -166,26 +166,34 @@ export function AccountProfileSkeleton() {
   );
 }
 
-function AccountGroupLayout({
+function AccountGroupLayout<Group extends Pick<AccountGroup, "heading">>({
+  groups,
   children,
   menu,
 }: {
-  readonly children: readonly ReactElement[];
+  readonly groups: readonly Group[];
+  readonly children: (group: Group) => ReactElement;
   readonly menu?: AccountSectionMenu;
 }) {
   const { availableWidth, fontScale } = useViewport();
   const twoColumns =
     menu === undefined && availableWidth >= 700 && fontScale < 1.3;
-  if (!twoColumns || children.length < 2) {
-    return <View style={styles.groups}>{children}</View>;
+  const left: Group[] = [];
+  const right: Group[] = [];
+  for (const group of groups) {
+    if (group.heading === "billing" || group.heading === "access") {
+      left.push(group);
+    } else {
+      right.push(group);
+    }
+  }
+  if (!twoColumns || !left.length || !right.length) {
+    return <View style={styles.groups}>{groups.map(children)}</View>;
   }
   return (
     <View style={styles.twoColumns}>
-      {[0, 1].map((column) => (
-        <View key={column} style={styles.column}>
-          {children.filter((_, index) => index % 2 === column)}
-        </View>
-      ))}
+      <View style={styles.column}>{left.map(children)}</View>
+      <View style={styles.column}>{right.map(children)}</View>
     </View>
   );
 }
@@ -197,18 +205,18 @@ export function AccountRootSkeleton({
   readonly menu?: AccountSectionMenu;
 }) {
   const placeholders = [
-    { key: "billing", rows: ["invoice", "details", "payment-methods"] },
-    { key: "preferences", rows: ["language", "privacy", "delete"] },
-    { key: "membership", rows: ["passes"] },
-    { key: "access", rows: ["security", "assistants"] },
+    { heading: "billing", rows: ["invoice", "details", "payment-methods"] },
+    { heading: "preferences", rows: ["language", "privacy", "delete"] },
+    { heading: "membership", rows: ["passes"] },
+    { heading: "access", rows: ["security", "assistants"] },
   ] as const;
   return (
     <View aria-hidden style={styles.groups}>
-      <AccountGroupLayout menu={menu}>
-        {placeholders.map(({ key, rows }) => (
-          <View key={key}>
+      <AccountGroupLayout menu={menu} groups={placeholders}>
+        {({ heading, rows }) => (
+          <View key={heading}>
             <Skeleton
-              width={key === "membership" ? "68%" : "43%"}
+              width={heading === "membership" ? "68%" : "43%"}
               height={18}
               radius={7}
             />
@@ -218,7 +226,7 @@ export function AccountRootSkeleton({
               ))}
             </ListGroup>
           </View>
-        ))}
+        )}
       </AccountGroupLayout>
       <ListGroup>
         {[0, 1, 2, 3, 4].map((row) => (
@@ -296,8 +304,8 @@ export function AccountRootGroups({
   const router = useRouter();
 
   return (
-    <AccountGroupLayout menu={menu}>
-      {groups.map((group) => (
+    <AccountGroupLayout menu={menu} groups={groups}>
+      {(group) => (
         <View key={group.heading ?? "first"}>
           {group.heading !== undefined && (
             <SectionHeader title={headingLabel(group.heading, locale)} first />
@@ -325,7 +333,7 @@ export function AccountRootGroups({
             ))}
           </ListGroup>
         </View>
-      ))}
+      )}
     </AccountGroupLayout>
   );
 }
