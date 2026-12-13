@@ -41,7 +41,7 @@ describe("Customer-account backend logging", () => {
   test("never logs raw auth or provider values in the account backend", async () => {
     // Permit only the bearer-link emitter for synthetic Preview and local
     // development in the account backend.
-    const authorizedEmitterFile = `${backendDirectory}/auth/send-magic-link-email.ts`;
+    const authorizedEmitterFile = `${sharedAuthDirectory}/send-magic-link-email.ts`;
     const authorizedEmitterName = "emitAuthorizedMagicLinkLine";
     const authorizedLineType = "AuthorizedMagicLinkLine";
     const authorizedLogCodes = [

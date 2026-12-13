@@ -4,6 +4,7 @@ set -eu
 # The accounting renderer resolves its fonts relative to the Workspace root.
 cd "$(dirname "$0")/../deskohub-workspace"
 exec env -i PATH="$PATH" \
+  VERCEL_ENV=development \
   NODE_ENV=development \
   WORKSPACE_SERVICE_ROLE=api \
   WORKSPACE_DEPLOYMENT_STAGE=development \

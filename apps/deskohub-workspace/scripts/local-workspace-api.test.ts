@@ -42,6 +42,8 @@ test("the local API launcher isolates its environment and can open the invoice f
       assert.equal(env.WORKSPACE_SERVICE_ROLE, "api");
       assert.equal(env.WORKSPACE_DEPLOYMENT_STAGE, "development");
       assert.equal(env.WORKSPACE_PUBLIC_ORIGIN, "http://localhost:3000");
+      assert.equal(env.NODE_ENV, "development");
+      assert.equal(env.VERCEL_ENV, "development");
       assert.equal(env.PORT, "8080");
       assert.ok(readFileSync("assets/fonts/Sculpin/regular.ttf").length > 0);
       console.log("ready");

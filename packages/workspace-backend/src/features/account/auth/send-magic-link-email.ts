@@ -55,7 +55,7 @@ export type MagicLinkEmailRenderer = (
 
 export type MagicLinkDeliveryEnvironment = {
   readonly isVercelPreview: boolean;
-  /** `next dev` on a developer machine; never a Vercel deployment or test. */
+  /** Local Next.js or Workspace API development only. */
   readonly isLocalDevelopment: boolean;
 };
 
@@ -87,6 +87,12 @@ export type AuthorizedMagicLinkLine =
       readonly url: string;
       readonly signInCode?: string;
     };
+
+/** Only the authorized synthetic preview and local development channels use this emitter. */
+export const emitAuthorizedMagicLinkLine = (line: AuthorizedMagicLinkLine) => {
+  // biome-ignore lint/suspicious/noConsole: Explicitly authorized Preview E2E and local development link delivery channel
+  console.log(JSON.stringify(line));
+};
 
 /**
  * The shared email service picks the provider by recipient. Bearer content

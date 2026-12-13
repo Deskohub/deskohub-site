@@ -116,6 +116,10 @@ export const ContainerAuthLive = Layer.effectContext(
         ? Schema.Literal(localDevelopmentOrigin)
         : httpsOrigin
     )(configuredOrigin.value).pipe(Effect.mapError(authConfigurationInvalid));
+    if (stage === "development") {
+      yield* Config.schema(Schema.Literal("development"), "NODE_ENV");
+      yield* Config.schema(Schema.Literal("development"), "VERCEL_ENV");
+    }
     const customerFacingHost = workspaceSiteConstants.brand.domain;
     const hosts: BetterAuthHostEnvironment = {
       vercelEnv: stage,

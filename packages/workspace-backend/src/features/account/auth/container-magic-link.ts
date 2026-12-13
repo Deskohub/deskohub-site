@@ -37,6 +37,7 @@ import { lookupMagicLinkDeliveryLocale } from "./customer-locale-preference";
 import { reportPreviewAuthDelivery } from "./preview-auth-delivery";
 import type { RunAuthEffect } from "./run-auth-effect";
 import {
+  emitAuthorizedMagicLinkLine,
   type MagicLinkDeliveryRequest,
   makeMagicLinkEmailDelivery,
   workspaceDefaultFromAddress,
@@ -130,7 +131,9 @@ export const containerSendMagicLink = (
       isLocalDevelopment: stage === "development",
     },
     emailLayer(stage === "production"),
-    reportPreviewAuthDelivery
+    stage === "development"
+      ? emitAuthorizedMagicLinkLine
+      : reportPreviewAuthDelivery
   );
   return (data) =>
     runEffect("account.magic-link.deliver", { boundary: "task" })(
