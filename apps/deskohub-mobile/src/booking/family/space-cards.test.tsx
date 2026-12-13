@@ -84,6 +84,30 @@ describe("Find space cards", () => {
     }
   });
 
+  test("uses the short tier copy for visible and spoken desk labels", () => {
+    const tree = render();
+    const links = findAll(tree, "Pressable").filter(
+      ({ props }) => props.role === "link"
+    );
+    for (const [index, { offering }] of cards.entries()) {
+      if (offering.family !== "cowork") continue;
+      const link = links[index];
+      if (!link) throw new Error("Missing desk card");
+      const summary =
+        offering.tier === "open-space"
+          ? m.booking_cowork_open_space_description({}, { locale })
+          : offering.summary;
+      if (!summary) throw new Error("Missing desk summary");
+      for (const label of [
+        findAll(link, "Text").map(textOf).join(" "),
+        String(link.props.accessibilityLabel),
+      ]) {
+        expect(label).toContain(summary);
+        expect(label).not.toContain(offering.description);
+      }
+    }
+  });
+
   test("office price includes one seat and differently sized tables show a starting price", () => {
     const tree = render(undefined, {
       ...teamTable,

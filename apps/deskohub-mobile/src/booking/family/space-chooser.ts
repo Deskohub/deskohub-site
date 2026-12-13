@@ -28,7 +28,6 @@ export interface SpaceCard {
   readonly family: CustomerReservationFamily;
   readonly tier?: CustomerBookableCoworkTier;
   readonly name: string;
-  readonly description?: string;
   readonly facts?: SpaceFacts;
   readonly offering: CustomerOffering;
   readonly unit: SpaceUnit;
@@ -110,7 +109,6 @@ const coworkCards = (offerings: ReadonlyArray<CustomerOffering>) =>
       family: "cowork",
       tier: offering.tier,
       name: offering.name,
-      description: offering.description,
       offering,
       unit: { kind: "day" },
       dates: offering.bookableDates,
