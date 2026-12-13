@@ -15,6 +15,7 @@ Read the reference for the active operation:
 - A scheduled PostHog incident dispatcher pass: [references/posthog-agent-dispatcher.md](references/posthog-agent-dispatcher.md).
 - An incident worker assigned to a PostHog GitHub issue: [references/posthog-agent-worker.md](references/posthog-agent-worker.md).
 - Shared GitHub issue pool, deterministic collectors, T3 Code pool workflows, approvals, or the systemd-to-workflows cutover: [references/issue-pool.md](references/issue-pool.md).
+- Reserved Desk belongings left after paid access ends or a renewal fails: [retrieval requests](references/reserved-desk-retrieval.md).
 - Unlimited auto-renewal cancellation requests received at `workspace@deskohub.cz`: [references/unlimited-auto-renewal-email-cancellation.md](references/unlimited-auto-renewal-email-cancellation.md).
 
 Read both diagnostics and releases when an investigation crosses database and runtime-log boundaries.
