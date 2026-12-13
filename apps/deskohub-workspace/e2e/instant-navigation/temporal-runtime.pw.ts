@@ -58,7 +58,11 @@ async function pickCoworkDate(page: Page) {
   await calendarButton.click();
   const calendar = page.getByRole("dialog", { name: "Reservation date" });
   await expect(calendar).toBeVisible();
-  await calendar.locator("[data-day] button:enabled").last().click();
+  // WebKit can stall waiting for stable animation frames inside the popover.
+  // Activate the visible day with a native keypress through the same form.
+  const day = calendar.locator("[data-day] button:enabled").last();
+  await expect(day).toBeVisible();
+  await day.press("Enter");
   await expect(calendar).toBeHidden();
   await expect(
     page.getByRole("combobox", { name: "Reservation date" })
