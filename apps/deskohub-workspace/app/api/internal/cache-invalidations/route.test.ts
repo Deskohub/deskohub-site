@@ -2,9 +2,11 @@ import "@/shared/testing/workspace-test-env";
 
 import { beforeEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
+import { previewServiceOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import { workspaceCacheTags } from "@deskohub/workspace-rpc/cache-tags";
-import { Effect } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import { WorkspaceRouteFailure } from "@/shared/backend/workspace-route";
+import * as routing from "@/shared/rpc/workspace-backend-preview.server";
 
 const frontend = "https://frontend.workspace.test";
 const tasksEmail = testEmailAddress("tasks");
@@ -16,12 +18,28 @@ const requireGoogleInvoker = mock<
   typeof import("@/shared/backend/service-route").requireGoogleInvoker
 >(() => Effect.void);
 
+const production = {
+  WORKSPACE_API_ORIGIN: undefined,
+  VERCEL_BRANCH_URL: undefined,
+  VERCEL_URL: undefined,
+  VERCEL_ENV: "production",
+  WORKSPACE_CACHE_INVALIDATORS: ` ${apiEmail}, ${tasksEmail},`,
+  WORKSPACE_PUBLIC_ORIGIN: frontend,
+};
+const environment = { ...production };
 mock.module("@/env", () => ({
-  env: {
-    VERCEL_ENV: "production",
-    WORKSPACE_CACHE_INVALIDATORS: ` ${apiEmail}, ${tasksEmail},`,
-    WORKSPACE_PUBLIC_ORIGIN: frontend,
-  },
+  env: environment,
+}));
+const transport = routing.previewTransport;
+mock.module("@/shared/rpc/workspace-backend-preview.server", () => ({
+  ...routing,
+  previewTransport: Effect.suspend(() =>
+    Effect.provideService(
+      transport,
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromUnknown(environment)
+    )
+  ),
 }));
 mock.module("@/shared/backend/service-route", () => ({ requireGoogleInvoker }));
 const nextCache = await import("next/cache");
@@ -40,6 +58,7 @@ const request = (tags: readonly string[], paths?: readonly string[]) =>
   });
 
 beforeEach(() => {
+  Object.assign(environment, production);
   revalidateTag.mockClear();
   revalidatePath.mockClear();
   requireGoogleInvoker.mockClear();
@@ -100,3 +119,30 @@ for (const statusCode of [401, 403]) {
     expect(revalidateTag).not.toHaveBeenCalled();
   });
 }
+
+test.each([
+  {
+    api: previewServiceOrigin("api"),
+    expected: "https://workspace-immutable-b.vercel.app",
+  },
+  { api: undefined, expected: "https://workspace-git-feature.vercel.app" },
+])(
+  "uses the matching cache callback audience $expected",
+  async ({ api, expected }) => {
+    Object.assign(environment, {
+      WORKSPACE_PUBLIC_ORIGIN: undefined,
+      VERCEL_ENV: "preview",
+      VERCEL_URL: "workspace-immutable-b.vercel.app",
+      VERCEL_BRANCH_URL: "workspace-git-feature.vercel.app",
+      WORKSPACE_API_ORIGIN: api,
+      WORKSPACE_CACHE_INVALIDATORS: tasksEmail,
+    });
+    const input = request([workspaceCacheTags.tables]);
+    const response = await POST(input);
+    expect(requireGoogleInvoker).toHaveBeenCalledWith(input, {
+      audience: expected,
+      emails: new Set([tasksEmail]),
+    });
+    expect(response.status).toBe(204);
+  }
+);

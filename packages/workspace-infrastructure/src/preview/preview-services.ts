@@ -1,6 +1,7 @@
 import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
 import {
   PreviewNeonBranchId,
+  PreviewPublicOrigin,
   type PreviewRole,
   PreviewRuntimeBinding,
   previewRegion,
@@ -91,12 +92,7 @@ export const PreviewCandidate = Schema.Struct({
   neonBranch: PreviewNeonBranchId,
   image: PreviewImage,
   signingVersion: PreviewNumber,
-  publicOrigin: Schema.String.check(
-    Schema.isPattern(
-      /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/
-    ),
-    Schema.makeFilter((origin) => !origin.includes("-git-"))
-  ),
+  publicOrigin: PreviewPublicOrigin,
   emailApiKeyVersion: Schema.optionalKey(PreviewNumber),
   posthogEmailWebhookSigningSecretVersion: Schema.optionalKey(PreviewNumber),
   resendWebhookSecretVersion: Schema.optionalKey(PreviewNumber),

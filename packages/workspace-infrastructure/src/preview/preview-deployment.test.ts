@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   previewBackendBranchTag,
+  previewFrontendOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as Schema from "effect/Schema";
@@ -540,6 +541,9 @@ test("cache callbacks follow the approved immutable frontend on the tasks worker
     );
     if (role === "tasks-worker") {
       expect(origin?.value).toBe(b.publicOrigin);
+      expect(origin?.value).toBe(
+        previewFrontendOrigin(new URL(b.publicOrigin).hostname)
+      );
       expect(bypass?.valueSource?.secretKeyRef.version).toBe("11");
     } else {
       expect(origin).toBeUndefined();
@@ -585,3 +589,33 @@ test.each([
     ).toThrow("destination");
   }
 );
+
+test("an API retry rejects a changed cache invoker", () => {
+  const api = readback("api", cacheTarget);
+  const target = {
+    ...cacheTarget,
+    cacheInvalidation: {
+      ...cacheTarget.cacheInvalidation,
+      invokerEmail: sandboxServiceAccount("other", previewProject),
+    },
+  };
+  expect(() =>
+    versionFromAppliedCandidate(new Map([["api", api]]), target)
+  ).toThrow("different backend candidate");
+});
+
+test("preview cache configuration requires both settings and a sandbox invoker", () => {
+  const { bypassVersion, invokerEmail } = cacheTarget.cacheInvalidation;
+  const valid = Schema.is(PreviewCandidate);
+  expect(valid(cacheTarget)).toBe(true);
+  for (const cacheInvalidation of [
+    { bypassVersion },
+    { invokerEmail },
+    {
+      bypassVersion,
+      invokerEmail: sandboxServiceAccount("other", "other-project"),
+    },
+  ]) {
+    expect(valid({ ...b, cacheInvalidation })).toBe(false);
+  }
+});
