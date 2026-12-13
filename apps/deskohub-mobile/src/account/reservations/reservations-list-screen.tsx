@@ -12,7 +12,6 @@ import {
 import { DateTime, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useIsFocused, useRouter } from "expo-router";
-import CalendarIcon from "lucide-react-native/icons/calendar";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CalendarPlus from "lucide-react-native/icons/calendar-plus";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -34,6 +33,7 @@ import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { orderStatusHref } from "../../booking/booking-routes";
 import { unneededReadAtom } from "../../booking/family/booking-family-atoms";
+import { BookingPrompt } from "../../booking/ui/booking-prompt";
 import { AsyncView } from "../../customer-api/async-view";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import type { CustomerRequestFailure } from "../../customer-api/customer-view-error";
@@ -733,14 +733,7 @@ export function ReservationGroupsView({
         {passNotice}
         {passes.initial && <ReservationsListSkeleton />}
         {!passes.initial && !passes.failed && (
-          <Card>
-            <EmptyState
-              icon={CalendarIcon}
-              title={m.reservations_none_yet({}, { locale })}
-            >
-              <BookButton />
-            </EmptyState>
-          </Card>
+          <NothingUpcoming title={m.reservations_none_yet({}, { locale })} />
         )}
         {savedNotice}
       </View>
@@ -764,7 +757,9 @@ export function ReservationGroupsView({
           ),
         onNone: () =>
           !hasInvitations && unlimited.length === 0 ? (
-            <NothingUpcoming />
+            <NothingUpcoming
+              title={m.reservations_nothing_upcoming({}, { locale })}
+            />
           ) : undefined,
       })}
       {savedNotice}
@@ -887,22 +882,14 @@ function InvitationRows({
 }
 
 /** No booking ahead: Book is the one action. */
-function NothingUpcoming() {
-  const locale = useAppLocale();
+function NothingUpcoming({ title }: { readonly title: string }) {
   return (
-    <Card>
-      <View style={styles.nothing}>
-        <View style={styles.nothingHead}>
-          <View style={styles.nothingDisc}>
-            <Icon icon={CalendarPlus} color={color.action} />
-          </View>
-          <Text variant="headline" style={styles.rowText}>
-            {m.reservations_nothing_upcoming({}, { locale })}
-          </Text>
-        </View>
-        <BookButton />
-      </View>
-    </Card>
+    <BookingPrompt artwork="desk">
+      <Text variant="title" role="heading" style={styles.nothingTitle}>
+        {title}
+      </Text>
+      <BookButton />
+    </BookingPrompt>
   );
 }
 
@@ -1405,16 +1392,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.xxl,
   },
   pastTitle: { color: color.ink2 },
-  nothing: { gap: space.md },
-  nothingHead: { alignItems: "center", flexDirection: "row", gap: 14 },
-  nothingDisc: {
-    alignItems: "center",
-    backgroundColor: color.actionTint,
-    borderRadius: 14,
-    height: 48,
-    justifyContent: "center",
-    width: 48,
-  },
+  nothingTitle: { textAlign: "center" },
   accessTile: {
     alignItems: "center",
     backgroundColor: color.positiveTint,

@@ -13,6 +13,7 @@ import Shield from "lucide-react-native/icons/shield";
 import Ticket from "lucide-react-native/icons/ticket";
 import Trash2 from "lucide-react-native/icons/trash-2";
 import User from "lucide-react-native/icons/user";
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
@@ -165,15 +166,37 @@ export function AccountProfileSkeleton() {
   );
 }
 
+/** Stack sections independently so a wrapped row never pushes down the other column. */
+function AccountColumns({
+  menu,
+  children,
+}: {
+  readonly menu?: AccountSectionMenu;
+  readonly children: readonly ReactNode[];
+}) {
+  const { availableWidth, fontScale } = useViewport();
+  const twoColumns =
+    menu === undefined && availableWidth >= 700 && fontScale < 1.3;
+  if (!twoColumns || children.length < 2)
+    return <View style={styles.groups}>{children}</View>;
+  return (
+    <View style={styles.twoColumns}>
+      <View style={styles.columnGroup}>
+        {children.filter((_, index) => index % 2 === 0)}
+      </View>
+      <View style={styles.columnGroup}>
+        {children.filter((_, index) => index % 2 === 1)}
+      </View>
+    </View>
+  );
+}
+
 /** Skeleton cards mirror the overview's category layout at the current width. */
 export function AccountRootSkeleton({
   menu,
 }: {
   readonly menu?: AccountSectionMenu;
 }) {
-  const { availableWidth, fontScale } = useViewport();
-  const twoColumns =
-    menu === undefined && availableWidth >= 700 && fontScale < 1.3;
   const placeholders = [
     { key: "billing", rows: ["invoice", "details", "payment-methods"] },
     { key: "preferences", rows: ["language", "privacy", "delete"] },
@@ -181,35 +204,35 @@ export function AccountRootSkeleton({
     { key: "access", rows: ["security", "assistants"] },
   ] as const;
   return (
-    <View aria-hidden style={[styles.groups, twoColumns && styles.twoColumns]}>
-      {placeholders.map(({ key, rows }) => (
-        <View key={key} style={twoColumns ? styles.columnGroup : undefined}>
-          <Skeleton
-            width={key === "membership" ? "68%" : "43%"}
-            height={18}
-            radius={7}
-          />
-          <ListGroup>
-            {rows.map((row) => (
-              <SkeletonRow key={row} />
-            ))}
-          </ListGroup>
-        </View>
-      ))}
-      <View style={twoColumns && styles.resourceWide}>
-        <ListGroup>
-          {[0, 1, 2, 3, 4].map((row) => (
-            <View key={row} style={styles.resourceSkeletonRow}>
-              <Skeleton
-                width={["42%", "35%", "48%", "40%", "31%"][row] ?? "40%"}
-                height={14}
-                radius={6}
-              />
-              <Skeleton width={18} height={18} radius={9} />
-            </View>
-          ))}
-        </ListGroup>
-      </View>
+    <View aria-hidden style={styles.groups}>
+      <AccountColumns menu={menu}>
+        {placeholders.map(({ key, rows }) => (
+          <View key={key}>
+            <Skeleton
+              width={key === "membership" ? "68%" : "43%"}
+              height={18}
+              radius={7}
+            />
+            <ListGroup>
+              {rows.map((row) => (
+                <SkeletonRow key={row} />
+              ))}
+            </ListGroup>
+          </View>
+        ))}
+      </AccountColumns>
+      <ListGroup>
+        {[0, 1, 2, 3, 4].map((row) => (
+          <View key={row} style={styles.resourceSkeletonRow}>
+            <Skeleton
+              width={["42%", "35%", "48%", "40%", "31%"][row] ?? "40%"}
+              height={14}
+              radius={6}
+            />
+            <Skeleton width={18} height={18} radius={9} />
+          </View>
+        ))}
+      </ListGroup>
     </View>
   );
 }
@@ -272,16 +295,10 @@ export function AccountRootGroups({
 }) {
   const locale = useAppLocale();
   const router = useRouter();
-  const { availableWidth, fontScale } = useViewport();
-  const twoColumns =
-    menu === undefined && availableWidth >= 700 && fontScale < 1.3;
   return (
-    <View style={[styles.groups, twoColumns && styles.twoColumns]}>
+    <AccountColumns menu={menu}>
       {groups.map((group) => (
-        <View
-          key={group.heading ?? "first"}
-          style={twoColumns ? styles.columnGroup : undefined}
-        >
+        <View key={group.heading ?? "first"}>
           {group.heading !== undefined && (
             <SectionHeader title={headingLabel(group.heading, locale)} first />
           )}
@@ -309,7 +326,7 @@ export function AccountRootGroups({
           </ListGroup>
         </View>
       ))}
-    </View>
+    </AccountColumns>
   );
 }
 
@@ -343,14 +360,8 @@ export function ProfileCompletionCard() {
 
 const styles = StyleSheet.create({
   groups: { gap: space.xl },
-  twoColumns: {
-    columnGap: space.lg,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    rowGap: space.xl,
-  },
-  columnGroup: { width: "48%" },
-  resourceWide: { width: "100%" },
+  twoColumns: { flexDirection: "row", gap: space.lg },
+  columnGroup: { flex: 1, minWidth: 0, gap: space.xl },
   resourceSkeletonRow: {
     alignItems: "center",
     flexDirection: "row",
