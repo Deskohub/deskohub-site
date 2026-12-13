@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import {
+  fioPaymentSettlements,
   paymentAttempts,
   reservationPaymentWindows,
   workspaceReservations,
@@ -301,7 +302,7 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
         expect(linked).toMatchObject([
           {
             movementId: "short-credit",
-            disposition: "discrepancy",
+            disposition: "refund_required",
             discrepancyReason: "amount_mismatch",
           },
           { movementId: "duplicate-credit", disposition: "refund_required" },
@@ -360,9 +361,136 @@ describe.skipIf(!database)("verified Fio movement ingress", () => {
       })
     );
   });
+
+  test("finds linked mismatches before pagination and records only positive receipts once", async () => {
+    const { orderId, variableSymbol } = await createQrReservation("1234567891");
+    const czk = (minorUnits: number) => ({ _tag: "CZK", minorUnits }) as const;
+    const eur = (decimalAmount: string) => ({
+      ...movement.amount,
+      decimalAmount,
+    });
+    const cases = [
+      ["short", czk(500), "amount_mismatch"],
+      ["over", czk(15_000), "amount_mismatch"],
+      ["foreign", eur("0.002500"), "currency_mismatch"],
+      ["zero", czk(0), null],
+      ["debit", czk(-500), null],
+      ["foreign-zero", eur("0.0000"), null],
+      ["foreign-debit", eur("-0.50"), null],
+      ["unlinked", czk(500), null],
+    ] as const;
+
+    await runSettlement(
+      Effect.gen(function* () {
+        const service = yield* FioPaymentSettlementService;
+        const repository = yield* FioPaymentSettlementRepository;
+        for (const [movementId, amount] of cases) {
+          yield* service.recordMovement({
+            ...movement,
+            movementId,
+            amount,
+            variableSymbol:
+              movementId === "unlinked" ? "9999999999" : variableSymbol,
+          });
+        }
+        const evidence = yield* service.listForAccount({ accountKey });
+
+        // A newer page of unrelated receipts must not hide these credits.
+        const { db } = requireTestDatabase(database);
+        yield* db.insert(fioPaymentSettlements).values(
+          Array.from({ length: 100 }, (_, index) => ({
+            id: `ffffffff-ffff-7fff-8fff-${String(index).padStart(12, "0")}`,
+            accountKey: "unrelated-account",
+            movementId: `unmatched-${index}`,
+            amountValue: 1,
+            currency: "CZK",
+            bookingDate: "2026-11-18",
+            observedAt: movement.observedAt,
+            disposition: "discrepancy" as const,
+            discrepancyReason: "reference_absent" as const,
+          }))
+        );
+        const queue = () =>
+          repository.listForStaff({ kind: "refund_required" });
+        const pending = yield* queue();
+        const refundedAt = movement.observedAt.add({ hours: 2 });
+        for (const [movementId, amount, reason] of cases) {
+          const row = requireValue(
+            evidence.find((item) => item.movementId === movementId),
+            movementId
+          );
+          const listed = pending.find((item) => item.id === row.id);
+          if (!reason) {
+            expect(listed).toBeUndefined();
+            expect(
+              yield* service.markManualRefunded(row.id, refundedAt)
+            ).toBeNull();
+            continue;
+          }
+          expect(row).toMatchObject({
+            disposition: "discrepancy",
+            discrepancyReason: reason,
+          });
+          expect(listed).toMatchObject({
+            orderId,
+            disposition: "refund_required",
+            discrepancyReason: reason,
+            refundTargetValue: null,
+            ...(amount._tag === "CZK"
+              ? { amountValue: amount.minorUnits }
+              : { decimalAmount: amount.decimalAmount, currency: "EUR" }),
+          });
+          const [first, retry] = yield* Effect.all(
+            [
+              service.markManualRefunded(row.id, refundedAt),
+              service.markManualRefunded(row.id, refundedAt.add({ hours: 1 })),
+            ],
+            { concurrency: 2 }
+          );
+          const recordedAt = requireValue(first?.refundedAt, "recorded time");
+          expect([
+            refundedAt.toString(),
+            refundedAt.add({ hours: 1 }).toString(),
+          ]).toContain(recordedAt.toString());
+          expect(first).toMatchObject({
+            ...row,
+            disposition: "refunded",
+            discrepancyReason: null,
+            refundedAt: recordedAt,
+          });
+          expect(retry?.refundedAt?.toString()).toBe(
+            first?.refundedAt?.toString()
+          );
+          expect(retry).toEqual(first);
+          const completed = yield* service.listForOrder(orderId);
+          expect(completed.find((item) => item.id === row.id)).toMatchObject({
+            disposition: "refunded",
+            discrepancyReason: reason,
+            refundedAt: first?.refundedAt,
+          });
+        }
+        expect((yield* queue()).some((row) => row.orderId === orderId)).toBe(
+          false
+        );
+        yield* service.recordMovement({
+          ...movement,
+          variableSymbol,
+          movementId: "exact-after-mismatch",
+          amount: czk(14_500),
+        });
+        expect(yield* service.listForOrder(orderId)).toContainEqual(
+          expect.objectContaining({
+            movementId: "exact-after-mismatch",
+            disposition: "winner",
+          })
+        );
+      }),
+      { enqueue: () => Effect.void }
+    );
+  });
 });
 
-const createQrReservation = () => {
+const createQrReservation = (variableSymbol = "1234567890") => {
   const db = requireTestDatabase(database).db;
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -371,7 +499,6 @@ const createQrReservation = () => {
         at: movement.observedAt,
       });
       const orderId = standaloneReservationOrderId(reservation.id);
-      const variableSymbol = "1234567890";
       const [insertedAttempt] = yield* db
         .insert(paymentAttempts)
         .values({

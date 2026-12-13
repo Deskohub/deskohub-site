@@ -1185,6 +1185,34 @@ describe.skipIf(!testDatabase)(
             });
 
             const settlements = yield* FioPaymentSettlementRepository;
+            // A pre-existing mismatch on the paid attempt owes the full
+            // receipt. Recording it must leave the winner's partial target intact.
+            const [mismatch] = yield* db
+              .insert(fioPaymentSettlements)
+              .values({
+                orderId: fioOrderId,
+                paymentAttemptId: paymentAttemptIdSchema.make(`fio-${fioOnly}`),
+                accountKey: "synthetic-fio-refund-account",
+                movementId: `overpaid-${fioOnly}`,
+                variableSymbol: "984201",
+                amountValue: 30_000,
+                currency: "CZK",
+                bookingDate: "2026-10-05",
+                observedAt: submittedAt,
+                disposition: "discrepancy",
+                discrepancyReason: "amount_mismatch",
+              })
+              .returning();
+            if (!mismatch) throw new Error("Missing Fio mismatch fixture");
+            const queue = yield* settlements.listForStaff({
+              kind: "refund_required",
+            });
+            expect(queue.find((row) => row.id === mismatch.id)).toMatchObject({
+              amountValue: 30_000,
+              refundTargetValue: null,
+              discrepancyReason: "amount_mismatch",
+            });
+            yield* settlements.markManualRefunded(mismatch.id, submittedAt);
             const pending = yield* settlements.listForStaff({
               kind: "refund_required",
             });

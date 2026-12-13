@@ -100,6 +100,8 @@ const loadFioMovements = mock((id: string) =>
             ...fioDiscrepancy,
             orderId: fioPendingRefund.orderId,
             paymentAttemptId: fioPendingRefund.paymentAttemptId,
+            variableSymbol: fioPendingRefund.variableSymbol,
+            disposition: "refund_required" as const,
             discrepancyReason: "currency_mismatch" as const,
           },
           {
@@ -107,7 +109,8 @@ const loadFioMovements = mock((id: string) =>
             id: "01980000-0000-7000-8000-000000000042",
             movementId: "9012345003",
             amountValue: 8_000_000_000_000_001,
-            disposition: "discrepancy" as const,
+            disposition: "refunded" as const,
+            refundedAt: Temporal.Instant.from("2026-11-21T09:00:00Z"),
             discrepancyReason: "amount_mismatch" as const,
           },
         ]
@@ -290,10 +293,10 @@ describe("OrderAdministrationDetail", () => {
     const container = await prerenderOrderDetail(fioOrderId);
     const view = within(container);
     expect(view.getByText("9012345001")).toBeTruthy();
-    expect(view.getByText("100.2500 EUR")).toBeTruthy();
+    expect(view.getAllByText("100.2500 EUR")).toHaveLength(2);
     expect(view.getByText(/80,000,000,000,000\.01$/)).toBeTruthy();
     expect(view.getByText("Currency differs from the quote")).toBeTruthy();
-    expect(view.getAllByText("Manual refund required")).toHaveLength(2);
+    expect(view.getAllByText("Manual refund required")).toHaveLength(3);
     const partialItem = view.getByText("9012345001").closest("li");
     const duplicateItem = view.getByText("9012345004").closest("li");
     assert(partialItem);
@@ -311,7 +314,7 @@ describe("OrderAdministrationDetail", () => {
     ).toBe(fioOrderId);
     expect(
       view.getAllByRole("button", { name: "Record manual refund" })
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(loadNexiOrder).not.toHaveBeenCalled();
   });
 });
