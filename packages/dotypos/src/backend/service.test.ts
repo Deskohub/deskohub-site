@@ -25,6 +25,10 @@ import {
   DotyposRuntimeConfigSchema,
   makeDotyposRuntimeConfigLayer,
 } from "../config";
+import {
+  appendCustomerProvisioningMarker,
+  hasCustomerProvisioningMarker,
+} from "../customer-provisioning-marker";
 import type { DotyposConditionalWriteFailure, DotyposFailure } from "../errors";
 import {
   type Category,
@@ -1217,6 +1221,74 @@ describe("DotyposService customer lookup", () => {
         expireDate: null,
       },
     ]);
+  });
+
+  test("creates an account-provisioned customer with its durable marker", async () => {
+    const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
+    const created = customer({
+      id: "created-customer",
+      internalNote: appendCustomerProvisioningMarker(
+        "Staff note",
+        provisioningId
+      ),
+    });
+    const fetchMock = mockDotyposFetch((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (
+        url.pathname === "/clouds/cloud-id/customers" &&
+        request.method === "POST"
+      ) {
+        return Response.json([created]);
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const result = await runWithService(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.createCustomer(failureOutcomeCustomerDetails, provisioningId)
+      ),
+      fetchMock
+    );
+
+    expect(result).toEqual(created);
+    expect(hasCustomerProvisioningMarker(result, provisioningId)).toBe(true);
+    const createCall = findCall(
+      fetchMock.mock.calls,
+      (call) =>
+        getMethod(call) === "POST" && getUrl(call).endsWith("/customers")
+    );
+    expect((await readJsonBody(createCall))[0]).toMatchObject({
+      internalNote:
+        "Deskohub Workspace provisioning ID: 018f4f2a-7b6c-7abc-8def-0123456789ab",
+    });
+  });
+
+  test("rejects an invalid provisioning ID before creating a customer", async () => {
+    let createAttempts = 0;
+    const fetchMock = mockDotyposFetch((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (url.pathname === "/clouds/cloud-id/customers") {
+        if (request.method === "POST") createAttempts += 1;
+        return Response.json([customer()]);
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const error = await runWithService(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.createCustomer(failureOutcomeCustomerDetails, "invalid-id")
+      ).pipe(Effect.flip),
+      fetchMock
+    );
+
+    expect(error).toMatchObject({
+      _tag: "DotyposRejected",
+      operation: "createCustomer",
+      reason: "invalid-request",
+    });
+    expect(createAttempts).toBe(0);
   });
 
   test("creates and updates invoice customer details without a phone, leaving the stored phone untouched", async () => {
@@ -7913,6 +7985,328 @@ describe("DotyposService conditional-write replay", () => {
         written: clearedExpiry,
       })
   );
+
+  test.each(["unchanged", "stale", "active"] as const)(
+    "confirms expiration against the same customer version (%s)",
+    async (mode) => {
+      const row = customer({
+        expireDate: mode === "active" ? null : "2020-01-01T00:00:00.000Z",
+      });
+      const writes: unknown[] = [];
+      const fetchMock = mockDotyposFetch(async (request) => {
+        if (new URL(request.url).pathname === "/signin/token")
+          return tokenResponse();
+        if (request.method === "GET")
+          return Response.json(row, { headers: { ETag: '"original"' } });
+        if (request.method === "PATCH") {
+          writes.push([request.headers.get("if-match"), await request.json()]);
+          return mode === "stale"
+            ? new Response(null, { status: 412 })
+            : Response.json(row);
+        }
+        return new Response(null, { status: 404 });
+      });
+      const result = await runWithServiceRetryingInstantly(
+        Effect.flatMap(DotyposService, (service) =>
+          service.expireCustomer(
+            dotyposCustomerId("customer-id"),
+            "confirm-expired"
+          )
+        ).pipe(Effect.result),
+        fetchMock,
+        Date.UTC(2026, 0, 1)
+      );
+      expect(writes).toEqual(
+        mode === "active"
+          ? []
+          : [['"original"', { expireDate: row.expireDate }]]
+      );
+      if (mode === "stale")
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "DotyposVersionConflict" },
+        });
+      else
+        expect(result).toMatchObject({
+          _tag: "Success",
+          success: { value: { expireDate: row.expireDate } },
+        });
+    }
+  );
+
+  test("marked reactivation writes its marker with the expiry change", async () => {
+    const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
+    const expired = customer({
+      expireDate: "1900-01-01T00:00:00.000Z",
+      internalNote: "Existing staff note",
+    });
+    const reactivated = customer({
+      ...expired,
+      expireDate: null,
+      internalNote: appendCustomerProvisioningMarker(
+        "Existing staff note",
+        provisioningId
+      ),
+    });
+    const patchBodies: unknown[] = [];
+    const ifMatchHeaders: Array<string | null> = [];
+    const fetchMock = mockDotyposFetch(async (request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (url.pathname === "/clouds/cloud-id/customers/customer-id") {
+        if (request.method === "GET") {
+          return Response.json(expired, {
+            headers: { ETag: '"customer-v1"' },
+          });
+        }
+        if (request.method === "PATCH") {
+          ifMatchHeaders.push(request.headers.get("if-match"));
+          patchBodies.push(await request.json());
+          return Response.json(reactivated);
+        }
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const result = await runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.reactivateCustomer(
+          dotyposCustomerId("customer-id"),
+          provisioningId
+        )
+      ),
+      fetchMock,
+      Date.UTC(2026, 0, 1)
+    );
+
+    expect(Option.isSome(result)).toBe(true);
+    if (!Option.isSome(result)) return;
+    expect(hasCustomerProvisioningMarker(result.value, provisioningId)).toBe(
+      true
+    );
+    expect(patchBodies).toEqual([
+      {
+        expireDate: null,
+        internalNote:
+          "Existing staff note\nDeskohub Workspace provisioning ID: 018f4f2a-7b6c-7abc-8def-0123456789ab",
+      },
+    ]);
+    expect(ifMatchHeaders).toEqual(['"customer-v1"']);
+  });
+
+  test("marked reactivation does not PATCH a different customer returned by the item read", async () => {
+    const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
+    const otherCustomer = customer({
+      id: "other-customer",
+      expireDate: "1900-01-01T00:00:00.000Z",
+      internalNote: "Existing staff note",
+    });
+    let writes = 0;
+    const fetchMock = mockDotyposFetch((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (
+        url.pathname === "/clouds/cloud-id/customers/customer-id" &&
+        request.method === "GET"
+      ) {
+        return Response.json(otherCustomer, {
+          headers: { ETag: '"customer-v1"' },
+        });
+      }
+      if (
+        url.pathname === "/clouds/cloud-id/customers/customer-id" &&
+        request.method === "PATCH"
+      ) {
+        writes += 1;
+        return Response.json(otherCustomer);
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const result = await runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.reactivateCustomer(
+          dotyposCustomerId("customer-id"),
+          provisioningId
+        )
+      ),
+      fetchMock,
+      Date.UTC(2026, 0, 1)
+    );
+
+    expect(Option.isSome(result)).toBe(true);
+    expect(writes).toBe(0);
+  });
+
+  test.each([
+    ["active", { expireDate: null }],
+    ["deleted", { deleted: true, expireDate: null }],
+  ] as const)(
+    "marked reactivation leaves an already %s customer unchanged",
+    async (_, fields) => {
+      const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
+      const current = customer({ ...fields, internalNote: "Staff note" });
+      let writes = 0;
+      const fetchMock = mockDotyposFetch((request) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/signin/token") return tokenResponse();
+        if (
+          url.pathname === "/clouds/cloud-id/customers/customer-id" &&
+          request.method === "GET"
+        ) {
+          return Response.json(current, {
+            headers: { ETag: '"customer-v1"' },
+          });
+        }
+        if (
+          url.pathname === "/clouds/cloud-id/customers/customer-id" &&
+          request.method === "PATCH"
+        ) {
+          writes += 1;
+          return Response.json(current);
+        }
+        return new Response("Not found", { status: 404 });
+      });
+
+      const result = await runWithServiceRetryingInstantly(
+        Effect.flatMap(DotyposService, (dotypos) =>
+          dotypos.reactivateCustomer(
+            dotyposCustomerId("customer-id"),
+            provisioningId
+          )
+        ),
+        fetchMock,
+        Date.UTC(2026, 0, 1)
+      );
+
+      expect(Option.isSome(result)).toBe(true);
+      if (!Option.isSome(result)) return;
+      expect(result.value).toEqual(current);
+      expect(writes).toBe(0);
+    }
+  );
+
+  test.each([
+    ["fits at the provider limit", 1000, true],
+    ["exceeds the provider limit", 1001, false],
+  ] as const)(
+    "marked reactivation %s",
+    async (_, targetLength, shouldWrite) => {
+      const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
+      const markerLine = appendCustomerProvisioningMarker("", provisioningId);
+      const originalNote = "n".repeat(targetLength - markerLine.length - 1);
+      const expired = customer({
+        expireDate: "1900-01-01T00:00:00.000Z",
+        internalNote: originalNote,
+      });
+      const reactivated = customer({
+        ...expired,
+        expireDate: null,
+        internalNote: appendCustomerProvisioningMarker(
+          originalNote,
+          provisioningId
+        ),
+      });
+      let writes = 0;
+      const fetchMock = mockDotyposFetch((request) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/signin/token") return tokenResponse();
+        if (url.pathname === "/clouds/cloud-id/customers/customer-id") {
+          if (request.method === "GET") {
+            return Response.json(expired, {
+              headers: { ETag: '"customer-v1"' },
+            });
+          }
+          if (request.method === "PATCH") {
+            writes += 1;
+            return Response.json(reactivated);
+          }
+        }
+        return new Response("Not found", { status: 404 });
+      });
+
+      const result = await runWithServiceRetryingInstantly(
+        Effect.flatMap(DotyposService, (dotypos) =>
+          dotypos.reactivateCustomer(
+            dotyposCustomerId("customer-id"),
+            provisioningId
+          )
+        ),
+        fetchMock,
+        Date.UTC(2026, 0, 1)
+      );
+
+      expect(Option.isSome(result)).toBe(true);
+      if (!Option.isSome(result)) return;
+      expect(writes).toBe(shouldWrite ? 1 : 0);
+      expect(hasCustomerProvisioningMarker(result.value, provisioningId)).toBe(
+        shouldWrite
+      );
+      if (shouldWrite) {
+        expect(result.value.internalNote?.length).toBe(1000);
+      } else {
+        expect(result.value).toEqual(expired);
+      }
+    }
+  );
+
+  test("settles marked reactivation from the observed provider marker", async () => {
+    const provisioningId = "018f4f2a-7b6c-7abc-8def-0123456789ab";
+    const expired = customer({
+      expireDate: "1900-01-01T00:00:00.000Z",
+      internalNote: "Existing staff note",
+    });
+    const reactivated = customer({
+      ...expired,
+      expireDate: null,
+      internalNote: appendCustomerProvisioningMarker(
+        "Existing staff note",
+        provisioningId
+      ),
+    });
+    let versionReads = 0;
+    let patchAttempts = 0;
+    const fetchMock = mockDotyposFetch((request) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/signin/token") return tokenResponse();
+      if (url.pathname === "/clouds/cloud-id/customers/customer-id") {
+        if (request.method === "GET") {
+          versionReads += 1;
+          return Response.json(versionReads === 1 ? expired : reactivated, {
+            headers: {
+              ETag: versionReads === 1 ? '"customer-v1"' : '"customer-v2"',
+            },
+          });
+        }
+        if (request.method === "PATCH") {
+          patchAttempts += 1;
+          return new Response(null, {
+            status: patchAttempts === 1 ? 503 : 412,
+          });
+        }
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    const result = await runWithServiceRetryingInstantly(
+      Effect.flatMap(DotyposService, (dotypos) =>
+        dotypos.reactivateCustomer(
+          dotyposCustomerId("customer-id"),
+          provisioningId
+        )
+      ),
+      fetchMock,
+      Date.UTC(2026, 0, 1)
+    );
+
+    expect(Option.isSome(result)).toBe(true);
+    if (!Option.isSome(result)) return;
+    expect(hasCustomerProvisioningMarker(result.value, provisioningId)).toBe(
+      true
+    );
+    expect(versionReads).toBe(2);
+    expect(patchAttempts).toBe(2);
+  });
 
   const accountCustomerWrites = {
     updateCustomerProfile: (dotypos: IDotyposService) =>

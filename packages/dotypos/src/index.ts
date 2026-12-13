@@ -27,6 +27,12 @@ export {
   DotyposRuntimeConfigSchema,
   makeDotyposRuntimeConfigLayer,
 } from "./config";
+export {
+  appendCustomerProvisioningMarker,
+  customerProvisioningIds,
+  hasCustomerProvisioningMarker,
+  isCustomerProvisioningId,
+} from "./customer-provisioning-marker";
 
 export type {
   DotyposConditionalWriteFailure,

@@ -73,6 +73,9 @@ describe("a review account's Dotypos link", () => {
         calls.push("classify");
         return Effect.succeed({ kind: "not-found" } as const);
       },
+      pending: () => Effect.succeed(null),
+      reserve: () => Effect.succeed(true),
+      hasPendingProvisioning: () => Effect.succeed(false),
       claimLink: () => Effect.die("claim must not be called"),
       reactivate: () => Effect.die("reactivate must not be called"),
     };

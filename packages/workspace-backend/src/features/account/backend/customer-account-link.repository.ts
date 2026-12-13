@@ -1,6 +1,6 @@
 import type { DotyposCustomerId } from "@deskohub/dotypos";
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Context, Effect, Layer, Option } from "effect";
 import type { SqlError } from "effect/sql";
@@ -27,6 +27,12 @@ export type CustomerAccountLinkClaim =
     }
   | { readonly kind: "claimed" };
 
+/** A durable attempt to create or reactivate an account's Dotypos customer. */
+export type PendingProvisioning = {
+  readonly id: string;
+  readonly customerId: DotyposCustomerId | null;
+};
+
 /**
  * Authoritative account activity facts read from the auth schema. A missing
  * auth row means the identity no longer exists, so it is never conflated with
@@ -49,6 +55,22 @@ interface ICustomerAccountLinkRepository {
   readonly find: (
     accountId: CustomerAccountId
   ) => Effect.Effect<DotyposCustomerId | null, CustomerAccountLinkError>;
+  readonly pending: (
+    accountId: CustomerAccountId
+  ) => Effect.Effect<PendingProvisioning | null, CustomerAccountLinkError>;
+  /** Reserves a provisioning intent or binds a known customer to that intent. */
+  readonly reserve: (
+    accountId: CustomerAccountId,
+    intent: PendingProvisioning
+  ) => Effect.Effect<boolean, CustomerAccountLinkError>;
+  readonly hasPendingProvisioning: (
+    ids: readonly string[]
+  ) => Effect.Effect<boolean, CustomerAccountLinkError>;
+  /** Clears a create intent only when its provider write was definitively rejected. */
+  readonly cancelCreate: (
+    accountId: CustomerAccountId,
+    provisioningId: string
+  ) => Effect.Effect<void, CustomerAccountLinkError>;
   /**
    * A signup referral is written in the link's transaction and only when this
    * claim creates the link, so it belongs to exactly one completion.
@@ -56,7 +78,8 @@ interface ICustomerAccountLinkRepository {
   readonly claim: (
     accountId: CustomerAccountId,
     customerId: DotyposCustomerId,
-    signupReferral?: ReferralSignupIntent
+    signupReferral?: ReferralSignupIntent,
+    provisioningId?: string
   ) => Effect.Effect<CustomerAccountLinkClaim, CustomerAccountLinkError>;
   readonly findActivityState: (
     accountId: CustomerAccountId
@@ -87,11 +110,100 @@ export class CustomerAccountLinkRepository extends Context.Service<
         return account?.customerId ?? null;
       });
 
+      const pending = Effect.fn("CustomerAccountLinkRepository.pending")(
+        function* (accountId: CustomerAccountId) {
+          const [account] = yield* db
+            .select({
+              id: customerAccounts.provisioningId,
+              customerId: customerAccounts.pendingDotyposCustomerId,
+            })
+            .from(customerAccounts)
+            .where(eq(customerAccounts.id, accountId))
+            .limit(1);
+          return account?.id
+            ? ({
+                id: account.id,
+                customerId: account.customerId ?? null,
+              } satisfies PendingProvisioning)
+            : null;
+        }
+      );
+
+      const hasPendingProvisioning = Effect.fn(
+        "CustomerAccountLinkRepository.hasPendingProvisioning"
+      )(function* (ids: readonly string[]) {
+        if (ids.length === 0) return false;
+        const [account] = yield* db
+          .select({ id: customerAccounts.id })
+          .from(customerAccounts)
+          .where(inArray(customerAccounts.provisioningId, [...ids]))
+          .limit(1);
+        return account !== undefined;
+      });
+
+      const reserve = Effect.fn("CustomerAccountLinkRepository.reserve")(
+        function* (accountId: CustomerAccountId, intent: PendingProvisioning) {
+          return yield* transaction(
+            db
+              .update(customerAccounts)
+              .set({
+                provisioningId: intent.id,
+                pendingDotyposCustomerId: intent.customerId,
+              })
+              .where(
+                and(
+                  eq(customerAccounts.id, accountId),
+                  isNull(customerAccounts.deletedAt),
+                  isNull(customerAccounts.dotyposCustomerId),
+                  // Each field can only go from empty to its intended value.
+                  or(
+                    isNull(customerAccounts.provisioningId),
+                    eq(customerAccounts.provisioningId, intent.id)
+                  ),
+                  or(
+                    isNull(customerAccounts.pendingDotyposCustomerId),
+                    intent.customerId === null
+                      ? undefined
+                      : eq(
+                          customerAccounts.pendingDotyposCustomerId,
+                          intent.customerId
+                        )
+                  )
+                )
+              )
+              .returning({ id: customerAccounts.id })
+              .pipe(Effect.map((rows) => rows.length > 0))
+          ).pipe(
+            Effect.catchIf(isUniqueCustomerReservation, () =>
+              Effect.succeed(false)
+            )
+          );
+        }
+      );
+
+      const cancelCreate = Effect.fn(
+        "CustomerAccountLinkRepository.cancelCreate"
+      )((accountId: CustomerAccountId, provisioningId: string) =>
+        db
+          .update(customerAccounts)
+          .set({ provisioningId: null, pendingDotyposCustomerId: null })
+          .where(
+            and(
+              eq(customerAccounts.id, accountId),
+              eq(customerAccounts.provisioningId, provisioningId),
+              isNull(customerAccounts.pendingDotyposCustomerId),
+              isNull(customerAccounts.deletedAt)
+            )
+          )
+          .pipe(Effect.asVoid)
+      );
+
       const performClaim = Effect.fn("CustomerAccountLinkRepository.claim")(
         function* (
           accountId: CustomerAccountId,
           customerId: DotyposCustomerId,
-          signupReferral: ReferralSignupIntent | undefined
+          signupReferral: ReferralSignupIntent | undefined,
+          provisioningId: string | undefined
         ) {
           const settled = yield* transaction(
             Effect.gen(function* () {
@@ -101,12 +213,28 @@ export class CustomerAccountLinkRepository extends Context.Service<
               // the row and then finds it linked.
               const [link] = yield* db
                 .update(customerAccounts)
-                .set({ dotyposCustomerId: customerId })
+                .set({
+                  dotyposCustomerId: customerId,
+                  provisioningId: null,
+                  pendingDotyposCustomerId: null,
+                })
                 .where(
                   and(
                     eq(customerAccounts.id, accountId),
                     isNull(customerAccounts.dotyposCustomerId),
-                    isNull(customerAccounts.deletedAt)
+                    isNull(customerAccounts.deletedAt),
+                    provisioningId === undefined
+                      ? and(
+                          isNull(customerAccounts.provisioningId),
+                          isNull(customerAccounts.pendingDotyposCustomerId)
+                        )
+                      : and(
+                          eq(customerAccounts.provisioningId, provisioningId),
+                          eq(
+                            customerAccounts.pendingDotyposCustomerId,
+                            customerId
+                          )
+                        )
                   )
                 )
                 .returning({
@@ -136,7 +264,7 @@ export class CustomerAccountLinkRepository extends Context.Service<
               } as const;
             })
           ).pipe(
-            Effect.catchIf(isCustomerHeldElsewhere, () =>
+            Effect.catchIf(isUniqueCustomerReservation, () =>
               Effect.succeed(undefined)
             )
           );
@@ -156,9 +284,15 @@ export class CustomerAccountLinkRepository extends Context.Service<
       const claim: ICustomerAccountLinkRepository["claim"] = (
         accountId,
         customerId,
-        signupReferral
+        signupReferral,
+        provisioningId
       ) =>
-        performClaim(accountId, customerId, signupReferral).pipe(
+        performClaim(
+          accountId,
+          customerId,
+          signupReferral,
+          provisioningId
+        ).pipe(
           Effect.tap(() => Effect.logDebug("Account link claim completed"))
         );
 
@@ -192,9 +326,13 @@ export class CustomerAccountLinkRepository extends Context.Service<
       );
 
       return {
+        cancelCreate,
         claim,
         find,
+        hasPendingProvisioning,
         findActivityState,
+        pending,
+        reserve,
         markDeletionRequested,
       } satisfies ICustomerAccountLinkRepository;
     })
@@ -205,10 +343,12 @@ export class CustomerAccountLinkRepository extends Context.Service<
 }
 
 /** The claimed customer is already another account's. */
-const isCustomerHeldElsewhere = (error: CustomerAccountLinkError) =>
+const isUniqueCustomerReservation = (error: CustomerAccountLinkError) =>
   findViolatedConstraint(error).pipe(
     Option.exists(
       (constraint) =>
-        constraint === "customer_accounts_dotypos_customer_unique_idx"
+        constraint === "customer_accounts_dotypos_customer_unique_idx" ||
+        constraint === "customer_accounts_provisioning_customer_unique_idx" ||
+        constraint === "customer_accounts_provisioning_id_unique_idx"
     )
   );

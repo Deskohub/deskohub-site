@@ -10,11 +10,12 @@ import { Effect } from "effect";
 import type { ReferralSignupIntent } from "../../referrals/signup-intent.repository";
 import type { LinkedCustomerAccount } from "../customer-account";
 import type {
-  CustomerAccountLinkClaim,
   CustomerAccountLinkError,
+  CustomerAccountLinkRepository,
 } from "./customer-account-link.repository";
 import { HeldCustomerAccount } from "./customer-account-sections";
 import type {
+  CustomerDotyposAdapter,
   DotyposCustomerError,
   ExactEmailCustomerMatch,
 } from "./customer-dotypos-adapter.service";
@@ -42,15 +43,31 @@ export type HeldCustomerAccountLinkSteps = {
   readonly classify: (
     email: string
   ) => Effect.Effect<ExactEmailCustomerMatch, DotyposCustomerError>;
-  readonly claimLink: (
-    accountId: CustomerAccountId,
-    customerId: DotyposCustomerId,
-    signupReferral?: ReferralSignupIntent
-  ) => Effect.Effect<CustomerAccountLinkClaim, CustomerAccountLinkError>;
+  readonly claimLink: CustomerAccountLinkRepository["Service"]["claim"];
+  readonly pending: CustomerAccountLinkRepository["Service"]["pending"];
+  readonly reserve: CustomerAccountLinkRepository["Service"]["reserve"];
+  readonly hasPendingProvisioning: CustomerAccountLinkRepository["Service"]["hasPendingProvisioning"];
   readonly reactivate: (
-    customerId: DotyposCustomerId
+    customerId: DotyposCustomerId,
+    provisioningId: string
   ) => Effect.Effect<void, DotyposCustomerError>;
 };
+
+/** Sign-in, profile completion and reservation reads use the same claim protocol. */
+export const customerAccountLinkSteps = (
+  links: CustomerAccountLinkRepository["Service"],
+  dotypos: CustomerDotyposAdapter["Service"],
+  isReviewAccount: HeldCustomerAccountLinkSteps["isReviewAccount"]
+): HeldCustomerAccountLinkSteps => ({
+  findLink: links.find,
+  isReviewAccount,
+  classify: dotypos.classifyExactEmailCustomers,
+  claimLink: links.claim,
+  pending: links.pending,
+  reserve: links.reserve,
+  hasPendingProvisioning: links.hasPendingProvisioning,
+  reactivate: dotypos.reactivateCustomer,
+});
 
 /**
  * How the current account resolved. `autoLinked` is true only when this
@@ -98,18 +115,57 @@ export const resolveHeldCustomerAccountLink = Effect.fn(
     return yield* customerAccountUnavailable("account.review");
   }
 
+  const pending = yield* dependencies
+    .pending(identity.accountId)
+    .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.read")));
   const match = yield* dependencies
     .classify(identity.email)
     .pipe(
       Effect.mapError(mapCustomerAccountFailure("dotypos.customer-lookup"))
     );
+  // A missing or ambiguous search result cannot rule out a lost create.
+  // Never fall through to a second POST or adopt a different customer.
   if (match.kind !== "matched") {
+    if (pending)
+      return yield* customerAccountUnavailable("dotypos.customer-lookup");
     return yield* accessError("link-required", match.kind);
   }
 
-  if (match.state === "expired") {
+  const markers = match.provisioningIds ?? [];
+  if (pending) {
+    if (
+      (pending.customerId !== null &&
+        pending.customerId !== match.customerId) ||
+      ((pending.customerId === null || match.state === "active") &&
+        !markers.includes(pending.id))
+    ) {
+      return yield* customerAccountUnavailable("dotypos.customer-lookup");
+    }
+  } else if (
+    markers.length &&
+    (yield* dependencies
+      .hasPendingProvisioning(markers)
+      .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.read"))))
+  ) {
+    // Another account may still be recovering the ID of a lost POST.
+    return yield* accessError("link-required", "claimed");
+  }
+
+  const provisioningId =
+    pending?.id ??
+    (match.state === "expired" ? crypto.randomUUID() : undefined);
+  if (provisioningId && !pending?.customerId) {
+    const reserved = yield* dependencies
+      .reserve(identity.accountId, {
+        id: provisioningId,
+        customerId: match.customerId,
+      })
+      .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.claim")));
+    if (!reserved) return yield* accessError("link-required", "claimed");
+  }
+  if (match.state === "expired" && provisioningId) {
     yield* dependencies
-      .reactivate(match.customerId)
+      .reactivate(match.customerId, provisioningId)
       .pipe(
         Effect.mapError(
           mapCustomerAccountFailure("dotypos.customer-expiration")
@@ -118,7 +174,12 @@ export const resolveHeldCustomerAccountLink = Effect.fn(
   }
 
   const claimed = yield* dependencies
-    .claimLink(identity.accountId, match.customerId, signupReferral)
+    .claimLink(
+      identity.accountId,
+      match.customerId,
+      signupReferral,
+      provisioningId
+    )
     .pipe(Effect.mapError(mapCustomerAccountFailure("account-link.claim")));
   if (claimed.kind === "claimed") {
     return yield* accessError("link-required", "claimed");

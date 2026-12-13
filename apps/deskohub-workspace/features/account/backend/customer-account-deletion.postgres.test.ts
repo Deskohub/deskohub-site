@@ -170,6 +170,9 @@ describe.skipIf(!testDatabase)(
             isReviewAccount: reviewAccounts.isReviewAccount,
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
+            pending: links.pending,
+            reserve: links.reserve,
+            deletionTarget: () => Effect.die("unexpected pending provisioning"),
             expireCustomer: (customerId) => {
               order.push(`expire:${customerId}`);
               return expireCustomer(customerId);
@@ -224,6 +227,9 @@ describe.skipIf(!testDatabase)(
             isReviewAccount: reviewAccounts.isReviewAccount,
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
+            pending: links.pending,
+            reserve: links.reserve,
+            deletionTarget: () => Effect.die("unexpected pending provisioning"),
             expireCustomer: (customerId) => {
               providerCalls.push("expire");
               return expireCustomer(customerId);
@@ -269,6 +275,9 @@ describe.skipIf(!testDatabase)(
             isReviewAccount: reviewAccounts.isReviewAccount,
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
+            pending: links.pending,
+            reserve: links.reserve,
+            deletionTarget: () => Effect.die("unexpected pending provisioning"),
             expireCustomer,
             prepareSavedCardsDeletion: Effect.void,
             deactivateSavedCards: Effect.void,
@@ -310,6 +319,9 @@ describe.skipIf(!testDatabase)(
             isReviewAccount: reviewAccounts.isReviewAccount,
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
+            pending: links.pending,
+            reserve: links.reserve,
+            deletionTarget: () => Effect.die("unexpected pending provisioning"),
             expireCustomer,
             prepareSavedCardsDeletion: Effect.void,
             deactivateSavedCards: Effect.void,
@@ -343,6 +355,10 @@ describe.skipIf(!testDatabase)(
               isReviewAccount: reviewAccounts.isReviewAccount,
               markDeletionRequested: links.markDeletionRequested,
               findLink: links.find,
+              pending: links.pending,
+              reserve: links.reserve,
+              deletionTarget: () =>
+                Effect.die("unexpected pending provisioning"),
               expireCustomer: (customerId) => {
                 providerCalls.push("expire");
                 return expireCustomer(customerId);
@@ -403,6 +419,10 @@ describe.skipIf(!testDatabase)(
               isReviewAccount: reviewAccounts.isReviewAccount,
               markDeletionRequested: links.markDeletionRequested,
               findLink: links.find,
+              pending: links.pending,
+              reserve: links.reserve,
+              deletionTarget: () =>
+                Effect.die("unexpected pending provisioning"),
               expireCustomer,
               prepareSavedCardsDeletion: Effect.void,
               deactivateSavedCards: Effect.void,
@@ -597,6 +617,9 @@ describe.skipIf(!testDatabase)(
             isReviewAccount: reviewAccounts.isReviewAccount,
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
+            pending: links.pending,
+            reserve: links.reserve,
+            deletionTarget: () => Effect.die("unexpected pending provisioning"),
             expireCustomer,
             prepareSavedCardsDeletion: Effect.void,
             deactivateSavedCards: Effect.void,
@@ -735,6 +758,9 @@ describe.skipIf(!invoiceDatabase)(
             isReviewAccount: reviewAccounts.isReviewAccount,
             markDeletionRequested: links.markDeletionRequested,
             findLink: links.find,
+            pending: links.pending,
+            reserve: links.reserve,
+            deletionTarget: () => Effect.die("unexpected pending provisioning"),
             expireCustomer,
             prepareSavedCardsDeletion: Effect.void,
             deactivateSavedCards: Effect.void,

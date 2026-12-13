@@ -8,7 +8,7 @@ The identity boundaries differ by surface. The website and Expo app act for the 
 
 ## Core boundary and adapters
 
-Account use cases span several domain and application services. Better Auth owns login email, verification, session, magic-link and passkey credentials. Workspace keeps a durable account link and deletion state. Dotypos remains the source of customer profile, billing and live reservation data. Customer account use cases are exposed over the typed customer HTTP API at `/api/customer`. The website also uses server routes and actions. The Expo app consumes the same customer API. Do not copy server-only account logic into a UI adapter.
+Account use cases span several domain and application services. Better Auth owns login email, verification, session, magic-link and passkey credentials. Workspace keeps a durable account link and deletion state. A pending profile write grants no linked access. Both web and app deletion wait for reconciliation before the login can be removed. Dotypos remains the source of customer profile, billing and live reservation data. Customer account use cases are exposed over the typed customer HTTP API at `/api/customer`. The website also uses server routes and actions. The Expo app consumes the same customer API. Do not copy server-only account logic into a UI adapter.
 
 - [Customer account ownership and boundaries](../../../../.agents/skills/deskohub-workspace-account/SKILL.md)
 - [Durable account domain and routes](../../../../.agents/skills/deskohub-workspace-account/references/account-domain-and-routes.md)

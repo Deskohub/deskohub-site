@@ -34,16 +34,57 @@ else
 fi
 
 cp "$model_dir"/CustomerAccountLifecycle.{tla,cfg} "$scratch/"
+cp "$model_dir"/ProvisionedProfileDeletion.{tla,cfg} "$scratch/"
+cp "$model_dir"/ProvisionedProfileReactivation.cfg "$scratch/"
+cp "$model_dir"/ProvisionedProfileMissingEvidence.cfg "$scratch/"
 cd -- "$scratch"
 
 run_tlc() {
   "${JAVA:-java}" -XX:+UseParallelGC -cp "$jar" tlc2.TLC -workers 1 \
-    -config "$1" -metadir "states-${1%.cfg}" CustomerAccountLifecycle.tla
+    -config "$1" -metadir "states-${1%.cfg}" "${2:-CustomerAccountLifecycle.tla}"
 }
 
-# Rules the code at the sync commit breaks. Each must still break the
-# faithful model, and every other rule must hold on it.
-findings=(DeletedProvisionedProfileExpired)
+for config in ProvisionedProfileDeletion.cfg ProvisionedProfileReactivation.cfg ProvisionedProfileMissingEvidence.cfg; do
+  if ! run_tlc "$config" ProvisionedProfileDeletion.tla > "$config.log" 2>&1 ||
+    ! grep -Fq 'Model checking completed. No error has been found.' "$config.log"; then
+    cat "$config.log"
+    printf 'Provisioned-profile lifecycle model failed for %s\n' "$config" >&2
+    exit 1
+  fi
+  printf '\nProvisioned-profile lifecycle holds for %s.\n' "$config"
+  grep 'distinct states found' "$config.log"
+done
+
+expect_provisioning_fault() {
+  local fault=$1 rule=$2 initial_h=${3:-active} expected="Error: Invariant $2 is violated."
+  {
+    printf 'SPECIFICATION Spec\nCONSTANTS\n  Fault = "%s"\n  InitialH = "%s"\n' "$fault" "$initial_h"
+    printf 'INVARIANT %s\nCHECK_DEADLOCK FALSE\n' "$rule"
+  } > "fault-$fault.cfg"
+  if run_tlc "fault-$fault.cfg" ProvisionedProfileDeletion.tla > "fault-$fault.log" 2>&1 ||
+    ! grep -Fxq "$expected" "fault-$fault.log"; then
+    cat "fault-$fault.log"
+    printf 'Expected %s to violate %s\n' "$fault" "$rule" >&2
+    exit 1
+  fi
+  printf '\n%s (%s)\n' "$expected" "$fault"
+  grep '^State [0-9]' "fault-$fault.log"
+}
+
+expect_provisioning_fault trustStaleObservation NoActivationAfterDeletion expired
+expect_provisioning_fault omitVersionAdvance NoActivationAfterDeletion expired
+expect_provisioning_fault doubleReserve ReservationExclusive
+expect_provisioning_fault claimWithoutReservation LinkedReadHasLiveReservation
+expect_provisioning_fault pendingClaimsVisible LinkedReadHasLiveReservation
+expect_provisioning_fault deleteWhileUncertain NoUnresolvedDeletion
+expect_provisioning_fault tombstoneBeforeExpire DeletedKnownProfileExpired
+expect_provisioning_fault expireByEmail HistoricalUnlinkedUntouched
+expect_provisioning_fault retryDropsKnownTarget KnownReactivationRetainsTarget expired
+expect_provisioning_fault emptySearchResolvesActiveWrite AbsentWriteHasNoActiveTarget
+
+# Deliberate faults must break their named rule, and every rule must hold on
+# the faithful model.
+findings=()
 is_finding() {
   local finding
   for finding in "${findings[@]}"; do

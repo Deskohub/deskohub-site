@@ -1,5 +1,9 @@
 import { Clock, Effect, Layer, Match, Option, Schema } from "effect";
 import {
+  appendCustomerProvisioningMarker,
+  isCustomerProvisioningId,
+} from "../customer-provisioning-marker";
+import {
   type DotyposOperation,
   type DotyposReadFailure,
   DotyposRejected,
@@ -23,6 +27,7 @@ import {
   type DotyposReservationInterval,
   type DotyposTable,
 } from "../types";
+import { customerLifecycle } from "../utils/customer-lifecycle";
 import {
   dotyposInvalidRequest,
   dotyposInvalidResponse,
@@ -613,20 +618,84 @@ export const makeInMemoryDotypos = (
         return written.value;
       }
     ),
-    expireCustomer: (customerId) =>
+    expireCustomer: (customerId, policy) =>
       Clock.currentTimeMillis.pipe(
-        Effect.flatMap((now) =>
-          writeCustomer(customerId, "expireCustomer", () => ({
+        Effect.flatMap((now) => {
+          if (policy === "confirm-expired") {
+            const current = customers.get(customerId);
+            if (
+              !current ||
+              customerLifecycle(current, new Date(now)) !== "expired"
+            ) {
+              return request("expireCustomer").pipe(
+                Effect.as(Option.fromUndefinedOr(current))
+              );
+            }
+            return writeCustomer(customerId, "expireCustomer", () => ({}));
+          }
+          return writeCustomer(customerId, "expireCustomer", () => ({
             expireDate: new Date(
               now - customerExpiryLeadMilliseconds
             ).toISOString(),
-          }))
-        )
+          }));
+        })
       ),
-    reactivateCustomer: (customerId) =>
-      writeCustomer(customerId, "reactivateCustomer", () => ({
-        expireDate: null,
-      })),
+    reactivateCustomer: (customerId, provisioningId) => {
+      if (provisioningId === undefined) {
+        return writeCustomer(customerId, "reactivateCustomer", () => ({
+          expireDate: null,
+        }));
+      }
+      if (!isCustomerProvisioningId(provisioningId)) {
+        return Effect.fail(
+          dotyposInvalidRequest(
+            "reactivateCustomer",
+            "Customer provisioning ID must be a UUID"
+          )
+        );
+      }
+      return normalizeId(
+        DotyposCustomerIdSchema,
+        customerId,
+        "Customer ID",
+        "reactivateCustomer"
+      ).pipe(
+        Effect.tap(() => request("reactivateCustomer")),
+        Effect.flatMap((id) => {
+          const current = customers.get(id);
+          if (!current) return Effect.succeed(Option.none());
+          return Clock.currentTimeMillis.pipe(
+            Effect.flatMap((now) => {
+              if (
+                current.id !== id ||
+                customerLifecycle(current, new Date(now)) !== "expired"
+              ) {
+                return Effect.succeed(Option.some(current));
+              }
+              const internalNote = appendCustomerProvisioningMarker(
+                current.internalNote,
+                provisioningId
+              );
+              if (internalNote.length > 1000) {
+                return Effect.succeed(Option.some(current));
+              }
+              return nextVersion.pipe(
+                Effect.map((versionDate) => {
+                  const written = {
+                    ...current,
+                    expireDate: null,
+                    internalNote,
+                    versionDate,
+                  };
+                  customers.set(written.id, written);
+                  return Option.some(written);
+                })
+              );
+            })
+          );
+        })
+      );
+    },
   };
 
   return {

@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  appendCustomerProvisioningMarker,
   type DotyposCustomer,
   type DotyposCustomerProfile,
   DotyposCustomerSchema,
   type DotyposCustomerWriteRecord,
+  DotyposRejected,
   DotyposService,
   DotyposUnavailable,
   DotyposUncertain,
@@ -41,7 +43,9 @@ const createdCustomerWithoutId = (): DotyposCustomerWriteRecord => {
   return customer;
 };
 
-const activeCustomer = makeCustomer();
+const provisioningId = crypto.randomUUID();
+const internalNote = appendCustomerProvisioningMarker("", provisioningId);
+const activeCustomer = makeCustomer({ id: "60222", internalNote });
 
 const expiredCustomer = makeCustomer({
   id: "60222",
@@ -70,6 +74,82 @@ const runWithDotypos = <A, E>(
   );
 
 describe("CustomerDotyposAdapter", () => {
+  describe("pending deletion evidence", () => {
+    test("an exact email alone proves neither a lost create nor a reserved activation", async () => {
+      const row = makeCustomer();
+      for (const customerId of [null, row.id]) {
+        const result = await runWithDotypos(
+          {
+            findCustomer: () =>
+              Effect.succeed(
+                FindCustomerResult.Matched({ customer: row, matches: [row] })
+              ),
+            getCustomer: () => Effect.succeed(Option.some(row)),
+          },
+          (adapter) =>
+            adapter
+              .deletionTarget(customerEmail, { id: provisioningId, customerId })
+              .pipe(Effect.result)
+        );
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "CustomerProvisioningUnresolved" },
+        });
+      }
+    });
+
+    test("recovers only the uniquely marked row after a lost create", async () => {
+      const recover = (other: DotyposCustomer) =>
+        runWithDotypos(
+          {
+            findCustomer: () =>
+              Effect.succeed(
+                FindCustomerResult.Ambiguous({
+                  matches: [other, activeCustomer],
+                })
+              ),
+          },
+          (adapter) =>
+            adapter
+              .deletionTarget(customerEmail, {
+                id: provisioningId,
+                customerId: null,
+              })
+              .pipe(Effect.result)
+        );
+      expect(await recover(makeCustomer())).toMatchObject({
+        _tag: "Success",
+        success: { customerId: activeCustomer.id, active: true },
+      });
+      expect(await recover(makeCustomer({ internalNote }))).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "CustomerProvisioningUnresolved" },
+      });
+    });
+
+    test("known absent and deleted customers need no write or marker", async () => {
+      for (const row of [
+        null,
+        makeCustomer({ id: expiredCustomer.id, deleted: true }),
+      ]) {
+        const target = await runWithDotypos(
+          {
+            getCustomer: () => Effect.succeed(Option.fromNullishOr(row)),
+          },
+          (adapter) =>
+            adapter.deletionTarget(customerEmail, {
+              id: provisioningId,
+              customerId: expiredCustomer.id,
+            })
+        );
+        expect(target).toEqual({
+          customerId: expiredCustomer.id,
+          active: false,
+        });
+      }
+    });
+  });
+
   describe("exact-email classification", () => {
     test("reports a unique expired profile as matched and expired", async () => {
       const result = await runWithDotypos(
@@ -276,7 +356,9 @@ describe("CustomerDotyposAdapter", () => {
             case "expireCustomer":
               return adapter.expireCustomer("60111").pipe(Effect.result);
             case "reactivateCustomer":
-              return adapter.reactivateCustomer("60222").pipe(Effect.result);
+              return adapter
+                .reactivateCustomer("60222", provisioningId)
+                .pipe(Effect.result);
           }
         }
       );
@@ -294,7 +376,13 @@ describe("CustomerDotyposAdapter", () => {
       async (operation) => {
         const { result, calls, reads } = await runAccountWrite(operation, [
           Effect.fail(conflict(operation)),
-          Effect.succeed(Option.some(activeCustomer)),
+          Effect.succeed(
+            Option.some(
+              operation === "expireCustomer"
+                ? makeCustomer({ expireDate: "2020-01-01T00:00:00Z" })
+                : activeCustomer
+            )
+          ),
         ]);
 
         expect(result._tag).toBe("Success");
@@ -378,6 +466,16 @@ describe("CustomerDotyposAdapter", () => {
       if (result._tag === "Success") {
         expect(result.success).toEqual(Option.none());
       }
+    });
+
+    test("an expiration response that still shows an active customer cannot complete deletion", async () => {
+      const { result } = await runAccountWrite("expireCustomer", [
+        Effect.succeed(Option.some(makeCustomer())),
+      ]);
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "CustomerProvisioningUnresolved" },
+      });
     });
 
     test("returns the expired customer the package answers", async () => {
@@ -503,6 +601,80 @@ describe("CustomerDotyposAdapter", () => {
   });
 
   describe("profile creation", () => {
+    test("only a definitive refusal permits a fresh create", async () => {
+      for (const [failure, expected] of [
+        [
+          new DotyposRejected({
+            operation: "createCustomer",
+            reason: "invalid-response",
+          }),
+          "CustomerCreationRefused",
+        ],
+        [
+          new DotyposRejected({
+            operation: "createCustomer",
+            reason: "invalid-request",
+          }),
+          "CustomerCreationRefused",
+        ],
+        [
+          new DotyposUnavailable({
+            operation: "createCustomer",
+            reason: "empty-response",
+          }),
+          "DotyposUnavailable",
+        ],
+        [
+          new DotyposUncertain({
+            operation: "createCustomer",
+            reason: "timeout",
+          }),
+          "DotyposUncertain",
+        ],
+      ] as const) {
+        const outcome = await runWithDotypos(
+          {
+            createCustomer: () => Effect.fail(failure),
+          },
+          (adapter) =>
+            adapter
+              .createCustomerProfile(
+                { email: customerEmail, profile: { firstName: "Ada" } },
+                provisioningId
+              )
+              .pipe(Effect.result)
+        );
+        expect(outcome).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: expected },
+        });
+      }
+    });
+
+    test("an ID-less response never adopts an unmarked email match", async () => {
+      const row = makeCustomer();
+      const outcome = await runWithDotypos(
+        {
+          createCustomer: () => Effect.succeed(createdCustomerWithoutId()),
+          findCustomer: () =>
+            Effect.succeed(
+              FindCustomerResult.Matched({ customer: row, matches: [row] })
+            ),
+        },
+        (adapter) =>
+          adapter
+            .createCustomerProfile(
+              { email: customerEmail, profile: { firstName: "Ada" } },
+              provisioningId
+            )
+            .pipe(Effect.result)
+      );
+      expect(outcome).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "MissingDotyposId" },
+      });
+    });
+
     test("returns the created id and mapped create response without an extra provider read", async () => {
       const calls: string[] = [];
       const details: unknown[] = [];
@@ -533,21 +705,24 @@ describe("CustomerDotyposAdapter", () => {
           },
         },
         (adapter) =>
-          adapter.createCustomerProfile({
-            email: customerEmail,
-            profile: {
-              firstName: "Ada",
-              lastName: "Lovelace",
-              phone: "+420601111222",
-              billing: {
-                kind: "business",
-                companyName: "Analytical Engines",
-                companyId: "12345678",
-                vatId: "CZ12345678",
-                addressLine1: "Pražská 1",
+          adapter.createCustomerProfile(
+            {
+              email: customerEmail,
+              profile: {
+                firstName: "Ada",
+                lastName: "Lovelace",
+                phone: "+420601111222",
+                billing: {
+                  kind: "business",
+                  companyName: "Analytical Engines",
+                  companyId: "12345678",
+                  vatId: "CZ12345678",
+                  addressLine1: "Pražská 1",
+                },
               },
             },
-          })
+            provisioningId
+          )
       );
 
       expect(created).toEqual({
@@ -581,6 +756,7 @@ describe("CustomerDotyposAdapter", () => {
       const calls: string[] = [];
       const matched = makeCustomer({
         id: "60777",
+        internalNote,
         lastName: "Lovelace",
         phone: "+420601111222",
       });
@@ -606,10 +782,13 @@ describe("CustomerDotyposAdapter", () => {
           },
         },
         (adapter) =>
-          adapter.createCustomerProfile({
-            email: customerEmail,
-            profile: { firstName: "Ada" },
-          })
+          adapter.createCustomerProfile(
+            {
+              email: customerEmail,
+              profile: { firstName: "Ada" },
+            },
+            provisioningId
+          )
       );
 
       expect(created).toEqual({
@@ -633,10 +812,13 @@ describe("CustomerDotyposAdapter", () => {
         },
         (adapter) =>
           adapter
-            .createCustomerProfile({
-              email: customerEmail,
-              profile: { firstName: "Ada" },
-            })
+            .createCustomerProfile(
+              {
+                email: customerEmail,
+                profile: { firstName: "Ada" },
+              },
+              provisioningId
+            )
             .pipe(Effect.result)
       );
 

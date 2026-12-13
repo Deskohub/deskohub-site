@@ -74,6 +74,9 @@ const makeDependencies = (
       calls.push("marker");
       return Effect.void;
     },
+    pending: () => Effect.succeed(null),
+    reserve: () => Effect.die("unexpected reservation"),
+    deletionTarget: () => Effect.die("unexpected pending target"),
     findLink: () => {
       calls.push("find-link");
       const link = "link" in overrides ? (overrides.link ?? null) : "60111";
@@ -115,6 +118,73 @@ const makeDependencies = (
 };
 
 describe("Customer account deletion", () => {
+  test("binds the recovered create before expiring it, then tombstones", async () => {
+    const intent = { id: crypto.randomUUID(), customerId: null };
+    const { dependencies, calls } = makeDependencies({
+      link: null,
+      pending: () => Effect.succeed(intent),
+      deletionTarget: (_, pending) => {
+        expect(pending).toEqual(intent);
+        calls.push("recover");
+        return Effect.succeed({ customerId: expiredProfile.id, active: true });
+      },
+      reserve: (_, recovered) => {
+        expect(recovered).toEqual({ ...intent, customerId: expiredProfile.id });
+        calls.push("reserve");
+        return Effect.succeed(true);
+      },
+      expireCustomer: (id) => {
+        expect(id).toBe(expiredProfile.id);
+        calls.push("expire");
+        return Effect.succeed(Option.some(expiredProfile));
+      },
+    });
+    await Effect.runPromise(
+      expireLinkedDotyposProfile(dependencies)(accountId)
+    );
+    expect(
+      calls.filter((call) =>
+        ["marker", "recover", "reserve", "expire", "tombstone"].includes(call)
+      )
+    ).toEqual(["marker", "recover", "reserve", "expire", "tombstone"]);
+  });
+
+  test("a recovered ID held elsewhere leaves deletion marked without expiring it", async () => {
+    const { dependencies, calls } = makeDependencies({
+      link: null,
+      pending: () =>
+        Effect.succeed({ id: crypto.randomUUID(), customerId: null }),
+      deletionTarget: () =>
+        Effect.succeed({ customerId: expiredProfile.id, active: true }),
+      reserve: () => Effect.succeed(false),
+    });
+    const error = await Effect.runPromise(
+      expireLinkedDotyposProfile(dependencies)(accountId).pipe(Effect.flip)
+    );
+    expect(error._tag).toBe("CustomerAccountAccessError");
+    expect(calls).toContain("marker");
+    expect(calls).not.toContain("expire");
+    expect(calls).not.toContain("tombstone");
+  });
+
+  test("a known inactive pending target needs no expiration", async () => {
+    const { dependencies, calls } = makeDependencies({
+      link: null,
+      pending: () =>
+        Effect.succeed({
+          id: crypto.randomUUID(),
+          customerId: expiredProfile.id,
+        }),
+      deletionTarget: () =>
+        Effect.succeed({ customerId: expiredProfile.id, active: false }),
+    });
+    await Effect.runPromise(
+      expireLinkedDotyposProfile(dependencies)(accountId)
+    );
+    expect(calls).not.toContain("expire");
+    expect(calls).toContain("tombstone");
+  });
+
   test("marks, expires the provider profile, and leaves the tombstone last under the lock", async () => {
     const { dependencies, calls } = makeDependencies();
 

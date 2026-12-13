@@ -68,6 +68,9 @@ const makeDependencies = (
       calls.push("classify");
       return Effect.succeed(overrides.matches ?? { kind: "not-found" });
     },
+    pending: () => Effect.succeed(null),
+    reserve: () => Effect.succeed(true),
+    hasPendingProvisioning: () => Effect.succeed(false),
     claimLink: (_accountId, customerId) => {
       calls.push("claim");
       const claimResult = overrides.claimResult ?? "linked";
@@ -173,6 +176,82 @@ const expectAccessError = async (
 };
 
 describe("resolveHeldCustomerAccountLink in the account section", () => {
+  test("reserves an expired customer before reactivation and refuses a competing claim", async () => {
+    const { dependencies, calls } = makeDependencies({
+      matches: { kind: "matched", state: "expired", customerId: "60111" },
+      reserve: () => Effect.succeed(false),
+    });
+    await expectAccessError(
+      await runResolution(dependencies),
+      "link-required",
+      "claimed"
+    );
+    expect(calls).not.toContain("reactivate");
+    expect(calls).not.toContain("claim");
+  });
+
+  test("a lost create cannot fall through to another POST or adopt an unrelated match", async () => {
+    for (const match of [
+      { kind: "not-found" },
+      { kind: "matched", state: "active", customerId: "60111" },
+      { kind: "matched", state: "expired", customerId: "60111" },
+    ] as const) {
+      const { dependencies, calls } = makeDependencies({
+        pending: () =>
+          Effect.succeed({ id: crypto.randomUUID(), customerId: null }),
+        matches: match,
+      });
+      await expectAccessError(await runResolution(dependencies), "unavailable");
+      expect(calls).not.toContain("reactivate");
+      expect(calls).not.toContain("claim");
+    }
+  });
+
+  test("only the intent owner can recover a marked active customer after a lost response", async () => {
+    const id = crypto.randomUUID();
+    const customerId = "60111";
+    const classify: HeldResolution["classify"] = () =>
+      Effect.succeed({
+        kind: "matched",
+        state: "active",
+        customerId,
+        provisioningIds: [id],
+      });
+    const other = makeDependencies({
+      classify,
+      hasPendingProvisioning: () => Effect.succeed(true),
+    });
+    await expectAccessError(
+      await runResolution(other.dependencies),
+      "link-required",
+      "claimed"
+    );
+    expect(other.calls).not.toContain("claim");
+    const { dependencies, calls } = makeDependencies({
+      classify,
+      pending: () => Effect.succeed({ id, customerId: null }),
+      reserve: (_, intent) => {
+        expect(intent).toEqual({ id, customerId });
+        calls.push("reserve");
+        return Effect.succeed(true);
+      },
+      claimLink: (_, target, referral, proof) => {
+        expect(proof).toBe(id);
+        expect(referral).toBeUndefined();
+        calls.push("claim");
+        return Effect.succeed({
+          kind: "linked",
+          customerId: target,
+          created: true,
+        });
+      },
+    });
+    expect((await runResolution(dependencies))._tag).toBe("Success");
+    expect(
+      calls.filter((step) => ["reserve", "claim", "reactivate"].includes(step))
+    ).toEqual(["reserve", "claim"]);
+  });
+
   test("returns the durable link without touching the provider", async () => {
     const { dependencies, calls } = makeDependencies({ link: "60111" });
 

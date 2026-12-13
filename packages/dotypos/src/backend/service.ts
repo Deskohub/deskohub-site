@@ -9,6 +9,7 @@ import {
   Layer,
   Match,
   Option,
+  Predicate,
   Ref,
   Schedule,
   Schema,
@@ -16,6 +17,11 @@ import {
 } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { DotyposRuntimeConfig } from "../config";
+import {
+  appendCustomerProvisioningMarker,
+  hasCustomerProvisioningMarker,
+  isCustomerProvisioningId,
+} from "../customer-provisioning-marker";
 import {
   type DotyposConditionalWriteFailure,
   type DotyposFailure,
@@ -1171,7 +1177,8 @@ export interface IDotyposService {
   ) => Effect.Effect<DotyposReservation, DotyposWriteFailure>;
   /** Never retried. */
   readonly createCustomer: (
-    details: DotyposCustomerDetails
+    details: DotyposCustomerDetails,
+    provisioningId?: string
   ) => Effect.Effect<DotyposCustomerWriteRecord, DotyposWriteFailure>;
   /** A lookup, then either a fill-missing PUT whose failures are swallowed or a create retried like createReservation. */
   readonly findOrCreateCustomer: (
@@ -1262,16 +1269,19 @@ export interface IDotyposService {
     Option.Option<DotyposCustomer>,
     DotyposConditionalWriteFailure
   >;
-  /** Sets an expiry a minute in the past; holds when the customer reads as expired, not deleted. */
+  /** Normally sets an expiry a minute in the past. In confirm-expired mode
+   * only reassert an existing past expiry, returning other states unchanged. */
   readonly expireCustomer: (
-    customerId: DotyposCustomerId
+    customerId: DotyposCustomerId,
+    policy?: "confirm-expired"
   ) => Effect.Effect<
     Option.Option<DotyposCustomer>,
     DotyposConditionalWriteFailure
   >;
   /** Clears the expiry; holds when the customer is not deleted and has no expiry. */
   readonly reactivateCustomer: (
-    customerId: DotyposCustomerId
+    customerId: DotyposCustomerId,
+    provisioningId?: string
   ) => Effect.Effect<
     Option.Option<DotyposCustomer>,
     DotyposConditionalWriteFailure
@@ -2418,7 +2428,17 @@ const makeDotyposService: Effect.Effect<
   );
 
   const createCustomer = Effect.fn("DotyposService.createCustomer")(
-    function* (details: DotyposCustomerDetails) {
+    function* (details: DotyposCustomerDetails, provisioningId?: string) {
+      if (
+        provisioningId !== undefined &&
+        !isCustomerProvisioningId(provisioningId)
+      ) {
+        return yield* dotyposInvalidRequest(
+          "createCustomer",
+          "Customer provisioning ID must be a UUID"
+        );
+      }
+
       const email = details.email.trim();
       if (!email) {
         return yield* dotyposInvalidRequest(
@@ -2444,7 +2464,10 @@ const makeDotyposService: Effect.Effect<
         flags: "0",
         headerPrint: "",
         hexColor: "#000000",
-        internalNote: "",
+        internalNote:
+          provisioningId === undefined
+            ? ""
+            : appendCustomerProvisioningMarker("", provisioningId),
         lastName: details.lastName.trim(),
         // Dotypos requires a phone on creation; a new customer has no stored
         // phone to preserve, so an absent phone stays blank.
@@ -2841,6 +2864,8 @@ const makeDotyposService: Effect.Effect<
       readonly holds: (customer: DotyposCustomer) => boolean;
       readonly replayedEtag: string;
       readonly uncertain: DotyposUncertain;
+      /** A unique marker in the observed row proves this exact write landed. */
+      readonly settleOnObservedHold?: boolean;
     }) {
       yield* Effect.logWarning(
         "Dotypos customer write replay conflicted; rereading to settle it"
@@ -2863,9 +2888,17 @@ const makeDotyposService: Effect.Effect<
         ),
         Effect.mapError(stayUncertain)
       );
-      if (reread.etag === input.replayedEtag || !input.holds(reread.customer)) {
+      if (
+        input.settleOnObservedHold &&
+        reread.customer.id !== input.customerId
+      ) {
         return yield* input.uncertain;
       }
+      if (!input.holds(reread.customer)) {
+        return yield* input.uncertain;
+      }
+      if (input.settleOnObservedHold) return reread.customer;
+      if (reread.etag === input.replayedEtag) return yield* input.uncertain;
       const confirmed = yield* patchCustomerVersion({
         customerId: input.customerId,
         etag: reread.etag,
@@ -2890,9 +2923,12 @@ const makeDotyposService: Effect.Effect<
   const updateCustomerVersion = Effect.fn("DotyposService.patchCustomer")(
     function* (
       customerId: DotyposCustomerId,
-      payload: UpdateCustomerRequest,
+      payload:
+        | UpdateCustomerRequest
+        | ((customer: DotyposCustomer) => UpdateCustomerRequest | null),
       operation: PatchCustomerOperation,
-      holds?: (customer: DotyposCustomer) => boolean
+      holds?: (customer: DotyposCustomer) => boolean,
+      settleOnObservedHold = false
     ) {
       const normalizedCustomerId = yield* normalizeInputIdentifier(
         DotyposCustomerIdSchema,
@@ -2901,26 +2937,40 @@ const makeDotyposService: Effect.Effect<
         operation
       );
 
-      const { etag } = yield* readCustomerVersion(
+      const { etag, record } = yield* readCustomerVersion(
         normalizedCustomerId,
         operation
       );
+      let write: UpdateCustomerRequest;
+      if (Predicate.isFunction(payload)) {
+        const customer = yield* decodeProviderEntity(DotyposCustomerSchema, {
+          operation,
+          request: "customer.version",
+        })(record);
+        if (customer.id !== normalizedCustomerId) return customer;
+        const prepared = payload(customer);
+        if (prepared === null) return customer;
+        write = prepared;
+      } else {
+        write = payload;
+      }
 
       return yield* patchCustomerVersion({
         customerId: normalizedCustomerId,
         etag,
-        payload,
+        payload: write,
         operation,
       }).pipe(
         Effect.catchIf(isReplayConflict("customer.patch"), (uncertain) =>
           holds
             ? settleCustomerReplay({
                 customerId: normalizedCustomerId,
-                payload,
+                payload: write,
                 operation,
                 holds,
                 replayedEtag: etag,
                 uncertain,
+                settleOnObservedHold,
               })
             : Effect.fail(uncertain)
         )
@@ -3014,9 +3064,26 @@ const makeDotyposService: Effect.Effect<
   });
 
   const expireCustomer = Effect.fn("DotyposService.expireCustomer")(function* (
-    customerId: DotyposCustomerId
+    customerId: DotyposCustomerId,
+    policy?: "confirm-expired"
   ) {
     const now = yield* Clock.currentTimeMillis;
+    if (policy === "confirm-expired") {
+      // Same-value PATCH advances the ETag. If an outstanding activation
+      // wins first, If-Match fails. Never replay a stale expiry against a
+      // different version or change an active customer's state here.
+      return yield* noneWhenCustomerMissing(
+        updateCustomerVersion(
+          customerId,
+          (customer) =>
+            customer.expireDate &&
+            customerLifecycle(customer, new Date(now)) === "expired"
+              ? { expireDate: customer.expireDate }
+              : null,
+          "expireCustomer"
+        )
+      );
+    }
     const expireDate = new Date(
       now - customerExpiryLeadMilliseconds
     ).toISOString();
@@ -3031,15 +3098,57 @@ const makeDotyposService: Effect.Effect<
   });
 
   const reactivateCustomer = Effect.fn("DotyposService.reactivateCustomer")(
-    (customerId: DotyposCustomerId) =>
-      noneWhenCustomerMissing(
+    function* (customerId: DotyposCustomerId, provisioningId?: string) {
+      if (provisioningId === undefined) {
+        return yield* noneWhenCustomerMissing(
+          updateCustomerVersion(
+            customerId,
+            { expireDate: null },
+            "reactivateCustomer",
+            (customer) => !customer.deleted && customer.expireDate == null
+          )
+        );
+      }
+
+      if (!isCustomerProvisioningId(provisioningId)) {
+        return yield* dotyposInvalidRequest(
+          "reactivateCustomer",
+          "Customer provisioning ID must be a UUID"
+        );
+      }
+
+      const now = yield* Clock.currentTimeMillis;
+      const holdsProvisionedReactivation = (customer: DotyposCustomer) =>
+        !customer.deleted &&
+        customer.expireDate == null &&
+        hasCustomerProvisioningMarker(customer, provisioningId);
+
+      return yield* noneWhenCustomerMissing(
         updateCustomerVersion(
           customerId,
-          { expireDate: null },
+          (customer) => {
+            if (
+              customer.deleted ||
+              customerLifecycle(customer, new Date(now)) !== "expired"
+            ) {
+              return null;
+            }
+            const internalNote = appendCustomerProvisioningMarker(
+              customer.internalNote,
+              provisioningId
+            );
+            if (internalNote.length > 1000) return null;
+            return {
+              expireDate: null,
+              internalNote,
+            };
+          },
           "reactivateCustomer",
-          (customer) => !customer.deleted && customer.expireDate == null
+          holdsProvisionedReactivation,
+          true
         )
-      )
+      );
+    }
   );
 
   const getTables = Effect.fn("getTables")(

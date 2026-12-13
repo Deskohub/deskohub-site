@@ -364,15 +364,16 @@ DeleteMarks ==
                  graph, target, outcome, autoLinked, signInCreated,
                  linkedWhileMarked, tries, codeLive, revived>>
 
-\* findLink, then expireCustomer on the linked customer only. A missing
-\* customer is idempotent success. The avatar and invitation removal after
-\* it are folded into the same retryable step.
+\* Reconcile the account's opaque provisioning marker, then expire the linked
+\* profile and every proven profile created or reactivated by this account.
+\* A missing customer is idempotent success. The avatar and invitation
+\* removal after it are folded into the same retryable step.
 DeleteExpires ==
   /\ pc["delete"] = "expire"
-  /\ dotypos' =
-       IF link # Nobody /\ dotypos[link] # "absent" /\ Fault # "skipExpire"
-       THEN [dotypos EXCEPT ![link] = "expired"]
-       ELSE dotypos
+  /\ dotypos' = [c \in Customers |->
+       IF (c = link \/ c \in Created \/ c \in revived)
+          /\ dotypos[c] # "absent" /\ Fault # "skipExpire"
+       THEN "expired" ELSE dotypos[c]]
   /\ Goto("delete", "tombstone")
   /\ UNCHANGED <<user, link, tomb, linkedEver, intent, attributed, lockA,
                  graph, target, outcome, autoLinked, signInCreated,

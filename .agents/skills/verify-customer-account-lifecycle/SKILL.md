@@ -19,7 +19,7 @@ Use /statechart to read each shortest counterexample in plain words and to regen
 
 ## Coverage
 
-Code sync commit `b59e05d97d479313d28aba7d9c4e9061ab567f20`.
+Code sync commit `e6988b532818d04f88b21703769eb991a479486f`.
 
 Paths are under `packages/workspace-backend/src/` unless they start with `apps/`.
 
@@ -32,6 +32,7 @@ Paths are under `packages/workspace-backend/src/` unless they start with `apps/`
 - `features/account/backend/customer-account-deletion.ts` `expireLinkedDotyposProfile`, `features/account/auth/auth-server.ts` `beforeDelete`, `features/account/backend/current-account-deletion.ts` `requestAccountDeletion`, and Better Auth's delete-user route (`beforeDelete`, then `internalAdapter.deleteUser`).
 - The runner's unit tests under `apps/deskohub-workspace/features/account/backend/` (sections, held link resolution, profile service, signup referral, deletion, current-account deletion, and the account page loader's auto-linked referral) and `apps/deskohub-workspace/features/referrals/referral-verdict.test.ts`.
 - `packages/workspace-backend/formal/customer-account-lifecycle/CustomerAccountLifecycle.tla` models one account and two exact-email Dotypos customers: one that may already exist (active or expired) and one that profile completion creates. Five flows run at once: first sign-in with `autoLinked` and its referral acceptance, profile completion with a typed signup code and its settlement, a second tab that settles the same code, deletion with crashes and one retry, and a signed-in checkout whose payment takes the referral graph lock. A claim can fail after a reactivation or a creation, and the referral code can stop resolving at any time. Each action comment names the code it stands for.
+- `ProvisionedProfileDeletion.tla` models the Council-selected fix. It records an opaque intent before provider writes, reserves known customer IDs, marks created or reactivated profiles, reconciles uncertain responses before retry or deletion, and expires only linked or proven profiles. The active historical profile represents a same-email Dotypos customer with no proof. The create and reactivation configurations explore successful writes, lost responses, deletion retries, and retained reactivation targets. The missing-evidence configuration disables deadlock checking intentionally because deletion must remain marked and retryable when an active write cannot be reconciled.
 
 ## Rules and counterexamples
 
@@ -47,30 +48,33 @@ Paths are under `packages/workspace-backend/src/` unless they start with `apps/`
 | `RefusedSignupCodeIsNotAttributed` | A signup code settles as refused only while no referral is attributed. | Two tabs retry the code; the second `acceptReferral` reads `already_accepted` as a refusal, and its settle wins. |
 | `CHECK_DEADLOCK` (no cross-connection deadlock) | Every flow can always move or has finished. | The checkout payment waits on the graph lock without a bound. Sign-in's `acceptReferral` holds the graph lock and waits for the account key, which the checkout section holds while its payment waits for the graph lock. In the real code the lock ledger would refuse the unbounded wait as a lock-order defect. |
 
-## Findings at the sync commit
+The focused Council model checks these additional rules and deliberate faults:
 
-Code fixes need the user's go-ahead. This finding has not been replayed against Postgres or a live Dotypos.
+| Rule | Promise | Deliberate fault |
+| --- | --- | --- |
+| `ReservationExclusive` | One account's pending or live reservation excludes another claim. | A second owner is added to a pending reservation. |
+| `LinkedReadHasLiveReservation` | A linked read returns only a live, exclusively reserved customer. | A pending claim leaks into a read, or a foreign claim is accepted. |
+| `KnownReactivationRetainsTarget` | A retry of a known expired customer retains its ID reservation and target. | The retry drops the known target. |
+| `AbsentWriteHasNoActiveTarget` | An uncertain write is considered absent only when the target is definitively inactive or missing. | An empty search resolves a write that activated a profile without a marker. |
+| `NoActivationAfterDeletion` | An expired observation can lag a successful reactivation. A conditional same-expiry write must advance the version before a late activation can land. | Trust a stale observation, or omit the version advance and let an older PATCH commit after deletion. |
+| `NoUnresolvedDeletion` | The identity is not tombstoned while a provider write remains uncertain. | Deletion completes while reconciliation is unresolved. |
+| `DeletedKnownProfileExpired` | Before tombstoning, every linked or proven active target is expired. | Deletion tombstones before expiration. |
+| `HistoricalUnlinkedUntouched` | A historical active profile without proof remains active when it was never linked. | Deletion expires by email. |
+| `WriteHasDurableIntent` | Provider writes with a marker have a durable Workspace intent. | The model requires the intent before every modeled write. |
 
-- `DeletedProvisionedProfileExpired` breaks. Policy says deletion expires the customer's Dotypos profile (`.agents/skills/deskohub-workspace-account/references/privacy-and-retention.md`), and `createHeld` expects a failed attempt to leave its profile unlinked ("the one an earlier attempt created before its link write failed"). The path: profile completion finds no exact-email customer, and `createCustomerProfile` creates one in Dotypos, but the `links.claim` transaction fails or the Dotypos response is lost. The completion fails retryably and the account stays unlinked. The customer deletes the account instead of retrying. The web account page shows its deletion card only to a linked account, so this goes through the customer API's `requestDeletion` or Better Auth's delete-user endpoint; whether the mobile app offers deletion to an unlinked account was not traced. `expireLinkedDotyposProfile` asks only `findLink`, gets null, skips `expireCustomer`, and tombstones the account. Better Auth removes the login, and the profile the account created, with the customer's name, phone and billing, stays active in Dotypos. Whoever next signs in with that email auto-links it through the exact-email match. The same happens when sign-in or completion reactivated an expired exact-email profile (`reactivateCustomer`) and the claim then failed. Each half is a unit test at the sync commit: `customer-profile.service.test.ts` "a retry after the link write failed links the customer the first attempt created" and `customer-account-deletion.test.ts` "skips the provider when no link exists yet". The lost-response variant assumes Dotypos can commit a create whose response fails. Whether deletion should expire an unlinked exact-email profile is the owner's call: such a profile can also be an older customer that the account never linked or reactivated.
+## Council disposition
 
-Checked by the model and holding at the sync commit:
+The report was actionable. Profile creation or reactivation could succeed in Dotypos before Workspace recorded its link, then deletion could tombstone the account without expiring that profile. Matching by email alone could also expire an older customer the account never touched.
 
-- A deletion marker stops linking: every resolution and completion section rechecks it under the lock, and deletion writes it in its own transaction before any provider call.
-- Retried deletion: a crash or provider failure after the marker leaves a retry that runs with the marker and expires the same link again. A linked profile is always expired before the login goes.
-- `autoLinked` and the signup intent come from one claim each. The section serializes sign-in and completion, so only one of them creates the link.
-- Two tabs settling the same code while it still resolves: the second acceptance reads `already_accepted`, and the conditional settle records applied once.
-- A signup code that lapses after attribution was recorded still settles as applied: `checkSignupReferral` checks the permanent attribution before settling `unavailable` as `code-unusable`.
-- A signed-in checkout waiting on the graph lock under the account section times out after 5 seconds instead of deadlocking against `acceptReferral`.
-
-Read in the code, not modeled: a retried `tombstone` keeps the first deletion instant (`coalesce` on `deleted_at`), and an already missing Dotypos profile counts as expired.
+Council selected durable opaque intent and provider markers for future create or reactivate writes, exclusive reservations for known customer IDs, and reconciliation before retry or deletion. Deletion remains marked and retryable while a potentially active write is unresolved. It expires proven targets before tombstoning and leaves historical unlinked profiles without proof untouched. No historical backfill or production action is authorized. The lifecycle and focused provisioning models cover the selected behavior.
 
 ## Assumptions and limits
 
-One account and its login email, with one referral code. The referrer's account and its lock key, the `customer_accounts_dotypos_customer_unique_idx` conflict with another account, and the orphan sweep `tombstoneOrphanedAccounts` are left out. Avatar and invitation removal are folded into deletion's retryable provider step. `requireCurrentIdentity` before `acceptReferral`'s locks is folded into the recheck under them. The checkout payment is modeled only for its lock: its bounded graph-lock branch, without its attribution side effects; the `claimOf` branch takes the graph lock without a bound and is not checked here. Statement timeouts, the transaction pool permit (`withTransactionPermit`) and the lock connection's liveness are left out, as is how long checkouts wait behind `acceptReferral`'s graph lock. A code that stops resolving keeps its registry row; a deleted code is not modeled. Completion and deletion are retried at most once, and a process dies only during deletion. A new account signing in with the same email after deletion, which may reactivate the expired profile on purpose, is out of scope.
+The broad lifecycle model covers one account and its login email, with one referral code. The focused provisioning model includes one competing reservation but leaves multi-account lifecycle flows and the orphan sweep `tombstoneOrphanedAccounts` out. Avatar and invitation removal are folded into deletion's retryable provider step. `requireCurrentIdentity` before `acceptReferral`'s locks is folded into the recheck under them. The checkout payment is modeled only for its lock: its bounded graph-lock branch, without its attribution side effects; the `claimOf` branch takes the graph lock without a bound and is not checked here. Statement timeouts, the transaction pool permit (`withTransactionPermit`) and the lock connection's liveness are left out, as is how long checkouts wait behind `acceptReferral`'s graph lock. A code that stops resolving keeps its registry row; a deleted code is not modeled. Completion and deletion are retried at most once, and a process dies only during deletion. A new account signing in with the same email after deletion, which may reactivate the expired profile on purpose, is out of scope.
 
 ## Scratch check
 
-Temporarily appending `&& false` to the deletion-marker check in the `recheck` of `customer-account-sections.ts` let `session` and `active` sections run for an account awaiting deletion. Following this skill, `verify.sh` failed in three unit tests (the sections test "does not start the section once the account awaits deletion", the held-link test "rereads the deletion marker inside the lock", and the profile test "stops creating once the account has requested deletion"). The model's matching fault is `recheckIgnoresMarker`. Restoring the line brought the runner back to the two recorded findings.
+Temporarily appending `&& false` to the deletion-marker check in `customer-account-sections.ts` let `session` and `active` sections run for an account awaiting deletion. The sections, held-link and profile tests failed. The model's matching fault is `recheckIgnoresMarker`. Restore the guard after reproducing this fault. The provisioning policy is covered separately by `ProvisionedProfileDeletion.tla`.
 
 ## Keeping the model synchronized
 
