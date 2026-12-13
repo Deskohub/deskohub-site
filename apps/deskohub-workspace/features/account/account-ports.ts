@@ -1,8 +1,9 @@
 import type { ConsentBanner } from "../cookie-consent/components/consent-banner";
-import type { AccountPage } from "./components/account-page";
+import type {
+  AccountPage,
+  AccountPanelBindings,
+} from "./components/account-page";
 import type { BillingScreen } from "./components/billing/billing-screen";
-import type { InvoiceHistoryPanel } from "./components/billing/invoice-history";
-import type { SavedPaymentCards } from "./components/billing/saved-payment-cards";
 import type { CustomerAgentConnectionsSection } from "./components/customer-agent-connections/customer-agent-connections-section";
 import type { DeleteAccountCard } from "./components/delete-account-card";
 import type { AccountDataExport } from "./components/legal/account-data-export";
@@ -46,12 +47,12 @@ export type AccountBindings = {
     disconnect: typeof CustomerAgentConnectionsSection;
   };
   paymentMethods: {
-    list: typeof SavedPaymentCards;
+    list: AccountPanelBindings["paymentMethods"];
     startEnrollment: typeof import("./saved-card-actions").startSavedCardEnrollment;
     remove: typeof import("./saved-card-actions").removeSavedCard;
   };
   invoices: {
-    list: typeof InvoiceHistoryPanel;
+    list: AccountPanelBindings["invoices"];
     download: typeof import("./customer-invoice-download-route.server").makeCustomerInvoicePdfGet;
     downloadCorrectiveDocument: typeof import("./customer-invoice-download-route.server").makeCustomerCorrectiveDocumentPdfGet;
     export: typeof import("./customer-invoice-download-route.server").makeCustomerInvoiceExportGet;

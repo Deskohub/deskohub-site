@@ -1,4 +1,4 @@
-import type { InvoiceHistoryPanel } from "./account/components/billing/invoice-history";
+import type { AccountPanelBindings } from "./account/components/account-page";
 import type { ReservationHistory } from "./account/components/reservation-history";
 import type { managePostOrderInvoice } from "./accounting/actions/manage-post-order-invoice";
 import type { PostOrderInvoicePage } from "./accounting/components/post-order-invoice-page";
@@ -67,7 +67,7 @@ export type BookingBindings = {
     withdraw: typeof ReservationWithdrawalLink;
     addInvitees: AddCheckoutStatusInvitee;
     resendInvitation: typeof CheckoutStatusPage;
-    invoice: typeof InvoiceHistoryPanel;
+    invoice: AccountPanelBindings["invoices"];
     postOrderInvoice:
       | typeof PostOrderInvoicePage
       | typeof managePostOrderInvoice;

@@ -1157,65 +1157,55 @@ const bindAdministrationAgentOperationTools = (
   const byReference = new Map(
     operationTools.map((tool) => [tool.reference, tool])
   );
-  const tools: Array<
-    AgentTool<
-      | AdministrationApiClient
-      | AdministrationAgentDocuments
-      | AdministratorAgentAuthorization
-    >
-  > = operationTools.map((tool) => ({
-    access: "administration",
-    name: tool.name,
-    title: tool.title,
-    description: tool.description,
-    readOnly: tool.behavior.kind === "read",
-    destructive: tool.behavior.kind === "destructive",
-    idempotent: tool.behavior.idempotent,
-    unavailableCode: "administration_unavailable",
-    input: toClosedStandardJSONSchemaV1(tool.input),
-    output: tool.output,
-    call: (args, caller = Option.none<CustomerAgentCaller>()) =>
-      Option.match(caller, {
-        // The route lists administration tools only for a verified caller.
-        onNone: () => Effect.fail(AgentToolError.serviceUnavailable()),
-        onSome: (agentCaller) =>
-          authorizeCaller(agentCaller).pipe(
-            Effect.andThen(
-              callAdministrationTool({
-                tool,
-                tools: byReference,
-                args,
-                owner: agentCaller.grant.accountId,
-              })
+  const tools = new Map<string, AgentTool<AgentRequirements>>();
+  for (const tool of operationTools) {
+    tools.set(tool.reference, {
+      access: "administration",
+      name: tool.name,
+      title: tool.title,
+      description: tool.description,
+      readOnly: tool.behavior.kind === "read",
+      destructive: tool.behavior.kind === "destructive",
+      idempotent: tool.behavior.idempotent,
+      unavailableCode: "administration_unavailable",
+      input: toClosedStandardJSONSchemaV1(tool.input),
+      output: tool.output,
+      call: (args, caller = Option.none<CustomerAgentCaller>()) =>
+        Option.match(caller, {
+          // The route lists administration tools only for a verified caller.
+          onNone: () => Effect.fail(AgentToolError.serviceUnavailable()),
+          onSome: (agentCaller) =>
+            authorizeCaller(agentCaller).pipe(
+              Effect.andThen(
+                callAdministrationTool({
+                  tool,
+                  tools: byReference,
+                  args,
+                  owner: agentCaller.grant.accountId,
+                })
+              ),
+              Effect.map(
+                ({ result, attachments }) =>
+                  new AgentToolReply({ result, attachments })
+              ),
+              Effect.provideService(
+                AdministrationAgentAccessToken,
+                Redacted.make(agentCaller.accessToken)
+              )
             ),
-            Effect.map(
-              ({ result, attachments }) =>
-                new AgentToolReply({ result, attachments })
-            ),
-            Effect.provideService(
-              AdministrationAgentAccessToken,
-              Redacted.make(agentCaller.accessToken)
+        }).pipe(
+          Effect.catchDefect((defect) =>
+            Effect.fail(
+              AgentToolError.unavailable("administration_unavailable")(defect)
             )
-          ),
-      }).pipe(
-        Effect.catchDefect((defect) =>
-          Effect.fail(
-            AgentToolError.unavailable("administration_unavailable")(defect)
           )
-        )
-      ),
-  }));
-  const calls = new Map<string, AgentTool<AgentRequirements>["call"]>();
-  tools.forEach((tool, index) => {
-    const operationTool = operationTools[index];
-    if (operationTool !== undefined) {
-      calls.set(operationTool.reference, tool.call);
-    }
-  });
-  return { tools, calls };
+        ),
+    });
+  }
+  return tools;
 };
 
-const standardAdministrationAgentOperations =
+export const administrationToolsByReference =
   bindAdministrationAgentOperationTools(administrationOperationTools);
 
 export const makeAdministrationAgentTools = (
@@ -1227,10 +1217,9 @@ export const makeAdministrationAgentTools = (
     | AdministratorAgentAuthorization
   >
 > =>
-  operationTools === administrationOperationTools
-    ? standardAdministrationAgentOperations.tools
-    : bindAdministrationAgentOperationTools(operationTools).tools;
-
-/** The actual registered API-operation handlers, keyed by their contract reference. */
-export const administrationOperationAgentCalls =
-  standardAdministrationAgentOperations.calls;
+  Array.from(
+    (operationTools === administrationOperationTools
+      ? administrationToolsByReference
+      : bindAdministrationAgentOperationTools(operationTools)
+    ).values()
+  );

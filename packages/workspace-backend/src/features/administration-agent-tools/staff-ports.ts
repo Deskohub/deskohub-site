@@ -4,24 +4,24 @@ import {
   staffHandoffs,
 } from "@deskohub/workspace-ports";
 import {
-  administrationOperationAgentCalls,
-  administrationOperationTools,
-  makeAdministrationAgentTools,
+  administrationToolsByReference,
   staffWorkflowTool,
 } from "./administration-agent-tools";
 
 /** Both authorization and the capability bindings consume the same registered tools. */
 const registeredTools = {
-  direct: makeAdministrationAgentTools(administrationOperationTools),
+  direct: administrationToolsByReference,
   workflows: [staffWorkflowTool],
 } as const;
 
 export const staffRegistration = {
-  tools: Object.values(registeredTools).flat(),
+  tools: Object.values(registeredTools).flatMap((group) =>
+    Array.from(group.values())
+  ),
   bindings: bindActions(
     staffHandoffs,
     (_capability, operation) =>
-      administrationOperationAgentCalls.get(staffApiReference(operation)) ??
+      registeredTools.direct.get(staffApiReference(operation))?.call ??
       registeredTools.workflows[0].call
   ),
 };

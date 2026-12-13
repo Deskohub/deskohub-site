@@ -295,6 +295,12 @@ function ActivityAccountSectionProbe() {
   );
 }
 
+const noServerPanels = {
+  invoices: false,
+  paymentMethods: false,
+  passes: undefined,
+} as const;
+
 describe("SignedInAccount for a linked account", () => {
   test("leaves reservation history, and its Intl dates, out of the client bundle", async () => {
     // Node and browsers space Intl dates differently (Node's narrow no-break
@@ -340,7 +346,11 @@ describe("SignedInAccount for a linked account", () => {
     const { SignedInAccount } = await import("./signed-in-account");
     const view = render(
       withAccountLayout(
-        <SignedInAccount locale="en-US" state={linkedState()} />
+        <SignedInAccount
+          {...noServerPanels}
+          locale="en-US"
+          state={linkedState()}
+        />
       )
     );
     const sectionNavigation = within(
@@ -452,6 +462,7 @@ describe("SignedInAccount for a linked account", () => {
     const renderLinked = (discount: string) =>
       withAccountLayout(
         <SignedInAccount
+          {...noServerPanels}
           locale="en-US"
           state={linkedState({ referrals: referralsWith(discount) })}
         />
@@ -488,7 +499,11 @@ describe("SignedInAccount for a linked account", () => {
       workspacePathname = `/en-US/account/${section}`;
       const view = render(
         withAccountLayout(
-          <SignedInAccount locale="en-US" state={linkedState()} />
+          <SignedInAccount
+            {...noServerPanels}
+            locale="en-US"
+            state={linkedState()}
+          />
         )
       );
 
@@ -509,7 +524,11 @@ describe("SignedInAccount for a linked account", () => {
       workspacePathname = privatePathname;
       const privateAccount = (
         <div data-testid="cached-private-account">
-          <SignedInAccount locale={locale} state={linkedState()} />
+          <SignedInAccount
+            {...noServerPanels}
+            locale={locale}
+            state={linkedState()}
+          />
           <ActivityAccountSectionProbe />
         </div>
       );
@@ -575,7 +594,11 @@ describe("SignedInAccount for a linked account", () => {
       const view = render(
         <UnsavedChangesProvider>
           {withAccountLayout(
-            <SignedInAccount locale="en-US" state={linkedState()} />
+            <SignedInAccount
+              {...noServerPanels}
+              locale="en-US"
+              state={linkedState()}
+            />
           )}
         </UnsavedChangesProvider>
       );
@@ -639,7 +662,11 @@ describe("SignedInAccount for a linked account", () => {
     const renderAccount = () => (
       <UnsavedChangesProvider>
         {withAccountLayout(
-          <SignedInAccount locale="en-US" state={linkedState()} />
+          <SignedInAccount
+            {...noServerPanels}
+            locale="en-US"
+            state={linkedState()}
+          />
         )}
       </UnsavedChangesProvider>
     );
@@ -698,6 +725,7 @@ describe("SignedInAccount for a linked account", () => {
     const view = render(
       <AccountLayoutShell locale="en-US" referralsEnabled={false} signedIn>
         <SignedInAccount
+          {...noServerPanels}
           locale="en-US"
           state={linkedState({
             referralsEnabled: false,
@@ -750,7 +778,11 @@ describe("SignedInAccount for a linked account", () => {
       const view = render(
         <UnsavedChangesProvider>
           {withAccountLayout(
-            <SignedInAccount locale="en-US" state={linkedState()} />
+            <SignedInAccount
+              {...noServerPanels}
+              locale="en-US"
+              state={linkedState()}
+            />
           )}
         </UnsavedChangesProvider>
       );
@@ -799,6 +831,7 @@ describe("SignedInAccount for a linked account", () => {
     const view = render(
       withAccountLayout(
         <SignedInAccount
+          {...noServerPanels}
           locale="en-US"
           state={linkedState({
             passkeys: {
@@ -853,7 +886,11 @@ describe("SignedInAccount for a linked account", () => {
     const { SignedInAccount } = await import("./signed-in-account");
     const view = render(
       withAccountLayout(
-        <SignedInAccount locale="en-US" state={linkedState()} />
+        <SignedInAccount
+          {...noServerPanels}
+          locale="en-US"
+          state={linkedState()}
+        />
       )
     );
 
