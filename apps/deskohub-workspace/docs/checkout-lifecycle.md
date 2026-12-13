@@ -155,6 +155,8 @@ Eligible public reservations priced in CZK offer card or QR bank transfer. Start
 
 Workspace confirms the reservation from the first eligible payment it verifies and records. That payment redeems the accepted claims and starts confirmation and invoicing. A distinct second payment is recorded for refund through its receiving provider. A QR transfer qualifies when it reaches the configured account as a single CZK credit with the exact amount and reference. The bank's booking date is displayed separately from when Workspace observed the credit.
 
+A positive transfer with the order’s reference but a different amount or currency goes to staff for a full refund in the currency received. It never pays for the reservation, even in part. A later exact payment can still qualify under the usual rules.
+
 Workspace can discover a QR credit after the payment window during later QR activity. It checks whether it can still provide the accepted reservation at the accepted price. If the reservation was superseded, cancelled by an operator, or already fulfilled, staff can see the credit without reopening the hold. Staff issue any Fio refund manually.
 
 Payment notifications are triggers, not sole proof. Workspace confirms the current payment facts before changing a reservation to paid. A duplicate notification must not repeat payment, redemption, confirmation, or delivery work.

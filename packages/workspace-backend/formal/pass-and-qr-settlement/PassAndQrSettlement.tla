@@ -577,7 +577,19 @@ QrExactCreditHasExit ==
 
 \* QR: every credit to the order's reference, whatever its amount, is kept,
 \* in late-payment recovery, or listed for refund.
-QrCreditHasExit == \A m \in Credits : qRow[m] # "discrepancy"
+\* listForStaff and markManualRefunded share the refund predicate. Credits
+\* are positive and order-linked. "wrong" includes amount and currency errors.
+ManualRefundAvailable(m) ==
+  \/ qRow[m] = "refund"
+  \/ /\ qRow[m] = "discrepancy"
+     /\ qBank[m] = "wrong"
+     /\ Fault # "hideMismatchedCredit"
+
+QrCreditHasExit ==
+  \A m \in Credits :
+    qRow[m] # "none" =>
+      IF qBank[m] = "wrong" THEN ManualRefundAvailable(m)
+      ELSE qRow[m] \in {"winner", "recovery"} \/ ManualRefundAvailable(m)
 
 \* QR: a kept credit gets paid fulfillment queued.
 QrKeptCreditFulfilled ==

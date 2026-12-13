@@ -5,7 +5,9 @@ import {
   desc,
   eq,
   getColumns,
+  gt,
   inArray,
+  isNotNull,
   isNull,
   lt,
   or,
@@ -43,6 +45,27 @@ export type FioAccountSettlementPage = {
 export type FioStaffSettlement = FioPaymentSettlement & {
   readonly refundTargetValue: number | null;
 };
+
+// Foreign receipts retain Fio's decimal text. Check the sign and nonzero
+// digits without rounding a fractional credit or accepting negative zero.
+const pendingManualRefund = and(
+  isNotNull(fioPaymentSettlements.orderId),
+  or(
+    gt(fioPaymentSettlements.amountValue, 0),
+    sql`${fioPaymentSettlements.decimalAmount} ~ '^[0-9]+([.][0-9]+)?$'
+      and ${fioPaymentSettlements.decimalAmount} ~ '[1-9]'`
+  ),
+  or(
+    eq(fioPaymentSettlements.disposition, "refund_required"),
+    and(
+      eq(fioPaymentSettlements.disposition, "discrepancy"),
+      inArray(fioPaymentSettlements.discrepancyReason, [
+        "amount_mismatch",
+        "currency_mismatch",
+      ])
+    )
+  )
+);
 
 /**
  * Gives the Fio receipt a late-payment recovery settled its outcome, in the
@@ -123,21 +146,34 @@ export class FioPaymentSettlementRepository extends Context.Service<
         db
           .select({
             ...getColumns(fioPaymentSettlements),
-            refundTargetValue: paymentAttempts.refundTargetValue,
+            disposition: sql<FioSettlementDisposition>`case
+              when ${pendingManualRefund} then 'refund_required'
+              else ${fioPaymentSettlements.disposition} end`,
+            // Only discrepancies can store a reason. After completion the
+            // original QR quote and the receipt still explain the mismatch.
+            discrepancyReason: sql<
+              FioPaymentSettlement["discrepancyReason"]
+            >`case
+              when ${fioPaymentSettlements.disposition} <> 'refunded'
+                then ${fioPaymentSettlements.discrepancyReason}
+              when ${fioPaymentSettlements.currency} <> ${paymentAttempts.currency}
+                then 'currency_mismatch'
+              when ${fioPaymentSettlements.amountValue} <> ${paymentAttempts.amountValue}
+                or ${paymentAttempts.amountExponent} <> 2 then 'amount_mismatch'
+              end`,
+            refundTargetValue: sql<number | null>`case
+              when ${fioPaymentSettlements.disposition} = 'refund_required'
+                and ${paymentAttempts.state} = 'paid'
+                and ${paymentAttempts.refundState} = 'required'
+                and ${paymentAttempts.lastProviderOperationId} = ${fioPaymentSettlements.movementId}
+              then ${paymentAttempts.refundTargetValue} end`,
           })
           .from(fioPaymentSettlements)
           .leftJoin(
             paymentAttempts,
             and(
-              eq(fioPaymentSettlements.disposition, "refund_required"),
               eq(paymentAttempts.id, fioPaymentSettlements.paymentAttemptId),
-              eq(paymentAttempts.provider, "fio"),
-              eq(paymentAttempts.state, "paid"),
-              eq(paymentAttempts.refundState, "required"),
-              eq(
-                paymentAttempts.lastProviderOperationId,
-                fioPaymentSettlements.movementId
-              )
+              eq(paymentAttempts.provider, "fio")
             )
           );
 
@@ -277,7 +313,7 @@ export class FioPaymentSettlementRepository extends Context.Service<
                       isNull(fioPaymentSettlements.orderId),
                       eq(fioPaymentSettlements.disposition, "discrepancy")
                     )
-                  : eq(fioPaymentSettlements.disposition, "refund_required"),
+                  : pendingManualRefund,
                 beforeId === undefined
                   ? undefined
                   : lt(fioPaymentSettlements.id, beforeId)
@@ -302,31 +338,45 @@ export class FioPaymentSettlementRepository extends Context.Service<
                   .limit(1);
               const [settlement] = yield* findSettlement();
               if (settlement?.disposition === "refunded") return settlement;
-              if (settlement?.disposition !== "refund_required") return null;
+              if (
+                settlement?.disposition !== "refund_required" &&
+                settlement?.disposition !== "discrepancy"
+              )
+                return null;
 
               // Cancellation and restoration update the attempt before its
               // evidence. Keep that lock order while recording a manual refund.
-              const [attempt] = settlement.paymentAttemptId
-                ? yield* db
-                    .select()
-                    .from(paymentAttempts)
-                    .where(
-                      and(
-                        eq(paymentAttempts.id, settlement.paymentAttemptId),
-                        eq(paymentAttempts.provider, "fio"),
-                        eq(paymentAttempts.state, "paid")
+              const [attempt] =
+                settlement.disposition === "refund_required" &&
+                settlement.paymentAttemptId
+                  ? yield* db
+                      .select()
+                      .from(paymentAttempts)
+                      .where(
+                        and(
+                          eq(paymentAttempts.id, settlement.paymentAttemptId),
+                          eq(paymentAttempts.provider, "fio"),
+                          eq(paymentAttempts.state, "paid")
+                        )
                       )
-                    )
-                    .limit(1)
-                    .for("update")
-                : [];
+                      .limit(1)
+                      .for("update")
+                  : [];
               const [updated] = yield* db
                 .update(fioPaymentSettlements)
-                .set({ disposition: "refunded", refundedAt })
+                .set({
+                  disposition: "refunded",
+                  discrepancyReason: null,
+                  refundedAt,
+                })
                 .where(
                   and(
                     eq(fioPaymentSettlements.id, settlementId),
-                    eq(fioPaymentSettlements.disposition, "refund_required")
+                    eq(
+                      fioPaymentSettlements.disposition,
+                      settlement.disposition
+                    ),
+                    pendingManualRefund
                   )
                 )
                 .returning();

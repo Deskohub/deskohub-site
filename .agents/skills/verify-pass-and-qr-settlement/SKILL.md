@@ -15,7 +15,7 @@ Install the repository dependencies first. A fresh worktree also needs the gener
 
 The runner first runs the targeted Fio and entry-pack tests with the Workspace `test` script. It then runs the bounded TLA+ model with TLC on Java. It checks the rules that hold, one deliberate fault per rule, and the recorded findings. When `TLA2TOOLS` is unset, it downloads a pinned TLC jar and checks its checksum. The model has 5,186 states. The tests and the 15 TLC runs, mostly JVM start-up, take about a minute together on an idle machine.
 
-While findings are open, the runner prints each finding's trace and ends with `Open findings on the faithful model: ...`, then exits 1. That ending means the code still matches the sync commit. Any other failure is new:
+With no open findings, the runner ends with `Model checking completed. No error has been found.` and exits 0. While findings are open, the runner prints each finding's trace and ends with `Open findings on the faithful model: ...`, then exits 1. That ending means the code still matches the sync commit. Any other failure is new:
 
 - a failing test;
 - `A rule outside the recorded findings breaks`;
@@ -26,18 +26,18 @@ Use /statechart to read each shortest counterexample in plain words, and to rege
 
 ## Coverage
 
-Code sync commit `b59e05d97d479313d28aba7d9c4e9061ab567f20`.
+Code sync commit `e5ea4c5a54469337e4dbb5db00ef932fba7f6cc9`.
 
 Paths are under `packages/workspace-backend/src/features/` unless they start with `apps/`.
 
 QR bank transfer, which Fio settles. It applies only to public reservations.
 
 - `checkout/backend/payment/fio-payment-settlement.service.ts`: `recordMovement`, `claimSettlement`, `dispatchSettlement`, `retryPendingDispatch` and `compareAmount`.
-- `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `resolveRecovery`, `listPendingDispatch`, `listForStaff` and `markManualRefunded`.
+- `checkout/backend/repositories/fio-payment-settlement.repository.ts`: `claimMovement`, `settleExactCredit`, `resolveFioRecoverySettlement`, `listPendingDispatch`, `pendingManualRefund`, `listForOrder`, `listForStaff` and `markManualRefunded`.
 - `checkout/backend/repositories/qr-payment.repository.ts`: `findByReference` and `hasPayableAttempts`, which gates polling.
 - `checkout/backend/repositories/payment-lifecycle.repository.ts`: `recordVerifiedQrPayment`, `admitLatePublicSettlement`, `canRecoverPublicReservation`, the window branch of `markPaid` with `requireCardSettlementRefund`, and `expirePublicPaymentWindow`.
 - `checkout/backend/fio/fio-account-poller.service.ts`: `consume` and `readAndIngest`, plus the `hasPayableAttempts` gate in claim and finish. Coverage moves only after every movement succeeds.
-- `checkout/backend/payment/late-payment-recovery.service.ts` decides the outcome of a late payment. `checkout/backend/repositories/late-payment-recovery.repository.ts` settles it and moves the Fio row to `winner` or `refund_required` through `resolveRecovery`.
+- `checkout/backend/payment/late-payment-recovery.service.ts` decides the outcome of a late payment. `checkout/backend/repositories/late-payment-recovery.repository.ts` settles it and moves the Fio row to `winner` or `refund_required` through `resolveFioRecoverySettlement`.
 - `checkout/backend/fulfillment/paid-fulfillment-reconciliation.ts` is the daily fulfillment backstop. It selects orders through `selectStalledPaidFulfillments` in `checkout/backend/fulfillment/fulfillment-ledger.repository.ts`.
 
 Entry pack paid by Nexi card.
@@ -67,7 +67,7 @@ The runner's tests sit under `apps/deskohub-workspace/features/`:
 | `QrOneCreditKept` | A reservation keeps at most one payment, card or QR. A card captured after a QR win, and a QR credit after a card win, are marked for refund. | A second exact credit on a paid QR attempt is kept: the `lastProviderOperationId` check is dropped. |
 | `QrCreditDecidedOnce` | Each Fio movement reaches one payment decision, however often it is polled. | The movement claim has no unique key, so a repeated poll decides again. |
 | `QrExactCreditHasExit` | Every exact credit to the order's reference is kept, in late-payment recovery, or listed for refund. | A second exact credit on a paid order stays a discrepancy. |
-| `QrCreditHasExit` | The same for every credit to the order's reference, whatever its amount. Open finding. | Same as `QrExactCreditHasExit`. |
+| `QrCreditHasExit` | Each observed positive linked credit has an exit. Amount and currency mismatches must be available for manual refund. | `hideMismatchedCredit` excludes linked discrepancies from manual refunds. |
 | `QrKeptCreditFulfilled` | A kept credit gets paid fulfillment queued. | A failed dispatch acknowledges the poll, and the daily backstop skips the order. |
 | `QrLateCreditResolves` | A late credit's recovery ends, recovered or refunded. | A failed dispatch acknowledges the poll, so the recovery is never queued. |
 | `PackOnePaymentKept` | An entry pack keeps at most one card payment. Every other capture is marked for refund. | A late capture on a superseded attempt is kept. Superseded attempts need a retry, which Nexi doesn't offer today, so this guards the code for a provider that does. |
@@ -80,12 +80,9 @@ The runner's tests sit under `apps/deskohub-workspace/features/`:
 
 ## Findings at the sync commit
 
-- `QrCreditHasExit` breaks. The customer transfers to the order's reference, with any amount other than the exact quote. `recordMovement` claims the movement, and `compareAmount` returns `amount_mismatch` (or `currency_mismatch`). The settlement stays `discrepancy`, linked to the order and attempt. Nothing changes that row afterwards. Only a newly inserted claim gets settled. The staff queues in `listForStaff` show unmatched discrepancies (no order) and `refund_required` rows only. `markManualRefunded` accepts only `refund_required`. So the credit is not applied, not on any staff queue, and cannot be recorded as refunded. It shows only in the order's Fio evidence (`listForOrder`). The reservation then expires unpaid.
+None open. Checked and closed at the sync commit:
 
-  A scratch Postgres test confirmed this at the sync commit. It reused `fio-payment-settlement.service.postgres.test.ts`'s `short-credit` movement: neither staff queue listed it, and `markManualRefunded` returned `null`. The test was not kept. The specification says only an exact credit qualifies and that staff refund Fio manually. It does not say how a non-qualifying credit reaches staff, so the owner decides between a staff queue, a refund path, or applying an overpayment. Until then the rule stays strict. Code fixes need the user's go-ahead.
-
-Checked and closed at the sync commit:
-
+- `QrCreditHasExit`, #1893. The old model treated every linked discrepancy as stranded. Staff now see positive linked mismatches in the refund queue and can record a full manual refund. `ManualRefundAvailable` models the shared queue and completion predicate. `wrong` covers short, excess and wrong-currency credits. The Postgres tests check exclusions, pagination, receipt evidence, concurrent completion, the first timestamp, and isolation from a legitimate payment’s partial refund target.
 - A duplicate or overlapping poll of one movement. The unique claim returns the stored row without a new decision, and dispatch repeats under deduplicated queue names.
 - A second exact credit, or a QR credit after the card won. It is `refund_required` and appears on the staff refund queue. A card captured after a QR win goes to `requireCardSettlementRefund`. A late card on an unpaid reservation starts recovery unless another attempt already holds one, and then it is refunded too.
 - A crash between the movement's commit and its dispatch. The poll delivery fails and keeps coverage. Cloud Tasks redelivers it, and the re-read or `retryPendingDispatch` dispatches again. Winners also have the daily backstop.
@@ -98,7 +95,7 @@ Checked and closed at the sync commit:
 QR side:
 
 - One reservation, two credits and the window's card. The card settles in the window, is refunded after another payment won, or starts late recovery. Its in-place retry, hold cleanup and Nexi lookups belong to `verify-checkout-payment-lifecycle`, and the card's recovery task is assumed queued once admitted.
-- Left out: operator cancellation, a winner flipped to refund by cancellation or restored, hold release and rebooking details, Team Tables, the `review_required` recovery outcome, manual refunds, unmatched or absent references, the `0558` payout filter, malformed or oversized statements, and observation-time lateness of a credit booked inside the window.
+- Left out: operator cancellation, a winner flipped to refund by cancellation or restored, hold release and rebooking details, Team Tables, the `review_required` recovery outcome, staff completion after refund eligibility, debits, zero amounts, unmatched or absent references, the `0558` payout filter, malformed or oversized statements, and observation-time lateness of a credit booked inside the window.
 - A poll reads the statement only while an attempt on the account is payable, or after a later QR checkout wakes polling. A redelivered failed poll is modeled as replaying dispatch only. A credit sent after the window is read only after later QR activity. The specification accepts that, and the model doesn't promise it happens.
 - Liveness rests on bounded retries that the model treats as unbounded. Cloud Tasks redelivers a failed poll for at most 24 hours and a recovery task for at most 7 days (`queue-contracts.ts`), and the model assumes a retry succeeds within them. The recovery outcome is a free choice.
 
@@ -113,7 +110,7 @@ Entry-pack side:
 
 ## Scratch check
 
-The scratch change dropped the `lastProviderOperationId` comparison in `recordVerifiedQrPayment` (`payment-lifecycle.repository.ts`), so a second exact credit on a paid QR attempt became a second winner. Following this skill with a Postgres database, `verify.sh` failed in `fio-payment-settlement.service.postgres.test.ts`: the duplicate credit's dispatch queued fulfillment where the test expects a refund. The model's matching fault is `keepEverySettledCredit`. Restoring the line brought the runner back to the one recorded finding.
+The scratch change dropped the `lastProviderOperationId` comparison in `recordVerifiedQrPayment` (`payment-lifecycle.repository.ts`), so a second exact credit on a paid QR attempt became a second winner. Following this skill with a Postgres database, `verify.sh` failed in `fio-payment-settlement.service.postgres.test.ts`: the duplicate credit's dispatch queued fulfillment where the test expects a refund. The model's matching fault is `keepEverySettledCredit`. Restoring the line removed that failure.
 
 ## Keeping the model synchronized
 
