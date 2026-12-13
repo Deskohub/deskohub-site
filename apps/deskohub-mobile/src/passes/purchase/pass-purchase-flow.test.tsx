@@ -19,7 +19,10 @@ import {
   useEffect,
 } from "react";
 import { PaymentBrowser } from "../../booking/payment-browser.service";
-import type { BookingBarAction } from "../../booking/ui/booking-bar";
+import type {
+  BookingBarAction,
+  BookingBarSummary,
+} from "../../booking/ui/booking-bar";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import { nativeCustomerApiTransport } from "../../customer-api/platform-transports";
@@ -76,17 +79,28 @@ mock.module("../../booking/payment-browser", () => ({
   }),
   usePaymentBrowserWarmUp: () => undefined,
 }));
+const pendingRate = mock((_width: number | undefined) => undefined);
 mock.module("../../booking/ui/booking-bar", () => ({
-  BookingBar: ({ action }: { action: BookingBarAction }) => (
-    <button
-      type="button"
-      id="continue"
-      onClick={action.onPress}
-      disabled={action.disabled || action.busy}
-    >
-      {action.label}
-    </button>
-  ),
+  BookingBar: ({
+    action,
+    summary,
+  }: {
+    action: BookingBarAction;
+    summary?: BookingBarSummary;
+  }) => {
+    if (summary?.price.kind === "loading-rate")
+      pendingRate(summary.price.amountWidth);
+    return (
+      <button
+        type="button"
+        id="continue"
+        onClick={action.onPress}
+        disabled={action.disabled || action.busy}
+      >
+        {action.label}
+      </button>
+    );
+  },
 }));
 mock.module("../../ui/async-states", () => ({
   ErrorState: ({ message }: { message: string }) => <output>{message}</output>,
@@ -248,6 +262,7 @@ for (const { language, kind } of [
   test(`${kind} retains the title and fallback Back action on catalog failure`, async () => {
     locale = language;
     navigate.mockClear();
+    pendingRate.mockClear();
     const { registry } = makeFakeCustomerData();
     try {
       await render(
@@ -257,6 +272,7 @@ for (const { language, kind } of [
       );
       const title = (await button("back")).textContent;
       expect(title).toBeTruthy();
+      expect(pendingRate).toHaveBeenCalledWith(language === "cs-CZ" ? 97 : 110);
       await act(async () => {
         expect(await settle(registry, passCatalogAtom)).toMatchObject({
           _tag: "Failure",

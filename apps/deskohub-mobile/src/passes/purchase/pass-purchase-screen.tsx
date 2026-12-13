@@ -193,6 +193,12 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
     }
 
     const tier = passTierTitle(prefill.tier, locale);
+    // At the bar’s total size, a trailing Kč takes 19 dp less than a
+    // leading CZK. Reserving the wider label can wrap the inline summary.
+    const shortCurrency = formatMoney(
+      { currency: "CZK", exponent: 2, value: 0 },
+      locale
+    ).includes("Kč");
     const summary: BookingBarSummary = {
       title:
         kind === "entry-pack"
@@ -207,7 +213,8 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
           : m.pass_purchase_product_summary({ title, units: tier }, { locale }),
       price: {
         kind: "loading-rate",
-        amountWidth: kind === "entry-pack" ? 110 : 116,
+        amountWidth:
+          (kind === "entry-pack" ? 110 : 116) - (shortCurrency ? 19 : 0),
       },
     };
 
