@@ -6,10 +6,12 @@ import type {
 } from "@deskohub/workspace-customer-api";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { Skeleton } from "../../ui/skeleton";
 import {
   elementTree,
   findAll,
+  flatStyle,
   hostTree,
   textOf,
 } from "../../ui/testing/element-tree";
@@ -81,6 +83,44 @@ const render = (
   );
 
 describe("Find space cards", () => {
+  test.each([
+    [884, 1032, 1, "100%"],
+    [884, 480, 1, 78],
+    [884, 1032, 2, 78],
+    [360, 780, 1, 78],
+  ] as const)(
+    "sizes product artwork for %i × %i at scale %i",
+    (width, height, fontScale, expectedWidth) => {
+      const tree = hostTree(
+        <SpaceCards
+          cards={cards}
+          locale={locale}
+          today={today}
+          date={today}
+          onDateChange={mock()}
+          onOpen={mock()}
+          teamTable={teamTable}
+          onOpenTeamTable={mock()}
+        />,
+        (node) => (
+          <TestWindowDimensions value={{ width, height, fontScale, scale: 2 }}>
+            {node}
+          </TestWindowDimensions>
+        )
+      );
+      const links = findAll(tree, "Pressable").filter(
+        ({ props }) => props.role === "link"
+      );
+      expect(links).toHaveLength(cards.length + 1);
+      for (const link of links) {
+        const art = findAll(link, "View").find(
+          ({ props }) => props["aria-hidden"]
+        );
+        expect(flatStyle(art?.props.style).width).toBe(expectedWidth);
+      }
+    }
+  );
+
   test("shows date shortcuts and grouped product cards with one link each", () => {
     const tree = render();
     const links = findAll(tree, "Pressable").filter(

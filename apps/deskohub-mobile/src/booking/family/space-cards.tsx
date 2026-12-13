@@ -11,7 +11,13 @@ import CalendarDays from "lucide-react-native/icons/calendar-days";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Image, Pressable, StyleSheet, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
@@ -84,6 +90,25 @@ const unitText = (card: SpaceCard, locale: AppLocale) => {
   }
 };
 
+function useSpaceLayout() {
+  const { availableWidth, fontScale, isWide } = useViewport();
+  const { height } = useWindowDimensions();
+  const contentWidth = Math.min(
+    Math.max(0, availableWidth - 2 * (isWide ? wideGutter : space.gutter)),
+    contentColumnWidth.wide
+  );
+  const sideBySide =
+    isWide && (contentWidth - space.lg) / (2 * fontScale) >= 300;
+  const stacked = sideBySide && height >= 700;
+  return {
+    availableWidth,
+    fontScale,
+    sideBySide,
+    stacked,
+    artHeight: stacked ? Math.min(196, Math.round(height * 0.18)) : 78,
+  };
+}
+
 /** Date shortcuts and the spaces a customer can open from the Book tab. */
 export function SpaceCards({
   cards,
@@ -106,7 +131,7 @@ export function SpaceCards({
   readonly teamTable?: CustomerTeamTableOfferings;
   readonly onOpenTeamTable?: (date: PragueDate) => void;
 }) {
-  const { availableWidth, fontScale, isWide } = useViewport();
+  const { sideBySide } = useSpaceLayout();
   const [calendarOpen, setCalendarOpen] = useState(false);
   const ranges = [
     ...cards.map(({ dates }) => dates),
@@ -122,12 +147,6 @@ export function SpaceCards({
     teamSummary !== undefined &&
     teamTable !== undefined &&
     availableOn(teamTable.bookableDates, date);
-  const contentWidth = Math.min(
-    Math.max(0, availableWidth - 2 * (isWide ? wideGutter : space.gutter)),
-    contentColumnWidth.wide
-  );
-  const sideBySide =
-    isWide && (contentWidth - space.lg) / (2 * fontScale) >= 300;
   const selectedInRange = dates !== undefined && !dates.unavailable.has(date);
   return (
     <View style={styles.screenContent}>
@@ -449,6 +468,7 @@ function ProductCard({
   ]
     .filter(Boolean)
     .join(", ");
+  const { stacked, artHeight } = useSpaceLayout();
   return (
     <Pressable
       role="link"
@@ -458,70 +478,82 @@ function ProductCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.productCard,
+        stacked && styles.stacked,
         !enabled && styles.productDisabled,
         pressed && styles.productPressed,
       ]}
     >
-      <ProductArtwork card={card} />
-      <View style={styles.productCopy}>
-        <Text variant="title" style={styles.productName}>
-          {name}
-        </Text>
-        {!!description && (
-          <Text
-            variant="bodySmall"
-            tone="muted"
-            style={styles.productDescription}
-          >
-            {description}
-          </Text>
-        )}
-        <View style={styles.priceLine}>
-          <Text variant="bodyStrong" numeric style={styles.priceAmount}>
-            {amount}
-          </Text>
-          <Text variant="hint" tone="muted" style={styles.priceUnit}>
-            {unitText(card, locale)}
-          </Text>
-        </View>
-        {!enabled && (
-          <Text variant="caption" tone="muted">
-            {m.booking_browse_product_unavailable({}, { locale })}
-          </Text>
-        )}
-        {enabled && soldOutLabel !== undefined && (
-          <Text variant="caption" style={styles.soldOutText}>
-            {soldOutLabel}
-          </Text>
-        )}
+      <View
+        style={[
+          styles.artwork,
+          { height: artHeight },
+          stacked && styles.banner,
+        ]}
+        aria-hidden
+      >
+        <ProductArtwork card={card} height={artHeight} />
       </View>
-      <Icon
-        icon={ChevronRight}
-        size={22}
-        color={enabled ? color.action : color.ink3}
-      />
+      <View style={[styles.details, stacked && styles.stackedDetails]}>
+        <View style={styles.productCopy}>
+          <Text variant="title" style={styles.productName}>
+            {name}
+          </Text>
+          {!!description && (
+            <Text
+              variant="bodySmall"
+              tone="muted"
+              style={styles.productDescription}
+            >
+              {description}
+            </Text>
+          )}
+          <View style={styles.priceLine}>
+            <Text variant="bodyStrong" numeric style={styles.priceAmount}>
+              {amount}
+            </Text>
+            <Text variant="hint" tone="muted" style={styles.priceUnit}>
+              {unitText(card, locale)}
+            </Text>
+          </View>
+          {!enabled && (
+            <Text variant="caption" tone="muted">
+              {m.booking_browse_product_unavailable({}, { locale })}
+            </Text>
+          )}
+          {enabled && soldOutLabel !== undefined && (
+            <Text variant="caption" style={styles.soldOutText}>
+              {soldOutLabel}
+            </Text>
+          )}
+        </View>
+        <Icon
+          icon={ChevronRight}
+          size={22}
+          color={enabled ? color.action : color.ink3}
+        />
+      </View>
     </Pressable>
   );
 }
 
-function ProductArtwork({ card }: { readonly card: SpaceCard }) {
+function ProductArtwork({
+  card,
+  height,
+}: {
+  readonly card: SpaceCard;
+  readonly height: number;
+}) {
   if (card.family === "cowork" && card.tier !== undefined) {
     const artwork = tierArtwork(card.tier, false);
     return (
-      <View style={styles.artwork} aria-hidden>
-        <Image
-          source={artwork.source}
-          resizeMode="contain"
-          style={styles.image}
-        />
-      </View>
+      <Image
+        source={artwork.source}
+        resizeMode="contain"
+        style={styles.image}
+      />
     );
   }
-  return (
-    <View style={styles.artwork} aria-hidden>
-      <SpaceIllustration family={card.family} height={78} span="half" />
-    </View>
-  );
+  return <SpaceIllustration family={card.family} height={height} span="half" />;
 }
 
 function TeamTableCard({
@@ -552,6 +584,7 @@ function TeamTableCard({
     { price: formatMoney(summary.minFirstHourPrice, locale) },
     { locale }
   );
+  const { stacked, artHeight } = useSpaceLayout();
   return (
     <Pressable
       role="link"
@@ -569,38 +602,48 @@ function TeamTableCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.productCard,
+        stacked && styles.stacked,
         disabled && styles.productDisabled,
         pressed && styles.productPressed,
       ]}
     >
-      <View style={styles.artwork} aria-hidden>
-        <PhysicalTableIcon size={48} stroke={color.navy} />
+      <View
+        style={[
+          styles.artwork,
+          { height: artHeight },
+          stacked && styles.banner,
+        ]}
+        aria-hidden
+      >
+        <PhysicalTableIcon size={stacked ? 96 : 48} stroke={color.navy} />
       </View>
-      <View style={styles.productCopy}>
-        <Text variant="title" style={styles.productName}>
-          {name}
-        </Text>
-        <Text
-          variant="bodySmall"
-          tone="muted"
-          style={styles.productDescription}
-        >
-          {description}
-        </Text>
-        <Text variant="bodyStrong" numeric style={styles.priceAmount}>
-          {price}
-        </Text>
-        {disabled && (
-          <Text variant="caption" tone="muted">
-            {unavailableLabel}
+      <View style={[styles.details, stacked && styles.stackedDetails]}>
+        <View style={styles.productCopy}>
+          <Text variant="title" style={styles.productName}>
+            {name}
           </Text>
-        )}
+          <Text
+            variant="bodySmall"
+            tone="muted"
+            style={styles.productDescription}
+          >
+            {description}
+          </Text>
+          <Text variant="bodyStrong" numeric style={styles.priceAmount}>
+            {price}
+          </Text>
+          {disabled && (
+            <Text variant="caption" tone="muted">
+              {unavailableLabel}
+            </Text>
+          )}
+        </View>
+        <Icon
+          icon={ChevronRight}
+          size={22}
+          color={disabled ? color.ink3 : color.action}
+        />
       </View>
-      <Icon
-        icon={ChevronRight}
-        size={22}
-        color={disabled ? color.ink3 : color.action}
-      />
     </Pressable>
   );
 }
@@ -614,13 +657,7 @@ export function SpaceCardsSkeleton({
   /** Only shown after the pass catalog confirms which offers are on sale. */
   readonly offerCatalog?: CustomerPassCatalog;
 }) {
-  const { isWide, availableWidth, fontScale } = useViewport();
-  const contentWidth = Math.min(
-    Math.max(0, availableWidth - 2 * (isWide ? wideGutter : space.gutter)),
-    contentColumnWidth.wide
-  );
-  const sideBySide =
-    isWide && (contentWidth - space.lg) / (2 * fontScale) >= 300;
+  const { availableWidth, fontScale, sideBySide } = useSpaceLayout();
   const offersSideBySide =
     availableWidth >= 2 * 286 * fontScale + 2 * wideGutter + space.md;
   return (
@@ -748,15 +785,22 @@ function DateSkeleton() {
 }
 
 function ProductSkeleton() {
+  const { stacked, artHeight } = useSpaceLayout();
   return (
-    <View style={styles.productCard} aria-hidden>
-      <Skeleton width={76} height={76} radius={radius.tile} />
-      <View style={styles.skeletonCopy}>
-        <Skeleton width="62%" height={17} />
-        <Skeleton width="84%" height={13} />
-        <Skeleton width="68%" height={15} />
+    <View style={[styles.productCard, stacked && styles.stacked]} aria-hidden>
+      <Skeleton
+        width={stacked ? "100%" : 78}
+        height={artHeight}
+        radius={radius.tile}
+      />
+      <View style={[styles.details, stacked && styles.stackedDetails]}>
+        <View style={styles.skeletonCopy}>
+          <Skeleton width="62%" height={17} />
+          <Skeleton width="84%" height={13} />
+          <Skeleton width="68%" height={15} />
+        </View>
+        <Skeleton width={18} height={18} radius={9} />
       </View>
-      <Skeleton width={18} height={18} radius={9} />
     </View>
   );
 }
@@ -817,11 +861,25 @@ const styles = StyleSheet.create({
   productDisabled: { opacity: 0.55 },
   soldOutText: { color: color.dangerInk },
   productPressed: { backgroundColor: color.pressed },
+  stacked: { flexDirection: "column" },
+  banner: { width: "100%" },
+  details: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    flexDirection: "row",
+    gap: space.md,
+  },
+  stackedDetails: {
+    flex: 0,
+    width: "100%",
+    paddingHorizontal: space.sm,
+    paddingBottom: space.sm,
+  },
   artwork: {
     alignItems: "center",
     backgroundColor: color.illustrationTint,
     borderRadius: radius.tile,
-    height: 78,
     justifyContent: "center",
     overflow: "hidden",
     width: 78,

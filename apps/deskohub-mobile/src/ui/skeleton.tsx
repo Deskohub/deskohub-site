@@ -10,6 +10,7 @@ import {
   type DimensionValue,
   Platform,
   type StyleProp,
+  StyleSheet,
   View,
   type ViewStyle,
 } from "react-native";
@@ -60,7 +61,7 @@ export function Skeleton({
   radius: cornerRadius = space.sm,
 }: {
   readonly width: DimensionValue;
-  readonly height: number;
+  readonly height: DimensionValue;
   readonly radius?: number;
 }) {
   const shared = useContext(PulseContext);
@@ -80,6 +81,36 @@ export function Skeleton({
     />
   );
 }
+
+/** Reserve the exact wrapped height of localized content. Controls used for sizing must be disabled. */
+export function SkeletonSlot({
+  children,
+  width = "100%",
+  radius: cornerRadius,
+}: {
+  readonly children: ReactNode;
+  readonly width?: DimensionValue;
+  readonly radius?: number;
+}) {
+  return (
+    <View
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+    >
+      <View style={slotStyles.measure}>{children}</View>
+      <View style={[StyleSheet.absoluteFill, slotStyles.overlay]}>
+        <Skeleton width={width} height="100%" radius={cornerRadius} />
+      </View>
+    </View>
+  );
+}
+
+const slotStyles = StyleSheet.create({
+  measure: { opacity: 0 },
+  overlay: { alignItems: "center" },
+});
 
 /** A list row still loading: an icon tile and one or two lines of text. */
 export function SkeletonRow({
