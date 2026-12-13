@@ -11,7 +11,14 @@ import {
   reservationHistoryAtom,
   savedReservationsAtom,
 } from "../account/reservations/reservations-list-state";
-import { bookingOfferingsAtom } from "../booking/data/booking-queries";
+import {
+  bookingAvailabilityAtom,
+  bookingOfferingsAtom,
+} from "../booking/data/booking-queries";
+import { bookingClockAtom } from "../booking/family/booking-clock";
+import { coworkDayQuery } from "../booking/selection/cowork-selection";
+import { addDays, pragueToday } from "../booking/selection/prague-date";
+import { fakeBooking } from "../booking/testing/fake-booking-api";
 import { accountStorageKey } from "../customer-api/account-scoped-storage";
 import { accountAtom } from "../customer-api/customer-data-runtime";
 import {
@@ -29,7 +36,17 @@ import { m } from "../i18n/messages";
 import { expoRouterStandIn } from "../testing/expo-router-stand-in";
 import { findAll, hostTree, textOf } from "../ui/testing/element-tree";
 
-mock.module("expo-router", () => expoRouterStandIn());
+const push = mock((_href: unknown) => undefined);
+let params: Record<string, string> = {};
+mock.module("expo-router", () =>
+  expoRouterStandIn({
+    useLocalSearchParams: () => params,
+    useRouter: () => ({ push }),
+  })
+);
+const { SpaceChooserScreen, TodaySpaces } = await import(
+  "../booking/family/space-chooser-screen"
+);
 const { ToastProvider } = await import("../ui/toast");
 const { TodayScreen } = await import("./today-screen");
 
@@ -188,6 +205,70 @@ test("Today reserves the visit and booking actions while account data loads", ()
       expect(findAll(placeholder, "Animated.View").length).toBeGreaterThan(0);
       expect(findAll(placeholder, "Pressable")).toHaveLength(0);
     }
+  } finally {
+    registry.dispose();
+  }
+});
+
+test("Find space forwards each incoming date to the desk, including a replacement date", async () => {
+  const { registry } = makeFakeCustomerData("linked");
+  const today = pragueToday(registry.get(bookingClockAtom));
+  const release = registry.mount(accountAtom);
+  try {
+    await settle(registry, accountAtom);
+    await settle(registry, bookingOfferingsAtom("en-US"));
+    for (const date of [addDays(today, 2), addDays(today, 4)]) {
+      params = { date };
+      const links = findAll(
+        renderScreen(registry, <SpaceChooserScreen />),
+        "Pressable"
+      );
+      const desk = links.find(
+        ({ props }) =>
+          props.role === "link" &&
+          String(props.accessibilityLabel).startsWith("Open Space,")
+      );
+      if (typeof desk?.props.onPress !== "function")
+        throw new Error("Missing desk action");
+      desk.props.onPress();
+      expect(push).toHaveBeenLastCalledWith(
+        `/book/cowork?date=${date}&tier=open-space`
+      );
+    }
+  } finally {
+    params = {};
+    release();
+    registry.dispose();
+  }
+});
+
+test("Today's pending desk reserves the sold-out label without announcing it", async () => {
+  const workspace = FakeWorkspace.forKind("linked");
+  const { registry } = makeFakeCustomerData("linked", workspace);
+  const today = pragueToday(registry.get(bookingClockAtom));
+  fakeBooking(workspace).unavailableTiers.set(today, ["reserved-desk"]);
+  const availability = bookingAvailabilityAtom({
+    query: coworkDayQuery({ tier: "reserved-desk", stay: "day" })(today),
+  });
+  const desk = () =>
+    findAll(
+      renderScreen(registry, <TodaySpaces today={today} />),
+      "Pressable"
+    ).find(({ props }) =>
+      String(props.accessibilityLabel).startsWith("Reserved Desk,")
+    );
+  try {
+    await settle(registry, bookingOfferingsAtom("en-US"));
+    const pending = desk();
+    expect(findAll(pending, "Animated.View")).toHaveLength(1);
+    expect(pending?.props.accessibilityLabel).not.toContain("Fully booked");
+    await settle(registry, availability);
+    const loaded = desk();
+    expect(loaded?.props.accessibilityLabel).toContain("Fully booked");
+    expect(findAll(loaded, "Animated.View")).toHaveLength(0);
+    expect(findAll(pending, "Text").map(textOf)).toEqual(
+      findAll(loaded, "Text").map(textOf)
+    );
   } finally {
     registry.dispose();
   }

@@ -968,14 +968,12 @@ function PlanVisit({ title }: { readonly title: string }) {
   const [chosen, select] = useState<PragueDate>();
   const dates = AsyncResult.isSuccess(catalog)
     ? spaceDates(
+        today,
         spaceCards(catalog.value.offerings),
         AsyncResult.isSuccess(team) ? team.value : undefined
       )
     : undefined;
-  const date =
-    chosen && chosen >= today && includesDay(dates, chosen)
-      ? chosen
-      : undefined;
+  const date = chosen && includesDay(dates, chosen) ? chosen : undefined;
   return (
     <Card>
       <View style={styles.compactPrompt}>

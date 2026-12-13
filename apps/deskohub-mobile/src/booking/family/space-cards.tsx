@@ -23,7 +23,7 @@ import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
 import { Icon } from "../../ui/icon";
 import { SectionHeader } from "../../ui/list";
-import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
+import { Skeleton, SkeletonGroup, SkeletonSlot } from "../../ui/skeleton";
 import { Text } from "../../ui/text";
 import { color, radius, shadow, space, touchTarget } from "../../ui/tokens";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
@@ -51,10 +51,11 @@ const availableOn = (range: CustomerBookableDates, date: string) =>
   range.earliest <= date && date <= range.latest;
 
 const dateChoice = (
+  today: PragueDate,
   ranges: ReadonlyArray<CustomerBookableDates>
 ): DateChoice | undefined => {
   if (ranges.length === 0) return undefined;
-  const earliest = ranges.reduce(
+  const firstDay = ranges.reduce(
     (first, { earliest: date }) => (date < first ? date : first),
     ranges[0]?.earliest ?? ""
   );
@@ -62,6 +63,8 @@ const dateChoice = (
     (last, { latest: date }) => (date > last ? date : last),
     ranges[0]?.latest ?? ""
   );
+  const earliest = firstDay < today ? today : firstDay;
+  if (earliest > latest) return undefined;
   const unavailable = new Set<string>();
   for (
     let date: PragueDate = earliest;
@@ -108,10 +111,11 @@ function useSpaceLayout() {
 }
 
 export function spaceDates(
+  today: PragueDate,
   cards: ReadonlyArray<SpaceCard>,
   teamTable?: CustomerTeamTableOfferings
 ) {
-  return dateChoice([
+  return dateChoice(today, [
     ...cards.map(({ dates }) => dates),
     ...(teamTable ? [teamTable.bookableDates] : []),
   ]);
@@ -178,7 +182,7 @@ export function SpaceCards({
 }) {
   const layout = useSpaceLayout();
   const [open, setOpen] = useState<boolean>();
-  const dates = spaceDates(cards, teamTable);
+  const dates = spaceDates(today, cards, teamTable);
   const calendarOpen =
     !!onDateChange && dates !== undefined && (open ?? layout.expanded);
   const split = calendarOpen && layout.expanded;
@@ -453,19 +457,15 @@ function CoworkProductCardAvailability({
   );
   const availability = AsyncResult.isSuccess(result) ? result.value : undefined;
   const soldOut = spaceCardIsSoldOut(card, date, availability);
-  const soldOutLabel = soldOut
-    ? m.booking_cowork_tier_full(
-        { date: formatShortPragueDate(date, locale) },
-        { locale }
-      )
-    : undefined;
+  const settled = soldOut ? "full" : "description";
+  const summaryMode = AsyncResult.isInitial(result) ? "pending" : settled;
   return (
     <ProductCard
       card={card}
       date={date}
       locale={locale}
       onPress={onPress}
-      soldOutLabel={soldOutLabel}
+      summaryMode={summaryMode}
     />
   );
 }
@@ -475,13 +475,13 @@ function ProductCard({
   date,
   locale,
   onPress,
-  soldOutLabel,
+  summaryMode,
 }: {
   readonly card: SpaceCard;
   readonly date: PragueDate;
   readonly locale: AppLocale;
   readonly onPress: () => void;
-  readonly soldOutLabel?: string;
+  readonly summaryMode?: "pending" | "full" | "description";
 }) {
   const enabled = spaceCardIncludesDate(card, date);
   const name = card.name;
@@ -502,13 +502,52 @@ function ProductCard({
     advertisedPriceOn(card.offering, date).price,
     locale
   );
+  const soldOutLabel =
+    summaryMode &&
+    m.booking_cowork_tier_full(
+      { date: formatShortPragueDate(date, locale) },
+      { locale }
+    );
+  const detail = !!description && (
+    <Text variant="bodySmall" tone="muted" style={styles.productDescription}>
+      {description}
+    </Text>
+  );
+  // Both labels contribute their wrapped height. The longer one sets the row height even before availability arrives.
+  const summary = summaryMode ? (
+    <View style={styles.summary}>
+      <View
+        style={[
+          styles.summaryLabel,
+          summaryMode !== "description" && styles.measure,
+        ]}
+        aria-hidden={summaryMode !== "description"}
+      >
+        {detail}
+      </View>
+      <View
+        style={[
+          styles.summaryLabel,
+          styles.summaryOverlay,
+          summaryMode !== "full" && styles.measure,
+        ]}
+        aria-hidden={summaryMode !== "full"}
+      >
+        <Text variant="caption" style={styles.soldOutText}>
+          {soldOutLabel}
+        </Text>
+      </View>
+    </View>
+  ) : (
+    detail
+  );
   const label = [
     name,
     description,
     amount,
     unitText(card, locale),
     !enabled ? m.booking_browse_product_unavailable({}, { locale }) : undefined,
-    soldOutLabel,
+    summaryMode === "full" ? soldOutLabel : undefined,
   ]
     .filter(Boolean)
     .join(", ");
@@ -530,14 +569,10 @@ function ProductCard({
         <Text variant="title" style={styles.productName}>
           {name}
         </Text>
-        {!!description && (
-          <Text
-            variant="bodySmall"
-            tone="muted"
-            style={styles.productDescription}
-          >
-            {description}
-          </Text>
+        {summaryMode === "pending" ? (
+          <SkeletonSlot width="70%">{summary}</SkeletonSlot>
+        ) : (
+          summary
         )}
         <View style={styles.priceLine}>
           <Text variant="bodyStrong" numeric style={styles.priceAmount}>
@@ -550,11 +585,6 @@ function ProductCard({
         {!enabled && (
           <Text variant="caption" tone="muted">
             {m.booking_browse_product_unavailable({}, { locale })}
-          </Text>
-        )}
-        {enabled && soldOutLabel !== undefined && (
-          <Text variant="caption" style={styles.soldOutText}>
-            {soldOutLabel}
           </Text>
         )}
       </View>
@@ -891,6 +921,10 @@ const styles = StyleSheet.create({
     ...shadow.group,
   },
   productDisabled: { opacity: 0.55 },
+  summary: { flexDirection: "row", alignItems: "center" },
+  summaryLabel: { width: "100%", flexShrink: 0 },
+  summaryOverlay: { marginStart: "-100%" },
+  measure: { opacity: 0 },
   soldOutText: { color: color.dangerInk },
   productPressed: { backgroundColor: color.pressed },
   artwork: {

@@ -18,9 +18,11 @@ import {
 import type { PragueDate } from "../selection/prague-date";
 import { czk, sampleOfferings } from "../testing/sample-booking-catalog";
 import {
+  includesDay,
   PassOfferSkeletonContent,
   SpaceCards,
   SpaceCardsSkeleton,
+  spaceDates,
 } from "./space-cards";
 import {
   type SpaceCard,
@@ -83,6 +85,16 @@ const render = (
   );
 
 describe("Find space cards", () => {
+  test("a stale catalog cannot offer yesterday after Prague midnight", () => {
+    const next = "2026-11-11" as PragueDate;
+    const dates = spaceDates(next, cards, teamTable);
+    expect(dates?.earliest).toBe(next);
+    expect(includesDay(dates, today)).toBe(false);
+    expect(includesDay(dates, next)).toBe(true);
+    expect(
+      spaceDates("2027-05-11" as PragueDate, [], teamTable)
+    ).toBeUndefined();
+  });
   test.each([
     [884, 1032, 1, 78],
     [884, 480, 1, 78],

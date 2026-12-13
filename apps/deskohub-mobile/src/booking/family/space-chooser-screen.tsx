@@ -84,8 +84,7 @@ export function SpaceChooserScreen() {
               : undefined;
             const date =
               chosenDate &&
-              chosenDate >= today &&
-              includesDay(spaceDates(cards, team), chosenDate)
+              includesDay(spaceDates(today, cards, team), chosenDate)
                 ? chosenDate
                 : today;
             return (
