@@ -128,6 +128,7 @@ import {
   type CoworkTierCard,
   CoworkTierCards,
   tierArtwork,
+  tierDescription,
 } from "./cowork-tier-cards";
 import { RestartNotice } from "./restart-notice";
 import { selectionBar } from "./selection-bar";
@@ -615,10 +616,7 @@ function CoworkSelection({
           entryPrice: m.booking_pass_one_entry({}, { locale }),
         }),
 
-      description:
-        offering.tier === "open-space"
-          ? m.booking_cowork_open_space_description({}, { locale })
-          : (offering.summary ?? offering.usage),
+      description: tierDescription(offering, locale),
       artwork: tierArtwork(
         offering.tier,
         offering.tier === model.draft.tier &&
