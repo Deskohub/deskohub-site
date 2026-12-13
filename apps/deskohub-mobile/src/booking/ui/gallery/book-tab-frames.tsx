@@ -3,7 +3,7 @@ import type {
   CustomerReservationFamily,
 } from "@deskohub/workspace-customer-api";
 import { Option } from "effect";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { CustomerViewError } from "../../../customer-api/customer-view-error";
 import { useAppLocale } from "../../../i18n/locale-context";
 import { m } from "../../../i18n/messages";
@@ -14,6 +14,7 @@ import type { BookingRead } from "../../family/booking-family-view";
 import { BookingReadView } from "../../family/booking-read-view";
 import { SpaceCards, SpaceCardsSkeleton } from "../../family/space-cards";
 import { spaceCards } from "../../family/space-chooser";
+import type { PragueDate } from "../../selection/prague-date";
 import { sampleOfferings } from "../../testing/sample-booking-catalog";
 import type { BoardFrame } from "./board-frames";
 
@@ -24,8 +25,14 @@ function BookTab({ read }: { readonly read: BookingRead<ReactNode> }) {
   const locale = useAppLocale();
   return (
     <ScrollScreen
+      overlap={false}
+      contentWidth="wide"
       masthead={
-        <Masthead title={m.navigation_reserve({}, { locale })} branded />
+        <Masthead
+          contentWidth="wide"
+          title={m.navigation_reserve({}, { locale })}
+          branded
+        />
       }
     >
       <BookingReadView
@@ -53,6 +60,7 @@ function CardsWithout({
 }) {
   const locale = useAppLocale();
   const sample = useSample();
+  const [date, setDate] = useState<PragueDate>("2026-11-10");
   const offerings = sampleOfferings(locale, "2026-11-10")
     .offerings.filter(({ family }) => !off.includes(family))
     .map(
@@ -78,8 +86,8 @@ function CardsWithout({
             cards={spaceCards(offerings)}
             locale={locale}
             today="2026-11-10"
-            date="2026-11-10"
-            onDateChange={ignore}
+            date={date}
+            onDateChange={setDate}
             onOpen={ignore}
             readCoworkAvailability={false}
           />
