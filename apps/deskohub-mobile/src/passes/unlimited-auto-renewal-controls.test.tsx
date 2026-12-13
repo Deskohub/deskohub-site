@@ -81,7 +81,7 @@ const { ToastProvider } = await import("../ui/toast");
 const { UnlimitedAutoRenewalControls } = await import(
   "./unlimited-auto-renewal-controls"
 );
-const { PassesScreen, GiftPurchaseCard } = await import("./passes-screen");
+const { PassesScreen } = await import("./passes-screen");
 const { PassPurchaseStatusScreen } = await import(
   "./purchase/status/pass-purchase-status-screen"
 );
@@ -365,7 +365,19 @@ test.each([
 ] as const)(
   "gift delivery %s is separate from claim status and opens the buyer order",
   async (invitation, label) => {
-    const { registry } = makeFakeCustomerData("linked");
+    const { registry, workspace } = makeFakeCustomerData("linked");
+    workspace.passList = {
+      held: [],
+      boughtForOthers: [
+        {
+          passId,
+          product: { kind: "entry-pack", tier: "open-space", size: 5 },
+          invitation,
+          claimed: false,
+          canResend: invitation === "failed",
+        },
+      ],
+    };
     push.mockClear();
     const locale = "en-US";
     try {
@@ -373,20 +385,19 @@ test.each([
         <AppLocaleProvider locale={locale}>
           <RegistryContext.Provider value={registry}>
             <ToastProvider>
-              <GiftPurchaseCard
-                gift={{
-                  passId,
-                  product: { kind: "entry-pack", tier: "open-space", size: 5 },
-                  invitation,
-                  claimed: false,
-                  canResend: invitation === "failed",
-                }}
-              />
+              <PassesScreen />
             </ToastProvider>
           </RegistryContext.Provider>
         </AppLocaleProvider>
       );
-      expect(container().textContent).toContain(label({}, { locale }));
+      await act(async () => {
+        await Effect.runPromise(
+          eventually(
+            () =>
+              container().textContent?.includes(label({}, { locale })) === true
+          )
+        );
+      });
       expect(container().textContent).toContain(
         m.passes_unclaimed({}, { locale })
       );
@@ -399,6 +410,7 @@ test.each([
         params: { orderId: passId },
       });
     } finally {
+      await render(null);
       registry.dispose();
     }
   }

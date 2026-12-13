@@ -23,6 +23,7 @@ import {
   CustomerMarketingPreferencesRejected,
   type CustomerOrderStatus,
   CustomerPassesUnavailable,
+  type CustomerPassList,
   type CustomerPassPurchaseStatus,
   type CustomerPaymentPage,
   CustomerPaymentPageClosed,
@@ -232,6 +233,7 @@ export class FakeWorkspace {
   withdrawalQuoteDelay: Promise<void> | undefined;
   /** Awaited before a withdrawal is recorded, as a slow response. */
   withdrawalDelay: Promise<void> | undefined;
+  passList: CustomerPassList | undefined;
   passPurchaseStatus: CustomerPassPurchaseStatus | undefined;
   /** Synthetic renewal state for app subscription controls. */
   autoRenewals: CustomerUnlimitedAutoRenewals = {
@@ -1089,7 +1091,11 @@ const serverLayer = (workspace: FakeWorkspace) => {
     (handlers) =>
       handlers
         .handle("listPassOffers", passesUnavailable)
-        .handle("listPasses", passesUnavailable)
+        .handle("listPasses", () =>
+          workspace.passList
+            ? Effect.succeed(workspace.passList)
+            : passesUnavailable()
+        )
         .handle("getPassBookingOptions", passesUnavailable)
         .handle("getUnlimitedAccess", passesUnavailable)
         .handle("getReservationPassFunding", passesUnavailable)

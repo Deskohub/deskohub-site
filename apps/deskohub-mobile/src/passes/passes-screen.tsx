@@ -33,6 +33,13 @@ import {
 import { bookWithEntryPackHref, unlimitedAccessHref } from "./pass-routes";
 import { UnlimitedAutoRenewalControls } from "./unlimited-auto-renewal-controls";
 
+const GiftSection: WithRequiredChildren<
+  typeof Fragment,
+  [heading: ReactElement, cards: ReactElement]
+> = Fragment;
+
+const GiftCards: WithRequiredChildren<typeof View, ReactElement[]> = View;
+
 const GiftDetails: WithRequiredChildren<
   typeof View,
   [
@@ -145,7 +152,7 @@ export function PassesScreen() {
                 )}
               </View>
               {list.boughtForOthers.length > 0 && (
-                <>
+                <GiftSection>
                   <SectionHeader
                     title={m.passes_bought_others({}, { locale })}
                     description={m.passes_bought_others_description(
@@ -153,12 +160,12 @@ export function PassesScreen() {
                       { locale }
                     )}
                   />
-                  <View style={styles.cards}>
+                  <GiftCards style={styles.cards}>
                     {list.boughtForOthers.map((gift) => (
                       <GiftPurchaseCard key={gift.passId} gift={gift} />
                     ))}
-                  </View>
-                </>
+                  </GiftCards>
+                </GiftSection>
               )}
               {AsyncResult.isSuccess(catalog) && (
                 <PassOfferCards
