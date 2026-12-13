@@ -4,12 +4,16 @@ import type {
   CustomerPassCatalog,
   CustomerTeamTableOfferings,
 } from "@deskohub/workspace-customer-api";
+import { act, type ReactNode } from "react";
 import { m } from "../../i18n/messages";
 import { formatMoney } from "../../i18n/money-format";
+import { clientRoot } from "../../testing/client-root";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
+import { BottomSheet } from "../../ui/bottom-sheet";
 import { Skeleton } from "../../ui/skeleton";
 import {
   elementTree,
+  find,
   findAll,
   flatStyle,
   hostTree,
@@ -18,8 +22,10 @@ import {
 import type { PragueDate } from "../selection/prague-date";
 import { czk, sampleOfferings } from "../testing/sample-booking-catalog";
 import {
+  CalendarPicker,
   includesDay,
   PassOfferSkeletonContent,
+  SpaceCalendar,
   SpaceCards,
   SpaceCardsSkeleton,
   spaceDates,
@@ -85,6 +91,44 @@ const render = (
   );
 
 describe("Find space cards", () => {
+  const root = clientRoot();
+
+  test("the calendar sheet commits only a picked day and closes after selection", async () => {
+    const dates = spaceDates(today, cards);
+    if (!dates) throw new Error("Missing sample dates");
+    const onDateChange = mock((_date: PragueDate) => undefined);
+    let tree: ReactNode = null;
+    const Probe = () => {
+      tree = CalendarPicker({
+        locale,
+        dates,
+        today,
+        date: today,
+        onDateChange,
+      });
+      return null;
+    };
+    await root.render(<Probe />);
+    const sheet = () => find(tree, BottomSheet)?.props;
+    const open = async () => {
+      const press = find(tree, "Pressable")?.props.onPress;
+      if (typeof press !== "function")
+        throw new Error("Missing calendar action");
+      await act(async () => press());
+      expect(sheet()?.visible).toBe(true);
+    };
+    expect(sheet()?.visible).toBe(false);
+    await open();
+    await act(async () => sheet()?.onDismiss());
+    expect(sheet()?.visible).toBe(false);
+    expect(onDateChange).not.toHaveBeenCalled();
+    await open();
+    const day = "2026-11-15" as PragueDate;
+    await act(async () => find(tree, SpaceCalendar)?.props.onDateChange(day));
+    expect(onDateChange.mock.calls).toEqual([[day]]);
+    expect(sheet()?.visible).toBe(false);
+  });
+
   test("a stale catalog cannot offer yesterday after Prague midnight", () => {
     const next = "2026-11-11" as PragueDate;
     const dates = spaceDates(next, cards, teamTable);
@@ -154,6 +198,17 @@ describe("Find space cards", () => {
       ({ props }) => props.role === "radiogroup"
     );
     expect(dateChoices).toHaveLength(1);
+    expect(
+      findAll(dateChoices[0], "Pressable").map(({ props }) => props.role)
+    ).toEqual(["radio", "radio"]);
+    expect(
+      findAll(tree, "Pressable").some(
+        ({ props }) =>
+          props.role === "button" &&
+          props.accessibilityLabel ===
+            m.booking_browse_more_dates({}, { locale })
+      )
+    ).toBe(true);
     expect(links).toHaveLength(4);
     const labels = links.map(({ props }) => props.accessibilityLabel);
     for (const [index, card] of cards.entries())

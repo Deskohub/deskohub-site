@@ -242,7 +242,7 @@ test.each([
     const server = startRoutes({
       WORKSPACE_SERVICE_ROLE: role,
       K_REVISION: cloudRunRevision,
-      DATABASE_URL: role === "api" ? pooledUrl : undefined,
+      DATABASE_URL: pooledUrl,
     });
     try {
       expect((await server.handler(probeRequest())).status).toBe(503);
@@ -351,3 +351,100 @@ test("development accepts only authenticated ordinary RPC requests", async () =>
     await server.dispose();
   }
 });
+
+for (const [role, service, path, method] of [
+  [
+    "tasks-worker",
+    "workspace-tasks-preview",
+    "/api/queues/workspace/fio-account-poll",
+    "POST",
+  ],
+  [
+    "scheduler-worker",
+    "workspace-scheduler-preview",
+    "/api/cron/workspace/auth-cleanup",
+    "GET",
+  ],
+] as const) {
+  test(`${role} distinguishes manual from nightly workers without generation metadata`, async () => {
+    for (const [name, status] of [
+      [service, 503],
+      [undefined, 503],
+      [service.replace("-preview", "-nightly"), 200],
+    ] as const) {
+      const server = startRoutes({
+        WORKSPACE_SERVICE_ROLE: role,
+        K_SERVICE: name,
+        WORKSPACE_PREVIEW_DEPLOYMENT_ID: undefined,
+        WORKSPACE_PREVIEW_COMMIT_SHA: undefined,
+        K_REVISION: `${name}-nightly`,
+      });
+      try {
+        expect(
+          (await server.handler(new Request("http://localhost/healthz"))).status
+        ).toBe(status);
+        expect(
+          (
+            await server.handler(
+              new Request(`http://localhost${path}`, { method })
+            )
+          ).status
+        ).toBe(status === 200 ? 401 : 404);
+      } finally {
+        await server.dispose();
+      }
+    }
+  });
+
+  test.each([
+    undefined,
+    "postgresql://ep-stale.eu.aws.neon.tech/workspace",
+    `${directUrl}?host=ep-stale.eu.aws.neon.tech`,
+  ])(
+    `${role} cannot serve a preview with a missing or mismatched database`,
+    async (database) => {
+      const server = startRoutes({
+        WORKSPACE_SERVICE_ROLE: role,
+        K_REVISION: `${service}-${workerTag}`,
+        DATABASE_URL: database,
+      });
+      try {
+        expect((await server.handler(probeRequest(generation))).status).toBe(
+          503
+        );
+        expect(
+          (await server.handler(new Request("http://localhost/healthz"))).status
+        ).toBe(503);
+        expect(
+          (
+            await server.handler(
+              new Request(`http://localhost${path}`, { method })
+            )
+          ).status
+        ).toBe(404);
+      } finally {
+        await server.dispose();
+      }
+    }
+  );
+
+  test(`${role} mounts authenticated work for the matching direct database URL`, async () => {
+    const server = startRoutes({
+      WORKSPACE_SERVICE_ROLE: role,
+      K_REVISION: `${service}-${workerTag}`,
+      DATABASE_URL: directUrl,
+    });
+    try {
+      expect((await server.handler(probeRequest(generation))).status).toBe(200);
+      expect(
+        (
+          await server.handler(
+            new Request(`http://localhost${path}`, { method })
+          )
+        ).status
+      ).toBe(401);
+    } finally {
+      await server.dispose();
+    }
+  });
+}
