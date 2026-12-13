@@ -1,31 +1,12 @@
 import { formatDisjunctiveList } from "@deskohub/i18n";
 import { ArrowRight } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { getTableBaseAmount } from "@/features/checkout/table-product-catalog";
 import { type Locale, m } from "@/features/i18n";
 import { getReservationStartPath } from "@/features/reservation/routes";
+import teamTableArtwork from "@/features/team-table/assets/team-table.png";
 import { formatMoney, type Money } from "@/shared/money/money";
-
-function PhysicalTableIcon({ className }: { readonly className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth={1.65}
-      viewBox="0 0 24 24"
-    >
-      <rect x="2" y="7" width="20" height="3.5" rx="1" />
-      <path d="M4 10.5V19" />
-      <path d="M20 10.5V19" />
-      <path d="M7.5 10.5V16" />
-      <path d="M16.5 10.5V16" />
-    </svg>
-  );
-}
 
 function ChairIcon({ className }: { readonly className?: string }) {
   return (
@@ -103,8 +84,14 @@ export function CoworkTeamTableCta({
       data-cowork-team-table-cta=""
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-2xl border border-sunset-yellow/55 bg-sunset-yellow/15 px-4 py-3 text-navy-blue"
     >
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <PhysicalTableIcon className="size-8 shrink-0 text-burned-orange sm:size-9" />
+      <div className="flex min-w-0 flex-auto basis-52 items-center gap-3">
+        <Image
+          alt=""
+          src={teamTableArtwork}
+          width={80}
+          height={60}
+          className="h-auto w-14 shrink-0 sm:w-20"
+        />
         <div className="min-w-0">
           <p className="text-sm font-semibold leading-tight text-navy-blue">
             {m.coworkTeamTableCtaHeading({}, { locale })}

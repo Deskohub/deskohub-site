@@ -74,12 +74,11 @@ describe("CoworkTeamTableCta", () => {
     expect(html).toContain('href="/en-US/reservation/table?date=2026-12-01"');
     expect(html).toContain(copy.action);
     expect(html).not.toContain("<label");
-    expect(html).toContain('<rect x="2" y="7" width="20" height="3.5" rx="1"');
     expect(html).toContain('<path d="M6 2l1.5 11"');
     expect(html).toContain('<path d="M7.5 13v10"');
     expect(html).toContain('<path d="M17 13v10"');
     expect(html).toContain('<path d="M7.5 18h9.5"');
-    expect(html).toContain('stroke-width="1.65"');
+    expect(html).toContain("team-table.png");
     expect(html).toContain('stroke-width="2"');
     expect(html).toContain(
       "mr-1 inline-block size-3.5 align-baseline text-burned-orange sm:size-3.75"
@@ -90,7 +89,7 @@ describe("CoworkTeamTableCta", () => {
     expect(html).toContain(
       "flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs font-medium leading-tight text-navy-blue/75"
     );
-    expect(html).toContain("size-8 shrink-0 text-burned-orange sm:size-9");
+    expect(html).toContain("h-auto w-14 shrink-0 sm:w-20");
   });
 
   test("labels 1-seat, 3-seat, and Czech seat lists and omits the date query param", () => {

@@ -15,7 +15,12 @@ const drawing = (props: Parameters<typeof SpaceIllustration>[0]) => {
 
 describe("SpaceIllustration", () => {
   test("shows the whole drawing on a half-width card", () => {
-    for (const family of ["office", "meeting-room", "cowork"] as const) {
+    for (const family of [
+      "office",
+      "meeting-room",
+      "cowork",
+      "table",
+    ] as const) {
       expect(drawing({ family, height: 104, span: "half" })).toMatchObject({
         height: "100%",
         width: "100%",

@@ -27,11 +27,15 @@ interface SpaceDrawing {
 /** An enlarged drawing's height, relative to its box (owner, 2026-11-15). */
 const enlargement = 1.4;
 
-/**
- * The owner's drawing of each space: the cowork desk the website shows, and
- * the meeting room and the office drawn in its style.
- */
-const spaceDrawings: Record<CustomerReservationFamily, SpaceDrawing> = {
+export const spaceDrawings: Record<
+  CustomerReservationFamily | "table",
+  SpaceDrawing
+> = {
+  table: {
+    source: require("../../../assets/images/booking/team-table.webp"),
+    aspectRatio: 640 / 480,
+    fullWidth: { kind: "whole" },
+  },
   cowork: {
     source: require("../../../assets/images/booking/reserved-desk.webp"),
     aspectRatio: 630 / 477,
@@ -69,7 +73,7 @@ export function SpaceIllustration({
   height,
   span,
 }: {
-  readonly family: CustomerReservationFamily;
+  readonly family: CustomerReservationFamily | "table";
   readonly height: number;
   readonly span: "half" | "full";
 }) {
