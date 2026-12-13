@@ -19,6 +19,11 @@ export const previewServices = {
 } as const;
 
 export type PreviewRole = keyof typeof previewServices;
+export const nightlyWorkerServices = {
+  "tasks-worker": "workspace-tasks-nightly",
+  "scheduler-worker": "workspace-scheduler-nightly",
+} as const;
+
 export const previewServiceOrigin = (role: PreviewRole) =>
   `https://${previewServices[role]}-${previewProjectNumber}.${previewRegion}.run.app`;
 

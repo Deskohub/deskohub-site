@@ -138,7 +138,7 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       previewRuntimeGeneration(target.binding),
       target.neonBranch,
       target.image,
-      target.databaseVersion,
+      { databaseVersion: target.databaseVersion, databaseRoles: previewRoles },
       target.signingVersion,
       target.workerBaseOrigin,
       target.publicOrigin,
@@ -254,6 +254,11 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
   { name: "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID", value: "fixture-ek1" },
   { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "preview" },
   { name: "WORKSPACE_SERVICE_ROLE", value: role },
+  secretEnvironment(
+    "DATABASE_URL",
+    previewDatabaseSecret,
+    target.databaseVersion
+  ),
   { name: "WORKSPACE_PREVIEW_COMMIT_SHA", value: target.binding.commitSha },
   {
     name: "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
@@ -327,11 +332,6 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
               ),
             ]
           : []),
-        secretEnvironment(
-          "DATABASE_URL",
-          previewDatabaseSecret,
-          target.databaseVersion
-        ),
         secretEnvironment(
           "BETTER_AUTH_SECRETS",
           previewSigningSecret,

@@ -2,6 +2,7 @@ import { isMatchingSecret } from "@deskohub/secret-comparison";
 import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
+  nightlyWorkerServices,
   PreviewNeonBranchId,
   type PreviewRole,
   PreviewRuntimeBinding,
@@ -92,22 +93,12 @@ const previewProof = (role: PreviewRole) =>
       return undefined;
     }
 
-    if (role === "api") {
-      const databaseUrl = yield* Config.Redacted("DATABASE_URL");
-      const connectionString = Redacted.value(databaseUrl);
-      const url = URL.parse(connectionString);
-      // The Postgres driver lets query parameters override the URL endpoint.
-      if (
-        !url ||
-        (url.port !== "" && url.port !== "5432") ||
-        url.searchParams.has("host") ||
-        url.searchParams.has("port") ||
-        url.searchParams.has("dbname") ||
-        url.searchParams.has("options") ||
-        previewDatabaseEndpoint(connectionString) !== binding.databaseEndpoint
-      ) {
-        return undefined;
-      }
+    const databaseUrl = yield* Config.Redacted("DATABASE_URL");
+    if (
+      previewDatabaseEndpoint(Redacted.value(databaseUrl)) !==
+      binding.databaseEndpoint
+    ) {
+      return undefined;
     }
 
     return {
@@ -161,6 +152,27 @@ export const workspaceRoutes = <E, R>(
       const stage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
         Config.withDefault("")
       );
+      const proof =
+        stage === "preview" && role !== "webhooks"
+          ? yield* previewProof(role)
+          : undefined;
+      // Nightly workers share the preview stage but use a separate leased database.
+      if (
+        stage === "preview" &&
+        !proof &&
+        (role === "tasks-worker" || role === "scheduler-worker")
+      ) {
+        const service = yield* Config.String("K_SERVICE").pipe(
+          Config.withDefault("")
+        );
+        if (service !== nightlyWorkerServices[role]) {
+          return Layer.mergeAll(
+            HttpRouter.add("GET", "/healthz", unavailable),
+            HttpRouter.add("GET", "/health", unavailable),
+            HttpRouter.add("GET", probePath, unavailable)
+          );
+        }
+      }
       const health = HttpServerResponse.text("ok");
       const healthRoutes = Layer.mergeAll(
         role === "tasks-worker"
@@ -207,7 +219,6 @@ export const workspaceRoutes = <E, R>(
         );
       }
 
-      const proof = role === "webhooks" ? undefined : yield* previewProof(role);
       if (!proof) {
         const rpcUnavailable =
           role === "api"
@@ -240,7 +251,6 @@ export const workspaceRoutes = <E, R>(
         probePath,
         HttpServerResponse.json(proof, { headers: privateHeaders })
       );
-      // Worker handlers move to Cloud Run in their own cutovers.
       const roleRoutes =
         role === "api" ? apiRoutes(previewRpcPath) : Layer.empty;
       return Layer.merge(

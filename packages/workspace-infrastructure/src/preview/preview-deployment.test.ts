@@ -21,6 +21,7 @@ import {
   PreviewCandidate,
   type PreviewRole,
   type PreviewTarget,
+  previewDatabaseSecret,
   previewImageRepository,
   previewProject,
   previewRevision,
@@ -619,3 +620,47 @@ test("preview cache configuration requires both settings and a sandbox invoker",
     expect(valid({ ...b, cacheInvalidation })).toBe(false);
   }
 });
+
+for (const role of previewRoles) {
+  test(`${role} pins the approved database version and rejects drift on retry and readback`, () => {
+    const service = readback(role, b);
+    const env = service.template?.containers[0]?.env ?? [];
+    const database = env.find((item) => item.name === "DATABASE_URL");
+    expect(database?.valueSource?.secretKeyRef).toEqual({
+      secret: previewDatabaseSecret,
+      version: b.databaseVersion,
+    });
+    expect(previewServiceProps(role).template.containers[0]?.env).toEqual([]);
+    if (role !== "api") {
+      expect(env.some(({ name }) => name === "BETTER_AUTH_SECRETS")).toBe(
+        false
+      );
+    }
+    const withoutDatabase = env.filter((item) => item.name !== "DATABASE_URL");
+    const wrongVersion = {
+      name: "DATABASE_URL",
+      valueSource: {
+        secretKeyRef: {
+          secret: previewDatabaseSecret,
+          version: a.databaseVersion,
+        },
+      },
+    };
+    for (const settings of [
+      withoutDatabase,
+      [...withoutDatabase, wrongVersion],
+    ]) {
+      const drift = {
+        ...service,
+        template: {
+          ...service.template,
+          containers: [{ image: b.image, env: settings }],
+        },
+      };
+      expect(() =>
+        versionFromAppliedCandidate(new Map([[role, drift]]), b)
+      ).toThrow("different backend candidate");
+      expect(() => verifyPreviewRouting(role, drift, b)).toThrow("database");
+    }
+  });
+}

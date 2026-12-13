@@ -227,6 +227,12 @@ export const versionFromAppliedCandidate = (
     const version = environment.get("WORKSPACE_PREVIEW_DATABASE_VERSION");
     if (
       !version ||
+      !secretBindingMatches(
+        service,
+        "DATABASE_URL",
+        previewDatabaseSecret,
+        version
+      ) ||
       service.template?.containers[0]?.image !== target.image ||
       environment.get("WORKSPACE_PREVIEW_BRANCH_TAG") !==
         target.binding.branchTag ||
@@ -292,18 +298,22 @@ export const verifyPreviewRouting = (
       `Generation did not converge on the ${role} preview service`
     );
   }
+  const environment = environmentOf(service);
   if (
     !matchesPreviewCacheInvalidation(role, service, target) ||
-    environmentOf(service).get("WORKSPACE_PREVIEW_WORKER_ORIGIN") !==
+    environment.get("WORKSPACE_PREVIEW_WORKER_ORIGIN") !==
       taggedCloudRunOrigin(target.workerBaseOrigin, previewWorkerTag(target)) ||
-    (role === "api" &&
-      (!secretBindingMatches(
-        service,
-        "DATABASE_URL",
-        previewDatabaseSecret,
-        target.databaseVersion
-      ) ||
-        !matchesPreviewAuth(service, target)))
+    environment.get("WORKSPACE_PREVIEW_DATABASE_VERSION") !==
+      target.databaseVersion ||
+    environment.get("WORKSPACE_PREVIEW_DATABASE_ENDPOINT") !==
+      target.binding.databaseEndpoint ||
+    !secretBindingMatches(
+      service,
+      "DATABASE_URL",
+      previewDatabaseSecret,
+      target.databaseVersion
+    ) ||
+    (role === "api" && !matchesPreviewAuth(service, target))
   ) {
     throw new Error(
       `Generation is bound to an unexpected ${role} destination, database, or auth configuration`
