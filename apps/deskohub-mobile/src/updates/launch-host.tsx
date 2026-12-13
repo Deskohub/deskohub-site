@@ -55,11 +55,14 @@ export function LaunchHost({
     if (landed(stage) !== stage) setStage(landed(stage));
   }
   const covered = stage !== "done";
-  const visible = stage !== "pending";
+  const readyToHideSplash = stage !== "pending";
   useEffect(() => {
-    if (visible) SplashScreen.hide();
-  }, [visible]);
-  if (!visible) return null;
+    if (readyToHideSplash) SplashScreen.hide();
+  }, [readyToHideSplash]);
+  // Android drops the OTA reload screen at RUN_JS_BUNDLE_END, before
+  // compatibility checks and session restoration finish. Paint its match
+  // underneath, even while a cold start still has the native splash.
+  if (stage === "pending" && Platform.OS === "web") return null;
   return (
     <View style={styles.root}>
       {mountRoutes(stage) && (
