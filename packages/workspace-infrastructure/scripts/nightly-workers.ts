@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { nightlyWorkerServices } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Schema } from "effect";
 
 const project = "deskohub-workspace-sandbox";
@@ -6,8 +7,8 @@ const projectNumber = "759037106024";
 const region = "europe-west1";
 const registry = `${region}-docker.pkg.dev/${project}`;
 const queueId = "workspace-email-automation-unit-nightly";
-const schedulerService = "workspace-scheduler-nightly";
-const tasksService = "workspace-tasks-nightly";
+const schedulerService = nightlyWorkerServices["scheduler-worker"];
+const tasksService = nightlyWorkerServices["tasks-worker"];
 const dotyposFields = [
   "API_URL",
   "BRANCH_ID",
