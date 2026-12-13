@@ -1,3 +1,4 @@
+import type PaymentMethodsScreen from "../../app/(account)/(tabs)/account/payment-methods";
 import type { SignInScreen } from "../auth/sign-in-screen";
 import type { AccountIndexScreen } from "./account-index-screen";
 import type { AssistantsScreen } from "./assistants/assistants-screen";
@@ -6,7 +7,6 @@ import type { DangerZoneScreen } from "./danger/danger-zone-screen";
 import type { InvoicesScreen } from "./invoices/invoices-screen";
 import type { LanguageScreen } from "./language/language-screen";
 import type { LegalScreen } from "./legal/legal-screen";
-import type { PaymentMethodsScreen } from "./payment-methods/payment-methods-screen";
 import type { ProfileScreen } from "./profile/profile-screen";
 import type { ReferralsScreen } from "./referrals/referrals-screen";
 import type { SecurityScreen } from "./security/security-screen";

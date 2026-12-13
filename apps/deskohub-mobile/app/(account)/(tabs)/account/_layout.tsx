@@ -23,6 +23,20 @@ import { stackScreenOptions } from "../../../../src/navigation/navigation";
 import { SplitPane } from "../../../../src/ui/split-pane";
 import { useViewport } from "../../../../src/ui/viewport";
 
+const sectionTitles = {
+  passes: m.account_section_passes,
+  profile: m.account_section_profile,
+  language: m.account_section_language,
+  billing: m.account_section_billing,
+  "payment-methods": m.account_section_payment_methods,
+  invoices: m.account_section_invoices,
+  security: m.account_section_security,
+  assistants: m.account_section_assistants,
+  legal: m.account_section_legal,
+  referrals: m.account_section_referrals,
+  danger: m.account_section_danger,
+} satisfies Record<AccountDetailSection, typeof m.account_section_profile>;
+
 const renderSignOutButton = () => <SignOutButton />;
 
 // A link straight to a section, such as billing or referrals, keeps the
@@ -72,56 +86,20 @@ export default function AccountSectionsLayout() {
             headerShown: false,
           }}
         />
-        <Stack.Screen
-          name="passes"
-          options={{ title: m.account_section_passes({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="profile"
-          options={{
-            title: m.account_section_profile({}, { locale }),
-            // Checkout's own route to the profile leaves it out.
-            headerRight: showsList ? undefined : renderSignOutButton,
-          }}
-        />
-        <Stack.Screen
-          name="language"
-          options={{ title: m.account_section_language({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="billing"
-          options={{ title: m.account_section_billing({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="payment-methods"
-          options={{
-            title: m.account_section_payment_methods({}, { locale }),
-          }}
-        />
-        <Stack.Screen
-          name="invoices"
-          options={{ title: m.account_section_invoices({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="security"
-          options={{ title: m.account_section_security({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="assistants"
-          options={{ title: m.account_section_assistants({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="legal"
-          options={{ title: m.account_section_legal({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="referrals"
-          options={{ title: m.account_section_referrals({}, { locale }) }}
-        />
-        <Stack.Screen
-          name="danger"
-          options={{ title: m.account_section_danger({}, { locale }) }}
-        />
+        {Object.entries(sectionTitles).map(([name, title]) => (
+          <Stack.Screen
+            key={name}
+            name={name}
+            options={{
+              title: title({}, { locale }),
+              // Checkout's own route to the profile leaves it out.
+              headerRight:
+                name === "profile" && !showsList
+                  ? renderSignOutButton
+                  : undefined,
+            }}
+          />
+        ))}
       </Stack>
     </SplitPane>
   );

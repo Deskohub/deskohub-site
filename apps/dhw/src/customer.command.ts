@@ -39,25 +39,26 @@ const handoffCommand = (
 
 const billing = handoffCommand("billing", savedCardHandoff);
 
-const checkout = Command.make("checkout").pipe(
-  Command.withDescription(
-    "Pay for a reservation or check the result on the signed-in website"
-  ),
-  Command.withSubcommands([
-    ...(["cowork", "meeting-room", "office", "table"] as const).map((space) =>
-      handoffCommand(space, {
-        path: `/reservation/${space}`,
-        instruction:
-          "Sign in, choose the reservation and review the total and terms. Select a saved card if offered and complete payment. Check customer checkout status before repeating an uncertain payment.",
-      })
-    ),
-    handoffCommand("status", {
-      path: "/account/reservations",
-      instruction:
-        "Sign in and open the reservation to check payment status. Continue payment only if offered.",
-    }),
-  ])
-);
+const reservationCheckout = (
+  space: "cowork" | "meeting-room" | "office" | "table"
+) =>
+  handoffCommand(space, {
+    path: `/reservation/${space}`,
+    instruction:
+      "Sign in, choose the reservation and review the total and terms. Select a saved card if offered and complete payment. Check customer checkout status before repeating an uncertain payment.",
+  });
+
+const checkout = {
+  cowork: reservationCheckout("cowork"),
+  "meeting-room": reservationCheckout("meeting-room"),
+  office: reservationCheckout("office"),
+  table: reservationCheckout("table"),
+  status: handoffCommand("status", {
+    path: "/account/reservations",
+    instruction:
+      "Sign in and open the reservation to check payment status. Continue payment only if offered.",
+  }),
+};
 
 const subscriptions = {
   start: handoffCommand("start", subscriptionHandoffs.start),
@@ -85,13 +86,22 @@ function registerCustomer<
     string,
     Record<string, ReturnType<typeof handoffCommand>>
   >,
->(groups: Groups) {
+>(
+  groups: Groups & {
+    checkout: Record<
+      Parameters<typeof reservationCheckout>[0] | "status",
+      ReturnType<typeof handoffCommand>
+    >;
+  }
+) {
   const commands = Object.entries(groups).map(([capability, operations]) =>
     (capability === "billing"
       ? billing
       : Command.make(Strings.kebabCase(capability)).pipe(
           Command.withDescription(
-            `Continue ${Strings.kebabCase(capability)} actions on the Workspace website`
+            capability === "checkout"
+              ? "Pay for a reservation or check the result on the signed-in website"
+              : `Continue ${Strings.kebabCase(capability)} actions on the Workspace website`
           )
         )
     ).pipe(Command.withSubcommands(Object.values(operations)))
@@ -102,7 +112,6 @@ function registerCustomer<
       commands: Object.values(discoveryCommands),
     },
     groups: { bindings: groups, commands },
-    checkout: { commands: [checkout] },
   };
   type Subcommand =
     (typeof registered)[keyof typeof registered]["commands"][number];
@@ -124,5 +133,6 @@ function registerCustomer<
 }
 export const customerAdapter = registerCustomer({
   ...customerActions,
+  checkout,
   subscriptions,
 });

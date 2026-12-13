@@ -1,5 +1,11 @@
 import { CalendarDays, UserRound, Users } from "lucide-react";
-import { type ReactNode, Suspense, use } from "react";
+import {
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  Suspense,
+  use,
+} from "react";
 import type { AccountPasses } from "@/features/account/account-passes.server";
 import type {
   AccountUnlimitedPass,
@@ -219,53 +225,64 @@ export function ReservationHistory({
     (pass) => pass.status === "expired" || pass.status === "ended"
   );
 
-  return (
-    <div className="min-w-0 space-y-8">
+  const sections = {
+    listInvited: (
       <Button asChild size="sm" variant="secondary">
         <a href="/app/reservations">
           {m.accountInvitedReservationsAppLink({}, { locale })}
         </a>
       </Button>
-      {((groups?.current.length ?? 0) > 0 || currentPasses.length > 0) && (
-        <CurrentReservationGroup
-          locale={locale}
-          passes={currentPasses}
-          reservations={groups?.current ?? []}
-        />
-      )}
-      {(groups || pastPasses.length > 0) && (
-        <PastReservationGroup
-          footer={
-            entryPacks && (
-              <Suspense fallback={null}>
-                <PassSavingsOffer
-                  entryPacks={entryPacks}
-                  locale={locale}
-                  past={groups?.past ?? []}
-                  unlimitedPasses={unlimitedPasses}
-                />
-              </Suspense>
-            )
-          }
-          locale={locale}
-          passes={pastPasses}
-          reservations={groups?.past ?? []}
-        />
-      )}
-      {groups && groups.unavailable.length > 0 && (
-        <UndatedReservationGroup
-          locale={locale}
-          reservations={groups.unavailable}
-        />
-      )}
-      {history?.kind === "unavailable" && (
-        <ProviderUnavailableNotice locale={locale} />
-      )}
-      {unlimitedPasses === "unavailable" && (
-        <p className="text-sm text-muted-foreground">
-          {m.accountUnlimitedPassesUnavailable({}, { locale })}
-        </p>
-      )}
+    ),
+    listOwn: (
+      <>
+        {((groups?.current.length ?? 0) > 0 || currentPasses.length > 0) && (
+          <CurrentReservationGroup
+            locale={locale}
+            passes={currentPasses}
+            reservations={groups?.current ?? []}
+          />
+        )}
+        {(groups || pastPasses.length > 0) && (
+          <PastReservationGroup
+            footer={
+              entryPacks && (
+                <Suspense fallback={null}>
+                  <PassSavingsOffer
+                    entryPacks={entryPacks}
+                    locale={locale}
+                    past={groups?.past ?? []}
+                    unlimitedPasses={unlimitedPasses}
+                  />
+                </Suspense>
+              )
+            }
+            locale={locale}
+            passes={pastPasses}
+            reservations={groups?.past ?? []}
+          />
+        )}
+        {groups && groups.unavailable.length > 0 && (
+          <UndatedReservationGroup
+            locale={locale}
+            reservations={groups.unavailable}
+          />
+        )}
+        {history?.kind === "unavailable" && (
+          <ProviderUnavailableNotice locale={locale} />
+        )}
+        {unlimitedPasses === "unavailable" && (
+          <p className="text-sm text-muted-foreground">
+            {m.accountUnlimitedPassesUnavailable({}, { locale })}
+          </p>
+        )}
+      </>
+    ),
+  } satisfies Record<"listInvited" | "listOwn", ReactElement>;
+  return (
+    <div className="min-w-0 space-y-8">
+      {Object.entries(sections).map(([name, section]) => (
+        <Fragment key={name}>{section}</Fragment>
+      ))}
     </div>
   );
 }

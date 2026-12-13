@@ -103,5 +103,4 @@ const toolsByScope = {
 } satisfies Record<BrowserAction["scope"], ReturnType<typeof actionTool>>;
 const { "passes:manage": openPassActionTool, ...generalTools } = toolsByScope;
 
-export { openPassActionTool };
-export const customerActionTools = Object.values(generalTools);
+export { generalTools as customerActionTools, openPassActionTool };

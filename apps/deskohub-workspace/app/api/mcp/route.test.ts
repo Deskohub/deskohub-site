@@ -731,6 +731,9 @@ describe("cowork passes through agent transports", () => {
   });
 
   test.each([
+    ["paymentMethods.list", "/cs-CZ/account/billing"],
+    ["paymentMethods.startEnrollment", "/cs-CZ/account/billing"],
+    ["paymentMethods.remove", "/cs-CZ/account/billing"],
     ["privacy.exportData", "/cs-CZ/account/legal"],
     ["privacy.exportDataAvailability", "/cs-CZ/account/legal"],
     ["resources.faq", "/cs-CZ/faq"],

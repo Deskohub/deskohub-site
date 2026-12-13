@@ -105,19 +105,48 @@ const listCustomerAgentTools = (
   const startReservation = passes
     ? startReservationTool
     : startOrdinaryReservationTool;
-  return [
-    ...Object.values(discoveryToolsFor(checkout, passes)),
-    makeShowBookingTool({ admitsCheckout: checkout }),
-    checkout ? startReservation : startReservationOnWebsite,
-    getReservationStatusTool,
-    listMyReservationsTool,
-    ...(passes ? [listPassesTool, showPassAccessTool] : []),
-    ...(passes && checkout ? [startPassPurchaseTool, openPassActionTool] : []),
+  // Enumerate the required registrations once, then apply the client gates.
+  const groups = {
+    common: {
+      enabled: true,
+      tools: [
+        ...Object.values(discoveryToolsFor(checkout, passes)),
+        makeShowBookingTool({ admitsCheckout: checkout }),
+        checkout ? startReservation : startReservationOnWebsite,
+        getReservationStatusTool,
+        listMyReservationsTool,
+      ],
+    },
+    passes: { enabled: passes, tools: [listPassesTool, showPassAccessTool] },
+    passSales: {
+      enabled: passes && checkout,
+      tools: [startPassPurchaseTool, openPassActionTool],
+    },
     // Existing contracts remain manageable even when sales are closed.
-    ...(checkout
-      ? [openSubscriptionTool, openBillingTool, ...customerActionTools]
-      : []),
-  ];
+    management: {
+      enabled: checkout,
+      tools: [openSubscriptionTool, openBillingTool],
+    },
+    actions: { enabled: checkout, tools: customerActionTools },
+  } satisfies {
+    common: { enabled: true; tools: CustomerAgentTool[] };
+    passes: {
+      enabled: boolean;
+      tools: [typeof listPassesTool, typeof showPassAccessTool];
+    };
+    passSales: {
+      enabled: boolean;
+      tools: [typeof startPassPurchaseTool, typeof openPassActionTool];
+    };
+    management: {
+      enabled: boolean;
+      tools: [typeof openSubscriptionTool, typeof openBillingTool];
+    };
+    actions: { enabled: boolean; tools: typeof customerActionTools };
+  };
+  return Object.values(groups).flatMap<CustomerAgentTool>(
+    ({ enabled, tools }) => (enabled ? Object.values(tools) : [])
+  );
 };
 
 const { brand, location, openingHours } = workspaceSiteConstants;

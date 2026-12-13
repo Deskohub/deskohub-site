@@ -157,6 +157,7 @@
         "@deskohub/next-effect#test",
         "@deskohub/phone-number#test",
         "@deskohub/qr-code#test",
+        "@deskohub/reservation#test",
         "@deskohub/secret-comparison#test",
         "@deskohub/standard-schema#test",
         "@deskohub/test-email#test",
