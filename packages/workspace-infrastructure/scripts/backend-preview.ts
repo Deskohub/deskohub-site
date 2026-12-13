@@ -11,12 +11,17 @@ import * as Schema from "effect/Schema";
 import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
+  PreviewAutomationQueueReadback,
   PreviewInvokerPolicy,
   PreviewServiceReadback,
   type PreviewSnapshot,
+  previewAutomationQueueName,
   previewSnapshotFence,
   requireOwnedServices,
+  requirePreviewAutomationInvoker,
+  requirePreviewAutomationQueue,
   requirePreviewInvokerPolicy,
+  requiresAutomationDrain,
   requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
@@ -29,6 +34,7 @@ import {
   type PreviewRole,
   PreviewTarget,
   PreviewWorkerProviderInputs,
+  previewAutomationQueues,
   previewDatabaseSecret,
   previewImageRepository,
   previewProject,
@@ -108,9 +114,11 @@ const parse = <S extends Schema.Decoder<unknown, never>>(
 const authenticatedRequest = (
   url: string,
   token: string,
-  request: PreviewRequest = fetch
+  request: PreviewRequest = fetch,
+  method = "GET"
 ) =>
   request(url, {
+    method,
     headers: {
       Authorization: `Bearer ${token}`,
       "User-Agent": "Deskohub-Workspace-Backend-Preview",
@@ -194,14 +202,99 @@ export const previewWorkerProviderSettings = (env: NodeJS.ProcessEnv) => {
   return { googleCalendarVersions };
 };
 
-const cloudRunRead = async (path: string) => {
+/**
+ * Queued automation is a separate protected opt-in on top of the worker
+ * providers. It names the one operator-provisioned manual queue.
+ */
+export const previewAutomationQueueSettings = (env: NodeJS.ProcessEnv) => {
+  const queue = env.PREVIEW_AUTOMATION_QUEUE || undefined;
+  if (queue === undefined) {
+    return undefined;
+  }
+  if (queue !== previewAutomationQueues.manual) {
+    throw new Error("Invalid preview automation queue");
+  }
+  if (!previewWorkerProviderSettings(env)) {
+    throw new Error(
+      "The preview automation queue requires the worker provider opt-in"
+    );
+  }
+  return queue;
+};
+
+const googleRead = async (url: string, method?: "POST") => {
   const token = process.env.GOOGLE_ACCESS_TOKEN;
   if (!token || process.env.GOOGLE_PROJECT_ID !== previewProject) {
     throw new Error(
       "Preview Google Cloud credentials are missing or target another project"
     );
   }
-  return authenticatedRequest(`${servicesUrl}${path}`, token);
+  return authenticatedRequest(url, token, fetch, method);
+};
+
+const cloudRunRead = (path: string) => googleRead(`${servicesUrl}${path}`);
+
+const PendingTasks = Schema.Struct({
+  tasks: Schema.optional(Schema.Array(Schema.Unknown)),
+  nextPageToken: Schema.optional(Schema.String),
+});
+
+const readGoogle = async <S extends Schema.Decoder<unknown, never>>(
+  schema: S,
+  url: string,
+  message: string,
+  method?: "POST"
+) => {
+  const response = await googleRead(url, method);
+  if (!response.ok) {
+    throw new Error(message);
+  }
+  return parse(schema, message)(await response.json());
+};
+
+/** Read the operator's queue and grants without changing them. */
+const checkAutomationQueue = async (target: typeof PreviewCandidate.Type) => {
+  if (!target.automationQueue || !target.workerInvokers) return;
+  const queueUrl = `https://cloudtasks.googleapis.com/v2/${previewAutomationQueueName}`;
+  const [queue, policy, invokerPolicy] = await Promise.all([
+    readGoogle(
+      PreviewAutomationQueueReadback,
+      queueUrl,
+      "Could not read the approved manual preview automation queue"
+    ),
+    readGoogle(
+      PreviewInvokerPolicy,
+      `${queueUrl}:getIamPolicy`,
+      "Could not read the manual preview automation queue policy",
+      "POST"
+    ),
+    readGoogle(
+      PreviewInvokerPolicy,
+      `https://iam.googleapis.com/v1/projects/${previewProject}/serviceAccounts/${target.workerInvokers.tasks}:getIamPolicy`,
+      "Could not read the preview tasks invoker policy",
+      "POST"
+    ),
+  ]);
+  requirePreviewAutomationQueue(queue, policy);
+  requirePreviewAutomationInvoker(invokerPolicy);
+};
+
+// Tasks of a replaced generation would target its removed worker tag.
+const checkAutomationQueueDrained = async () => {
+  const pending = await readGoogle(
+    PendingTasks,
+    `https://cloudtasks.googleapis.com/v2/${previewAutomationQueueName}/tasks?pageSize=1`,
+    "Could not check the manual preview automation queue has drained"
+  );
+  requireDrainedAutomationPage(pending);
+};
+
+export const requireDrainedAutomationPage = (
+  pending: typeof PendingTasks.Type
+) => {
+  if (pending.tasks?.length || pending.nextPageToken) {
+    throw new Error("The manual preview automation queue has not drained");
+  }
 };
 
 const checkPrivateServices = async (
@@ -442,6 +535,7 @@ const deploy = async (pilot: Pilot) => {
     PreviewDotyposVariable.literals
   );
   const workerProviders = previewWorkerProviderSettings(process.env);
+  const automationQueue = previewAutomationQueueSettings(process.env);
   const optionalSettings: {
     workerInvokers?: {
       tasks: string | undefined;
@@ -459,6 +553,7 @@ const deploy = async (pilot: Pilot) => {
     cloudinaryVersions?: typeof cloudinaryVersions;
     dotyposVersions?: typeof dotyposVersions;
     workerProviders?: typeof workerProviders;
+    automationQueue?: typeof automationQueue;
     accountingSnapshotKey?: {
       keyId: string | undefined;
       version: string | undefined;
@@ -500,6 +595,9 @@ const deploy = async (pilot: Pilot) => {
   if (workerProviders) {
     optionalSettings.workerProviders = workerProviders;
   }
+  if (automationQueue) {
+    optionalSettings.automationQueue = automationQueue;
+  }
   const accountingSnapshotKey = {
     keyId: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
     version: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION,
@@ -526,11 +624,15 @@ const deploy = async (pilot: Pilot) => {
     ...optionalSettings,
   });
   await checkPrivateServices(candidate, services);
+  await checkAutomationQueue(candidate);
   await checkTagCapacity();
+  const appliedVersion = versionFromAppliedCandidate(services, candidate);
+  if (requiresAutomationDrain(services, candidate, appliedVersion)) {
+    await checkAutomationQueueDrained();
+  }
   await checkPilotHead(pilot, "open");
   const databaseVersion =
-    versionFromAppliedCandidate(services, candidate) ??
-    (await addDatabaseVersion(databaseUrl));
+    appliedVersion ?? (await addDatabaseVersion(databaseUrl));
   const target = parse(
     PreviewTarget,
     "Invalid preview database secret version"
@@ -542,6 +644,7 @@ const deploy = async (pilot: Pilot) => {
   await checkPilotHead(pilot, "open");
   await applyStack("deploy", target);
   await checkPrivateServices(target);
+  await checkAutomationQueue(target);
   const deployed = await readSnapshot();
   for (const role of previewRoles) {
     verifyPreviewRouting(role, deployed.get(role), target);
@@ -563,6 +666,7 @@ const cleanup = async (pilot: Pilot) => {
     throw new Error("The preview changed before cleanup");
   }
   await checkPilotHead(pilot, "closed");
+  if (requiresAutomationDrain(services)) await checkAutomationQueueDrained();
   await applyStack("destroy");
   if ((await readSnapshot()).size > 0) {
     throw new Error("Preview cleanup left Cloud Run services behind");
@@ -578,6 +682,7 @@ const main = async () => {
   const mode = process.argv[2];
   if (mode === "check-worker-providers") {
     previewWorkerProviderSettings(process.env);
+    previewAutomationQueueSettings(process.env);
     return;
   }
   if (mode === "seed" && process.env.GITHUB_ACTIONS !== "true") {
