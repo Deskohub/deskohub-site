@@ -8,8 +8,9 @@
 // evidence the request carries: the desired identity comes from the live PR,
 // and evidence comes only from the inventory.
 //
-// No authoritative inventory exists yet. Until one does, call it without one
-// and the plan refuses; tests inject a synthetic inventory.
+// `previewProviderInventory` in .github/actions/workspace-backend-preview
+// answers for Vercel and Neon only. It reports Cloud Run, images and builds as
+// unknown, so every plan refuses until a later stage inventories them.
 import {
   desiredPreviewEnvironment,
   previewEnvironmentLabels,

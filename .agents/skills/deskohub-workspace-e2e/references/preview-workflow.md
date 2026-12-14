@@ -96,7 +96,20 @@ A later approved stage must reread the live PR with `revalidatePreviewRequest(en
 - `reuse`: all three services are ready at the head on the head's image, bound to the head's deployment, Neon branch and branch tag, with matching ownership labels.
 - `provision`: own resources are absent or stale. `build_image` is false when the head's image already exists. `requires_approval` is always true; the plan never approves.
 
-No authoritative inventory exists yet. Without one the plan refuses with `no-authoritative-inventory`; it never infers absence. Wiring a read-only inventory of Vercel, Neon, Cloud Run, Artifact Registry, Cloud Tasks and in-flight runs is still required before any stage acts on a plan. Cover changes in `packages/workspace-cloud-run/src/preview-environment{,-plan}.test.ts`.
+Without an inventory the plan refuses with `no-authoritative-inventory`; it never infers absence. Cover changes in `packages/workspace-cloud-run/src/preview-environment{,-plan}.test.ts`.
+
+#### Provider inventory
+
+`previewProviderInventory({ approvals, credentials, request })` in `.github/actions/workspace-backend-preview/provider-inventory.mjs` is the read-only inventory for the integration-owned frontend and database. It runs the pilot's `verifyVercel` and `verifyNeon` from `target.mjs`, so a change to either applies to both. Never relax a pilot check to suit the inventory.
+
+- `approvals` holds one trusted approval per PR. Each binds `repository_id`, `pr_number`, `head_sha`, `head_ref`, the exact `vercel_deployment_id`, and the integration-owned `neon_project_id` and `neon_branch_id`. The caller takes approvals from trusted approval state, never from a request, PR text or PR code. The inventory snapshots approvals when it is created.
+- The inventory selects the approval from the planner's `desired`, which comes from the live PR. With no approval it reports `no-approval`, never the global pilot variables. Two approvals of a PR, or a deployment or branch approved for two PRs, report `approval-ambiguous`. An approval for another head or head ref reports `approval-stale`, and a malformed set reports `approval-invalid`. In each case no provider is read.
+- `credentials` supplies only `GH_TOKEN`, the Vercel integration client and `NEON_API_KEY`. The inventory reads no other caller env, so `PILOT_PR_NUMBER`, `APPROVED_NEON_BRANCH_ID` and `NEON_PROJECT_ID` there are ignored.
+- The frontend is present only for the exact READY, protected, immutable Git preview at the head with a current successful GitHub deployment record. The database is present only for the approved branch in the approved project with the name `preview/<head ref>`. That branch must be neither default nor primary, have a parent and have exactly one read-write endpoint. `integration_owned` rests on the approved project and branch ID, never on the name alone. Evidence carries IDs only, never an origin, host or connection value.
+- Any verifier failure is `unknown` (`vercel-unverified`, `neon-unverified`) with a fixed reason, never `absent`. So this inventory never yields `frontend-pending` or `database-pending`.
+- Cloud Run services, images and in-flight builds report `not-inventoried`, so every plan refuses with `evidence-unknown` until a later stage adds GCP and build inventory. Never stub them as absent to reach `provision`.
+
+Cover changes in `provider-inventory.test.mjs` beside it. It runs `revalidatePreviewRequest` and the planner together against synthetic GitHub, Vercel and Neon, and CI runs it with the other `node --test` files in that folder.
 
 ## Nightly run
 

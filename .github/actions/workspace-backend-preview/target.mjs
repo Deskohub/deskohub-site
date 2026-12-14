@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { backendGenerationRequired } from "./paths.mjs";
 
 const repository = "Deskohub/deskohub-site";
-const repositoryId = 1015951989;
+export const repositoryId = 1015951989;
 const ownerId = 361691508;
 const main = "refs/heads/main";
 const workflowPath = ".github/workflows/workspace-backend-preview.yml";
@@ -14,12 +14,12 @@ const projectId = "prj_7FliQBcbBiBwGaO2JLrigicnXCRd";
 const deploymentEnvironment = "Preview – deskohub-workspace-site";
 const approvalEnvironment = "workspace-backend-preview";
 
-const shaPattern = /^[0-9a-f]{40}$/;
-const prNumberPattern = /^[1-9][0-9]{0,8}$/;
-const deploymentPattern = /^dpl_[A-Za-z0-9]{1,64}$/;
-const branchIdPattern = /^br-[a-z0-9-]{1,70}$/;
+export const shaPattern = /^[0-9a-f]{40}$/;
+export const prNumberPattern = /^[1-9][0-9]{0,8}$/;
+export const deploymentPattern = /^dpl_[A-Za-z0-9]{1,64}$/;
+export const branchIdPattern = /^br-[a-z0-9-]{1,70}$/;
 const branchRefPattern = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
-const projectIdPattern = /^[a-z][a-z0-9-]{0,98}[a-z0-9]$/;
+export const projectIdPattern = /^[a-z][a-z0-9-]{0,98}[a-z0-9]$/;
 const reservedRefs = new Set([
   "main",
   "HEAD",
