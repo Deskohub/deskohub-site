@@ -30,14 +30,21 @@ import { InvoiceRepository } from "@deskohub/workspace-backend/features/accounti
 import { InvoiceEmailDeliveryRepository } from "@deskohub/workspace-backend/features/accounting/invoice-email-delivery.repository";
 import { workspaceAccountingSupplier } from "@deskohub/workspace-backend/features/accounting/reservation-accounting-snapshot";
 import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
+import { FioAccountPollRepository } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-account-poll.repository";
+import { FioAccountPoller } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-account-poller.service";
+import { FioAccounts } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-accounts.service";
+import { FioMovements } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-movements.service";
+import { publishFioPollJob } from "@deskohub/workspace-backend/features/checkout/backend/fio/fio-poll-queue";
 import { WorkspaceCheckoutNetworkDetailsService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/network-details.service";
 import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { WorkspaceReservationEmailService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { ReservationHoldCleanupScheduleService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
+import { FioPaymentSettlementService } from "@deskohub/workspace-backend/features/checkout/backend/payment/fio-payment-settlement.service";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
 import { PaymentProviders } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/late-payment-recovery.repository";
 import { PaymentLifecycleRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle.repository";
+import { QrPaymentRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/qr-payment.repository";
 import {
   checkoutPaymentMode,
   enqueueLatePaymentRecovery,
@@ -45,6 +52,7 @@ import {
   getCheckoutUrls,
   getProviderRuntime,
   orderHandlers,
+  publishFioPollWake,
 } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
 import {
   authorizeMockPaymentRpc,
@@ -97,7 +105,7 @@ import {
   previewWorkerTag,
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
 import { CapabilityExchange } from "@deskohub/workspace-rpc";
-import { ConfigProvider, Effect, Exit, Layer, Schema } from "effect";
+import { ConfigProvider, Duration, Effect, Exit, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ReservationHoldCleanupLive } from "./reservation-hold-cleanup-routes";
 
@@ -1201,3 +1209,164 @@ test.each(["tasks-worker", "scheduler-worker"] as const)(
     expect(sent).toEqual([]);
   }
 );
+
+const fioAccountKey = createHash("sha256")
+  .update("synthetic-preview-fio-account")
+  .digest("hex");
+const fioDeliveryId = "0b5c8f1e-3d4a-4b6c-9e8f-1a2b3c4d5e6f";
+
+/** The manual preview deployments a Fio poll could publish from. */
+const fioPreviewDeployments: readonly PreviewTarget[] = [
+  target,
+  {
+    ...target,
+    cacheInvalidation: {
+      bypassVersion: "31",
+      invokerEmail: sandboxServiceAccount("preview-tasks", previewProject),
+    },
+  },
+  { ...target, workerInvokers },
+  providerTarget,
+  paymentTarget,
+  holdCleanupTarget,
+];
+
+/** The checkout wake and the poller's delayed requeue. */
+const fioPollPublications = {
+  "checkout wake": publishFioPollWake({
+    accountKey: fioAccountKey,
+    deliveryId: fioDeliveryId,
+  }),
+  "delayed requeue": publishFioPollJob(
+    { accountKey: fioAccountKey, deliveryId: fioDeliveryId, windowDays: 1 },
+    Duration.seconds(35)
+  ),
+};
+
+test.each(previewRoles)(
+  "the manual preview %s template refuses every Fio poll publication before any request",
+  async (role) => {
+    for (const deployment of fioPreviewDeployments) {
+      for (const [name, publication] of Object.entries(fioPollPublications)) {
+        const { requests, result } = await publishFrom(
+          role,
+          deployment,
+          publication
+        );
+        expect({ name, result: result._tag, requests }).toEqual({
+          name,
+          result: "Failure",
+          requests: [],
+        });
+      }
+    }
+  }
+);
+
+test.each(previewRoles)(
+  "the manual preview %s template leaves Fio QR payments off with no receiving accounts",
+  async (role) => {
+    for (const deployment of fioPreviewDeployments) {
+      const environment = resolvedEnvironment(role, deployment);
+      expect(
+        Object.keys(environment).filter((name) => name.startsWith("FIO_"))
+      ).toEqual([]);
+      const accounts = await Effect.runPromise(
+        Effect.service(FioAccounts).pipe(
+          Effect.provide(
+            FioAccounts.Default.pipe(
+              Layer.provide(
+                ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
+              )
+            )
+          )
+        )
+      );
+      expect(accounts.getDefaultReceivingAccount()).toBeUndefined();
+      expect(accounts.getReceivingAccount(fioAccountKey)).toBeUndefined();
+      expect(
+        accounts.getReceivingAccountDisplay(fioAccountKey)
+      ).toBeUndefined();
+    }
+  }
+);
+
+test("the manual preview tasks worker's Fio poller stops before the bank without receiving accounts", async () => {
+  const environment = resolvedEnvironment("tasks-worker", holdCleanupTarget);
+  const database = await makeRecordingWorkspaceDatabase();
+  const reads: unknown[] = [];
+  const updates: unknown[] = [];
+  const published: unknown[] = [];
+  const poll = {
+    accountKey: fioAccountKey,
+    firstDemandDate: "2026-12-01",
+    coveredThrough: null,
+    deliveryId: fioDeliveryId,
+    deliveryExpiresAt: null,
+    readId: null,
+    readNotBefore: null,
+  };
+  const poller = FioAccountPoller.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        database.layer,
+        FioAccounts.Default,
+        Layer.mock(FioAccountPollRepository, {
+          lockDelivery: () => Effect.succeed(poll),
+          currentTime: () => Effect.succeed(Temporal.Now.instant()),
+          update: (_key, changes) =>
+            Effect.sync(() => {
+              updates.push(changes);
+            }),
+        }),
+        Layer.mock(QrPaymentRepository, {
+          hasPayableAttempts: () => Effect.succeed(true),
+        }),
+        Layer.mock(FioPaymentSettlementService, {}),
+        Layer.mock(FioMovements, {
+          readPeriod: (period) =>
+            Effect.sync(() => {
+              reads.push(period);
+              return [];
+            }),
+        }),
+        Layer.succeed(QueuePublisher, {
+          publish: (publication) =>
+            Effect.sync(() => {
+              published.push(publication);
+              return "published" as const;
+            }),
+        })
+      )
+    )
+  );
+  const exit = await Effect.runPromiseExit(
+    Effect.flatMap(FioAccountPoller, (fio) =>
+      fio.consume({ accountKey: fioAccountKey, deliveryId: fioDeliveryId })
+    ).pipe(
+      Effect.provide(
+        poller.pipe(
+          Layer.provide(
+            ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
+          )
+        )
+      )
+    )
+  );
+  expect(exit).toMatchObject({
+    _tag: "Failure",
+    cause: {
+      reasons: [
+        {
+          error: {
+            _tag: "FioPollUnavailable",
+            reason: "account_unconfigured",
+          },
+        },
+      ],
+    },
+  });
+  expect(reads).toEqual([]);
+  expect(updates).toEqual([]);
+  expect(published).toEqual([]);
+});

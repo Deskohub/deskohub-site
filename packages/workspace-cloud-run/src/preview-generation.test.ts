@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  isManualPreviewServiceUrl,
   isTaggedPreviewWorkerOrigin,
   nightlyWorkerServices,
   previewBackendBranchTag,
@@ -98,5 +99,35 @@ test("recognizes only generation tags of the manual preview tasks worker", () =>
     `${taggedCloudRunOrigin(worker, tag)}/`,
   ]) {
     expect(isTaggedPreviewWorkerOrigin(origin ?? "")).toBe(false);
+  }
+});
+
+test("recognizes every manual preview service URL, tagged or not, and nothing else", () => {
+  const tag = "g-0123456789abcdef";
+  for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
+    const origin = previewServiceOrigin(role);
+    for (const url of [
+      origin,
+      `${origin}/`,
+      taggedCloudRunOrigin(origin, tag),
+      taggedCloudRunOrigin(origin, "b-0123456789ab"),
+      taggedCloudRunOrigin(origin, "g-0123456789abcde"),
+      `${taggedCloudRunOrigin(origin, tag)}/api/queues/workspace/fio-account-poll`,
+    ]) {
+      expect(isManualPreviewServiceUrl(url ?? "")).toBe(true);
+    }
+  }
+  const worker = previewServiceOrigin("tasks-worker");
+  for (const url of [
+    worker.replace(
+      previewServices["tasks-worker"],
+      nightlyWorkerServices["tasks-worker"]
+    ),
+    "https://workspace-tasks-preview-123456789012.europe-west1.run.app",
+    "https://worker.example.test",
+    "workspace-tasks-preview",
+    "",
+  ]) {
+    expect(isManualPreviewServiceUrl(url)).toBe(false);
   }
 });

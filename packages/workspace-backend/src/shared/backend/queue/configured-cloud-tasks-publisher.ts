@@ -1,4 +1,5 @@
 import {
+  isManualPreviewServiceUrl,
   isPreviewQueueTopic,
   isTaggedPreviewWorkerOrigin,
   type PreviewQueueTopic,
@@ -6,6 +7,7 @@ import {
   previewProject,
   previewRegion,
   previewServiceOrigin,
+  previewServices,
   previewTopicQueues,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Config, Effect, Layer, Option } from "effect";
@@ -16,10 +18,20 @@ import {
   type CloudTasksQueueSettings,
 } from "./cloud-tasks-queue-publisher";
 import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
+import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
 const automationUnitTopic = "workspace-email-automation-unit";
+const fioPollTopic = "workspace-fio-account-poll" satisfies WorkspaceQueueTopic;
 
 type CloudTasksSettings = Omit<CloudTasksQueueSettings, "queueIds">;
+
+/**
+ * Whether any task setting names a manual preview service, even when the
+ * rest of the destination is incomplete or belongs elsewhere.
+ */
+const isManualPreviewPublisher = (settings: CloudTasksSettings) =>
+  isManualPreviewServiceUrl(settings.audience) ||
+  isManualPreviewServiceUrl(settings.workerUrl);
 
 /**
  * The manual preview queue only delivers to a generation tag of the manual
@@ -40,11 +52,7 @@ const approvedAutomationQueue = (
   if (queueId === manual && isManualPreviewDestination(settings)) {
     return manual;
   }
-  if (
-    queueId === nightly &&
-    settings.audience !== previewServiceOrigin("tasks-worker") &&
-    !isTaggedPreviewWorkerOrigin(settings.workerUrl)
-  ) {
+  if (queueId === nightly && !isManualPreviewPublisher(settings)) {
     return nightly;
   }
   return undefined;
@@ -96,10 +104,7 @@ const dedicatedTaskDestination = Effect.fn(
 )(function* (topic: PreviewQueueTopic, settings: CloudTasksSettings) {
   const { queueId, variable } = previewTopicQueues[topic];
   const configured = yield* Config.option(Config.String(variable));
-  const manualPreview =
-    settings.audience === previewServiceOrigin("tasks-worker") ||
-    isTaggedPreviewWorkerOrigin(settings.workerUrl);
-  if (Option.isNone(configured) && !manualPreview) {
+  if (Option.isNone(configured) && !isManualPreviewPublisher(settings)) {
     return {};
   }
   // Only the manual Cloud Run preview sets its stage; Vercel never does.
@@ -121,6 +126,20 @@ const taskDestination = Effect.fn("workspace.taskDestination")(function* (
   topic: string,
   settings: CloudTasksSettings
 ) {
+  // The manual preview has no sandbox Fio queue and no bank access, so it
+  // refuses Fio polls rather than wake the shared queue's workers.
+  if (topic === fioPollTopic) {
+    // Cloud Run identifies the publisher even if both task URLs have drifted.
+    const service = yield* Config.String("K_SERVICE").pipe(
+      Config.withDefault("")
+    );
+    if (
+      Object.values(previewServices).some((name) => service === name) ||
+      isManualPreviewPublisher(settings)
+    ) {
+      return yield* new QueueMessageSendError({ topic });
+    }
+  }
   if (topic === automationUnitTopic) {
     return yield* automationTaskDestination(settings);
   }

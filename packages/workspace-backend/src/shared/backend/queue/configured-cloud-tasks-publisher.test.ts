@@ -2,12 +2,14 @@ import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   isPreviewQueueTopic,
+  nightlyWorkerServices,
   previewAutomationQueues,
   previewHoldCleanupQueues,
   previewPaymentQueues,
   previewProject,
   previewRegion,
   previewServiceOrigin,
+  previewServices,
   previewTopicQueues,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
@@ -26,7 +28,8 @@ const invokerEmail = testEmailAddress("invoker");
 
 const publish = async (
   topic: string,
-  config: Record<string, string | undefined> = {}
+  config: Record<string, string | undefined> = {},
+  options: { delaySeconds?: number | undefined } = {}
 ) => {
   const requests: { endpoint: string; body: unknown }[] = [];
   const fetch = Object.assign(
@@ -47,7 +50,7 @@ const publish = async (
     publisher.publish({
       topic,
       message: { version: 1 },
-      options: { idempotencyKey: "test-publication" },
+      options: { ...options, idempotencyKey: "test-publication" },
     })
   ).pipe(
     Effect.provide(ConfiguredCloudTasksPublisher),
@@ -169,6 +172,11 @@ test("manual preview workers cannot fall back to the default or nightly queue", 
     manualPreview;
   for (const config of [
     unnamed,
+    {
+      WORKSPACE_TASKS_AUDIENCE: previewServiceOrigin("api"),
+      WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+      WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+    },
     { ...manualPreview, WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly },
     {
       ...manualPreview,
@@ -302,6 +310,19 @@ test.each(dedicatedTopics)(
     const unnamed = { ...manualDedicated, [variable]: undefined };
     for (const config of [
       manualPreview,
+      { WORKSPACE_TASKS_AUDIENCE: previewServiceOrigin("api") },
+      {
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+          manualAudience,
+          "b-0123456789ab"
+        ),
+      },
+      {
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+          previewServiceOrigin("scheduler-worker"),
+          "g-fedcba9876543210"
+        ),
+      },
       unnamed,
       { ...unnamed, WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
       { ...manualDedicated, [variable]: topic },
@@ -377,15 +398,11 @@ test.each(dedicatedTopics)(
 test("each dedicated queue setting leaves the other topics alone", async () => {
   const manualPayments = { ...manualPreview, ...paymentQueueSettings };
   const manualHoldCleanup = { ...manualPreview, ...holdCleanupQueueSettings };
-  for (const topic of [
-    "workspace-cache-invalidation",
-    "workspace-fio-account-poll",
-  ]) {
-    for (const config of [manualPayments, manualHoldCleanup, manualDedicated]) {
-      const { requests, result } = await publish(topic, config);
-      expect(result._tag).toBe("Success");
-      expect(requests[0]?.endpoint).toEndWith(`/queues/${topic}/tasks`);
-    }
+  const topic = "workspace-cache-invalidation";
+  for (const config of [manualPayments, manualHoldCleanup, manualDedicated]) {
+    const { requests, result } = await publish(topic, config);
+    expect(result._tag).toBe("Success");
+    expect(requests[0]?.endpoint).toEndWith(`/queues/${topic}/tasks`);
   }
   for (const [config, refused] of [
     [manualPayments, Object.keys(previewHoldCleanupQueues)],
@@ -401,4 +418,97 @@ test("each dedicated queue setting leaves the other topics alone", async () => {
   expect(requests[0]?.endpoint).toEndWith(
     `/queues/${previewAutomationQueues.manual}/tasks`
   );
+});
+
+const fioPoll = "workspace-fio-account-poll";
+
+test.each<Record<string, string | undefined>>([
+  manualPreview,
+  manualDedicated,
+  ...Object.values(previewServices).map((service) => ({ K_SERVICE: service })),
+  // Partial or stray manual settings still identify the manual preview.
+  { ...manualPreview, WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
+  { ...manualPreview, WORKSPACE_TASKS_AUDIENCE: audience },
+  { ...manualPreview, WORKSPACE_TASKS_AUDIENCE: manualWorker },
+  { ...manualPreview, WORKSPACE_PREVIEW_WORKER_ORIGIN: manualAudience },
+  { ...manualPreview, WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin },
+  {
+    WORKSPACE_TASKS_AUDIENCE: previewServiceOrigin("api"),
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  },
+  {
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+      manualAudience,
+      "b-0123456789ab"
+    ),
+  },
+  {
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+      previewServiceOrigin("scheduler-worker"),
+      "g-fedcba9876543210"
+    ),
+  },
+  { ...manualPreview, WORKSPACE_TASKS_PROJECT_ID: "another-project" },
+  { ...manualPreview, WORKSPACE_DEPLOYMENT_STAGE: "production" },
+  { ...manualPreview, WORKSPACE_DEPLOYMENT_STAGE: undefined },
+])(
+  "a manual preview refuses Fio polls, immediate or delayed, before any request %#",
+  async (config) => {
+    for (const delaySeconds of [undefined, 35]) {
+      const { requests, result } = await publish(fioPoll, config, {
+        delaySeconds,
+      });
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "QueueMessageSendError", topic: fioPoll },
+      });
+      expect(requests).toEqual([]);
+    }
+  }
+);
+
+test("a manual preview still publishes its other topics while it refuses Fio polls", async () => {
+  const cache = await publish("workspace-cache-invalidation", manualDedicated);
+  expect(cache.result._tag).toBe("Success");
+  expect(cache.requests[0]?.endpoint).toEndWith(
+    "/queues/workspace-cache-invalidation/tasks"
+  );
+  for (const topic of dedicatedTopics) {
+    const { result } = await publish(topic, manualDedicated);
+    expect(result._tag).toBe("Success");
+  }
+});
+
+test("Fio polls keep their default queue for production, nightly and Vercel publishers", async () => {
+  for (const config of [
+    { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    {
+      K_SERVICE: nightlyWorkerServices["tasks-worker"],
+      WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+      WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+    },
+    { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "preview" },
+  ]) {
+    for (const delaySeconds of [undefined, 35]) {
+      const { requests, result } = await publish(fioPoll, config, {
+        delaySeconds,
+      });
+      expect(result._tag).toBe("Success");
+      expect(requests).toEqual([
+        {
+          endpoint: `https://cloudtasks.googleapis.com/v2/projects/test-project/locations/europe-west1/queues/${fioPoll}/tasks`,
+          body: {
+            task: expect.objectContaining({
+              httpRequest: expect.objectContaining({
+                url: `${config.WORKSPACE_PREVIEW_WORKER_ORIGIN ?? audience}/api/queues/workspace/fio-account-poll`,
+              }),
+            }),
+          },
+        },
+      ]);
+      expect(JSON.stringify(requests[0]?.body).includes("scheduleTime")).toBe(
+        delaySeconds !== undefined
+      );
+    }
+  }
 });
