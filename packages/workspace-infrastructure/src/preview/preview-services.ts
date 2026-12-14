@@ -39,6 +39,41 @@ export const previewHoldCleanupQueue =
 
 export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
+export const previewStackName = "DeskohubWorkspaceBackendPreview";
+
+/**
+ * Logical IDs of the resources the backend preview stack declares on the
+ * cache invalidation opt-in. Its Alchemy state rows say which of them the
+ * stack owns.
+ */
+export const previewCacheStackResources = {
+  queue: "PreviewCacheInvalidationQueue",
+  tasksInvoker: "PreviewCacheInvalidationInvoker",
+  tokenCreator: "PreviewCloudTasksTokenCreator",
+  enqueuer: {
+    api: "PreviewCacheInvalidationEnqueuerApi",
+    worker: "PreviewCacheInvalidationEnqueuerWorker",
+  },
+  actAs: {
+    api: "PreviewCacheInvalidationActAsApi",
+    worker: "PreviewCacheInvalidationActAsWorker",
+  },
+} as const;
+
+/**
+ * The cache grants on the tasks invoker's own IAM policy. With paired worker
+ * invokers the operator owns that account and the manual queues rely on the
+ * same grants, so the stack keeps them when it stops declaring them.
+ */
+export const previewCacheInvokerGrants = [
+  previewCacheStackResources.tokenCreator,
+  previewCacheStackResources.actAs.api,
+  previewCacheStackResources.actAs.worker,
+] as const;
+
+/** The object that holds one resource's row in the stack's Alchemy state. */
+export const previewStackStateKey = (logicalId: string) =>
+  `${previewStackName}/${previewStage}/${logicalId}.json`;
 export const previewDatabaseSecret = "workspace-backend-preview-database";
 export const previewSigningSecret = "workspace-backend-preview-signing";
 export const previewCacheBypassSecret =

@@ -11,7 +11,10 @@ import {
   previewAutomationQueue,
   previewAutomationQueues,
   previewCacheBypassSecret,
+  previewCacheInvalidationQueue,
   previewCacheInvalidationQueueEnvironment,
+  previewCacheInvokerGrants,
+  previewCacheStackResources,
   previewCommitLabel,
   previewDatabaseSecret,
   previewEmailSecret,
@@ -95,7 +98,7 @@ export const requirePreviewInvokerPolicy = (
 export const previewQueueName = (queueId: string) =>
   `projects/${previewProject}/locations/${previewRegion}/queues/${queueId}`;
 
-/** An operator-provisioned manual queue and the runtimes that enqueue to it. */
+/** A queue of the manual preview and the runtimes that enqueue to it. */
 export type PreviewManualQueue = {
   readonly queueId: string;
   readonly purpose: string;
@@ -140,6 +143,144 @@ export const previewManualQueues = (
     : []),
 ];
 
+/** The cache invalidation queue the stack creates, and who publishes to it. */
+export const previewCacheQueue: PreviewManualQueue = {
+  queueId: previewCacheInvalidationQueue.queueId,
+  purpose: "cache invalidation",
+  enqueuers: [previewRuntimeAccounts.api, previewRuntimeAccounts.worker],
+};
+
+/**
+ * One row of the backend preview stack's Alchemy state, reduced to what says
+ * the stack owns a resource and what a removal does to it.
+ */
+export const PreviewStackStateRow = Schema.Struct({
+  status: Schema.String,
+  removalPolicy: Schema.optional(Schema.String),
+  props: Schema.optional(
+    Schema.Struct({
+      name: Schema.optional(Schema.String),
+      member: Schema.optional(Schema.String),
+    })
+  ),
+  attr: Schema.optional(
+    Schema.Struct({ name: Schema.optional(Schema.String) })
+  ),
+  old: Schema.optional(
+    Schema.Struct({
+      attr: Schema.optional(
+        Schema.Struct({ name: Schema.optional(Schema.String) })
+      ),
+    })
+  ),
+});
+export type PreviewStackStateRow = typeof PreviewStackStateRow.Type;
+
+/**
+ * Who holds the sandbox cache invalidation queue. It keeps the default topic
+ * name, so another stack may own a queue of that name. The stack owns only a
+ * queue its state records. A recorded queue that no longer exists holds no
+ * tasks, so it counts as absent.
+ */
+export const previewCacheQueueOwner = (
+  row: PreviewStackStateRow | undefined,
+  queueExists: boolean
+) => {
+  if (!row) return queueExists ? "foreign" : "absent";
+  const name = row.status === "updating" ? row.old?.attr?.name : row.attr?.name;
+  if (
+    name !== undefined &&
+    name !== previewQueueName(previewCacheQueue.queueId)
+  ) {
+    throw new Error(
+      "The backend preview state records an unexpected cache invalidation queue"
+    );
+  }
+  if (!queueExists) return "absent";
+  if (
+    !name ||
+    !["created", "updated", "updating", "deleting"].includes(row.status)
+  ) {
+    throw new Error(
+      "Cannot verify ownership of the preview cache invalidation queue"
+    );
+  }
+  return "stack";
+};
+export type PreviewCacheQueueOwner = ReturnType<typeof previewCacheQueueOwner>;
+
+/**
+ * The stack creates the cache queue on the first cache opt-in and never
+ * adopts one it did not create: an adopted queue would be deleted with its
+ * owner's tasks on the next opt-out or cleanup.
+ */
+export const requirePreviewCacheQueueOwner = (
+  owner: PreviewCacheQueueOwner,
+  target: Pick<Candidate, "cacheInvalidation">
+) => {
+  if (owner === "foreign" && target.cacheInvalidation) {
+    throw new Error(
+      "The sandbox cache invalidation queue belongs to another owner"
+    );
+  }
+};
+
+/** The stack-owned queues an opt-out, a transition or cleanup must drain. */
+export const previewStackQueues = (owner: PreviewCacheQueueOwner) =>
+  owner === "stack" ? [previewCacheQueue.queueId] : [];
+
+const invokerOf = (row: PreviewStackStateRow) =>
+  row.props?.name?.match(/\/serviceAccounts\/([^/]+)$/)?.[1];
+
+/**
+ * Rows recorded before the stack retained the paired invoker's grants still
+ * revoke them on removal. Only an apply that keeps declaring a grant records
+ * the retention, so refuse an apply that would remove or replace one first.
+ * Only a matching stack-managed Run invoker grant proves a legacy grant
+ * can be removed, including when a partial apply left no worker to inspect.
+ */
+export const requirePreviewCacheGrantRetention = (
+  rows: ReadonlyMap<string, PreviewStackStateRow>,
+  services: PreviewSnapshot,
+  target?: Candidate
+) => {
+  const managedMember = rows.get(previewCacheStackResources.tasksInvoker)?.props
+    ?.member;
+  const operatorInvokers = new Set([target?.workerInvokers?.tasks]);
+  for (const service of services.values()) {
+    if (service.labels?.[previewInvokerOwnerLabel] === "operator") {
+      operatorInvokers.add(
+        environmentOf(service).get("WORKSPACE_TASKS_INVOKER_EMAIL")
+      );
+    }
+  }
+  const kept = target?.workerInvokers && target.cacheInvalidation?.invokerEmail;
+  for (const id of previewCacheInvokerGrants) {
+    const row = rows.get(id);
+    if (!row) continue;
+    if (row.removalPolicy === "retain") {
+      // A replacement uses the incoming resource's removal policy.
+      if (target && stackManagedTasksInvoker(target)) {
+        throw new Error(
+          "Disable paired cache delivery before switching to a cache-only invoker"
+        );
+      }
+      continue;
+    }
+    const invoker = invokerOf(row);
+    if (
+      !invoker ||
+      (invoker !== kept &&
+        (managedMember !== `serviceAccount:${invoker}` ||
+          operatorInvokers.has(invoker)))
+    ) {
+      throw new Error(
+        "Redeploy the paired cache pilot unchanged before removing its invoker grants"
+      );
+    }
+  }
+};
+
 export const PreviewQueueReadback = Schema.Struct({
   name: Schema.String,
   state: Schema.optional(Schema.String),
@@ -153,7 +294,8 @@ export const PreviewQueueReadback = Schema.Struct({
 
 /**
  * The operator provisions each manual queue and its grants. The deployment
- * only reads them, before and after it applies a generation.
+ * only reads them, before and after it applies a generation. The stack's
+ * cache invalidation queue must pass the same check after each apply.
  */
 export const requirePreviewManualQueue = (
   { queueId, purpose, enqueuers }: PreviewManualQueue,
@@ -326,12 +468,22 @@ const queuesInUse = (services: PreviewSnapshot) =>
 /**
  * The manual queues that must drain before a transition or cleanup. A
  * partial apply may have updated only the API. Only the same ready tasks
- * worker generation can still receive work addressed to its old tag.
+ * worker generation can still receive work addressed to its old tag. The
+ * stack's own queues drain whenever the stack holds them, whatever the
+ * services name: a removal deletes them, and a partial apply may have
+ * created one before any service named it.
  */
 export const previewQueuesToDrain = (
   services: PreviewSnapshot,
-  candidate?: Candidate,
-  appliedVersion?: string
+  {
+    candidate,
+    appliedVersion,
+    stackQueues = [],
+  }: {
+    readonly candidate?: Candidate;
+    readonly appliedVersion?: string;
+    readonly stackQueues?: readonly string[];
+  } = {}
 ) => {
   const worker = services.get("tasks-worker");
   const target =
@@ -345,14 +497,16 @@ export const previewQueuesToDrain = (
       previewTargetGeneration(target) &&
     revisionName(worker.latestReadyRevision) ===
       previewRevision("tasks-worker", target);
-  const wanted = new Set(
-    candidate
-      ? previewManualQueues(candidate).map(({ queueId }) => queueId)
-      : []
-  );
-  return [...new Set([...queuesInUse(services), ...wanted])].filter(
-    (queueId) => !wanted.has(queueId) || !sameWorker
-  );
+  const manual = candidate
+    ? previewManualQueues(candidate).map(({ queueId }) => queueId)
+    : [];
+  const wanted = new Set([
+    ...manual,
+    ...(candidate?.cacheInvalidation ? [previewCacheQueue.queueId] : []),
+  ]);
+  return [
+    ...new Set([...queuesInUse(services), ...stackQueues, ...manual]),
+  ].filter((queueId) => !wanted.has(queueId) || !sameWorker);
 };
 
 export const requireOwnedServices = (
