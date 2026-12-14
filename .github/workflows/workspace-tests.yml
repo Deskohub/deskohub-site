@@ -133,8 +133,9 @@ jobs:
       - name: Lint and test the coverage tooling
         run: bun turbo lint test --filter=@deskohub/test-coverage
 
-      # No app depends on the Workspace infrastructure package, so the test
-      # shards skip it. The typecheck step above already covers its types.
+      # Only the Workspace API's tests, run below, depend on the Workspace
+      # infrastructure package, so the test shards skip it. The typecheck step
+      # above already covers its types.
       - name: Lint and test the Workspace infrastructure
         run: bun turbo lint test --filter=@deskohub/workspace-infrastructure
 
