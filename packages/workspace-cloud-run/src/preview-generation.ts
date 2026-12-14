@@ -25,8 +25,11 @@ export const nightlyWorkerServices = {
   "scheduler-worker": "workspace-scheduler-nightly",
 } as const;
 
+const previewServiceHost = (service: string) =>
+  `${service}-${previewProjectNumber}.${previewRegion}.run.app`;
+
 export const previewServiceOrigin = (role: PreviewRole) =>
-  `https://${previewServices[role]}-${previewProjectNumber}.${previewRegion}.run.app`;
+  `https://${previewServiceHost(previewServices[role])}`;
 
 /**
  * Operator-provisioned sandbox queues for automation units. Each preview
@@ -119,6 +122,19 @@ export const taggedCloudRunOrigin = (serviceOrigin: string, tag: string) => {
   return hostname.split(".").every((label) => label.length <= 63)
     ? `https://${hostname}`
     : undefined;
+};
+
+const previewServiceHosts = new Set(
+  Object.values(previewServices).map(previewServiceHost)
+);
+
+/**
+ * Whether a URL points at any manual preview service or any of its tags,
+ * well-formed or not. Use it to refuse work, never to approve a destination.
+ */
+export const isManualPreviewServiceUrl = (url: string) => {
+  const hostname = URL.parse(url)?.hostname ?? "";
+  return previewServiceHosts.has(hostname.split("---").at(-1) ?? "");
 };
 
 /** Whether an origin is a generation tag of the manual preview tasks worker. */
