@@ -278,6 +278,12 @@ export const requirePreviewCacheGrantRetention = (
         "Redeploy the paired cache pilot unchanged before removing its invoker grants"
       );
     }
+    // Incoming retention would also keep the outgoing cache-only grants.
+    if (kept && invoker !== kept) {
+      throw new Error(
+        "Disable cache-only delivery before switching to paired cache delivery"
+      );
+    }
   }
 };
 

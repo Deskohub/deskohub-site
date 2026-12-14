@@ -4,6 +4,9 @@ import {
   previewFrontendOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { makeBucketState } from "alchemy/State/BucketState";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import {
@@ -52,6 +55,9 @@ import {
   previewSeedRevision,
   previewServiceProps,
   previewServices,
+  previewStackName,
+  previewStackStateKey,
+  previewStage,
   previewStateBucket,
   previewTrafficTag,
   previewWorkerTag,
@@ -2549,6 +2555,50 @@ test("the stack owns only the cache queue its state records, and never adopts an
   expect(previewCacheQueue.queueId).toBe(previewCacheInvalidationQueue.queueId);
 });
 
+test("cache ownership reads the same object keys as Alchemy's bucket store", async () => {
+  const keys = [
+    previewCacheStackResources.queue,
+    previewCacheStackResources.tasksInvoker,
+    ...previewCacheInvokerGrants,
+  ];
+  const objects = new Map<string, string>();
+  const reads = new Set<string>();
+  await Effect.gen(function* () {
+    const state = yield* makeBucketState({
+      id: "gcs",
+      label: "test bucket",
+      objects: Effect.succeed({
+        listKeys: () => Effect.succeed([]),
+        listChildren: () => Effect.succeed([]),
+        read: (key: string) =>
+          Effect.sync(() => {
+            reads.add(key);
+            const text = objects.get(key);
+            return text === undefined ? undefined : { text, version: "1" };
+          }),
+        write: (key: string, text: string) =>
+          Effect.sync(() => {
+            objects.set(key, text);
+            return "1";
+          }),
+        delete: (key: string) =>
+          Effect.sync(() => {
+            objects.delete(key);
+          }),
+        deleteMany: () => Effect.die("Unexpected bulk delete"),
+      }),
+    });
+    for (const fqn of keys) {
+      yield* state.get({ stack: previewStackName, stage: previewStage, fqn });
+    }
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(SecureRandom.layerWebCrypto),
+    Effect.runPromise
+  );
+  for (const id of keys) expect(reads.has(previewStackStateKey(id))).toBe(true);
+});
+
 test("the stack state row decodes from an Alchemy row with fields it ignores", () => {
   const row = Schema.decodeUnknownSync(PreviewStackStateRow)({
     status: "created",
@@ -2741,6 +2791,17 @@ test("an apply never removes the operator's paired invoker grants before the sta
   ).toThrow("before removing");
   expect(() =>
     requirePreviewCacheGrantRetention(cacheOnlyRows, snapshot(cacheTarget), b)
+  ).not.toThrow();
+  // Replacing a destroy row with a retain row would orphan the old grants.
+  expect(() =>
+    requirePreviewCacheGrantRetention(
+      cacheOnlyRows,
+      snapshot(cacheTarget),
+      moved
+    )
+  ).toThrow("Disable cache-only delivery");
+  expect(() =>
+    requirePreviewCacheGrantRetention(new Map(), snapshot(b), moved)
   ).not.toThrow();
   // A later paired candidate makes the same invoker the operator's.
   expect(() =>
