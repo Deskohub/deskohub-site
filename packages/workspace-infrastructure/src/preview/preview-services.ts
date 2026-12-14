@@ -147,13 +147,15 @@ export const PreviewWorkerProviderInputs = Schema.Struct({
 });
 
 /**
- * The API's pinned keys a paid fulfillment opens on the workers: the sealed
- * state ring of invitee addresses and the accounting snapshot key of the
- * invoice the fulfillment issues.
+ * The API's pinned keys a paid fulfillment uses on the workers: the sealed
+ * state ring of invitee addresses, the accounting snapshot key of the invoice
+ * the fulfillment issues, and the reservation access secret that signs the
+ * access, invoice and invitation links the API opens.
  */
 export const PreviewPaymentFulfillmentKeys = Schema.Struct({
   sealedStateKeysVersion: PreviewNumber,
   accountingSnapshotKey: PreviewAccountingSnapshotKey,
+  capabilitySigningVersion: PreviewNumber,
 });
 
 /** The dedicated preview Google Calendar secret versions one opt-in pins. */
@@ -229,19 +231,22 @@ const providedAutomationQueue = Schema.makeFilter(
     readonly workerProviders?: unknown;
   }) => !target.automationQueue || target.workerProviders !== undefined
 );
-// The workers fulfill paid orders with the synthetic providers and open the
-// sealed state and accounting snapshots the API sealed at checkout.
+// The workers fulfill paid orders with the synthetic providers, open the
+// sealed state and accounting snapshots the API sealed at checkout, and sign
+// the reservation links the API opens.
 const providedPaymentQueues = Schema.makeFilter(
   (target: {
     readonly paymentQueues?: unknown;
     readonly workerProviders?: unknown;
     readonly sealedStateKeysVersion?: unknown;
     readonly accountingSnapshotKey?: unknown;
+    readonly capabilitySigningVersion?: unknown;
   }) =>
     !target.paymentQueues ||
     (target.workerProviders !== undefined &&
       target.sealedStateKeysVersion !== undefined &&
-      target.accountingSnapshotKey !== undefined)
+      target.accountingSnapshotKey !== undefined &&
+      target.capabilitySigningVersion !== undefined)
 );
 // The tasks worker cleans up a hold with the synthetic providers, the API's
 // checkout keys and the payment queues, since a hold paid before its cleanup
@@ -342,6 +347,8 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
               paymentQueues: previewPaymentQueues,
               // Revisions created before workers received checkout keys cannot be reused.
               fulfillmentKeyRoles: previewRoles,
+              // Nor can those created before workers signed reservation links.
+              reservationAccessRoles: previewRoles,
             },
           ]
         : []),
@@ -395,6 +402,17 @@ const previewWebhookSecrets = (
       "workspace-backend-preview-posthog-email-webhook-signing-secret",
       target.posthogEmailWebhookSigningSecretVersion,
     ],
+  ] as const;
+
+/**
+ * The dedicated reservation access secret binding at a pinned version. An
+ * undefined version means the role must not carry the variable.
+ */
+export const previewReservationAccessSecret = (version: string | undefined) =>
+  [
+    "RESERVATION_ACCESS_TOKEN_SECRET",
+    previewCapabilitySecret,
+    version,
   ] as const;
 
 /** The variable prefix of every accounting snapshot key. */
@@ -472,12 +490,14 @@ export const previewWorkerFulfillmentKeys = (
     | "workerProviders"
     | "sealedStateKeysVersion"
     | "accountingSnapshotKey"
+    | "capabilitySigningVersion"
   >
 ) =>
   role !== "api" && target.paymentQueues && target.workerProviders
     ? {
         sealedStateKeysVersion: target.sealedStateKeysVersion,
         accountingSnapshotKey: target.accountingSnapshotKey,
+        capabilitySigningVersion: target.capabilitySigningVersion,
       }
     : undefined;
 
@@ -509,6 +529,7 @@ export const previewProviderSecrets = (
             previewSealedStateKeysSecret,
             fulfillment?.sealedStateKeysVersion,
           ] as const,
+          previewReservationAccessSecret(fulfillment?.capabilitySigningVersion),
           ...Option.match(
             Option.fromUndefinedOr(target.accountingSnapshotKey),
             {

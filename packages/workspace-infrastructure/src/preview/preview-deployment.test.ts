@@ -1355,10 +1355,12 @@ test("only a retry with the same ready tasks worker can keep pending automation"
   );
 });
 
-// The API's pinned keys the workers open paid orders' sealed state with.
+// The API's pinned keys the workers open paid orders' sealed state and sign
+// reservation links with.
 const fulfillmentKeys = {
   sealedStateKeysVersion: "41",
   accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
+  capabilitySigningVersion: "45",
 };
 const paymentTarget: PreviewTarget = {
   ...providerTarget,
@@ -1392,6 +1394,7 @@ test("the manual payment queues require the complete worker provider opt-in", ()
       workerProviders: _providers,
       sealedStateKeysVersion: _sealed,
       accountingSnapshotKey: _accounting,
+      capabilitySigningVersion: _capability,
       ...withoutProviders
     } = paymentTarget;
     for (const invalid of [
@@ -1400,6 +1403,7 @@ test("the manual payment queues require the complete worker provider opt-in", ()
       { ...withoutProviders, ...fulfillmentKeys },
       { ...paymentTarget, sealedStateKeysVersion: undefined },
       { ...paymentTarget, accountingSnapshotKey: undefined },
+      { ...paymentTarget, capabilitySigningVersion: undefined },
       { ...b, paymentQueues: "enabled" },
       { ...cacheTarget, paymentQueues: "enabled" },
       { ...b, dotyposVersions, workerInvokers, paymentQueues: "enabled" },
@@ -1447,9 +1451,11 @@ test("every service of an opted-in generation names both dedicated payment queue
   ).toBe(paymentTarget.databaseVersion);
 });
 
-test("workers with checkout keys get a fresh payment queue revision", () => {
-  // Same target under the previous API-only key layout.
+test("workers with checkout keys and the reservation access secret get a fresh payment queue revision", () => {
+  // Same target under the previous API-only key layout, and under the layout
+  // where workers had checkout keys but no reservation access secret.
   expect(previewWorkerTag(paymentTarget)).not.toBe("g-4b1e6c46292a8618");
+  expect(previewWorkerTag(paymentTarget)).not.toBe("g-6ac020d3ceed9240");
   for (const rotated of [
     { ...paymentTarget, sealedStateKeysVersion: "43" },
     {
@@ -1459,6 +1465,7 @@ test("workers with checkout keys get a fresh payment queue revision", () => {
         version: "43",
       },
     },
+    { ...paymentTarget, capabilitySigningVersion: "46" },
   ]) {
     expect(previewWorkerTag(rotated)).not.toBe(previewWorkerTag(paymentTarget));
   }
@@ -1630,6 +1637,101 @@ test("payment queue retries and readback reject a missing, drifted or stray work
     expect(() =>
       versionFromAppliedCandidate(new Map([[role, older]]), paymentTarget)
     ).toThrow("different backend candidate");
+  }
+});
+
+const reservationAccessBinding = (service: PreviewServiceReadback) =>
+  service.template?.containers[0]?.env?.filter(
+    ({ name }) => name === "RESERVATION_ACCESS_TOKEN_SECRET"
+  );
+const pinnedReservationAccess = secret(
+  "RESERVATION_ACCESS_TOKEN_SECRET",
+  "workspace-backend-preview-reservation-access",
+  "45"
+);
+
+test("payment queue workers bind the API's pinned reservation access secret", () => {
+  for (const target of [paymentTarget, automationPaymentTarget]) {
+    for (const role of previewRoles) {
+      // The workers sign the access, invoice and invitation links the API opens.
+      expect(reservationAccessBinding(readback(role, target))).toEqual([
+        pinnedReservationAccess,
+      ]);
+    }
+  }
+  // Without the payment queue opt-in only the API signs and opens them.
+  for (const target of [
+    { ...a, capabilitySigningVersion: "45" },
+    { ...providerTarget, capabilitySigningVersion: "45" },
+    { ...automationTarget, ...fulfillmentKeys },
+  ]) {
+    expect(reservationAccessBinding(readback("api", target))).toEqual([
+      pinnedReservationAccess,
+    ]);
+    for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+      expect(reservationAccessBinding(readback(role, target))).toEqual([]);
+      verifyPreviewRouting(role, readback(role, target), target);
+    }
+  }
+  for (const role of previewRoles) {
+    expect(reservationAccessBinding(readback(role, a))).toEqual([]);
+  }
+});
+
+test("retries and readback reject a missing, drifted or stray reservation access secret", () => {
+  const withoutOptIn = { ...providerTarget, capabilitySigningVersion: "45" };
+  const drifted = (service: PreviewServiceReadback) => [
+    withEnvironment(service, (env) =>
+      env.filter(({ name }) => name !== "RESERVATION_ACCESS_TOKEN_SECRET")
+    ),
+    withEnvironment(service, (env) =>
+      env.map((item) =>
+        item.name === "RESERVATION_ACCESS_TOKEN_SECRET"
+          ? secret(item.name, "workspace-reservation-access-token-secret", "45")
+          : item
+      )
+    ),
+    withEnvironment(service, (env) =>
+      env.map((item) =>
+        item.name === "RESERVATION_ACCESS_TOKEN_SECRET"
+          ? secret(
+              item.name,
+              "workspace-backend-preview-reservation-access",
+              "46"
+            )
+          : item
+      )
+    ),
+  ];
+  for (const [role, target] of [
+    ...previewRoles.map((role) => [role, paymentTarget] as const),
+    ["api", withoutOptIn] as const,
+  ]) {
+    const service = readback(role, target);
+    verifyPreviewRouting(role, service, target);
+    for (const drift of drifted(service)) {
+      expect(() => verifyPreviewRouting(role, drift, target)).toThrow(
+        "destination"
+      );
+      expect(() =>
+        versionFromAppliedCandidate(new Map([[role, drift]]), target)
+      ).toThrow("different backend candidate");
+    }
+  }
+  for (const role of previewRoles) {
+    for (const target of [a, withoutOptIn]) {
+      if (role === "api" && target === withoutOptIn) continue;
+      const stray = withEnvironment(readback(role, target), (env) => [
+        ...env,
+        pinnedReservationAccess,
+      ]);
+      expect(() => verifyPreviewRouting(role, stray, target)).toThrow(
+        "destination"
+      );
+      expect(() =>
+        versionFromAppliedCandidate(new Map([[role, stray]]), target)
+      ).toThrow("different backend candidate");
+    }
   }
 });
 
@@ -2058,8 +2160,9 @@ test("existing modes keep their generation and environment", () => {
     [{ ...b, dotyposVersions, workerInvokers }, "g-2325e717c179593d"],
     [providerTarget, "g-afa08a3c394741d9"],
     [automationTarget, "g-72f24b2ee6d7420d"],
-    [paymentTarget, "g-78e47acca2e593a5"],
-    [automationPaymentTarget, "g-4f118e9aa19cf98a"],
+    // Payment queue tags as of workers signing reservation links.
+    [paymentTarget, "g-9f273951c2cf6a25"],
+    [automationPaymentTarget, "g-ca875b0798112ddb"],
   ] as const) {
     expect(previewWorkerTag(target)).toBe(tag);
     expect(

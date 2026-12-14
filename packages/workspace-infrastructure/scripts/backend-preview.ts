@@ -256,8 +256,9 @@ export const previewAutomationQueueSettings = (env: NodeJS.ProcessEnv) => {
 /**
  * Queued paid fulfillment and late payment recovery are a separate protected
  * opt-in on top of the worker providers, which the workers fulfill with. The
- * workers also open what the API sealed at checkout, so the opt-in needs the
- * API's pinned sealed-state and accounting snapshot key versions.
+ * workers also open what the API sealed at checkout and sign the reservation
+ * links the API opens, so the opt-in needs the API's pinned sealed-state,
+ * accounting snapshot key and reservation access secret versions.
  */
 export const previewPaymentQueueSettings = (env: NodeJS.ProcessEnv) => {
   if (
@@ -275,13 +276,14 @@ export const previewPaymentQueueSettings = (env: NodeJS.ProcessEnv) => {
   }
   parse(
     PreviewPaymentFulfillmentKeys,
-    "The preview payment queues require the checkout sealed-state version and the accounting snapshot key ID and version"
+    "The preview payment queues require the checkout sealed-state version, the accounting snapshot key ID and version, and the reservation access secret version"
   )({
     sealedStateKeysVersion: env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION,
     accountingSnapshotKey: {
       keyId: env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
       version: env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION,
     },
+    capabilitySigningVersion: env.PREVIEW_CAPABILITY_SIGNING_VERSION,
   });
   return "enabled" as const;
 };

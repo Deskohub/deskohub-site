@@ -232,11 +232,13 @@ test("the manual automation queue is a separate exact opt-in on top of worker pr
   ).toThrow("require every Google Calendar and Dotypos version");
 });
 
-// The API's pinned keys the workers open paid orders' sealed state with.
+// The API's pinned keys the workers open paid orders' sealed state and sign
+// reservation links with.
 const fulfillmentKeyEnvironment = {
   PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION: "41",
   PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID: "PREVIEW_2026",
   PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "42",
+  PREVIEW_CAPABILITY_SIGNING_VERSION: "43",
 };
 const completePaymentEnvironment = {
   ...completeProviderEnvironment,
@@ -310,6 +312,8 @@ test("the manual payment queues fail before the lease without the API's pinned f
     { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID: "preview" },
     { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "" },
     { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "0" },
+    { PREVIEW_CAPABILITY_SIGNING_VERSION: "" },
+    { PREVIEW_CAPABILITY_SIGNING_VERSION: "latest" },
   ]) {
     expect(() =>
       checkPreviewOptIns({
@@ -599,6 +603,7 @@ const candidateScenarios: readonly (readonly [
       paymentQueues: "enabled",
       sealedStateKeysVersion: "41",
       accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
+      capabilitySigningVersion: "43",
     },
   ],
   [
@@ -613,6 +618,7 @@ const candidateScenarios: readonly (readonly [
       holdCleanupQueue: previewHoldCleanupQueue.queueId,
       sealedStateKeysVersion: "41",
       accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
+      capabilitySigningVersion: "43",
     },
   ],
   [
@@ -903,6 +909,7 @@ test("the workflow validates every opt-in before the branch lease and image publ
     "CHECKOUT_PAY_STATE_KEYS_VERSION",
     "ACCOUNTING_SNAPSHOT_KEY_ID",
     "ACCOUNTING_SNAPSHOT_KEY_VERSION",
+    "CAPABILITY_SIGNING_VERSION",
     ...Object.keys(googleCalendarVersions).map((key) => `${key}_VERSION`),
   ]) {
     expect(env[`PREVIEW_${name}`]).toBe(

@@ -1,11 +1,27 @@
 import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import {
+  DotyposCloudIdSchema,
+  DotyposCustomerIdSchema,
+  DotyposReservationIdSchema,
+} from "@deskohub/dotypos";
+import {
+  EmailConfigTag,
+  type EmailMessage,
+  type EmailSendResult,
+  EmailServiceTag,
+  isConsoleEmailDeliveryId,
+} from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
 import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
+import { CustomerEmailLocaleService } from "@deskohub/workspace-backend/features/account/backend/customer-email-locale.service";
 import { AccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
 import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
+import { WorkspaceCheckoutNetworkDetailsService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/network-details.service";
 import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import { WorkspaceReservationEmailService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/workspace-reservation-email.service";
 import { ReservationHoldCleanupScheduleService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
 import { PaymentProviders } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
@@ -25,7 +41,13 @@ import {
 } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { enqueueCollectedHoldCleanup } from "@deskohub/workspace-backend/features/checkout/prepare-pay-state-runtime";
 import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import { exchangeCapability } from "@deskohub/workspace-backend/features/reservation/backend/exchange-capability";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
+import type { WorkspaceReservationDetails } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.service";
+import { ReservationInvitations } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitations.service";
+import { ReservationInvitees } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
+import { WorkspaceServerAnalyticsLayer } from "@deskohub/workspace-backend/shared/backend/analytics/workspace-server-analytics";
+import { WorkspaceEmailLayer } from "@deskohub/workspace-backend/shared/backend/config/email.config";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
@@ -41,12 +63,15 @@ import {
   previewServiceOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import {
   reservationIdForOrder,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import { reservationInviteeIdSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
 import { sandboxServiceAccount } from "@deskohub/workspace-infrastructure/src/config/stack-config.test-utils";
 import {
   type PreviewTarget,
@@ -55,6 +80,7 @@ import {
   previewServiceProps,
   previewWorkerTag,
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
+import { CapabilityExchange } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Effect, Exit, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ReservationHoldCleanupLive } from "./reservation-hold-cleanup-routes";
@@ -396,6 +422,7 @@ const paymentTarget: PreviewTarget = {
   ...providerTarget,
   sealedStateKeysVersion: "41",
   accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
+  capabilitySigningVersion: "43",
   paymentQueues: "enabled",
 };
 
@@ -736,3 +763,242 @@ test("the manual preview tasks worker template builds the hold cleanup runtime w
   );
   expect(withoutProviders._tag).toBe("Failure");
 });
+
+// The manual preview's synthetic paid reservation with one invited person.
+const paidReservation: WorkspaceReservationDetails = {
+  id: workspaceReservationIdSchema.make(reservationIdForOrder(orderId)),
+  dotyposCustomerId: DotyposCustomerIdSchema.make("synthetic-customer"),
+  authorAccountId: customerAccountIdSchema.make("synthetic-author"),
+  reservationDetails: { kind: "cowork", entryTier: "basic", coffee: false },
+  locale: "en-US",
+  dotyposReservationId: DotyposReservationIdSchema.make("synthetic-hold"),
+  customer: {
+    id: DotyposCustomerIdSchema.make("synthetic-customer"),
+    _cloudId: DotyposCloudIdSchema.make("synthetic-cloud"),
+    firstName: "Synthetic",
+    lastName: "Customer",
+    email: testEmailAddress("preview-paid-customer"),
+    points: null,
+    flags: "0",
+    display: true,
+    deleted: false,
+  },
+  reservedFrom: Temporal.Instant.from("2099-06-01T08:00:00Z"),
+  reservedUntil: Temporal.Instant.from("2099-06-01T16:00:00Z"),
+  providerStatus: "CONFIRMED",
+  seats: 2,
+  placement: {},
+};
+const invitee = {
+  id: reservationInviteeIdSchema.make("synthetic-invitee"),
+  reservationId: paidReservation.id,
+  position: 0,
+  email: InviteeEmail.make(testEmailAddress("preview-invitee")),
+  lastInvitationSentAt: null,
+  invitationSendCount: 0,
+};
+
+/**
+ * Sends the paid reservation emails and the invitation through a role's
+ * template configuration, with the real templates and the role's real email
+ * delivery, recording what each send carried and how it was delivered.
+ */
+const sendReservationLinks = async (environment: Record<string, string>) => {
+  const sent: { message: EmailMessage; result: EmailSendResult }[] = [];
+  // Link paths read the stage and bypass secret from the process environment,
+  // which is the container's on Cloud Run.
+  const processVariables = [
+    "WORKSPACE_DEPLOYMENT_STAGE",
+    "VERCEL_AUTOMATION_BYPASS_SECRET",
+  ] as const;
+  const previous = processVariables.map(
+    (name) => [name, process.env[name]] as const
+  );
+  for (const name of processVariables) {
+    if (environment[name] === undefined) delete process.env[name];
+    else process.env[name] = environment[name];
+  }
+  const exit = await Effect.gen(function* () {
+    const email = yield* EmailServiceTag;
+    const recording = EmailServiceTag.of({
+      ...email,
+      send: (message) =>
+        email
+          .send(message)
+          .pipe(
+            Effect.tap((result) =>
+              Effect.sync(() => sent.push({ message, result }))
+            )
+          ),
+    });
+    const delivery = Layer.mergeAll(
+      Layer.succeed(EmailServiceTag, recording),
+      Layer.succeed(EmailConfigTag, yield* EmailConfigTag)
+    );
+    yield* Effect.gen(function* () {
+      const emails = yield* WorkspaceReservationEmailService;
+      yield* emails.sendPaidReservationEmails({
+        author: null,
+        reservation: paidReservation,
+        customerEmailLocale: "en-US",
+      });
+      const invitations = yield* ReservationInvitations;
+      yield* recording.send(
+        yield* invitations.renderNotice({
+          reservation: paidReservation,
+          invitee,
+          kind: "invitation",
+          noticeId: "synthetic-notice",
+        })
+      );
+    }).pipe(
+      Effect.provide(
+        WorkspaceReservationEmailService.Default.pipe(
+          Layer.provideMerge(ReservationInvitations.Default),
+          Layer.provideMerge(
+            Layer.mergeAll(
+              delivery,
+              WorkspaceCheckoutNetworkDetailsService.Default,
+              Layer.mock(CustomerEmailLocaleService, {
+                byDotyposCustomer: () => Effect.succeed({ kind: "guest" }),
+              }),
+              Layer.mock(ReservationInvitees, {}),
+              Layer.mock(WorkspaceReservationRepository, {
+                findById: () => Effect.succeed(null),
+              })
+            )
+          )
+        )
+      )
+    );
+  })
+    .pipe(
+      Effect.provide(
+        WorkspaceEmailLayer.pipe(
+          Layer.provideMerge(WorkspaceServerAnalyticsLayer),
+          Layer.provideMerge(
+            ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
+          )
+        )
+      ),
+      Effect.runPromiseExit
+    )
+    .finally(() => {
+      for (const [name, value] of previous) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+  return { exit, sent };
+};
+
+/** Every capability link a message carries, as the API's exchange takes it. */
+const capabilityLinks = (message: EmailMessage) =>
+  [...new Set(message.html?.match(/https:\/\/[^"\s<>]+/g) ?? [])]
+    .map((href) => new URL(href.replaceAll("&amp;", "&")))
+    .flatMap((url) => {
+      const [, locale, , , orderId] = url.pathname.split("/");
+      const access = url.searchParams.get("accessToken");
+      const invitation = url.searchParams.get("invitationToken");
+      const token = access ?? invitation;
+      return token
+        ? [
+            {
+              url,
+              exchange: {
+                kind: access ? "reservation-access" : "invitation",
+                token,
+                locale,
+                orderId,
+              },
+            },
+          ]
+        : [];
+    });
+
+/** Exchanges a link's token on a role's configuration, as the API RPC does. */
+const exchangeOn = (environment: Record<string, string>, exchange: unknown) =>
+  Effect.runPromiseExit(
+    Schema.decodeUnknownEffect(CapabilityExchange)(exchange).pipe(
+      Effect.flatMap(exchangeCapability),
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
+      )
+    )
+  );
+
+test.each(["tasks-worker", "scheduler-worker"] as const)(
+  "the manual preview %s signs reservation and invitation links the API opens, delivered only to Console",
+  async (role) => {
+    const worker = resolvedEnvironment(role, paymentTarget);
+    const api = resolvedEnvironment("api", paymentTarget);
+    expect(worker.RESERVATION_ACCESS_TOKEN_SECRET).toBe(
+      api.RESERVATION_ACCESS_TOKEN_SECRET
+    );
+    // The worker never sends real mail: no email key, so Console only.
+    expect(Object.keys(worker)).not.toContain("EMAIL_API_KEY");
+    const { exit, sent } = await sendReservationLinks(worker);
+    assert(Exit.isSuccess(exit), "Expected the worker to send every link");
+    expect(
+      sent.every(({ result }) => isConsoleEmailDeliveryId(result.id))
+    ).toBe(true);
+    const links = sent.flatMap(({ message }) => capabilityLinks(message));
+    expect(
+      links.map(({ url, exchange }) => [
+        url.origin,
+        url.pathname,
+        exchange.kind,
+      ])
+    ).toEqual([
+      [
+        publicOrigin,
+        `/en-US/reservation/access/${paidReservation.id}`,
+        "reservation-access",
+      ],
+      [
+        publicOrigin,
+        `/en-US/reservation/invoice/${paidReservation.id}`,
+        "reservation-access",
+      ],
+      [
+        publicOrigin,
+        `/en-US/reservation/access/${paidReservation.id}`,
+        "invitation",
+      ],
+    ]);
+    for (const { exchange } of links) {
+      const opened = await exchangeOn(api, exchange);
+      expect({ exchange: exchange.kind, opened: opened._tag }).toEqual({
+        exchange: exchange.kind,
+        opened: "Success",
+      });
+      // A different version of the secret does not open the worker's links.
+      const rotated = await exchangeOn(
+        resolvedEnvironment("api", {
+          ...paymentTarget,
+          capabilitySigningVersion: "44",
+        }),
+        exchange
+      );
+      expect(rotated._tag).toBe("Failure");
+    }
+  }
+);
+
+test.each(["tasks-worker", "scheduler-worker"] as const)(
+  "the manual preview %s without the payment queue opt-in signs no reservation links",
+  async (role) => {
+    const { paymentQueues: _optIn, ...withoutQueues } = paymentTarget;
+    const worker = resolvedEnvironment(role, withoutQueues);
+    expect(Object.keys(worker)).not.toContain(
+      "RESERVATION_ACCESS_TOKEN_SECRET"
+    );
+    expect(
+      resolvedEnvironment("api", withoutQueues).RESERVATION_ACCESS_TOKEN_SECRET
+    ).toBeDefined();
+    // The links are built before delivery, so nothing reaches Console.
+    const { exit, sent } = await sendReservationLinks(worker);
+    expect(exit._tag).toBe("Failure");
+    expect(sent).toEqual([]);
+  }
+);
