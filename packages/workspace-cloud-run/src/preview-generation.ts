@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { previewApiService } from "./preview-identity.mjs";
 
 export {
   backendRevisionHeader,
@@ -14,12 +15,26 @@ export const previewProject = "deskohub-workspace-sandbox";
 export const previewProjectNumber = "759037106024";
 export const previewRegion = "europe-west1";
 export const previewServices = {
-  api: "workspace-api-preview",
+  api: previewApiService,
   "tasks-worker": "workspace-tasks-preview",
   "scheduler-worker": "workspace-scheduler-preview",
 } as const;
 
 export type PreviewRole = keyof typeof previewServices;
+
+/**
+ * The API name the manual preview used before it moved to
+ * `workspace-api-pilot`. Another sandbox service still holds it. It only
+ * widens refusals and never identifies, routes to or approves the pilot.
+ */
+export const retiredPreviewApiService = "workspace-api-preview";
+
+/** Every service name the manual preview refuses work for. */
+export const manualPreviewRefusedServices: ReadonlySet<string> = new Set([
+  ...Object.values(previewServices),
+  retiredPreviewApiService,
+]);
+
 export const nightlyWorkerServices = {
   "tasks-worker": "workspace-tasks-nightly",
   "scheduler-worker": "workspace-scheduler-nightly",
@@ -138,7 +153,7 @@ export const taggedCloudRunOrigin = (serviceOrigin: string, tag: string) => {
 };
 
 const previewServiceHosts = new Set(
-  Object.values(previewServices).map(previewServiceHost)
+  [...manualPreviewRefusedServices].map(previewServiceHost)
 );
 
 /**

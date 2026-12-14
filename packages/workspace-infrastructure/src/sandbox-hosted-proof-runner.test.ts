@@ -608,11 +608,11 @@ describe("post-destroy inventory", () => {
     const preview = [
       listing(
         "^run services list",
-        "workspace-api-preview\nworkspace-tasks-preview"
+        "workspace-api-pilot\nworkspace-tasks-preview\nworkspace-api-preview"
       ),
       listing(
         "^run revisions list",
-        "workspace-api-preview-g-abcdef1234567890\nworkspace-tasks-preview-g-fedcba0987654321\nworkspace-scheduler-preview-seed\nworkspace-api-preview-seed-v2"
+        "workspace-api-pilot-g-abcdef1234567890\nworkspace-tasks-preview-g-fedcba0987654321\nworkspace-scheduler-preview-seed\nworkspace-api-pilot-seed-v2"
       ),
       listing("^storage ls -r", emptiedState),
     ];
@@ -623,13 +623,27 @@ describe("post-destroy inventory", () => {
     const result = inventory([
       listing(
         "^run revisions list",
-        "workspace-api-preview-seed-v2\nworkspace-api-preview-seed-v3"
+        "workspace-api-pilot-seed-v2\nworkspace-api-pilot-seed-v3"
       ),
       listing("^storage ls -r", emptiedState),
     ]);
     expect(result.exitCode).toBe(1);
     expect(result.output).toContain(
-      "proof resources remain in run-revisions: workspace-api-preview-seed-v3"
+      "proof resources remain in run-revisions: workspace-api-pilot-seed-v3"
+    );
+  });
+
+  test("keeps the existing sandbox API revision exclusions without hiding orphans", () => {
+    const result = inventory([
+      listing(
+        "^run revisions list",
+        "workspace-api-preview-g-abcdef1234567890\nworkspace-api-preview-seed-v2\nworkspace-api-preview-orphan"
+      ),
+      listing("^storage ls -r", emptiedState),
+    ]);
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain(
+      "proof resources remain in run-revisions: workspace-api-preview-orphan"
     );
   });
 
@@ -637,13 +651,13 @@ describe("post-destroy inventory", () => {
     const result = inventory([
       listing(
         "^run services list",
-        "workspace-api-preview\nworkspace-api-preview-orphan"
+        "workspace-api-pilot\nworkspace-api-pilot-orphan\nworkspace-api-preview-orphan"
       ),
       listing("^storage ls -r", emptiedState),
     ]);
     expect(result.exitCode).toBe(1);
     expect(result.output).toContain(
-      "proof resources remain in run-services: workspace-api-preview-orphan"
+      "proof resources remain in run-services: workspace-api-pilot-orphan workspace-api-preview-orphan"
     );
   });
 

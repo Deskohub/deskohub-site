@@ -36,7 +36,7 @@ const earlierGeneration = previewRuntimeGeneration({
   deploymentId: "dpl_earlier",
 });
 const workerTag = "g-0123456789abcdef";
-const revision = `workspace-api-preview-${workerTag}`;
+const revision = `workspace-api-pilot-${workerTag}`;
 const routingEnvironment = {
   WORKSPACE_DEPLOYMENT_STAGE: "preview",
   WORKSPACE_SERVICE_ROLE: "api",
@@ -200,6 +200,7 @@ test.each([
   ],
   ["K_REVISION", undefined],
   ["K_REVISION", `workspace-tasks-preview-${workerTag}`],
+  ["K_REVISION", `workspace-api-preview-${workerTag}`],
   ["DATABASE_URL", "postgresql://ep-stale.eu.aws.neon.tech/workspace"],
   ["DATABASE_URL", `${directUrl}?%68ost=ep-stale.eu.aws.neon.tech`],
   ["DATABASE_URL", `${directUrl}?dbname=other`],
@@ -232,7 +233,7 @@ test.each([
 );
 
 test.each([
-  ["api", "workspace-api-preview"],
+  ["api", "workspace-api-pilot"],
   ["tasks-worker", "workspace-tasks-preview"],
   ["scheduler-worker", "workspace-scheduler-preview"],
 ])(

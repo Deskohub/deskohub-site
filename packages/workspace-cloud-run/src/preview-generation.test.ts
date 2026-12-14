@@ -8,22 +8,50 @@ import {
   previewRuntimeGeneration,
   previewServiceOrigin,
   previewServices,
+  retiredPreviewApiService,
   taggedCloudRunOrigin,
 } from "./preview-generation";
 
+test("names workspace-api-pilot as the only manual preview API", () => {
+  expect(previewServices.api).toBe("workspace-api-pilot");
+  expect(previewServiceOrigin("api")).toBe(
+    "https://workspace-api-pilot-759037106024.europe-west1.run.app"
+  );
+  expect(Object.values(previewServices)).not.toContain(
+    retiredPreviewApiService
+  );
+});
+
+test("refuses work for the retired preview API without routing to it", () => {
+  const retired = `https://${retiredPreviewApiService}-759037106024.europe-west1.run.app`;
+  for (const url of [
+    retired,
+    taggedCloudRunOrigin(retired, "g-0123456789abcdef"),
+    `${retired}/rpc`,
+  ]) {
+    expect(isManualPreviewServiceUrl(url ?? "")).toBe(true);
+  }
+  expect(previewServiceOrigin("api")).not.toBe(retired);
+  expect(
+    isTaggedPreviewWorkerOrigin(
+      taggedCloudRunOrigin(retired, "g-0123456789abcdef") ?? ""
+    )
+  ).toBe(false);
+});
+
 test("derives a deterministic tag and keeps the base service as the audience", () => {
-  const origin = "https://workspace-api-preview-123.europe-west1.run.app";
+  const origin = "https://workspace-api-pilot-123.europe-west1.run.app";
   const tag = previewBackendBranchTag("feature/generation");
   expect(tag).toMatch(/^b-[a-z0-9]{12}$/);
   expect(taggedCloudRunOrigin(origin, tag)).toBe(
-    `https://${tag}---workspace-api-preview-123.europe-west1.run.app`
+    `https://${tag}---workspace-api-pilot-123.europe-west1.run.app`
   );
   expect(taggedCloudRunOrigin(`${origin}/rpc`, tag)).toBeUndefined();
   expect(
     taggedCloudRunOrigin(`https://user@${origin.slice(8)}`, tag)
   ).toBeUndefined();
   expect(
-    taggedCloudRunOrigin("https://workspace-api-preview.example.com", tag)
+    taggedCloudRunOrigin("https://workspace-api-pilot.example.com", tag)
   ).toBeUndefined();
   expect(taggedCloudRunOrigin(origin, "../bad")).toBeUndefined();
   expect(
