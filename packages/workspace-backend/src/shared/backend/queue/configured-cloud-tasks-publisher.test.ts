@@ -4,6 +4,7 @@ import {
   isPreviewQueueTopic,
   nightlyWorkerServices,
   previewAutomationQueues,
+  previewCacheInvalidationQueue,
   previewHoldCleanupQueues,
   previewPaymentQueues,
   previewProject,
@@ -200,11 +201,19 @@ test("nightly workers cannot publish to the manual preview queue", async () => {
   expect(requests).toEqual([]);
 });
 
+const cacheInvalidation = "workspace-cache-invalidation";
+const cacheQueueSetting = {
+  [previewCacheInvalidationQueue.variable]:
+    previewCacheInvalidationQueue.queueId,
+};
+
 test("preview queue settings leave other topics on their own queues", async () => {
-  const otherTopic = "workspace-cache-invalidation";
-  const { requests, result } = await publish(otherTopic, manualPreview);
+  const { requests, result } = await publish(cacheInvalidation, {
+    ...manualPreview,
+    ...cacheQueueSetting,
+  });
   expect(result._tag).toBe("Success");
-  expect(requests[0]?.endpoint).toEndWith(`/queues/${otherTopic}/tasks`);
+  expect(requests[0]?.endpoint).toEndWith(`/queues/${cacheInvalidation}/tasks`);
 });
 
 test("automation defaults to its logical topic outside Cloud Run previews and the override leaves other queues alone", async () => {
@@ -398,11 +407,15 @@ test.each(dedicatedTopics)(
 test("each dedicated queue setting leaves the other topics alone", async () => {
   const manualPayments = { ...manualPreview, ...paymentQueueSettings };
   const manualHoldCleanup = { ...manualPreview, ...holdCleanupQueueSettings };
-  const topic = "workspace-cache-invalidation";
   for (const config of [manualPayments, manualHoldCleanup, manualDedicated]) {
-    const { requests, result } = await publish(topic, config);
+    const { requests, result } = await publish(cacheInvalidation, {
+      ...config,
+      ...cacheQueueSetting,
+    });
     expect(result._tag).toBe("Success");
-    expect(requests[0]?.endpoint).toEndWith(`/queues/${topic}/tasks`);
+    expect(requests[0]?.endpoint).toEndWith(
+      `/queues/${cacheInvalidation}/tasks`
+    );
   }
   for (const [config, refused] of [
     [manualPayments, Object.keys(previewHoldCleanupQueues)],
@@ -473,7 +486,10 @@ test.each<Record<string, string | undefined>>([
 );
 
 test("a manual preview still publishes its other topics while it refuses Fio polls and campaign sends", async () => {
-  const cache = await publish("workspace-cache-invalidation", manualDedicated);
+  const cache = await publish(cacheInvalidation, {
+    ...manualDedicated,
+    ...cacheQueueSetting,
+  });
   expect(cache.result._tag).toBe("Success");
   expect(cache.requests[0]?.endpoint).toEndWith(
     "/queues/workspace-cache-invalidation/tasks"
@@ -521,3 +537,121 @@ test.each(manualPreviewRefusedTopics)(
     }
   }
 );
+
+test("a manual preview with the cache queue setting publishes cache invalidations to the sandbox queue and its tagged worker", async () => {
+  const { requests, result } = await publish(cacheInvalidation, {
+    ...manualPreview,
+    ...cacheQueueSetting,
+  });
+  const queue = `projects/${previewProject}/locations/${previewRegion}/queues/${cacheInvalidation}`;
+  expect(result._tag).toBe("Success");
+  expect(requests).toEqual([
+    {
+      endpoint: `https://cloudtasks.googleapis.com/v2/${queue}/tasks`,
+      body: {
+        task: {
+          name: expect.stringMatching(new RegExp(`^${queue}/tasks/`)),
+          httpRequest: expect.objectContaining({
+            url: `${manualWorker}/api/queues/workspace/cache-invalidation`,
+            oidcToken: {
+              audience: manualAudience,
+              serviceAccountEmail: invokerEmail,
+            },
+          }),
+        },
+      },
+    },
+  ]);
+});
+
+test.each<Record<string, string | undefined>>([
+  // Worker invokers alone give the manual preview Cloud Tasks settings.
+  manualPreview,
+  manualDedicated,
+  ...Object.values(previewServices).map((service) => ({ K_SERVICE: service })),
+  { ...manualPreview, WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
+  { ...manualPreview, WORKSPACE_TASKS_AUDIENCE: audience },
+  {
+    WORKSPACE_TASKS_AUDIENCE: previewServiceOrigin("api"),
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  },
+  // The setting never approves a destination outside the manual tasks worker.
+  ...[
+    { WORKSPACE_TASKS_PROJECT_ID: "another-project" },
+    { WORKSPACE_TASKS_LOCATION: "europe-west3" },
+    { WORKSPACE_TASKS_AUDIENCE: audience },
+    { WORKSPACE_TASKS_AUDIENCE: manualWorker },
+    { WORKSPACE_PREVIEW_WORKER_ORIGIN: manualAudience },
+    { WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
+    { WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin },
+    {
+      WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+        manualAudience,
+        "b-0123456789ab"
+      ),
+    },
+    {
+      WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+        previewServiceOrigin("scheduler-worker"),
+        "g-fedcba9876543210"
+      ),
+    },
+    { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "preview" },
+    {
+      [previewCacheInvalidationQueue.variable]:
+        "workspace-cache-invalidation-preview",
+    },
+    {
+      [previewCacheInvalidationQueue.variable]: previewAutomationQueues.manual,
+    },
+    { [previewCacheInvalidationQueue.variable]: "" },
+  ].map((override) => ({
+    ...manualPreview,
+    ...cacheQueueSetting,
+    ...override,
+  })),
+])(
+  "a manual preview refuses cache invalidations without the approved queue setting and destination before any request %#",
+  async (config) => {
+    const { requests, result } = await publish(cacheInvalidation, config);
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "QueueMessageSendError", topic: cacheInvalidation },
+    });
+    expect(requests).toEqual([]);
+  }
+);
+
+test("cache invalidations keep the default queue for production, nightly and Vercel publishers, which cannot name the setting", async () => {
+  for (const config of [
+    { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+    {
+      K_SERVICE: nightlyWorkerServices["tasks-worker"],
+      WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+      WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+    },
+    { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "preview" },
+  ]) {
+    const { requests, result } = await publish(cacheInvalidation, config);
+    expect(result._tag).toBe("Success");
+    expect(requests).toEqual([
+      {
+        endpoint: `https://cloudtasks.googleapis.com/v2/projects/test-project/locations/europe-west1/queues/${cacheInvalidation}/tasks`,
+        body: {
+          task: expect.objectContaining({
+            httpRequest: expect.objectContaining({
+              url: `${config.WORKSPACE_PREVIEW_WORKER_ORIGIN ?? audience}/api/queues/workspace/cache-invalidation`,
+            }),
+          }),
+        },
+      },
+    ]);
+    const named = await publish(cacheInvalidation, {
+      ...config,
+      ...cacheQueueSetting,
+    });
+    expect(named.result._tag).toBe("Failure");
+    expect(named.requests).toEqual([]);
+  }
+});

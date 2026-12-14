@@ -4,6 +4,7 @@ import {
   isTaggedPreviewWorkerOrigin,
   type PreviewQueueTopic,
   previewAutomationQueues,
+  previewCacheInvalidationQueue,
   previewProject,
   previewRegion,
   previewServiceOrigin,
@@ -21,6 +22,8 @@ import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
 import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
 const automationUnitTopic = "workspace-email-automation-unit";
+const cacheInvalidationTopic =
+  "workspace-cache-invalidation" satisfies WorkspaceQueueTopic;
 
 /**
  * Topics the manual preview has no sandbox queue for. Fio polls need bank
@@ -42,6 +45,23 @@ type CloudTasksSettings = Omit<CloudTasksQueueSettings, "queueIds">;
 const isManualPreviewPublisher = (settings: CloudTasksSettings) =>
   isManualPreviewServiceUrl(settings.audience) ||
   isManualPreviewServiceUrl(settings.workerUrl);
+
+/**
+ * Whether the publisher is a manual preview service. Cloud Run names the
+ * service even when both task URLs have drifted, and any task setting that
+ * names a manual preview service counts too.
+ */
+const isManualPreviewRuntime = Effect.fn("workspace.isManualPreviewRuntime")(
+  function* (settings: CloudTasksSettings) {
+    const service = yield* Config.String("K_SERVICE").pipe(
+      Config.withDefault("")
+    );
+    return (
+      Object.values(previewServices).some((name) => service === name) ||
+      isManualPreviewPublisher(settings)
+    );
+  }
+);
 
 /**
  * The manual preview queue only delivers to a generation tag of the manual
@@ -103,56 +123,57 @@ const automationTaskDestination = Effect.fn(
 });
 
 /**
- * Paid fulfillment, late payment recovery and reservation hold cleanup from
- * the manual preview go only to their dedicated sandbox queues and its tagged
- * tasks worker. A manual preview without a topic's queue refuses the topic
- * instead of using the shared default queue, and nothing else may name them.
- * Other publishers keep the default.
+ * Manual previews require the queue setting from the topic's approved
+ * opt-in and a tagged sandbox destination. Other publishers use defaults.
  */
-const dedicatedTaskDestination = Effect.fn(
-  "workspace.dedicatedTaskDestination"
-)(function* (topic: PreviewQueueTopic, settings: CloudTasksSettings) {
-  const { queueId, variable } = previewTopicQueues[topic];
-  const configured = yield* Config.option(Config.String(variable));
-  if (Option.isNone(configured) && !isManualPreviewPublisher(settings)) {
-    return {};
-  }
-  // Only the manual Cloud Run preview sets its stage; Vercel never does.
-  const cloudRunStage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
-    Config.withDefault("")
-  );
-  if (
-    cloudRunStage !== "preview" ||
-    Option.getOrUndefined(configured) !== queueId ||
-    !isManualPreviewDestination(settings)
+const previewTaskDestination = Effect.fn("workspace.previewTaskDestination")(
+  function* (
+    topic: PreviewQueueTopic | typeof cacheInvalidationTopic,
+    settings: CloudTasksSettings
   ) {
-    return yield* new QueueMessageSendError({ topic });
+    const { queueId, variable } =
+      topic === cacheInvalidationTopic
+        ? previewCacheInvalidationQueue
+        : previewTopicQueues[topic];
+    const configured = yield* Config.option(Config.String(variable));
+    const manual =
+      topic === cacheInvalidationTopic
+        ? yield* isManualPreviewRuntime(settings)
+        : isManualPreviewPublisher(settings);
+    if (Option.isNone(configured) && !manual) {
+      return {};
+    }
+    // Only the manual Cloud Run preview sets its stage; Vercel never does.
+    const cloudRunStage = yield* Config.String(
+      "WORKSPACE_DEPLOYMENT_STAGE"
+    ).pipe(Config.withDefault(""));
+    if (
+      cloudRunStage !== "preview" ||
+      Option.getOrUndefined(configured) !== queueId ||
+      !isManualPreviewDestination(settings)
+    ) {
+      return yield* new QueueMessageSendError({ topic });
+    }
+    return { queueIds: { [topic]: queueId } };
   }
-  return { queueIds: { [topic]: queueId } };
-});
+);
 
 /** The queue and worker a topic's tasks go to, where it differs from the default. */
 const taskDestination = Effect.fn("workspace.taskDestination")(function* (
   topic: string,
   settings: CloudTasksSettings
 ) {
-  if (manualPreviewRefusedTopics.has(topic)) {
-    // Cloud Run identifies the publisher even if both task URLs have drifted.
-    const service = yield* Config.String("K_SERVICE").pipe(
-      Config.withDefault("")
-    );
-    if (
-      Object.values(previewServices).some((name) => service === name) ||
-      isManualPreviewPublisher(settings)
-    ) {
-      return yield* new QueueMessageSendError({ topic });
-    }
+  if (
+    manualPreviewRefusedTopics.has(topic) &&
+    (yield* isManualPreviewRuntime(settings))
+  ) {
+    return yield* new QueueMessageSendError({ topic });
   }
   if (topic === automationUnitTopic) {
     return yield* automationTaskDestination(settings);
   }
-  if (isPreviewQueueTopic(topic)) {
-    return yield* dedicatedTaskDestination(topic, settings);
+  if (topic === cacheInvalidationTopic || isPreviewQueueTopic(topic)) {
+    return yield* previewTaskDestination(topic, settings);
   }
   return {};
 });

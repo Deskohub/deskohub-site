@@ -30,6 +30,7 @@ import {
   type PreviewRole,
   PreviewTarget,
   previewAutomationQueues,
+  previewCacheInvalidationQueue,
   previewDatabaseSecret,
   previewHoldCleanupQueue,
   previewImageRepository,
@@ -2177,7 +2178,8 @@ test("existing modes keep their generation and environment", () => {
   // Worker tags recorded before the API Calendar opt-in existed.
   for (const [target, tag] of [
     [b, "g-6965375e170765d6"],
-    [cacheTarget, "g-9c7f8e50308d9788"],
+    // Cache tag as of every role naming the cache invalidation queue.
+    [cacheTarget, "g-ff0e0f477a8d7bd1"],
     [{ ...b, dotyposVersions, workerInvokers }, "g-2325e717c179593d"],
     [providerTarget, "g-afa08a3c394741d9"],
     [automationTarget, "g-72f24b2ee6d7420d"],
@@ -2193,6 +2195,88 @@ test("existing modes keep their generation and environment", () => {
     ).toBe(false);
   }
 });
+
+const cacheQueueSettings = (service: PreviewServiceReadback) =>
+  service.template?.containers[0]?.env?.filter(
+    ({ name }) => name === previewCacheInvalidationQueue.variable
+  );
+const cacheQueueSetting = {
+  name: "WORKSPACE_CACHE_INVALIDATION_TASKS_QUEUE_ID",
+  value: "workspace-cache-invalidation",
+} as const;
+
+test("every service names the cache invalidation queue only on the approved cache opt-in", () => {
+  expect(previewCacheInvalidationQueue).toEqual({
+    queueId: cacheQueueSetting.value,
+    variable: cacheQueueSetting.name,
+  });
+  for (const target of [
+    b,
+    { ...b, workerInvokers },
+    providerTarget,
+    automationTarget,
+    paymentTarget,
+    holdCleanupTarget,
+  ]) {
+    for (const role of previewRoles) {
+      expect(cacheQueueSettings(readback(role, target))).toEqual([]);
+    }
+  }
+  for (const target of [
+    cacheTarget,
+    { ...cacheTarget, workerInvokers },
+    { ...holdCleanupTarget, cacheInvalidation: cacheTarget.cacheInvalidation },
+  ]) {
+    const services = snapshot(target);
+    for (const [role, service] of services) {
+      expect(cacheQueueSettings(service)).toEqual([cacheQueueSetting]);
+      expect(() => verifyPreviewRouting(role, service, target)).not.toThrow();
+    }
+    expect(versionFromAppliedCandidate(services, target)).toBe(
+      target.databaseVersion
+    );
+  }
+});
+
+test.each(previewRoles)(
+  "rejects a missing, drifted or stray cache queue setting on the %s retry and readback",
+  (role) => {
+    type Environment = Parameters<Parameters<typeof withEnvironment>[1]>[0];
+    const without = (env: Environment) =>
+      env.filter(({ name }) => name !== cacheQueueSetting.name);
+    const naming = (value: string) => (env: Environment) => [
+      ...without(env),
+      { name: cacheQueueSetting.name, value },
+    ];
+    for (const [target, change] of [
+      // A cache pilot generation from before every role named the queue.
+      [cacheTarget, without],
+      [{ ...cacheTarget, workerInvokers }, without],
+      [cacheTarget, naming("workspace-cache-invalidation-preview")],
+      [cacheTarget, naming(previewAutomationQueues.manual)],
+      // Worker invokers alone never approve cache publishing.
+      [{ ...b, workerInvokers }, naming(cacheQueueSetting.value)],
+      [providerTarget, naming(cacheQueueSetting.value)],
+      [holdCleanupTarget, naming(cacheQueueSetting.value)],
+      [b, naming(cacheQueueSetting.value)],
+      [
+        b,
+        (env: Environment) => [
+          ...env,
+          secret(cacheQueueSetting.name, "synthetic-unexpected-queue", "1"),
+        ],
+      ],
+    ] as const) {
+      const drift = withEnvironment(readback(role, target), change);
+      expect(() =>
+        versionFromAppliedCandidate(new Map([[role, drift]]), target)
+      ).toThrow("different backend candidate");
+      expect(() => verifyPreviewRouting(role, drift, target)).toThrow(
+        "destination"
+      );
+    }
+  }
+);
 
 const apiCalendarTarget: PreviewTarget = {
   ...b,

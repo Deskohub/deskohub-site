@@ -5,6 +5,7 @@ import {
   type PreviewRole,
   PreviewRuntimeBinding,
   previewAutomationQueues,
+  previewCacheInvalidationQueue,
   previewHoldCleanupQueues,
   previewPaymentQueues,
   previewProject,
@@ -21,6 +22,7 @@ import * as Schema from "effect/Schema";
 export {
   type PreviewRole,
   previewAutomationQueues,
+  previewCacheInvalidationQueue,
   previewHoldCleanupQueues,
   previewPaymentQueues,
   previewProject,
@@ -326,9 +328,16 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       target.emailApiKeyVersion,
       previewApiMaxInstances,
       previewContainerResources,
-      // Keep the generation stable for retries already bound to this deployment.
       ...(target.cacheInvalidation
-        ? [{ frontendOrigin: target.publicOrigin, ...target.cacheInvalidation }]
+        ? [
+            {
+              frontendOrigin: target.publicOrigin,
+              ...target.cacheInvalidation,
+              // Revisions created before every role named the cache queue
+              // cannot be reused.
+              cacheQueueRoles: previewRoles,
+            },
+          ]
         : []),
       ...(target.workerInvokers ? [target.workerInvokers] : []),
       ...(target.capabilitySigningVersion
@@ -481,6 +490,20 @@ export const previewTopicQueueEnvironment = (
     value: role === "api" ? target.holdCleanupQueue : undefined,
   },
 ];
+
+/**
+ * The cache invalidation queue setting every role is checked for. Each role
+ * publishes cache invalidations, and names the queue only on the approved
+ * cache invalidation opt-in; without it the role must not carry the variable.
+ */
+export const previewCacheInvalidationQueueEnvironment = (
+  target: Pick<PreviewTarget, "cacheInvalidation">
+) => ({
+  name: previewCacheInvalidationQueue.variable,
+  value: target.cacheInvalidation
+    ? previewCacheInvalidationQueue.queueId
+    : undefined,
+});
 
 /**
  * The keys a worker fulfills paid orders with: the API's pinned versions, on
@@ -690,6 +713,9 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
   ...previewTopicQueueEnvironment(role, target).filter(
     (variable) => variable.value !== undefined
   ),
+  ...(target.cacheInvalidation
+    ? [previewCacheInvalidationQueueEnvironment(target)]
+    : []),
   ...(role === "api" && target.capabilitySigningVersion
     ? [
         secretEnvironment(

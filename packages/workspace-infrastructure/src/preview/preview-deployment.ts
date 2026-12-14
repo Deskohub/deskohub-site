@@ -11,6 +11,7 @@ import {
   previewAutomationQueue,
   previewAutomationQueues,
   previewCacheBypassSecret,
+  previewCacheInvalidationQueueEnvironment,
   previewCommitLabel,
   previewDatabaseSecret,
   previewEmailSecret,
@@ -441,6 +442,7 @@ const matchesPreviewWorkerSettings = (
     role === "scheduler-worker" ? target.workerInvokers?.scheduler : undefined;
   const callback =
     role === "tasks-worker" ? target.cacheInvalidation : undefined;
+  const cacheQueue = previewCacheInvalidationQueueEnvironment(target);
   return (
     !env.has("FIO_QR_PAYMENTS_ENABLED") &&
     !env.has("FIO_RECEIVING_ACCOUNTS") &&
@@ -459,6 +461,9 @@ const matchesPreviewWorkerSettings = (
     previewTopicQueueEnvironment(role, target).every(
       ({ name, value }) => env.get(name) === value
     ) &&
+    (cacheQueue.value === undefined
+      ? !env.has(cacheQueue.name)
+      : env.get(cacheQueue.name) === cacheQueue.value) &&
     env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===
       (callback ? target.publicOrigin : undefined) &&
     secretBindingMatches(
