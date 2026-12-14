@@ -14,6 +14,8 @@ import {
   previewGenerationLabel,
   previewInvokerOwnerLabel,
   previewNeonBranchLabel,
+  previewPaymentQueueEnvironment,
+  previewPaymentQueues,
   previewPilot,
   previewPilotLabel,
   previewProject,
@@ -81,63 +83,96 @@ export const requirePreviewInvokerPolicy = (
   }
 };
 
-export const previewAutomationQueueName = `projects/${previewProject}/locations/${previewRegion}/queues/${previewAutomationQueues.manual}`;
+/** The full Cloud Tasks name of a sandbox queue. */
+export const previewQueueName = (queueId: string) =>
+  `projects/${previewProject}/locations/${previewRegion}/queues/${queueId}`;
 
-export const PreviewAutomationQueueReadback = Schema.Struct({
+/** An operator-provisioned manual queue and the runtimes that enqueue to it. */
+export type PreviewManualQueue = {
+  readonly queueId: string;
+  readonly purpose: string;
+  readonly enqueuers: readonly string[];
+};
+
+/**
+ * The manual queues a generation publishes to. Workers plan automation;
+ * the API and both workers may settle a payment.
+ */
+export const previewManualQueues = (
+  target: Pick<Candidate, "automationQueue" | "paymentQueues">
+): readonly PreviewManualQueue[] => [
+  ...(target.automationQueue
+    ? [
+        {
+          queueId: target.automationQueue,
+          purpose: "automation units",
+          enqueuers: [previewRuntimeAccounts.worker],
+        },
+      ]
+    : []),
+  ...(target.paymentQueues
+    ? Object.entries(previewPaymentQueues).map(([topic, { queueId }]) => ({
+        queueId,
+        purpose: topic.replace("workspace-", "").replaceAll("-", " "),
+        enqueuers: [previewRuntimeAccounts.api, previewRuntimeAccounts.worker],
+      }))
+    : []),
+];
+
+export const PreviewQueueReadback = Schema.Struct({
   name: Schema.String,
   state: Schema.optional(Schema.String),
   httpTarget: Schema.optional(Schema.Unknown),
 });
 
 /**
- * The operator provisions the manual automation queue and its grants. The
- * deployment only reads them, before and after it applies a generation.
+ * The operator provisions each manual queue and its grants. The deployment
+ * only reads them, before and after it applies a generation.
  */
-export const requirePreviewAutomationQueue = (
-  queue: typeof PreviewAutomationQueueReadback.Type,
+export const requirePreviewManualQueue = (
+  { queueId, purpose, enqueuers }: PreviewManualQueue,
+  queue: typeof PreviewQueueReadback.Type,
   policy: typeof PreviewInvokerPolicy.Type
 ) => {
   // A queue-level HTTP target would override each task's tagged worker URL.
   if (
-    queue.name !== previewAutomationQueueName ||
+    queue.name !== previewQueueName(queueId) ||
     queue.state !== "RUNNING" ||
     queue.httpTarget !== undefined
   ) {
     throw new Error(
-      "The manual preview automation queue must be running with per-task HTTP targets"
+      `The manual preview ${purpose} queue must be running with per-task HTTP targets`
     );
   }
   if (hasPublicMember(policy)) {
     throw new Error(
-      "The manual preview automation queue has a public IAM binding"
+      `The manual preview ${purpose} queue has a public IAM binding`
     );
   }
   if (
-    !hasRoleGrant(
-      policy,
-      "roles/cloudtasks.enqueuer",
-      previewRuntimeAccounts.worker
+    !enqueuers.every((email) =>
+      hasRoleGrant(policy, "roles/cloudtasks.enqueuer", email)
     )
   ) {
     throw new Error(
-      "Cannot confirm the manual preview workers may enqueue automation units"
+      `Cannot confirm the manual preview runtimes may enqueue ${purpose}`
     );
   }
 };
 
-/** Workers sign each automation task's OIDC token as the tasks invoker. */
-export const requirePreviewAutomationInvoker = (
+/** Each enqueuer signs its tasks' OIDC tokens as the tasks invoker. */
+export const requirePreviewTasksInvokerUsers = (
+  queues: readonly PreviewManualQueue[],
   policy: typeof PreviewInvokerPolicy.Type
 ) => {
+  const users = new Set(queues.flatMap(({ enqueuers }) => enqueuers));
   if (
-    !hasRoleGrant(
-      policy,
-      "roles/iam.serviceAccountUser",
-      previewRuntimeAccounts.worker
+    ![...users].every((email) =>
+      hasRoleGrant(policy, "roles/iam.serviceAccountUser", email)
     )
   ) {
     throw new Error(
-      "Cannot confirm the manual preview workers may act as the tasks invoker"
+      "Cannot confirm the manual preview runtimes may act as the tasks invoker"
     );
   }
 };
@@ -236,25 +271,52 @@ const environmentOf = (service: PreviewServiceReadback) =>
     service.template?.containers[0]?.env?.map((item) => [item.name, item.value])
   );
 
-// A partial apply may have updated only the API. Only the same tasks
-// worker generation can still receive work addressed to its old tag.
-export const requiresAutomationDrain = (
+// The manual queues the current services publish to, even after their
+// protected setting was removed.
+const queuesInUse = (services: PreviewSnapshot) =>
+  new Set(
+    [...services.values()].flatMap((service) => {
+      const env = environmentOf(service);
+      return [
+        ...(env.has("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID")
+          ? [previewAutomationQueues.manual]
+          : []),
+        ...Object.values(previewPaymentQueues)
+          .filter(({ variable }) => env.has(variable))
+          .map(({ queueId }) => queueId),
+      ];
+    })
+  );
+
+/**
+ * The manual queues that must drain before a transition or cleanup. A
+ * partial apply may have updated only the API. Only the same ready tasks
+ * worker generation can still receive work addressed to its old tag.
+ */
+export const previewQueuesToDrain = (
   services: PreviewSnapshot,
   candidate?: Candidate,
   appliedVersion?: string
 ) => {
   const worker = services.get("tasks-worker");
-  const usesQueue = [...services.values()].some((service) =>
-    environmentOf(service).has("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID")
+  const target =
+    candidate && appliedVersion
+      ? { ...candidate, databaseVersion: appliedVersion }
+      : undefined;
+  const sameWorker =
+    worker !== undefined &&
+    target !== undefined &&
+    worker.labels?.[previewGenerationLabel] ===
+      previewTargetGeneration(target) &&
+    revisionName(worker.latestReadyRevision) ===
+      previewRevision("tasks-worker", target);
+  const wanted = new Set(
+    candidate
+      ? previewManualQueues(candidate).map(({ queueId }) => queueId)
+      : []
   );
-  if (!candidate?.automationQueue) return usesQueue;
-  if (!worker || !appliedVersion) return true;
-  const target = { ...candidate, databaseVersion: appliedVersion };
-  return (
-    worker.labels?.[previewGenerationLabel] !==
-      previewTargetGeneration(target) ||
-    revisionName(worker.latestReadyRevision) !==
-      previewRevision("tasks-worker", target)
+  return [...new Set([...queuesInUse(services), ...wanted])].filter(
+    (queueId) => !wanted.has(queueId) || !sameWorker
   );
 };
 
@@ -338,6 +400,9 @@ const matchesPreviewWorkerSettings = (
       (scheduler ? previewServiceOrigin("scheduler-worker") : undefined) &&
     env.get("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID") ===
       previewAutomationQueue(role, target) &&
+    previewPaymentQueueEnvironment(target).every(
+      ({ name, value }) => env.get(name) === value
+    ) &&
     env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===
       (callback ? target.publicOrigin : undefined) &&
     secretBindingMatches(
