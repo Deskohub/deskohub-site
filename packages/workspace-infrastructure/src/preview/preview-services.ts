@@ -36,6 +36,8 @@ export const previewCacheBypassSecret =
   "workspace-backend-preview-vercel-bypass";
 export const previewEmailSecret = "workspace-backend-preview-email-api-key";
 const previewCapabilitySecret = "workspace-backend-preview-reservation-access";
+const previewSealedStateKeysSecret =
+  "workspace-backend-preview-checkout-pay-state-keys";
 export const previewInvokerOwnerLabel = "workspace-preview-invoker-owner";
 export const previewPilotLabel = "workspace-preview-pilot";
 export const previewGenerationLabel = "workspace-preview-generation";
@@ -137,6 +139,16 @@ export const PreviewWorkerProviderInputs = Schema.Struct({
   googleCalendarVersions: PreviewGoogleCalendarVersions,
 });
 
+/**
+ * The API's pinned keys a paid fulfillment opens on the workers: the sealed
+ * state ring of invitee addresses and the accounting snapshot key of the
+ * invoice the fulfillment issues.
+ */
+export const PreviewPaymentFulfillmentKeys = Schema.Struct({
+  sealedStateKeysVersion: PreviewNumber,
+  accountingSnapshotKey: PreviewAccountingSnapshotKey,
+});
+
 /** The dedicated preview Google Calendar secret versions one opt-in pins. */
 export const PreviewGoogleCalendarSettings = Schema.Struct({
   googleCalendarVersions: PreviewGoogleCalendarVersions,
@@ -205,12 +217,19 @@ const providedAutomationQueue = Schema.makeFilter(
     readonly workerProviders?: unknown;
   }) => !target.automationQueue || target.workerProviders !== undefined
 );
-// The tasks worker fulfills paid orders with the synthetic providers.
+// The workers fulfill paid orders with the synthetic providers and open the
+// sealed state and accounting snapshots the API sealed at checkout.
 const providedPaymentQueues = Schema.makeFilter(
   (target: {
     readonly paymentQueues?: unknown;
     readonly workerProviders?: unknown;
-  }) => !target.paymentQueues || target.workerProviders !== undefined
+    readonly sealedStateKeysVersion?: unknown;
+    readonly accountingSnapshotKey?: unknown;
+  }) =>
+    !target.paymentQueues ||
+    (target.workerProviders !== undefined &&
+      target.sealedStateKeysVersion !== undefined &&
+      target.accountingSnapshotKey !== undefined)
 );
 // The API and workers read the same dedicated calendars at the same versions.
 const sharedGoogleCalendarVersions = Schema.makeFilter(
@@ -295,7 +314,13 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
         : []),
       ...(target.apiCalendar ? [{ apiCalendar: target.apiCalendar }] : []),
       ...(target.paymentQueues
-        ? [{ paymentQueues: previewPaymentQueues }]
+        ? [
+            {
+              paymentQueues: previewPaymentQueues,
+              // Revisions created before workers received checkout keys cannot be reused.
+              fulfillmentKeyRoles: previewRoles,
+            },
+          ]
         : []),
       ...previewApiSecretEnvironment(target),
       ...previewAccountingKeyEnvironment(target),
@@ -346,11 +371,14 @@ const previewWebhookSecrets = (
     ],
   ] as const;
 
+/** The variable prefix of every accounting snapshot key. */
+export const previewAccountingKeyPrefix = "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_";
+
 const previewAccountingKeySecret = (
   key: typeof PreviewAccountingSnapshotKey.Type
 ) =>
   [
-    `ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_${key.keyId}`,
+    `${previewAccountingKeyPrefix}${key.keyId}`,
     `workspace-backend-preview-accounting-snapshot-key-${key.keyId.toLowerCase().replaceAll("_", "-")}`,
     key.version,
   ] as const;
@@ -399,9 +427,31 @@ export const previewPaymentQueueEnvironment = (
   }));
 
 /**
+ * The keys a worker fulfills paid orders with: the API's pinned versions, on
+ * the payment queue opt-in only, which needs the worker providers.
+ */
+export const previewWorkerFulfillmentKeys = (
+  role: PreviewRole,
+  target: Pick<
+    PreviewTarget,
+    | "paymentQueues"
+    | "workerProviders"
+    | "sealedStateKeysVersion"
+    | "accountingSnapshotKey"
+  >
+) =>
+  role !== "api" && target.paymentQueues && target.workerProviders
+    ? {
+        sealedStateKeysVersion: target.sealedStateKeysVersion,
+        accountingSnapshotKey: target.accountingSnapshotKey,
+      }
+    : undefined;
+
+/**
  * Provider secrets each role is checked for. An undefined version means the
  * role must not carry the variable. Workers get them only on the worker
- * provider opt-in; the API gets Google Calendar only on its own opt-in.
+ * provider opt-in, and the fulfillment keys only on the payment queue
+ * opt-in; the API gets Google Calendar only on its own opt-in.
  */
 export const previewProviderSecrets = (
   role: PreviewRole,
@@ -409,6 +459,7 @@ export const previewProviderSecrets = (
 ) => {
   const providers = role === "api" ? undefined : target.workerProviders;
   const calendar = role === "api" ? target.apiCalendar : providers;
+  const fulfillment = previewWorkerFulfillmentKeys(role, target);
   return [
     ...(role === "api"
       ? []
@@ -419,6 +470,27 @@ export const previewProviderSecrets = (
             providers && target.signingVersion,
           ] as const,
           ...previewDotyposSecrets(target, Boolean(providers)),
+          [
+            "CHECKOUT_PAY_STATE_KEYS",
+            previewSealedStateKeysSecret,
+            fulfillment?.sealedStateKeysVersion,
+          ] as const,
+          ...Option.match(
+            Option.fromUndefinedOr(target.accountingSnapshotKey),
+            {
+              onNone: () => [],
+              onSome: (key) => {
+                const [name, secret] = previewAccountingKeySecret(key);
+                return [
+                  [
+                    name,
+                    secret,
+                    fulfillment?.accountingSnapshotKey?.version,
+                  ] as const,
+                ];
+              },
+            }
+          ),
         ]),
     ...PreviewGoogleCalendarVariable.literals.map(
       (key) =>
@@ -441,7 +513,7 @@ export const previewApiSecrets = (
   }),
   [
     "CHECKOUT_PAY_STATE_KEYS",
-    "workspace-backend-preview-checkout-pay-state-keys",
+    previewSealedStateKeysSecret,
     target.sealedStateKeysVersion,
   ] as const,
   ...PreviewCloudinaryVariable.literals.map(
@@ -461,9 +533,11 @@ const previewProviderEnvironment = (
   );
   // The API sets its own public origin; workers carry one only with providers.
   if (role === "api") return secrets;
+  const fulfillment = previewWorkerFulfillmentKeys(role, target);
   return target.workerProviders
     ? [
         { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
+        ...(fulfillment ? previewAccountingKeyEnvironment(fulfillment) : []),
         ...secrets,
       ]
     : [];

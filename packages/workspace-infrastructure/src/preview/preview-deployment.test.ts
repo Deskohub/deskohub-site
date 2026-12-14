@@ -1353,8 +1353,19 @@ test("only a retry with the same ready tasks worker can keep pending automation"
   );
 });
 
+// The API's pinned keys the workers open paid orders' sealed state with.
+const fulfillmentKeys = {
+  sealedStateKeysVersion: "41",
+  accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
+};
 const paymentTarget: PreviewTarget = {
   ...providerTarget,
+  ...fulfillmentKeys,
+  paymentQueues: "enabled",
+};
+const automationPaymentTarget: PreviewTarget = {
+  ...automationTarget,
+  ...fulfillmentKeys,
   paymentQueues: "enabled",
 };
 const paymentVariables: readonly string[] = Object.values(
@@ -1374,10 +1385,19 @@ test("the manual payment queues require the complete worker provider opt-in", ()
   for (const schema of [PreviewCandidate, PreviewTarget]) {
     const valid = Schema.is(schema);
     expect(valid(paymentTarget)).toBe(true);
-    expect(valid({ ...automationTarget, paymentQueues: "enabled" })).toBe(true);
-    const { workerProviders: _providers, ...withoutProviders } = paymentTarget;
+    expect(valid(automationPaymentTarget)).toBe(true);
+    const {
+      workerProviders: _providers,
+      sealedStateKeysVersion: _sealed,
+      accountingSnapshotKey: _accounting,
+      ...withoutProviders
+    } = paymentTarget;
     for (const invalid of [
       withoutProviders,
+      { ...withoutProviders, workerProviders: { googleCalendarVersions } },
+      { ...withoutProviders, ...fulfillmentKeys },
+      { ...paymentTarget, sealedStateKeysVersion: undefined },
+      { ...paymentTarget, accountingSnapshotKey: undefined },
       { ...b, paymentQueues: "enabled" },
       { ...cacheTarget, paymentQueues: "enabled" },
       { ...b, dotyposVersions, workerInvokers, paymentQueues: "enabled" },
@@ -1395,10 +1415,7 @@ test("every service of an opted-in generation names both dedicated payment queue
       expect(paymentQueuesOf(readback(role, target))).toEqual({});
     }
   }
-  for (const target of [
-    paymentTarget,
-    { ...automationTarget, paymentQueues: "enabled" as const },
-  ]) {
+  for (const target of [paymentTarget, automationPaymentTarget]) {
     for (const role of previewRoles) {
       const service = readback(role, target);
       expect(paymentQueuesOf(service)).toEqual({
@@ -1426,6 +1443,23 @@ test("every service of an opted-in generation names both dedicated payment queue
   expect(
     versionFromAppliedCandidate(snapshot(paymentTarget), paymentTarget)
   ).toBe(paymentTarget.databaseVersion);
+});
+
+test("workers with checkout keys get a fresh payment queue revision", () => {
+  // Same target under the previous API-only key layout.
+  expect(previewWorkerTag(paymentTarget)).not.toBe("g-4b1e6c46292a8618");
+  for (const rotated of [
+    { ...paymentTarget, sealedStateKeysVersion: "43" },
+    {
+      ...paymentTarget,
+      accountingSnapshotKey: {
+        ...fulfillmentKeys.accountingSnapshotKey,
+        version: "43",
+      },
+    },
+  ]) {
+    expect(previewWorkerTag(rotated)).not.toBe(previewWorkerTag(paymentTarget));
+  }
 });
 
 test("payment queue retries and readback reject a missing, swapped or stray queue on any service", () => {
@@ -1474,13 +1508,134 @@ test("payment queue retries and readback reject a missing, swapped or stray queu
   }
 });
 
+const fulfillmentKeyBindings = (service: PreviewServiceReadback) =>
+  service.template?.containers[0]?.env?.filter(
+    ({ name }) =>
+      name === "CHECKOUT_PAY_STATE_KEYS" || name.startsWith("ACCOUNTING_")
+  );
+const workerFulfillmentBindings = [
+  {
+    name: "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID",
+    value: "PREVIEW_2026",
+  },
+  secret(
+    "CHECKOUT_PAY_STATE_KEYS",
+    "workspace-backend-preview-checkout-pay-state-keys",
+    "41"
+  ),
+  secret(
+    "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_2026",
+    "workspace-backend-preview-accounting-snapshot-key-preview-2026",
+    "42"
+  ),
+];
+
+test("payment queue workers bind the API's pinned sealed-state and accounting snapshot keys", () => {
+  for (const target of [paymentTarget, automationPaymentTarget]) {
+    const api = fulfillmentKeyBindings(readback("api", target));
+    for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+      const worker = fulfillmentKeyBindings(readback(role, target));
+      expect(worker).toEqual(workerFulfillmentBindings);
+      // The same secret versions the API seals with at checkout.
+      expect(worker).toEqual(expect.arrayContaining(api ?? []));
+    }
+    expect(api).toHaveLength(3);
+  }
+  // The keys alone keep them on the API, and off the workers.
+  for (const target of [
+    { ...a, ...fulfillmentKeys },
+    { ...providerTarget, ...fulfillmentKeys },
+    { ...automationTarget, ...fulfillmentKeys },
+  ]) {
+    expect(fulfillmentKeyBindings(readback("api", target))).toHaveLength(3);
+    for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+      expect(fulfillmentKeyBindings(readback(role, target))).toEqual([]);
+      verifyPreviewRouting(role, readback(role, target), target);
+    }
+  }
+});
+
+test("payment queue retries and readback reject a missing, drifted or stray worker fulfillment key", () => {
+  const keyed = { ...providerTarget, ...fulfillmentKeys };
+  for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+    const service = readback(role, paymentTarget);
+    verifyPreviewRouting(role, service, paymentTarget);
+    const drifts = [
+      ...workerFulfillmentBindings.map(({ name: removed }) =>
+        withEnvironment(service, (env) =>
+          env.filter(({ name }) => name !== removed)
+        )
+      ),
+      withEnvironment(service, (env) =>
+        env.map((item) =>
+          item.name === "CHECKOUT_PAY_STATE_KEYS"
+            ? secret(item.name, "workspace-checkout-pay-state-keys", "41")
+            : item
+        )
+      ),
+      withEnvironment(service, (env) =>
+        env.map((item) =>
+          item.name === "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PREVIEW_2026"
+            ? secret(
+                item.name,
+                "workspace-backend-preview-accounting-snapshot-key-preview-2026",
+                "43"
+              )
+            : item
+        )
+      ),
+      withEnvironment(service, (env) =>
+        env.map((item) =>
+          item.name === "ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID"
+            ? { name: item.name, value: "PASS_TEST" }
+            : item
+        )
+      ),
+      withEnvironment(service, (env) => [
+        ...env,
+        secret(
+          "ACCOUNTING_DOCUMENT_SNAPSHOT_KEY_PASS_TEST",
+          "workspace-backend-preview-accounting-snapshot-key-pass-test",
+          "44"
+        ),
+      ]),
+    ];
+    for (const drift of drifts) {
+      expect(() => verifyPreviewRouting(role, drift, paymentTarget)).toThrow(
+        "destination"
+      );
+      expect(() =>
+        versionFromAppliedCandidate(new Map([[role, drift]]), paymentTarget)
+      ).toThrow("different backend candidate");
+    }
+    // A worker without the opt-in carries none of them.
+    for (const stray of workerFulfillmentBindings) {
+      const service = withEnvironment(readback(role, keyed), (env) => [
+        ...env,
+        stray,
+      ]);
+      expect(() => verifyPreviewRouting(role, service, keyed)).toThrow(
+        "destination"
+      );
+    }
+    // An older payment queue worker without the keys is a different candidate.
+    const older = withEnvironment(service, (env) =>
+      env.filter(
+        ({ name }) =>
+          !workerFulfillmentBindings.some((binding) => binding.name === name)
+      )
+    );
+    expect(() =>
+      versionFromAppliedCandidate(new Map([[role, older]]), paymentTarget)
+    ).toThrow("different backend candidate");
+  }
+});
+
 test("both payment queues must be running, private and open to the API and workers", () => {
   const queues = previewManualQueues(paymentTarget);
   expect(queues.map(({ queueId }) => queueId)).toEqual(paymentQueueIds);
   expect(
-    previewManualQueues({ ...automationTarget, paymentQueues: "enabled" }).map(
-      ({ queueId }) => queueId
-    )
+    previewManualQueues(automationPaymentTarget).map(({ queueId }) => queueId)
   ).toEqual([previewAutomationQueues.manual, ...paymentQueueIds]);
   const bothRuntimes = {
     bindings: [
@@ -1565,13 +1720,16 @@ test("payment queues drain before a new tasks worker generation or cleanup, even
     paymentQueueIds
   );
   expect(previewQueuesToDrain(snapshot(providerTarget))).toEqual([]);
-  const both = { ...automationTarget, paymentQueues: "enabled" as const };
-  expect(previewQueuesToDrain(snapshot(both))).toEqual([
+  expect(previewQueuesToDrain(snapshot(automationPaymentTarget))).toEqual([
     previewAutomationQueues.manual,
     ...paymentQueueIds,
   ]);
   expect(
-    previewQueuesToDrain(snapshot(both), automationTarget, version)
+    previewQueuesToDrain(
+      snapshot(automationPaymentTarget),
+      automationTarget,
+      version
+    )
   ).toEqual([previewAutomationQueues.manual, ...paymentQueueIds]);
 });
 

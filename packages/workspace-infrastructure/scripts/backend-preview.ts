@@ -33,6 +33,7 @@ import {
   PreviewDotyposVariable,
   PreviewGoogleCalendarSettings,
   PreviewGoogleCalendarVariable,
+  PreviewPaymentFulfillmentKeys,
   type PreviewRole,
   PreviewTarget,
   PreviewWorkerProviderInputs,
@@ -253,7 +254,9 @@ export const previewAutomationQueueSettings = (env: NodeJS.ProcessEnv) => {
 
 /**
  * Queued paid fulfillment and late payment recovery are a separate protected
- * opt-in on top of the worker providers, which the tasks worker fulfills with.
+ * opt-in on top of the worker providers, which the workers fulfill with. The
+ * workers also open what the API sealed at checkout, so the opt-in needs the
+ * API's pinned sealed-state and accounting snapshot key versions.
  */
 export const previewPaymentQueueSettings = (env: NodeJS.ProcessEnv) => {
   if (
@@ -269,6 +272,16 @@ export const previewPaymentQueueSettings = (env: NodeJS.ProcessEnv) => {
       "The preview payment queues require the worker provider opt-in"
     );
   }
+  parse(
+    PreviewPaymentFulfillmentKeys,
+    "The preview payment queues require the checkout sealed-state version and the accounting snapshot key ID and version"
+  )({
+    sealedStateKeysVersion: env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION,
+    accountingSnapshotKey: {
+      keyId: env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
+      version: env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION,
+    },
+  });
   return "enabled" as const;
 };
 
