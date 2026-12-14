@@ -376,6 +376,7 @@
       },
       "devDependencies": {
         "@deskohub/dotypos": "workspace:*",
+        "@deskohub/email": "workspace:*",
         "@deskohub/test-email": "workspace:*",
         "@deskohub/workspace-infrastructure": "workspace:*",
         "typescript": "npm:@typescript/typescript6@6.0.2",

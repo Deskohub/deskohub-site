@@ -24,6 +24,7 @@ import {
   previewProject,
   previewProviderSecrets,
   previewRegion,
+  previewReservationAccessSecret,
   previewRevision,
   previewRuntimeAccounts,
   previewSeedRevision,
@@ -483,6 +484,10 @@ const matchesPreviewAuth = (
     ) &&
     environmentOf(service).get("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID") ===
       target.accountingSnapshotKey?.keyId &&
+    secretBindingMatches(
+      service,
+      ...previewReservationAccessSecret(target.capabilitySigningVersion)
+    ) &&
     previewApiSecrets(target).every(([name, secret, version]) =>
       secretBindingMatches(service, name, secret, version)
     )
