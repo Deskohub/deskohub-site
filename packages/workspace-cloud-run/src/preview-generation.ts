@@ -71,6 +71,19 @@ export const previewHoldCleanupQueues = {
 } as const;
 
 /**
+ * The sandbox cache invalidation queue the manual preview publishes to, with
+ * the internal variable its templates derive from the approved cache
+ * invalidation opt-in. A manual preview without the variable refuses the
+ * topic, even when worker invokers give it Cloud Tasks settings. The queue
+ * keeps the default topic name; the backend preview stack creates it only on
+ * the cache invalidation opt-in.
+ */
+export const previewCacheInvalidationQueue = {
+  queueId: "workspace-cache-invalidation",
+  variable: "WORKSPACE_CACHE_INVALIDATION_TASKS_QUEUE_ID",
+} as const;
+
+/**
  * Every topic the manual preview delivers only through a dedicated sandbox
  * queue and its tagged tasks worker.
  */

@@ -44,6 +44,12 @@ export const manualPreviewWorkerInvokers = {
   scheduler: sandboxServiceAccount("preview-scheduler", previewProject),
 };
 
+/** The approved cache invalidation opt-in, sharing the tasks invoker. */
+export const manualPreviewCacheInvalidation = {
+  bypassVersion: "31",
+  invokerEmail: manualPreviewWorkerInvokers.tasks,
+};
+
 const googleCalendarVersions = {
   GOOGLE_CALENDAR_PRIVATE_KEY: "11",
   GOOGLE_CALENDAR_SALES_ID: "12",
@@ -81,13 +87,7 @@ export const holdCleanupTarget: PreviewTarget = {
 /** The manual preview deployments used to check refused queue topics. */
 export const manualPreviewDeployments: readonly PreviewTarget[] = [
   manualPreviewTarget,
-  {
-    ...manualPreviewTarget,
-    cacheInvalidation: {
-      bypassVersion: "31",
-      invokerEmail: manualPreviewWorkerInvokers.tasks,
-    },
-  },
+  { ...manualPreviewTarget, cacheInvalidation: manualPreviewCacheInvalidation },
   { ...manualPreviewTarget, workerInvokers: manualPreviewWorkerInvokers },
   providerTarget,
   paymentTarget,
