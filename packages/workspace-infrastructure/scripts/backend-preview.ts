@@ -250,11 +250,118 @@ export const previewAutomationQueueSettings = (env: NodeJS.ProcessEnv) => {
   return queue;
 };
 
+/** The protected opt-ins one deploy applies, validated together. */
+const previewOptInSettings = (env: NodeJS.ProcessEnv) => ({
+  apiCalendar: previewApiCalendarSettings(env),
+  workerProviders: previewWorkerProviderSettings(env),
+  automationQueue: previewAutomationQueueSettings(env),
+});
+
 /** Validate every protected opt-in before the branch lease and publication. */
 export const checkPreviewOptIns = (env: NodeJS.ProcessEnv) => {
-  previewApiCalendarSettings(env);
-  previewWorkerProviderSettings(env);
-  previewAutomationQueueSettings(env);
+  previewOptInSettings(env);
+};
+
+/** Values the deploy derives from the approved pilot and its own readbacks. */
+type PreviewCandidateIdentity = {
+  readonly pilot: Pilot;
+  readonly workerBaseOrigin: string;
+  readonly databaseEndpoint: string | undefined;
+};
+
+/** A setting group is present once any of its values is set. */
+const anySet = <T extends Record<string, string | undefined>>(values: T) =>
+  Object.values(values).some(Boolean) ? values : undefined;
+
+/** An optional key the candidate carries only when its setting is present. */
+const optional = <V>(
+  key: keyof typeof PreviewCandidate.Type,
+  value: V | undefined | ""
+) => (value ? { [key]: value } : {});
+
+/**
+ * Decode the deploy candidate from the workflow environment. The pilot
+ * identity, worker base origin and database fingerprint come from the caller,
+ * never from the environment, and the opt-ins reuse the preflight validation.
+ */
+export const previewCandidateFrom = (
+  env: NodeJS.ProcessEnv,
+  { pilot, workerBaseOrigin, databaseEndpoint }: PreviewCandidateIdentity
+) => {
+  const { apiCalendar, workerProviders, automationQueue } =
+    previewOptInSettings(env);
+  return parse(
+    PreviewCandidate,
+    "The preview candidate is missing an approved image, deployment or database binding"
+  )({
+    pr: pilot.pr,
+    binding: {
+      commitSha: pilot.sha,
+      deploymentId: env.VERCEL_DEPLOYMENT_ID,
+      branchTag: previewBackendBranchTag(pilot.ref),
+      databaseEndpoint,
+    },
+    neonBranch: pilot.neonBranch,
+    image: env.IMAGE_REF,
+    signingVersion: env.PREVIEW_SIGNING_SECRET_VERSION,
+    publicOrigin: env.PREVIEW_PUBLIC_ORIGIN,
+    workerBaseOrigin,
+    ...optional(
+      "workerInvokers",
+      anySet({
+        tasks: env.PREVIEW_TASKS_INVOKER_EMAIL,
+        scheduler: env.PREVIEW_SCHEDULER_INVOKER_EMAIL,
+      })
+    ),
+    ...optional(
+      "cacheInvalidation",
+      anySet({
+        bypassVersion: env.PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION,
+        invokerEmail: env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL,
+      })
+    ),
+    ...optional(
+      "capabilitySigningVersion",
+      env.PREVIEW_CAPABILITY_SIGNING_VERSION
+    ),
+    ...optional("emailApiKeyVersion", env.PREVIEW_EMAIL_API_KEY_VERSION),
+    ...optional(
+      "resendWebhookSecretVersion",
+      env.PREVIEW_RESEND_WEBHOOK_SECRET_VERSION
+    ),
+    ...optional(
+      "posthogEmailWebhookSigningSecretVersion",
+      env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION
+    ),
+    ...optional(
+      "sealedStateKeysVersion",
+      env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION
+    ),
+    ...optional(
+      "cloudinaryVersions",
+      anySet({
+        NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
+          env.PREVIEW_CLOUDINARY_CLOUD_NAME_VERSION || undefined,
+        CLOUDINARY_API_KEY: env.PREVIEW_CLOUDINARY_API_KEY_VERSION || undefined,
+        CLOUDINARY_API_SECRET:
+          env.PREVIEW_CLOUDINARY_API_SECRET_VERSION || undefined,
+      })
+    ),
+    ...optional(
+      "dotyposVersions",
+      anySet(providerVersions(env, PreviewDotyposVariable.literals))
+    ),
+    ...optional("workerProviders", workerProviders),
+    ...optional("apiCalendar", apiCalendar),
+    ...optional("automationQueue", automationQueue),
+    ...optional(
+      "accountingSnapshotKey",
+      anySet({
+        keyId: env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
+        version: env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION,
+      })
+    ),
+  });
 };
 
 const googleRead = async (url: string, method?: "POST") => {
@@ -551,117 +658,10 @@ const deploy = async (pilot: Pilot) => {
       "Preview services or approved database must be provisioned before deploy"
     );
   }
-  const tasks = process.env.PREVIEW_TASKS_INVOKER_EMAIL;
-  const scheduler = process.env.PREVIEW_SCHEDULER_INVOKER_EMAIL;
-  const bypassVersion = process.env.PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION;
-  const invokerEmail = process.env.PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL;
-  const capabilitySigningVersion =
-    process.env.PREVIEW_CAPABILITY_SIGNING_VERSION;
-  const cloudinaryVersions = {
-    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME:
-      process.env.PREVIEW_CLOUDINARY_CLOUD_NAME_VERSION || undefined,
-    CLOUDINARY_API_KEY:
-      process.env.PREVIEW_CLOUDINARY_API_KEY_VERSION || undefined,
-    CLOUDINARY_API_SECRET:
-      process.env.PREVIEW_CLOUDINARY_API_SECRET_VERSION || undefined,
-  };
-  const dotyposVersions = providerVersions(
-    process.env,
-    PreviewDotyposVariable.literals
-  );
-  const workerProviders = previewWorkerProviderSettings(process.env);
-  const apiCalendar = previewApiCalendarSettings(process.env);
-  const automationQueue = previewAutomationQueueSettings(process.env);
-  const optionalSettings: {
-    workerInvokers?: {
-      tasks: string | undefined;
-      scheduler: string | undefined;
-    };
-    cacheInvalidation?: {
-      bypassVersion: string | undefined;
-      invokerEmail: string | undefined;
-    };
-    capabilitySigningVersion?: string;
-    resendWebhookSecretVersion?: string;
-    posthogEmailWebhookSigningSecretVersion?: string;
-    emailApiKeyVersion?: string;
-    sealedStateKeysVersion?: string;
-    cloudinaryVersions?: typeof cloudinaryVersions;
-    dotyposVersions?: typeof dotyposVersions;
-    workerProviders?: typeof workerProviders;
-    apiCalendar?: typeof apiCalendar;
-    automationQueue?: typeof automationQueue;
-    accountingSnapshotKey?: {
-      keyId: string | undefined;
-      version: string | undefined;
-    };
-  } = {};
-  if (tasks || scheduler)
-    optionalSettings.workerInvokers = { tasks, scheduler };
-  if (bypassVersion || invokerEmail) {
-    optionalSettings.cacheInvalidation = {
-      bypassVersion,
-      invokerEmail,
-    };
-  }
-  if (capabilitySigningVersion) {
-    optionalSettings.capabilitySigningVersion = capabilitySigningVersion;
-  }
-  if (process.env.PREVIEW_EMAIL_API_KEY_VERSION) {
-    optionalSettings.emailApiKeyVersion =
-      process.env.PREVIEW_EMAIL_API_KEY_VERSION;
-  }
-  if (process.env.PREVIEW_RESEND_WEBHOOK_SECRET_VERSION) {
-    optionalSettings.resendWebhookSecretVersion =
-      process.env.PREVIEW_RESEND_WEBHOOK_SECRET_VERSION;
-  }
-  if (process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION) {
-    optionalSettings.posthogEmailWebhookSigningSecretVersion =
-      process.env.PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION;
-  }
-  if (process.env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION) {
-    optionalSettings.sealedStateKeysVersion =
-      process.env.PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION;
-  }
-  if (Object.values(cloudinaryVersions).some(Boolean)) {
-    optionalSettings.cloudinaryVersions = cloudinaryVersions;
-  }
-  if (Object.values(dotyposVersions).some(Boolean)) {
-    optionalSettings.dotyposVersions = dotyposVersions;
-  }
-  if (workerProviders) {
-    optionalSettings.workerProviders = workerProviders;
-  }
-  if (apiCalendar) {
-    optionalSettings.apiCalendar = apiCalendar;
-  }
-  if (automationQueue) {
-    optionalSettings.automationQueue = automationQueue;
-  }
-  const accountingSnapshotKey = {
-    keyId: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID,
-    version: process.env.PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION,
-  };
-  if (accountingSnapshotKey.keyId || accountingSnapshotKey.version) {
-    optionalSettings.accountingSnapshotKey = accountingSnapshotKey;
-  }
-  const candidate = parse(
-    PreviewCandidate,
-    "The preview candidate is missing an approved image, deployment or database binding"
-  )({
-    pr: pilot.pr,
-    binding: {
-      commitSha: pilot.sha,
-      deploymentId: process.env.VERCEL_DEPLOYMENT_ID,
-      branchTag: previewBackendBranchTag(pilot.ref),
-      databaseEndpoint: previewDatabaseEndpoint(databaseUrl),
-    },
-    neonBranch: pilot.neonBranch,
-    image: process.env.IMAGE_REF,
-    signingVersion: process.env.PREVIEW_SIGNING_SECRET_VERSION,
-    publicOrigin: process.env.PREVIEW_PUBLIC_ORIGIN,
+  const candidate = previewCandidateFrom(process.env, {
+    pilot,
     workerBaseOrigin,
-    ...optionalSettings,
+    databaseEndpoint: previewDatabaseEndpoint(databaseUrl),
   });
   await checkPrivateServices(candidate, services);
   await checkAutomationQueue(candidate);
