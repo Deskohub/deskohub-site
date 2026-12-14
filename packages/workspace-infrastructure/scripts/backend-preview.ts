@@ -46,6 +46,7 @@ import {
   PreviewWorkerProviderInputs,
   previewAutomationQueues,
   previewCacheInvokerGrants,
+  previewCacheStackResourceIds,
   previewCacheStackResources,
   previewDatabaseSecret,
   previewHoldCleanupQueue,
@@ -601,17 +602,26 @@ const readCacheQueueOwner = async (runtime: PreviewRuntime) => {
   return previewCacheQueueOwner(row, queue !== undefined);
 };
 
-const readCacheInvokerGrantRows = async (runtime: PreviewRuntime) =>
+/** The recorded stack state rows among `logicalIds`, by logical ID. */
+const readStackRows = async (
+  runtime: PreviewRuntime,
+  logicalIds: readonly string[]
+) =>
   new Map(
     (
       await Promise.all(
-        [
-          ...previewCacheInvokerGrants,
-          previewCacheStackResources.tasksInvoker,
-        ].map(async (id) => [id, await readStackRow(runtime, id)] as const)
+        logicalIds.map(
+          async (id) => [id, await readStackRow(runtime, id)] as const
+        )
       )
     ).flatMap(([id, row]) => (row ? [[id, row] as const] : []))
   );
+
+const readCacheInvokerGrantRows = (runtime: PreviewRuntime) =>
+  readStackRows(runtime, [
+    ...previewCacheInvokerGrants,
+    previewCacheStackResources.tasksInvoker,
+  ]);
 
 const checkCacheQueueRemoved = async (
   runtime: PreviewRuntime,
@@ -974,6 +984,32 @@ export const deployPreview = async (
   return `Preview commit ${pilot.sha} serves through ${previewRevision("api", target)} with worker tag ${previewWorkerTag(target)}`;
 };
 
+/**
+ * Create or resume the seed services from a local operator shell. The seed
+ * applies the stack without a target, which stops declaring every cache
+ * invalidation resource, so it refuses while the stack state records any of
+ * them: removing that queue or its grants is a deploy or cleanup decision.
+ * An unreadable state row fails closed.
+ */
+export const seedPreview = async (runtime: PreviewRuntime = processRuntime) => {
+  if (runtime.env.GITHUB_ACTIONS === "true") {
+    throw new Error("Preview seed runs only from a local operator shell");
+  }
+  if (!canResumePreviewSeed(await readSnapshot(runtime))) {
+    throw new Error(
+      "Preview services contain an active generation or are changing"
+    );
+  }
+  if ((await readStackRows(runtime, previewCacheStackResourceIds)).size > 0) {
+    throw new Error(
+      "The backend preview stack state records cache invalidation resources a seed would remove"
+    );
+  }
+  await applyStack(runtime, "deploy");
+  await checkPrivateServices(runtime);
+  return "Preview seed services were created";
+};
+
 /** Remove a closed pilot's generation, database secret versions and images. */
 export const cleanupPreview = async (
   pilot: Pilot,
@@ -1020,15 +1056,8 @@ const main = async () => {
     checkPreviewOptIns(process.env);
     return;
   }
-  if (mode === "seed" && process.env.GITHUB_ACTIONS !== "true") {
-    if (!canResumePreviewSeed(await readSnapshot(processRuntime))) {
-      throw new Error(
-        "Preview services contain an active generation or are changing"
-      );
-    }
-    await applyStack(processRuntime, "deploy");
-    await checkPrivateServices(processRuntime);
-    process.stdout.write("Preview seed services were created\n");
+  if (mode === "seed") {
+    process.stdout.write(`${await seedPreview()}\n`);
     return;
   }
   const pilot = parse(
