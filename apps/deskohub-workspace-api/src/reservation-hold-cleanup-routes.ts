@@ -28,41 +28,42 @@ import { schedulerCronRoute, tasksQueueRoute } from "./worker-routes";
  * website through `WorkerCacheInvalidation`, which the Dotypos write
  * invalidation finds in the run's context.
  */
-const HoldCleanupLive = ReservationHoldCleanupService.Default.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      UnpaidHoldRelease.Default,
-      ProviderPaymentFinalizationService.Default.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            fulfillingOrderHandlers(),
-            PaymentAttemptRepository.Default
-          )
+export const ReservationHoldCleanupLive =
+  ReservationHoldCleanupService.Default.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        UnpaidHoldRelease.Default,
+        ProviderPaymentFinalizationService.Default.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              fulfillingOrderHandlers(),
+              PaymentAttemptRepository.Default
+            )
+          ),
+          Layer.provide(LatePaymentRecoveryRepository.Default),
+          Layer.provide(queueServices(ConfiguredCloudTasksPublisher))
         ),
-        Layer.provide(LatePaymentRecoveryRepository.Default),
-        Layer.provide(queueServices(ConfiguredCloudTasksPublisher))
-      ),
-      QrPaymentRepository.Default,
-      WorkspaceDatabaseAdvisoryLock.Default
-    )
-  ),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      WorkspaceReservationRepository.Default,
-      PaymentLifecycleRepository.Default,
-      CheckoutAnalyticsLive,
-      WorkerPaymentProviders
-    )
-  ),
-  Layer.provide(
-    AccountingDocumentSnapshots.Default.pipe(
-      Layer.provide(AccountingSnapshotKeyService.Default)
-    )
-  ),
-  Layer.provide(ContainerDotypos),
-  Layer.provideMerge(WorkerCacheInvalidation),
-  Layer.provideMerge(WorkspaceDatabase.Default)
-);
+        QrPaymentRepository.Default,
+        WorkspaceDatabaseAdvisoryLock.Default
+      )
+    ),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        WorkspaceReservationRepository.Default,
+        PaymentLifecycleRepository.Default,
+        CheckoutAnalyticsLive,
+        WorkerPaymentProviders
+      )
+    ),
+    Layer.provide(
+      AccountingDocumentSnapshots.Default.pipe(
+        Layer.provide(AccountingSnapshotKeyService.Default)
+      )
+    ),
+    Layer.provide(ContainerDotypos),
+    Layer.provideMerge(WorkerCacheInvalidation),
+    Layer.provideMerge(WorkspaceDatabase.Default)
+  );
 
 const holdSweepBatchLimit = 25;
 
@@ -72,7 +73,10 @@ const holdSweepBatchLimit = 25;
  * PostHog config, are built per run.
  */
 export const reservationHoldsRoute = (
-  cleanup: Layer.Layer<ReservationHoldCleanupService, unknown> = HoldCleanupLive
+  cleanup: Layer.Layer<
+    ReservationHoldCleanupService,
+    unknown
+  > = ReservationHoldCleanupLive
 ) =>
   schedulerCronRoute({
     path: "/api/cron/workspace/reservation-holds",
@@ -93,7 +97,10 @@ export const reservationHoldsRoute = (
  */
 export const reservationHoldCleanupRoute = (
   preview: boolean,
-  cleanup: Layer.Layer<ReservationHoldCleanupService, unknown> = HoldCleanupLive
+  cleanup: Layer.Layer<
+    ReservationHoldCleanupService,
+    unknown
+  > = ReservationHoldCleanupLive
 ) =>
   tasksQueueRoute({
     path: "/api/queues/workspace/reservation-hold-cleanup",

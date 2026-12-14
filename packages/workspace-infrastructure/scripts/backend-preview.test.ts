@@ -6,6 +6,7 @@ import { sandboxServiceAccount } from "../src/config/stack-config.test-utils";
 import {
   type PreviewCandidate,
   previewAutomationQueues,
+  previewHoldCleanupQueue,
   previewImageRepository,
   previewProject,
   previewServiceOrigin,
@@ -16,6 +17,7 @@ import {
   previewApiCalendarSettings,
   previewAutomationQueueSettings,
   previewCandidateFrom,
+  previewHoldCleanupQueueSettings,
   previewPaymentQueueSettings,
   previewWorkerProviderSettings,
   requireDrainedQueuePage,
@@ -324,6 +326,89 @@ test("the manual payment queues fail before the lease without the API's pinned f
   ).toBeUndefined();
 });
 
+const completeHoldCleanupEnvironment = {
+  ...completePaymentEnvironment,
+  PREVIEW_PAYMENT_QUEUES: "enabled",
+};
+
+test("the manual hold cleanup queue is a separate exact opt-in on top of the payment queues", () => {
+  expect(previewHoldCleanupQueue.queueId).toBe(
+    "workspace-reservation-hold-cleanup-preview"
+  );
+  expect(
+    previewHoldCleanupQueueSettings(completeHoldCleanupEnvironment)
+  ).toBeUndefined();
+  expect(
+    previewHoldCleanupQueueSettings({
+      ...completeHoldCleanupEnvironment,
+      PREVIEW_HOLD_CLEANUP_QUEUE: "",
+    })
+  ).toBeUndefined();
+  expect(
+    previewHoldCleanupQueueSettings({
+      ...completeHoldCleanupEnvironment,
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    })
+  ).toBe(previewHoldCleanupQueue.queueId);
+  for (const queue of [
+    "enabled",
+    "workspace-reservation-hold-cleanup",
+    "workspace-paid-fulfillment-preview",
+    previewAutomationQueues.manual,
+    ` ${previewHoldCleanupQueue.queueId}`,
+  ]) {
+    expect(() =>
+      checkPreviewOptIns({
+        ...completeHoldCleanupEnvironment,
+        PREVIEW_HOLD_CLEANUP_QUEUE: queue,
+      })
+    ).toThrow("Invalid preview hold cleanup queue");
+  }
+  const { PREVIEW_PAYMENT_QUEUES: _payments, ...withoutPayments } =
+    completeHoldCleanupEnvironment;
+  const { PREVIEW_WORKER_PROVIDERS: _providers, ...withoutProviders } =
+    completeHoldCleanupEnvironment;
+  for (const env of [
+    { PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId },
+    {
+      ...withoutPayments,
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    },
+    {
+      ...completeProviderEnvironment,
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    },
+    {
+      ...apiCalendarEnvironment,
+      ...fulfillmentKeyEnvironment,
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    },
+  ]) {
+    expect(() => checkPreviewOptIns(env)).toThrow(
+      "requires the payment queue opt-in"
+    );
+  }
+  // A payment opt-in that is itself incomplete fails with its own reason.
+  expect(() =>
+    checkPreviewOptIns({
+      ...withoutProviders,
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    })
+  ).toThrow("require the worker provider");
+  expect(() =>
+    checkPreviewOptIns({
+      ...completeHoldCleanupEnvironment,
+      PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "",
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    })
+  ).toThrow("require the checkout sealed-state version");
+  checkPreviewOptIns({
+    ...completeHoldCleanupEnvironment,
+    PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+  });
+});
+
 test("an empty first page with more results does not prove the queue drained", () => {
   requireDrainedQueuePage({});
   requireDrainedQueuePage({ tasks: [], nextPageToken: "" });
@@ -517,6 +602,20 @@ const candidateScenarios: readonly (readonly [
     },
   ],
   [
+    "manual hold cleanup queue",
+    {
+      ...completeHoldCleanupEnvironment,
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    },
+    {
+      ...workerOnlyCandidate,
+      paymentQueues: "enabled",
+      holdCleanupQueue: previewHoldCleanupQueue.queueId,
+      sealedStateKeysVersion: "41",
+      accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
+    },
+  ],
+  [
     "worker invokers without providers",
     {
       PREVIEW_TASKS_INVOKER_EMAIL: workerInvokers.tasks,
@@ -650,6 +749,14 @@ test("the deploy rejects the same opt-ins as the preflight", () => {
     {
       ...completeProviderEnvironment,
       PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.nightly,
+    },
+    {
+      ...completePaymentEnvironment,
+      PREVIEW_HOLD_CLEANUP_QUEUE: previewHoldCleanupQueue.queueId,
+    },
+    {
+      ...completeHoldCleanupEnvironment,
+      PREVIEW_HOLD_CLEANUP_QUEUE: "workspace-reservation-hold-cleanup",
     },
   ]) {
     let preflight = "";
@@ -792,6 +899,7 @@ test("the workflow validates every opt-in before the branch lease and image publ
     "WORKER_PROVIDERS",
     "AUTOMATION_QUEUE",
     "PAYMENT_QUEUES",
+    "HOLD_CLEANUP_QUEUE",
     "CHECKOUT_PAY_STATE_KEYS_VERSION",
     "ACCOUNTING_SNAPSHOT_KEY_ID",
     "ACCOUNTING_SNAPSHOT_KEY_VERSION",

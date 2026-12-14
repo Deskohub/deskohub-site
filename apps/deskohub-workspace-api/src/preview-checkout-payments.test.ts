@@ -6,6 +6,7 @@ import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/r
 import { AccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
 import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
 import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
+import { ReservationHoldCleanupScheduleService } from "@deskohub/workspace-backend/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
 import { PaymentProviders } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
 import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/late-payment-recovery.repository";
@@ -22,6 +23,7 @@ import {
   authorizeMockPaymentRpc,
   processMockPaymentWebhookRpc,
 } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
+import { enqueueCollectedHoldCleanup } from "@deskohub/workspace-backend/features/checkout/prepare-pay-state-runtime";
 import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
@@ -33,6 +35,7 @@ import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/wo
 import {
   type PreviewRole,
   previewBackendBranchTag,
+  previewHoldCleanupQueues,
   previewPaymentQueues,
   previewProject,
   previewServiceOrigin,
@@ -40,7 +43,10 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
-import { reservationIdForOrder } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
+import {
+  reservationIdForOrder,
+  workspaceReservationIdSchema,
+} from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { sandboxServiceAccount } from "@deskohub/workspace-infrastructure/src/config/stack-config.test-utils";
 import {
   type PreviewTarget,
@@ -49,8 +55,9 @@ import {
   previewServiceProps,
   previewWorkerTag,
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
-import { ConfigProvider, Effect, Exit, Layer } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { ReservationHoldCleanupLive } from "./reservation-hold-cleanup-routes";
 
 // The manual sandbox preview's API, as the backend preview workflow deploys
 // it: a synthetic target whose public origin is the immutable Vercel
@@ -613,3 +620,119 @@ test.each(["tasks-worker", "scheduler-worker"] as const)(
     expect(exit._tag).toBe("Failure");
   }
 );
+
+const holdCleanupTarget: PreviewTarget = {
+  ...paymentTarget,
+  holdCleanupQueue:
+    previewHoldCleanupQueues["workspace-reservation-hold-cleanup"].queueId,
+};
+
+/** The API's booking and retry enqueue a cleanup at the hold's expiry. */
+const scheduleHoldCleanup = (reservationHoldExpiresAt: Temporal.Instant) =>
+  Effect.flatMap(ReservationHoldCleanupScheduleService, (schedule) =>
+    schedule.enqueueCleanup({
+      orderId: workspaceReservationIdSchema.make(
+        reservationIdForOrder(orderId)
+      ),
+      reservationHoldExpiresAt,
+    })
+  ).pipe(Effect.provide(ReservationHoldCleanupScheduleService.Default));
+
+test.each(previewRoles)(
+  "the manual preview %s refuses hold cleanup without the hold cleanup queue opt-in",
+  async (role) => {
+    for (const deployment of [target, providerTarget, paymentTarget]) {
+      const { requests, result } = await publishFrom(
+        role,
+        deployment,
+        scheduleHoldCleanup(Temporal.Now.instant().add({ minutes: 15 }))
+      );
+      expect(result._tag).toBe("Failure");
+      expect(requests).toEqual([]);
+    }
+  }
+);
+
+test("a refused hold cleanup leaves the manual preview API's checkout to the reservation-holds sweep", async () => {
+  const { requests, result } = await publishFrom(
+    "api",
+    paymentTarget,
+    enqueueCollectedHoldCleanup([
+      {
+        orderId: workspaceReservationIdSchema.make(
+          reservationIdForOrder(orderId)
+        ),
+        reservationHoldExpiresAt: Temporal.Now.instant().add({ minutes: 15 }),
+      },
+    ])
+  );
+  expect(result._tag).toBe("Success");
+  expect(requests).toEqual([]);
+});
+
+test("the manual preview API template schedules hold cleanup at the hold's expiry on the dedicated queue and tagged tasks worker", async () => {
+  const audience = previewServiceOrigin("tasks-worker");
+  const worker = taggedCloudRunOrigin(
+    audience,
+    previewWorkerTag(holdCleanupTarget)
+  );
+  const expiresAt = Temporal.Now.instant().add({ minutes: 15 });
+  const { requests, result } = await publishFrom(
+    "api",
+    holdCleanupTarget,
+    scheduleHoldCleanup(expiresAt)
+  );
+  expect(result._tag).toBe("Success");
+  expect(requests).toMatchObject([
+    {
+      endpoint:
+        "https://cloudtasks.googleapis.com/v2/projects/deskohub-workspace-sandbox/locations/europe-west1/queues/workspace-reservation-hold-cleanup-preview/tasks",
+      body: {
+        task: {
+          httpRequest: {
+            url: `${worker}${workspaceQueueTopics["workspace-reservation-hold-cleanup"]}`,
+            oidcToken: { audience, serviceAccountEmail: workerInvokers.tasks },
+          },
+        },
+      },
+    },
+  ]);
+  // Cloud Tasks holds the task until the hold expires, rounded up to a second.
+  const { task } = Schema.decodeUnknownSync(
+    Schema.Struct({ task: Schema.Struct({ scheduleTime: Schema.String }) })
+  )(requests[0]?.body);
+  const delay = Temporal.Instant.from(task.scheduleTime).since(expiresAt);
+  // Cloud Tasks takes whole milliseconds.
+  expect(delay.total("milliseconds")).toBeGreaterThan(-1);
+  expect(delay.total("seconds")).toBeLessThan(2);
+});
+
+test.each(["tasks-worker", "scheduler-worker"] as const)(
+  "the manual preview %s never schedules hold cleanup, even with the opt-in",
+  async (role) => {
+    const { requests, result } = await publishFrom(
+      role,
+      holdCleanupTarget,
+      scheduleHoldCleanup(Temporal.Now.instant().add({ minutes: 15 }))
+    );
+    expect(result._tag).toBe("Failure");
+    expect(requests).toEqual([]);
+  }
+);
+
+test("the manual preview tasks worker template builds the hold cleanup runtime with the API's checkout keys", async () => {
+  const environment = resolvedEnvironment("tasks-worker", holdCleanupTarget);
+  const exit = await buildOn(environment, ReservationHoldCleanupLive);
+  expect(exit._tag).toBe("Success");
+  const api = resolvedEnvironment("api", holdCleanupTarget);
+  expect(environment.CHECKOUT_PAY_STATE_KEYS).toBe(api.CHECKOUT_PAY_STATE_KEYS);
+  expect(await activeSnapshotKey(environment)).toEqual(
+    await activeSnapshotKey(api)
+  );
+  // Without the worker providers the runtime has no Dotypos to release with.
+  const withoutProviders = await buildOn(
+    resolvedEnvironment("tasks-worker", { ...target, workerInvokers }),
+    ReservationHoldCleanupLive
+  );
+  expect(withoutProviders._tag).toBe("Failure");
+});

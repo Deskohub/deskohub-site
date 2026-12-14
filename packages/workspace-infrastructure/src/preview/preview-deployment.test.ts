@@ -9,6 +9,7 @@ import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
+  PreviewQueueReadback,
   PreviewServiceReadback,
   previewManualQueues,
   previewQueueName,
@@ -30,6 +31,7 @@ import {
   PreviewTarget,
   previewAutomationQueues,
   previewDatabaseSecret,
+  previewHoldCleanupQueue,
   previewImageRepository,
   previewInvokerOwnerLabel,
   previewPaymentQueues,
@@ -1733,6 +1735,321 @@ test("payment queues drain before a new tasks worker generation or cleanup, even
   ).toEqual([previewAutomationQueues.manual, ...paymentQueueIds]);
 });
 
+const holdCleanupTarget: PreviewTarget = {
+  ...paymentTarget,
+  holdCleanupQueue: previewHoldCleanupQueue.queueId,
+};
+const holdCleanupQueueOf = (service: PreviewServiceReadback | undefined) =>
+  service?.template?.containers[0]?.env?.find(
+    ({ name }) => name === previewHoldCleanupQueue.variable
+  );
+const holdCleanupQueueIds = [
+  ...paymentQueueIds,
+  previewHoldCleanupQueue.queueId,
+];
+
+test("the manual hold cleanup queue requires the payment queue opt-in and names only its queue", () => {
+  for (const schema of [PreviewCandidate, PreviewTarget]) {
+    const valid = Schema.is(schema);
+    expect(valid(holdCleanupTarget)).toBe(true);
+    expect(
+      valid({
+        ...automationPaymentTarget,
+        holdCleanupQueue: previewHoldCleanupQueue.queueId,
+      })
+    ).toBe(true);
+    const { paymentQueues: _payments, ...withoutPayments } = holdCleanupTarget;
+    for (const invalid of [
+      withoutPayments,
+      { ...b, holdCleanupQueue: previewHoldCleanupQueue.queueId },
+      { ...cacheTarget, holdCleanupQueue: previewHoldCleanupQueue.queueId },
+      { ...providerTarget, holdCleanupQueue: previewHoldCleanupQueue.queueId },
+      {
+        ...automationTarget,
+        holdCleanupQueue: previewHoldCleanupQueue.queueId,
+      },
+      { ...holdCleanupTarget, holdCleanupQueue: "enabled" },
+      {
+        ...holdCleanupTarget,
+        holdCleanupQueue: "workspace-reservation-hold-cleanup",
+      },
+      {
+        ...holdCleanupTarget,
+        holdCleanupQueue:
+          previewPaymentQueues["workspace-paid-fulfillment"].queueId,
+      },
+    ]) {
+      expect(valid(invalid)).toBe(false);
+    }
+  }
+});
+
+test("only the API of an opted-in generation schedules hold cleanup on the dedicated queue", () => {
+  for (const target of [
+    a,
+    cacheTarget,
+    providerTarget,
+    automationTarget,
+    paymentTarget,
+    automationPaymentTarget,
+  ]) {
+    for (const role of previewRoles) {
+      expect(holdCleanupQueueOf(readback(role, target))).toBeUndefined();
+    }
+  }
+  for (const role of previewRoles) {
+    const service = readback(role, holdCleanupTarget);
+    expect(holdCleanupQueueOf(service)).toEqual(
+      role === "api"
+        ? {
+            name: "WORKSPACE_RESERVATION_HOLD_CLEANUP_TASKS_QUEUE_ID",
+            value: "workspace-reservation-hold-cleanup-preview",
+          }
+        : undefined
+    );
+    // The payment queues and the tagged worker destination stay in place.
+    expect(paymentQueuesOf(service)).toEqual(
+      paymentQueuesOf(readback(role, paymentTarget))
+    );
+    expect(service.template?.containers[0]?.env).toEqual(
+      expect.arrayContaining([
+        { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },
+        { name: "WORKSPACE_TASKS_LOCATION", value: "europe-west1" },
+        { name: "WORKSPACE_TASKS_AUDIENCE", value: originFor("tasks-worker") },
+        {
+          name: "WORKSPACE_PREVIEW_WORKER_ORIGIN",
+          value: taggedCloudRunOrigin(
+            originFor("tasks-worker"),
+            previewWorkerTag(holdCleanupTarget)
+          ),
+        },
+      ])
+    );
+    verifyPreviewRouting(role, service, holdCleanupTarget);
+  }
+  // Enabling or removing the queue is a new generation for every service.
+  expect(previewWorkerTag(holdCleanupTarget)).not.toBe(
+    previewWorkerTag(paymentTarget)
+  );
+  expect(
+    versionFromAppliedCandidate(snapshot(holdCleanupTarget), holdCleanupTarget)
+  ).toBe(holdCleanupTarget.databaseVersion);
+});
+
+test("hold cleanup retries and readback reject a missing, swapped or stray queue", () => {
+  // Only the API's settings differ; the readback rejects each worker's
+  // generation and the deploy replaces it.
+  expect(() =>
+    versionFromAppliedCandidate(
+      new Map([["api", readback("api", paymentTarget)]]),
+      holdCleanupTarget
+    )
+  ).toThrow("different backend candidate");
+  expect(() =>
+    versionFromAppliedCandidate(
+      new Map([["api", readback("api", holdCleanupTarget)]]),
+      paymentTarget
+    )
+  ).toThrow("different backend candidate");
+  for (const role of previewRoles) {
+    expect(() =>
+      verifyPreviewRouting(
+        role,
+        readback(role, paymentTarget),
+        holdCleanupTarget
+      )
+    ).toThrow("did not converge");
+    expect(() =>
+      verifyPreviewRouting(
+        role,
+        readback(role, holdCleanupTarget),
+        paymentTarget
+      )
+    ).toThrow("did not converge");
+  }
+  const api = readback("api", holdCleanupTarget);
+  for (const drift of [
+    withEnvironment(api, (env) =>
+      env.filter(({ name }) => name !== previewHoldCleanupQueue.variable)
+    ),
+    ...[
+      "workspace-reservation-hold-cleanup",
+      previewPaymentQueues["workspace-paid-fulfillment"].queueId,
+    ].map((queueId) =>
+      withEnvironment(api, (env) =>
+        env.map((item) =>
+          item.name === previewHoldCleanupQueue.variable
+            ? { name: item.name, value: queueId }
+            : item
+        )
+      )
+    ),
+  ]) {
+    expect(() => verifyPreviewRouting("api", drift, holdCleanupTarget)).toThrow(
+      "destination"
+    );
+    expect(() =>
+      versionFromAppliedCandidate(new Map([["api", drift]]), holdCleanupTarget)
+    ).toThrow("different backend candidate");
+  }
+  const stray = {
+    name: previewHoldCleanupQueue.variable,
+    value: previewHoldCleanupQueue.queueId,
+  };
+  for (const [role, target] of [
+    ["tasks-worker", holdCleanupTarget],
+    ["scheduler-worker", holdCleanupTarget],
+    ["api", paymentTarget],
+    ["api", providerTarget],
+  ] as const) {
+    const service = withEnvironment(readback(role, target), (env) => [
+      ...env,
+      stray,
+    ]);
+    expect(() => verifyPreviewRouting(role, service, target)).toThrow(
+      "destination"
+    );
+  }
+});
+
+test("the hold cleanup queue must be running, private and open to the API that schedules cleanups", () => {
+  const queues = previewManualQueues(holdCleanupTarget);
+  expect(queues.map(({ queueId }) => queueId)).toEqual(holdCleanupQueueIds);
+  const holdCleanup = queues.at(-1);
+  if (!holdCleanup) throw new Error("Missing hold cleanup queue");
+  expect(holdCleanup).toEqual({
+    queueId: previewHoldCleanupQueue.queueId,
+    purpose: "reservation hold cleanup",
+    enqueuers: [previewRuntimeAccounts.api],
+  });
+  const grant = (role: string, accounts: readonly string[]) => ({
+    role,
+    members: accounts.map((email) => `serviceAccount:${email}`),
+  });
+  const apiEnqueuer = {
+    bindings: [
+      grant("roles/cloudtasks.enqueuer", [previewRuntimeAccounts.api]),
+    ],
+  };
+  const running = {
+    name: previewQueueName(previewHoldCleanupQueue.queueId),
+    state: "RUNNING",
+    retryConfig: { maxRetryDuration: "3600s" },
+  };
+  const decodeQueue = Schema.decodeUnknownSync(PreviewQueueReadback);
+  requirePreviewManualQueue(holdCleanup, decodeQueue(running), apiEnqueuer);
+  for (const retryConfig of [
+    undefined,
+    {},
+    { maxRetryDuration: "0s" },
+    { maxRetryDuration: "7200s" },
+  ]) {
+    expect(() =>
+      requirePreviewManualQueue(
+        holdCleanup,
+        decodeQueue({ ...running, retryConfig }),
+        apiEnqueuer
+      )
+    ).toThrow("retry duration");
+  }
+  for (const queue of [
+    { ...running, state: "PAUSED" },
+    { ...running, httpTarget: {} },
+    {
+      ...running,
+      name: previewQueueName("workspace-reservation-hold-cleanup"),
+    },
+    {
+      ...running,
+      name: previewQueueName(
+        previewPaymentQueues["workspace-paid-fulfillment"].queueId
+      ),
+    },
+  ]) {
+    expect(() =>
+      requirePreviewManualQueue(holdCleanup, queue, apiEnqueuer)
+    ).toThrow("per-task HTTP targets");
+  }
+  expect(() =>
+    requirePreviewManualQueue(holdCleanup, running, {
+      bindings: [
+        {
+          role: "roles/cloudtasks.enqueuer",
+          members: [`serviceAccount:${previewRuntimeAccounts.api}`, "allUsers"],
+        },
+      ],
+    })
+  ).toThrow("public IAM binding");
+  for (const policy of [
+    enqueuerPolicy,
+    {
+      bindings: [grant("roles/cloudtasks.admin", [previewRuntimeAccounts.api])],
+    },
+    {
+      bindings: [
+        {
+          ...grant("roles/cloudtasks.enqueuer", [previewRuntimeAccounts.api]),
+          condition: {
+            expression: "request.time < timestamp('2099-01-01T00:00:00Z')",
+          },
+        },
+      ],
+    },
+  ]) {
+    expect(() =>
+      requirePreviewManualQueue(holdCleanup, running, policy)
+    ).toThrow("may enqueue");
+  }
+  requirePreviewTasksInvokerUsers([holdCleanup], {
+    bindings: [
+      grant("roles/iam.serviceAccountUser", [previewRuntimeAccounts.api]),
+    ],
+  });
+  expect(() =>
+    requirePreviewTasksInvokerUsers([holdCleanup], {
+      bindings: [
+        grant("roles/iam.serviceAccountUser", [previewRuntimeAccounts.worker]),
+      ],
+    })
+  ).toThrow("act as the tasks invoker");
+});
+
+test("hold cleanup drains before a new tasks worker generation, after disabling, a partial update or cleanup", () => {
+  const current = snapshot(holdCleanupTarget);
+  const version = holdCleanupTarget.databaseVersion;
+  // Cleanup and a deploy without a matching applied generation.
+  expect(previewQueuesToDrain(current)).toEqual(holdCleanupQueueIds);
+  expect(previewQueuesToDrain(current, holdCleanupTarget)).toEqual(
+    holdCleanupQueueIds
+  );
+  // Only an exact retry onto the same ready tasks worker keeps pending work.
+  expect(previewQueuesToDrain(current, holdCleanupTarget, version)).toEqual([]);
+  // Disabling the queue still drains it, along with the replaced worker's
+  // payment queues.
+  expect(previewQueuesToDrain(current, paymentTarget, version)).toEqual(
+    holdCleanupQueueIds
+  );
+  expect(previewQueuesToDrain(current, providerTarget, version)).toEqual(
+    holdCleanupQueueIds
+  );
+  // Enabling it on a running payment generation drains what is in use.
+  expect(
+    previewQueuesToDrain(snapshot(paymentTarget), holdCleanupTarget, version)
+  ).toEqual(holdCleanupQueueIds);
+  // A partial apply that replaced only the API scheduled cleanups for a
+  // worker tag that never started; they must drain even on a rollback to the
+  // payment generation that keeps its own tasks worker.
+  const partial = snapshot(paymentTarget);
+  partial.set("api", readback("api", holdCleanupTarget));
+  expect(previewQueuesToDrain(partial)).toEqual(holdCleanupQueueIds);
+  expect(previewQueuesToDrain(partial, paymentTarget, version)).toEqual([
+    previewHoldCleanupQueue.queueId,
+  ]);
+  expect(previewQueuesToDrain(partial, holdCleanupTarget, version)).toEqual(
+    holdCleanupQueueIds
+  );
+});
+
 test("existing modes keep their generation and environment", () => {
   // Worker tags recorded before the API Calendar opt-in existed.
   for (const [target, tag] of [
@@ -1741,6 +2058,8 @@ test("existing modes keep their generation and environment", () => {
     [{ ...b, dotyposVersions, workerInvokers }, "g-2325e717c179593d"],
     [providerTarget, "g-afa08a3c394741d9"],
     [automationTarget, "g-72f24b2ee6d7420d"],
+    [paymentTarget, "g-78e47acca2e593a5"],
+    [automationPaymentTarget, "g-4f118e9aa19cf98a"],
   ] as const) {
     expect(previewWorkerTag(target)).toBe(tag);
     expect(

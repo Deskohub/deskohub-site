@@ -154,6 +154,7 @@ jobs:
       PREVIEW_API_CALENDAR: ${{ vars.WORKSPACE_BACKEND_PREVIEW_API_CALENDAR }}
       PREVIEW_AUTOMATION_QUEUE: ${{ vars.WORKSPACE_BACKEND_PREVIEW_AUTOMATION_QUEUE }}
       PREVIEW_PAYMENT_QUEUES: ${{ vars.WORKSPACE_BACKEND_PREVIEW_PAYMENT_QUEUES }}
+      PREVIEW_HOLD_CLEANUP_QUEUE: ${{ vars.WORKSPACE_BACKEND_PREVIEW_HOLD_CLEANUP_QUEUE }}
       PREVIEW_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION }}
       PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION }}
       PREVIEW_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION: ${{ vars.WORKSPACE_BACKEND_PREVIEW_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION }}
@@ -213,7 +214,7 @@ jobs:
           bun-sha256: bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
       - name: Install dependencies from the reviewed lockfile
         run: bun install --frozen-lockfile --ignore-scripts
-      - name: Validate the API Calendar, worker provider, automation queue and payment queue opt-ins before acquiring the lease
+      - name: Validate the API Calendar, worker provider, automation queue, payment queue and hold cleanup queue opt-ins before acquiring the lease
         if: inputs.operation == 'deploy'
         run: bun packages/workspace-infrastructure/scripts/backend-preview.ts check-opt-ins
       - name: Acquire the Workspace preview branch lease

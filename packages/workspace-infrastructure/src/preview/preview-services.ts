@@ -5,6 +5,7 @@ import {
   type PreviewRole,
   PreviewRuntimeBinding,
   previewAutomationQueues,
+  previewHoldCleanupQueues,
   previewPaymentQueues,
   previewProject,
   previewRegion,
@@ -20,13 +21,19 @@ import * as Schema from "effect/Schema";
 export {
   type PreviewRole,
   previewAutomationQueues,
+  previewHoldCleanupQueues,
   previewPaymentQueues,
   previewProject,
   previewProjectNumber,
   previewRegion,
   previewServiceOrigin,
   previewServices,
+  previewTopicQueues,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+
+/** The manual preview's dedicated reservation hold cleanup queue. */
+export const previewHoldCleanupQueue =
+  previewHoldCleanupQueues["workspace-reservation-hold-cleanup"];
 
 export const previewStateBucket = `${previewProject}-backend-preview-state`;
 export const previewStage = "preview";
@@ -188,6 +195,11 @@ const previewCandidateFields = {
   // Explicit opt-in: every role delivers paid fulfillment and late payment
   // recovery to their dedicated queues instead of refusing them.
   paymentQueues: Schema.optionalKey(Schema.Literal("enabled")),
+  // Explicit opt-in: the API schedules each hold's delayed cleanup on the
+  // dedicated queue instead of refusing it.
+  holdCleanupQueue: Schema.optionalKey(
+    Schema.Literal(previewHoldCleanupQueue.queueId)
+  ),
   capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
 };
 const consistentTaskInvoker = Schema.makeFilter(
@@ -231,6 +243,15 @@ const providedPaymentQueues = Schema.makeFilter(
       target.sealedStateKeysVersion !== undefined &&
       target.accountingSnapshotKey !== undefined)
 );
+// The tasks worker cleans up a hold with the synthetic providers, the API's
+// checkout keys and the payment queues, since a hold paid before its cleanup
+// settles and fulfills the order.
+const providedHoldCleanupQueue = Schema.makeFilter(
+  (target: {
+    readonly holdCleanupQueue?: unknown;
+    readonly paymentQueues?: unknown;
+  }) => !target.holdCleanupQueue || target.paymentQueues !== undefined
+);
 // The API and workers read the same dedicated calendars at the same versions.
 const sharedGoogleCalendarVersions = Schema.makeFilter(
   (target: {
@@ -250,6 +271,7 @@ export const PreviewCandidate = Schema.Struct(previewCandidateFields).check(
   completeWorkerProviders,
   providedAutomationQueue,
   providedPaymentQueues,
+  providedHoldCleanupQueue,
   sharedGoogleCalendarVersions
 );
 export const PreviewTarget = Schema.Struct({
@@ -263,6 +285,7 @@ export const PreviewTarget = Schema.Struct({
   completeWorkerProviders,
   providedAutomationQueue,
   providedPaymentQueues,
+  providedHoldCleanupQueue,
   sharedGoogleCalendarVersions
 );
 export type PreviewTarget = typeof PreviewTarget.Type;
@@ -321,6 +344,9 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
               fulfillmentKeyRoles: previewRoles,
             },
           ]
+        : []),
+      ...(target.holdCleanupQueue
+        ? [{ holdCleanupQueue: target.holdCleanupQueue }]
         : []),
       ...previewApiSecretEnvironment(target),
       ...previewAccountingKeyEnvironment(target),
@@ -415,16 +441,24 @@ export const previewAutomationQueue = (
 ) => (role === "api" ? undefined : target.automationQueue);
 
 /**
- * The payment queue variables each role is checked for. An undefined queue
- * means the role must not carry the variable. Every role may settle a payment.
+ * The dedicated queue variables each role is checked for. An undefined queue
+ * means the role must not carry the variable. Every role may settle a
+ * payment; only the API books and retries holds, so only it schedules their
+ * cleanup.
  */
-export const previewPaymentQueueEnvironment = (
-  target: Pick<PreviewTarget, "paymentQueues">
-) =>
-  Object.values(previewPaymentQueues).map(({ variable, queueId }) => ({
+export const previewTopicQueueEnvironment = (
+  role: PreviewRole,
+  target: Pick<PreviewTarget, "paymentQueues" | "holdCleanupQueue">
+) => [
+  ...Object.values(previewPaymentQueues).map(({ variable, queueId }) => ({
     name: variable,
     value: target.paymentQueues ? queueId : undefined,
-  }));
+  })),
+  {
+    name: previewHoldCleanupQueue.variable,
+    value: role === "api" ? target.holdCleanupQueue : undefined,
+  },
+];
 
 /**
  * The keys a worker fulfills paid orders with: the API's pinned versions, on
@@ -628,7 +662,7 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
         },
       ]
     : []),
-  ...previewPaymentQueueEnvironment(target).filter(
+  ...previewTopicQueueEnvironment(role, target).filter(
     (variable) => variable.value !== undefined
   ),
   ...(role === "api" && target.capabilitySigningVersion

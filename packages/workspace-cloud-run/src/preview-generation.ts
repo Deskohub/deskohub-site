@@ -53,10 +53,32 @@ export const previewPaymentQueues = {
     variable: "WORKSPACE_LATE_PAYMENT_RECOVERY_TASKS_QUEUE_ID",
   },
 } as const;
-export type PreviewPaymentTopic = keyof typeof previewPaymentQueues;
-export const isPreviewPaymentTopic = (
+
+/**
+ * The operator-provisioned sandbox queue for the delayed reservation hold
+ * cleanup the manual preview API schedules at each hold's expiry, with the
+ * variable that names it. A manual preview without it refuses the topic
+ * instead of using a shared default queue.
+ */
+export const previewHoldCleanupQueues = {
+  "workspace-reservation-hold-cleanup": {
+    queueId: "workspace-reservation-hold-cleanup-preview",
+    variable: "WORKSPACE_RESERVATION_HOLD_CLEANUP_TASKS_QUEUE_ID",
+  },
+} as const;
+
+/**
+ * Every topic the manual preview delivers only through a dedicated sandbox
+ * queue and its tagged tasks worker.
+ */
+export const previewTopicQueues = {
+  ...previewPaymentQueues,
+  ...previewHoldCleanupQueues,
+} as const;
+export type PreviewQueueTopic = keyof typeof previewTopicQueues;
+export const isPreviewQueueTopic = (
   topic: string
-): topic is PreviewPaymentTopic => Object.hasOwn(previewPaymentQueues, topic);
+): topic is PreviewQueueTopic => Object.hasOwn(previewTopicQueues, topic);
 
 export const PreviewPublicOrigin = Schema.String.check(
   Schema.isPattern(
