@@ -12,8 +12,11 @@ run-name: Workspace preview request for PR ${{ inputs.pr_number }}
 # code, holds no secrets and writes to no provider. The `request` output is
 # the machine-readable request the provisioning stage will consume; its
 # `request_id` is stable per PR and head whatever the flows, so edits never
-# ask for a second build. Runs for one PR coalesce: a newer pending request
-# replaces an older pending one, and different PRs never wait on each other.
+# ask for a second build. Its `environment` names the PR's own sandbox
+# resources and the head's immutable version. A request is not an approval:
+# the provisioning stage must recheck the live PR and its inventory first.
+# Runs for one PR coalesce: a newer pending request replaces an older pending
+# one, and different PRs never wait on each other.
 on:
   workflow_dispatch:
     inputs:
@@ -51,19 +54,24 @@ jobs:
       request: ${{ steps.request.outputs.request }}
       request_id: ${{ steps.request.outputs.request_id }}
       environment_key: ${{ steps.request.outputs.environment_key }}
+      environment_id: ${{ steps.request.outputs.environment_id }}
+      image_tag: ${{ steps.request.outputs.image_tag }}
       pr_number: ${{ steps.request.outputs.pr_number }}
       head_sha: ${{ steps.request.outputs.head_sha }}
       flows: ${{ steps.request.outputs.flows }}
       run_e2e: ${{ steps.request.outputs.run_e2e }}
     steps:
-      # Only the workflow commit's resolver is checked out, never PR code.
+      # Only the workflow commit's resolver and the environment identity it
+      # loads are checked out, never PR code.
       - name: Check out the reviewed preview request resolver
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
           path: .workspace-e2e-flows
           persist-credentials: false
-          sparse-checkout: .github/actions/workspace-e2e-flows
+          sparse-checkout: |
+            .github/actions/workspace-e2e-flows
+            packages/workspace-cloud-run/src
 
       - name: Resolve the live preview request
         id: request

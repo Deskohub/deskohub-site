@@ -62,9 +62,41 @@ In on-demand mode the `request-workspace-preview` job of PR sync dispatches `.gi
 
 - `dispatch` (PR sync, `actions: write`) checks live demand on every eligible event in the PR concurrency group. A title edit or a label removal can replace a pending push, so it must still request the latest head if flows or the remaining label require it. Unrelated labels use a separate group and skip validation.
 - `resolve` (request workflow, `contents: read`, `pull-requests: read`, no secrets, main's resolver only) first requires `workflow_dispatch` of that exact workflow file on protected `main` in this repository and owner, the exact `on-demand` mode, and well-formed inputs. It then reads the PR until two consecutive reads agree (at most three) and accepts only an open, internal, non-draft, non-Dependabot PR on `main`, by repository and owner ID, whose head is still the requested SHA, with valid `## E2E flows` and demand: selected flows or `all`, or `none` with the label. `none` alone, invalid flows, a moved head, or a closed, draft, fork or other-base PR give `accepted=false` with a reason and a green run; an unreadable PR, a malformed label list that decides demand, or a PR still changing fails the run.
-- An accepted run's job outputs carry the `workspace-preview-request/v1` JSON in `request`, plus `request_id` (`pr-<n>-<sha>`), `environment_key` (`pr-<n>`), `flows`, and `run_e2e`. The identity never includes flows or the label, so edits on one head never ask for a second build. The concurrency group per PR coalesces pending requests, and different PRs never wait on each other.
+- An accepted run's job outputs carry the `workspace-preview-request/v1` JSON in `request`, plus `request_id` (`pr-<n>-<sha>`), `environment_key` (`pr-<n>`), `environment_id`, `image_tag`, `flows`, and `run_e2e`. The identity never includes flows or the label, so edits on one head never ask for a second build. The concurrency group per PR coalesces pending requests, and different PRs never wait on each other.
+- `request.environment` is the PR's desired environment from `packages/workspace-cloud-run/src/preview-environment.mjs`, which `resolve` loads dynamically. The request workflow's sparse checkout therefore includes `packages/workspace-cloud-run/src`. `dispatch` and `publish-status.mjs` never load it, so their checkouts stay as they are. Keep that module free of package imports.
 
 Keep dispatch inputs in `env`, never in `run`, and keep the resolver free of provider writes; the provisioning stage owns deployments and E2E dispatch. Cover a change in `apps/deskohub-workspace/scripts/workspace-preview-request-workflow.test.ts`.
+
+#### Per-PR environment identity
+
+Each PR owns a disjoint set of sandbox resources named `wp-<repo>-<pr>-<suffix>`. `<repo>` is six hex characters of the repository ID's hash. No pilot, nightly, production or other sandbox resource starts with `wp-`. They all start with `workspace-`, including the occupied `workspace-api-preview` and the pilot's `workspace-api-pilot`. The following names are per PR:
+
+- Cloud Run services: `-api`, `-tasks` and `-scheduler`, sized so a revision-tagged host fits one DNS label at a nine-digit PR number.
+- Runtime and invoker service accounts: `-api`, `-worker`, `-tasks-inv` and `-sched-inv`.
+- One queue per Cloud Tasks topic.
+- Secrets: `previewEnvironmentSecretId(id, purpose)`. Cleanup may match the `secret_prefix`, which never matches another PR's names.
+- Alchemy state: stack `DeskohubWorkspacePreviewEnvironment`, stage = environment ID, in bucket `deskohub-workspace-sandbox-preview-environments-state`.
+- Images: `workspace-preview-environments/backend` tagged `<environment ID>-<head SHA>`.
+
+Separate state and images keep these environments away from the pilot's.
+
+The version (`image_tag`, `revision_tag`) depends on the environment and head SHA only. Another PR at the same SHA gets its own image. The live head ref decides the branch lease, the Vercel Git branch and the integration-owned Neon branch `preview/<head ref>`. Repository automation never creates or deletes that Neon branch.
+
+The state bucket, image repository, accounts, queues and secrets do not exist yet. Provisioning them and the grants is a later stage and needs approval. A request is not an approval.
+
+The resolver reserves `main` and `e2e/nightly`. The inventory must verify the image commit label against the full requested SHA before reuse.
+
+#### Reconcile before acting
+
+A later approved stage must reread the live PR with `revalidatePreviewRequest(env, request)` from `preview-request.mjs`, then call `planPreviewEnvironment({ requested, live, inventory })` from `packages/workspace-cloud-run/src/preview-environment-plan.mjs`. The plan recomputes the desired identity from the live read and refuses a request whose `environment` differs. It takes evidence only from `inventory.observe(desired)`. Each entry is `present` with a value, `absent` or `unknown`. Only an explicit `absent` counts as absence. A missing, malformed or unknown entry refuses.
+
+- `stop`: the PR closed, demand was withdrawn, or the head or head ref moved.
+- `refuse`: the live read, the inventory or any entry is unreadable, foreign, or inconsistent. Foreign means another environment's labels, a database the integration does not own, or a build of another environment. Inconsistent means a commit label that disagrees with the revision, another Neon branch name or another Git ref.
+- `wait`: a build of this environment is in flight (same head: never build twice; older head: one writer at a time), or the integration-owned deployment or database is not ready at the head.
+- `reuse`: all three services are ready at the head on the head's image, bound to the head's deployment, Neon branch and branch tag, with matching ownership labels.
+- `provision`: own resources are absent or stale. `build_image` is false when the head's image already exists. `requires_approval` is always true; the plan never approves.
+
+No authoritative inventory exists yet. Without one the plan refuses with `no-authoritative-inventory`; it never infers absence. Wiring a read-only inventory of Vercel, Neon, Cloud Run, Artifact Registry, Cloud Tasks and in-flight runs is still required before any stage acts on a plan. Cover changes in `packages/workspace-cloud-run/src/preview-environment{,-plan}.test.ts`.
 
 ## Nightly run
 

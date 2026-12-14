@@ -1,0 +1,158 @@
+import { describe, expect, test } from "bun:test";
+import {
+  desiredPreviewEnvironment,
+  previewEnvironmentId,
+  previewEnvironmentResources,
+  previewEnvironmentSecretId,
+  previewEnvironmentVersion,
+} from "./preview-environment.mjs";
+import {
+  manualPreviewRefusedServices,
+  nightlyWorkerServices,
+  previewAutomationQueues,
+  previewBackendBranchTag,
+  previewCacheInvalidationQueue,
+  previewTopicQueues,
+  taggedCloudRunOrigin,
+} from "./preview-generation";
+
+const repositoryId = 1015951989;
+const sha = (char: string) => char.repeat(40);
+const request = (prNumber: number, headSha = sha("a"), headRef = "feat/x") => ({
+  repository_id: repositoryId,
+  pr_number: prNumber,
+  head_sha: headSha,
+  head_ref: headRef,
+});
+
+/** Every name one environment owns, across all provider namespaces. */
+const ownedNames = (prNumber: number) => {
+  const resources = previewEnvironmentResources({ repositoryId, prNumber });
+  return [
+    ...Object.values(resources.services),
+    ...Object.values(resources.service_accounts),
+    ...Object.values(resources.queues),
+    previewEnvironmentSecretId(resources.environment_id, "database"),
+    `${resources.state.stack}/${resources.state.stage}/`,
+  ];
+};
+
+describe("preview environment identity", () => {
+  test("scopes the ID to the repository and the PR", () => {
+    expect(previewEnvironmentId({ repositoryId, prNumber: 1878 })).toBe(
+      "wp-a272a6-1878"
+    );
+    expect(previewEnvironmentId({ repositoryId: 1, prNumber: 1878 })).not.toBe(
+      "wp-a272a6-1878"
+    );
+  });
+
+  test.each([
+    [{ repositoryId, prNumber: 0 }],
+    [{ repositoryId, prNumber: "12a" }],
+    [{ repositoryId, prNumber: 1_000_000_000 }],
+    [{ repositoryId: "x", prNumber: 1 }],
+  ])("refuses an unusable scope %#", (scope) => {
+    expect(() => previewEnvironmentId(scope)).toThrow();
+  });
+
+  test("gives concurrent PRs disjoint names, even where one number prefixes another", () => {
+    const prs = [1, 12, 123, 1878, 999_999_999];
+    const names = prs.flatMap(ownedNames);
+    expect(new Set(names).size).toBe(names.length);
+    for (const pr of prs) {
+      const { secret_prefix } = previewEnvironmentResources({
+        repositoryId,
+        prNumber: pr,
+      });
+      const others = prs.filter((other) => other !== pr).flatMap(ownedNames);
+      expect(others.filter((name) => name.startsWith(secret_prefix))).toEqual(
+        []
+      );
+    }
+  });
+
+  test("never names a pilot, retired, nightly or production resource", () => {
+    const names = [1, 1878, 999_999_999].flatMap(ownedNames);
+    const reserved = new Set<string>([
+      ...manualPreviewRefusedServices,
+      ...Object.values(nightlyWorkerServices),
+      ...Object.values(previewAutomationQueues),
+      previewCacheInvalidationQueue.queueId,
+      ...Object.values(previewTopicQueues).map((queue) => queue.queueId),
+    ]);
+    for (const name of names) {
+      expect(reserved.has(name)).toBe(false);
+      expect(name.startsWith("workspace-")).toBe(false);
+    }
+  });
+
+  test("fits Cloud Run, IAM and tag limits at the largest PR number", () => {
+    const resources = previewEnvironmentResources({
+      repositoryId,
+      prNumber: 999_999_999,
+    });
+    for (const origin of Object.values(resources.service_origins)) {
+      expect(taggedCloudRunOrigin(origin, "c-0123456789abcdef")).toBeString();
+    }
+    for (const account of Object.values(resources.service_accounts)) {
+      expect(account.split("@")[0]?.length).toBeLessThanOrEqual(30);
+    }
+    const version = previewEnvironmentVersion(
+      resources.environment_id,
+      sha("f")
+    );
+    expect(version.image_tag.length).toBeLessThanOrEqual(128);
+    expect(version.revision_tag).toMatch(/^c-[0-9a-f]{16}$/);
+  });
+
+  test("refuses secret purposes that could reach into another PR's names", () => {
+    const id = previewEnvironmentId({ repositoryId, prNumber: 1 });
+    expect(previewEnvironmentSecretId(id, "dotypos-client-id")).toBe(
+      `${id}-dotypos-client-id`
+    );
+    for (const purpose of ["2-database", "", "-x", "Database", "a--b"]) {
+      expect(() => previewEnvironmentSecretId(id, purpose)).toThrow();
+    }
+  });
+});
+
+describe("preview environment version and branch", () => {
+  test("depends on the head SHA, not on the head ref", () => {
+    const first = desiredPreviewEnvironment(request(1878, sha("a"), "feat/x"));
+    const renamed = desiredPreviewEnvironment(
+      request(1878, sha("a"), "feat/y")
+    );
+    const pushed = desiredPreviewEnvironment(request(1878, sha("b"), "feat/x"));
+    expect(renamed.version).toEqual(first.version);
+    expect(renamed.resources).toEqual(first.resources);
+    expect(pushed.resources).toEqual(first.resources);
+    expect(pushed.version.image_tag).not.toBe(first.version.image_tag);
+  });
+
+  test("gives the same SHA on different PRs different images", () => {
+    const one = desiredPreviewEnvironment(request(1, sha("a")));
+    const two = desiredPreviewEnvironment(request(2, sha("a")));
+    expect(one.version.head_sha).toBe(two.version.head_sha);
+    expect(one.version.image_tag).not.toBe(two.version.image_tag);
+  });
+
+  test("binds the lease, Vercel and the integration's Neon branch to the live head ref", () => {
+    expect(desiredPreviewEnvironment(request(1878)).branch).toEqual({
+      head_ref: "feat/x",
+      lease_branch: "feat/x",
+      vercel_git_branch: "feat/x",
+      neon_branch_name: "preview/feat/x",
+      backend_branch_tag: previewBackendBranchTag("feat/x"),
+    });
+  });
+
+  test("refuses a malformed head", () => {
+    expect(() =>
+      desiredPreviewEnvironment(request(1, "A".repeat(40)))
+    ).toThrow();
+    expect(() =>
+      desiredPreviewEnvironment(request(1, sha("a"), "refs/heads/x"))
+    ).toThrow();
+  });
+});

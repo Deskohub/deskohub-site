@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./preview-environment": "./src/preview-environment.mjs",
+    "./preview-environment-plan": "./src/preview-environment-plan.mjs",
     "./preview-generation": "./src/preview-generation.ts",
     "./sandbox-probe": "./src/sandbox-probe/probe.ts",
     "./sandbox-probe/email-preferences": "./src/sandbox-probe/email-preferences-rpcs.ts",
