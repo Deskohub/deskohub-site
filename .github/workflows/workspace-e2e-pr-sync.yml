@@ -10,21 +10,34 @@ name: Workspace E2E PR flows
 # new head pushes) with minimal permissions and never posts success for
 # ineligible PRs. Dispatching runs and resolving previews are restricted to
 # internal, non-draft, non-Dependabot PRs in the source repository.
+#
+# With the repository variable WORKSPACE_PREVIEW_MODE set exactly to
+# `on-demand`, sync also runs on `synchronize` and on adding or removing the
+# `workspace-preview` label. A head with no Workspace preview deployment then
+# passes only for `none` without that label; flows or the label fail it until
+# its preview is deployed. Any other value keeps the default behaviour.
 on:
   pull_request_target:
-    types: [opened, edited, reopened, ready_for_review, synchronize]
+    types: [opened, edited, reopened, ready_for_review, synchronize, labeled, unlabeled]
 
 permissions: {}
 
 concurrency:
-  group: workspace-e2e-pr-sync-${{ github.event.pull_request.number }}
+  # An ignored label event must not replace a pending PR sync.
+  group: >-
+    workspace-e2e-pr-sync-${{ ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
+    (vars.WORKSPACE_PREVIEW_MODE != 'on-demand' || github.event.label.name != 'workspace-preview')) &&
+    format('ignored-{0}', github.run_id) || github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
   validate-pr-e2e-flows:
     if: >-
       github.repository_id == '1015951989' &&
-      github.event.pull_request.state == 'open'
+      github.event.pull_request.state == 'open' &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+       (vars.WORKSPACE_PREVIEW_MODE == 'on-demand' &&
+        github.event.label.name == 'workspace-preview'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -120,7 +133,12 @@ jobs:
     needs: validate-pr-e2e-flows
     if: >-
       github.repository_id == '1015951989' &&
-      github.event.action != 'synchronize' &&
+      ((github.event.action != 'synchronize' &&
+        github.event.action != 'labeled' &&
+        github.event.action != 'unlabeled') ||
+       (vars.WORKSPACE_PREVIEW_MODE == 'on-demand' &&
+        (github.event.action == 'synchronize' ||
+         github.event.label.name == 'workspace-preview'))) &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -149,11 +167,14 @@ jobs:
 
       - name: Sync Workspace E2E flows with PR description
         env:
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
           FLOWS_PUBLISH: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/publish-status.mjs
           GH_TOKEN: ${{ github.token }}
           PILOT_PR_NUMBER: ${{ vars.WORKSPACE_BACKEND_PREVIEW_PR }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PREVIEW_ENVIRONMENT: 'Preview – deskohub-workspace-site'
+          WORKSPACE_PREVIEW_MODE: ${{ vars.WORKSPACE_PREVIEW_MODE }}
         run: |
           set -euo pipefail
           node "$FLOWS_PUBLISH" sync-pr-flows
