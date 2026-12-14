@@ -1735,6 +1735,27 @@ test("retries and readback reject a missing, drifted or stray reservation access
   }
 });
 
+test.each(previewRoles)(
+  "manual %s retries and readback reject stray Fio settings",
+  (role) => {
+    for (const setting of [
+      { name: "FIO_QR_PAYMENTS_ENABLED", value: "true" },
+      secret("FIO_RECEIVING_ACCOUNTS", "synthetic-unexpected-accounts", "1"),
+    ]) {
+      const drift = withEnvironment(readback(role, paymentTarget), (env) => [
+        ...env,
+        setting,
+      ]);
+      expect(() => verifyPreviewRouting(role, drift, paymentTarget)).toThrow(
+        "destination"
+      );
+      expect(() =>
+        versionFromAppliedCandidate(new Map([[role, drift]]), paymentTarget)
+      ).toThrow("different backend candidate");
+    }
+  }
+);
+
 test("both payment queues must be running, private and open to the API and workers", () => {
   const queues = previewManualQueues(paymentTarget);
   expect(queues.map(({ queueId }) => queueId)).toEqual(paymentQueueIds);

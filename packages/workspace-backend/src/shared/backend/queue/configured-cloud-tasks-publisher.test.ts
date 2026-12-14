@@ -172,6 +172,11 @@ test("manual preview workers cannot fall back to the default or nightly queue", 
     manualPreview;
   for (const config of [
     unnamed,
+    {
+      WORKSPACE_TASKS_AUDIENCE: previewServiceOrigin("api"),
+      WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+      WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+    },
     { ...manualPreview, WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly },
     {
       ...manualPreview,
@@ -305,6 +310,19 @@ test.each(dedicatedTopics)(
     const unnamed = { ...manualDedicated, [variable]: undefined };
     for (const config of [
       manualPreview,
+      { WORKSPACE_TASKS_AUDIENCE: previewServiceOrigin("api") },
+      {
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+          manualAudience,
+          "b-0123456789ab"
+        ),
+      },
+      {
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+          previewServiceOrigin("scheduler-worker"),
+          "g-fedcba9876543210"
+        ),
+      },
       unnamed,
       { ...unnamed, WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
       { ...manualDedicated, [variable]: topic },
