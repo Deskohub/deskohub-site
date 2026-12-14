@@ -408,7 +408,11 @@ const previewWebhookSecrets = (
  * The dedicated reservation access secret binding at a pinned version. An
  * undefined version means the role must not carry the variable.
  */
-export const previewReservationAccessSecret = (version: string | undefined) =>
+export const previewReservationAccessSecret = <
+  Version extends string | undefined,
+>(
+  version: Version
+) =>
   [
     "RESERVATION_ACCESS_TOKEN_SECRET",
     previewCapabilitySecret,
@@ -689,9 +693,7 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
   ...(role === "api" && target.capabilitySigningVersion
     ? [
         secretEnvironment(
-          "RESERVATION_ACCESS_TOKEN_SECRET",
-          previewCapabilitySecret,
-          target.capabilitySigningVersion
+          ...previewReservationAccessSecret(target.capabilitySigningVersion)
         ),
       ]
     : []),
