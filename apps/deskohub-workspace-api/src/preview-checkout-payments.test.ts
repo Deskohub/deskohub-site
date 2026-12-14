@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -805,19 +805,11 @@ const invitee = {
  */
 const sendReservationLinks = async (environment: Record<string, string>) => {
   const sent: { message: EmailMessage; result: EmailSendResult }[] = [];
-  // Link paths read the stage and bypass secret from the process environment,
-  // which is the container's on Cloud Run.
-  const processVariables = [
-    "WORKSPACE_DEPLOYMENT_STAGE",
-    "VERCEL_AUTOMATION_BYPASS_SECRET",
-  ] as const;
-  const previous = processVariables.map(
-    (name) => [name, process.env[name]] as const
-  );
-  for (const name of processVariables) {
-    if (environment[name] === undefined) delete process.env[name];
-    else process.env[name] = environment[name];
-  }
+  // Synchronous path builders start a separate Effect runtime. Its default
+  // provider may already have captured the environment in an earlier test.
+  const defaults = Effect.runSync(ConfigProvider.ConfigProvider);
+  const workerConfig = ConfigProvider.fromUnknown(environment);
+  const lookup = spyOn(defaults, "load").mockImplementation(workerConfig.load);
   const exit = await Effect.gen(function* () {
     const email = yield* EmailServiceTag;
     const recording = EmailServiceTag.of({
@@ -883,12 +875,7 @@ const sendReservationLinks = async (environment: Record<string, string>) => {
       ),
       Effect.runPromiseExit
     )
-    .finally(() => {
-      for (const [name, value] of previous) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    });
+    .finally(() => lookup.mockRestore());
   return { exit, sent };
 };
 
