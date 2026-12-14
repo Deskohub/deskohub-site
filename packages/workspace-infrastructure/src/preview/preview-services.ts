@@ -41,6 +41,10 @@ export const previewCommitLabel = "workspace-preview-commit";
 export const previewNeonBranchLabel = "workspace-preview-neon-branch";
 export const previewImageRepository = `${previewRegion}-docker.pkg.dev/${previewProject}/workspace-backend-preview/backend`;
 
+/** The dedicated sandbox secret that holds one preview provider variable. */
+const previewSecretName = (variable: string) =>
+  `workspace-backend-preview-${variable.toLowerCase().replaceAll("_", "-")}`;
+
 export const previewRoles = [
   "tasks-worker",
   "scheduler-worker",
@@ -131,6 +135,11 @@ export const PreviewWorkerProviderInputs = Schema.Struct({
   googleCalendarVersions: PreviewGoogleCalendarVersions,
 });
 
+/** The dedicated preview Google Calendar secret versions one opt-in pins. */
+export const PreviewGoogleCalendarSettings = Schema.Struct({
+  googleCalendarVersions: PreviewGoogleCalendarVersions,
+});
+
 const previewCandidateFields = {
   pr: PreviewNumber,
   binding: PreviewRuntimeBinding,
@@ -154,9 +163,10 @@ const previewCandidateFields = {
   ),
   workerInvokers: Schema.optionalKey(PreviewWorkerInvokers),
   // Explicit opt-in: workers reuse the API's pinned Dotypos sandbox versions.
-  workerProviders: Schema.optionalKey(
-    Schema.Struct({ googleCalendarVersions: PreviewGoogleCalendarVersions })
-  ),
+  workerProviders: Schema.optionalKey(PreviewGoogleCalendarSettings),
+  // Explicit opt-in: the API binds the dedicated Google Calendar versions for
+  // synthetic checkout and passes RPC, independently of the workers.
+  apiCalendar: Schema.optionalKey(PreviewGoogleCalendarSettings),
   // Explicit opt-in: workers deliver automation units to the dedicated queue.
   automationQueue: Schema.optionalKey(
     Schema.Literal(previewAutomationQueues.manual)
@@ -190,10 +200,25 @@ const providedAutomationQueue = Schema.makeFilter(
     readonly workerProviders?: unknown;
   }) => !target.automationQueue || target.workerProviders !== undefined
 );
+// The API and workers read the same dedicated calendars at the same versions.
+const sharedGoogleCalendarVersions = Schema.makeFilter(
+  (target: {
+    readonly workerProviders?: typeof PreviewGoogleCalendarSettings.Type;
+    readonly apiCalendar?: typeof PreviewGoogleCalendarSettings.Type;
+  }) =>
+    !target.workerProviders ||
+    !target.apiCalendar ||
+    PreviewGoogleCalendarVariable.literals.every(
+      (key) =>
+        target.workerProviders?.googleCalendarVersions[key] ===
+        target.apiCalendar?.googleCalendarVersions[key]
+    )
+);
 export const PreviewCandidate = Schema.Struct(previewCandidateFields).check(
   consistentTaskInvoker,
   completeWorkerProviders,
-  providedAutomationQueue
+  providedAutomationQueue,
+  sharedGoogleCalendarVersions
 );
 export const PreviewTarget = Schema.Struct({
   ...previewCandidateFields,
@@ -204,7 +229,8 @@ export const PreviewTarget = Schema.Struct({
 }).check(
   consistentTaskInvoker,
   completeWorkerProviders,
-  providedAutomationQueue
+  providedAutomationQueue,
+  sharedGoogleCalendarVersions
 );
 export type PreviewTarget = typeof PreviewTarget.Type;
 
@@ -253,6 +279,7 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
       ...(target.automationQueue
         ? [{ automationQueue: target.automationQueue }]
         : []),
+      ...(target.apiCalendar ? [{ apiCalendar: target.apiCalendar }] : []),
       ...previewApiSecretEnvironment(target),
       ...previewAccountingKeyEnvironment(target),
     ])
@@ -327,14 +354,14 @@ const previewDotyposSecrets = (
   target: Pick<PreviewTarget, "dotyposVersions">,
   enabled = true
 ) =>
-  PreviewDotyposVariable.literals.map((key) => {
-    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
-    return [
-      key,
-      secret,
-      enabled ? target.dotyposVersions?.[key] : undefined,
-    ] as const;
-  });
+  PreviewDotyposVariable.literals.map(
+    (key) =>
+      [
+        key,
+        previewSecretName(key),
+        enabled ? target.dotyposVersions?.[key] : undefined,
+      ] as const
+  );
 
 /** The automation queue a role publishes to; only workers ever carry one. */
 export const previewAutomationQueue = (
@@ -344,13 +371,15 @@ export const previewAutomationQueue = (
 
 /**
  * Provider secrets each role is checked for. An undefined version means the
- * role must not carry the variable. Workers get them only on explicit opt-in.
+ * role must not carry the variable. Workers get them only on the worker
+ * provider opt-in; the API gets Google Calendar only on its own opt-in.
  */
 export const previewProviderSecrets = (
   role: PreviewRole,
   target: Omit<PreviewTarget, "databaseVersion">
 ) => {
   const providers = role === "api" ? undefined : target.workerProviders;
+  const calendar = role === "api" ? target.apiCalendar : providers;
   return [
     ...(role === "api"
       ? []
@@ -362,10 +391,14 @@ export const previewProviderSecrets = (
           ] as const,
           ...previewDotyposSecrets(target, Boolean(providers)),
         ]),
-    ...PreviewGoogleCalendarVariable.literals.map((key) => {
-      const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
-      return [key, secret, providers?.googleCalendarVersions[key]] as const;
-    }),
+    ...PreviewGoogleCalendarVariable.literals.map(
+      (key) =>
+        [
+          key,
+          previewSecretName(key),
+          calendar?.googleCalendarVersions[key],
+        ] as const
+    ),
   ];
 };
 
@@ -382,26 +415,30 @@ export const previewApiSecrets = (
     "workspace-backend-preview-checkout-pay-state-keys",
     target.sealedStateKeysVersion,
   ] as const,
-  ...PreviewCloudinaryVariable.literals.map((key) => {
-    const secret = `workspace-backend-preview-${key.toLowerCase().replaceAll("_", "-")}`;
-    return [key, secret, target.cloudinaryVersions?.[key]] as const;
-  }),
+  ...PreviewCloudinaryVariable.literals.map(
+    (key) =>
+      [key, previewSecretName(key), target.cloudinaryVersions?.[key]] as const
+  ),
   ...previewDotyposSecrets(target),
 ];
 
-const previewWorkerProviderEnvironment = (
+const previewProviderEnvironment = (
   role: PreviewRole,
   target: PreviewTarget
-) =>
-  role !== "api" && target.workerProviders
+) => {
+  const secrets = previewProviderSecrets(role, target).flatMap(
+    ([name, secret, version]) =>
+      version ? [secretEnvironment(name, secret, version)] : []
+  );
+  // The API sets its own public origin; workers carry one only with providers.
+  if (role === "api") return secrets;
+  return target.workerProviders
     ? [
         { name: "WORKSPACE_PUBLIC_ORIGIN", value: target.publicOrigin },
-        ...previewProviderSecrets(role, target).flatMap(
-          ([name, secret, version]) =>
-            version ? [secretEnvironment(name, secret, version)] : []
-        ),
+        ...secrets,
       ]
     : [];
+};
 
 const previewApiSecretEnvironment = (target: PreviewTarget) =>
   previewApiSecrets(target).flatMap(([name, secret, version]) =>
@@ -479,7 +516,7 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
         ),
       ]
     : []),
-  ...previewWorkerProviderEnvironment(role, target),
+  ...previewProviderEnvironment(role, target),
   ...(previewAutomationQueue(role, target)
     ? [
         {

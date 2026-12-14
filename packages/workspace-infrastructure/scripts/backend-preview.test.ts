@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import * as Schema from "effect/Schema";
 import { sandboxServiceAccount } from "../src/config/stack-config.test-utils";
 import {
   previewAutomationQueues,
@@ -6,6 +8,8 @@ import {
 } from "../src/preview/preview-services";
 import {
   checkPilotHead,
+  checkPreviewOptIns,
+  previewApiCalendarSettings,
   previewAutomationQueueSettings,
   previewWorkerProviderSettings,
   requireDrainedAutomationPage,
@@ -114,7 +118,7 @@ test("worker providers stay off without the explicit opt-in, even with Dotypos a
     })
   ).toBeUndefined();
   expect(() => previewWorkerProviderSettings(existing)).toThrow(
-    "require the worker provider opt-in"
+    "require the worker provider or API Calendar opt-in"
   );
 });
 
@@ -229,4 +233,194 @@ test("an empty first page with more results does not prove the queue drained", (
   expect(() => requireDrainedAutomationPage({ nextPageToken: "more" })).toThrow(
     "not drained"
   );
+});
+
+const calendarEnvironment = Object.fromEntries(
+  Object.entries(completeProviderEnvironment).filter(([name]) =>
+    name.startsWith("PREVIEW_GOOGLE_CALENDAR_")
+  )
+);
+const googleCalendarVersions = {
+  GOOGLE_CALENDAR_PRIVATE_KEY: "11",
+  GOOGLE_CALENDAR_SALES_ID: "12",
+  GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: "13",
+  GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "14",
+};
+const apiCalendarEnvironment = {
+  ...calendarEnvironment,
+  PREVIEW_API_CALENDAR: "enabled",
+};
+
+test("the API Calendar opt-in needs only the dedicated calendar versions", () => {
+  expect(previewApiCalendarSettings({})).toBeUndefined();
+  expect(
+    previewApiCalendarSettings({ PREVIEW_API_CALENDAR: "" })
+  ).toBeUndefined();
+  expect(previewApiCalendarSettings(apiCalendarEnvironment)).toEqual({
+    googleCalendarVersions,
+  });
+  expect(previewWorkerProviderSettings(apiCalendarEnvironment)).toBeUndefined();
+  checkPreviewOptIns(apiCalendarEnvironment);
+  // Worker-only keeps Calendar off the API.
+  expect(
+    previewApiCalendarSettings(completeProviderEnvironment)
+  ).toBeUndefined();
+});
+
+test("both opt-ins pin the same calendar versions on the API and workers", () => {
+  const both = {
+    ...completeProviderEnvironment,
+    PREVIEW_API_CALENDAR: "enabled",
+  };
+  expect(previewApiCalendarSettings(both)).toEqual(
+    previewWorkerProviderSettings(both)
+  );
+  checkPreviewOptIns(both);
+  checkPreviewOptIns({
+    ...both,
+    PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+  });
+});
+
+test("the API Calendar opt-in rejects invalid values and partial or unpinned versions", () => {
+  for (const optIn of ["true", "1", "Enabled", " enabled"]) {
+    expect(() =>
+      checkPreviewOptIns({
+        ...calendarEnvironment,
+        PREVIEW_API_CALENDAR: optIn,
+      })
+    ).toThrow("Invalid preview API Calendar opt-in");
+  }
+  for (const invalid of [
+    { PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION: "" },
+    { PREVIEW_GOOGLE_CALENDAR_PRIVATE_KEY_VERSION: "latest" },
+    { PREVIEW_GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID_VERSION: "0" },
+    { PREVIEW_GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL_VERSION: "01" },
+  ]) {
+    expect(() =>
+      checkPreviewOptIns({ ...apiCalendarEnvironment, ...invalid })
+    ).toThrow("requires every Google Calendar version");
+  }
+  expect(() => checkPreviewOptIns({ PREVIEW_API_CALENDAR: "enabled" })).toThrow(
+    "requires every Google Calendar version"
+  );
+});
+
+test("stray calendar versions and a queue without worker providers fail the preflight", () => {
+  expect(() => checkPreviewOptIns(calendarEnvironment)).toThrow(
+    "require the worker provider or API Calendar opt-in"
+  );
+  expect(() =>
+    checkPreviewOptIns({
+      PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION: "12",
+    })
+  ).toThrow("require the worker provider or API Calendar opt-in");
+  expect(() =>
+    checkPreviewOptIns({
+      ...apiCalendarEnvironment,
+      PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    })
+  ).toThrow("requires the worker provider opt-in");
+});
+
+const script = fileURLToPath(new URL("./backend-preview.ts", import.meta.url));
+const runPreflight = async (environment: Record<string, string>) => {
+  const child = Bun.spawn([process.execPath, script, "check-opt-ins"], {
+    env: { PATH: process.env.PATH ?? "", ...environment },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return { exitCode, stdout, stderr };
+};
+
+test("the preflight command passes complete opt-ins and fails closed with a fixed message", async () => {
+  for (const environment of [
+    {},
+    apiCalendarEnvironment,
+    completeProviderEnvironment,
+    { ...completeProviderEnvironment, PREVIEW_API_CALENDAR: "enabled" },
+  ]) {
+    expect(await runPreflight(environment)).toEqual({
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+    });
+  }
+  for (const [environment, message] of [
+    [calendarEnvironment, "require the worker provider or API Calendar opt-in"],
+    [
+      {
+        ...apiCalendarEnvironment,
+        PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION: "",
+      },
+      "requires every Google Calendar version",
+    ],
+    [
+      { ...calendarEnvironment, PREVIEW_API_CALENDAR: "yes" },
+      "Invalid preview API Calendar opt-in",
+    ],
+  ] as const) {
+    const result = await runPreflight(environment);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(result.stderr).not.toContain("workspace-backend-preview-google");
+  }
+});
+
+const WorkflowStep = Schema.Struct({
+  name: Schema.String,
+  id: Schema.optional(Schema.String),
+  if: Schema.optional(Schema.String),
+  run: Schema.optional(Schema.String),
+});
+const Workflow = Schema.Struct({
+  jobs: Schema.Struct({
+    apply: Schema.Struct({
+      env: Schema.Record(Schema.String, Schema.String),
+      steps: Schema.Array(WorkflowStep),
+    }),
+  }),
+});
+const workflow = Schema.decodeUnknownSync(Workflow)(
+  Bun.YAML.parse(
+    await Bun.file(
+      fileURLToPath(
+        new URL(
+          "../../../.github/workflows/workspace-backend-preview.yml",
+          import.meta.url
+        )
+      )
+    ).text()
+  )
+);
+
+test("the workflow validates every opt-in before the branch lease and image publication", () => {
+  const { env, steps } = workflow.jobs.apply;
+  const indexOf = (predicate: (step: typeof WorkflowStep.Type) => boolean) => {
+    const index = steps.findIndex(predicate);
+    expect(index).toBeGreaterThanOrEqual(0);
+    return index;
+  };
+  const preflight = indexOf(({ run }) =>
+    Boolean(run?.endsWith("backend-preview.ts check-opt-ins"))
+  );
+  expect(steps[preflight]?.if).toBe("inputs.operation == 'deploy'");
+  expect(preflight).toBeLessThan(indexOf(({ id }) => id === "lease"));
+  expect(preflight).toBeLessThan(indexOf(({ id }) => id === "publish"));
+  for (const name of [
+    "API_CALENDAR",
+    "WORKER_PROVIDERS",
+    "AUTOMATION_QUEUE",
+    ...Object.keys(googleCalendarVersions).map((key) => `${key}_VERSION`),
+  ]) {
+    expect(env[`PREVIEW_${name}`]).toBe(
+      `\${{ vars.WORKSPACE_BACKEND_PREVIEW_${name} }}`
+    );
+  }
 });

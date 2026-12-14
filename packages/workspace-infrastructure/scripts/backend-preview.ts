@@ -30,6 +30,7 @@ import {
 import {
   PreviewCandidate,
   PreviewDotyposVariable,
+  PreviewGoogleCalendarSettings,
   PreviewGoogleCalendarVariable,
   type PreviewRole,
   PreviewTarget,
@@ -166,28 +167,55 @@ const providerVersions = (
     variables.map((name) => [name, env[`PREVIEW_${name}_VERSION`] || undefined])
   );
 
+/** A protected opt-in is either unset or exactly `enabled`. */
+const isEnabled = (value: string | undefined, message: string) => {
+  if (!value) return false;
+  if (value !== "enabled") throw new Error(message);
+  return true;
+};
+
+const googleCalendarVersionsOf = (env: NodeJS.ProcessEnv) =>
+  providerVersions(env, PreviewGoogleCalendarVariable.literals);
+
+/**
+ * The API binds the dedicated preview Google Calendar versions only on its own
+ * protected opt-in. It needs no worker providers, Dotypos or worker invokers.
+ */
+export const previewApiCalendarSettings = (env: NodeJS.ProcessEnv) => {
+  if (
+    !isEnabled(env.PREVIEW_API_CALENDAR, "Invalid preview API Calendar opt-in")
+  ) {
+    return undefined;
+  }
+  return parse(
+    PreviewGoogleCalendarSettings,
+    "The preview API Calendar opt-in requires every Google Calendar version"
+  )({ googleCalendarVersions: googleCalendarVersionsOf(env) });
+};
+
 /**
  * Worker provider configuration is a separate protected opt-in. Existing
  * API-only and cache pilots keep providers off even with Dotypos versions set.
  */
 export const previewWorkerProviderSettings = (env: NodeJS.ProcessEnv) => {
-  const optIn = env.PREVIEW_WORKER_PROVIDERS || undefined;
-  const googleCalendarVersions = providerVersions(
-    env,
-    PreviewGoogleCalendarVariable.literals
-  );
-  if (optIn === undefined) {
-    if (Object.values(googleCalendarVersions).some(Boolean)) {
+  const googleCalendarVersions = googleCalendarVersionsOf(env);
+  if (
+    !isEnabled(
+      env.PREVIEW_WORKER_PROVIDERS,
+      "Invalid preview worker provider opt-in"
+    )
+  ) {
+    if (
+      Object.values(googleCalendarVersions).some(Boolean) &&
+      !previewApiCalendarSettings(env)
+    ) {
       throw new Error(
-        "Preview Google Calendar versions require the worker provider opt-in"
+        "Preview Google Calendar versions require the worker provider or API Calendar opt-in"
       );
     }
     return undefined;
   }
-  if (optIn !== "enabled") {
-    throw new Error("Invalid preview worker provider opt-in");
-  }
-  parse(
+  const inputs = parse(
     PreviewWorkerProviderInputs,
     "Preview worker providers require every Google Calendar and Dotypos version, a signing version and both worker invokers"
   )({
@@ -199,7 +227,7 @@ export const previewWorkerProviderSettings = (env: NodeJS.ProcessEnv) => {
       scheduler: env.PREVIEW_SCHEDULER_INVOKER_EMAIL,
     },
   });
-  return { googleCalendarVersions };
+  return { googleCalendarVersions: inputs.googleCalendarVersions };
 };
 
 /**
@@ -220,6 +248,13 @@ export const previewAutomationQueueSettings = (env: NodeJS.ProcessEnv) => {
     );
   }
   return queue;
+};
+
+/** Validate every protected opt-in before the branch lease and publication. */
+export const checkPreviewOptIns = (env: NodeJS.ProcessEnv) => {
+  previewApiCalendarSettings(env);
+  previewWorkerProviderSettings(env);
+  previewAutomationQueueSettings(env);
 };
 
 const googleRead = async (url: string, method?: "POST") => {
@@ -535,6 +570,7 @@ const deploy = async (pilot: Pilot) => {
     PreviewDotyposVariable.literals
   );
   const workerProviders = previewWorkerProviderSettings(process.env);
+  const apiCalendar = previewApiCalendarSettings(process.env);
   const automationQueue = previewAutomationQueueSettings(process.env);
   const optionalSettings: {
     workerInvokers?: {
@@ -553,6 +589,7 @@ const deploy = async (pilot: Pilot) => {
     cloudinaryVersions?: typeof cloudinaryVersions;
     dotyposVersions?: typeof dotyposVersions;
     workerProviders?: typeof workerProviders;
+    apiCalendar?: typeof apiCalendar;
     automationQueue?: typeof automationQueue;
     accountingSnapshotKey?: {
       keyId: string | undefined;
@@ -594,6 +631,9 @@ const deploy = async (pilot: Pilot) => {
   }
   if (workerProviders) {
     optionalSettings.workerProviders = workerProviders;
+  }
+  if (apiCalendar) {
+    optionalSettings.apiCalendar = apiCalendar;
   }
   if (automationQueue) {
     optionalSettings.automationQueue = automationQueue;
@@ -680,9 +720,8 @@ const cleanup = async (pilot: Pilot) => {
 
 const main = async () => {
   const mode = process.argv[2];
-  if (mode === "check-worker-providers") {
-    previewWorkerProviderSettings(process.env);
-    previewAutomationQueueSettings(process.env);
+  if (mode === "check-opt-ins") {
+    checkPreviewOptIns(process.env);
     return;
   }
   if (mode === "seed" && process.env.GITHUB_ACTIONS !== "true") {

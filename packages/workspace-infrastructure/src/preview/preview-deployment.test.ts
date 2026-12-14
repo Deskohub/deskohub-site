@@ -1333,3 +1333,197 @@ test("only a retry with the same ready tasks worker can keep pending automation"
     true
   );
 });
+
+test("existing modes keep their generation and environment", () => {
+  // Worker tags recorded before the API Calendar opt-in existed.
+  for (const [target, tag] of [
+    [b, "g-6965375e170765d6"],
+    [cacheTarget, "g-9c7f8e50308d9788"],
+    [{ ...b, dotyposVersions, workerInvokers }, "g-2325e717c179593d"],
+    [providerTarget, "g-afa08a3c394741d9"],
+    [automationTarget, "g-72f24b2ee6d7420d"],
+  ] as const) {
+    expect(previewWorkerTag(target)).toBe(tag);
+    expect(
+      readback("api", target).template?.containers[0]?.env?.some(({ name }) =>
+        name.startsWith("GOOGLE_CALENDAR_")
+      )
+    ).toBe(false);
+  }
+});
+
+const apiCalendarTarget: PreviewTarget = {
+  ...b,
+  apiCalendar: { googleCalendarVersions },
+};
+const calendarBindings = (service: PreviewServiceReadback) =>
+  service.template?.containers[0]?.env?.filter(({ name }) =>
+    name.startsWith("GOOGLE_CALENDAR_")
+  );
+const apiCalendarSecrets = Object.entries(googleCalendarVersions).map(
+  ([name, version]) => secret(name, secretName(name), version)
+);
+
+test("the API Calendar opt-in needs every pinned version and matches worker providers", () => {
+  for (const schema of [PreviewCandidate, PreviewTarget]) {
+    const valid = Schema.is(schema);
+    expect(valid(apiCalendarTarget)).toBe(true);
+    expect(
+      valid({ ...providerTarget, apiCalendar: { googleCalendarVersions } })
+    ).toBe(true);
+    for (const invalid of [
+      { ...b, apiCalendar: {} },
+      {
+        ...b,
+        apiCalendar: {
+          googleCalendarVersions: { GOOGLE_CALENDAR_PRIVATE_KEY: "21" },
+        },
+      },
+      {
+        ...b,
+        apiCalendar: {
+          googleCalendarVersions: {
+            ...googleCalendarVersions,
+            GOOGLE_CALENDAR_SALES_ID: "latest",
+          },
+        },
+      },
+      {
+        ...providerTarget,
+        apiCalendar: {
+          googleCalendarVersions: {
+            ...googleCalendarVersions,
+            GOOGLE_CALENDAR_PRIVATE_KEY: "25",
+          },
+        },
+      },
+    ]) {
+      expect(valid(invalid)).toBe(false);
+    }
+  }
+});
+
+test("API-only Calendar binds the dedicated secrets on the API and keeps workers unchanged", () => {
+  for (const role of previewRoles) {
+    const service = readback(role, apiCalendarTarget);
+    expect(calendarBindings(service)).toEqual(
+      role === "api" ? apiCalendarSecrets : []
+    );
+    if (role !== "api") {
+      expect(providerBindings(service)).toEqual([]);
+    }
+    verifyPreviewRouting(role, service, apiCalendarTarget);
+  }
+  expect(
+    versionFromAppliedCandidate(snapshot(apiCalendarTarget), apiCalendarTarget)
+  ).toBe(apiCalendarTarget.databaseVersion);
+});
+
+test("both opt-ins bind the same calendar versions on the API and workers", () => {
+  const target = { ...providerTarget, apiCalendar: { googleCalendarVersions } };
+  for (const role of previewRoles) {
+    const service = readback(role, target);
+    expect(calendarBindings(service)).toEqual(apiCalendarSecrets);
+    verifyPreviewRouting(role, service, target);
+  }
+  expect(previewWorkerTag(target)).not.toBe(previewWorkerTag(providerTarget));
+});
+
+test("enabling, rotating or removing API Calendar creates a new generation", () => {
+  const rotated: PreviewTarget = {
+    ...b,
+    apiCalendar: {
+      googleCalendarVersions: {
+        ...googleCalendarVersions,
+        GOOGLE_CALENDAR_SALES_ID: "26",
+      },
+    },
+  };
+  const tags = new Set(
+    [b, apiCalendarTarget, rotated].flatMap((target) => [
+      previewWorkerTag(target),
+      previewRevision("api", target),
+    ])
+  );
+  expect(tags.size).toBe(6);
+});
+
+test("API Calendar retries and readback reject added, dropped or rotated versions", () => {
+  const rotated = {
+    ...apiCalendarTarget,
+    apiCalendar: {
+      googleCalendarVersions: {
+        ...googleCalendarVersions,
+        GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "27",
+      },
+    },
+  };
+  const applied = new Map([
+    ["api" as const, readback("api", apiCalendarTarget)],
+  ]);
+  for (const retry of [rotated, b]) {
+    expect(() => versionFromAppliedCandidate(applied, retry)).toThrow(
+      "different backend candidate"
+    );
+  }
+  expect(() =>
+    versionFromAppliedCandidate(
+      new Map([["api", readback("api", b)]]),
+      apiCalendarTarget
+    )
+  ).toThrow("different backend candidate");
+  const api = readback("api", apiCalendarTarget);
+  for (const drift of [
+    withEnvironment(api, (env) =>
+      env.filter(({ name }) => name !== "GOOGLE_CALENDAR_PRIVATE_KEY")
+    ),
+    withEnvironment(api, (env) =>
+      env.map((item) =>
+        item.name === "GOOGLE_CALENDAR_SALES_ID"
+          ? secret(
+              item.name,
+              "workspace-nightly-google-calendar-sales-id",
+              "22"
+            )
+          : item
+      )
+    ),
+  ]) {
+    expect(() => verifyPreviewRouting("api", drift, apiCalendarTarget)).toThrow(
+      "destination"
+    );
+  }
+  // Worker-only keeps Calendar off the API.
+  const stray = withEnvironment(readback("api", providerTarget), (env) => [
+    ...env,
+    ...apiCalendarSecrets,
+  ]);
+  expect(() => verifyPreviewRouting("api", stray, providerTarget)).toThrow(
+    "destination"
+  );
+  const worker = withEnvironment(
+    readback("tasks-worker", apiCalendarTarget),
+    (env) => [...env, ...apiCalendarSecrets]
+  );
+  expect(() =>
+    verifyPreviewRouting("tasks-worker", worker, apiCalendarTarget)
+  ).toThrow("destination");
+});
+
+test("changing API Calendar requires the manual automation queue to drain before replacing workers", () => {
+  const combined = {
+    ...automationTarget,
+    apiCalendar: { googleCalendarVersions },
+  };
+  for (const [current, next] of [
+    [automationTarget, combined],
+    [combined, automationTarget],
+  ] as const) {
+    expect(
+      requiresAutomationDrain(snapshot(current), next, next.databaseVersion)
+    ).toBe(true);
+    expect(
+      requiresAutomationDrain(snapshot(next), next, next.databaseVersion)
+    ).toBe(false);
+  }
+});
