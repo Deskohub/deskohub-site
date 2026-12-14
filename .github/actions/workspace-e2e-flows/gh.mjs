@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   closeSync,
   mkdtempSync,
   openSync,
@@ -158,5 +159,42 @@ export const fetchPaginatedJson = (endpoint, extraArgs = []) => {
       return { ok: true, items };
     }
     page += 1;
+  }
+};
+
+export const appendSummary = (line, env = process.env) => {
+  const summaryPath = env.GITHUB_STEP_SUMMARY;
+  if (summaryPath) {
+    appendFileSync(summaryPath, `${line}\n`, "utf8");
+  }
+};
+
+export const ghApiJson = (args, { slurp = false } = {}) => {
+  const fullArgs = [
+    "api",
+    ...(slurp ? ["--paginate", "--slurp"] : []),
+    "-H",
+    "Accept: application/vnd.github+json",
+    ...args,
+  ];
+  const res = runGhCapture(fullArgs);
+  if (!res.ok) return { ok: false, error: res.stderr };
+  try {
+    const parsed = JSON.parse(res.stdout || "null");
+    if (slurp) {
+      if (
+        !Array.isArray(parsed) ||
+        parsed.some((page) => !Array.isArray(page))
+      ) {
+        return { ok: false, error: "Unexpected paginated response shape" };
+      }
+      return {
+        ok: true,
+        data: parsed.flat(),
+      };
+    }
+    return { ok: true, data: parsed };
+  } catch (error) {
+    return { ok: false, error: String(error) };
   }
 };

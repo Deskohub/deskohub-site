@@ -32,7 +32,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync } from "node:fs";
+import { PREVIEW_REQUEST_LABEL, readPreviewLabel } from "./preview-request.mjs";
 import { classifyPullRequestTarget } from "../workspace-backend-preview/target.mjs";
 import {
   classifyE2EStatusDescription,
@@ -46,7 +46,7 @@ import {
   WORKSPACE_E2E_FLOW_IDS,
   WORKSPACE_E2E_SUPERSEDED_DESCRIPTION,
 } from "./flows.mjs";
-import { runGhCapture } from "./gh.mjs";
+import { appendSummary, ghApiJson, runGhCapture } from "./gh.mjs";
 
 const INVALID_FLOWS_DESCRIPTION =
   "Invalid or missing ## E2E flows in PR description; list valid flows, all, or none";
@@ -74,7 +74,6 @@ const BACKEND_PREVIEW_PROOF_REQUIRED =
   "Run email-campaigns E2E against this Workspace backend preview";
 const PREVIEW_ENVIRONMENT =
   process.env.PREVIEW_ENVIRONMENT || "Preview – deskohub-workspace-site";
-const PREVIEW_REQUEST_LABEL = "workspace-preview";
 const ON_DEMAND_FLOWS_PREVIEW_REQUIRED =
   "No Workspace preview for these E2E flows; deploy its Workspace preview or set flows to none";
 const ON_DEMAND_LABEL_PREVIEW_REQUIRED =
@@ -108,45 +107,6 @@ const pilotPrNumber = process.env.PILOT_PR_NUMBER ?? "";
 // Trusted repository variable. Anything but this exact value keeps the
 // default always-built preview behaviour.
 const onDemandPreviews = process.env.WORKSPACE_PREVIEW_MODE === "on-demand";
-
-const appendSummary = (line) => {
-  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
-  if (summaryPath) {
-    appendFileSync(summaryPath, `${line}\n`, "utf8");
-  }
-};
-
-const ghExec = (args) => runGhCapture(args);
-
-const ghApiJson = (args, { slurp = false } = {}) => {
-  const fullArgs = [
-    "api",
-    ...(slurp ? ["--paginate", "--slurp"] : []),
-    "-H",
-    "Accept: application/vnd.github+json",
-    ...args,
-  ];
-  const res = ghExec(fullArgs);
-  if (!res.ok) return { ok: false, error: res.stderr };
-  try {
-    const parsed = JSON.parse(res.stdout || "null");
-    if (slurp) {
-      if (
-        !Array.isArray(parsed) ||
-        parsed.some((page) => !Array.isArray(page))
-      ) {
-        return { ok: false, error: "Unexpected paginated response shape" };
-      }
-      return {
-        ok: true,
-        data: parsed.flat(),
-      };
-    }
-    return { ok: true, data: parsed };
-  } catch (error) {
-    return { ok: false, error: String(error) };
-  }
-};
 
 const fetchPr = (prNumber) => ghApiJson([`${repoApi}/pulls/${prNumber}`]);
 
@@ -1766,24 +1726,6 @@ const runPublishStatusWithoutRun = async () => {
 };
 
 /**
- * Reads the manual preview request label from a live PR. A label event names
- * its label, so a read that GitHub serves before a just-added label appears
- * still counts it as present. A label list that is not well formed is
- * `unknown` and never allows a skip.
- */
-const readPreviewRequestLabel = (pr, eventAction, eventLabel) => {
-  const labels = pr?.labels;
-  if (!Array.isArray(labels)) return "unknown";
-  const names = labels.map((label) => label?.name);
-  if (names.some((name) => typeof name !== "string")) return "unknown";
-  if (names.some((name) => name.toLowerCase() === PREVIEW_REQUEST_LABEL)) return "present";
-  if (eventAction === "labeled" && eventLabel === PREVIEW_REQUEST_LABEL) {
-    return "present";
-  }
-  return "absent";
-};
-
-/**
  * True when head history holds a run result, an active run, or a failure an
  * on-demand `none` skip must not replace.
  */
@@ -1999,7 +1941,7 @@ const runSyncPrFlows = async () => {
       if (requestedFlows === "none") {
         let maySkipWithoutPreview = false;
         if (onDemandAbsent) {
-          const previewLabel = readPreviewRequestLabel(
+          const previewLabel = readPreviewLabel(
             pr,
             eventAction,
             eventLabel
@@ -2285,7 +2227,7 @@ const runSyncPrFlows = async () => {
   }
 
   if (outcome.dispatchAction) {
-    const dispatchRes = ghExec([
+    const dispatchRes = runGhCapture([
       "workflow",
       "run",
       "workspace-e2e.yml",

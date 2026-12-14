@@ -1,0 +1,76 @@
+name: Workspace preview request
+run-name: Workspace preview request for PR ${{ inputs.pr_number }}
+
+# Resolves one on-demand Workspace preview request. The PR sync workflow
+# dispatches it on protected main when an eligible PR needs
+# a preview. Its inputs only name the PR and the head the event saw: the
+# job reads the live PR and emits a request only when that head is still the
+# PR's head, the PR is an open internal non-draft non-Dependabot PR on main,
+# and its `## E2E flows` or the `workspace-preview` label ask for a preview.
+#
+# This stage resolves requests only. It checks out main's resolver, never PR
+# code, holds no secrets and writes to no provider. The `request` output is
+# the machine-readable request the provisioning stage will consume; its
+# `request_id` is stable per PR and head whatever the flows, so edits never
+# ask for a second build. Runs for one PR coalesce: a newer pending request
+# replaces an older pending one, and different PRs never wait on each other.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number the sync workflow saw
+        type: string
+        required: true
+      head_sha:
+        description: Full PR head SHA the sync workflow saw
+        type: string
+        required: true
+
+permissions: {}
+cache-mode: read
+
+concurrency:
+  group: workspace-preview-request-${{ inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  resolve-preview-request:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.repository_id == '1015951989' && github.repository_owner_id == '361691508' &&
+      vars.WORKSPACE_PREVIEW_MODE == 'on-demand'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      accepted: ${{ steps.request.outputs.accepted }}
+      reason: ${{ steps.request.outputs.reason }}
+      request: ${{ steps.request.outputs.request }}
+      request_id: ${{ steps.request.outputs.request_id }}
+      environment_key: ${{ steps.request.outputs.environment_key }}
+      pr_number: ${{ steps.request.outputs.pr_number }}
+      head_sha: ${{ steps.request.outputs.head_sha }}
+      flows: ${{ steps.request.outputs.flows }}
+      run_e2e: ${{ steps.request.outputs.run_e2e }}
+    steps:
+      # Only the workflow commit's resolver is checked out, never PR code.
+      - name: Check out the reviewed preview request resolver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workspace-e2e-flows
+          persist-credentials: false
+          sparse-checkout: .github/actions/workspace-e2e-flows
+
+      - name: Resolve the live preview request
+        id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          PREVIEW_REQUEST: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/preview-request.mjs
+          WORKSPACE_PREVIEW_MODE: ${{ vars.WORKSPACE_PREVIEW_MODE }}
+        run: node "$PREVIEW_REQUEST" resolve
