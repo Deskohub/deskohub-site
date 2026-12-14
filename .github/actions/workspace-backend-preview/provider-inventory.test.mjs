@@ -703,3 +703,106 @@ describe("live demand and concurrent PRs", () => {
     assert.deepEqual(untouched.unknown, notInventoried);
   });
 });
+
+describe("sandbox inventory after integration verification", () => {
+  const setup = (sandboxResponse) => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const approval = integrationReady(world, 1, sha("a"));
+    const requested = accept(world, 1);
+    const calls = [];
+    const sandbox = [];
+    const integrations = providers(world, calls);
+    const sandboxAccessToken = "synthetic-sandbox-only";
+    const inventory = previewProviderInventory({
+      approvals: [approval],
+      credentials,
+      sandboxAccessToken,
+      request: async (input, options) => {
+        const url = new URL(input);
+        if (["api.vercel.com", "console.neon.tech", "api.github.com"].includes(url.host)) {
+          return integrations(input, options);
+        }
+        sandbox.push({
+          host: url.host,
+          path: url.pathname,
+          method: options?.method ?? "GET",
+          redirect: options?.redirect,
+        });
+        if (sandboxResponse) return sandboxResponse(url);
+        throw new Error(sandboxAccessToken);
+      },
+    });
+    return { world, requested, calls, sandbox, inventory, sandboxAccessToken };
+  };
+
+  test("does not read the sandbox after a failed integration or withdrawn demand", async () => {
+    for (const change of ["frontend", "database", "withdraw"]) {
+      const { world, requested, calls, sandbox, inventory } = setup();
+      if (change === "frontend") world.deployments.clear();
+      if (change === "database") world.branches.clear();
+      if (change === "withdraw") world.prs.get(1).body = "## E2E flows\n- none\n";
+      const plan = await reconcile(world, requested, inventory);
+      assert.equal(plan.action, change === "withdraw" ? "stop" : "refuse");
+      if (change === "withdraw") assert.deepEqual(calls, []);
+      assert.deepEqual(sandbox, []);
+    }
+  });
+
+  test("rejects foreign resource names before reading any provider", async () => {
+    const { requested, inventory, calls, sandbox } = setup();
+    const forged = structuredClone(requested.environment);
+    forged.resources.services.api = "workspace-api-preview";
+    forged.resources.image_repository = "foreign.example.invalid/backend";
+    const observed = await inventory.observe(forged);
+    assert.equal(observed.image.reason, "desired-invalid");
+    assert.deepEqual(calls, []);
+    assert.deepEqual(sandbox, []);
+  });
+
+  test("confirmed missing resources still cannot authorize a duplicate build", async () => {
+    const { world, requested, inventory } = setup((url) =>
+      Response.json(
+        url.host === "run.googleapis.com"
+          ? { error: { code: 404, status: "NOT_FOUND" } }
+          : { errors: [{ code: "MANIFEST_UNKNOWN" }] },
+        { status: 404 }
+      )
+    );
+    const observed = await inventory.observe(requested.environment);
+    assert.deepEqual(observed.image, { state: "absent" });
+    for (const role of roles) {
+      assert.deepEqual(observed.services[role], { state: "absent" });
+    }
+    const plan = await reconcile(world, requested, inventory);
+    assert.equal(plan.action, "refuse");
+    assert.deepEqual(plan.unknown, [{ component: "builds", reason: "not-inventoried" }]);
+  });
+
+  test("only reads the approved sandbox and refuses when its metadata is unavailable", async () => {
+    const { world, requested, inventory, sandbox, sandboxAccessToken } = setup();
+    const plan = await reconcile(world, requested, inventory);
+    assert.equal(plan.action, "refuse");
+    assert.equal(plan.reason, "evidence-unknown");
+    assert.equal(unknownOf(plan, "builds"), "not-inventoried");
+    for (const component of ["image", ...roles]) {
+      assert.ok(unknownOf(plan, component));
+      assert.notEqual(unknownOf(plan, component), "not-inventoried");
+    }
+    assert.ok(!JSON.stringify(plan).includes(sandboxAccessToken));
+    assertNothingSensitive(plan);
+    for (const call of sandbox) {
+      assert.equal(call.method, "GET");
+      assert.equal(call.redirect, "error");
+    }
+    const { services } = requested.environment.resources;
+    for (const name of Object.values(services)) {
+      assert.ok(sandbox.some(({ host, path }) =>
+        host === "run.googleapis.com" && path.endsWith("/services/" + name)
+      ));
+    }
+    assert.ok(sandbox.some(({ host }) =>
+      host === "europe-west1-docker.pkg.dev" || host === "artifactregistry.googleapis.com"
+    ));
+  });
+});

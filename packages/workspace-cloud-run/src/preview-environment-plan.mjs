@@ -9,8 +9,8 @@
 // and evidence comes only from the inventory.
 //
 // `previewProviderInventory` in .github/actions/workspace-backend-preview
-// answers for Vercel and Neon only. It reports Cloud Run, images and builds as
-// unknown, so every plan refuses until a later stage inventories them.
+// can check Vercel, Neon, Cloud Run and the registry. It leaves in-flight
+// builds unknown. Queue safety and build checks still block activation.
 import {
   desiredPreviewEnvironment,
   previewEnvironmentLabels,

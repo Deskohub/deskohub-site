@@ -15,15 +15,16 @@
 // approved ID and project, and only reads: the one write is Vercel's OAuth
 // token exchange. Any failure is `unknown`, never `absent`, and carries a
 // fixed reason rather than a provider message, which can hold an origin or a
-// credential. Cloud Run, Artifact Registry and in-flight builds have no
-// inventory yet, so they stay `unknown` and every plan refuses until a later
-// stage adds them.
+// credential. Only after both checks pass may the sandbox readers inspect
+// this PR's services and image. Build evidence stays unknown.
+import { canonicalDesired } from "./inventory-scope.mjs";
+import { observePreviewServices } from "./cloud-run-inventory.mjs";
+import { observePreviewImage } from "./image-inventory.mjs";
 import {
   branchIdPattern,
   deploymentPattern,
   projectIdPattern,
   prNumberPattern,
-  repositoryId,
   shaPattern,
   verifyNeon,
   verifyVercel,
@@ -93,32 +94,16 @@ const readApproval = (value) =>
 
 /** The scope a desired environment names, if it is coherent. */
 const readDesired = (desired) => {
-  const resources = desired?.resources;
-  const version = desired?.version;
-  const branch = desired?.branch;
-  if (
-    !isObject(resources) ||
-    !isObject(version) ||
-    !isObject(branch) ||
-    !isObject(resources.services) ||
-    !isNumeric(repositoryIdPattern, resources.repository_id) ||
-    String(resources.repository_id) !== String(repositoryId) ||
-    !isNumeric(prNumberPattern, resources.pr_number) ||
-    typeof version.head_sha !== "string" ||
-    !shaPattern.test(version.head_sha) ||
-    !isString(branch.head_ref) ||
-    branch.vercel_git_branch !== branch.head_ref ||
-    branch.neon_branch_name !== `preview/${branch.head_ref}`
-  ) {
-    return undefined;
-  }
+  const canonical = canonicalDesired(desired);
+  if (!canonical) return undefined;
   return {
-    repositoryId: String(resources.repository_id),
-    prNumber: String(resources.pr_number),
-    headSha: version.head_sha,
-    headRef: branch.head_ref,
-    neonBranchName: branch.neon_branch_name,
-    serviceRoles: Object.keys(resources.services),
+    canonical,
+    repositoryId: canonical.resources.repository_id,
+    prNumber: canonical.resources.pr_number,
+    headSha: canonical.version.head_sha,
+    headRef: canonical.branch.head_ref,
+    neonBranchName: canonical.branch.neon_branch_name,
+    serviceRoles: Object.keys(canonical.resources.services),
   };
 };
 
@@ -206,16 +191,18 @@ const observeDatabase = async (approval, credentials, request, branchName) => {
 
 /**
  * A read-only {@link import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").PreviewEnvironmentInventory}
- * over Vercel and Neon.
+ * over Vercel, Neon and the sandbox.
  * @param {{
  *   approvals: readonly PreviewProviderApproval[],
  *   credentials: Record<string, string | undefined>,
+ *   sandboxAccessToken?: string,
  *   request?: typeof fetch,
  * }} options
  */
 export const previewProviderInventory = ({
   approvals,
   credentials,
+  sandboxAccessToken,
   request = fetch,
 }) => {
   // Snapshot both, so later changes by the caller cannot alter the evidence.
@@ -259,7 +246,24 @@ export const previewProviderInventory = ({
         observeFrontend(approval, picked, request),
         observeDatabase(approval, picked, request, scope.neonBranchName),
       ]);
-      return { frontend, database, ...gcp };
+      if (
+        frontend.state !== "present" ||
+        database.state !== "present" ||
+        !isString(sandboxAccessToken) ||
+        !sandboxAccessToken.trim()
+      ) {
+        return { frontend, database, ...gcp };
+      }
+      const sandbox = {
+        desired: scope.canonical,
+        accessToken: sandboxAccessToken,
+        request,
+      };
+      const [services, image] = await Promise.all([
+        observePreviewServices(sandbox),
+        observePreviewImage(sandbox),
+      ]);
+      return { frontend, database, services, image, builds: notInventoried };
     },
   };
 };
