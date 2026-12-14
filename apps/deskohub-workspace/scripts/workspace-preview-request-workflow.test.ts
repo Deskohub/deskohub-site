@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { desiredPreviewEnvironment } from "@deskohub/workspace-cloud-run/preview-environment";
 import { findStepByName, parseWorkflow } from "./shared/workflow-contract";
 import {
   createWorkflowStepRunner,
@@ -205,7 +207,8 @@ describe("Workspace preview request workflow contract", () => {
       ref: workflowShaExpression,
       path: ".workspace-e2e-flows",
       "persist-credentials": false,
-      "sparse-checkout": ".github/actions/workspace-e2e-flows",
+      "sparse-checkout":
+        ".github/actions/workspace-e2e-flows\npackages/workspace-cloud-run/src\n",
     });
     // Dispatch inputs reach the resolver only as environment values.
     expect(resolveStep?.run).not.toContain("${{");
@@ -224,11 +227,47 @@ describe("Workspace preview request workflow contract", () => {
       "request",
       "request_id",
       "environment_key",
+      "environment_id",
+      "image_tag",
       "pr_number",
       "head_sha",
       "flows",
       "run_e2e",
     ]);
+  });
+
+  test("resolves from nothing but its sparse checkout", async () => {
+    const repoRoot = resolve(import.meta.dir, "../../..");
+    const sparse = String(
+      (resolveJob?.steps ?? [])[0]?.with?.["sparse-checkout"]
+    )
+      .split("\n")
+      .filter(Boolean);
+    const run = async (paths: readonly string[]) => {
+      const checkout = mkdtempSync(join(tmpdir(), "preview-request-sparse-"));
+      try {
+        for (const path of paths) {
+          cpSync(join(repoRoot, path), join(checkout, path), {
+            recursive: true,
+            filter: (source) => !source.endsWith(".test.ts"),
+          });
+        }
+        return await resolvePr(makePr(), {
+          PREVIEW_REQUEST: join(
+            checkout,
+            ".github/actions/workspace-e2e-flows/preview-request.mjs"
+          ),
+        });
+      } finally {
+        rmSync(checkout, { recursive: true, force: true });
+      }
+    };
+    const covered = await run(sparse);
+    expect(covered.result.exitCode).toBe(0);
+    expect(covered.outputs.environment_id).toBe(`wp-a272a6-${prNumber}`);
+    const resolverOnly = await run([".github/actions/workspace-e2e-flows"]);
+    expect(resolverOnly.result.exitCode).not.toBe(0);
+    expect(resolverOnly.outputs.accepted).toBeUndefined();
   });
 
   test("the sync workflow dispatches only main's request workflow in on-demand mode", () => {
@@ -316,7 +355,15 @@ describe("Workspace preview request resolution", () => {
       demand,
       flows,
       run_e2e: demand === "preview-and-e2e",
+      environment: desiredPreviewEnvironment({
+        repository_id: repositoryId,
+        pr_number: prNumber,
+        head_sha: headSha,
+        head_ref: "feat/example",
+      }),
     });
+    expect(outputs.environment_id).toBe(`wp-a272a6-${prNumber}`);
+    expect(outputs.image_tag).toBe(`wp-a272a6-${prNumber}-${headSha}`);
     // Two live reads and nothing else: no status, dispatch or provider write.
     expect(calls).toHaveLength(2);
     expect(writes(calls)).toEqual([]);
@@ -370,6 +417,16 @@ describe("Workspace preview request resolution", () => {
         base: { ref: "main", repo: { ...repo, id: 7 }, sha: workflowSha },
       }),
       "pr-base-not-main",
+    ],
+    [
+      "the persistent nightly branch",
+      makePr({ head: { ref: "e2e/nightly", repo, sha: headSha } }),
+      "reserved-branch",
+    ],
+    [
+      "the production branch",
+      makePr({ head: { ref: "main", repo, sha: headSha } }),
+      "reserved-branch",
     ],
     [
       "a Dependabot author",
@@ -491,6 +548,17 @@ describe("Workspace preview request identity", () => {
     expect(new Set(ids)).toEqual(new Set([`pr-${prNumber}-${headSha}`]));
   });
 
+  test("keeps one environment and version per PR head whatever the flows or label", async () => {
+    const environments = await Promise.all(
+      [
+        makePr({ body: "## E2E flows\n- admin\n" }),
+        makePr({ body: "## E2E flows\n- all\n", labels: [previewLabel] }),
+        makePr({ body: noneBody, labels: [previewLabel] }),
+      ].map(async (pr) => JSON.stringify((await requestFor(pr)).environment))
+    );
+    expect(new Set(environments).size).toBe(1);
+  });
+
   test("separates PRs and heads", async () => {
     const other = await requestFor(
       makePr({ number: 43 }),
@@ -505,6 +573,16 @@ describe("Workspace preview request identity", () => {
     expect(other.request_id).not.toBe(current.request_id);
     expect(newer.environment_key).toBe(current.environment_key);
     expect(newer.request_id).not.toBe(current.request_id);
+    // Another PR gets disjoint resources; a new head keeps the PR's resources
+    // and gets a new version.
+    expect(other.environment.environment_id).toBe("wp-a272a6-43");
+    expect(other.environment.resources.services).not.toEqual(
+      current.environment.resources.services
+    );
+    expect(newer.environment.resources).toEqual(current.environment.resources);
+    expect(newer.environment.version.image_tag).not.toBe(
+      current.environment.version.image_tag
+    );
   });
 
   test("never accepts a request naming another PR's head", async () => {
@@ -569,6 +647,43 @@ describe("Workspace preview request live recheck", () => {
     );
     expect(result.exitCode).not.toBe(0);
     expect(outputs).toEqual({ accepted: "false", reason: "pr-changing" });
+  });
+});
+
+describe("Workspace preview request revalidation for a later stage", () => {
+  const load = () => import(previewRequest);
+
+  test("rereads only the PR the request names, whatever else it claims", async () => {
+    const { revalidatePreviewRequest } = await load();
+    const seen: string[] = [];
+    const live = { ok: true, request: { head_sha: newerSha } };
+    const result = revalidatePreviewRequest(
+      { PR_NUMBER: "1", HEAD_SHA: headSha },
+      { pr_number: 43, head_sha: headSha, environment: { forged: true } },
+      (env: Record<string, string>) => {
+        seen.push(env.PR_NUMBER ?? "");
+        return live;
+      }
+    );
+    // The live head wins; the planner compares it with the request.
+    expect(result).toEqual(live);
+    expect(seen).toEqual(["43", "43"]);
+  });
+
+  test("fails closed on a malformed request or a PR that keeps changing", async () => {
+    const { revalidatePreviewRequest } = await load();
+    expect(
+      revalidatePreviewRequest({}, { pr_number: "1; rm" }, () => {
+        throw new Error("must not read");
+      })
+    ).toEqual({ ok: false, reason: "pr-unreadable" });
+    let reads = 0;
+    expect(
+      revalidatePreviewRequest({}, { pr_number: 42 }, () => {
+        reads += 1;
+        return { ok: true, request: { flows: String(reads) } };
+      })
+    ).toEqual({ ok: false, reason: "pr-changing" });
   });
 });
 

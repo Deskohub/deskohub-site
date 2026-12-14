@@ -1,0 +1,235 @@
+// Per-PR identity of an on-demand Workspace preview environment.
+//
+// Every name here is derived from the repository and the PR alone, so each PR
+// owns a disjoint set of sandbox resources and two PRs never write to the same
+// one. The version is derived from the exact head SHA alone, so editing the
+// PR's flows or label never asks for another build. Branch bindings follow the
+// live head ref: the preview branch lease, the Vercel Git branch and the
+// integration-owned Neon branch.
+//
+// The trusted preview request resolver loads this module with nothing but
+// Node built-ins, so keep it free of package imports.
+import { previewBackendBranchTag } from "./preview-identity.mjs";
+import { sha256Hex } from "./sha256.mjs";
+
+export const previewEnvironmentSchema = "workspace-preview-environment/v1";
+
+const project = "deskohub-workspace-sandbox";
+const projectNumber = "759037106024";
+const region = "europe-west1";
+
+/**
+ * Every per-PR name starts with this prefix. No pilot, nightly, production or
+ * other sandbox resource does: they all start with `workspace-`.
+ */
+export const previewEnvironmentPrefix = "wp-";
+
+/**
+ * Alchemy state of every per-PR stack. Separate from the manual pilot's
+ * `deskohub-workspace-sandbox-backend-preview-state`; each PR is its own stage.
+ */
+export const previewEnvironmentState = {
+  bucket: `${project}-preview-environments-state`,
+  stack: "DeskohubWorkspacePreviewEnvironment",
+};
+
+/** Separate from the pilot's `workspace-backend-preview` repository. */
+export const previewEnvironmentImageRepository = `${region}-docker.pkg.dev/${project}/workspace-preview-environments/backend`;
+
+/** GCP label keys that tie a resource to one PR's environment. */
+export const previewEnvironmentLabels = {
+  environment: "deskohub-preview-environment",
+  repository: "deskohub-preview-repository",
+  pr: "deskohub-preview-pr",
+  commit: "deskohub-preview-commit",
+};
+
+/** Queue suffixes, one per topic the preview delivers through Cloud Tasks. */
+export const previewEnvironmentQueueTopics = {
+  "workspace-cache-invalidation": "cache-invalidation",
+  "workspace-email-automation-unit": "email-automation-unit",
+  "workspace-paid-fulfillment": "paid-fulfillment",
+  "workspace-late-payment-recovery": "late-payment-recovery",
+  "workspace-reservation-hold-cleanup": "reservation-hold-cleanup",
+};
+
+const serviceSuffixes = {
+  api: "api",
+  "tasks-worker": "tasks",
+  "scheduler-worker": "scheduler",
+};
+
+const accountSuffixes = {
+  api: "api",
+  worker: "worker",
+  "tasks-invoker": "tasks-inv",
+  "scheduler-invoker": "sched-inv",
+};
+
+const repositoryIdPattern = /^[1-9][0-9]{0,19}$/;
+const prNumberPattern = /^[1-9][0-9]{0,8}$/;
+const shaPattern = /^[0-9a-f]{40}$/;
+const environmentIdPattern = /^wp-[0-9a-f]{6}-[1-9][0-9]{0,8}$/;
+const secretPurposePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+// A Cloud Run service's tagged host, `<tag>---<service>-<project number>`, is
+// one DNS label of at most 63 characters, and tags are 18 characters long.
+const maxServiceName = 63 - "---".length - 18 - `-${projectNumber}`.length;
+const serviceAccountPattern = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+const queuePattern = /^[a-z][a-z0-9-]{0,99}$/;
+
+class PreviewEnvironmentError extends Error {}
+
+const requireMatch = (pattern, value, what) => {
+  if (typeof value !== "string" || !pattern.test(value)) {
+    throw new PreviewEnvironmentError(`Invalid ${what}.`);
+  }
+  return value;
+};
+
+/**
+ * The environment ID of one PR in one repository: `wp-<repository>-<pr>`,
+ * where `<repository>` hashes the GitHub repository ID. Distinct PRs of a
+ * repository always get distinct IDs. Each name below appends `-<suffix>`
+ * starting with a letter to it, so one PR's names are never another's.
+ * @param {{ repositoryId: string | number, prNumber: string | number }} scope
+ */
+export const previewEnvironmentId = ({ repositoryId, prNumber }) => {
+  const repository = requireMatch(
+    repositoryIdPattern,
+    String(repositoryId),
+    "repository ID"
+  );
+  const pr = requireMatch(prNumberPattern, String(prNumber), "PR number");
+  const scope = sha256Hex(`github-repository:${repository}`).slice(0, 6);
+  return `${previewEnvironmentPrefix}${scope}-${pr}`;
+};
+
+/**
+ * The dedicated Secret Manager secret that holds one value of a PR's
+ * environment, such as `database`, `signing` or `dotypos-client-id`.
+ * @param {string} environmentId
+ * @param {string} purpose
+ */
+export const previewEnvironmentSecretId = (environmentId, purpose) =>
+  `${requireMatch(environmentIdPattern, environmentId, "environment ID")}-${requireMatch(secretPurposePattern, purpose, "secret purpose")}`;
+
+const mapValues = (record, map) =>
+  Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [key, map(value)])
+  );
+
+/**
+ * Every sandbox resource name one PR's environment owns. Fails rather than
+ * return a name that breaks a provider's naming rules.
+ * @param {{ repositoryId: string | number, prNumber: string | number }} scope
+ */
+export const previewEnvironmentResources = (scope) => {
+  const id = previewEnvironmentId(scope);
+  const services = mapValues(serviceSuffixes, (suffix) => `${id}-${suffix}`);
+  const accounts = mapValues(accountSuffixes, (suffix) => `${id}-${suffix}`);
+  const queues = mapValues(
+    previewEnvironmentQueueTopics,
+    (suffix) => `${id}-${suffix}`
+  );
+  for (const name of Object.values(services)) {
+    if (name.length > maxServiceName) {
+      throw new PreviewEnvironmentError("Service name is too long.");
+    }
+  }
+  for (const name of Object.values(accounts)) {
+    requireMatch(serviceAccountPattern, name, "service account ID");
+  }
+  for (const name of Object.values(queues)) {
+    requireMatch(queuePattern, name, "queue ID");
+  }
+  return {
+    environment_id: id,
+    repository_id: String(scope.repositoryId),
+    pr_number: String(scope.prNumber),
+    project,
+    region,
+    services,
+    service_origins: mapValues(
+      services,
+      (name) => `https://${name}-${projectNumber}.${region}.run.app`
+    ),
+    service_accounts: mapValues(
+      accounts,
+      (name) => `${name}@${project}.iam.gserviceaccount.com`
+    ),
+    queues,
+    secret_prefix: `${id}-`,
+    state: { ...previewEnvironmentState, stage: id },
+    image_repository: previewEnvironmentImageRepository,
+    labels: {
+      [previewEnvironmentLabels.environment]: id,
+      [previewEnvironmentLabels.repository]: String(scope.repositoryId),
+      [previewEnvironmentLabels.pr]: String(scope.prNumber),
+    },
+  };
+};
+
+/**
+ * The immutable version of a PR's environment at one head. It depends on the
+ * environment and the SHA only, never on flows, labels or the head ref.
+ * @param {string} environmentId
+ * @param {string} headSha
+ */
+export const previewEnvironmentVersion = (environmentId, headSha) => {
+  requireMatch(environmentIdPattern, environmentId, "environment ID");
+  requireMatch(shaPattern, headSha, "head SHA");
+  return {
+    head_sha: headSha,
+    image_tag: `${environmentId}-${headSha}`,
+    revision_tag: `c-${headSha.slice(0, 16)}`,
+  };
+};
+
+/**
+ * What follows the PR's live head ref rather than its number. The preview
+ * branch lease and the Vercel Git branch are the head ref itself; the Neon
+ * integration owns `preview/<head ref>` and creates and deletes it.
+ * @param {string} headRef
+ */
+export const previewEnvironmentBranch = (headRef) => {
+  if (
+    typeof headRef !== "string" ||
+    headRef.length === 0 ||
+    headRef.length > 255 ||
+    headRef === "main" ||
+    headRef === "e2e/nightly" ||
+    headRef.startsWith("refs/")
+  ) {
+    throw new PreviewEnvironmentError("Invalid head ref.");
+  }
+  return {
+    head_ref: headRef,
+    lease_branch: headRef,
+    vercel_git_branch: headRef,
+    neon_branch_name: `preview/${headRef}`,
+    backend_branch_tag: previewBackendBranchTag(headRef),
+  };
+};
+
+/**
+ * The environment a validated preview request asks for. Derive it from a
+ * request the trusted resolver read from the live PR, never from one a caller
+ * supplies.
+ * @param {{ repository_id: string | number, pr_number: string | number, head_sha: string, head_ref: string }} request
+ */
+export const desiredPreviewEnvironment = (request) => {
+  const resources = previewEnvironmentResources({
+    repositoryId: request.repository_id,
+    prNumber: request.pr_number,
+  });
+  return {
+    schema: previewEnvironmentSchema,
+    environment_id: resources.environment_id,
+    resources,
+    version: previewEnvironmentVersion(
+      resources.environment_id,
+      request.head_sha
+    ),
+    branch: previewEnvironmentBranch(request.head_ref),
+  };
+};

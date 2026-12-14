@@ -10,6 +10,10 @@
 // emits a validated request only for the exact requested head. It reads the
 // PR again before emitting, so a request reflects live demand.
 //
+// `resolve` also derives the PR's environment identity from the shared
+// `packages/workspace-cloud-run/src/preview-environment.mjs`, so its workflow
+// checks out that directory from main as well.
+//
 // Neither command reads PR code, holds secrets or writes to a provider.
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -100,6 +104,9 @@ export const describePreviewRequest = (pr, env, { eventAction, eventLabel } = {}
   }
   if (!shaPattern.test(pr.head.sha) || !validHeadRef(pr.head.ref)) {
     return { ok: false, reason: "pr-unreadable" };
+  }
+  if (["main", "e2e/nightly"].includes(pr.head.ref)) {
+    return { ok: false, reason: "reserved-branch" };
   }
   const flows = parsePrBodyE2EFlows(pr.body ?? "");
   if (!flows.ok) return { ok: false, reason: "invalid-flows" };
@@ -245,10 +252,14 @@ export const requireTrustedContext = (env) => {
   }
 };
 
-const resolveOnce = (env) => {
+const describeLivePr = (env) => {
   const pr = fetchPr(env, env.PR_NUMBER);
   if (!pr) return { ok: false, reason: "pr-unreadable" };
-  const described = describePreviewRequest(pr, env);
+  return describePreviewRequest(pr, env);
+};
+
+const resolveOnce = (env) => {
+  const described = describeLivePr(env);
   if (!described.ok) return described;
   if (described.request.head_sha !== env.HEAD_SHA) {
     return { ok: false, reason: "head-moved" };
@@ -258,13 +269,8 @@ const resolveOnce = (env) => {
 
 const unreadableReasons = new Set(["pr-unreadable", "labels-unreadable"]);
 
-/**
- * Resolves the request from live reads until two consecutive reads agree, so
- * an edit landing during resolution never emits a request the PR no longer
- * makes.
- */
-export const resolvePreviewRequest = (env, read = resolveOnce) => {
-  requireTrustedContext(env);
+/** Reads until two consecutive reads agree, or reports `pr-changing`. */
+const readStable = (env, read) => {
   let previous = read(env);
   for (let attempt = 1; attempt < maxResolveReads; attempt += 1) {
     const current = read(env);
@@ -274,8 +280,51 @@ export const resolvePreviewRequest = (env, read = resolveOnce) => {
   return { ok: false, reason: "pr-changing" };
 };
 
-const runResolve = (env) => {
-  const result = resolvePreviewRequest(env);
+/**
+ * Resolves the request from live reads until two consecutive reads agree, so
+ * an edit landing during resolution never emits a request the PR no longer
+ * makes.
+ */
+export const resolvePreviewRequest = (env, read = resolveOnce) => {
+  requireTrustedContext(env);
+  return readStable(env, read);
+};
+
+/**
+ * Rereads what the live PR asks for now, for a later stage to check a request
+ * it was approved for before it acts. The result is the live description,
+ * whatever head it names: pass it with the approved request to
+ * `planPreviewEnvironment`, which compares them. It takes nothing from the
+ * request but its PR number.
+ */
+export const revalidatePreviewRequest = (
+  env,
+  requested,
+  read = describeLivePr
+) => {
+  const prNumber = String(requested?.pr_number ?? "");
+  if (!prNumberPattern.test(prNumber)) {
+    return { ok: false, reason: "pr-unreadable" };
+  }
+  return readStable({ ...env, PR_NUMBER: prNumber }, read);
+};
+
+const environmentModule = new URL(
+  "../../../packages/workspace-cloud-run/src/preview-environment.mjs",
+  import.meta.url
+);
+
+/** Adds the PR's environment identity to an accepted request. */
+export const withPreviewEnvironment = async (request) => {
+  const { desiredPreviewEnvironment } = await import(environmentModule.href);
+  return { ...request, environment: desiredPreviewEnvironment(request) };
+};
+
+const runResolve = async (env) => {
+  const resolved = resolvePreviewRequest(env);
+  const result = resolved.ok
+    ? { ok: true, request: await withPreviewEnvironment(resolved.request) }
+    : resolved;
   if (!result.ok) {
     appendOutput(env, { accepted: "false", reason: result.reason });
     appendSummary(
@@ -296,6 +345,8 @@ const runResolve = (env) => {
     request: JSON.stringify(request),
     request_id: request.request_id,
     environment_key: request.environment_key,
+    environment_id: request.environment.environment_id,
+    image_tag: request.environment.version.image_tag,
     pr_number: String(request.pr_number),
     head_sha: request.head_sha,
     flows: request.flows,
@@ -314,7 +365,7 @@ if (
   try {
     const command = process.argv[2];
     if (command === "dispatch") runDispatch(process.env);
-    else if (command === "resolve") runResolve(process.env);
+    else if (command === "resolve") await runResolve(process.env);
     else throw new PreviewRequestError("Unknown preview request command.");
   } catch (error) {
     console.error(
