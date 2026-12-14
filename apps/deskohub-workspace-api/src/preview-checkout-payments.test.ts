@@ -7,17 +7,29 @@ import {
   DotyposReservationIdSchema,
 } from "@deskohub/dotypos";
 import {
-  EmailConfigTag,
+  type EmailConfigTag,
   type EmailMessage,
   type EmailSendResult,
   EmailServiceTag,
   isConsoleEmailDeliveryId,
 } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
+import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
-import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
+import {
+  makeRecordingWorkspaceDatabase,
+  makeTestDatabaseClient,
+} from "@deskohub/workspace-backend/db/recording-database.test-utils";
+import { orders, passPurchases } from "@deskohub/workspace-backend/db/schema";
+import { CustomerAccountSections } from "@deskohub/workspace-backend/features/account/backend/customer-account-sections";
 import { CustomerEmailLocaleService } from "@deskohub/workspace-backend/features/account/backend/customer-email-locale.service";
+import { passPurchaseAccountingSnapshotSchema } from "@deskohub/workspace-backend/features/accounting/accounting-document-snapshot-schema";
+import { AccountingDocumentSnapshots } from "@deskohub/workspace-backend/features/accounting/accounting-document-snapshots";
 import { AccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
+import { InvoiceEmailDeliveryService } from "@deskohub/workspace-backend/features/accounting/backend/invoice-email-delivery.service";
+import { InvoiceRepository } from "@deskohub/workspace-backend/features/accounting/invoice.repository";
+import { InvoiceEmailDeliveryRepository } from "@deskohub/workspace-backend/features/accounting/invoice-email-delivery.repository";
+import { workspaceAccountingSupplier } from "@deskohub/workspace-backend/features/accounting/reservation-accounting-snapshot";
 import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
 import { WorkspaceCheckoutNetworkDetailsService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/network-details.service";
 import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
@@ -41,6 +53,7 @@ import {
 } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
 import { enqueueCollectedHoldCleanup } from "@deskohub/workspace-backend/features/checkout/prepare-pay-state-runtime";
 import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
+import { makePassPurchaseFulfillment } from "@deskohub/workspace-backend/features/passes/backend/pass-purchase-fulfillment";
 import { exchangeCapability } from "@deskohub/workspace-backend/features/reservation/backend/exchange-capability";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import type { WorkspaceReservationDetails } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.service";
@@ -65,13 +78,17 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { customerAccountIdSchema } from "@deskohub/workspace-domain/features/account/customer-account";
 import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
+import { discountQuoteCodec } from "@deskohub/workspace-domain/features/discounts/contracts";
 import { InviteeEmail } from "@deskohub/workspace-domain/features/office/office-people";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
+import { unlimitedAccessTokenQueryParam } from "@deskohub/workspace-domain/features/passes/unlimited-access";
 import {
   reservationIdForOrder,
   workspaceReservationIdSchema,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { reservationInviteeIdSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
+import { moneyCodec } from "@deskohub/workspace-domain/shared/money/money";
+import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { sandboxServiceAccount } from "@deskohub/workspace-infrastructure/src/config/stack-config.test-utils";
 import {
   type PreviewTarget,
@@ -81,8 +98,9 @@ import {
   previewWorkerTag,
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
 import { CapabilityExchange } from "@deskohub/workspace-rpc";
-import { ConfigProvider, Effect, Exit, Layer, Schema } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+import type { SqlConnection } from "effect/sql";
 import { ReservationHoldCleanupLive } from "./reservation-hold-cleanup-routes";
 
 // The manual sandbox preview's API, as the backend preview workflow deploys
@@ -799,17 +817,19 @@ const invitee = {
 };
 
 /**
- * Sends the paid reservation emails and the invitation through a role's
- * template configuration, with the real templates and the role's real email
+ * Runs `send` on a role's template configuration with the role's real email
  * delivery, recording what each send carried and how it was delivered.
  */
-const sendReservationLinks = async (environment: Record<string, string>) => {
+const deliverOn = async <E>(
+  environment: Record<string, string>,
+  send: Effect.Effect<unknown, E, EmailServiceTag | EmailConfigTag>
+) => {
   const sent: { message: EmailMessage; result: EmailSendResult }[] = [];
   // Synchronous path builders start a separate Effect runtime. Its default
   // provider may already have captured the environment in an earlier test.
   const defaults = Effect.runSync(ConfigProvider.ConfigProvider);
-  const workerConfig = ConfigProvider.fromUnknown(environment);
-  const lookup = spyOn(defaults, "load").mockImplementation(workerConfig.load);
+  const roleConfig = ConfigProvider.fromUnknown(environment);
+  const lookup = spyOn(defaults, "load").mockImplementation(roleConfig.load);
   const exit = await Effect.gen(function* () {
     const email = yield* EmailServiceTag;
     const recording = EmailServiceTag.of({
@@ -823,11 +843,29 @@ const sendReservationLinks = async (environment: Record<string, string>) => {
             )
           ),
     });
-    const delivery = Layer.mergeAll(
-      Layer.succeed(EmailServiceTag, recording),
-      Layer.succeed(EmailConfigTag, yield* EmailConfigTag)
-    );
-    yield* Effect.gen(function* () {
+    yield* send.pipe(Effect.provideService(EmailServiceTag, recording));
+  })
+    .pipe(
+      Effect.provide(
+        WorkspaceEmailLayer.pipe(
+          Layer.provideMerge(WorkspaceServerAnalyticsLayer),
+          Layer.provideMerge(ConfigProvider.layer(roleConfig))
+        )
+      ),
+      Effect.runPromiseExit
+    )
+    .finally(() => lookup.mockRestore());
+  return { exit, sent };
+};
+
+/**
+ * Sends the paid reservation emails and the invitation through a role's
+ * template configuration, with the real templates.
+ */
+const sendReservationLinks = (environment: Record<string, string>) =>
+  deliverOn(
+    environment,
+    Effect.gen(function* () {
       const emails = yield* WorkspaceReservationEmailService;
       yield* emails.sendPaidReservationEmails({
         author: null,
@@ -835,7 +873,8 @@ const sendReservationLinks = async (environment: Record<string, string>) => {
         customerEmailLocale: "en-US",
       });
       const invitations = yield* ReservationInvitations;
-      yield* recording.send(
+      const mailer = yield* EmailServiceTag;
+      yield* mailer.send(
         yield* invitations.renderNotice({
           reservation: paidReservation,
           invitee,
@@ -849,7 +888,6 @@ const sendReservationLinks = async (environment: Record<string, string>) => {
           Layer.provideMerge(ReservationInvitations.Default),
           Layer.provideMerge(
             Layer.mergeAll(
-              delivery,
               WorkspaceCheckoutNetworkDetailsService.Default,
               Layer.mock(CustomerEmailLocaleService, {
                 byDotyposCustomer: () => Effect.succeed({ kind: "guest" }),
@@ -862,22 +900,15 @@ const sendReservationLinks = async (environment: Record<string, string>) => {
           )
         )
       )
-    );
-  })
-    .pipe(
-      Effect.provide(
-        WorkspaceEmailLayer.pipe(
-          Layer.provideMerge(WorkspaceServerAnalyticsLayer),
-          Layer.provideMerge(
-            ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
-          )
-        )
-      ),
-      Effect.runPromiseExit
     )
-    .finally(() => lookup.mockRestore());
-  return { exit, sent };
-};
+  );
+
+/** The query parameter that carries each capability kind's token. */
+const capabilityTokenParams = [
+  ["accessToken", "reservation-access"],
+  ["invitationToken", "invitation"],
+  [unlimitedAccessTokenQueryParam, "unlimited-pass"],
+] as const;
 
 /** Every capability link a message carries, as the API's exchange takes it. */
 const capabilityLinks = (message: EmailMessage) =>
@@ -885,22 +916,12 @@ const capabilityLinks = (message: EmailMessage) =>
     .map((href) => new URL(href.replaceAll("&amp;", "&")))
     .flatMap((url) => {
       const [, locale, , , orderId] = url.pathname.split("/");
-      const access = url.searchParams.get("accessToken");
-      const invitation = url.searchParams.get("invitationToken");
-      const token = access ?? invitation;
-      return token
-        ? [
-            {
-              url,
-              exchange: {
-                kind: access ? "reservation-access" : "invitation",
-                token,
-                locale,
-                orderId,
-              },
-            },
-          ]
-        : [];
+      return capabilityTokenParams.flatMap(([param, kind]) => {
+        const token = url.searchParams.get(param);
+        return token
+          ? [{ url, exchange: { kind, token, locale, orderId } }]
+          : [];
+      });
     });
 
 /** Exchanges a link's token on a role's configuration, as the API RPC does. */
@@ -986,6 +1007,242 @@ test.each(["tasks-worker", "scheduler-worker"] as const)(
     // The links are built before delivery, so nothing reaches Console.
     const { exit, sent } = await sendReservationLinks(worker);
     expect(exit._tag).toBe("Failure");
+    expect(sent).toEqual([]);
+  }
+);
+
+// The manual preview's synthetic Unlimited pass, bought for the buyer
+// themselves, paid and with its days confirmed: the scheduler's pass-purchase
+// reconciliation retries its fulfillment until the confirmation goes out.
+const unlimitedOrderId = orderIdSchema.make(
+  "01a24fb1-f37f-75c0-a1e4-8189ed2a94cc"
+);
+const unlimitedBuyer = customerAccountIdSchema.make("synthetic-pass-buyer");
+const unlimitedAttemptId = paymentAttemptIdSchema.make(
+  "01a24fb1-f37f-75c0-a1e4-8189ed2a94cd"
+);
+const unlimitedPaidAt = Temporal.Instant.from("2099-05-30T12:00:00Z");
+const unlimitedSubtotal = Schema.decodeSync(moneyCodec)({
+  value: 350000,
+  exponent: 2,
+  currency: "CZK",
+});
+const unlimitedQuote = {
+  product: { kind: "unlimited", tier: "open-space" },
+  discountableSubtotal: unlimitedSubtotal,
+  discounts: [],
+  totalDiscount: { ...unlimitedSubtotal, value: 0 },
+  discountedSubtotal: unlimitedSubtotal,
+} as const;
+const unlimitedPurchase: typeof passPurchases.$inferSelect = {
+  id: unlimitedOrderId,
+  product: "unlimited",
+  tier: "open-space",
+  buyerAccountId: unlimitedBuyer,
+  holderAccountId: unlimitedBuyer,
+  entryCount: null,
+  unlimitedCoffee: false,
+  unlimitedMonitorOption: null,
+  holdsExpireAt: null,
+  status: "active",
+  validFrom: plainDateStringSchema.make("2099-06-01"),
+  validUntil: plainDateStringSchema.make("2099-06-30"),
+  accessEndsOn: null,
+  buyerConfirmationDeliveredAt: null,
+  quote: unlimitedQuote,
+  locale: "en-US",
+  createdAt: unlimitedPaidAt,
+  giftIssuedAt: null,
+  giftClaimedAt: null,
+  holderVersion: 0,
+  renewsPassId: null,
+  autoRenew: false,
+};
+const unlimitedOrder: typeof orders.$inferSelect = {
+  id: unlimitedOrderId,
+  kind: "pass-purchase",
+  correlationId:
+    "01a24fb1-f37f-75c0-a1e4-8189ed2a94ce" as (typeof orders.$inferSelect)["correlationId"],
+  dotyposCustomerId: DotyposCustomerIdSchema.make("synthetic-pass-customer"),
+  paymentState: "paid",
+  fulfillmentState: "not_started",
+  activePaymentAttemptId: unlimitedAttemptId,
+  paidAt: unlimitedPaidAt,
+  fulfilledAt: null,
+  fulfillmentFailedAt: null,
+  fulfillmentFailureCode: null,
+  createdAt: unlimitedPaidAt,
+  updatedAt: unlimitedPaidAt,
+};
+const unlimitedSnapshot = Schema.decodeSync(
+  passPurchaseAccountingSnapshotSchema
+)({
+  orderId: unlimitedOrderId,
+  dotyposCustomerId: unlimitedOrder.dotyposCustomerId,
+  locale: "en-US",
+  supplier: workspaceAccountingSupplier,
+  buyer: { kind: "person", legalName: "Synthetic Buyer" },
+  billing: { purpose: "personal", invoice: "none" },
+  delivery: { email: testEmailAddress("preview-pass-buyer") },
+  product: { kind: "unlimited", tier: "open-space" },
+  serviceDate: "2099-06-01",
+  quote: Schema.encodeSync(discountQuoteCodec)(unlimitedQuote),
+});
+
+/**
+ * A table row as Postgres returns it to Drizzle's array-mode reads: each
+ * column's driver value, in the table's column order.
+ */
+const rowValues = <T extends typeof orders | typeof passPurchases>(
+  table: T,
+  row: T["$inferSelect"]
+) =>
+  Object.entries(table).flatMap(([key, column]) =>
+    typeof column === "object" &&
+    column !== null &&
+    "mapToDriverValue" in column
+      ? [
+          row[key as keyof typeof row] == null
+            ? null
+            : column.mapToDriverValue(row[key as keyof typeof row]),
+        ]
+      : []
+  );
+
+/**
+ * The real Drizzle client over a connection that answers each of the pass
+ * fulfillment's reads with the synthetic purchase. Writes answer nothing.
+ */
+const unlimitedPurchaseDatabase = Effect.gen(function* () {
+  const answer = (text: string): (readonly unknown[])[] => {
+    if (/from "orders" inner join "pass_purchases"/.test(text))
+      return [
+        [
+          ...rowValues(orders, unlimitedOrder),
+          ...rowValues(passPurchases, unlimitedPurchase),
+        ],
+      ];
+    if (/^select .* from "pass_purchases"/.test(text))
+      return [rowValues(passPurchases, unlimitedPurchase)];
+    if (/from "auth"\."user"/.test(text))
+      return [[testEmailAddress("preview-pass-buyer")]];
+    return [];
+  };
+  const run = (text: string) => Effect.sync(() => answer(text));
+  const connection: SqlConnection.Connection = {
+    execute: run,
+    executeUnprepared: run,
+    executeValues: run,
+    executeValuesUnprepared: run,
+    executeRaw: (text) =>
+      Effect.map(run(text), (rows) => ({
+        command: "",
+        rowCount: rows.length,
+        oid: 0,
+        rows,
+        fields: [],
+      })),
+    executeStream: () => Stream.die(new Error("No streams")),
+  };
+  const db = yield* makeTestDatabaseClient(Effect.succeed(connection));
+  return WorkspaceDatabase.make(db);
+});
+
+/**
+ * Retries the synthetic purchase's fulfillment as the reconciliation does,
+ * through the real pass fulfillment and confirmation template, with the
+ * role's template configuration and real email delivery.
+ */
+const fulfillUnlimitedPurchase = async (environment: Record<string, string>) =>
+  deliverOn(
+    environment,
+    Effect.flatMap(makePassPurchaseFulfillment, (fulfill) =>
+      fulfill(unlimitedOrderId)
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.effect(WorkspaceDatabase, unlimitedPurchaseDatabase),
+          Layer.succeed(
+            WorkspaceDatabaseAdvisoryLock,
+            WorkspaceDatabaseAdvisoryLock.of({
+              withTransactionPermit: (effect) => effect,
+              withLock: (_key, effect) => effect,
+              withLocks: (_keys, effect) => effect,
+            })
+          ),
+          Layer.mock(CustomerAccountSections, {}),
+          Layer.mock(AccountingDocumentSnapshots, {
+            findPassPurchase: () => Effect.succeed(unlimitedSnapshot),
+          }),
+          // No invoice was requested.
+          Layer.mock(InvoiceRepository, {
+            issueEntryPack: () => Effect.succeed(null),
+          }),
+          Layer.mock(InvoiceEmailDeliveryService, {}),
+          Layer.mock(InvoiceEmailDeliveryRepository, {})
+        )
+      )
+    )
+  );
+
+test.each(["tasks-worker", "scheduler-worker"] as const)(
+  "the manual preview %s signs the Unlimited pass purchase link the API opens, delivered only to Console",
+  async (role) => {
+    const worker = resolvedEnvironment(role, paymentTarget);
+    const api = resolvedEnvironment("api", paymentTarget);
+    expect(worker.RESERVATION_ACCESS_TOKEN_SECRET).toBe(
+      api.RESERVATION_ACCESS_TOKEN_SECRET
+    );
+    expect(Object.keys(worker)).not.toContain("EMAIL_API_KEY");
+    const { exit, sent } = await fulfillUnlimitedPurchase(worker);
+    assert(Exit.isSuccess(exit), "Expected the worker to fulfill the pass");
+    expect(sent.map(({ message }) => message.to)).toEqual([
+      { email: testEmailAddress("preview-pass-buyer") },
+    ]);
+    expect(
+      sent.every(({ result }) => isConsoleEmailDeliveryId(result.id))
+    ).toBe(true);
+    const links = sent.flatMap(({ message }) => capabilityLinks(message));
+    expect(
+      links.map(({ url, exchange }) => [
+        url.origin,
+        url.pathname,
+        exchange.kind,
+      ])
+    ).toEqual([
+      [
+        publicOrigin,
+        `/en-US/reservation/access/${unlimitedOrderId}`,
+        "unlimited-pass",
+      ],
+    ]);
+    for (const { exchange } of links) {
+      const opened = await exchangeOn(api, exchange);
+      expect(opened._tag).toBe("Success");
+      const rotated = await exchangeOn(
+        resolvedEnvironment("api", {
+          ...paymentTarget,
+          capabilitySigningVersion: "44",
+        }),
+        exchange
+      );
+      expect(rotated._tag).toBe("Failure");
+    }
+  }
+);
+
+test.each(["tasks-worker", "scheduler-worker"] as const)(
+  "the manual preview %s without the payment queue opt-in sends no Unlimited pass purchase link",
+  async (role) => {
+    const { paymentQueues: _optIn, ...withoutQueues } = paymentTarget;
+    const { exit, sent } = await fulfillUnlimitedPurchase(
+      resolvedEnvironment(role, withoutQueues)
+    );
+    // The link is signed before delivery, so nothing reaches Console.
+    expect(exit).toMatchObject({
+      _tag: "Failure",
+      cause: { reasons: [{ error: { _tag: "ReservationAccessTokenError" } }] },
+    });
     expect(sent).toEqual([]);
   }
 );
