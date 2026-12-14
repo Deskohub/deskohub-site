@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { desiredPreviewEnvironment, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import {
   describePreviewRequest,
@@ -230,6 +230,10 @@ const notInventoried = [
   { component: "image", reason: "not-inventoried" },
   { component: "builds", reason: "not-inventoried" },
   ...roles.map((component) => ({ component, reason: "not-inventoried" })),
+  ...Object.keys(previewEnvironmentQueueTopics).map((topic) => ({
+    component: `queue:${topic}`,
+    reason: "not-inventoried",
+  })),
 ];
 
 const unknownOf = (result, component) =>
@@ -302,9 +306,11 @@ describe("verified integrations", () => {
       observed.image,
       observed.builds,
       ...Object.values(observed.services),
+      ...Object.values(observed.queues),
     ];
     assert.ok(entries.every((entry) => entry.state !== "absent"));
     assert.deepEqual(Object.keys(observed.services), roles);
+    assert.deepEqual(Object.keys(observed.queues), Object.keys(previewEnvironmentQueueTopics));
   });
 });
 
@@ -705,7 +711,7 @@ describe("live demand and concurrent PRs", () => {
 });
 
 describe("sandbox inventory after integration verification", () => {
-  const setup = (sandboxResponse) => {
+  const setup = (sandboxResponse, approved = true) => {
     const world = emptyWorld();
     openPr(world, 1, sha("a"));
     const approval = integrationReady(world, 1, sha("a"));
@@ -715,7 +721,7 @@ describe("sandbox inventory after integration verification", () => {
     const integrations = providers(world, calls);
     const sandboxAccessToken = "synthetic-sandbox-only";
     const inventory = previewProviderInventory({
-      approvals: [approval],
+      approvals: approved ? [approval] : [],
       credentials,
       sandboxAccessToken,
       request: async (input, options) => {
@@ -735,6 +741,20 @@ describe("sandbox inventory after integration verification", () => {
     });
     return { world, requested, calls, sandbox, inventory, sandboxAccessToken };
   };
+
+  test("a sandbox credential cannot replace approval for the current PR", async () => {
+    const { world, requested, calls, sandbox, inventory } = setup(undefined, false);
+    const plan = await reconcile(world, requested, inventory);
+    assert.equal(plan.action, "refuse");
+    assert.equal(unknownOf(plan, "frontend"), "no-approval");
+    assert.deepEqual(calls, []);
+    assert.deepEqual(sandbox, []);
+    const observed = await inventory.observe(requested.environment);
+    for (const topic of Object.keys(previewEnvironmentQueueTopics)) {
+      assert.deepEqual(observed.queues[topic], { state: "unknown", reason: "not-inventoried" });
+    }
+    assert.deepEqual(sandbox, []);
+  });
 
   test("does not read the sandbox after a failed integration or withdrawn demand", async () => {
     for (const change of ["frontend", "database", "withdraw"]) {
@@ -761,16 +781,26 @@ describe("sandbox inventory after integration verification", () => {
   });
 
   test("confirmed missing resources still cannot authorize a duplicate build", async () => {
-    const { world, requested, inventory } = setup((url) =>
-      Response.json(
-        url.host === "run.googleapis.com"
-          ? { error: { code: 404, status: "NOT_FOUND" } }
-          : { errors: [{ code: "MANIFEST_UNKNOWN" }] },
+    const { world, requested, inventory } = setup((url) => {
+      if (url.host === "storage.googleapis.com") {
+        const bucket = "deskohub-workspace-sandbox-preview-environments-state";
+        if (url.pathname === `/storage/v1/b/${bucket}/o` && url.searchParams.has("prefix")) {
+          return Response.json({});
+        }
+        return Response.json({ error: { code: 404, errors: [{ reason: "notFound" }] } }, { status: 404 });
+      }
+      return Response.json(
+        url.host === "europe-west1-docker.pkg.dev"
+          ? { errors: [{ code: "MANIFEST_UNKNOWN" }] }
+          : { error: { code: 404, status: "NOT_FOUND" } },
         { status: 404 }
-      )
-    );
+      );
+    });
     const observed = await inventory.observe(requested.environment);
     assert.deepEqual(observed.image, { state: "absent" });
+    for (const topic of Object.keys(previewEnvironmentQueueTopics)) {
+      assert.deepEqual(observed.queues[topic], { state: "absent" });
+    }
     for (const role of roles) {
       assert.deepEqual(observed.services[role], { state: "absent" });
     }
@@ -785,7 +815,8 @@ describe("sandbox inventory after integration verification", () => {
     assert.equal(plan.action, "refuse");
     assert.equal(plan.reason, "evidence-unknown");
     assert.equal(unknownOf(plan, "builds"), "not-inventoried");
-    for (const component of ["image", ...roles]) {
+    const queues = Object.keys(previewEnvironmentQueueTopics).map((topic) => `queue:${topic}`);
+    for (const component of ["image", ...roles, ...queues]) {
       assert.ok(unknownOf(plan, component));
       assert.notEqual(unknownOf(plan, component), "not-inventoried");
     }

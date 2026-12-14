@@ -18,8 +18,18 @@ type Service = {
   database_branch_id: string;
   branch_tag: string;
 };
+type Queue = {
+  name: string;
+  environment_id: string;
+  owned: boolean;
+  target_safe: boolean;
+  grants_safe: boolean;
+  running: boolean;
+  pending: boolean;
+};
 type World = {
   services: Map<string, Service | "unknown">;
+  queues: Map<string, Queue | "unknown">;
   images: Map<
     string,
     { tag: string; digest: string; labels: Record<string, string> }
@@ -48,6 +58,7 @@ const roles = ["api", "tasks-worker", "scheduler-worker"] as const;
 
 const emptyWorld = (): World => ({
   services: new Map(),
+  queues: new Map(),
   images: new Map(),
   deployments: new Map(),
   databases: new Map(),
@@ -109,6 +120,12 @@ const worldInventory = (world: World) => ({
           read(desired.resources.services[role], world.services),
         ])
       ),
+      queues: Object.fromEntries(
+        Object.entries(desired.resources.queues).map(([topic, name]) => [
+          topic,
+          read(name, world.queues),
+        ])
+      ),
     };
   },
 });
@@ -162,7 +179,24 @@ const environmentReady = (
       branch_tag: desired.branch.backend_branch_tag,
     });
   }
+  queuesReady(world, pr);
   return desired;
+};
+
+/** Records a PR's own queues, running, safe and empty. */
+const queuesReady = (world: World, pr: number) => {
+  const desired = desiredPreviewEnvironment(liveRequest(pr, sha("a")));
+  for (const name of Object.values(desired.resources.queues)) {
+    world.queues.set(name, {
+      name,
+      environment_id: desired.environment_id,
+      owned: true,
+      target_safe: true,
+      grants_safe: true,
+      running: true,
+      pending: false,
+    });
+  }
 };
 
 type Observation = ReturnType<ReturnType<typeof worldInventory>["observe"]>;
@@ -179,6 +213,35 @@ const plan = (
     live,
     inventory: worldInventory(world),
   });
+
+const queueTopics = Object.keys(
+  desiredPreviewEnvironment(liveRequest(1, sha("a"))).resources.queues
+);
+const queueComponents = queueTopics.map((topic) => `queue:${topic}`);
+
+const queue = (world: World, pr: number, topic: string) => {
+  const queues: Record<string, string> = desiredPreviewEnvironment(
+    liveRequest(pr, sha("a"))
+  ).resources.queues;
+  const value = world.queues.get(queues[topic] ?? "");
+  if (!value || value === "unknown") throw new Error("no queue");
+  return value;
+};
+
+/** Plans PR 1 at `a` with one change to what the inventory returns. */
+const planObserved = (
+  world: World,
+  corrupt: (observed: Observation, world: World) => unknown
+) => {
+  const inventory = worldInventory(world);
+  return planPreviewEnvironment({
+    requested: requested(1, sha("a")),
+    live: { ok: true, request: liveRequest(1, sha("a")) },
+    inventory: {
+      observe: (desired) => corrupt(inventory.observe(desired), world),
+    },
+  });
+};
 
 const service = (world: World, pr: number, role: (typeof roles)[number]) => {
   const name = desiredPreviewEnvironment(liveRequest(pr, sha("a"))).resources
@@ -316,6 +379,13 @@ describe("inventory evidence", () => {
     expect(await plan(world, 1, sha("a"))).toMatchObject({
       action: "provision",
       build_image: true,
+      stale: [
+        ...roles.map((component) => ({ component, reason: "absent" })),
+        ...queueComponents.map((component) => ({
+          component,
+          reason: "absent",
+        })),
+      ],
     });
   });
 
@@ -618,7 +688,359 @@ describe("concurrent PRs", () => {
     expect(await plan(world, 3, sha("a"))).toMatchObject({
       action: "provision",
       build_image: true,
-      stale: roles.map((component) => ({ component, reason: "absent" })),
+      stale: [
+        ...roles.map((component) => ({ component, reason: "absent" })),
+        ...queueComponents.map((component) => ({
+          component,
+          reason: "absent",
+        })),
+      ],
     });
   });
 });
+
+describe("queue evidence", () => {
+  test("reuses an exact environment while its own queues hold tasks", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    for (const topic of queueTopics) queue(world, 1, topic).pending = true;
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "reuse",
+      reason: "ready",
+    });
+  });
+
+  test("waits for its own queues to drain before any change", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    queue(world, 1, "workspace-paid-fulfillment").pending = true;
+    service(world, 1, "api").ready = false;
+    const result = await plan(world, 1, sha("a"));
+    expect(result).toMatchObject({
+      action: "wait",
+      reason: "queue-draining",
+      requires_approval: false,
+      pending: ["queue:workspace-paid-fulfillment"],
+    });
+    expect(result).not.toHaveProperty("desired");
+    queue(world, 1, "workspace-paid-fulfillment").pending = false;
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "provision",
+      stale: [{ component: "api", reason: "not-ready" }],
+    });
+  });
+
+  test("provisions an explicitly absent queue and never reuses without it", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    const name = desiredPreviewEnvironment(liveRequest(1, sha("a"))).resources
+      .queues["workspace-late-payment-recovery"];
+    world.queues.delete(name);
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "provision",
+      requires_approval: true,
+      build_image: false,
+      stale: [
+        {
+          component: "queue:workspace-late-payment-recovery",
+          reason: "absent",
+        },
+      ],
+    });
+  });
+
+  test("mixed partial presence waits while a present queue holds tasks", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    const names = desiredPreviewEnvironment(liveRequest(1, sha("a"))).resources
+      .queues;
+    world.queues.delete(names["workspace-cache-invalidation"]);
+    world.queues.delete(names["workspace-reservation-hold-cleanup"]);
+    queue(world, 1, "workspace-email-automation-unit").pending = true;
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "wait",
+      reason: "queue-draining",
+      pending: ["queue:workspace-email-automation-unit"],
+    });
+    queue(world, 1, "workspace-email-automation-unit").pending = false;
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "provision",
+      stale: [
+        { component: "queue:workspace-cache-invalidation", reason: "absent" },
+        {
+          component: "queue:workspace-reservation-hold-cleanup",
+          reason: "absent",
+        },
+      ],
+    });
+  });
+
+  test("an unknown queue refuses even when another is absent", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    const names = desiredPreviewEnvironment(liveRequest(1, sha("a"))).resources
+      .queues;
+    world.queues.delete(names["workspace-cache-invalidation"]);
+    world.queues.set(names["workspace-paid-fulfillment"], "unknown");
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "refuse",
+      reason: "evidence-unknown",
+      unknown: [
+        { component: "queue:workspace-paid-fulfillment", reason: "provider" },
+      ],
+    });
+  });
+
+  test.each([
+    [
+      "no queue map",
+      (observed: Observation) => ({ ...observed, queues: undefined }),
+      [{ component: "queues", reason: "missing" }],
+    ],
+    [
+      "a queue map as an array",
+      (observed: Observation) => ({
+        ...observed,
+        queues: Object.values(observed.queues),
+      }),
+      [{ component: "queues", reason: "missing" }],
+    ],
+    [
+      "a missing topic",
+      (observed: Observation) => {
+        const { "workspace-paid-fulfillment": _, ...queues } = observed.queues;
+        return { ...observed, queues };
+      },
+      [{ component: "queue:workspace-paid-fulfillment", reason: "missing" }],
+    ],
+    [
+      "an extra topic",
+      (observed: Observation) => ({
+        ...observed,
+        queues: { ...observed.queues, "foreign-topic-secret": absent },
+      }),
+      [{ component: "queues", reason: "unexpected-topic" }],
+    ],
+    [
+      "a queue with an extra field",
+      (observed: Observation, world: World) =>
+        withQueue(world, observed, { extra: 1 }),
+      [{ component: "queue:workspace-paid-fulfillment", reason: "malformed" }],
+    ],
+    [
+      "a queue with a field missing",
+      (observed: Observation, world: World) =>
+        withQueue(world, observed, { pending: undefined }),
+      [{ component: "queue:workspace-paid-fulfillment", reason: "malformed" }],
+    ],
+    [
+      "a queue whose pending flag is a string",
+      (observed: Observation, world: World) =>
+        withQueue(world, observed, { pending: "false" }),
+      [{ component: "queue:workspace-paid-fulfillment", reason: "malformed" }],
+    ],
+    [
+      "a queue name as a full resource path",
+      (observed: Observation, world: World) =>
+        withQueue(world, observed, {
+          name: "projects/p/locations/l/queues/wp-a272a6-1-paid-fulfillment",
+        }),
+      [{ component: "queue:workspace-paid-fulfillment", reason: "malformed" }],
+    ],
+    [
+      "an absent queue carrying a value",
+      (observed: Observation) => ({
+        ...observed,
+        queues: {
+          ...observed.queues,
+          "workspace-paid-fulfillment": { state: "absent", value: {} },
+        },
+      }),
+      [{ component: "queue:workspace-paid-fulfillment", reason: "malformed" }],
+    ],
+  ])("treats %s as unknown", async (_name, corrupt, unknown) => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    const result = await planObserved(world, corrupt);
+    expect(result).toMatchObject({
+      action: "refuse",
+      reason: "evidence-unknown",
+      requires_approval: false,
+    });
+    expect(result.unknown).toEqual(unknown);
+    expect(JSON.stringify(result)).not.toContain("foreign-topic-secret");
+  });
+
+  test.each([
+    [
+      "a queue of another PR",
+      { name: "wp-a272a6-2-paid-fulfillment", environment_id: "wp-a272a6-2" },
+    ],
+    [
+      "the shared sandbox queue",
+      { name: "workspace-paid-fulfillment-preview" },
+    ],
+    ["a queue the environment does not own", { owned: false }],
+  ])("refuses foreign queue evidence: %s", async (_name, change) => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    const result = await planObserved(world, (observed) =>
+      withQueue(world, observed, change)
+    );
+    expect(result).toMatchObject({
+      action: "refuse",
+      reason: "foreign-evidence",
+      foreign: ["queue:workspace-paid-fulfillment"],
+    });
+    expect(JSON.stringify(result)).not.toContain("wp-a272a6-2");
+    expect(JSON.stringify(result)).not.toContain("-preview");
+  });
+
+  test("refuses an own queue labelled for another environment", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    const result = await planObserved(world, (observed) =>
+      withQueue(world, observed, { environment_id: "wp-a272a6-2" })
+    );
+    expect(result).toMatchObject({
+      action: "refuse",
+      reason: "inconsistent-evidence",
+      inconsistent: ["queue:workspace-paid-fulfillment"],
+    });
+    expect(JSON.stringify(result)).not.toContain("wp-a272a6-2");
+  });
+
+  test.each([
+    ["targets another worker", { target_safe: false }, "unsafe-target"],
+    ["grants another invoker", { grants_safe: false }, "unsafe-grants"],
+    ["is paused", { running: false }, "not-running"],
+  ])("refuses an own queue that %s", async (_name, change, reason) => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    const result = await planObserved(world, (observed) =>
+      withQueue(world, observed, { ...change, pending: true })
+    );
+    expect(result).toMatchObject({
+      action: "refuse",
+      reason: "unsafe-evidence",
+      requires_approval: false,
+      unsafe: [{ component: "queue:workspace-paid-fulfillment", reason }],
+    });
+  });
+
+  test("foreign services outrank unsafe queues, and unsafe queues outrank unknown builds", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    service(world, 1, "api").labels[previewEnvironmentLabels.pr] = "2";
+    queue(world, 1, "workspace-paid-fulfillment").grants_safe = false;
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "refuse",
+      reason: "foreign-evidence",
+      foreign: ["api"],
+    });
+    service(world, 1, "api").labels[previewEnvironmentLabels.pr] = "1";
+    const result = await planObserved(world, (observed) => ({
+      ...observed,
+      builds: { state: "unknown", reason: "unreadable" },
+    }));
+    expect(result).toMatchObject({
+      action: "refuse",
+      reason: "unsafe-evidence",
+    });
+  });
+
+  test("in-flight builds outrank draining queues", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"));
+    integrationReady(world, 1, sha("b"));
+    queue(world, 1, "workspace-paid-fulfillment").pending = true;
+    world.builds.push({ environment_id: "wp-a272a6-1", head_sha: sha("a") });
+    expect(await plan(world, 1, sha("b"))).toMatchObject({
+      action: "wait",
+      reason: "stale-build-in-flight",
+    });
+    world.builds = [];
+    expect(await plan(world, 1, sha("b"))).toMatchObject({
+      action: "wait",
+      reason: "queue-draining",
+    });
+  });
+
+  test("waits for the integrations before judging queues", async () => {
+    const world = emptyWorld();
+    queuesReady(world, 1);
+    queue(world, 1, "workspace-paid-fulfillment").pending = true;
+    expect(await plan(world, 1, sha("a"))).toMatchObject({
+      action: "wait",
+      reason: "frontend-pending",
+    });
+  });
+
+  test("a push to one PR waits on only its own queues; the other PR still reuses", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("a"), digest("1"));
+    environmentReady(world, 2, sha("b"), digest("2"));
+    // The other PR's queues hold tasks; they never block PR 1.
+    for (const topic of queueTopics) queue(world, 2, topic).pending = true;
+    integrationReady(world, 1, sha("c"));
+    world.reads = [];
+    expect(await plan(world, 1, sha("c"))).toMatchObject({
+      action: "provision",
+      build_image: true,
+      stale: roles.map((component) => ({ component, reason: "other-commit" })),
+    });
+    const other = desiredPreviewEnvironment(liveRequest(2, sha("b")));
+    expect(
+      world.reads.some((name) => name.includes(other.environment_id))
+    ).toBe(false);
+    expect(await plan(world, 2, sha("b"))).toMatchObject({ action: "reuse" });
+
+    // PR 1's own tasks block its change until they drain.
+    queue(world, 1, "workspace-cache-invalidation").pending = true;
+    expect(await plan(world, 1, sha("c"))).toMatchObject({
+      action: "wait",
+      reason: "queue-draining",
+      pending: ["queue:workspace-cache-invalidation"],
+    });
+  });
+
+  test("a stale request stops before reading queues; an exact retry reuses", async () => {
+    const world = emptyWorld();
+    environmentReady(world, 1, sha("b"));
+    queue(world, 1, "workspace-paid-fulfillment").pending = true;
+    world.reads = [];
+    const stale = await planPreviewEnvironment({
+      requested: requested(1, sha("a")),
+      live: { ok: true, request: liveRequest(1, sha("b")) },
+      inventory: worldInventory(world),
+    });
+    expect(stale).toMatchObject({ action: "stop", reason: "head-moved" });
+    expect(world.reads).toEqual([]);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      expect(await plan(world, 1, sha("b"))).toMatchObject({
+        action: "reuse",
+        reason: "ready",
+      });
+    }
+  });
+});
+
+/** A queue field change; `undefined` drops the field, `extra` adds one. */
+type QueueChange = { readonly [K in keyof Queue | "extra"]?: unknown };
+
+const withQueue = (
+  world: World,
+  observed: Observation,
+  change: QueueChange,
+  topic = "workspace-paid-fulfillment"
+) => {
+  const value = Object.fromEntries(
+    Object.entries({ ...queue(world, 1, topic), ...change }).filter(
+      ([, field]) => field !== undefined
+    )
+  );
+  return {
+    ...observed,
+    queues: { ...observed.queues, [topic]: present(value) },
+  };
+};

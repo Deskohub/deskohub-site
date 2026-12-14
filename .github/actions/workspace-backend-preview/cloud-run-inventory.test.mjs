@@ -645,6 +645,23 @@ describe("observePreviewServices", () => {
           },
         },
         builds: { state: "present", value: { in_flight: [] } },
+        queues: Object.fromEntries(
+          Object.entries(wanted.resources.queues).map(([topic, name]) => [
+            topic,
+            {
+              state: "present",
+              value: {
+                name,
+                environment_id: wanted.environment_id,
+                owned: true,
+                target_safe: true,
+                grants_safe: true,
+                running: true,
+                pending: false,
+              },
+            },
+          ])
+        ),
         services: await observePreviewServices({ desired: wanted, accessToken, request: world.request }),
       }),
     };
