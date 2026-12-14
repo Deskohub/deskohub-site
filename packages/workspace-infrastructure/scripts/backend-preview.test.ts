@@ -1,16 +1,21 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+import { previewBackendBranchTag } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as Schema from "effect/Schema";
 import { sandboxServiceAccount } from "../src/config/stack-config.test-utils";
 import {
+  type PreviewCandidate,
   previewAutomationQueues,
+  previewImageRepository,
   previewProject,
+  previewServiceOrigin,
 } from "../src/preview/preview-services";
 import {
   checkPilotHead,
   checkPreviewOptIns,
   previewApiCalendarSettings,
   previewAutomationQueueSettings,
+  previewCandidateFrom,
   previewWorkerProviderSettings,
   requireDrainedAutomationPage,
 } from "./backend-preview";
@@ -321,6 +326,272 @@ test("stray calendar versions and a queue without worker providers fail the pref
       PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
     })
   ).toThrow("requires the worker provider opt-in");
+});
+
+const candidateIdentity = {
+  pilot,
+  workerBaseOrigin: previewServiceOrigin("tasks-worker"),
+  databaseEndpoint: "e".repeat(64),
+};
+const deployEnvironment = {
+  VERCEL_DEPLOYMENT_ID: "dpl_synthetic",
+  IMAGE_REF: `${previewImageRepository}@sha256:${"0".repeat(64)}`,
+  PREVIEW_SIGNING_SECRET_VERSION: "1",
+  PREVIEW_PUBLIC_ORIGIN: "https://synthetic-preview.vercel.app",
+};
+const defaultCandidate = {
+  pr: pilot.pr,
+  binding: {
+    commitSha: pilot.sha,
+    deploymentId: "dpl_synthetic",
+    branchTag: previewBackendBranchTag(pilot.ref),
+    databaseEndpoint: "e".repeat(64),
+  },
+  neonBranch: pilot.neonBranch,
+  image: deployEnvironment.IMAGE_REF,
+  signingVersion: "1",
+  publicOrigin: deployEnvironment.PREVIEW_PUBLIC_ORIGIN,
+  workerBaseOrigin: previewServiceOrigin("tasks-worker"),
+};
+const candidateOf = (environment: Record<string, string>) =>
+  previewCandidateFrom(
+    { ...deployEnvironment, ...environment },
+    candidateIdentity
+  );
+const dotyposEnvironment = Object.fromEntries(
+  Object.entries(completeProviderEnvironment).filter(([name]) =>
+    name.startsWith("PREVIEW_DOTYPOS_")
+  )
+);
+const dotyposVersions = {
+  DOTYPOS_API_URL: "1",
+  DOTYPOS_BRANCH_ID: "2",
+  DOTYPOS_CLIENT_ID: "3",
+  DOTYPOS_CLIENT_SECRET: "4",
+  DOTYPOS_CLOUD_ID: "5",
+  DOTYPOS_EMPLOYEE_ID: "6",
+  DOTYPOS_REFRESH_TOKEN: "7",
+};
+const workerInvokers = {
+  tasks: completeProviderEnvironment.PREVIEW_TASKS_INVOKER_EMAIL,
+  scheduler: completeProviderEnvironment.PREVIEW_SCHEDULER_INVOKER_EMAIL,
+};
+const workerOnlyCandidate = {
+  ...defaultCandidate,
+  workerInvokers,
+  dotyposVersions,
+  workerProviders: { googleCalendarVersions },
+};
+
+// Every row decodes to exactly its settings, so a dropped or cross-wired
+// assignment fails the row that names it.
+const candidateScenarios: readonly (readonly [
+  string,
+  Record<string, string>,
+  typeof PreviewCandidate.Type,
+])[] = [
+  ["default off", {}, defaultCandidate],
+  [
+    "API-only Calendar",
+    apiCalendarEnvironment,
+    { ...defaultCandidate, apiCalendar: { googleCalendarVersions } },
+  ],
+  ["worker-only providers", completeProviderEnvironment, workerOnlyCandidate],
+  [
+    "API Calendar and worker providers",
+    { ...completeProviderEnvironment, PREVIEW_API_CALENDAR: "enabled" },
+    { ...workerOnlyCandidate, apiCalendar: { googleCalendarVersions } },
+  ],
+  [
+    "manual automation queue",
+    {
+      ...completeProviderEnvironment,
+      PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    },
+    {
+      ...workerOnlyCandidate,
+      automationQueue: previewAutomationQueues.manual,
+    },
+  ],
+  [
+    "worker invokers without providers",
+    {
+      PREVIEW_TASKS_INVOKER_EMAIL: workerInvokers.tasks,
+      PREVIEW_SCHEDULER_INVOKER_EMAIL: workerInvokers.scheduler,
+    },
+    { ...defaultCandidate, workerInvokers },
+  ],
+  [
+    "Dotypos versions without providers",
+    dotyposEnvironment,
+    { ...defaultCandidate, dotyposVersions },
+  ],
+  [
+    "cache invalidation",
+    {
+      PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION: "31",
+      PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL: workerInvokers.tasks,
+    },
+    {
+      ...defaultCandidate,
+      cacheInvalidation: {
+        bypassVersion: "31",
+        invokerEmail: workerInvokers.tasks,
+      },
+    },
+  ],
+  [
+    "existing checkout and email versions",
+    {
+      PREVIEW_CAPABILITY_SIGNING_VERSION: "21",
+      PREVIEW_EMAIL_API_KEY_VERSION: "22",
+      PREVIEW_RESEND_WEBHOOK_SECRET_VERSION: "23",
+      PREVIEW_POSTHOG_EMAIL_WEBHOOK_SIGNING_SECRET_VERSION: "24",
+      PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION: "25",
+    },
+    {
+      ...defaultCandidate,
+      capabilitySigningVersion: "21",
+      emailApiKeyVersion: "22",
+      resendWebhookSecretVersion: "23",
+      posthogEmailWebhookSigningSecretVersion: "24",
+      sealedStateKeysVersion: "25",
+    },
+  ],
+  [
+    "Cloudinary and accounting snapshot versions",
+    {
+      PREVIEW_CLOUDINARY_CLOUD_NAME_VERSION: "26",
+      PREVIEW_CLOUDINARY_API_KEY_VERSION: "27",
+      PREVIEW_CLOUDINARY_API_SECRET_VERSION: "28",
+      PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID: "SYNTHETIC_KEY",
+      PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "29",
+    },
+    {
+      ...defaultCandidate,
+      cloudinaryVersions: {
+        NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "26",
+        CLOUDINARY_API_KEY: "27",
+        CLOUDINARY_API_SECRET: "28",
+      },
+      accountingSnapshotKey: { keyId: "SYNTHETIC_KEY", version: "29" },
+    },
+  ],
+];
+
+test("the deploy candidate carries exactly the settings its environment opts into", () => {
+  for (const [scenario, environment, expected] of candidateScenarios) {
+    // The preflight accepts every environment the deploy accepts.
+    checkPreviewOptIns(environment);
+    expect({ scenario, candidate: candidateOf(environment) }).toEqual({
+      scenario,
+      candidate: expected,
+    });
+  }
+});
+
+test("empty settings stay off the candidate", () => {
+  expect(
+    candidateOf(
+      Object.fromEntries(
+        [
+          "PREVIEW_API_CALENDAR",
+          "PREVIEW_WORKER_PROVIDERS",
+          "PREVIEW_AUTOMATION_QUEUE",
+          "PREVIEW_TASKS_INVOKER_EMAIL",
+          "PREVIEW_CAPABILITY_SIGNING_VERSION",
+          "PREVIEW_CLOUDINARY_API_KEY_VERSION",
+          "PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID",
+          ...Object.keys(dotyposEnvironment),
+          ...Object.keys(calendarEnvironment),
+        ].map((name) => [name, ""])
+      )
+    )
+  ).toEqual(defaultCandidate);
+});
+
+test("the candidate takes identity from the caller, not the environment", () => {
+  const candidate = candidateOf({
+    PR_NUMBER: "9",
+    GIT_SHA: "b".repeat(40),
+    GIT_REF: "feature/other",
+    NEON_BRANCH_ID: "br-other-branch",
+  });
+  expect(candidate).toEqual(defaultCandidate);
+  expect(
+    previewCandidateFrom(deployEnvironment, {
+      ...candidateIdentity,
+      pilot: { ...pilot, pr: "9", ref: "feature/other" },
+    })
+  ).toEqual({
+    ...defaultCandidate,
+    pr: "9",
+    binding: {
+      ...defaultCandidate.binding,
+      branchTag: previewBackendBranchTag("feature/other"),
+    },
+  });
+});
+
+test("the deploy rejects the same opt-ins as the preflight", () => {
+  for (const environment of [
+    { ...calendarEnvironment, PREVIEW_API_CALENDAR: "yes" },
+    { ...completeProviderEnvironment, PREVIEW_WORKER_PROVIDERS: "true" },
+    calendarEnvironment,
+    { ...apiCalendarEnvironment, PREVIEW_GOOGLE_CALENDAR_SALES_ID_VERSION: "" },
+    { ...completeProviderEnvironment, PREVIEW_TASKS_INVOKER_EMAIL: "" },
+    {
+      ...apiCalendarEnvironment,
+      PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    },
+    {
+      ...completeProviderEnvironment,
+      PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.nightly,
+    },
+  ]) {
+    let preflight = "";
+    try {
+      checkPreviewOptIns(environment);
+    } catch (error) {
+      preflight = error instanceof Error ? error.message : "";
+    }
+    expect(preflight).not.toBe("");
+    expect(() => candidateOf(environment)).toThrow(preflight);
+  }
+});
+
+test("partial or invalid deploy settings fail with the fixed candidate message", () => {
+  const message =
+    "The preview candidate is missing an approved image, deployment or database binding";
+  const partialSettings: readonly Record<string, string>[] = [
+    { VERCEL_DEPLOYMENT_ID: "" },
+    { IMAGE_REF: `${previewImageRepository}:latest` },
+    { PREVIEW_SIGNING_SECRET_VERSION: "" },
+    { PREVIEW_PUBLIC_ORIGIN: "https://synthetic-preview-git-main.vercel.app" },
+    { PREVIEW_TASKS_INVOKER_EMAIL: workerInvokers.tasks },
+    { PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION: "31" },
+    { PREVIEW_CLOUDINARY_API_KEY_VERSION: "27" },
+    { PREVIEW_DOTYPOS_CLIENT_ID_VERSION: "3" },
+    { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID: "SYNTHETIC_KEY" },
+    { PREVIEW_EMAIL_API_KEY_VERSION: "latest" },
+    {
+      PREVIEW_TASKS_INVOKER_EMAIL: workerInvokers.tasks,
+      PREVIEW_SCHEDULER_INVOKER_EMAIL: workerInvokers.scheduler,
+      PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION: "31",
+      PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL: workerInvokers.scheduler,
+    },
+  ];
+  for (const environment of partialSettings) {
+    expect(() => candidateOf(environment)).toThrow(message);
+  }
+  for (const identity of [
+    { ...candidateIdentity, databaseEndpoint: undefined },
+    { ...candidateIdentity, workerBaseOrigin: "https://example.run.app" },
+  ]) {
+    expect(() => previewCandidateFrom(deployEnvironment, identity)).toThrow(
+      message
+    );
+  }
 });
 
 const script = fileURLToPath(new URL("./backend-preview.ts", import.meta.url));
