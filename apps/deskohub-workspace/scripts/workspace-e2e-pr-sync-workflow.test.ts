@@ -695,6 +695,8 @@ describe("Workspace E2E PR flows sync workflow contract", () => {
       "reopened",
       "ready_for_review",
       "synchronize",
+      "labeled",
+      "unlabeled",
     ]);
     expect(validateJob?.permissions).toEqual({
       contents: "read",
@@ -2050,5 +2052,386 @@ exit 1
     expect(concurrentPosts).toHaveLength(1);
     expect(concurrentPosts[0]).toContain("state=success");
     expect(workflowDispatches(concurrentPass.calls)).toEqual([]);
+  });
+});
+
+describe("Workspace E2E PR flows sync with on-demand previews", () => {
+  const noneBody = "## E2E flows\n- none\n";
+  const onDemand = { WORKSPACE_PREVIEW_MODE: "on-demand" };
+  const noDeployment: GhFixtures = { deployments: [] };
+  const previewLabel = { name: "workspace-preview" };
+  const ownStatus = (description: string, state: string) => ({
+    context: "Workspace E2E",
+    creator: { login: "github-actions[bot]" },
+    description,
+    state,
+  });
+  const skippedNone = ownStatus(
+    "Protected preview E2E skipped [flows: none]",
+    "success"
+  );
+  const flowsPreviewRequired =
+    "No Workspace preview for these E2E flows; deploy its Workspace preview or set flows to none";
+  const labelPreviewRequired =
+    "workspace-preview label requests a preview; deploy its Workspace preview or remove the label";
+
+  type Json = GhFixtures[string];
+  const runOnDemand = ({
+    body = noneBody,
+    labels = [],
+    statuses = [],
+    deployment = noDeployment,
+    extraFixtures = {},
+    env = {},
+    commands = {},
+  }: {
+    readonly body?: string;
+    readonly labels?: Json;
+    readonly statuses?: readonly Json[];
+    readonly deployment?: GhFixtures;
+    readonly extraFixtures?: GhFixtures;
+    readonly env?: Readonly<Record<string, string>>;
+    readonly commands?: Readonly<Record<string, string>>;
+  } = {}) =>
+    runStep(
+      syncStep,
+      {
+        [`pulls/${prNumber}`]: { ...makePr(body), labels },
+        [`commits/${headSha}/statuses`]: statuses,
+        [`statuses/${headSha}`]: { id: 500 },
+        ...deployment,
+        ...extraFixtures,
+      },
+      {
+        FLOWS_PUBLISH: flowsPublish,
+        PR_NUMBER: String(prNumber),
+        ...onDemand,
+        ...env,
+      },
+      commands
+    );
+
+  // Swaps fixture files when this run first posts a status, so the post-write
+  // verification reads state that changed concurrently.
+  const changeAfterFirstPost = (swaps: Readonly<Record<string, string>>) => ({
+    "gh-fixture-api": fakeGh,
+    gh: `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == *"--method POST"*"/statuses/${headSha}"* && ! -e "$GH_FIXTURES/changed" ]]; then
+${Object.entries(swaps)
+  .map(
+    ([target, source]) =>
+      `  cp "$GH_FIXTURES/${source.replaceAll("/", "_")}.json" "$GH_FIXTURES/${target.replaceAll("/", "_")}.json"`
+  )
+  .join("\n")}
+  touch "$GH_FIXTURES/changed"
+fi
+exec gh-fixture-api "$@"`,
+  });
+
+  test("runs sync on pushes and workspace-preview label changes only in on-demand mode", () => {
+    const labelGate =
+      "(vars.WORKSPACE_PREVIEW_MODE == 'on-demand' &&\n        github.event.label.name == 'workspace-preview')";
+    expect(String(validateJob?.if)).toContain(
+      "(github.event.action != 'labeled' && github.event.action != 'unlabeled')"
+    );
+    expect(String(validateJob?.if).replace(/\s+/g, " ")).toContain(
+      labelGate.replace(/\s+/g, " ")
+    );
+    expect(String(syncJob?.if).replace(/\s+/g, " ")).toContain(
+      "(vars.WORKSPACE_PREVIEW_MODE == 'on-demand' && (github.event.action == 'synchronize' || github.event.label.name == 'workspace-preview'))"
+    );
+    expect(syncStep?.env?.WORKSPACE_PREVIEW_MODE).toContain(
+      "vars.WORKSPACE_PREVIEW_MODE"
+    );
+    expect(syncStep?.env?.EVENT_ACTION).toContain("github.event.action");
+    expect(syncStep?.env?.EVENT_LABEL).toContain("github.event.label.name");
+    expect(workflow.permissions).toEqual({});
+  });
+
+  test.each([
+    ["unset", {}],
+    ["a near miss", { WORKSPACE_PREVIEW_MODE: "On-Demand" }],
+    ["padded", { WORKSPACE_PREVIEW_MODE: "on-demand " }],
+  ])("keeps the default behaviour when the mode is %s", async (_name, mode) => {
+    const edit = await runOnDemand({
+      env: { WORKSPACE_PREVIEW_MODE: "", ...mode },
+      statuses: [skippedNone],
+      body: "## E2E flows\n- admin\n",
+    });
+    expect(edit.result.exitCode).toBe(0);
+    expect(statusPosts(edit.calls)).toEqual([]);
+
+    const none = await runOnDemand({
+      env: { WORKSPACE_PREVIEW_MODE: "", ...mode },
+    });
+    expect(none.result.exitCode).toBe(0);
+    expect(statusPosts(none.calls)).toEqual([]);
+
+    for (const action of ["synchronize", "labeled", "unlabeled"]) {
+      const event = await runOnDemand({
+        env: {
+          WORKSPACE_PREVIEW_MODE: "",
+          ...mode,
+          EVENT_ACTION: action,
+          EVENT_LABEL: action === "synchronize" ? "" : "workspace-preview",
+        },
+      });
+      expect(event.result.exitCode).toBe(0);
+      expect(event.calls).toEqual([]);
+    }
+  });
+
+  test.each(["opened", "edited", "synchronize", "unlabeled"])(
+    "skips E2E for none on %s when the exact head has no Workspace deployment",
+    async (action) => {
+      const { calls, result } = await runOnDemand({
+        env: {
+          EVENT_ACTION: action,
+          EVENT_LABEL: action === "unlabeled" ? "workspace-preview" : "",
+        },
+      });
+      expect(result.exitCode).toBe(0);
+      const posts = statusPosts(calls);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toContain("state=success");
+      expect(posts[0]).toContain("Protected preview E2E skipped [flows: none]");
+      expect(
+        calls.filter(
+          (call) =>
+            call.includes(`sha=${headSha}`) && call.includes("/deployments")
+        )
+      ).toHaveLength(2);
+      expect(workflowDispatches(calls)).toEqual([]);
+    }
+  );
+
+  test("replaces a corrected metadata failure but leaves an existing skip alone", async () => {
+    const corrected = await runOnDemand({
+      statuses: [
+        ownStatus(
+          "Invalid or missing ## E2E flows in PR description; list valid flows, all, or none",
+          "failure"
+        ),
+      ],
+    });
+    expect(statusPosts(corrected.calls)).toHaveLength(1);
+    expect(statusPosts(corrected.calls)[0]).toContain("state=success");
+
+    const settled = await runOnDemand({ statuses: [skippedNone] });
+    expect(settled.result.exitCode).toBe(0);
+    expect(statusPosts(settled.calls)).toEqual([]);
+  });
+
+  test("fails closed when the deployment lookup is unreadable or malformed", async () => {
+    const unreadable = await runOnDemand({ deployment: {} });
+    expect(statusPosts(unreadable.calls)).toHaveLength(1);
+    expect(statusPosts(unreadable.calls)[0]).toContain("state=failure");
+    expect(statusPosts(unreadable.calls)[0]).toContain(
+      "Vercel preview deployment state could not be verified"
+    );
+
+    const malformed = await runOnDemand({
+      deployment: { deployments: { message: "Not Found" } },
+    });
+    expect(statusPosts(malformed.calls)).toHaveLength(1);
+    expect(statusPosts(malformed.calls)[0]).toContain("state=failure");
+  });
+
+  test.each([
+    ["a pending Workspace deployment", deploymentFixtures([])],
+    [
+      "an in-progress Workspace deployment",
+      deploymentFixtures([{ description: "Building", state: "in_progress" }]),
+    ],
+    [
+      "a deployment from another creator",
+      { deployments: [{ creator: { login: "someone" }, id: 12 }] },
+    ],
+    [
+      "a Vercel deployment record without an id",
+      { deployments: [{ creator: { login: "vercel[bot]" } }] },
+    ],
+  ])("never treats %s as missing", async (_name, deployment) => {
+    const { calls, result } = await runOnDemand({ deployment });
+    expect(result.exitCode).toBe(0);
+    expect(statusPosts(calls)).toEqual([]);
+  });
+
+  test("requires the preview when the workspace-preview label is present or unreadable", async () => {
+    const labelled = await runOnDemand({
+      labels: [{ name: "documentation" }, previewLabel],
+      statuses: [skippedNone],
+    });
+    expect(statusPosts(labelled.calls)).toHaveLength(1);
+    expect(statusPosts(labelled.calls)[0]).toContain("state=failure");
+    expect(statusPosts(labelled.calls)[0]).toContain(labelPreviewRequired);
+
+    // GitHub may serve the PR before the label that triggered this run.
+    const staleRead = await runOnDemand({
+      env: { EVENT_ACTION: "labeled", EVENT_LABEL: "workspace-preview" },
+      statuses: [skippedNone],
+    });
+    expect(statusPosts(staleRead.calls)).toHaveLength(1);
+    expect(statusPosts(staleRead.calls)[0]).toContain(labelPreviewRequired);
+
+    for (const labels of [null, "workspace-preview", [{ id: 1 }]]) {
+      const unreadable = await runOnDemand({ labels, statuses: [skippedNone] });
+      expect(statusPosts(unreadable.calls)).toHaveLength(1);
+      expect(statusPosts(unreadable.calls)[0]).toContain("state=failure");
+      expect(statusPosts(unreadable.calls)[0]).toContain(
+        "could not verify PR state"
+      );
+    }
+  });
+
+  test("matches the request label case-insensitively like GitHub", async () => {
+    for (const input of [
+      { labels: [{ name: "Workspace-Preview" }] },
+      { env: { EVENT_ACTION: "labeled", EVENT_LABEL: "Workspace-Preview" } },
+    ]) {
+      const { calls } = await runOnDemand(input);
+      expect(statusPosts(calls)[0]).toContain(labelPreviewRequired);
+    }
+  });
+
+  test("ignores label events for other labels", async () => {
+    const { calls, result } = await runOnDemand({
+      env: { EVENT_ACTION: "labeled", EVENT_LABEL: "documentation" },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  test("revokes a stale green when flows are added without a Workspace deployment", async () => {
+    const { calls, result } = await runOnDemand({
+      body: "## E2E flows\n- admin\n",
+      labels: [previewLabel],
+      statuses: [skippedNone],
+    });
+    expect(result.exitCode).toBe(0);
+    const posts = statusPosts(calls);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain("state=failure");
+    expect(posts[0]).toContain(flowsPreviewRequired);
+    expect(workflowDispatches(calls)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "an active run",
+      ownStatus("Protected preview E2E is running [flows: admin]", "pending"),
+    ],
+    [
+      "a failed run",
+      ownStatus("Protected preview E2E failed [flows: admin]", "failure"),
+    ],
+    [
+      "a run-level failure",
+      ownStatus("Protected preview E2E failed on this commit", "failure"),
+    ],
+  ])("does not mask %s with an on-demand skip", async (_name, status) => {
+    const { calls, result } = await runOnDemand({
+      statuses: [
+        {
+          ...status,
+          target_url: `https://github.com/${repository}/actions/runs/7`,
+        },
+      ],
+    });
+    expect(result.exitCode).toBe(0);
+    expect(
+      statusPosts(calls).filter((call) => call.includes("state=success"))
+    ).toEqual([]);
+  });
+
+  test("keeps the backend pilot out of the on-demand skip", async () => {
+    const backend = await runOnDemand({
+      env: pilotEnv,
+      extraFixtures: pilotFixtures(noneBody),
+    });
+    expect(statusPosts(backend.calls)).toHaveLength(1);
+    expect(statusPosts(backend.calls)[0]).toContain("Add email-campaigns");
+
+    const frontendOnly = await runOnDemand({
+      env: pilotEnv,
+      extraFixtures: pilotFixtures(
+        noneBody,
+        "apps/deskohub-workspace/proxy.ts"
+      ),
+    });
+    expect(frontendOnly.result.exitCode).toBe(0);
+    expect(
+      statusPosts(frontendOnly.calls).filter((call) =>
+        call.includes("state=success")
+      )
+    ).toEqual([]);
+  });
+
+  test("leaves pushes with a recorded deployment to the deployment workflow", async () => {
+    const { calls, result } = await runOnDemand({
+      body: "## E2E flows\n- admin\n",
+      deployment: deploymentFixtures([
+        {
+          description: "Deployment has completed",
+          environment_url: previewUrl,
+          state: "success",
+        },
+      ]),
+      env: { EVENT_ACTION: "synchronize" },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(statusPosts(calls)).toEqual([]);
+    expect(workflowDispatches(calls)).toEqual([]);
+  });
+
+  test("undoes the skip when a Workspace deployment appears during publication", async () => {
+    const { calls, result } = await runOnDemand({
+      env: { EVENT_ACTION: "synchronize" },
+      extraFixtures: {
+        "deployments-later": [{ creator: { login: "vercel[bot]" }, id: 11 }],
+        "deployments/11/statuses": [
+          { description: "Building", state: "in_progress" },
+        ],
+      },
+      commands: changeAfterFirstPost({ deployments: "deployments-later" }),
+    });
+    expect(result.exitCode).toBe(0);
+    const posts = statusPosts(calls);
+    expect(posts).toHaveLength(2);
+    expect(posts[0]).toContain("state=success");
+    expect(posts[1]).toContain("state=pending");
+    expect(posts[1]).toContain("Waiting for Vercel preview");
+  });
+
+  test("replaces the skip when the label lands during publication", async () => {
+    const { calls, result } = await runOnDemand({
+      extraFixtures: {
+        "pr-labelled": { ...makePr(noneBody), labels: [previewLabel] },
+      },
+      commands: changeAfterFirstPost({ [`pulls/${prNumber}`]: "pr-labelled" }),
+    });
+    expect(result.exitCode).toBe(0);
+    const posts = statusPosts(calls);
+    expect(posts.at(0)).toContain("state=success");
+    expect(posts.at(-1)).toContain("state=failure");
+    expect(posts.at(-1)).toContain(labelPreviewRequired);
+  });
+
+  test("restores the skip when a concurrent label removal outruns a delayed label failure", async () => {
+    const { calls, result } = await runOnDemand({
+      labels: [previewLabel],
+      extraFixtures: { "pr-unlabelled": { ...makePr(noneBody), labels: [] } },
+      commands: changeAfterFirstPost({
+        [`pulls/${prNumber}`]: "pr-unlabelled",
+      }),
+    });
+    expect(result.exitCode).toBe(0);
+    const posts = statusPosts(calls);
+    expect(posts.at(0)).toContain(labelPreviewRequired);
+    expect(posts.at(-1)).toContain("state=success");
+    expect(posts.at(-1)).toContain(
+      "Protected preview E2E skipped [flows: none]"
+    );
   });
 });

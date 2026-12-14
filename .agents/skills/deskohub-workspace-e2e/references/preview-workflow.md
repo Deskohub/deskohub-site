@@ -44,6 +44,18 @@ Never add a workflow-level group: it would cancel at scheduling time, before eli
 
 The target is always the immutable `.vercel.app` deployment origin for the exact SHA, taken from the dispatch payload. Never scrape the Vercel PR comment or use a branch alias or custom domain.
 
+### On-demand preview mode
+
+The repository variable `WORKSPACE_PREVIEW_MODE` switches PR sync to on-demand previews only when it is exactly `on-demand`. It is off by default until rollout. Any other value, including unset, keeps the behaviour above. Nothing in this mode provisions a preview yet. Requesting one for selected flows or `all` is a later increment.
+
+In on-demand mode `sync-pr-e2e-flows` also runs on `synchronize` and on adding or removing the `workspace-preview` label (other labels are ignored, and in default mode label events skip both jobs). It reads the exact head's deployments in the Workspace Preview environment:
+
+- An affirmative, readable, empty list means the head has no Workspace preview. A failed or unparseable lookup posts the unverified-deployment failure. A deployment record of any kind, including one without statuses or one from another creator, still counts as pending, never as missing.
+- `none` without the `workspace-preview` label passes as `Protected preview E2E skipped [flows: none]` only when the PR isn't the backend pilot and doesn't need its proof, and head history holds no active, partial or failed run and no failure other than mutable metadata, lookup, race, or earlier on-demand failures.
+- The label (including the label a `labeled` event names when GitHub serves the PR before it appears) fails `Workspace E2E` until the preview is deployed. A malformed label list fails as unverified PR state.
+- Selected flows or `all` fail `Workspace E2E` until the preview is deployed, which revokes an earlier green such as a `none` skip.
+- On `synchronize`, a head that already has a deployment record is left to the Vercel deployment events. If one appears while sync publishes its skip, post-write verification replaces the skip with `Waiting for Vercel preview to resolve E2E`.
+
 ## Nightly run
 
 Nightly cases are too slow for the per-PR gate. They are listed in `workspaceE2ENightlyCaseIds` (`e2e/playwright-checkout/case-catalog.ts`) and run only when `WORKSPACE_E2E_NIGHTLY_CASES=true`; any other run reports them as skipped. The only nightly case is the automation journey, which waits up to one 15-minute engine tick. Don't add a path-based PR gate for it (D38).

@@ -74,6 +74,23 @@ const BACKEND_PREVIEW_PROOF_REQUIRED =
   "Run email-campaigns E2E against this Workspace backend preview";
 const PREVIEW_ENVIRONMENT =
   process.env.PREVIEW_ENVIRONMENT || "Preview – deskohub-workspace-site";
+const PREVIEW_REQUEST_LABEL = "workspace-preview";
+const ON_DEMAND_FLOWS_PREVIEW_REQUIRED =
+  "No Workspace preview for these E2E flows; deploy its Workspace preview or set flows to none";
+const ON_DEMAND_LABEL_PREVIEW_REQUIRED =
+  "workspace-preview label requests a preview; deploy its Workspace preview or remove the label";
+// Failures that only describe mutable PR metadata, lookup errors or an earlier
+// on-demand decision. Anything else on top of the head keeps an on-demand
+// skip from replacing it.
+const ON_DEMAND_REPLACEABLE_FAILURES = new Set([
+  INVALID_FLOWS_DESCRIPTION,
+  DEPLOYMENT_UNAVAILABLE_DESCRIPTION,
+  PR_UNAVAILABLE_DESCRIPTION,
+  STATUSES_UNAVAILABLE_DESCRIPTION,
+  RACE_FAILURE_DESCRIPTION,
+  ON_DEMAND_FLOWS_PREVIEW_REQUIRED,
+  ON_DEMAND_LABEL_PREVIEW_REQUIRED,
+]);
 const MAX_CAS_ATTEMPTS = 3;
 
 const RECONCILABLE_NO_RUN_REASONS = new Set([
@@ -87,6 +104,9 @@ const repoSlug = process.env.GITHUB_REPOSITORY ?? "";
 const repoApi = `repos/${repoSlug}`;
 const runUrl = `${process.env.GITHUB_SERVER_URL ?? ""}/${repoSlug}/actions/runs/${process.env.GITHUB_RUN_ID ?? ""}`;
 const pilotPrNumber = process.env.PILOT_PR_NUMBER ?? "";
+// Trusted repository variable. Anything but this exact value keeps the
+// default always-built preview behaviour.
+const onDemandPreviews = process.env.WORKSPACE_PREVIEW_MODE === "on-demand";
 
 const appendSummary = (line) => {
   const summaryPath = process.env.GITHUB_STEP_SUMMARY;
@@ -342,6 +362,18 @@ const fetchDeploymentState = (sha) => {
     return {
       state: "unavailable",
       previewUrl: "",
+      absent: false,
+      matchesExactPreview: neverMatches,
+    };
+  }
+  if (deploymentsRes.data.length === 0) {
+    // A readable, well-formed, empty answer for this exact SHA and preview
+    // environment. Callers that do not opt into on-demand previews keep
+    // treating it as pending.
+    return {
+      state: "pending",
+      previewUrl: "",
+      absent: true,
       matchesExactPreview: neverMatches,
     };
   }
@@ -352,6 +384,7 @@ const fetchDeploymentState = (sha) => {
     return {
       state: "pending",
       previewUrl: "",
+      absent: false,
       matchesExactPreview: neverMatches,
     };
   }
@@ -363,6 +396,7 @@ const fetchDeploymentState = (sha) => {
     return {
       state: "unavailable",
       previewUrl: "",
+      absent: false,
       matchesExactPreview: neverMatches,
     };
   }
@@ -400,6 +434,7 @@ const fetchDeploymentState = (sha) => {
     return {
       state: "pending",
       previewUrl: "",
+      absent: false,
       matchesExactPreview,
     };
   }
@@ -409,6 +444,7 @@ const fetchDeploymentState = (sha) => {
     return {
       state: "success",
       previewUrl: envUrl,
+      absent: false,
       matchesExactPreview,
     };
   }
@@ -419,6 +455,7 @@ const fetchDeploymentState = (sha) => {
     return {
       state: "skipped",
       previewUrl: "",
+      absent: false,
       matchesExactPreview,
     };
   }
@@ -426,12 +463,14 @@ const fetchDeploymentState = (sha) => {
     return {
       state: "failed",
       previewUrl: "",
+      absent: false,
       matchesExactPreview,
     };
   }
   return {
     state: "pending",
     previewUrl: "",
+    absent: false,
     matchesExactPreview,
   };
 };
@@ -613,6 +652,13 @@ const evaluateSameTreeCommit = (
   };
 };
 
+// A concurrent success may stand only on a resolved preview, or, with
+// on-demand previews, on an affirmatively absent one.
+const allowsSettledSuccess = (deployment) =>
+  deployment.state === "success" ||
+  deployment.state === "skipped" ||
+  (onDemandPreviews && deployment.absent === true);
+
 /**
  * Executes a decide -> post -> post-write CAS verify loop so that:
  * - No writer can leave an unverified tentative `success` in place after a
@@ -747,7 +793,9 @@ const publishWithCasReconcile = async ({
       (before.pr?.body ?? "") === (after.pr?.body ?? "");
     const sameDeployment =
       before.deployment.state === after.deployment.state &&
-      before.deployment.previewUrl === after.deployment.previewUrl;
+      before.deployment.previewUrl === after.deployment.previewUrl &&
+      (!onDemandPreviews ||
+        before.deployment.absent === after.deployment.absent);
 
     if (
       samePr &&
@@ -810,8 +858,7 @@ const publishWithCasReconcile = async ({
         sameSuccessOwner &&
         verifyDecision.satisfiedSuccess === true &&
         after.prOk &&
-        (after.deployment.state === "success" ||
-          after.deployment.state === "skipped")
+        allowsSettledSuccess(after.deployment)
       ) {
         return decision;
       }
@@ -820,8 +867,7 @@ const publishWithCasReconcile = async ({
         verifyDecision.satisfiedSuccess === true &&
         verifyDecision.reinstateDecision &&
         after.prOk &&
-        (after.deployment.state === "success" ||
-          after.deployment.state === "skipped")
+        allowsSettledSuccess(after.deployment)
       ) {
         pendingSnapshot = rawAfter;
         overrideDecision = verifyDecision.reinstateDecision;
@@ -1718,8 +1764,53 @@ const runPublishStatusWithoutRun = async () => {
   });
 };
 
+/**
+ * Reads the manual preview request label from a live PR. A label event names
+ * its label, so a read that GitHub serves before a just-added label appears
+ * still counts it as present. A label list that is not well formed is
+ * `unknown` and never allows a skip.
+ */
+const readPreviewRequestLabel = (pr, eventAction, eventLabel) => {
+  const labels = pr?.labels;
+  if (!Array.isArray(labels)) return "unknown";
+  const names = labels.map((label) => label?.name);
+  if (names.some((name) => typeof name !== "string")) return "unknown";
+  if (names.some((name) => name.toLowerCase() === PREVIEW_REQUEST_LABEL)) return "present";
+  if (eventAction === "labeled" && eventLabel === PREVIEW_REQUEST_LABEL) {
+    return "present";
+  }
+  return "absent";
+};
+
+/**
+ * True when head history holds a run result, an active run, or a failure an
+ * on-demand `none` skip must not replace.
+ */
+const hasOnDemandSkipBlocker = (summary) =>
+  summary.activeRuns.length > 0 ||
+  summary.runningFlows.length > 0 ||
+  summary.failedFlows.length > 0 ||
+  ["running", "failed", "partial"].includes(summary.latestRunKind) ||
+  ((summary.latestState === "failure" || summary.latestState === "error") &&
+    !ON_DEMAND_REPLACEABLE_FAILURES.has(summary.latestDescription));
+
 const runSyncPrFlows = async () => {
   const prNumber = process.env.PR_NUMBER ?? "";
+  const eventAction = process.env.EVENT_ACTION ?? "";
+  const eventLabel = (process.env.EVENT_LABEL ?? "").toLowerCase();
+  const previewEvent =
+    eventAction === "synchronize" ||
+    eventAction === "labeled" ||
+    eventAction === "unlabeled";
+  const otherLabelEvent =
+    (eventAction === "labeled" || eventAction === "unlabeled") &&
+    eventLabel !== PREVIEW_REQUEST_LABEL;
+  if ((previewEvent && !onDemandPreviews) || otherLabelEvent) {
+    process.stdout.write(
+      `Workspace E2E sync ignores this ${eventAction} event\n`
+    );
+    return;
+  }
   const initialPrRes = fetchPr(prNumber);
   if (!initialPrRes.ok || !initialPrRes.data) {
     throw new Error(`Could not read PR #${prNumber}`);
@@ -1827,6 +1918,16 @@ const runSyncPrFlows = async () => {
           description: DEPLOYMENT_UNAVAILABLE_DESCRIPTION,
         };
       }
+      const pendingPreviewUndo = {
+        state: "pending",
+        description: WAITING_FOR_PREVIEW_DESCRIPTION,
+      };
+      const onDemandAbsent = onDemandPreviews && deployment.absent === true;
+      if (eventAction === "synchronize" && !onDemandAbsent) {
+        // Once Vercel records a deployment for a pushed head, its deployment
+        // events own the status, as they do without on-demand previews.
+        return { skipPost: true, undoDecision: pendingPreviewUndo };
+      }
 
       const summary = summarizeCommitStatuses(statuses, {
         includeCarried: true,
@@ -1881,13 +1982,35 @@ const runSyncPrFlows = async () => {
       }
       const deploymentResolved =
         deployment.state === "success" || deployment.state === "skipped";
-      const pendingPreviewUndo = {
-        state: "pending",
-        description: WAITING_FOR_PREVIEW_DESCRIPTION,
-      };
 
       if (requestedFlows === "none") {
-        if (deploymentResolved) {
+        let maySkipWithoutPreview = false;
+        if (onDemandAbsent) {
+          const previewLabel = readPreviewRequestLabel(
+            pr,
+            eventAction,
+            eventLabel
+          );
+          if (previewLabel === "unknown") {
+            return {
+              state: "failure",
+              description: PR_UNAVAILABLE_DESCRIPTION,
+              verifyAfterPost: true,
+            };
+          }
+          if (previewLabel === "present") {
+            return {
+              state: "failure",
+              description: ON_DEMAND_LABEL_PREVIEW_REQUIRED,
+              verifyAfterPost: true,
+            };
+          }
+          maySkipWithoutPreview =
+            backendPreviewRequirement === "not-required" &&
+            !(pilotPrNumber && prNumber === pilotPrNumber) &&
+            !hasOnDemandSkipBlocker(summary);
+        }
+        if (deploymentResolved || maySkipWithoutPreview) {
           const skippedNoneDecision = {
             state: "success",
             description: formatE2EStatusDescription({ kind: "skipped-none" }),
@@ -2121,6 +2244,15 @@ const runSyncPrFlows = async () => {
       }
 
       // deployment.state === "pending"
+      if (onDemandAbsent) {
+        // Nothing will build a preview on its own, so revoke any earlier green
+        // that no longer covers the selection.
+        return {
+          state: "failure",
+          description: ON_DEMAND_FLOWS_PREVIEW_REQUIRED,
+          verifyAfterPost: true,
+        };
+      }
       if (
         summary.latestState === "failure" &&
         summary.latestDescription === INVALID_FLOWS_DESCRIPTION
