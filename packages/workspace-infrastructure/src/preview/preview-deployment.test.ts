@@ -4,6 +4,9 @@ import {
   previewFrontendOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { makeBucketState } from "alchemy/State/BucketState";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import {
@@ -11,11 +14,17 @@ import {
   legacySeedRolesFrom,
   PreviewQueueReadback,
   PreviewServiceReadback,
+  PreviewStackStateRow,
+  previewCacheQueue,
+  previewCacheQueueOwner,
   previewManualQueues,
   previewQueueName,
   previewQueuesToDrain,
   previewSnapshotFence,
+  previewStackQueues,
   requireOwnedServices,
+  requirePreviewCacheGrantRetention,
+  requirePreviewCacheQueueOwner,
   requirePreviewInvokerPolicy,
   requirePreviewManualQueue,
   requirePreviewTasksInvokerUsers,
@@ -31,7 +40,10 @@ import {
   PreviewTarget,
   previewAutomationQueues,
   previewCacheInvalidationQueue,
+  previewCacheInvokerGrants,
+  previewCacheStackResources,
   previewDatabaseSecret,
+  previewGenerationLabel,
   previewHoldCleanupQueue,
   previewImageRepository,
   previewInvokerOwnerLabel,
@@ -43,6 +55,9 @@ import {
   previewSeedRevision,
   previewServiceProps,
   previewServices,
+  previewStackName,
+  previewStackStateKey,
+  previewStage,
   previewStateBucket,
   previewTrafficTag,
   previewWorkerTag,
@@ -1328,8 +1343,10 @@ test("manual workers must be able to sign automation tasks as the tasks invoker"
 });
 
 const requiresAutomationDrain = (
-  ...args: Parameters<typeof previewQueuesToDrain>
-) => previewQueuesToDrain(...args).length > 0;
+  services: Parameters<typeof previewQueuesToDrain>[0],
+  candidate?: PreviewTarget,
+  appliedVersion?: string
+) => previewQueuesToDrain(services, { candidate, appliedVersion }).length > 0;
 
 test("cleanup and queue removal require a drain even after the protected setting is cleared", () => {
   const current = snapshot(automationTarget);
@@ -1825,11 +1842,10 @@ test("cleanup and rollback drain payment queues after only the API updated", () 
   partial.set("api", readback("api", paymentTarget));
   expect(previewQueuesToDrain(partial)).toEqual(paymentQueueIds);
   expect(
-    previewQueuesToDrain(
-      partial,
-      providerTarget,
-      providerTarget.databaseVersion
-    )
+    previewQueuesToDrain(partial, {
+      candidate: providerTarget,
+      appliedVersion: providerTarget.databaseVersion,
+    })
   ).toEqual(paymentQueueIds);
 });
 
@@ -1837,25 +1853,37 @@ test("payment queues drain before a new tasks worker generation or cleanup, even
   const current = snapshot(paymentTarget);
   const version = paymentTarget.databaseVersion;
   expect(previewQueuesToDrain(current)).toEqual(paymentQueueIds);
-  expect(previewQueuesToDrain(current, providerTarget, version)).toEqual(
+  expect(
+    previewQueuesToDrain(current, {
+      candidate: providerTarget,
+      appliedVersion: version,
+    })
+  ).toEqual(paymentQueueIds);
+  expect(
+    previewQueuesToDrain(current, {
+      candidate: paymentTarget,
+      appliedVersion: version,
+    })
+  ).toEqual([]);
+  expect(previewQueuesToDrain(current, { candidate: paymentTarget })).toEqual(
     paymentQueueIds
   );
-  expect(previewQueuesToDrain(current, paymentTarget, version)).toEqual([]);
-  expect(previewQueuesToDrain(current, paymentTarget)).toEqual(paymentQueueIds);
-  expect(previewQueuesToDrain(snapshot(a), paymentTarget, version)).toEqual(
-    paymentQueueIds
-  );
+  expect(
+    previewQueuesToDrain(snapshot(a), {
+      candidate: paymentTarget,
+      appliedVersion: version,
+    })
+  ).toEqual(paymentQueueIds);
   expect(previewQueuesToDrain(snapshot(providerTarget))).toEqual([]);
   expect(previewQueuesToDrain(snapshot(automationPaymentTarget))).toEqual([
     previewAutomationQueues.manual,
     ...paymentQueueIds,
   ]);
   expect(
-    previewQueuesToDrain(
-      snapshot(automationPaymentTarget),
-      automationTarget,
-      version
-    )
+    previewQueuesToDrain(snapshot(automationPaymentTarget), {
+      candidate: automationTarget,
+      appliedVersion: version,
+    })
   ).toEqual([previewAutomationQueues.manual, ...paymentQueueIds]);
 });
 
@@ -2143,22 +2171,36 @@ test("hold cleanup drains before a new tasks worker generation, after disabling,
   const version = holdCleanupTarget.databaseVersion;
   // Cleanup and a deploy without a matching applied generation.
   expect(previewQueuesToDrain(current)).toEqual(holdCleanupQueueIds);
-  expect(previewQueuesToDrain(current, holdCleanupTarget)).toEqual(
-    holdCleanupQueueIds
-  );
+  expect(
+    previewQueuesToDrain(current, { candidate: holdCleanupTarget })
+  ).toEqual(holdCleanupQueueIds);
   // Only an exact retry onto the same ready tasks worker keeps pending work.
-  expect(previewQueuesToDrain(current, holdCleanupTarget, version)).toEqual([]);
+  expect(
+    previewQueuesToDrain(current, {
+      candidate: holdCleanupTarget,
+      appliedVersion: version,
+    })
+  ).toEqual([]);
   // Disabling the queue still drains it, along with the replaced worker's
   // payment queues.
-  expect(previewQueuesToDrain(current, paymentTarget, version)).toEqual(
-    holdCleanupQueueIds
-  );
-  expect(previewQueuesToDrain(current, providerTarget, version)).toEqual(
-    holdCleanupQueueIds
-  );
+  expect(
+    previewQueuesToDrain(current, {
+      candidate: paymentTarget,
+      appliedVersion: version,
+    })
+  ).toEqual(holdCleanupQueueIds);
+  expect(
+    previewQueuesToDrain(current, {
+      candidate: providerTarget,
+      appliedVersion: version,
+    })
+  ).toEqual(holdCleanupQueueIds);
   // Enabling it on a running payment generation drains what is in use.
   expect(
-    previewQueuesToDrain(snapshot(paymentTarget), holdCleanupTarget, version)
+    previewQueuesToDrain(snapshot(paymentTarget), {
+      candidate: holdCleanupTarget,
+      appliedVersion: version,
+    })
   ).toEqual(holdCleanupQueueIds);
   // A partial apply that replaced only the API scheduled cleanups for a
   // worker tag that never started; they must drain even on a rollback to the
@@ -2166,12 +2208,18 @@ test("hold cleanup drains before a new tasks worker generation, after disabling,
   const partial = snapshot(paymentTarget);
   partial.set("api", readback("api", holdCleanupTarget));
   expect(previewQueuesToDrain(partial)).toEqual(holdCleanupQueueIds);
-  expect(previewQueuesToDrain(partial, paymentTarget, version)).toEqual([
-    previewHoldCleanupQueue.queueId,
-  ]);
-  expect(previewQueuesToDrain(partial, holdCleanupTarget, version)).toEqual(
-    holdCleanupQueueIds
-  );
+  expect(
+    previewQueuesToDrain(partial, {
+      candidate: paymentTarget,
+      appliedVersion: version,
+    })
+  ).toEqual([previewHoldCleanupQueue.queueId]);
+  expect(
+    previewQueuesToDrain(partial, {
+      candidate: holdCleanupTarget,
+      appliedVersion: version,
+    })
+  ).toEqual(holdCleanupQueueIds);
 });
 
 test("existing modes keep their generation and environment", () => {
@@ -2452,4 +2500,332 @@ test("changing API Calendar requires the manual automation queue to drain before
       requiresAutomationDrain(snapshot(next), next, next.databaseVersion)
     ).toBe(false);
   }
+});
+
+const cacheQueueRow = (status = "created"): PreviewStackStateRow => ({
+  status,
+  attr: { name: previewQueueName(previewCacheQueue.queueId) },
+});
+
+test("the stack owns only the cache queue its state records, and never adopts another", () => {
+  const pairedCache = { ...cacheTarget, workerInvokers };
+  // The first opt-in creates the queue.
+  expect(previewCacheQueueOwner(undefined, false)).toBe("absent");
+  // An interrupted create leaves a row without attributes.
+  for (const status of ["creating", "created", "replacing", "unknown"]) {
+    expect(() => previewCacheQueueOwner({ status }, true)).toThrow(
+      "Cannot verify ownership"
+    );
+  }
+  expect(
+    previewCacheQueueOwner(
+      { status: "updating", old: { attr: cacheQueueRow().attr } },
+      true
+    )
+  ).toBe("stack");
+  for (const status of ["created", "updated", "deleting"]) {
+    expect(previewCacheQueueOwner(cacheQueueRow(status), true)).toBe("stack");
+  }
+  // A recorded queue that is gone holds no tasks to drain.
+  expect(previewCacheQueueOwner(cacheQueueRow(), false)).toBe("absent");
+  expect(() =>
+    previewCacheQueueOwner(
+      { status: "created", attr: { name: previewQueueName("other-queue") } },
+      true
+    )
+  ).toThrow("unexpected cache invalidation queue");
+
+  const foreign = previewCacheQueueOwner(undefined, true);
+  expect(foreign).toBe("foreign");
+  for (const target of [cacheTarget, pairedCache]) {
+    expect(() => requirePreviewCacheQueueOwner(foreign, target)).toThrow(
+      "another owner"
+    );
+    for (const owner of ["absent", "stack"] as const) {
+      expect(() => requirePreviewCacheQueueOwner(owner, target)).not.toThrow();
+    }
+  }
+  // Without the opt-in the stack leaves another owner's queue alone.
+  for (const target of [b, { ...b, workerInvokers }, holdCleanupTarget]) {
+    expect(() => requirePreviewCacheQueueOwner(foreign, target)).not.toThrow();
+  }
+  expect(previewStackQueues(foreign)).toEqual([]);
+  expect(previewStackQueues("absent")).toEqual([]);
+  expect(previewStackQueues("stack")).toEqual([previewCacheQueue.queueId]);
+  expect(previewCacheQueue.queueId).toBe(previewCacheInvalidationQueue.queueId);
+});
+
+test("cache ownership reads the same object keys as Alchemy's bucket store", async () => {
+  const keys = [
+    previewCacheStackResources.queue,
+    previewCacheStackResources.tasksInvoker,
+    ...previewCacheInvokerGrants,
+  ];
+  const objects = new Map<string, string>();
+  const reads = new Set<string>();
+  await Effect.gen(function* () {
+    const state = yield* makeBucketState({
+      id: "gcs",
+      label: "test bucket",
+      objects: Effect.succeed({
+        listKeys: () => Effect.succeed([]),
+        listChildren: () => Effect.succeed([]),
+        read: (key: string) =>
+          Effect.sync(() => {
+            reads.add(key);
+            const text = objects.get(key);
+            return text === undefined ? undefined : { text, version: "1" };
+          }),
+        write: (key: string, text: string) =>
+          Effect.sync(() => {
+            objects.set(key, text);
+            return "1";
+          }),
+        delete: (key: string) =>
+          Effect.sync(() => {
+            objects.delete(key);
+          }),
+        deleteMany: () => Effect.die("Unexpected bulk delete"),
+      }),
+    });
+    for (const fqn of keys) {
+      yield* state.get({ stack: previewStackName, stage: previewStage, fqn });
+    }
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(SecureRandom.layerWebCrypto),
+    Effect.runPromise
+  );
+  for (const id of keys) expect(reads.has(previewStackStateKey(id))).toBe(true);
+});
+
+test("the stack state row decodes from an Alchemy row with fields it ignores", () => {
+  const row = Schema.decodeUnknownSync(PreviewStackStateRow)({
+    status: "created",
+    fqn: previewCacheStackResources.queue,
+    logicalId: previewCacheStackResources.queue,
+    instanceId: "synthetic",
+    providerVersion: 0,
+    downstream: [],
+    bindings: [],
+    props: { queueId: previewCacheQueue.queueId, location: "europe-west1" },
+    attr: {
+      name: previewQueueName(previewCacheQueue.queueId),
+      queueId: previewCacheQueue.queueId,
+      state: "RUNNING",
+    },
+  });
+  expect(previewCacheQueueOwner(row, true)).toBe("stack");
+});
+
+test("the stack's cache queue drains before an opt-out, a new generation or cleanup", () => {
+  const stackQueues = [previewCacheQueue.queueId];
+  const current = snapshot(cacheTarget);
+  const version = cacheTarget.databaseVersion;
+  const pairedCache = { ...cacheTarget, workerInvokers };
+  // Cleanup and opt-out delete the queue.
+  expect(previewQueuesToDrain(current, { stackQueues })).toEqual(stackQueues);
+  expect(
+    previewQueuesToDrain(current, {
+      candidate: b,
+      appliedVersion: version,
+      stackQueues,
+    })
+  ).toEqual(stackQueues);
+  // A new tasks worker generation strands tasks addressed to the old tag.
+  for (const candidate of [{ ...b, ...pairedCache }, pairedCache]) {
+    expect(previewQueuesToDrain(current, { candidate, stackQueues })).toEqual(
+      stackQueues
+    );
+  }
+  // Only the same ready tasks worker keeps pending invalidations.
+  expect(
+    previewQueuesToDrain(current, {
+      candidate: cacheTarget,
+      appliedVersion: version,
+      stackQueues,
+    })
+  ).toEqual([]);
+  // A partial apply can create the queue before any service names it, and an
+  // earlier generation's template may predate the queue setting.
+  // Generations from before every role named the queue carry another label.
+  const legacy = new Map(
+    [...current].map(([role, service]) => [
+      role,
+      {
+        ...withEnvironment(service, (env) =>
+          env.filter(
+            ({ name }) => name !== previewCacheInvalidationQueue.variable
+          )
+        ),
+        labels: { ...service.labels, [previewGenerationLabel]: "legacy" },
+      },
+    ])
+  );
+  for (const services of [snapshot(b), legacy]) {
+    expect(previewQueuesToDrain(services, { stackQueues })).toEqual(
+      stackQueues
+    );
+    expect(
+      previewQueuesToDrain(services, {
+        candidate: cacheTarget,
+        appliedVersion: version,
+        stackQueues,
+      })
+    ).toEqual(stackQueues);
+  }
+  // A queue the stack does not hold is neither read nor drained, even on the
+  // first opt-in or when another owner's queue has the same name.
+  expect(previewQueuesToDrain(snapshot(b), { candidate: cacheTarget })).toEqual(
+    []
+  );
+  expect(previewQueuesToDrain(current)).toEqual([]);
+  // The cache opt-out replaces the tasks worker, so every queue drains with
+  // the cache queue; an exact retry keeps them all.
+  const combined = {
+    ...holdCleanupTarget,
+    cacheInvalidation: cacheTarget.cacheInvalidation,
+  };
+  const everyQueue = [...holdCleanupQueueIds, ...stackQueues];
+  for (const candidate of [undefined, holdCleanupTarget]) {
+    expect(
+      previewQueuesToDrain(snapshot(combined), {
+        candidate,
+        appliedVersion: combined.databaseVersion,
+        stackQueues,
+      })
+    ).toEqual(everyQueue);
+  }
+  expect(
+    previewQueuesToDrain(snapshot(combined), {
+      candidate: combined,
+      appliedVersion: combined.databaseVersion,
+      stackQueues,
+    })
+  ).toEqual([]);
+});
+
+const grantRow = (
+  invoker: string,
+  removalPolicy?: string
+): PreviewStackStateRow => ({
+  status: "created",
+  removalPolicy,
+  props: { name: `projects/${previewProject}/serviceAccounts/${invoker}` },
+});
+
+const grantRows = (invoker: string, removalPolicy?: string) =>
+  new Map(
+    previewCacheInvokerGrants.map((id) => [
+      id,
+      grantRow(invoker, removalPolicy),
+    ])
+  );
+
+test("an apply never removes the operator's paired invoker grants before the stack retains them", () => {
+  const pairedCache = { ...cacheTarget, workerInvokers };
+  const paired = { ...b, workerInvokers };
+  const previous = snapshot(pairedCache);
+  const legacyRows = grantRows(workerInvokers.tasks);
+  for (const candidate of [paired, { ...holdCleanupTarget, workerInvokers }]) {
+    expect(() =>
+      requirePreviewCacheGrantRetention(legacyRows, previous, candidate)
+    ).toThrow("before removing its invoker grants");
+  }
+  // A separate paired invoker would replace the legacy grants.
+  const otherInvoker = sandboxServiceAccount("other-tasks", previewProject);
+  const moved = {
+    ...pairedCache,
+    workerInvokers: { ...workerInvokers, tasks: otherInvoker },
+    cacheInvalidation: {
+      ...pairedCache.cacheInvalidation,
+      invokerEmail: otherInvoker,
+    },
+  };
+  expect(() =>
+    requirePreviewCacheGrantRetention(legacyRows, previous, moved)
+  ).toThrow("before removing its invoker grants");
+  // Keeping the paired cache pilot records the retention on the same rows.
+  expect(() =>
+    requirePreviewCacheGrantRetention(legacyRows, previous, pairedCache)
+  ).not.toThrow();
+  const retained = grantRows(workerInvokers.tasks, "retain");
+  for (const candidate of [paired, moved, b]) {
+    expect(() =>
+      requirePreviewCacheGrantRetention(retained, previous, candidate)
+    ).not.toThrow();
+  }
+  expect(() =>
+    requirePreviewCacheGrantRetention(retained, previous, {
+      ...cacheTarget,
+      cacheInvalidation: moved.cacheInvalidation,
+    })
+  ).toThrow("Disable paired cache delivery");
+  // The cache-only stack owns its dedicated invoker's grants and removes them.
+  expect(() => requirePreviewCacheGrantRetention(legacyRows, previous)).toThrow(
+    "before removing"
+  );
+  expect(() =>
+    requirePreviewCacheGrantRetention(legacyRows, new Map())
+  ).toThrow("before removing");
+  expect(() =>
+    requirePreviewCacheGrantRetention(retained, previous)
+  ).not.toThrow();
+  const cacheOnlyRows = new Map<string, PreviewStackStateRow>(
+    grantRows(cacheTarget.cacheInvalidation.invokerEmail)
+  );
+  cacheOnlyRows.set(previewCacheStackResources.tasksInvoker, {
+    status: "created",
+    props: {
+      member: `serviceAccount:${cacheTarget.cacheInvalidation.invokerEmail}`,
+    },
+  });
+  expect(() =>
+    requirePreviewCacheGrantRetention(cacheOnlyRows, snapshot(cacheTarget))
+  ).not.toThrow();
+  expect(() =>
+    requirePreviewCacheGrantRetention(
+      cacheOnlyRows,
+      new Map([["api", readback("api", pairedCache)]])
+    )
+  ).toThrow("before removing");
+  expect(() =>
+    requirePreviewCacheGrantRetention(cacheOnlyRows, snapshot(cacheTarget), b)
+  ).not.toThrow();
+  // Replacing a destroy row with a retain row would orphan the old grants.
+  expect(() =>
+    requirePreviewCacheGrantRetention(
+      cacheOnlyRows,
+      snapshot(cacheTarget),
+      moved
+    )
+  ).toThrow("Disable cache-only delivery");
+  expect(() =>
+    requirePreviewCacheGrantRetention(new Map(), snapshot(b), moved)
+  ).not.toThrow();
+  // A partial apply can leave only the Run grant while the worker has
+  // already lost its invoker setting. Dropping that row revokes the grant.
+  const onlyRunGrant = new Map(
+    [...cacheOnlyRows].filter(
+      ([id]) => id === previewCacheStackResources.tasksInvoker
+    )
+  );
+  for (const candidate of [pairedCache, paired]) {
+    expect(() =>
+      requirePreviewCacheGrantRetention(onlyRunGrant, snapshot(b), candidate)
+    ).toThrow("stack-managed task invoker");
+  }
+  expect(() =>
+    requirePreviewCacheGrantRetention(onlyRunGrant, snapshot(b), moved)
+  ).not.toThrow();
+  // A later paired candidate makes the same invoker the operator's.
+  expect(() =>
+    requirePreviewCacheGrantRetention(cacheOnlyRows, snapshot(cacheTarget), {
+      ...holdCleanupTarget,
+      workerInvokers,
+    })
+  ).toThrow("stack-managed task invoker");
+  expect(() =>
+    requirePreviewCacheGrantRetention(new Map(), previous, paired)
+  ).not.toThrow();
 });

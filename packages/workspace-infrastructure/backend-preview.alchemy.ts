@@ -15,12 +15,15 @@ import {
 import { workspaceGoogleApiAccess } from "./src/gcp-access";
 import {
   PreviewTarget,
+  previewCacheInvalidationQueue,
+  previewCacheStackResources,
   previewProject,
   previewProjectNumber,
   previewRegion,
   previewRoles,
   previewRuntimeAccounts,
   previewServiceProps,
+  previewStackName,
   previewStage,
   previewStateBucket,
   stackManagedTasksInvoker,
@@ -35,7 +38,7 @@ const verifyTarget = verifyStackTarget({
 }).pipe(Effect.provide(workspaceGoogleApiAccess), Effect.orDie);
 
 export default Alchemy.Stack(
-  "DeskohubWorkspaceBackendPreview",
+  previewStackName,
   {
     providers: providers(),
     state: Layer.mergeAll(
@@ -61,8 +64,11 @@ export default Alchemy.Stack(
       return Service(service.serviceId, service);
     });
     if (target?.cacheInvalidation) {
-      const queue = yield* Queue("PreviewCacheInvalidationQueue", {
-        queueId: "workspace-cache-invalidation",
+      // Cloud Tasks queues carry no ownership marker. The deploy refuses a
+      // queue of this name that the stack's state does not record, and
+      // drains the stack's queue before a removal deletes it.
+      const queue = yield* Queue(previewCacheStackResources.queue, {
+        queueId: previewCacheInvalidationQueue.queueId,
         location: previewRegion,
         retryConfig: {
           maxAttempts: 5,
@@ -75,36 +81,38 @@ export default Alchemy.Stack(
       const invoker = target.cacheInvalidation.invokerEmail;
       // Paired invokers are granted outside this stack and survive cache removal.
       const managedInvoker = stackManagedTasksInvoker(target);
+      // IAM members adopt an existing grant silently and revoke it on removal.
+      // The paired invoker's grants are the operator's, and its manual queues
+      // need them, so the stack only ever adds them.
+      const invokerGrant = Alchemy.RemovalPolicy.retain(!managedInvoker);
       if (managedInvoker) {
-        yield* IAM.Member("PreviewCacheInvalidationInvoker", {
+        yield* IAM.Member(previewCacheStackResources.tasksInvoker, {
           kind: "run.service",
           name: services[0].name,
           role: "roles/run.invoker",
           member: `serviceAccount:${managedInvoker}`,
         });
       }
-      yield* IAM.Member("PreviewCloudTasksTokenCreator", {
+      yield* IAM.Member(previewCacheStackResources.tokenCreator, {
         kind: "iam.serviceAccount",
         name: `projects/${previewProject}/serviceAccounts/${invoker}`,
         role: "roles/iam.serviceAccountTokenCreator",
         member: `serviceAccount:service-${previewProjectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`,
-      });
-      for (const [workload, runtime] of [
-        ["Api", previewRuntimeAccounts.api],
-        ["Worker", previewRuntimeAccounts.worker],
-      ]) {
-        yield* IAM.Member(`PreviewCacheInvalidationEnqueuer${workload}`, {
+      }).pipe(invokerGrant);
+      for (const workload of ["api", "worker"] as const) {
+        const runtime = previewRuntimeAccounts[workload];
+        yield* IAM.Member(previewCacheStackResources.enqueuer[workload], {
           kind: "cloudtasks.queue",
           name: queue.name,
           role: "roles/cloudtasks.enqueuer",
           member: `serviceAccount:${runtime}`,
         });
-        yield* IAM.Member(`PreviewCacheInvalidationActAs${workload}`, {
+        yield* IAM.Member(previewCacheStackResources.actAs[workload], {
           kind: "iam.serviceAccount",
           name: `projects/${previewProject}/serviceAccounts/${invoker}`,
           role: "roles/iam.serviceAccountUser",
           member: `serviceAccount:${runtime}`,
-        });
+        }).pipe(invokerGrant);
       }
     }
     return {};

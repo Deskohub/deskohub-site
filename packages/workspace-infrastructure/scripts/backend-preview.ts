@@ -11,15 +11,22 @@ import * as Schema from "effect/Schema";
 import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
+  type PreviewCacheQueueOwner,
   PreviewInvokerPolicy,
   PreviewQueueReadback,
   PreviewServiceReadback,
   type PreviewSnapshot,
+  PreviewStackStateRow,
+  previewCacheQueue,
+  previewCacheQueueOwner,
   previewManualQueues,
   previewQueueName,
   previewQueuesToDrain,
   previewSnapshotFence,
+  previewStackQueues,
   requireOwnedServices,
+  requirePreviewCacheGrantRetention,
+  requirePreviewCacheQueueOwner,
   requirePreviewInvokerPolicy,
   requirePreviewManualQueue,
   requirePreviewTasksInvokerUsers,
@@ -38,6 +45,8 @@ import {
   PreviewTarget,
   PreviewWorkerProviderInputs,
   previewAutomationQueues,
+  previewCacheInvokerGrants,
+  previewCacheStackResources,
   previewDatabaseSecret,
   previewHoldCleanupQueue,
   previewImageRepository,
@@ -46,7 +55,9 @@ import {
   previewRevision,
   previewRoles,
   previewServices,
+  previewStackStateKey,
   previewStage,
+  previewStateBucket,
   previewWorkerTag,
 } from "../src/preview/preview-services";
 
@@ -463,14 +474,21 @@ const readGoogle = async <S extends Schema.Decoder<unknown, never>>(
   return parse(schema, message)(await response.json());
 };
 
-/** Read the operator's queues and grants without changing them. */
-const checkManualQueues = async (target: typeof PreviewCandidate.Type) => {
-  const queues = previewManualQueues(target);
-  if (queues.length === 0 || !target.workerInvokers) return;
+/** The stack creates the cache queue during apply. Check its grants afterwards. */
+const checkManualQueues = async (
+  target: typeof PreviewCandidate.Type,
+  phase: "before" | "after"
+) => {
+  const queues = [...previewManualQueues(target)];
+  if (phase === "after" && target.cacheInvalidation)
+    queues.push(previewCacheQueue);
+  const invoker =
+    target.workerInvokers?.tasks ?? target.cacheInvalidation?.invokerEmail;
+  if (queues.length === 0 || !invoker) return;
   const [invokerPolicy] = await Promise.all([
     readGoogle(
       PreviewInvokerPolicy,
-      `https://iam.googleapis.com/v1/projects/${previewProject}/serviceAccounts/${target.workerInvokers.tasks}:getIamPolicy`,
+      `https://iam.googleapis.com/v1/projects/${previewProject}/serviceAccounts/${invoker}:getIamPolicy`,
       "Could not read the preview tasks invoker policy",
       "POST"
     ),
@@ -493,6 +511,62 @@ const checkManualQueues = async (target: typeof PreviewCandidate.Type) => {
     }),
   ]);
   requirePreviewTasksInvokerUsers(queues, invokerPolicy);
+};
+
+/** Read one queue, or nothing when it does not exist. */
+const readQueue = async (queueId: string) => {
+  const response = await googleRead(
+    `https://cloudtasks.googleapis.com/v2/${previewQueueName(queueId)}`
+  );
+  if (response.status === 404) return undefined;
+  if (!response.ok) {
+    throw new Error("Could not read a preview queue");
+  }
+  return parse(
+    PreviewQueueReadback,
+    "Invalid preview queue readback"
+  )(await response.json());
+};
+
+/** Read the stack's Alchemy state row for one resource, if it has one. */
+const readStackRow = async (logicalId: string) => {
+  const response = await googleRead(
+    `https://storage.googleapis.com/storage/v1/b/${previewStateBucket}/o/${encodeURIComponent(previewStackStateKey(logicalId))}?alt=media`
+  );
+  if (response.status === 404) return undefined;
+  if (!response.ok) {
+    throw new Error("Could not read the backend preview stack state");
+  }
+  return parse(
+    PreviewStackStateRow,
+    "Invalid backend preview stack state"
+  )(await response.json());
+};
+
+const readCacheQueueOwner = async () => {
+  const [row, queue] = await Promise.all([
+    readStackRow(previewCacheStackResources.queue),
+    readQueue(previewCacheQueue.queueId),
+  ]);
+  return previewCacheQueueOwner(row, queue !== undefined);
+};
+
+const readCacheInvokerGrantRows = async () =>
+  new Map(
+    (
+      await Promise.all(
+        [
+          ...previewCacheInvokerGrants,
+          previewCacheStackResources.tasksInvoker,
+        ].map(async (id) => [id, await readStackRow(id)] as const)
+      )
+    ).flatMap(([id, row]) => (row ? [[id, row] as const] : []))
+  );
+
+const checkCacheQueueRemoved = async (owner: PreviewCacheQueueOwner) => {
+  if (owner === "stack" && (await readQueue(previewCacheQueue.queueId))) {
+    throw new Error("The preview cache invalidation queue was left behind");
+  }
 };
 
 // Tasks of a replaced generation would target its removed worker tag.
@@ -740,11 +814,22 @@ const deploy = async (pilot: Pilot) => {
     databaseEndpoint: previewDatabaseEndpoint(databaseUrl),
   });
   await checkPrivateServices(candidate, services);
-  await checkManualQueues(candidate);
+  await checkManualQueues(candidate, "before");
   await checkTagCapacity();
   const appliedVersion = versionFromAppliedCandidate(services, candidate);
+  const cacheQueueOwner = await readCacheQueueOwner();
+  requirePreviewCacheQueueOwner(cacheQueueOwner, candidate);
+  requirePreviewCacheGrantRetention(
+    await readCacheInvokerGrantRows(),
+    services,
+    candidate
+  );
   await checkQueuesDrained(
-    previewQueuesToDrain(services, candidate, appliedVersion)
+    previewQueuesToDrain(services, {
+      candidate,
+      appliedVersion,
+      stackQueues: previewStackQueues(cacheQueueOwner),
+    })
   );
   await checkPilotHead(pilot, "open");
   const databaseVersion =
@@ -760,7 +845,16 @@ const deploy = async (pilot: Pilot) => {
   await checkPilotHead(pilot, "open");
   await applyStack("deploy", target);
   await checkPrivateServices(target);
-  await checkManualQueues(target);
+  await checkManualQueues(target, "after");
+  if (target.cacheInvalidation) {
+    if ((await readCacheQueueOwner()) !== "stack") {
+      throw new Error(
+        "The preview stack did not record its cache invalidation queue"
+      );
+    }
+  } else {
+    await checkCacheQueueRemoved(cacheQueueOwner);
+  }
   const deployed = await readSnapshot();
   for (const role of previewRoles) {
     verifyPreviewRouting(role, deployed.get(role), target);
@@ -782,11 +876,21 @@ const cleanup = async (pilot: Pilot) => {
     throw new Error("The preview changed before cleanup");
   }
   await checkPilotHead(pilot, "closed");
-  await checkQueuesDrained(previewQueuesToDrain(services));
+  const cacheQueueOwner = await readCacheQueueOwner();
+  requirePreviewCacheGrantRetention(
+    await readCacheInvokerGrantRows(),
+    services
+  );
+  await checkQueuesDrained(
+    previewQueuesToDrain(services, {
+      stackQueues: previewStackQueues(cacheQueueOwner),
+    })
+  );
   await applyStack("destroy");
   if ((await readSnapshot()).size > 0) {
     throw new Error("Preview cleanup left Cloud Run services behind");
   }
+  await checkCacheQueueRemoved(cacheQueueOwner);
   await purgeDatabaseVersions();
   await purgeImages();
   process.stdout.write(
