@@ -83,6 +83,7 @@ const ON_DEMAND_LABEL_PREVIEW_REQUIRED =
 // on-demand decision. Anything else on top of the head keeps an on-demand
 // skip from replacing it.
 const ON_DEMAND_REPLACEABLE_FAILURES = new Set([
+  BACKEND_PREVIEW_CLASSIFICATION_UNAVAILABLE,
   INVALID_FLOWS_DESCRIPTION,
   DEPLOYMENT_UNAVAILABLE_DESCRIPTION,
   PR_UNAVAILABLE_DESCRIPTION,
@@ -1923,15 +1924,27 @@ const runSyncPrFlows = async () => {
         description: WAITING_FOR_PREVIEW_DESCRIPTION,
       };
       const onDemandAbsent = onDemandPreviews && deployment.absent === true;
+      const summary = summarizeCommitStatuses(statuses, {
+        includeCarried: true,
+      });
+      // A skip issued before the deployment existed is no longer evidence
+      // for this head. Revoke it even when a push would normally leave the
+      // pending deployment to Vercel. Never dispatch tests from this branch.
+      if (
+        onDemandPreviews &&
+        deployment.state === "pending" &&
+        !onDemandAbsent &&
+        summary.latestState === "success" &&
+        summary.latestKind === "skipped-none"
+      ) {
+        return pendingPreviewUndo;
+      }
       if (eventAction === "synchronize" && !onDemandAbsent) {
         // Once Vercel records a deployment for a pushed head, its deployment
         // events own the status, as they do without on-demand previews.
         return { skipPost: true, undoDecision: pendingPreviewUndo };
       }
 
-      const summary = summarizeCommitStatuses(statuses, {
-        includeCarried: true,
-      });
       const unresolvedExactPreview = findUnresolvedExactPreviewFailure(
         statuses,
         deployment,

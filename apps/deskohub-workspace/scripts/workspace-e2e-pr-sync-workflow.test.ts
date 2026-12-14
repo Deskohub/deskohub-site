@@ -2368,6 +2368,55 @@ exec gh-fixture-api "$@"`,
     ).toEqual([]);
   });
 
+  test.each([
+    ["selected flows", "## E2E flows\n- admin\n", "edited"],
+    ["all flows", "## E2E flows\n- all\n", "edited"],
+    ["a manual preview", noneBody, "labeled"],
+    ["a pushed head", noneBody, "synchronize"],
+  ])(
+    "revokes a skip while a deployment builds for %s",
+    async (_, body, action) => {
+      const { calls } = await runOnDemand({
+        body,
+        statuses: [skippedNone],
+        env: {
+          EVENT_ACTION: action,
+          EVENT_LABEL: action === "labeled" ? "workspace-preview" : "",
+        },
+        deployment: deploymentFixtures([
+          { description: "Building", state: "in_progress" },
+        ]),
+      });
+      expect(statusPosts(calls)).toHaveLength(1);
+      expect(statusPosts(calls)[0]).toContain("state=pending");
+      expect(statusPosts(calls)[0]).toContain("Waiting for Vercel preview");
+      expect(workflowDispatches(calls)).toEqual([]);
+    }
+  );
+
+  test("recovers a none skip only after the pilot lookup succeeds", async () => {
+    const pilot = prNumber + 1;
+    const env = { ...pilotEnv, PILOT_PR_NUMBER: String(pilot) };
+    const failure =
+      "Workspace E2E could not verify backend preview eligibility";
+    const failed = await runOnDemand({ env });
+    expect(statusPosts(failed.calls)[0]).toContain(failure);
+    const other = makePr(noneBody);
+    const recovered = await runOnDemand({
+      env,
+      statuses: [ownStatus(failure, "failure")],
+      extraFixtures: {
+        [`pulls/${pilot}`]: {
+          ...other,
+          head: { ...other.head, sha: earlierSha },
+        },
+      },
+    });
+    expect(statusPosts(recovered.calls)).toHaveLength(1);
+    expect(statusPosts(recovered.calls)[0]).toContain("state=success");
+    expect(workflowDispatches(recovered.calls)).toEqual([]);
+  });
+
   test("leaves pushes with a recorded deployment to the deployment workflow", async () => {
     const { calls, result } = await runOnDemand({
       body: "## E2E flows\n- admin\n",
