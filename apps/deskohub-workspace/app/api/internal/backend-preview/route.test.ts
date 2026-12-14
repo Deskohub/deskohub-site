@@ -57,6 +57,10 @@ import {
 } from "@/shared/rpc/workspace-backend-preview.server";
 
 const previewApiOrigin = previewServiceOrigin("api");
+const retiredApiOrigin = previewApiOrigin.replace(
+  "workspace-api-pilot",
+  "workspace-api-preview"
+);
 const googleProject = "example-sandbox";
 const branch = "feature/preview-generation";
 const branchTag = previewBackendBranchTag(branch);
@@ -77,7 +81,8 @@ const staleGeneration = previewRuntimeGeneration({
   deploymentId: "dpl_previousPreview",
 });
 const workerTag = "g-0123456789abcdef";
-const cloudRunRevision = `workspace-api-preview-${workerTag}`;
+const cloudRunRevision = `workspace-api-pilot-${workerTag}`;
+const retiredRevision = `workspace-api-preview-${workerTag}`;
 const proofHeaders = {
   [backendRevisionHeader]: commitSha,
   [cloudRunRevisionHeader]: cloudRunRevision,
@@ -326,6 +331,7 @@ test.each([
   { WORKSPACE_RUNTIME_HOST: "container" },
   { WORKSPACE_API_ORIGIN: "https://workspace-api-production-example.run.app" },
   { WORKSPACE_API_ORIGIN: "http://127.0.0.1:8080" },
+  { WORKSPACE_API_ORIGIN: retiredApiOrigin },
   { WORKSPACE_API_ORIGIN: " " },
   { WORKSPACE_API_ORIGIN: "", WORKSPACE_EMAIL_PREFERENCES_TRANSPORT: "rpc" },
   { DATABASE_URL: "postgres://localhost/workspace" },
@@ -415,6 +421,7 @@ test("requires the configured bypass secret in the preview header", async () => 
 test.each([
   { origin: undefined, status: 404 },
   { origin: previewServiceOrigin("tasks-worker"), status: 503 },
+  { origin: retiredApiOrigin, status: 503 },
 ])(
   "protected probe returns $status without contacting an unbound or incorrect API",
   async ({ origin, status }) => {
@@ -545,6 +552,24 @@ test.each([
       Response.json(
         { commitSha, cloudRunRevision, generation, workerTag },
         { headers: { ...proofHeaders, [cloudRunRevisionHeader]: "stale" } }
+      ),
+  ],
+  [
+    "retired preview API revision",
+    () =>
+      Response.json(
+        {
+          commitSha,
+          cloudRunRevision: retiredRevision,
+          generation,
+          workerTag,
+        },
+        {
+          headers: {
+            ...proofHeaders,
+            [cloudRunRevisionHeader]: retiredRevision,
+          },
+        }
       ),
   ],
   [

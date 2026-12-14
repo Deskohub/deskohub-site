@@ -279,6 +279,9 @@ const servicesUrl = `https://run.googleapis.com/v2/projects/${previewProject}/lo
 const tasksUrl = `https://cloudtasks.googleapis.com/v2/projects/${previewProject}/locations/${previewRegion}/queues`;
 const iamUrl = `https://iam.googleapis.com/v1/projects/${previewProject}/serviceAccounts`;
 const stateUrl = `https://storage.googleapis.com/storage/v1/b/${previewStateBucket}/o`;
+/** The older sandbox service that held the pilot API name is never touched. */
+const touchesRetiredApi = (sandbox: Sandbox) =>
+  sandbox.calls.some((call) => call.includes("workspace-api-preview"));
 const roleOf = (service: string) =>
   previewRoles.find((role) => previewServices[role] === service);
 const found = <T extends object>(body: T | undefined) =>
@@ -517,6 +520,7 @@ test("a deploy adds a database version and applies only after every read-only ch
     indexOf(sandbox, serviceRead(role), applied);
   }
   expect(sandbox.calls.at(-1)).toBe(pullRead);
+  expect(touchesRetiredApi(sandbox)).toBe(false);
   // No queue is named, so none is drained.
   expect(sandbox.calls.some((call) => call.includes("/tasks?"))).toBe(false);
   // Only IAM policy reads on Cloud Tasks and IAM use POST.
@@ -793,6 +797,7 @@ test("cleanup drains the stack's queue, destroys the stack and confirms the remo
   expect(indexOf(sandbox, tasksRead(previewCacheQueue.queueId))).toBeLessThan(
     destroyed
   );
+  expect(touchesRetiredApi(sandbox)).toBe(false);
   const purged =
     destroyed +
     1 +
@@ -925,6 +930,8 @@ test("the readiness check passes on owned or seed services with only reads and c
     );
     expect([...sandbox.calls].sort()).toEqual([...readinessReads].sort());
     expect(sandbox.calls[0]).toBe(pullRead);
+    expect(sandbox.calls).toContain(`GET ${servicesUrl}/workspace-api-pilot`);
+    expect(touchesRetiredApi(sandbox)).toBe(false);
     expect(sandbox.applied).toEqual([]);
     expect({
       services: [...sandbox.services],
@@ -1193,6 +1200,7 @@ test("a local seed with missing, partial or seed services and no cache rows appl
       false
     );
     expect(sandbox.calls.some((call) => call.includes(tasksUrl))).toBe(false);
+    expect(touchesRetiredApi(sandbox)).toBe(false);
   }
 });
 

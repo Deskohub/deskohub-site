@@ -848,10 +848,12 @@ proof_residuals() {
   case "$class" in
     run-services)
       # The backend preview pilot has its own Alchemy state and teardown.
-      grep -E "$pattern" "$file" | grep -Ev '^workspace-(api|tasks|scheduler)-preview$'
+      # Keep the existing sandbox API and its known revision patterns outside
+      # proof cleanup. Only workspace-api-pilot serves the manual pilot.
+      grep -E "$pattern" "$file" | grep -Ev '^workspace-(api-pilot|tasks-preview|scheduler-preview|api-preview)$'
       ;;
     run-revisions)
-      grep -E "$pattern" "$file" | grep -Ev '^workspace-(api|tasks|scheduler)-preview-(seed(-v2)?|g-[a-f0-9]{16})$'
+      grep -E "$pattern" "$file" | grep -Ev '^workspace-(api-pilot|tasks-preview|scheduler-preview|api-preview)-(seed(-v2)?|g-[a-f0-9]{16})$'
       ;;
     *) grep -E "$pattern" "$file" ;;
   esac

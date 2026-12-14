@@ -2,13 +2,13 @@ import {
   isManualPreviewServiceUrl,
   isPreviewQueueTopic,
   isTaggedPreviewWorkerOrigin,
+  manualPreviewRefusedServices,
   type PreviewQueueTopic,
   previewAutomationQueues,
   previewCacheInvalidationQueue,
   previewProject,
   previewRegion,
   previewServiceOrigin,
-  previewServices,
   previewTopicQueues,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Config, Effect, Layer, Option } from "effect";
@@ -57,7 +57,7 @@ const isManualPreviewRuntime = Effect.fn("workspace.isManualPreviewRuntime")(
       Config.withDefault("")
     );
     return (
-      Object.values(previewServices).some((name) => service === name) ||
+      manualPreviewRefusedServices.has(service) ||
       isManualPreviewPublisher(settings)
     );
   }

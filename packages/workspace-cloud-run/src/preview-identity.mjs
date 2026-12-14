@@ -4,6 +4,17 @@ export const backendRevisionHeader = "x-deskohub-backend-revision";
 export const previewGenerationHeader = "x-deskohub-preview-generation";
 export const cloudRunRevisionHeader = "x-deskohub-cloud-run-revision";
 
+/** The manual preview's Cloud Run API service. */
+export const previewApiService = "workspace-api-pilot";
+
+/**
+ * Whether a revision is a generation of the manual preview API, and its worker
+ * tag if so.
+ * @param {string | null | undefined} revision
+ */
+export const previewApiRevisionTag = (revision) =>
+  new RegExp(`^${previewApiService}-(g-[0-9a-f]{16})$`).exec(revision ?? "")?.[1];
+
 /** @param {string} branch */
 export const previewBackendBranchTag = (branch) =>
   `b-${sha256Hex(branch).slice(0, 12)}`;

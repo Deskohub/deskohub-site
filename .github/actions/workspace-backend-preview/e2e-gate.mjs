@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import {
   backendRevisionHeader,
   cloudRunRevisionHeader,
+  previewApiRevisionTag,
   previewBackendBranchTag,
   previewDatabaseEndpoint,
   previewGenerationHeader,
@@ -15,7 +16,6 @@ import { verifyVercel } from "./target.mjs";
 
 const immutableWorkspaceHost =
   /^deskohub-workspace(?:-site)?-[a-z0-9]{9}-[a-z0-9-]+\.vercel\.app$/;
-const apiRevision = /^workspace-api-preview-(g-[0-9a-f]{16})$/;
 
 export async function checkPreviewBinding(input, request = fetch) {
   const origin = URL.canParse(input.origin ?? "") ? new URL(input.origin) : undefined;
@@ -60,7 +60,7 @@ export async function checkPreviewBinding(input, request = fetch) {
 
   const revision = response.headers.get(cloudRunRevisionHeader);
   const generation = response.headers.get(previewGenerationHeader);
-  const workerTag = revision && apiRevision.exec(revision)?.[1];
+  const workerTag = previewApiRevisionTag(revision);
   const proof = await response.json();
   if (
     !workerTag ||

@@ -17,7 +17,7 @@ const input = {
   sha: "b".repeat(40),
   ref: "test/pilot",
   deploymentId: "dpl_synthetic",
-  revision: "workspace-api-preview-g-abcdef1234567890",
+  revision: "workspace-api-pilot-g-abcdef1234567890",
   databaseUrl: "postgresql://ep-synthetic.eu-central-1.aws.neon.tech/neondb",
   bypass: "synthetic-bypass",
 };
@@ -28,11 +28,16 @@ const expected = previewRuntimeGeneration({
   databaseEndpoint: previewDatabaseEndpoint(input.databaseUrl),
 });
 
-const proof = ({ commitSha = input.sha, generation = expected, workerTag = "g-abcdef1234567890" } = {}) =>
-  Response.json({ commitSha, generation, workerTag, cloudRunRevision: input.revision }, {
+const proof = ({
+  commitSha = input.sha,
+  generation = expected,
+  workerTag = "g-abcdef1234567890",
+  revision = input.revision,
+} = {}) =>
+  Response.json({ commitSha, generation, workerTag, cloudRunRevision: revision }, {
     headers: {
       [backendRevisionHeader]: commitSha,
-      [cloudRunRevisionHeader]: input.revision,
+      [cloudRunRevisionHeader]: revision,
       [previewGenerationHeader]: generation,
     },
   });
@@ -53,11 +58,21 @@ test("rejects an A revision, a different database, or another worker in B", asyn
   await assert.rejects(checkPreviewBinding(input, async () => proof({ workerTag: "g-1111111111111111" })), /generation changed/);
 });
 
+test("rejects a generation served by the retired preview API service", async () => {
+  const revision = "workspace-api-preview-g-abcdef1234567890";
+  for (const change of [{}, { revision }, { databaseUrl: undefined, revision: undefined }]) {
+    await assert.rejects(
+      checkPreviewBinding({ ...input, ...change }, async () => proof({ revision })),
+      /generation changed/
+    );
+  }
+});
+
 test("rejects a different Vercel deployment, branch, or ready revision at the same SHA", async () => {
   for (const change of [
     { deploymentId: "dpl_other" },
     { ref: "test/other" },
-    { revision: "workspace-api-preview-g-1111111111111111" },
+    { revision: "workspace-api-pilot-g-1111111111111111" },
   ]) {
     await assert.rejects(
       checkPreviewBinding({ ...input, ...change }, async () => proof()),

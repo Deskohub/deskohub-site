@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { previewApiRevisionTag } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 
 const repositoryId = 1015951989;
 const ownerId = 361691508;
@@ -21,7 +22,7 @@ export function pilotTargetKey(pr, sha, originDigest, flows) {
 export function pilotGenerationKey(deploymentId, revision, generation) {
   if (
     !/^dpl_[a-zA-Z0-9]+$/.test(deploymentId) ||
-    !/^workspace-api-preview-g-[0-9a-f]{16}$/.test(revision) ||
+    !previewApiRevisionTag(revision) ||
     !hex64.test(generation)
   ) {
     throw new Error("Invalid Workspace preview proof generation");

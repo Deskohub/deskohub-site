@@ -8,7 +8,7 @@ const sha = "a".repeat(40);
 const originDigest = "b".repeat(64);
 const flows = "email-campaigns";
 const target = pilotTargetKey("8", sha, originDigest, flows);
-const generation = pilotGenerationKey("dpl_previewB", "workspace-api-preview-g-1234567890123456", "c".repeat(64));
+const generation = pilotGenerationKey("dpl_previewB", "workspace-api-pilot-g-1234567890123456", "c".repeat(64));
 const run = {
   id: 42,
   run_attempt: 2,
@@ -76,4 +76,14 @@ test("rejects a status replay from a different PR, SHA, immutable deployment, or
   }
   assert.equal(findPilotRunGeneration({ ...fixture(), targetUrl: runUrl.split("/attempts")[0] }), undefined);
   assert.equal(findPilotRunGeneration({ ...fixture(), targetUrl: runUrl.split("/attempts")[0], followLatest: true }), generation);
+});
+
+test("binds a proof generation only to a pilot API revision", () => {
+  for (const revision of [
+    "workspace-api-preview-g-1234567890123456",
+    "workspace-api-pilot-seed-v2",
+    "workspace-api-pilot-g-123456789012345",
+  ]) {
+    assert.throws(() => pilotGenerationKey("dpl_previewB", revision, "c".repeat(64)), /Invalid/);
+  }
 });

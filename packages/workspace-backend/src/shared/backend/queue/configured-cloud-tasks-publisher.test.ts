@@ -12,6 +12,7 @@ import {
   previewServiceOrigin,
   previewServices,
   previewTopicQueues,
+  retiredPreviewApiService,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { ConfigProvider, Effect } from "effect";
@@ -104,6 +105,10 @@ test("a preview automation task uses the nightly queue and the tagged worker URL
 });
 
 const manualAudience = previewServiceOrigin("tasks-worker");
+const retiredPreviewApiOrigin = previewServiceOrigin("api").replace(
+  previewServices.api,
+  retiredPreviewApiService
+);
 const manualWorker = taggedCloudRunOrigin(manualAudience, "g-fedcba9876543210");
 const manualPreview = {
   WORKSPACE_TASKS_PROJECT_ID: previewProject,
@@ -442,6 +447,12 @@ test.each<Record<string, string | undefined>>([
   manualPreview,
   manualDedicated,
   ...Object.values(previewServices).map((service) => ({ K_SERVICE: service })),
+  // The retired manual API name keeps its refusals.
+  { K_SERVICE: retiredPreviewApiService },
+  {
+    WORKSPACE_TASKS_AUDIENCE: retiredPreviewApiOrigin,
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  },
   // Partial or stray manual settings still identify the manual preview.
   { ...manualPreview, WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
   { ...manualPreview, WORKSPACE_TASKS_AUDIENCE: audience },
@@ -569,6 +580,12 @@ test.each<Record<string, string | undefined>>([
   manualPreview,
   manualDedicated,
   ...Object.values(previewServices).map((service) => ({ K_SERVICE: service })),
+  // The retired manual API name keeps its refusals.
+  { K_SERVICE: retiredPreviewApiService },
+  {
+    WORKSPACE_TASKS_AUDIENCE: retiredPreviewApiOrigin,
+    WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+  },
   { ...manualPreview, WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
   { ...manualPreview, WORKSPACE_TASKS_AUDIENCE: audience },
   {

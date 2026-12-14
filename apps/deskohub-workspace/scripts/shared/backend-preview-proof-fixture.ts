@@ -5,7 +5,7 @@ const previewDigest = (url: string) =>
   createHash("sha256").update(url).digest("hex");
 
 export const backendDeploymentId = "dpl_testPreview";
-export const backendRevision = "workspace-api-preview-g-0123456789abcdef";
+export const backendRevision = "workspace-api-pilot-g-0123456789abcdef";
 export const backendGeneration = "e".repeat(64);
 
 export function backendPreviewProofFixture(
