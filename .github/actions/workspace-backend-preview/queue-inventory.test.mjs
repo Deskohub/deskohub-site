@@ -670,6 +670,18 @@ describe("observePreviewQueues", () => {
       });
     }
 
+    test("a lease disappears between listing and reading", async () => {
+      const world = sandbox();
+      const desired = desiredFor(17);
+      const key = leaseKey(desired);
+      world.putObject(key, { token: "t", expiresAt: now() + 1 });
+      world.hooks.push((url) => {
+        if (url.searchParams.get("prefix") === key) world.objects.delete(key);
+      });
+      assert.deepEqual(await observe(world, desired), allUnknown("state-changing"));
+      assert.equal(tasksCalls(world).length, 0);
+    });
+
     test("a deploy starts while the inventory is reading tasks", async () => {
       const world = sandbox();
       const desired = desiredFor(17);
@@ -840,6 +852,26 @@ describe("observePreviewQueues", () => {
       allUnknown("request-invalid")
     );
     assert.equal(world.calls.length, 0);
+  });
+
+  test("cancels oversized state responses without buffering the rest", async () => {
+    let chunks = 0;
+    let cancelled = false;
+    const chunk = new TextEncoder().encode("é".repeat(128 * 1024));
+    const request = async () => new Response(new ReadableStream({
+      pull(controller) {
+        if (chunks === 16) return controller.close();
+        chunks += 1;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    }, { highWaterMark: 0 }));
+    const result = await observePreviewQueues({ desired: desiredFor(17), accessToken, request, now });
+    assert.deepEqual(result, allUnknown("state-unreadable"));
+    assert.equal(cancelled, true);
+    assert.equal(chunks, 5);
   });
 
   test("fails closed on redirects, transport errors and malformed bodies", async () => {

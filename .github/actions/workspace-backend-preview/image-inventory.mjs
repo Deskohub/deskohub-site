@@ -18,7 +18,7 @@
 // an origin or a credential, so none is ever returned. `absent` needs the
 // registry's definitive `MANIFEST_UNKNOWN` answer for the tag.
 import { createHash } from "node:crypto";
-import { accessTokenPattern, digestPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
+import { parseJson, readBounded, accessTokenPattern, digestPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentImageRepository,
@@ -82,46 +82,8 @@ const readDesired = (desired) => {
 const registryUrl = (kind, reference) =>
   `https://${registryHost}/v2/${repositoryPath}/${kind}/${reference}`;
 
-/** Reads at most `limit` bytes of a body, or fails. */
-const readBounded = async (response, limit, reason) => {
-  const declared = response.headers.get("content-length");
-  if (declared !== null && !(/^[0-9]+$/.test(declared) && Number(declared) <= limit)) {
-    await response.body?.cancel().catch(() => {});
-    fail(reason);
-  }
-  if (!response.body) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel().catch(() => {});
-      fail(reason);
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-};
-
 const sha256Of = (bytes) =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-
-const parseJson = (bytes, reason) => {
-  try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    return fail(reason);
-  }
-};
 
 const mediaTypeOf = (response) =>
   (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();

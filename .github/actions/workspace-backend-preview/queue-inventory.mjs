@@ -28,7 +28,7 @@ import {
   previewEnvironmentQueueTopics,
   previewEnvironmentState,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { parseJson, readBounded, absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
 const project = "deskohub-workspace-sandbox";
@@ -126,25 +126,12 @@ const call = async (request, accessToken, url, { method = "GET", body, reason })
     await response?.body?.cancel?.().catch(() => {});
     return fail(reason);
   }
-  const declared = response.headers.get("content-length");
-  if (declared !== null && !(/^[0-9]+$/.test(declared) && Number(declared) <= maxBodyBytes)) {
-    await response.body?.cancel().catch(() => {});
-    return fail(reason);
-  }
-  let text;
   try {
-    text = await response.text();
+    const bytes = await readBounded(response, maxBodyBytes, reason);
+    return { status: response.status, body: parseJson(bytes, reason) };
   } catch {
     return fail(reason);
   }
-  if (text.length > maxBodyBytes) return fail(reason);
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return fail(reason);
-  }
-  return { status: response.status, body: parsed };
 };
 
 /** A 200 JSON object, or `undefined` for Google's own NOT_FOUND only. */

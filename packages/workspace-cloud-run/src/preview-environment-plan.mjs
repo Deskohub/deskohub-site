@@ -41,10 +41,11 @@ const queueComponent = (topic) => `queue:${topic}`;
  * }} PreviewEnvironmentObservation
  * `queues` has exactly one entry per topic of `desired.resources.queues`. A
  * present queue reports `{ name, environment_id, owned, target_safe,
- * grants_safe, running, pending }`: its short queue ID, the environment its
- * labels name, whether the environment owns it, whether its tasks target only
- * this environment's tasks worker, whether its IAM grants admit only this
- * environment's invoker, whether it is running, and whether it holds tasks.
+ * grants_safe, running, pending }`. Ownership comes from the environment’s
+ * Alchemy state row for the exact queue ID. `target_safe` rules out queue-level
+ * overrides only. Individual task destinations are not inspected. `grants_safe`
+ * covers direct enqueue, act-as and token creator grants. `pending` indicates
+ * a task or another page of results.
  * An inventory answers with a {@link PreviewEnvironmentObservation}. The
  * plan validates whatever it returns, so its type is left open.
  * @typedef {{ observe: (desired: ReturnType<typeof desiredPreviewEnvironment>) => unknown }} PreviewEnvironmentInventory
