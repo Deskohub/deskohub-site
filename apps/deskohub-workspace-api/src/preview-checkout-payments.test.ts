@@ -14,11 +14,10 @@ import {
   isConsoleEmailDeliveryId,
 } from "@deskohub/email";
 import { testEmailAddress } from "@deskohub/test-email";
-import { WorkspaceDatabase } from "@deskohub/workspace-backend/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
 import {
   makeRecordingWorkspaceDatabase,
-  makeTestDatabaseClient,
+  rowValues,
 } from "@deskohub/workspace-backend/db/recording-database.test-utils";
 import { orders, passPurchases } from "@deskohub/workspace-backend/db/schema";
 import { CustomerAccountSections } from "@deskohub/workspace-backend/features/account/backend/customer-account-sections";
@@ -98,9 +97,8 @@ import {
   previewWorkerTag,
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
 import { CapabilityExchange } from "@deskohub/workspace-rpc";
-import { ConfigProvider, Effect, Exit, Layer, Schema, Stream } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import type { SqlConnection } from "effect/sql";
 import { ReservationHoldCleanupLive } from "./reservation-hold-cleanup-routes";
 
 // The manual sandbox preview's API, as the backend preview workflow deploys
@@ -1089,64 +1087,21 @@ const unlimitedSnapshot = Schema.decodeSync(
   quote: Schema.encodeSync(discountQuoteCodec)(unlimitedQuote),
 });
 
-/**
- * A table row as Postgres returns it to Drizzle's array-mode reads: each
- * column's driver value, in the table's column order.
- */
-const rowValues = <T extends typeof orders | typeof passPurchases>(
-  table: T,
-  row: T["$inferSelect"]
-) =>
-  Object.entries(table).flatMap(([key, column]) =>
-    typeof column === "object" &&
-    column !== null &&
-    "mapToDriverValue" in column
-      ? [
-          row[key as keyof typeof row] == null
-            ? null
-            : column.mapToDriverValue(row[key as keyof typeof row]),
-        ]
-      : []
-  );
-
-/**
- * The real Drizzle client over a connection that answers each of the pass
- * fulfillment's reads with the synthetic purchase. Writes answer nothing.
- */
-const unlimitedPurchaseDatabase = Effect.gen(function* () {
-  const answer = (text: string): (readonly unknown[])[] => {
-    if (/from "orders" inner join "pass_purchases"/.test(text))
-      return [
-        [
-          ...rowValues(orders, unlimitedOrder),
-          ...rowValues(passPurchases, unlimitedPurchase),
-        ],
-      ];
-    if (/^select .* from "pass_purchases"/.test(text))
-      return [rowValues(passPurchases, unlimitedPurchase)];
-    if (/from "auth"\."user"/.test(text))
-      return [[testEmailAddress("preview-pass-buyer")]];
-    return [];
-  };
-  const run = (text: string) => Effect.sync(() => answer(text));
-  const connection: SqlConnection.Connection = {
-    execute: run,
-    executeUnprepared: run,
-    executeValues: run,
-    executeValuesUnprepared: run,
-    executeRaw: (text) =>
-      Effect.map(run(text), (rows) => ({
-        command: "",
-        rowCount: rows.length,
-        oid: 0,
-        rows,
-        fields: [],
-      })),
-    executeStream: () => Stream.die(new Error("No streams")),
-  };
-  const db = yield* makeTestDatabaseClient(Effect.succeed(connection));
-  return WorkspaceDatabase.make(db);
-});
+/** Full rows for the synthetic buyer's purchase and an empty gift lookup. */
+const unlimitedPurchaseRows = (text: string) => {
+  if (/from "orders" inner join "pass_purchases"/.test(text))
+    return [
+      [
+        ...rowValues(orders, unlimitedOrder),
+        ...rowValues(passPurchases, unlimitedPurchase),
+      ],
+    ];
+  if (/^select .* from "pass_purchases"/.test(text))
+    return [rowValues(passPurchases, unlimitedPurchase)];
+  if (/from "auth"\."user"/.test(text))
+    return [[testEmailAddress("preview-pass-buyer")]];
+  return [];
+};
 
 /**
  * Retries the synthetic purchase's fulfillment as the reconciliation does,
@@ -1161,7 +1116,7 @@ const fulfillUnlimitedPurchase = async (environment: Record<string, string>) =>
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.effect(WorkspaceDatabase, unlimitedPurchaseDatabase),
+          (await makeRecordingWorkspaceDatabase(unlimitedPurchaseRows)).layer,
           Layer.succeed(
             WorkspaceDatabaseAdvisoryLock,
             WorkspaceDatabaseAdvisoryLock.of({
