@@ -39,6 +39,7 @@ import {
   PreviewWorkerProviderInputs,
   previewAutomationQueues,
   previewDatabaseSecret,
+  previewHoldCleanupQueue,
   previewImageRepository,
   previewProject,
   previewRegion,
@@ -285,12 +286,35 @@ export const previewPaymentQueueSettings = (env: NodeJS.ProcessEnv) => {
   return "enabled" as const;
 };
 
+/**
+ * The delayed reservation hold cleanup is a separate protected opt-in that
+ * names the one operator-provisioned manual queue. It builds on the payment
+ * queues: the tasks worker cleans up with the synthetic providers and the
+ * API's checkout keys, and settles a hold paid before its cleanup.
+ */
+export const previewHoldCleanupQueueSettings = (env: NodeJS.ProcessEnv) => {
+  const queue = env.PREVIEW_HOLD_CLEANUP_QUEUE || undefined;
+  if (queue === undefined) {
+    return undefined;
+  }
+  if (queue !== previewHoldCleanupQueue.queueId) {
+    throw new Error("Invalid preview hold cleanup queue");
+  }
+  if (!previewPaymentQueueSettings(env)) {
+    throw new Error(
+      "The preview hold cleanup queue requires the payment queue opt-in"
+    );
+  }
+  return queue;
+};
+
 /** The protected opt-ins one deploy applies, validated together. */
 const previewOptInSettings = (env: NodeJS.ProcessEnv) => ({
   apiCalendar: previewApiCalendarSettings(env),
   workerProviders: previewWorkerProviderSettings(env),
   automationQueue: previewAutomationQueueSettings(env),
   paymentQueues: previewPaymentQueueSettings(env),
+  holdCleanupQueue: previewHoldCleanupQueueSettings(env),
 });
 
 /** Validate every protected opt-in before the branch lease and publication. */
@@ -324,8 +348,13 @@ export const previewCandidateFrom = (
   env: NodeJS.ProcessEnv,
   { pilot, workerBaseOrigin, databaseEndpoint }: PreviewCandidateIdentity
 ) => {
-  const { apiCalendar, workerProviders, automationQueue, paymentQueues } =
-    previewOptInSettings(env);
+  const {
+    apiCalendar,
+    workerProviders,
+    automationQueue,
+    paymentQueues,
+    holdCleanupQueue,
+  } = previewOptInSettings(env);
   return parse(
     PreviewCandidate,
     "The preview candidate is missing an approved image, deployment or database binding"
@@ -391,6 +420,7 @@ export const previewCandidateFrom = (
     ...optional("apiCalendar", apiCalendar),
     ...optional("automationQueue", automationQueue),
     ...optional("paymentQueues", paymentQueues),
+    ...optional("holdCleanupQueue", holdCleanupQueue),
     ...optional(
       "accountingSnapshotKey",
       anySet({

@@ -76,6 +76,8 @@ export type QueueContract = QueueDelivery &
 const bounded = (maxRetryDuration: Duration.Duration) =>
   ({ kind: "bounded", maxRetryDuration }) as const;
 
+export const holdCleanupRetryDuration = Duration.hours(1);
+
 /** Workspace Cloud Tasks queues. */
 export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
   {
@@ -148,7 +150,7 @@ export const workspaceQueueContracts: ReadonlyArray<QueueContract> = [
     handlerPath: "/api/queues/workspace/reservation-hold-cleanup",
     // Retries for one hour after the hold's expiry, as the existing
     // retention clamp does (delay + 1 h, at most seven days).
-    transportLifetime: bounded(Duration.hours(1)),
+    transportLifetime: bounded(holdCleanupRetryDuration),
     maxScheduleDelay: Duration.days(7),
     dispatchDeadline: Duration.seconds(300),
     deliveryKey: "order ID + exact hold expiry",

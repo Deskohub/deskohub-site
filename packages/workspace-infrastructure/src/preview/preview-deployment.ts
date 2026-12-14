@@ -1,5 +1,7 @@
 import { taggedCloudRunOrigin } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as Schema from "effect/Schema";
+import { holdCleanupRetryDuration } from "../contracts/queue-contracts";
+import { toGcpDuration } from "../resources/queue-declarations";
 import {
   legacyPreviewSeedRevision,
   type PreviewRole,
@@ -13,9 +15,9 @@ import {
   previewDatabaseSecret,
   previewEmailSecret,
   previewGenerationLabel,
+  previewHoldCleanupQueue,
   previewInvokerOwnerLabel,
   previewNeonBranchLabel,
-  previewPaymentQueueEnvironment,
   previewPaymentQueues,
   previewPilot,
   previewPilotLabel,
@@ -28,6 +30,8 @@ import {
   previewServiceOrigin,
   previewTargetGeneration,
   previewTasksInvoker,
+  previewTopicQueueEnvironment,
+  previewTopicQueues,
   previewTrafficTag,
   previewWorkerFulfillmentKeys,
   previewWorkerTag,
@@ -98,10 +102,14 @@ export type PreviewManualQueue = {
 
 /**
  * The manual queues a generation publishes to. Workers plan automation;
- * the API and both workers may settle a payment.
+ * the API and both workers may settle a payment; only the API books and
+ * retries holds, so only it schedules their cleanup.
  */
 export const previewManualQueues = (
-  target: Pick<Candidate, "automationQueue" | "paymentQueues">
+  target: Pick<
+    Candidate,
+    "automationQueue" | "paymentQueues" | "holdCleanupQueue"
+  >
 ): readonly PreviewManualQueue[] => [
   ...(target.automationQueue
     ? [
@@ -119,12 +127,26 @@ export const previewManualQueues = (
         enqueuers: [previewRuntimeAccounts.api, previewRuntimeAccounts.worker],
       }))
     : []),
+  ...(target.holdCleanupQueue
+    ? [
+        {
+          queueId: target.holdCleanupQueue,
+          purpose: "reservation hold cleanup",
+          enqueuers: [previewRuntimeAccounts.api],
+        },
+      ]
+    : []),
 ];
 
 export const PreviewQueueReadback = Schema.Struct({
   name: Schema.String,
   state: Schema.optional(Schema.String),
   httpTarget: Schema.optional(Schema.Unknown),
+  retryConfig: Schema.optional(
+    Schema.Struct({
+      maxRetryDuration: Schema.optional(Schema.String),
+    })
+  ),
 });
 
 /**
@@ -144,6 +166,15 @@ export const requirePreviewManualQueue = (
   ) {
     throw new Error(
       `The manual preview ${purpose} queue must be running with per-task HTTP targets`
+    );
+  }
+  if (
+    queueId === previewHoldCleanupQueue.queueId &&
+    queue.retryConfig?.maxRetryDuration !==
+      toGcpDuration(holdCleanupRetryDuration)
+  ) {
+    throw new Error(
+      "The manual preview hold cleanup queue must match the hold cleanup retry duration"
     );
   }
   if (hasPublicMember(policy)) {
@@ -283,7 +314,7 @@ const queuesInUse = (services: PreviewSnapshot) =>
         ...(env.has("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID")
           ? [previewAutomationQueues.manual]
           : []),
-        ...Object.values(previewPaymentQueues)
+        ...Object.values(previewTopicQueues)
           .filter(({ variable }) => env.has(variable))
           .map(({ queueId }) => queueId),
       ];
@@ -422,7 +453,7 @@ const matchesPreviewWorkerSettings = (
       (scheduler ? previewServiceOrigin("scheduler-worker") : undefined) &&
     env.get("WORKSPACE_AUTOMATION_TASKS_QUEUE_ID") ===
       previewAutomationQueue(role, target) &&
-    previewPaymentQueueEnvironment(target).every(
+    previewTopicQueueEnvironment(role, target).every(
       ({ name, value }) => env.get(name) === value
     ) &&
     env.get("WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ===

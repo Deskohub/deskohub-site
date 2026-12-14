@@ -1,12 +1,12 @@
 import {
-  isPreviewPaymentTopic,
+  isPreviewQueueTopic,
   isTaggedPreviewWorkerOrigin,
-  type PreviewPaymentTopic,
+  type PreviewQueueTopic,
   previewAutomationQueues,
-  previewPaymentQueues,
   previewProject,
   previewRegion,
   previewServiceOrigin,
+  previewTopicQueues,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Config, Effect, Layer, Option } from "effect";
 import { deploymentStageConfig } from "../../deployment/deployment-stage.config";
@@ -85,35 +85,36 @@ const automationTaskDestination = Effect.fn(
 });
 
 /**
- * Paid fulfillment and late payment recovery from the manual preview go only
- * to their dedicated sandbox queues and its tagged tasks worker. A manual
- * preview without them refuses the topic instead of using the shared default
- * queue, and nothing else may name them. Other publishers keep the default.
+ * Paid fulfillment, late payment recovery and reservation hold cleanup from
+ * the manual preview go only to their dedicated sandbox queues and its tagged
+ * tasks worker. A manual preview without a topic's queue refuses the topic
+ * instead of using the shared default queue, and nothing else may name them.
+ * Other publishers keep the default.
  */
-const paymentTaskDestination = Effect.fn("workspace.paymentTaskDestination")(
-  function* (topic: PreviewPaymentTopic, settings: CloudTasksSettings) {
-    const { queueId, variable } = previewPaymentQueues[topic];
-    const configured = yield* Config.option(Config.String(variable));
-    const manualPreview =
-      settings.audience === previewServiceOrigin("tasks-worker") ||
-      isTaggedPreviewWorkerOrigin(settings.workerUrl);
-    if (Option.isNone(configured) && !manualPreview) {
-      return {};
-    }
-    // Only the manual Cloud Run preview sets its stage; Vercel never does.
-    const cloudRunStage = yield* Config.String(
-      "WORKSPACE_DEPLOYMENT_STAGE"
-    ).pipe(Config.withDefault(""));
-    if (
-      cloudRunStage !== "preview" ||
-      Option.getOrUndefined(configured) !== queueId ||
-      !isManualPreviewDestination(settings)
-    ) {
-      return yield* new QueueMessageSendError({ topic });
-    }
-    return { queueIds: { [topic]: queueId } };
+const dedicatedTaskDestination = Effect.fn(
+  "workspace.dedicatedTaskDestination"
+)(function* (topic: PreviewQueueTopic, settings: CloudTasksSettings) {
+  const { queueId, variable } = previewTopicQueues[topic];
+  const configured = yield* Config.option(Config.String(variable));
+  const manualPreview =
+    settings.audience === previewServiceOrigin("tasks-worker") ||
+    isTaggedPreviewWorkerOrigin(settings.workerUrl);
+  if (Option.isNone(configured) && !manualPreview) {
+    return {};
   }
-);
+  // Only the manual Cloud Run preview sets its stage; Vercel never does.
+  const cloudRunStage = yield* Config.String("WORKSPACE_DEPLOYMENT_STAGE").pipe(
+    Config.withDefault("")
+  );
+  if (
+    cloudRunStage !== "preview" ||
+    Option.getOrUndefined(configured) !== queueId ||
+    !isManualPreviewDestination(settings)
+  ) {
+    return yield* new QueueMessageSendError({ topic });
+  }
+  return { queueIds: { [topic]: queueId } };
+});
 
 /** The queue and worker a topic's tasks go to, where it differs from the default. */
 const taskDestination = Effect.fn("workspace.taskDestination")(function* (
@@ -123,8 +124,8 @@ const taskDestination = Effect.fn("workspace.taskDestination")(function* (
   if (topic === automationUnitTopic) {
     return yield* automationTaskDestination(settings);
   }
-  if (isPreviewPaymentTopic(topic)) {
-    return yield* paymentTaskDestination(topic, settings);
+  if (isPreviewQueueTopic(topic)) {
+    return yield* dedicatedTaskDestination(topic, settings);
   }
   return {};
 });
