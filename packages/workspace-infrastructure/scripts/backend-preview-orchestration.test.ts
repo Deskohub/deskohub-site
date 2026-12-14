@@ -25,6 +25,8 @@ import {
   previewCacheStackResources,
   previewDatabaseSecret,
   previewImageRepository,
+  previewNeonBranchLabel,
+  previewPilotLabel,
   previewProject,
   previewRegion,
   previewRevision,
@@ -38,6 +40,7 @@ import {
   stackManagedTasksInvoker,
 } from "../src/preview/preview-services";
 import {
+  checkPreviewReadiness,
   cleanupPreview,
   deployPreview,
   type PreviewRuntime,
@@ -880,4 +883,227 @@ test("cleanup purges no secret or image when the destroy left a service or the s
     expect(commands(sandbox)).toEqual([alchemyRun("destroy")]);
     expect(sandbox.images).toHaveLength(imageDigests.length);
   }
+});
+
+/**
+ * The readiness check gets only the workflow's read credentials: no database
+ * URL, image, deployment or secret version, and it may run no command.
+ */
+const readinessRuntime = (sandbox: Sandbox): PreviewRuntime => ({
+  ...runtimeOf(sandbox),
+  env: {
+    GH_TOKEN: githubToken,
+    GOOGLE_ACCESS_TOKEN: googleToken,
+    GOOGLE_PROJECT_ID: previewProject,
+  },
+  spawn: () => {
+    throw new Error("The readiness check ran a command");
+  },
+});
+const readinessReads = [pullRead, ...previewRoles.map(serviceRead)];
+const readinessSummary =
+  "Preview services are provisioned for the approved pilot";
+
+test("the readiness check passes on owned or seed services with only reads and changes nothing", async () => {
+  const owned = sandboxOf(previousTarget(invokerEnvironment));
+  provisionAutomationQueue(owned);
+  const seed = sandboxOf(previousTarget());
+  for (const [role, service] of previewReadbackSnapshot()) {
+    seed.services.set(role, service);
+  }
+  for (const sandbox of [owned, seed]) {
+    const before = structuredClone({
+      services: [...sandbox.services],
+      queues: [...sandbox.queues],
+      stateRows: [...sandbox.stateRows],
+    });
+    expect(await checkPreviewReadiness(pilot, readinessRuntime(sandbox))).toBe(
+      readinessSummary
+    );
+    expect([...sandbox.calls].sort()).toEqual([...readinessReads].sort());
+    expect(sandbox.calls[0]).toBe(pullRead);
+    expect(sandbox.applied).toEqual([]);
+    expect({
+      services: [...sandbox.services],
+      queues: [...sandbox.queues],
+      stateRows: [...sandbox.stateRows],
+    }).toEqual(before);
+  }
+});
+
+const withService =
+  (
+    role: PreviewRole,
+    change: (service: PreviewServiceReadback) => PreviewServiceReadback
+  ) =>
+  (sandbox: Sandbox) => {
+    const service = sandbox.services.get(role);
+    if (service) sandbox.services.set(role, change(service));
+  };
+const unready: readonly [string, (sandbox: Sandbox) => void][] = [
+  [
+    "Preview services must be provisioned before deploy",
+    (sandbox) => sandbox.services.delete("api"),
+  ],
+  [
+    "Preview services must be provisioned before deploy",
+    (sandbox) => sandbox.services.delete("tasks-worker"),
+  ],
+  [
+    "Preview services must be provisioned before deploy",
+    (sandbox) => sandbox.services.delete("scheduler-worker"),
+  ],
+  [
+    "Preview services must be provisioned before deploy",
+    withService("tasks-worker", (service) => ({
+      ...service,
+      uri: "https://synthetic-other-worker.a.run.app",
+      urls: [],
+    })),
+  ],
+  [
+    "Preview service is owned by a different pilot or Neon branch",
+    withService("api", (service) => ({
+      ...service,
+      labels: { ...service.labels, [previewPilotLabel]: "p9" },
+    })),
+  ],
+  [
+    "Preview service is owned by a different pilot or Neon branch",
+    withService("scheduler-worker", (service) => ({
+      ...service,
+      labels: {
+        ...service.labels,
+        [previewNeonBranchLabel]: "br-synthetic-other-branch",
+      },
+    })),
+  ],
+  [
+    "Preview service is changing or its invoker check is disabled",
+    withService("api", (service) => ({ ...service, reconciling: true })),
+  ],
+  [
+    "Preview service is changing or its invoker check is disabled",
+    withService("tasks-worker", (service) => ({
+      ...service,
+      invokerIamDisabled: true,
+    })),
+  ],
+];
+
+test("the readiness check and deploy refuse missing, foreign or unsafe services before any change", async () => {
+  for (const [message, change] of unready) {
+    const checked = sandboxOf(previousTarget());
+    change(checked);
+    await expect(
+      checkPreviewReadiness(pilot, readinessRuntime(checked))
+    ).rejects.toThrow(message);
+    expect(checked.calls.every((call) => readinessReads.includes(call))).toBe(
+      true
+    );
+
+    // Deploy repeats the same checks on its own fresh reads.
+    const deployed = sandboxOf(previousTarget());
+    change(deployed);
+    await expect(deployPreview(pilot, runtimeOf(deployed))).rejects.toThrow(
+      message
+    );
+    expect(commands(deployed)).toEqual([]);
+  }
+});
+
+test("the readiness check stops at the pilot fence, and deploy still requires the approved database", async () => {
+  for (const pull of [
+    { state: "closed", sha: pilot.sha },
+    { state: "open", sha: "c".repeat(40) },
+  ] as const) {
+    const sandbox = sandboxOf(previousTarget(), pull);
+    await expect(
+      checkPreviewReadiness(pilot, readinessRuntime(sandbox))
+    ).rejects.toThrow("moved or changed state");
+    expect(sandbox.calls).toEqual([pullRead]);
+  }
+
+  const sandbox = sandboxOf(previousTarget());
+  const runtime = runtimeOf(sandbox);
+  const { PREVIEW_DATABASE_URL: _, ...withoutDatabase } = runtime.env;
+  await expect(
+    deployPreview(pilot, { ...runtime, env: withoutDatabase })
+  ).rejects.toThrow("The approved preview database is required for deploy");
+  expect(commands(sandbox)).toEqual([]);
+});
+
+test("cleanup stops before any change when the services move between its two reads", async () => {
+  const sandbox = closedSandbox(previousTarget());
+  const runtime = runtimeOf(sandbox);
+  let apiReads = 0;
+  await expect(
+    cleanupPreview(pilot, {
+      ...runtime,
+      request: async (url, init) => {
+        const response = await runtime.request(url, init);
+        if (
+          `${init.method} ${url}` === serviceRead("api") &&
+          ++apiReads === 1
+        ) {
+          // Another generation lands between the two snapshots.
+          applyStack(sandbox, {
+            ...previousTarget(),
+            binding: { ...previousTarget().binding, commitSha: "c".repeat(40) },
+          });
+        }
+        return response;
+      },
+    })
+  ).rejects.toThrow("The preview changed before cleanup");
+  expect(commands(sandbox)).toEqual([]);
+  expect(sandbox.images).toHaveLength(imageDigests.length);
+});
+
+/** Grant rows a paired cache pilot recorded before the stack retained them. */
+const recordPairedGrants = (sandbox: Sandbox, removalPolicy?: string) => {
+  for (const id of previewCacheInvokerGrants) {
+    sandbox.stateRows.set(id, {
+      status: "created",
+      removalPolicy,
+      props: {
+        name: `projects/${previewProject}/serviceAccounts/${tasksInvoker}`,
+      },
+    });
+  }
+};
+const pairedCacheEnvironment = {
+  ...invokerEnvironment,
+  PREVIEW_CACHE_INVALIDATION_BYPASS_VERSION: "31",
+  PREVIEW_CACHE_INVALIDATION_INVOKER_EMAIL: tasksInvoker,
+};
+
+test("deploy and cleanup keep the operator's paired invoker grants until the stack retains them", async () => {
+  const legacyDeploy = sandboxOf(previousTarget(pairedCacheEnvironment));
+  recordPairedGrants(legacyDeploy);
+  await expect(
+    deployPreview(pilot, runtimeOf(legacyDeploy, invokerEnvironment))
+  ).rejects.toThrow("before removing its invoker grants");
+  expect(commands(legacyDeploy)).toEqual([]);
+  expect(legacyDeploy.calls).not.toContain(
+    tasksRead(previewCacheQueue.queueId)
+  );
+
+  const legacyCleanup = closedSandbox(previousTarget(pairedCacheEnvironment));
+  recordPairedGrants(legacyCleanup);
+  await expect(cleanupPreview(pilot, runtimeOf(legacyCleanup))).rejects.toThrow(
+    "before removing its invoker grants"
+  );
+  expect(commands(legacyCleanup)).toEqual([]);
+
+  // Once the rows record the retention, the opt-out and cleanup proceed.
+  const retainedDeploy = sandboxOf(previousTarget(pairedCacheEnvironment));
+  recordPairedGrants(retainedDeploy, "retain");
+  await deployPreview(pilot, runtimeOf(retainedDeploy, invokerEnvironment));
+  expect(commands(retainedDeploy)).toEqual([addVersion, alchemyRun("deploy")]);
+
+  const retainedCleanup = closedSandbox(previousTarget(pairedCacheEnvironment));
+  recordPairedGrants(retainedCleanup, "retain");
+  await cleanupPreview(pilot, runtimeOf(retainedCleanup));
+  expect(commands(retainedCleanup)[0]).toBe(alchemyRun("destroy"));
 });

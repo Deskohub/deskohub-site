@@ -145,7 +145,7 @@ const authenticatedRequest = (
 export const checkPilotHead = async (
   pilot: Pilot,
   state: "open" | "closed",
-  request: PreviewRequest = fetch,
+  request: PreviewRequest,
   token: string | undefined
 ) => {
   if (!token) {
@@ -866,6 +866,42 @@ const purgeImages = async (runtime: PreviewRuntime) => {
   }
 };
 
+/**
+ * Read the services an open pilot deploys to. Every role must exist, each
+ * service must be settled and either a seed or owned by this pilot and Neon
+ * branch, and the tasks worker must serve its approved origin.
+ */
+const readDeployableServices = async (
+  pilot: Pilot,
+  runtime: PreviewRuntime
+) => {
+  const services = await readSnapshot(runtime);
+  requireOwnedServices(services, pilot.pr, pilot.neonBranch);
+  const workerBaseOrigin = resolvePreviewServiceOrigin(
+    "tasks-worker",
+    services.get("tasks-worker")
+  );
+  if (services.size !== previewRoles.length || !workerBaseOrigin) {
+    throw new Error("Preview services must be provisioned before deploy");
+  }
+  return { services, workerBaseOrigin };
+};
+
+/**
+ * Check, with reads only, that the open pilot head could deploy to the
+ * provisioned services. The workflow runs it before publishing the image.
+ * It needs no database URL, image or secret value, and deploy repeats every
+ * check against fresh reads.
+ */
+export const checkPreviewReadiness = async (
+  pilot: Pilot,
+  runtime: PreviewRuntime = processRuntime
+) => {
+  await checkPilotHead(pilot, "open", runtime.request, runtime.env.GH_TOKEN);
+  await readDeployableServices(pilot, runtime);
+  return "Preview services are provisioned for the approved pilot";
+};
+
 /** Apply the approved pilot head as a new or retried preview generation, and summarize it. */
 export const deployPreview = async (
   pilot: Pilot,
@@ -874,21 +910,13 @@ export const deployPreview = async (
   const checkHead = () =>
     checkPilotHead(pilot, "open", runtime.request, runtime.env.GH_TOKEN);
   await checkHead();
-  const services = await readSnapshot(runtime);
-  requireOwnedServices(services, pilot.pr, pilot.neonBranch);
-  const workerBaseOrigin = resolvePreviewServiceOrigin(
-    "tasks-worker",
-    services.get("tasks-worker")
+  const { services, workerBaseOrigin } = await readDeployableServices(
+    pilot,
+    runtime
   );
   const databaseUrl = runtime.env.PREVIEW_DATABASE_URL;
-  if (
-    services.size !== previewRoles.length ||
-    !workerBaseOrigin ||
-    !databaseUrl
-  ) {
-    throw new Error(
-      "Preview services or approved database must be provisioned before deploy"
-    );
+  if (!databaseUrl) {
+    throw new Error("The approved preview database is required for deploy");
   }
   const candidate = previewCandidateFrom(runtime.env, {
     pilot,
@@ -1012,7 +1040,9 @@ const main = async () => {
     sha: process.env.GIT_SHA,
     neonBranch: process.env.NEON_BRANCH_ID,
   });
-  if (mode === "deploy") {
+  if (mode === "check-readiness") {
+    process.stdout.write(`${await checkPreviewReadiness(pilot)}\n`);
+  } else if (mode === "deploy") {
     process.stdout.write(`${await deployPreview(pilot)}\n`);
   } else if (mode === "cleanup") {
     process.stdout.write(`${await cleanupPreview(pilot)}\n`);
