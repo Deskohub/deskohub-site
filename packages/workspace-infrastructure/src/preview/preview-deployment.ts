@@ -244,8 +244,18 @@ export const requirePreviewCacheGrantRetention = (
   services: PreviewSnapshot,
   target?: Candidate
 ) => {
-  const managedMember = rows.get(previewCacheStackResources.tasksInvoker)?.props
-    ?.member;
+  const runGrant = rows.get(previewCacheStackResources.tasksInvoker);
+  const managedMember = runGrant?.props?.member;
+  if (
+    target?.workerInvokers &&
+    runGrant &&
+    (!managedMember ||
+      managedMember === `serviceAccount:${target.workerInvokers.tasks}`)
+  ) {
+    throw new Error(
+      "Cannot reuse a stack-managed task invoker for paired delivery"
+    );
+  }
   const operatorInvokers = new Set([target?.workerInvokers?.tasks]);
   for (const service of services.values()) {
     if (service.labels?.[previewInvokerOwnerLabel] === "operator") {

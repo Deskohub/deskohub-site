@@ -2803,13 +2803,28 @@ test("an apply never removes the operator's paired invoker grants before the sta
   expect(() =>
     requirePreviewCacheGrantRetention(new Map(), snapshot(b), moved)
   ).not.toThrow();
+  // A partial apply can leave only the Run grant while the worker has
+  // already lost its invoker setting. Dropping that row revokes the grant.
+  const onlyRunGrant = new Map(
+    [...cacheOnlyRows].filter(
+      ([id]) => id === previewCacheStackResources.tasksInvoker
+    )
+  );
+  for (const candidate of [pairedCache, paired]) {
+    expect(() =>
+      requirePreviewCacheGrantRetention(onlyRunGrant, snapshot(b), candidate)
+    ).toThrow("stack-managed task invoker");
+  }
+  expect(() =>
+    requirePreviewCacheGrantRetention(onlyRunGrant, snapshot(b), moved)
+  ).not.toThrow();
   // A later paired candidate makes the same invoker the operator's.
   expect(() =>
     requirePreviewCacheGrantRetention(cacheOnlyRows, snapshot(cacheTarget), {
       ...holdCleanupTarget,
       workerInvokers,
     })
-  ).toThrow("before removing its invoker grants");
+  ).toThrow("stack-managed task invoker");
   expect(() =>
     requirePreviewCacheGrantRetention(new Map(), previous, paired)
   ).not.toThrow();
