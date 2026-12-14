@@ -865,6 +865,7 @@ const WorkflowStep = Schema.Struct({
   id: Schema.optional(Schema.String),
   if: Schema.optional(Schema.String),
   run: Schema.optional(Schema.String),
+  env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
 const Workflow = Schema.Struct({
   jobs: Schema.Struct({
@@ -887,19 +888,24 @@ const workflow = Schema.decodeUnknownSync(Workflow)(
   )
 );
 
+const workflowStepIndex = (
+  predicate: (step: typeof WorkflowStep.Type) => boolean
+) => {
+  const index = workflow.jobs.apply.steps.findIndex(predicate);
+  expect(index).toBeGreaterThanOrEqual(0);
+  return index;
+};
+
 test("the workflow validates every opt-in before the branch lease and image publication", () => {
   const { env, steps } = workflow.jobs.apply;
-  const indexOf = (predicate: (step: typeof WorkflowStep.Type) => boolean) => {
-    const index = steps.findIndex(predicate);
-    expect(index).toBeGreaterThanOrEqual(0);
-    return index;
-  };
-  const preflight = indexOf(({ run }) =>
+  const preflight = workflowStepIndex(({ run }) =>
     Boolean(run?.endsWith("backend-preview.ts check-opt-ins"))
   );
   expect(steps[preflight]?.if).toBe("inputs.operation == 'deploy'");
-  expect(preflight).toBeLessThan(indexOf(({ id }) => id === "lease"));
-  expect(preflight).toBeLessThan(indexOf(({ id }) => id === "publish"));
+  expect(preflight).toBeLessThan(workflowStepIndex(({ id }) => id === "lease"));
+  expect(preflight).toBeLessThan(
+    workflowStepIndex(({ id }) => id === "publish")
+  );
   for (const name of [
     "API_CALENDAR",
     "WORKER_PROVIDERS",
@@ -916,4 +922,31 @@ test("the workflow validates every opt-in before the branch lease and image publ
       `\${{ vars.WORKSPACE_BACKEND_PREVIEW_${name} }}`
     );
   }
+});
+
+test("the workflow checks the provisioned services with reads only after Google auth and before publication", () => {
+  const { steps } = workflow.jobs.apply;
+  const readiness = workflowStepIndex(
+    ({ run }) =>
+      run ===
+      "bun packages/workspace-infrastructure/scripts/backend-preview.ts check-readiness"
+  );
+  const publish = workflowStepIndex(({ id }) => id === "publish");
+  const step = steps[readiness];
+  expect(step?.if).toBe("inputs.operation == 'deploy'");
+  expect(workflowStepIndex(({ id }) => id === "lease")).toBeLessThan(readiness);
+  expect(workflowStepIndex(({ id }) => id === "google-auth")).toBeLessThan(
+    readiness
+  );
+  expect(readiness).toBeLessThan(publish);
+  // Only already-authorized read credentials and the approved branch ID.
+  expect(step?.env).toEqual({
+    GH_TOKEN: `\${{ github.token }}`,
+    GOOGLE_ACCESS_TOKEN: `\${{ steps.google-auth.outputs.access_token }}`,
+    NEON_BRANCH_ID: `\${{ vars.WORKSPACE_BACKEND_PREVIEW_NEON_BRANCH_ID }}`,
+  });
+  // The PR head is still rechecked immediately before publication.
+  expect(steps[publish - 1]?.run).toBe(
+    "node .github/actions/workspace-backend-preview/target.mjs recheck"
+  );
 });
