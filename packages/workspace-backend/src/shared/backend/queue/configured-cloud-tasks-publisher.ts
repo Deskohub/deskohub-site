@@ -21,7 +21,17 @@ import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
 import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
 const automationUnitTopic = "workspace-email-automation-unit";
-const fioPollTopic = "workspace-fio-account-poll" satisfies WorkspaceQueueTopic;
+
+/**
+ * Topics the manual preview has no sandbox queue for. Fio polls need bank
+ * access, and campaign sends would land on the shared default queue and wake
+ * its workers, so the manual preview refuses both.
+ */
+const manualPreviewRefusedTopics: ReadonlySet<string> =
+  new Set<WorkspaceQueueTopic>([
+    "workspace-fio-account-poll",
+    "workspace-email-campaign-send",
+  ]);
 
 type CloudTasksSettings = Omit<CloudTasksQueueSettings, "queueIds">;
 
@@ -126,9 +136,7 @@ const taskDestination = Effect.fn("workspace.taskDestination")(function* (
   topic: string,
   settings: CloudTasksSettings
 ) {
-  // The manual preview has no sandbox Fio queue and no bank access, so it
-  // refuses Fio polls rather than wake the shared queue's workers.
-  if (topic === fioPollTopic) {
+  if (manualPreviewRefusedTopics.has(topic)) {
     // Cloud Run identifies the publisher even if both task URLs have drifted.
     const service = yield* Config.String("K_SERVICE").pipe(
       Config.withDefault("")
