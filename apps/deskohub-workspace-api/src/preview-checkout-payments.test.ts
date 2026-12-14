@@ -68,7 +68,6 @@ import { ReservationInvitations } from "@deskohub/workspace-backend/features/res
 import { ReservationInvitees } from "@deskohub/workspace-backend/features/reservation-invitees/backend/reservation-invitees.service";
 import { WorkspaceServerAnalyticsLayer } from "@deskohub/workspace-backend/shared/backend/analytics/workspace-server-analytics";
 import { WorkspaceEmailLayer } from "@deskohub/workspace-backend/shared/backend/config/email.config";
-import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
 import { LatePaymentRecoveryWorkerLive } from "@deskohub/workspace-backend/workers/late-payment-recovery-live";
@@ -76,10 +75,7 @@ import { WorkerPassPurchaseReconciliationLive } from "@deskohub/workspace-backen
 import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
 import {
   type PreviewRole,
-  previewBackendBranchTag,
-  previewHoldCleanupQueues,
   previewPaymentQueues,
-  previewProject,
   previewServiceOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
@@ -96,38 +92,28 @@ import {
 import { reservationInviteeIdSchema } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-invitee";
 import { moneyCodec } from "@deskohub/workspace-domain/shared/money/money";
 import { plainDateStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { sandboxServiceAccount } from "@deskohub/workspace-infrastructure/src/config/stack-config.test-utils";
 import {
   type PreviewTarget,
-  previewImageRepository,
   previewRoles,
   previewServiceProps,
   previewWorkerTag,
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
 import { CapabilityExchange } from "@deskohub/workspace-rpc";
 import { ConfigProvider, Duration, Effect, Exit, Layer, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+import {
+  holdCleanupTarget,
+  manualPreviewDeployments,
+  manualPreviewTarget,
+  manualPreviewWorkerInvokers,
+  paymentTarget,
+  providerTarget,
+  publishFromTemplate,
+} from "./preview-service-templates.test-utils";
 import { ReservationHoldCleanupLive } from "./reservation-hold-cleanup-routes";
 
-// The manual sandbox preview's API, as the backend preview workflow deploys
-// it: a synthetic target whose public origin is the immutable Vercel
-// deployment the operator approved.
-const publicOrigin = "https://workspace-immutable-synthetic.vercel.app";
-const target: PreviewTarget = {
-  pr: "8",
-  binding: {
-    commitSha: "a".repeat(40),
-    deploymentId: "dpl_syntheticPreview",
-    branchTag: previewBackendBranchTag("feature/synthetic-checkout"),
-    databaseEndpoint: "d".repeat(64),
-  },
-  neonBranch: "br-synthetic-preview",
-  image: `${previewImageRepository}@sha256:${"e".repeat(64)}`,
-  signingVersion: "3",
-  publicOrigin,
-  databaseVersion: "5",
-  workerBaseOrigin: previewServiceOrigin("tasks-worker"),
-};
+// The manual sandbox preview's API, as the backend preview workflow deploys it.
+const target = manualPreviewTarget;
+const { publicOrigin } = target;
 
 /** The API container's environment, each secret reference a synthetic value. */
 const apiEnvironment = (
@@ -418,84 +404,7 @@ test("only a preview API reads a test payment for the hosted page or settles its
   expect(production.statements).toEqual([]);
 });
 
-const workerInvokers = {
-  tasks: sandboxServiceAccount("preview-tasks", previewProject),
-  scheduler: sandboxServiceAccount("preview-scheduler", previewProject),
-};
-const googleCalendarVersions = {
-  GOOGLE_CALENDAR_PRIVATE_KEY: "11",
-  GOOGLE_CALENDAR_SALES_ID: "12",
-  GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: "13",
-  GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "14",
-};
-const providerTarget: PreviewTarget = {
-  ...target,
-  workerInvokers,
-  dotyposVersions: {
-    DOTYPOS_API_URL: "21",
-    DOTYPOS_BRANCH_ID: "22",
-    DOTYPOS_CLIENT_ID: "23",
-    DOTYPOS_CLIENT_SECRET: "24",
-    DOTYPOS_CLOUD_ID: "25",
-    DOTYPOS_EMPLOYEE_ID: "26",
-    DOTYPOS_REFRESH_TOKEN: "27",
-  },
-  workerProviders: { googleCalendarVersions },
-};
-const paymentTarget: PreviewTarget = {
-  ...providerTarget,
-  sealedStateKeysVersion: "41",
-  accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
-  capabilitySigningVersion: "43",
-  paymentQueues: "enabled",
-};
-
-/** A role's container environment, each secret reference a synthetic value. */
-const serviceEnvironment = (role: PreviewRole, deployment: PreviewTarget) => {
-  const [container] = previewServiceProps(role, deployment).template.containers;
-  return Object.fromEntries(
-    (container?.env ?? []).map((variable) => [
-      variable.name,
-      "value" in variable ? variable.value : `synthetic-${variable.name}`,
-    ])
-  );
-};
-
-/** Publishes through the Cloud Tasks publisher a role's template configures. */
-const publishFrom = async (
-  role: PreviewRole,
-  deployment: PreviewTarget,
-  publication: Effect.Effect<void, unknown, QueuePublisher>
-) => {
-  const requests: { endpoint: string; body: unknown }[] = [];
-  const fetch = Object.assign(
-    async (url: RequestInfo | URL, init?: RequestInit) => {
-      const endpoint = String(url);
-      if (new URL(endpoint).hostname === "metadata.google.internal") {
-        return Response.json({ access_token: "synthetic", expires_in: 3600 });
-      }
-      requests.push({
-        endpoint,
-        body: JSON.parse(await new Response(init?.body).text()),
-      });
-      return Response.json({});
-    },
-    { preconnect: globalThis.fetch.preconnect }
-  );
-  const result = await publication.pipe(
-    Effect.provide(ConfiguredCloudTasksPublisher),
-    Effect.provideService(FetchHttpClient.Fetch, fetch),
-    Effect.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown(serviceEnvironment(role, deployment))
-      )
-    ),
-    Effect.result,
-    Effect.runPromise
-  );
-  return { requests, result };
-};
-
+const workerInvokers = manualPreviewWorkerInvokers;
 const paymentPublications = [
   {
     topic: "workspace-paid-fulfillment",
@@ -522,7 +431,7 @@ test.each(previewRoles)(
       providerTarget,
     ]) {
       for (const { publication } of paymentPublications) {
-        const { requests, result } = await publishFrom(
+        const { requests, result } = await publishFromTemplate(
           role,
           deployment,
           publication
@@ -543,7 +452,7 @@ test.each(previewRoles)(
       previewWorkerTag(paymentTarget)
     );
     for (const { topic, publication } of paymentPublications) {
-      const { requests, result } = await publishFrom(
+      const { requests, result } = await publishFromTemplate(
         role,
         paymentTarget,
         publication
@@ -672,12 +581,6 @@ test.each(["tasks-worker", "scheduler-worker"] as const)(
   }
 );
 
-const holdCleanupTarget: PreviewTarget = {
-  ...paymentTarget,
-  holdCleanupQueue:
-    previewHoldCleanupQueues["workspace-reservation-hold-cleanup"].queueId,
-};
-
 /** The API's booking and retry enqueue a cleanup at the hold's expiry. */
 const scheduleHoldCleanup = (reservationHoldExpiresAt: Temporal.Instant) =>
   Effect.flatMap(ReservationHoldCleanupScheduleService, (schedule) =>
@@ -693,7 +596,7 @@ test.each(previewRoles)(
   "the manual preview %s refuses hold cleanup without the hold cleanup queue opt-in",
   async (role) => {
     for (const deployment of [target, providerTarget, paymentTarget]) {
-      const { requests, result } = await publishFrom(
+      const { requests, result } = await publishFromTemplate(
         role,
         deployment,
         scheduleHoldCleanup(Temporal.Now.instant().add({ minutes: 15 }))
@@ -705,7 +608,7 @@ test.each(previewRoles)(
 );
 
 test("a refused hold cleanup leaves the manual preview API's checkout to the reservation-holds sweep", async () => {
-  const { requests, result } = await publishFrom(
+  const { requests, result } = await publishFromTemplate(
     "api",
     paymentTarget,
     enqueueCollectedHoldCleanup([
@@ -728,7 +631,7 @@ test("the manual preview API template schedules hold cleanup at the hold's expir
     previewWorkerTag(holdCleanupTarget)
   );
   const expiresAt = Temporal.Now.instant().add({ minutes: 15 });
-  const { requests, result } = await publishFrom(
+  const { requests, result } = await publishFromTemplate(
     "api",
     holdCleanupTarget,
     scheduleHoldCleanup(expiresAt)
@@ -761,7 +664,7 @@ test("the manual preview API template schedules hold cleanup at the hold's expir
 test.each(["tasks-worker", "scheduler-worker"] as const)(
   "the manual preview %s never schedules hold cleanup, even with the opt-in",
   async (role) => {
-    const { requests, result } = await publishFrom(
+    const { requests, result } = await publishFromTemplate(
       role,
       holdCleanupTarget,
       scheduleHoldCleanup(Temporal.Now.instant().add({ minutes: 15 }))
@@ -1215,22 +1118,6 @@ const fioAccountKey = createHash("sha256")
   .digest("hex");
 const fioDeliveryId = "0b5c8f1e-3d4a-4b6c-9e8f-1a2b3c4d5e6f";
 
-/** The manual preview deployments a Fio poll could publish from. */
-const fioPreviewDeployments: readonly PreviewTarget[] = [
-  target,
-  {
-    ...target,
-    cacheInvalidation: {
-      bypassVersion: "31",
-      invokerEmail: sandboxServiceAccount("preview-tasks", previewProject),
-    },
-  },
-  { ...target, workerInvokers },
-  providerTarget,
-  paymentTarget,
-  holdCleanupTarget,
-];
-
 /** The checkout wake and the poller's delayed requeue. */
 const fioPollPublications = {
   "checkout wake": publishFioPollWake({
@@ -1246,9 +1133,9 @@ const fioPollPublications = {
 test.each(previewRoles)(
   "the manual preview %s template refuses every Fio poll publication before any request",
   async (role) => {
-    for (const deployment of fioPreviewDeployments) {
+    for (const deployment of manualPreviewDeployments) {
       for (const [name, publication] of Object.entries(fioPollPublications)) {
-        const { requests, result } = await publishFrom(
+        const { requests, result } = await publishFromTemplate(
           role,
           deployment,
           publication
@@ -1266,7 +1153,7 @@ test.each(previewRoles)(
 test.each(previewRoles)(
   "the manual preview %s template leaves Fio QR payments off with no receiving accounts",
   async (role) => {
-    for (const deployment of fioPreviewDeployments) {
+    for (const deployment of manualPreviewDeployments) {
       const environment = resolvedEnvironment(role, deployment);
       expect(
         Object.keys(environment).filter((name) => name.startsWith("FIO_"))

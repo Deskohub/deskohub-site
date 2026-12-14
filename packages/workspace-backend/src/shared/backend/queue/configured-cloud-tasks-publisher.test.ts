@@ -421,6 +421,9 @@ test("each dedicated queue setting leaves the other topics alone", async () => {
 });
 
 const fioPoll = "workspace-fio-account-poll";
+const campaignSend = "workspace-email-campaign-send";
+/** Topics the manual preview has no sandbox queue for. */
+const manualPreviewRefusedTopics = [fioPoll, campaignSend] as const;
 
 test.each<Record<string, string | undefined>>([
   manualPreview,
@@ -452,22 +455,24 @@ test.each<Record<string, string | undefined>>([
   { ...manualPreview, WORKSPACE_DEPLOYMENT_STAGE: "production" },
   { ...manualPreview, WORKSPACE_DEPLOYMENT_STAGE: undefined },
 ])(
-  "a manual preview refuses Fio polls, immediate or delayed, before any request %#",
+  "a manual preview refuses Fio polls and campaign sends, immediate or delayed, before any request %#",
   async (config) => {
-    for (const delaySeconds of [undefined, 35]) {
-      const { requests, result } = await publish(fioPoll, config, {
-        delaySeconds,
-      });
-      expect(result).toMatchObject({
-        _tag: "Failure",
-        failure: { _tag: "QueueMessageSendError", topic: fioPoll },
-      });
-      expect(requests).toEqual([]);
+    for (const topic of manualPreviewRefusedTopics) {
+      for (const delaySeconds of [undefined, 35]) {
+        const { requests, result } = await publish(topic, config, {
+          delaySeconds,
+        });
+        expect(result).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "QueueMessageSendError", topic },
+        });
+        expect(requests).toEqual([]);
+      }
     }
   }
 );
 
-test("a manual preview still publishes its other topics while it refuses Fio polls", async () => {
+test("a manual preview still publishes its other topics while it refuses Fio polls and campaign sends", async () => {
   const cache = await publish("workspace-cache-invalidation", manualDedicated);
   expect(cache.result._tag).toBe("Success");
   expect(cache.requests[0]?.endpoint).toEndWith(
@@ -479,36 +484,40 @@ test("a manual preview still publishes its other topics while it refuses Fio pol
   }
 });
 
-test("Fio polls keep their default queue for production, nightly and Vercel publishers", async () => {
-  for (const config of [
-    { WORKSPACE_DEPLOYMENT_STAGE: "production" },
-    {
-      K_SERVICE: nightlyWorkerServices["tasks-worker"],
-      WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
-      WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
-    },
-    { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "preview" },
-  ]) {
-    for (const delaySeconds of [undefined, 35]) {
-      const { requests, result } = await publish(fioPoll, config, {
-        delaySeconds,
-      });
-      expect(result._tag).toBe("Success");
-      expect(requests).toEqual([
-        {
-          endpoint: `https://cloudtasks.googleapis.com/v2/projects/test-project/locations/europe-west1/queues/${fioPoll}/tasks`,
-          body: {
-            task: expect.objectContaining({
-              httpRequest: expect.objectContaining({
-                url: `${config.WORKSPACE_PREVIEW_WORKER_ORIGIN ?? audience}/api/queues/workspace/fio-account-poll`,
+test.each(manualPreviewRefusedTopics)(
+  "%s keeps its default queue for production, nightly and Vercel publishers",
+  async (topic) => {
+    const path = topic.replace(/^workspace-/, "");
+    for (const config of [
+      { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+      {
+        K_SERVICE: nightlyWorkerServices["tasks-worker"],
+        WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+      },
+      { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "preview" },
+    ]) {
+      for (const delaySeconds of [undefined, 35]) {
+        const { requests, result } = await publish(topic, config, {
+          delaySeconds,
+        });
+        expect(result._tag).toBe("Success");
+        expect(requests).toEqual([
+          {
+            endpoint: `https://cloudtasks.googleapis.com/v2/projects/test-project/locations/europe-west1/queues/${topic}/tasks`,
+            body: {
+              task: expect.objectContaining({
+                httpRequest: expect.objectContaining({
+                  url: `${config.WORKSPACE_PREVIEW_WORKER_ORIGIN ?? audience}/api/queues/workspace/${path}`,
+                }),
               }),
-            }),
+            },
           },
-        },
-      ]);
-      expect(JSON.stringify(requests[0]?.body).includes("scheduleTime")).toBe(
-        delaySeconds !== undefined
-      );
+        ]);
+        expect(JSON.stringify(requests[0]?.body).includes("scheduleTime")).toBe(
+          delaySeconds !== undefined
+        );
+      }
     }
   }
-});
+);
