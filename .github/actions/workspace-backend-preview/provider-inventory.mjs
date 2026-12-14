@@ -16,10 +16,11 @@
 // token exchange. Any failure is `unknown`, never `absent`, and carries a
 // fixed reason rather than a provider message, which can hold an origin or a
 // credential. Only after both checks pass may the sandbox readers inspect
-// this PR's services and image. Build evidence stays unknown.
+// this PR's services, queues and image. Build evidence stays unknown.
 import { isObject, isString, present, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { observePreviewServices } from "./cloud-run-inventory.mjs";
+import { observePreviewQueues } from "./queue-inventory.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import {
   branchIdPattern,
@@ -218,12 +219,16 @@ export const previewProviderInventory = ({
           image: unknown("desired-invalid"),
           builds: unknown("desired-invalid"),
           services: {},
+          queues: {},
         };
       }
       const notInventoried = unknown("not-inventoried");
       const gcp = {
         image: notInventoried,
         builds: notInventoried,
+        queues: Object.fromEntries(
+          Object.keys(scope.canonical.resources.queues).map((topic) => [topic, notInventoried])
+        ),
         services: Object.fromEntries(
           scope.serviceRoles.map((role) => [role, notInventoried])
         ),
@@ -254,11 +259,12 @@ export const previewProviderInventory = ({
         accessToken: sandboxAccessToken,
         request,
       };
-      const [services, image] = await Promise.all([
+      const [services, image, queues] = await Promise.all([
         observePreviewServices(sandbox),
         observePreviewImage(sandbox),
+        observePreviewQueues(sandbox),
       ]);
-      return { frontend, database, services, image, builds: notInventoried };
+      return { frontend, database, services, image, queues, builds: notInventoried };
     },
   };
 };

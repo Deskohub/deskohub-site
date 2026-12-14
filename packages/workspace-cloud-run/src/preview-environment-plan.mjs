@@ -9,8 +9,8 @@
 // and evidence comes only from the inventory.
 //
 // `previewProviderInventory` in .github/actions/workspace-backend-preview
-// can check Vercel, Neon, Cloud Run and the registry. It leaves in-flight
-// builds unknown. Queue safety and build checks still block activation.
+// checks Vercel, Neon, Cloud Run, Cloud Tasks and the registry. In-flight
+// builds remain unknown, so this adapter still cannot authorize any action.
 import {
   desiredPreviewEnvironment,
   previewEnvironmentLabels,
@@ -25,6 +25,9 @@ const unverifiedLiveReasons = new Set([
 
 const shaPattern = /^[0-9a-f]{40}$/;
 const serviceRoles = ["api", "tasks-worker", "scheduler-worker"];
+const queueFlags = ["owned", "target_safe", "grants_safe", "running", "pending"];
+const queueFields = ["name", "environment_id", ...queueFlags];
+const queueComponent = (topic) => `queue:${topic}`;
 
 /**
  * @typedef {{ state: "present", value: unknown } | { state: "absent" } | { state: "unknown", reason?: string }} Evidence
@@ -34,7 +37,14 @@ const serviceRoles = ["api", "tasks-worker", "scheduler-worker"];
  *   image: Evidence,
  *   builds: Evidence,
  *   services: Record<string, Evidence>,
+ *   queues: Record<string, Evidence>,
  * }} PreviewEnvironmentObservation
+ * `queues` has exactly one entry per topic of `desired.resources.queues`. A
+ * present queue reports `{ name, environment_id, owned, target_safe,
+ * grants_safe, running, pending }`: its short queue ID, the environment its
+ * labels name, whether the environment owns it, whether its tasks target only
+ * this environment's tasks worker, whether its IAM grants admit only this
+ * environment's invoker, whether it is running, and whether it holds tasks.
  * An inventory answers with a {@link PreviewEnvironmentObservation}. The
  * plan validates whatever it returns, so its type is left open.
  * @typedef {{ observe: (desired: ReturnType<typeof desiredPreviewEnvironment>) => unknown }} PreviewEnvironmentInventory
@@ -85,6 +95,13 @@ const validators = {
     matches(deploymentId, value.deployment_id) &&
     matches(branchId, value.database_branch_id) &&
     matches(/^b-[0-9a-f]{12}$/, value.branch_tag),
+  queue: (value) =>
+    isObject(value) &&
+    Object.keys(value).length === queueFields.length &&
+    queueFields.every((field) => Object.hasOwn(value, field)) &&
+    matches(/^[a-z][a-z0-9-]{0,99}$/, value.name) &&
+    isString(value.environment_id) &&
+    queueFlags.every((field) => typeof value[field] === "boolean"),
 };
 
 /**
@@ -125,12 +142,16 @@ const outcome = (action, reason, context, extra = {}) => ({
  * - `stop`: the live PR no longer asks for this request; do no work.
  * - `refuse`: evidence is unreadable, unknown, inconsistent or foreign;
  *   do no work and let an operator check.
- * - `wait`: a build of this environment is in flight, or the integration
- *   owned frontend or database is not ready at the head yet.
+ * - `wait`: a build of this environment is in flight, the integration
+ *   owned frontend or database is not ready at the head yet, or the
+ *   environment needs a change while its own queues still hold tasks.
  * - `reuse`: every resource is verified ready at the head and bound to the
- *   head's deployment and database; build nothing.
- * - `provision`: own resources are confirmed absent or stale; build only if
- *   `build_image`, after the stage's approval.
+ *   head's deployment and database, and every queue is present, owned and
+ *   safe; build nothing. Queued tasks do not block reuse, since nothing
+ *   changes.
+ * - `provision`: own resources are confirmed absent or stale and the
+ *   environment's queues are drained; build only if `build_image`, after the
+ *   stage's approval.
  * @param {{ requested: unknown, live: unknown, inventory?: PreviewEnvironmentInventory }} input
  */
 export const planPreviewEnvironment = async ({
@@ -217,7 +238,40 @@ export const planPreviewEnvironment = async ({
       ),
     ])
   );
-  const evidence = { frontend, database, image, builds, ...services };
+  const desiredQueues = desired.resources.queues;
+  const queueTopics = Object.keys(desiredQueues);
+  const observedQueues = isObject(observed.queues) ? observed.queues : {};
+  const queues = Object.fromEntries(
+    queueTopics.map((topic) => [
+      topic,
+      readEvidence(
+        Object.hasOwn(observedQueues, topic) ? observedQueues[topic] : undefined,
+        validators.queue
+      ),
+    ])
+  );
+  const evidence = {
+    frontend,
+    database,
+    image,
+    builds,
+    ...services,
+  };
+  // The topic set must be exactly the environment's. A missing map or an
+  // unexpected topic is unknown; the topic names it carries are not echoed.
+  if (!isObject(observed.queues)) {
+    evidence.queues = { state: "unknown", reason: "missing" };
+  } else {
+    for (const topic of queueTopics) {
+      evidence[queueComponent(topic)] = queues[topic];
+    }
+  }
+  if (
+    isObject(observed.queues) &&
+    Object.keys(observed.queues).some((topic) => !Object.hasOwn(desiredQueues, topic))
+  ) {
+    evidence.queues = { state: "unknown", reason: "unexpected-topic" };
+  }
 
   const foreign = [];
   const inconsistent = [];
@@ -265,6 +319,27 @@ export const planPreviewEnvironment = async ({
   ) {
     foreign.push("builds");
   }
+  const unsafe = [];
+  for (const topic of queueTopics) {
+    const queue = queues[topic];
+    if (queue.state !== "present") continue;
+    const value = queue.value;
+    const component = queueComponent(topic);
+    if (value.name !== desiredQueues[topic] || !value.owned) {
+      foreign.push(component);
+    } else if (value.environment_id !== desired.environment_id) {
+      inconsistent.push(component);
+    } else {
+      const reason = !value.target_safe
+        ? "unsafe-target"
+        : !value.grants_safe
+          ? "unsafe-grants"
+          : !value.running
+            ? "not-running"
+            : undefined;
+      if (reason) unsafe.push({ component, reason });
+    }
+  }
   if (foreign.length > 0) {
     return outcome("refuse", "foreign-evidence", context, { foreign });
   }
@@ -272,6 +347,9 @@ export const planPreviewEnvironment = async ({
     return outcome("refuse", "inconsistent-evidence", context, {
       inconsistent,
     });
+  }
+  if (unsafe.length > 0) {
+    return outcome("refuse", "unsafe-evidence", context, { unsafe });
   }
   const unknown = Object.entries(evidence)
     .filter(([, entry]) => entry.state === "unknown")
@@ -324,12 +402,26 @@ export const planPreviewEnvironment = async ({
                 : undefined;
     if (reason) stale.push({ component: role, reason });
   }
+  const pending = [];
+  for (const topic of queueTopics) {
+    const queue = queues[topic];
+    if (queue.state === "absent") {
+      stale.push({ component: queueComponent(topic), reason: "absent" });
+    } else if (queue.value.pending) {
+      pending.push(queueComponent(topic));
+    }
+  }
   if (stale.length === 0) {
     return outcome("reuse", "ready", context, {
       deployment_id: frontend.value.deployment_id,
       database_branch_id: database.value.branch_id,
       image_digest: image.value.digest,
     });
+  }
+  if (pending.length > 0) {
+    // Changing a service or queue while its tasks wait could deliver them to
+    // a half-built environment: let the environment's own queues drain first.
+    return outcome("wait", "queue-draining", context, { pending });
   }
   return outcome("provision", "backend-not-ready", context, {
     stale,
