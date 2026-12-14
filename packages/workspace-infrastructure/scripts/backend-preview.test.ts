@@ -230,19 +230,30 @@ test("the manual automation queue is a separate exact opt-in on top of worker pr
   ).toThrow("require every Google Calendar and Dotypos version");
 });
 
+// The API's pinned keys the workers open paid orders' sealed state with.
+const fulfillmentKeyEnvironment = {
+  PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION: "41",
+  PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID: "PREVIEW_2026",
+  PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "42",
+};
+const completePaymentEnvironment = {
+  ...completeProviderEnvironment,
+  ...fulfillmentKeyEnvironment,
+};
+
 test("the manual payment queues are a separate exact opt-in on top of worker providers", () => {
   expect(
-    previewPaymentQueueSettings(completeProviderEnvironment)
+    previewPaymentQueueSettings(completePaymentEnvironment)
   ).toBeUndefined();
   expect(
     previewPaymentQueueSettings({
-      ...completeProviderEnvironment,
+      ...completePaymentEnvironment,
       PREVIEW_PAYMENT_QUEUES: "",
     })
   ).toBeUndefined();
   expect(
     previewPaymentQueueSettings({
-      ...completeProviderEnvironment,
+      ...completePaymentEnvironment,
       PREVIEW_PAYMENT_QUEUES: "enabled",
     })
   ).toBe("enabled");
@@ -254,7 +265,7 @@ test("the manual payment queues are a separate exact opt-in on top of worker pro
   ]) {
     expect(() =>
       checkPreviewOptIns({
-        ...completeProviderEnvironment,
+        ...completePaymentEnvironment,
         PREVIEW_PAYMENT_QUEUES: optIn,
       })
     ).toThrow("Invalid preview payment queue opt-in");
@@ -283,10 +294,34 @@ test("the manual payment queues are a separate exact opt-in on top of worker pro
     })
   ).toThrow("require every Google Calendar and Dotypos version");
   checkPreviewOptIns({
-    ...completeProviderEnvironment,
+    ...completePaymentEnvironment,
     PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
     PREVIEW_PAYMENT_QUEUES: "enabled",
   });
+});
+
+test("the manual payment queues fail before the lease without the API's pinned fulfillment keys", () => {
+  for (const invalid of [
+    { PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION: "" },
+    { PREVIEW_CHECKOUT_PAY_STATE_KEYS_VERSION: "latest" },
+    { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID: "" },
+    { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_ID: "preview" },
+    { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "" },
+    { PREVIEW_ACCOUNTING_SNAPSHOT_KEY_VERSION: "0" },
+  ]) {
+    expect(() =>
+      checkPreviewOptIns({
+        ...completePaymentEnvironment,
+        ...invalid,
+        PREVIEW_PAYMENT_QUEUES: "enabled",
+      })
+    ).toThrow("require the checkout sealed-state version");
+  }
+  // The keys alone, or with the providers, change no opt-in.
+  checkPreviewOptIns(fulfillmentKeyEnvironment);
+  expect(
+    previewPaymentQueueSettings(completePaymentEnvironment)
+  ).toBeUndefined();
 });
 
 test("an empty first page with more results does not prove the queue drained", () => {
@@ -473,8 +508,13 @@ const candidateScenarios: readonly (readonly [
   ],
   [
     "manual payment queues",
-    { ...completeProviderEnvironment, PREVIEW_PAYMENT_QUEUES: "enabled" },
-    { ...workerOnlyCandidate, paymentQueues: "enabled" },
+    { ...completePaymentEnvironment, PREVIEW_PAYMENT_QUEUES: "enabled" },
+    {
+      ...workerOnlyCandidate,
+      paymentQueues: "enabled",
+      sealedStateKeysVersion: "41",
+      accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
+    },
   ],
   [
     "worker invokers without providers",
@@ -752,6 +792,9 @@ test("the workflow validates every opt-in before the branch lease and image publ
     "WORKER_PROVIDERS",
     "AUTOMATION_QUEUE",
     "PAYMENT_QUEUES",
+    "CHECKOUT_PAY_STATE_KEYS_VERSION",
+    "ACCOUNTING_SNAPSHOT_KEY_ID",
+    "ACCOUNTING_SNAPSHOT_KEY_VERSION",
     ...Object.keys(googleCalendarVersions).map((key) => `${key}_VERSION`),
   ]) {
     expect(env[`PREVIEW_${name}`]).toBe(

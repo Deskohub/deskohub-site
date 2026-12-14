@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
 import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
+import { AccountingSnapshotKeyService } from "@deskohub/workspace-backend/features/accounting/accounting-snapshot-key.service";
 import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
 import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
@@ -20,10 +22,14 @@ import {
   authorizeMockPaymentRpc,
   processMockPaymentWebhookRpc,
 } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
+import { StandaloneFeatureFlagSourcesLayer } from "@deskohub/workspace-backend/features/feature-flags/backend/standalone-feature-flag-sources";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
+import { LatePaymentRecoveryWorkerLive } from "@deskohub/workspace-backend/workers/late-payment-recovery-live";
+import { WorkerPassPurchaseReconciliationLive } from "@deskohub/workspace-backend/workers/pass-purchase-reconciliation-live";
+import { WorkerReservationFulfillmentLive } from "@deskohub/workspace-backend/workers/reservation-fulfillment-live";
 import {
   type PreviewRole,
   previewBackendBranchTag,
@@ -381,6 +387,8 @@ const providerTarget: PreviewTarget = {
 };
 const paymentTarget: PreviewTarget = {
   ...providerTarget,
+  sealedStateKeysVersion: "41",
+  accountingSnapshotKey: { keyId: "PREVIEW_2026", version: "42" },
   paymentQueues: "enabled",
 };
 
@@ -500,5 +508,108 @@ test.each(previewRoles)(
         },
       ]);
     }
+  }
+);
+
+/**
+ * A role's container environment with a synthetic value per secret version,
+ * so roles that reference the same version read the same value. Values a
+ * runtime parses take a well-formed synthetic shape.
+ */
+const resolvedEnvironment = (
+  role: PreviewRole,
+  deployment: PreviewTarget
+): Record<string, string> => {
+  const [container] = previewServiceProps(role, deployment).template.containers;
+  return Object.fromEntries(
+    (container?.env ?? []).flatMap((variable) => {
+      if ("value" in variable) {
+        return variable.value === undefined
+          ? []
+          : [[variable.name, variable.value]];
+      }
+      const { secret, version } = variable.valueSource.secretKeyRef;
+      const seed = `${secret}:${version}`;
+      const synthetic: Record<string, string> = {
+        DATABASE_URL: "postgresql://synthetic:synthetic@127.0.0.1:1/synthetic",
+        DOTYPOS_API_URL: "https://dotypos.invalid",
+        CHECKOUT_PAY_STATE_KEYS: `preview:${createHash("sha256").update(seed).digest("base64url")}`,
+      };
+      return [[variable.name, synthetic[variable.name] ?? `synthetic-${seed}`]];
+    })
+  );
+};
+
+const buildOn = <A, E>(
+  environment: Record<string, string>,
+  layer: Layer.Layer<A, E>
+) =>
+  Effect.runPromiseExit(
+    Effect.scoped(Layer.build(layer)).pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
+      )
+    )
+  );
+
+/** Builds the layers the workers' payment routes build per task or sweep. */
+const workerPaymentBuilds = {
+  "paid fulfillment": (environment: Record<string, string>) =>
+    buildOn(environment, WorkerReservationFulfillmentLive),
+  "late payment recovery": (environment: Record<string, string>) =>
+    buildOn(
+      environment,
+      LatePaymentRecoveryWorkerLive.pipe(
+        Layer.provide(WorkerReservationFulfillmentLive),
+        Layer.provide(StandaloneFeatureFlagSourcesLayer)
+      )
+    ),
+  "pass purchase reconciliation": (environment: Record<string, string>) =>
+    buildOn(environment, WorkerPassPurchaseReconciliationLive),
+};
+
+const activeSnapshotKey = (environment: Record<string, string>) =>
+  Effect.runPromise(
+    Effect.flatMap(AccountingSnapshotKeyService, (keys) => keys.getActive).pipe(
+      Effect.provide(
+        Layer.merge(
+          AccountingSnapshotKeyService.Default,
+          ConfigProvider.layer(ConfigProvider.fromUnknown(environment))
+        )
+      )
+    )
+  );
+
+test.each(["tasks-worker", "scheduler-worker"] as const)(
+  "the manual preview %s template builds every paid order runtime and resolves the API's active accounting key",
+  async (role) => {
+    const environment = resolvedEnvironment(role, paymentTarget);
+    for (const [name, build] of Object.entries(workerPaymentBuilds)) {
+      const exit = await build(environment);
+      expect({ name, exit: exit._tag }).toEqual({ name, exit: "Success" });
+    }
+    const apiKey = await activeSnapshotKey(
+      resolvedEnvironment("api", paymentTarget)
+    );
+    expect(await activeSnapshotKey(environment)).toEqual(apiKey);
+    expect(environment.CHECKOUT_PAY_STATE_KEYS).toBe(
+      resolvedEnvironment("api", paymentTarget).CHECKOUT_PAY_STATE_KEYS
+    );
+  }
+);
+
+test.each(["tasks-worker", "scheduler-worker"] as const)(
+  "the manual preview %s template without the payment queue opt-in carries no checkout keys of the API",
+  async (role) => {
+    const { paymentQueues: _optIn, ...withoutQueues } = paymentTarget;
+    const environment = resolvedEnvironment(role, withoutQueues);
+    expect(Object.keys(environment)).not.toContain("CHECKOUT_PAY_STATE_KEYS");
+    expect(
+      Object.keys(environment).filter((name) =>
+        name.startsWith("ACCOUNTING_DOCUMENT_SNAPSHOT_")
+      )
+    ).toEqual([]);
+    const exit = await buildOn(environment, WorkerReservationFulfillmentLive);
+    expect(exit._tag).toBe("Failure");
   }
 );

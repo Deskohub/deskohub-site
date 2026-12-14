@@ -4,6 +4,7 @@ import {
   legacyPreviewSeedRevision,
   type PreviewRole,
   type PreviewTarget,
+  previewAccountingKeyPrefix,
   previewApiSecrets,
   previewAutomationQueue,
   previewAutomationQueues,
@@ -28,6 +29,7 @@ import {
   previewTargetGeneration,
   previewTasksInvoker,
   previewTrafficTag,
+  previewWorkerFulfillmentKeys,
   previewWorkerTag,
   stackManagedTasksInvoker,
 } from "./preview-services";
@@ -363,6 +365,25 @@ const secretBindingMatches = (
     : reference?.secret === secret && reference.version === version;
 };
 
+// A worker opens snapshots with the API's active key only on the payment
+// queue opt-in, and carries no accounting key of any other ID.
+const matchesWorkerFulfillmentKeys = (
+  role: PreviewRole,
+  service: PreviewServiceReadback,
+  target: Candidate
+) => {
+  const key = previewWorkerFulfillmentKeys(role, target)?.accountingSnapshotKey;
+  const env = environmentOf(service);
+  const keys = [...env.keys()].filter((name) =>
+    name.startsWith(previewAccountingKeyPrefix)
+  );
+  return (
+    env.get("ACCOUNTING_DOCUMENT_SNAPSHOT_ACTIVE_KEY_ID") === key?.keyId &&
+    keys.length === (key ? 1 : 0) &&
+    keys.every((name) => name === `${previewAccountingKeyPrefix}${key?.keyId}`)
+  );
+};
+
 // The API keeps its own public origin; workers carry one only with providers.
 const matchesPreviewProviders = (
   role: PreviewRole,
@@ -370,8 +391,9 @@ const matchesPreviewProviders = (
   target: Candidate
 ) =>
   (role === "api" ||
-    environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
-      (target.workerProviders ? target.publicOrigin : undefined)) &&
+    (environmentOf(service).get("WORKSPACE_PUBLIC_ORIGIN") ===
+      (target.workerProviders ? target.publicOrigin : undefined) &&
+      matchesWorkerFulfillmentKeys(role, service, target))) &&
   previewProviderSecrets(role, target).every(([name, secret, version]) =>
     secretBindingMatches(service, name, secret, version)
   );
