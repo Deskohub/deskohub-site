@@ -644,7 +644,7 @@ describe("observePreviewServices", () => {
             labels: { ...wanted.resources.labels, [previewEnvironmentLabels.commit]: wanted.version.head_sha },
           },
         },
-        builds: { state: "present", value: { in_flight: [] } },
+        builds: { state: "present", value: { generation: "123", in_flight: [] } },
         queues: Object.fromEntries(
           Object.entries(wanted.resources.queues).map(([topic, name]) => [
             topic,

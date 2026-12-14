@@ -765,7 +765,7 @@ describe("observePreviewQueues", () => {
           database: { state: "present", value: {
             branch_id: "br-pr-17", branch_name: target.branch.neon_branch_name, integration_owned: true,
           } },
-          builds: { state: "present", value: { in_flight: [] } },
+          builds: { state: "present", value: { generation: "123", in_flight: [] } },
           image: { state: "absent" },
           services: Object.fromEntries(Object.keys(target.resources.services).map((role) => [role, { state: "absent" }])),
           queues: await observe(world, target),

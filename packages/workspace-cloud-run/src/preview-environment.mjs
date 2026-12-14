@@ -18,6 +18,8 @@ const project = "deskohub-workspace-sandbox";
 const projectNumber = "759037106024";
 const region = "europe-west1";
 
+export { project as previewSandboxProject, projectNumber as previewSandboxProjectNumber };
+
 /**
  * Every per-PR name starts with this prefix. No pilot, nightly, production or
  * other sandbox resource does: they all start with `workspace-`.
@@ -69,7 +71,7 @@ const accountSuffixes = {
 const repositoryIdPattern = /^[1-9][0-9]{0,19}$/;
 const prNumberPattern = /^[1-9][0-9]{0,8}$/;
 const shaPattern = /^[0-9a-f]{40}$/;
-const environmentIdPattern = /^wp-[0-9a-f]{6}-[1-9][0-9]{0,8}$/;
+export const environmentIdPattern = /^wp-[0-9a-f]{6}-[1-9][0-9]{0,8}$/;
 const secretPurposePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 // A Cloud Run service's tagged host, `<tag>---<service>-<project number>`, is
 // one DNS label of at most 63 characters, and tags are 18 characters long.

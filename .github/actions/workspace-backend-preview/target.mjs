@@ -6,7 +6,7 @@ import { backendGenerationRequired } from "./paths.mjs";
 
 const repository = "Deskohub/deskohub-site";
 export const repositoryId = 1015951989;
-const ownerId = 361691508;
+export const ownerId = 361691508;
 const main = "refs/heads/main";
 const workflowPath = ".github/workflows/workspace-backend-preview.yml";
 const teamId = "team_MgMQ4MEWijWnYa1R48C2JU5e";

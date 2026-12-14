@@ -9,8 +9,8 @@
 // and evidence comes only from the inventory.
 //
 // `previewProviderInventory` in .github/actions/workspace-backend-preview
-// checks Vercel, Neon, Cloud Run, Cloud Tasks and the registry. In-flight
-// builds remain unknown, so this adapter still cannot authorize any action.
+// checks integrations and sandbox resources against a stable per-PR build
+// record. An unconfigured build source always blocks reuse and provisioning.
 import {
   desiredPreviewEnvironment,
   previewEnvironmentLabels,
@@ -39,6 +39,9 @@ const queueComponent = (topic) => `queue:${topic}`;
  *   services: Record<string, Evidence>,
  *   queues: Record<string, Evidence>,
  * }} PreviewEnvironmentObservation
+ * `builds` must be present with a storage generation and an explicit
+ * `in_flight` array. The sole writer must claim that same generation before
+ * acting. An absent record cannot establish that no build is running.
  * `queues` has exactly one entry per topic of `desired.resources.queues`. A
  * present queue reports `{ name, environment_id, owned, target_safe,
  * grants_safe, running, pending }`. Ownership comes from the environment’s
@@ -79,6 +82,7 @@ const validators = {
     isObject(value.labels),
   builds: (value) =>
     isObject(value) &&
+    matches(/^[1-9][0-9]{0,19}$/, value.generation) &&
     Array.isArray(value.in_flight) &&
     value.in_flight.every(
       (build) =>
@@ -229,7 +233,9 @@ export const planPreviewEnvironment = async ({
   const frontend = readEvidence(observed.frontend, validators.frontend);
   const database = readEvidence(observed.database, validators.database);
   const image = readEvidence(observed.image, validators.image);
-  const builds = readEvidence(observed.builds, validators.builds);
+  const builds = observed.builds?.state === "absent"
+    ? { state: "unknown", reason: "build-record-missing" }
+    : readEvidence(observed.builds, validators.builds);
   const services = Object.fromEntries(
     serviceRoles.map((role) => [
       role,
@@ -359,8 +365,7 @@ export const planPreviewEnvironment = async ({
     return outcome("refuse", "evidence-unknown", context, { unknown });
   }
 
-  const inFlight =
-    builds.state === "present" ? builds.value.in_flight : [];
+  const inFlight = builds.value.in_flight;
   if (inFlight.some((build) => build.head_sha === desired.version.head_sha)) {
     return outcome("wait", "build-in-flight", context);
   }
@@ -426,6 +431,7 @@ export const planPreviewEnvironment = async ({
   }
   return outcome("provision", "backend-not-ready", context, {
     stale,
+    build_generation: builds.value.generation,
     build_image: image.state === "absent",
     deployment_id: frontend.value.deployment_id,
     database_branch_id: database.value.branch_id,

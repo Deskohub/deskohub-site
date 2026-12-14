@@ -710,6 +710,22 @@ describe("live demand and concurrent PRs", () => {
   });
 });
 
+const missingResources = (url) => {
+  if (url.host === "storage.googleapis.com") {
+    const bucket = "deskohub-workspace-sandbox-preview-environments-state";
+    if (url.pathname === `/storage/v1/b/${bucket}/o` && url.searchParams.has("prefix")) {
+      return Response.json({});
+    }
+    return Response.json({ error: { code: 404, errors: [{ reason: "notFound" }] } }, { status: 404 });
+  }
+  return Response.json(
+    url.host === "europe-west1-docker.pkg.dev"
+      ? { errors: [{ code: "MANIFEST_UNKNOWN" }] }
+      : { error: { code: 404, status: "NOT_FOUND" } },
+    { status: 404 }
+  );
+};
+
 describe("sandbox inventory after integration verification", () => {
   const setup = (sandboxResponse, approved = true) => {
     const world = emptyWorld();
@@ -781,21 +797,7 @@ describe("sandbox inventory after integration verification", () => {
   });
 
   test("confirmed missing resources still cannot authorize a duplicate build", async () => {
-    const { world, requested, inventory } = setup((url) => {
-      if (url.host === "storage.googleapis.com") {
-        const bucket = "deskohub-workspace-sandbox-preview-environments-state";
-        if (url.pathname === `/storage/v1/b/${bucket}/o` && url.searchParams.has("prefix")) {
-          return Response.json({});
-        }
-        return Response.json({ error: { code: 404, errors: [{ reason: "notFound" }] } }, { status: 404 });
-      }
-      return Response.json(
-        url.host === "europe-west1-docker.pkg.dev"
-          ? { errors: [{ code: "MANIFEST_UNKNOWN" }] }
-          : { error: { code: 404, status: "NOT_FOUND" } },
-        { status: 404 }
-      );
-    });
+    const { world, requested, inventory } = setup(missingResources);
     const observed = await inventory.observe(requested.environment);
     assert.deepEqual(observed.image, { state: "absent" });
     for (const topic of Object.keys(previewEnvironmentQueueTopics)) {
@@ -835,5 +837,131 @@ describe("sandbox inventory after integration verification", () => {
     assert.ok(sandbox.some(({ host }) =>
       host === "europe-west1-docker.pkg.dev" || host === "artifactregistry.googleapis.com"
     ));
+  });
+});
+
+describe("per-PR build ownership across sandbox reads", () => {
+  const setup = () => {
+    const world = emptyWorld();
+    const approvals = [];
+    const records = new Map();
+    const runs = new Map();
+    const integrations = providers(world, []);
+    const repo = { id: repositoryId, owner: { id: ownerId } };
+    const workflowId = "321";
+    const bucket = "deskohub-workspace-sandbox-preview-environments-state";
+    const root = "/storage/v1/b/" + bucket;
+    const add = (number, head, building) => {
+      openPr(world, number, head);
+      approvals.push(integrationReady(world, number, head));
+      const requested = accept(world, number);
+      const id = requested.environment.environment_id;
+      const name = "preview-builds/v1/" + id + ".json";
+      const runId = 500 + number;
+      const record = {
+        schema: "workspace-preview-build/v1",
+        repository_id: String(repositoryId),
+        pr_number: String(number),
+        environment_id: id,
+        workflow_id: workflowId,
+        owner: building ? {
+          run_id: String(runId), run_attempt: "1", workflow_sha: sha("f"), head_sha: building,
+        } : null,
+      };
+      const entry = { record, generation: String(100 + number), name };
+      records.set(root + "/o/" + encodeURIComponent(name), entry);
+      const run = {
+        repository: repo, head_repository: repo, head_sha: sha("f"), head_branch: "main",
+        path: ".github/workflows/workspace-preview-request.yml", event: "workflow_dispatch",
+        id: runId, workflow_id: Number(workflowId), run_attempt: 1,
+        status: "in_progress", conclusion: null,
+      };
+      runs.set(String(runId), run);
+      return { requested, entry, run };
+    };
+    const inventory = (onImageRead) => previewProviderInventory({
+      approvals, credentials, sandboxAccessToken: "sandbox-stub", buildWorkflowId: workflowId,
+      request: async (input, options) => {
+        const url = new URL(input);
+        if (url.host === "api.github.com" && url.pathname.includes("/actions/runs/")) {
+          const id = url.pathname.split("/actions/runs/")[1].split("/")[0];
+          return Response.json(runs.get(id));
+        }
+        if (["api.vercel.com", "console.neon.tech", "api.github.com"].includes(url.host)) {
+          return integrations(input, options);
+        }
+        if (url.host === "storage.googleapis.com") {
+          if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+          const entry = records.get(url.pathname);
+          if (entry) {
+            if (entry.unavailable) return new Response(null, { status: 503 });
+            const { name, generation, record } = entry;
+            if (url.searchParams.get("alt") === "media") {
+              return Response.json(record, { headers: { "x-goog-generation": generation } });
+            }
+            return Response.json({ name, bucket, generation });
+          }
+        }
+        if (url.host.endsWith("-docker.pkg.dev")) onImageRead?.();
+        return missingResources(url);
+      },
+    });
+    return { world, add, inventory };
+  };
+
+  test("retries wait only for their own head or older build while an idle PR gets a conditional plan", async () => {
+    const { world, add, inventory } = setup();
+    const first = add(1, sha("a"), sha("a"));
+    const second = add(2, sha("b"), sha("a"));
+    const third = add(3, sha("c"), null);
+    const source = inventory();
+    const [same, stale, idle] = await Promise.all([first, second, third].map(
+      ({ requested }) => reconcile(world, requested, source)
+    ));
+    assert.equal(same.reason, "build-in-flight");
+    assert.equal(stale.reason, "stale-build-in-flight");
+    assert.equal(idle.action, "provision");
+    assert.equal(idle.requires_approval, true);
+    assert.equal(idle.build_generation, third.entry.generation);
+    assert.equal(idle.build_image, true);
+    assertNothingSensitive([same, stale]);
+  });
+
+  test("ignores an apparent image miss if a writer claimed and released during inventory", async () => {
+    const { world, add, inventory } = setup();
+    const { requested, entry } = add(1, sha("a"), null);
+    const plan = await reconcile(world, requested, inventory(() => { entry.generation = "103"; }));
+    assert.equal(plan.action, "refuse");
+    assert.equal(unknownOf(plan, "builds"), "build-record-changed");
+  });
+
+  test("reports an unreadable second record separately from a confirmed change", async () => {
+    const { world, add, inventory } = setup();
+    const { requested, entry } = add(1, sha("a"), null);
+    const plan = await reconcile(world, requested, inventory(() => { entry.unavailable = true; }));
+    assert.equal(plan.action, "refuse");
+    assert.equal(unknownOf(plan, "builds"), "build-record-unverified");
+  });
+
+  test("refuses conflicting ownership even if the storage generation appears unchanged", async () => {
+    const { world, add, inventory } = setup();
+    const { requested, entry } = add(1, sha("a"), sha("a"));
+    const plan = await reconcile(world, requested, inventory(() => { entry.record.owner = null; }));
+    assert.equal(plan.action, "refuse");
+    assert.equal(unknownOf(plan, "builds"), "build-record-changed");
+  });
+
+  test("an unreleased terminal attempt, rerun or lost record never permits another build", async () => {
+    const { world, add, inventory } = setup();
+    const { requested, entry, run } = add(1, sha("a"), sha("a"));
+    const source = inventory();
+    const reason = async () => unknownOf(await reconcile(world, requested, source), "builds");
+    run.status = "completed";
+    run.conclusion = "success";
+    assert.equal(await reason(), "build-release-pending");
+    run.run_attempt++;
+    assert.equal(await reason(), "build-attempt-unverified");
+    entry.record = {};
+    assert.equal(await reason(), "build-record-unverified");
   });
 });
