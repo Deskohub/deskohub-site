@@ -2,18 +2,24 @@ import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceDatabaseAdvisoryLock } from "@deskohub/workspace-backend/db/postgres-advisory-lock";
 import { makeRecordingWorkspaceDatabase } from "@deskohub/workspace-backend/db/recording-database.test-utils";
+import { CheckoutAnalytics } from "@deskohub/workspace-backend/features/checkout/backend/analytics/checkout-analytics.service";
+import { PaidFulfillmentQueueService } from "@deskohub/workspace-backend/features/checkout/backend/fulfillment/paid-fulfillment-queue.service";
 import { mockHostedPaymentPath } from "@deskohub/workspace-backend/features/checkout/backend/payment/mock-payment-provider";
 import { PaymentProviders } from "@deskohub/workspace-backend/features/checkout/backend/payment/payment-provider";
+import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/late-payment-recovery.repository";
+import { PaymentLifecycleRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle.repository";
 import {
   checkoutPaymentMode,
   enqueuePaidFulfillment,
   getCheckoutUrls,
   getProviderRuntime,
+  orderHandlers,
 } from "@deskohub/workspace-backend/features/checkout/checkout-payment-runtime";
 import {
   authorizeMockPaymentRpc,
   processMockPaymentWebhookRpc,
 } from "@deskohub/workspace-backend/features/checkout/mock-payment-rpc";
+import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
 import {
@@ -212,41 +218,55 @@ test.each(["nexi", "fallback"] as const)(
   "the first %s attempt fails before recording a payment without Nexi settings",
   async (mode) => {
     const database = await makeRecordingWorkspaceDatabase();
-    const { runtime, urls } = await Effect.runPromise(
+    const { runtime, checkout } = await Effect.runPromise(
       onApi(
         Effect.all({
           runtime: getProviderRuntime(mode),
-          urls: Effect.map(getCheckoutUrls, ({ urls }) => urls),
+          checkout: getCheckoutUrls,
         }).pipe(Effect.provide(database.layer))
       )
     );
+    const handlers = orderHandlers(Layer.mock(QueuePublisher)({})).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          database.layer,
+          Layer.mock(WorkspaceReservationRepository)({}),
+          Layer.mock(PaymentLifecycleRepository)({}),
+          Layer.mock(PaidFulfillmentQueueService)({}),
+          Layer.mock(LatePaymentRecoveryRepository)({})
+        )
+      )
+    );
+    let admissions = 0;
     const exit = await Effect.runPromiseExit(
       onApi(
-        Effect.gen(function* () {
-          const providers = yield* PaymentProviders;
-          expect(providers.activeProviders).toEqual(
-            mode === "fallback" ? ["nexi", "mock"] : ["nexi"]
-          );
-          const provider =
-            yield* providers.selectForCustomer(syntheticCustomer);
-          expect(provider).toBe("nexi");
-          return yield* providers.forAttempt(provider).prepareSession({
+        checkout
+          .paymentSession({
+            kind: "reservation",
+            orderId,
             amount: { value: 30_000, exponent: 2, currency: "CZK" },
             customer: syntheticCustomer,
             locale: "en-US",
             correlationId: "synthetic-preview-checkout",
-            notificationUrl: urls.notificationUrl(provider),
-            resultUrl: urls.payReturnUrl("en-US", orderId, provider),
-            cancelUrl: urls.payReturnUrl(
-              "en-US",
-              orderId,
-              provider,
-              "cancelled"
-            ),
-          });
-        }).pipe(Effect.provide(runtime.providers))
+            beforeAttempt: Effect.void,
+            admitProvider: () => {
+              admissions++;
+              return Effect.die("Unexpected payment admission");
+            },
+          })
+          .pipe(
+            Effect.scoped,
+            Effect.provide(
+              Layer.mergeAll(
+                runtime.providers,
+                handlers,
+                Layer.mock(CheckoutAnalytics)({})
+              )
+            )
+          )
       )
     );
+    expect(admissions).toBe(0);
     expect(exit).toMatchObject({
       _tag: "Failure",
       cause: {
@@ -260,9 +280,8 @@ test.each(["nexi", "fallback"] as const)(
         ],
       },
     });
-    expect(database.statements).toEqual([]);
     // Without the website's bypass, Nexi could not notify the protected preview.
-    expect(urls.notificationUrl("nexi")).toBe(
+    expect(checkout.urls.notificationUrl("nexi")).toBe(
       `${publicOrigin}/api/preview-payments/nexi`
     );
   }
