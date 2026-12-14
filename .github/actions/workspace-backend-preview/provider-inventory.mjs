@@ -16,7 +16,10 @@
 // token exchange. Any failure is `unknown`, never `absent`, and carries a
 // fixed reason rather than a provider message, which can hold an origin or a
 // credential. Only after both checks pass may the sandbox readers inspect
-// this PR's services, queues and image. Build evidence stays unknown.
+// this PR's services, queues and image. A trusted, stable build record is mandatory.
+import { isDeepStrictEqual } from "node:util";
+import { readBuildRecord } from "./build-record.mjs";
+import { observeBuildAttempt } from "./build-attempt.mjs";
 import { isObject, isString, present, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { observePreviewServices } from "./cloud-run-inventory.mjs";
@@ -185,6 +188,27 @@ const observeDatabase = async (approval, credentials, request, branchName) => {
   }
 };
 
+// A completed run can leave a claim behind after a crash. Only a trusted
+// writer can release it. Never assume a terminal attempt made the slot idle.
+const buildEvidence = async (before, source, githubToken) => {
+  if (source.workflowId === undefined) return unknown("not-inventoried");
+  if (!before) return unknown("build-record-unverified");
+  const { claim, generation } = before;
+  const status = claim === null ? "idle" : await observeBuildAttempt({
+    claim, githubToken, request: source.request,
+  });
+  const after = await readBuildRecord(source);
+  if (!isDeepStrictEqual(before, after)) return unknown("build-record-changed");
+  if (status === "idle") return present({ generation, in_flight: [] });
+  if (status !== "active") {
+    return unknown(status === "completed" ? "build-release-pending" : "build-attempt-unverified");
+  }
+  return present({
+    generation,
+    in_flight: [{ environment_id: claim.environment_id, head_sha: claim.head_sha }],
+  });
+};
+
 /**
  * A read-only {@link import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").PreviewEnvironmentInventory}
  * over Vercel, Neon and the sandbox.
@@ -192,6 +216,7 @@ const observeDatabase = async (approval, credentials, request, branchName) => {
  *   approvals: readonly PreviewProviderApproval[],
  *   credentials: Record<string, string | undefined>,
  *   sandboxAccessToken?: string,
+ *   buildWorkflowId?: string,
  *   request?: typeof fetch,
  * }} options
  */
@@ -199,6 +224,7 @@ export const previewProviderInventory = ({
   approvals,
   credentials,
   sandboxAccessToken,
+  buildWorkflowId,
   request = fetch,
 }) => {
   // Snapshot both, so later changes by the caller cannot alter the evidence.
@@ -259,12 +285,17 @@ export const previewProviderInventory = ({
         accessToken: sandboxAccessToken,
         request,
       };
+      // Bracket sandbox reads so a claim acquired and released during an
+      // image lookup cannot leave us planning from a stale missing tag.
+      const source = { ...sandbox, workflowId: buildWorkflowId };
+      const before = buildWorkflowId === undefined ? undefined : await readBuildRecord(source);
       const [services, image, queues] = await Promise.all([
         observePreviewServices(sandbox),
         observePreviewImage(sandbox),
         observePreviewQueues(sandbox),
       ]);
-      return { frontend, database, services, image, queues, builds: notInventoried };
+      const builds = await buildEvidence(before, source, picked.GH_TOKEN);
+      return { frontend, database, services, image, queues, builds };
     },
   };
 };

@@ -1,0 +1,236 @@
+// Read-only build record of one PR's on-demand Workspace preview.
+//
+// Each environment keeps one record at `buildRecordKey(environmentId)` in the
+// per-PR Alchemy state bucket, outside every stack's prefix. It names the
+// trusted workflow that may build the environment and, while a build runs,
+// the run that claimed it. `readBuildRecord` reads it with GET requests only:
+//
+// 1. the state bucket's metadata, to confirm the bucket belongs to the
+//    sandbox project by number;
+// 2. the record's metadata, for its live generation;
+// 3. the record's bytes, pinned to that generation with `ifGenerationMatch`,
+//    and accepted only when the response names the same generation.
+//
+// It resolves to `{ generation, claim }` only for a record that binds exactly
+// this repository, environment, PR and workflow; `claim` is `null` for an
+// explicitly initialized idle record. Every doubt, including a missing
+// record, resolves to `undefined`: uncertainty never reads as idle. No
+// provider message, body or credential leaves this module.
+//
+// The caller derives `desired` and `workflowId` from trusted inputs, never
+// from PR code, the PR's environment or the request. It still has to confirm
+// the generation stays unchanged around its other observations.
+import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { canonicalDesired } from "./inventory-scope.mjs";
+import { repositoryId, shaPattern } from "./target.mjs";
+
+export const buildRecordSchema = "workspace-preview-build/v1";
+
+const project = "deskohub-workspace-sandbox";
+const projectNumber = "759037106024";
+const storageApi = "https://storage.googleapis.com/storage/v1";
+const recordPrefix = "preview-builds/v1/";
+const maxMetadataBytes = 64 * 1024;
+const maxRecordBytes = 4 * 1024;
+const requestTimeoutMs = 15_000;
+
+const decimalPattern = /^[1-9][0-9]{0,19}$/;
+const environmentIdPattern = /^wp-[0-9a-f]{6}-[1-9][0-9]{0,8}$/;
+
+const recordKeys = ["schema", "repository_id", "environment_id", "pr_number", "workflow_id", "owner"];
+const ownerKeys = ["run_id", "run_attempt", "workflow_sha", "head_sha"];
+
+const hasExactKeys = (value, keys) => {
+  const own = Object.keys(value);
+  return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+};
+
+/**
+ * The object that holds one environment's build record. It lives beside, not
+ * inside, the Alchemy stack's `<stack>/<stage>/` prefix, so no stack row and
+ * no state lease ever share its name.
+ * @param {string} environmentId
+ */
+export const buildRecordKey = (environmentId) => {
+  if (typeof environmentId !== "string" || !environmentIdPattern.test(environmentId)) {
+    throw new TypeError("Invalid environment ID.");
+  }
+  return `${recordPrefix}${environmentId}.json`;
+};
+
+/** The bucket and key, only for a canonical desired environment of this repository. */
+const readScope = (desired) => {
+  const canonical = canonicalDesired(desired);
+  if (!canonical) return undefined;
+  const { resources } = canonical;
+  if (
+    resources.project !== project ||
+    resources.repository_id !== String(repositoryId) ||
+    resources.state?.bucket !== previewEnvironmentState.bucket ||
+    resources.state.stack === recordPrefix.split("/")[0] ||
+    canonical.environment_id !== resources.environment_id ||
+    !environmentIdPattern.test(canonical.environment_id)
+  ) {
+    return undefined;
+  }
+  return {
+    bucket: resources.state.bucket,
+    key: buildRecordKey(canonical.environment_id),
+    environmentId: canonical.environment_id,
+    repositoryId: resources.repository_id,
+    prNumber: resources.pr_number,
+  };
+};
+
+const get = async (request, accessToken, url) => {
+  let response;
+  try {
+    response = await request(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        "User-Agent": "Deskohub-Workspace-Preview-Build-Record",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(requestTimeoutMs),
+    });
+  } catch {
+    return fail("unreadable");
+  }
+  if (!(response instanceof Response)) return fail("unreadable");
+  if (response.redirected || response.status !== 200) {
+    // Missing, moved, forbidden, redirected or failing: none proves anything.
+    await response.body?.cancel().catch(() => {});
+    return fail("unreadable");
+  }
+  return response;
+};
+
+const getJson = async (request, accessToken, url, limit) => {
+  const response = await get(request, accessToken, url);
+  const body = parseJson(await readBounded(response, limit, "unreadable"), "malformed");
+  return isObject(body) ? body : fail("malformed");
+};
+
+const bucketUrl = (bucket) => `${storageApi}/b/${encodeURIComponent(bucket)}`;
+const objectUrl = (bucket, key) => `${bucketUrl(bucket)}/o/${encodeURIComponent(key)}`;
+
+/** The state bucket is the one named, in the sandbox project. */
+const checkBucket = async (request, accessToken, bucket) => {
+  const metadata = await getJson(
+    request,
+    accessToken,
+    `${bucketUrl(bucket)}?${new URLSearchParams({ fields: "name,projectNumber" })}`,
+    maxMetadataBytes
+  );
+  if (metadata.name !== bucket || ![projectNumber, Number(projectNumber)].includes(metadata.projectNumber)) {
+    fail("bucket-foreign");
+  }
+};
+
+/** The live generation of the record. */
+const readGeneration = async (request, accessToken, bucket, key) => {
+  const metadata = await getJson(
+    request,
+    accessToken,
+    `${objectUrl(bucket, key)}?${new URLSearchParams({ fields: "bucket,name,generation" })}`,
+    maxMetadataBytes
+  );
+  if (
+    metadata.bucket !== bucket ||
+    metadata.name !== key ||
+    typeof metadata.generation !== "string" ||
+    !decimalPattern.test(metadata.generation)
+  ) {
+    fail("malformed");
+  }
+  return metadata.generation;
+};
+
+/** The record's bytes, only while `generation` is still the live one. */
+const readContent = async (request, accessToken, bucket, key, generation) => {
+  const response = await get(
+    request,
+    accessToken,
+    `${objectUrl(bucket, key)}?${new URLSearchParams({ alt: "media", ifGenerationMatch: generation })}`
+  );
+  const encoding = response.headers.get("x-goog-stored-content-encoding");
+  if (
+    response.headers.get("x-goog-generation") !== generation ||
+    (encoding !== null && encoding !== "identity")
+  ) {
+    await response.body?.cancel().catch(() => {});
+    fail("generation-mismatch");
+  }
+  return parseJson(await readBounded(response, maxRecordBytes, "unreadable"), "malformed");
+};
+
+/** The claim the record holds, `null` when idle; fails for any other record. */
+const readClaim = (record, scope, workflowId) => {
+  if (!isObject(record) || !hasExactKeys(record, recordKeys)) fail("malformed");
+  if (
+    record.schema !== buildRecordSchema ||
+    record.repository_id !== scope.repositoryId ||
+    record.environment_id !== scope.environmentId ||
+    record.pr_number !== scope.prNumber ||
+    record.workflow_id !== workflowId
+  ) {
+    fail("foreign");
+  }
+  const { owner } = record;
+  if (owner === null) return null;
+  if (
+    !isObject(owner) ||
+    !hasExactKeys(owner, ownerKeys) ||
+    !isString(owner.run_id) ||
+    !decimalPattern.test(owner.run_id) ||
+    !isString(owner.run_attempt) ||
+    !decimalPattern.test(owner.run_attempt) ||
+    !isString(owner.workflow_sha) ||
+    !shaPattern.test(owner.workflow_sha) ||
+    !isString(owner.head_sha) ||
+    // Any head of this PR may hold the claim; an older one blocks a new build.
+    !shaPattern.test(owner.head_sha)
+  ) {
+    fail("malformed");
+  }
+  return {
+    repository_id: record.repository_id,
+    environment_id: record.environment_id,
+    pr_number: record.pr_number,
+    workflow_id: record.workflow_id,
+    run_id: owner.run_id,
+    run_attempt: owner.run_attempt,
+    workflow_sha: owner.workflow_sha,
+    head_sha: owner.head_sha,
+  };
+};
+
+/**
+ * Reads one PR's build record. Resolves to `{ generation, claim }`, where
+ * `generation` is the record's verified live GCS generation and `claim` is
+ * `null` for an initialized idle record or the claiming run, or to
+ * `undefined` whenever anything is unverified. Never throws.
+ * @param {{ desired: unknown, accessToken: unknown, workflowId: unknown, request?: typeof fetch }} input
+ * @returns {Promise<{ generation: string, claim: null | {
+ *   repository_id: string, environment_id: string, pr_number: string,
+ *   workflow_id: string, run_id: string, run_attempt: string,
+ *   workflow_sha: string, head_sha: string } } | undefined>}
+ */
+export const readBuildRecord = async ({ desired, accessToken, workflowId, request = fetch }) => {
+  const scope = readScope(desired);
+  if (!scope) return undefined;
+  if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return undefined;
+  if (typeof workflowId !== "string" || !decimalPattern.test(workflowId)) return undefined;
+  if (typeof request !== "function") return undefined;
+  try {
+    await checkBucket(request, accessToken, scope.bucket);
+    const generation = await readGeneration(request, accessToken, scope.bucket, scope.key);
+    const record = await readContent(request, accessToken, scope.bucket, scope.key, generation);
+    return { generation, claim: readClaim(record, scope, workflowId) };
+  } catch {
+    return undefined;
+  }
+};

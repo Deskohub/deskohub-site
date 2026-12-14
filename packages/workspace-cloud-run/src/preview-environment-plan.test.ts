@@ -110,6 +110,7 @@ const worldInventory = (world: World) => ({
       database: read(desired.branch.neon_branch_name, world.databases),
       image: read(desired.version.image_tag, world.images),
       builds: present({
+        generation: "123",
         in_flight: world.builds.filter(
           (build) => build.environment_id === desired.environment_id
         ),
@@ -378,6 +379,7 @@ describe("inventory evidence", () => {
     world.services.delete(name);
     expect(await plan(world, 1, sha("a"))).toMatchObject({
       action: "provision",
+      build_generation: "123",
       build_image: true,
       stale: [
         ...roles.map((component) => ({ component, reason: "absent" })),
@@ -390,6 +392,24 @@ describe("inventory evidence", () => {
   });
 
   test.each([
+    [
+      "an absent build record",
+      (observed: Observation) => ({ ...observed, builds: absent }),
+    ],
+    [
+      "an unversioned build record",
+      (observed: Observation) => ({
+        ...observed,
+        builds: present({ in_flight: [] }),
+      }),
+    ],
+    [
+      "an invalid build generation",
+      (observed: Observation) => ({
+        ...observed,
+        builds: present({ generation: "0", in_flight: [] }),
+      }),
+    ],
     [
       "a missing entry",
       (observed: Observation) => ({ ...observed, builds: undefined }),
@@ -488,7 +508,7 @@ describe("inventory evidence", () => {
       inventory: {
         observe: (desired) => ({
           ...inventory.observe(desired),
-          builds: present({ in_flight: world.builds }),
+          builds: present({ generation: "123", in_flight: world.builds }),
         }),
       },
     });
