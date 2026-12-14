@@ -20,15 +20,18 @@
 // The caller derives `desired` and `workflowId` from trusted inputs, never
 // from PR code, the PR's environment or the request. It still has to confirm
 // the generation stays unchanged around its other observations.
-import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
+import {
+  environmentIdPattern,
+  previewEnvironmentState,
+  previewSandboxProject as project,
+  previewSandboxProjectNumber as projectNumber,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { accessTokenPattern, fail, hasExactKeys, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { repositoryId, shaPattern } from "./target.mjs";
 
 export const buildRecordSchema = "workspace-preview-build/v1";
 
-const project = "deskohub-workspace-sandbox";
-const projectNumber = "759037106024";
 const storageApi = "https://storage.googleapis.com/storage/v1";
 const recordPrefix = "preview-builds/v1/";
 const maxMetadataBytes = 64 * 1024;
@@ -36,15 +39,9 @@ const maxRecordBytes = 4 * 1024;
 const requestTimeoutMs = 15_000;
 
 const decimalPattern = /^[1-9][0-9]{0,19}$/;
-const environmentIdPattern = /^wp-[0-9a-f]{6}-[1-9][0-9]{0,8}$/;
 
 const recordKeys = ["schema", "repository_id", "environment_id", "pr_number", "workflow_id", "owner"];
 const ownerKeys = ["run_id", "run_attempt", "workflow_sha", "head_sha"];
-
-const hasExactKeys = (value, keys) => {
-  const own = Object.keys(value);
-  return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-};
 
 /**
  * The object that holds one environment's build record. It lives beside, not

@@ -22,12 +22,12 @@
 // idle, and `completed` authorizes nothing: the caller decides what a
 // finished build releases. Requests are GET only against the fixed GitHub
 // API; no token, URL or response value leaves this module.
+import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
 import { ownerId, repositoryId, shaPattern } from "./target.mjs";
 const runsApi = "https://api.github.com/repos/Deskohub/deskohub-site/actions/runs";
 const workflowPath = /^\.github\/workflows\/workspace-preview-request\.yml(?:@(?:refs\/heads\/)?main)?$/;
 const integer = /^[1-9][0-9]{0,14}$/;
-const environmentIdPattern = /^wp-[0-9a-f]{6}-[1-9][0-9]{0,8}$/;
 const maxBodyBytes = 1024 * 1024;
 const requestTimeoutMs = 15_000;
 

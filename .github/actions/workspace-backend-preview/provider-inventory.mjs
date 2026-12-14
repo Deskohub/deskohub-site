@@ -198,6 +198,7 @@ const buildEvidence = async (before, source, githubToken) => {
     claim, githubToken, request: source.request,
   });
   const after = await readBuildRecord(source);
+  if (!after) return unknown("build-record-unverified");
   if (!isDeepStrictEqual(before, after)) return unknown("build-record-changed");
   if (status === "idle") return present({ generation, in_flight: [] });
   if (status !== "active") {

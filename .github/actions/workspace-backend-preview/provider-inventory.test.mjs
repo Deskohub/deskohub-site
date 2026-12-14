@@ -894,6 +894,7 @@ describe("per-PR build ownership across sandbox reads", () => {
           if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
           const entry = records.get(url.pathname);
           if (entry) {
+            if (entry.unavailable) return new Response(null, { status: 503 });
             const { name, generation, record } = entry;
             if (url.searchParams.get("alt") === "media") {
               return Response.json(record, { headers: { "x-goog-generation": generation } });
@@ -932,6 +933,14 @@ describe("per-PR build ownership across sandbox reads", () => {
     const plan = await reconcile(world, requested, inventory(() => { entry.generation = "103"; }));
     assert.equal(plan.action, "refuse");
     assert.equal(unknownOf(plan, "builds"), "build-record-changed");
+  });
+
+  test("reports an unreadable second record separately from a confirmed change", async () => {
+    const { world, add, inventory } = setup();
+    const { requested, entry } = add(1, sha("a"), null);
+    const plan = await reconcile(world, requested, inventory(() => { entry.unavailable = true; }));
+    assert.equal(plan.action, "refuse");
+    assert.equal(unknownOf(plan, "builds"), "build-record-unverified");
   });
 
   test("refuses conflicting ownership even if the storage generation appears unchanged", async () => {

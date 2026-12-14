@@ -2,6 +2,11 @@ export const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 export const isString = (value) => typeof value === "string" && value.length > 0;
 
+export const hasExactKeys = (value, keys) => {
+  const own = Object.keys(value);
+  return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+};
+
 export const unknown = (reason) => ({ state: "unknown", reason });
 export const absent = () => ({ state: "absent" });
 export const present = (value) => ({ state: "present", value });
