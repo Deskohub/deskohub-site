@@ -46,7 +46,7 @@ The target is always the immutable `.vercel.app` deployment origin for the exact
 
 ### On-demand preview mode
 
-The repository variable `WORKSPACE_PREVIEW_MODE` switches PR sync to on-demand previews only when it is exactly `on-demand`. It is off by default until rollout. Any other value, including unset, keeps the behaviour above. Nothing in this mode provisions a preview yet. Requesting one for selected flows or `all` is a later increment.
+The repository variable `WORKSPACE_PREVIEW_MODE` switches PR sync to on-demand previews only when it is exactly `on-demand`. It is off by default until rollout. Any other value, including unset, keeps the behaviour above. Nothing in this mode provisions a preview yet: it resolves preview requests (below), and provisioning them is a later increment.
 
 In on-demand mode `sync-pr-e2e-flows` also runs on `synchronize` and on adding or removing the `workspace-preview` label (other labels are ignored, and in default mode label events skip both jobs). It reads the exact head's deployments in the Workspace Preview environment:
 
@@ -55,6 +55,16 @@ In on-demand mode `sync-pr-e2e-flows` also runs on `synchronize` and on adding o
 - The label (including the label a `labeled` event names when GitHub serves the PR before it appears) fails `Workspace E2E` until the preview is deployed. A malformed label list fails as unverified PR state.
 - Selected flows or `all` fail `Workspace E2E` until the preview is deployed, which revokes an earlier green such as a `none` skip.
 - Sync replaces an earlier `none` success with a pending status when it sees a deployment building, including on a push or a change to the label or flows. Vercel deployment events handle the completed build. If one appears while sync publishes its skip, post-write verification replaces the skip with `Waiting for Vercel preview to resolve E2E`.
+
+#### Preview requests
+
+In on-demand mode the `request-workspace-preview` job of PR sync dispatches `.github/workflows/workspace-preview-request.yml` on protected `main`, passing only the PR number and the head SHA it read. `.github/actions/workspace-e2e-flows/preview-request.mjs` holds both sides:
+
+- `dispatch` (PR sync, `actions: write`) reads the live PR and dispatches only for an eligible PR with demand on events that can change it: open, reopen, ready for review, push, a base change, a body edit that changes the parsed flows, and adding `workspace-preview` to a `none` PR. Other labels, removing the label, title edits and flow-preserving edits dispatch nothing.
+- `resolve` (request workflow, `contents: read`, `pull-requests: read`, no secrets, main's resolver only) first requires `workflow_dispatch` of that exact workflow file on protected `main` in this repository and owner, the exact `on-demand` mode, and well-formed inputs. It then reads the PR until two consecutive reads agree (at most three) and accepts only an open, internal, non-draft, non-Dependabot PR on `main`, by repository and owner ID, whose head is still the requested SHA, with valid `## E2E flows` and demand: selected flows or `all`, or `none` with the label. `none` alone, invalid flows, a moved head, or a closed, draft, fork or other-base PR give `accepted=false` with a reason and a green run; an unreadable PR, a malformed label list that decides demand, or a PR still changing fails the run.
+- An accepted run's job outputs carry the `workspace-preview-request/v1` JSON in `request`, plus `request_id` (`pr-<n>-<sha>`), `environment_key` (`pr-<n>`), `flows`, and `run_e2e`. The identity never includes flows or the label, so edits on one head never ask for a second build. The concurrency group per PR coalesces pending requests, and different PRs never wait on each other.
+
+Keep dispatch inputs in `env`, never in `run`, and keep the resolver free of provider writes; the provisioning stage owns deployments and E2E dispatch. Cover a change in `apps/deskohub-workspace/scripts/workspace-preview-request-workflow.test.ts`.
 
 ## Nightly run
 

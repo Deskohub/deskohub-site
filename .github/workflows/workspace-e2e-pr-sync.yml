@@ -15,7 +15,10 @@ name: Workspace E2E PR flows
 # `on-demand`, sync also runs on `synchronize` and on adding or removing the
 # `workspace-preview` label. A head with no Workspace preview deployment then
 # passes only for `none` without that label; flows or the label fail it until
-# its preview is deployed. Any other value keeps the default behaviour.
+# its preview is deployed. In that mode `request-workspace-preview` also
+# dispatches `workspace-preview-request.yml` on protected main when an event
+# can change an eligible PR's preview demand; that workflow re-reads the PR
+# and resolves the request. Any other value keeps the default behaviour.
 on:
   pull_request_target:
     types: [opened, edited, reopened, ready_for_review, synchronize, labeled, unlabeled]
@@ -178,3 +181,48 @@ jobs:
         run: |
           set -euo pipefail
           node "$FLOWS_PUBLISH" sync-pr-flows
+
+  request-workspace-preview:
+    needs: validate-pr-e2e-flows
+    # Events that cannot change preview demand never start this job: other
+    # labels, removing the label, and edits that change neither body nor base.
+    if: >-
+      github.repository_id == '1015951989' &&
+      vars.WORKSPACE_PREVIEW_MODE == 'on-demand' &&
+      github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'workspace-preview') &&
+      (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base) &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !startsWith(github.event.pull_request.head.ref, 'dependabot/') &&
+      needs.validate-pr-e2e-flows.outputs.eligible_internal == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      # Only the workflow commit's resolver is checked out, never PR code.
+      - name: Checkout preview request resolver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .workspace-e2e-flows
+          persist-credentials: false
+          sparse-checkout: .github/actions/workspace-e2e-flows
+
+      - name: Request Workspace preview
+        env:
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_BASE_CHANGED: ${{ github.event.changes.base && 'true' || 'false' }}
+          EVENT_BODY_CHANGED: ${{ github.event.changes.body && 'true' || 'false' }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          EVENT_PREVIOUS_BODY: ${{ github.event.changes.body.from }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_REQUEST: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/preview-request.mjs
+          WORKSPACE_PREVIEW_MODE: ${{ vars.WORKSPACE_PREVIEW_MODE }}
+        run: node "$PREVIEW_REQUEST" dispatch

@@ -33,6 +33,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
+import { PREVIEW_REQUEST_LABEL, readPreviewLabel } from "./preview-request.mjs";
 import { classifyPullRequestTarget } from "../workspace-backend-preview/target.mjs";
 import {
   classifyE2EStatusDescription,
@@ -74,7 +75,6 @@ const BACKEND_PREVIEW_PROOF_REQUIRED =
   "Run email-campaigns E2E against this Workspace backend preview";
 const PREVIEW_ENVIRONMENT =
   process.env.PREVIEW_ENVIRONMENT || "Preview – deskohub-workspace-site";
-const PREVIEW_REQUEST_LABEL = "workspace-preview";
 const ON_DEMAND_FLOWS_PREVIEW_REQUIRED =
   "No Workspace preview for these E2E flows; deploy its Workspace preview or set flows to none";
 const ON_DEMAND_LABEL_PREVIEW_REQUIRED =
@@ -1766,24 +1766,6 @@ const runPublishStatusWithoutRun = async () => {
 };
 
 /**
- * Reads the manual preview request label from a live PR. A label event names
- * its label, so a read that GitHub serves before a just-added label appears
- * still counts it as present. A label list that is not well formed is
- * `unknown` and never allows a skip.
- */
-const readPreviewRequestLabel = (pr, eventAction, eventLabel) => {
-  const labels = pr?.labels;
-  if (!Array.isArray(labels)) return "unknown";
-  const names = labels.map((label) => label?.name);
-  if (names.some((name) => typeof name !== "string")) return "unknown";
-  if (names.some((name) => name.toLowerCase() === PREVIEW_REQUEST_LABEL)) return "present";
-  if (eventAction === "labeled" && eventLabel === PREVIEW_REQUEST_LABEL) {
-    return "present";
-  }
-  return "absent";
-};
-
-/**
  * True when head history holds a run result, an active run, or a failure an
  * on-demand `none` skip must not replace.
  */
@@ -1999,7 +1981,7 @@ const runSyncPrFlows = async () => {
       if (requestedFlows === "none") {
         let maySkipWithoutPreview = false;
         if (onDemandAbsent) {
-          const previewLabel = readPreviewRequestLabel(
+          const previewLabel = readPreviewLabel(
             pr,
             eventAction,
             eventLabel

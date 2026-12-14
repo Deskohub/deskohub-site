@@ -2258,6 +2258,22 @@ exec gh-fixture-api "$@"`,
     expect(statusPosts(calls)).toEqual([]);
   });
 
+  test("keeps a valid none skip after the preview has deployed", async () => {
+    const { calls, result } = await runOnDemand({
+      env: { EVENT_ACTION: "edited" },
+      statuses: [skippedNone],
+      deployment: deploymentFixtures([
+        {
+          description: "Deployment has completed",
+          environment_url: `${previewUrl}/`,
+          state: "success",
+        },
+      ]),
+    });
+    expect(result.exitCode).toBe(0);
+    expect(statusPosts(calls)).toEqual([]);
+  });
+
   test("requires the preview when the workspace-preview label is present or unreadable", async () => {
     const labelled = await runOnDemand({
       labels: [{ name: "documentation" }, previewLabel],
