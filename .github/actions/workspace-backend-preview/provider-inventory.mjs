@@ -17,6 +17,7 @@
 // fixed reason rather than a provider message, which can hold an origin or a
 // credential. Only after both checks pass may the sandbox readers inspect
 // this PR's services and image. Build evidence stays unknown.
+import { isObject, isString, present, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { observePreviewServices } from "./cloud-run-inventory.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
@@ -41,15 +42,9 @@ const credentialKeys = [
 
 const repositoryIdPattern = /^[1-9][0-9]{0,19}$/;
 
-const isObject = (value) =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const isString = (value) => typeof value === "string" && value.length > 0;
 const isNumeric = (pattern, value) =>
   (typeof value === "string" || typeof value === "number") &&
   pattern.test(String(value));
-
-const unknown = (reason) => ({ state: "unknown", reason });
-const present = (value) => ({ state: "present", value });
 
 /**
  * @typedef {{

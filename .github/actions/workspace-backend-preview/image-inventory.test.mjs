@@ -420,7 +420,7 @@ describe("observePreviewImage", () => {
       const { request, calls } = registry({});
       assert.deepEqual(await observePreviewImage({ desired, accessToken: token, request }), {
         state: "unknown",
-        reason: "credentials-missing",
+        reason: "credentials-invalid",
       });
       assert.equal(calls.length, 0);
     }

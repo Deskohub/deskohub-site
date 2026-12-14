@@ -150,7 +150,8 @@ const sandbox = () => {
     calls.push({ url: String(input), options });
     const url = new URL(input);
     const key = decodeURIComponent(url.pathname.replace(/^\/v2\//, ""));
-    if (url.origin !== "https://run.googleapis.com" || url.search) {
+    const query = key.endsWith(":getIamPolicy") ? "?options.requestedPolicyVersion=3" : "";
+    if (url.origin !== "https://run.googleapis.com" || url.search !== query) {
       return Response.json({ error: { code: 400 } }, { status: 400 });
     }
     if (!resources.has(key)) {
@@ -207,7 +208,7 @@ describe("observePreviewServices", () => {
       return [
         name,
         `${name}/revisions/${desired.resources.services[role]}-${desired.version.revision_tag}`,
-        `${name}:getIamPolicy`,
+        `${name}:getIamPolicy?options.requestedPolicyVersion=3`,
       ].map((path) => `https://run.googleapis.com/v2/${path}`);
     });
     assert.deepEqual(world.calls.map(({ url }) => url).sort(), expected.sort());
@@ -386,6 +387,18 @@ describe("observePreviewServices", () => {
         },
       },
       "service-foreign-invoker": {
+        "missing tag with another PR's invoker": ({ service, policy }) => {
+          delete service.trafficStatuses[0].tag;
+          policy.bindings[0].members.push(
+            "serviceAccount:wp-a272a6-18-tasks-inv@deskohub-workspace-sandbox.iam.gserviceaccount.com"
+          );
+        },
+        "another PR's account with a different role": ({ policy }) => {
+          policy.bindings.push({
+            role: "roles/run.admin",
+            members: ["serviceAccount:wp-a272a6-18-tasks-inv@deskohub-workspace-sandbox.iam.gserviceaccount.com"],
+          });
+        },
         "another PR's invoker": ({ policy }) => {
           policy.bindings[0].members.push(
             "serviceAccount:wp-a272a6-18-tasks-inv@deskohub-workspace-sandbox.iam.gserviceaccount.com"
@@ -396,6 +409,10 @@ describe("observePreviewServices", () => {
         },
       },
       "service-public": {
+        "reconciling with public access": ({ service, policy }) => {
+          service.reconciling = true;
+          policy.bindings[0].members.push("allUsers");
+        },
         "allUsers invoker": ({ policy }) => {
           policy.bindings[0].members.push("allUsers");
         },

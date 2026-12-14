@@ -18,6 +18,7 @@
 // an origin or a credential, so none is ever returned. `absent` needs the
 // registry's definitive `MANIFEST_UNKNOWN` answer for the tag.
 import { createHash } from "node:crypto";
+import { accessTokenPattern, digestPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentImageRepository,
@@ -48,32 +49,13 @@ const maxConfigBytes = 4 * 1024 * 1024;
 const maxErrorBytes = 64 * 1024;
 const requestTimeoutMs = 30_000;
 
-const digestPattern = /^sha256:[0-9a-f]{64}$/;
 const tagPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-// A bearer token is one visible-ASCII token; anything else is not sent.
-const tokenPattern = /^[\x21-\x7e]{1,4096}$/;
 
 const ownershipKeys = [
   previewEnvironmentLabels.environment,
   previewEnvironmentLabels.repository,
   previewEnvironmentLabels.pr,
 ];
-
-const isObject = (value) =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const unknown = (reason) => ({ state: "unknown", reason });
-
-/** A fixed reason, carried out of the reading steps. */
-class Unknown extends Error {
-  constructor(reason) {
-    super(reason);
-    this.reason = reason;
-  }
-}
-const fail = (reason) => {
-  throw new Unknown(reason);
-};
 
 /**
  * The desired tag and labels, only when `desired` is exactly what
@@ -290,8 +272,8 @@ const readConfigLabels = async (request, descriptor, accessToken) => {
 export const observePreviewImage = async ({ desired, accessToken, request = fetch }) => {
   const scope = readDesired(desired);
   if (!scope) return unknown("desired-invalid");
-  if (typeof accessToken !== "string" || !tokenPattern.test(accessToken)) {
-    return unknown("credentials-missing");
+  if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
+    return unknown("credentials-invalid");
   }
   if (typeof request !== "function") return unknown("registry-unreadable");
   try {

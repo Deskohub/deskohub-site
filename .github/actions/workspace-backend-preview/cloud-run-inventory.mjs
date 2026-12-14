@@ -21,14 +21,13 @@ import {
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { absent, accessTokenPattern, digestPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { branchIdPattern, deploymentPattern, shaPattern } from "./target.mjs";
 
 const project = "deskohub-workspace-sandbox";
 const projectNumber = "759037106024";
-const region = "europe-west1";
 const api = "https://run.googleapis.com/v2";
-const parent = `projects/${project}/locations/${region}`;
 
 /** The roles a preview environment runs, in the planner's order. */
 export const previewServiceRoles = ["api", "tasks-worker", "scheduler-worker"];
@@ -60,32 +59,11 @@ const runtimeAccount = {
   "scheduler-worker": "worker",
 };
 
-const digestPattern = /^sha256:[0-9a-f]{64}$/;
 const branchTagPattern = /^b-[0-9a-f]{12}$/;
 const generationPattern = /^[0-9]{1,19}$/;
 const secretVersionPattern = /^[1-9][0-9]{0,9}$/;
-const accessTokenPattern = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
 const sandboxAccount = /^serviceAccount:([a-z][a-z0-9-]{4,28}[a-z0-9])@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/;
 const ownedLabelKeys = Object.values(previewEnvironmentLabels);
-
-const isObject = (value) =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const isString = (value) => typeof value === "string" && value.length > 0;
-
-const unknown = (reason) => ({ state: "unknown", reason });
-const absent = () => ({ state: "absent" });
-const present = (value) => ({ state: "present", value });
-
-/** A fixed-reason failure. Its message never reaches the evidence. */
-class Unknown extends Error {
-  constructor(reason) {
-    super(reason);
-    this.reason = reason;
-  }
-}
-const fail = (reason) => {
-  throw new Unknown(reason);
-};
 
 const read = async (request, accessToken, path) => {
   let response;
@@ -269,15 +247,13 @@ const invokerReady = (policy, role, desired) => {
       if (member === "allUsers" || member === "allAuthenticatedUsers") {
         return fail("service-public");
       }
-      if (binding.role !== "roles/run.invoker") continue;
       const account = sandboxAccount.exec(member)?.[1];
       // A preview account of another PR must never invoke this one.
-      if (
-        !account ||
-        (account.startsWith("wp-") && !ownAccounts.has(member))
-      ) {
+      if (account?.startsWith("wp-") && !ownAccounts.has(member)) {
         return fail("service-foreign-invoker");
       }
+      if (binding.role !== "roles/run.invoker") continue;
+      if (!account) return fail("service-foreign-invoker");
       if (member === wanted && binding.condition === undefined) granted = true;
     }
   }
@@ -313,6 +289,8 @@ const servingOf = (statuses) => {
 
 const observeService = async ({ role, desired, accessToken, request }) => {
   const id = desired.resources.services[role];
+  const { project, region } = desired.resources;
+  const parent = `projects/${project}/locations/${region}`;
   const fullName = `${parent}/services/${id}`;
   const service = await read(request, accessToken, fullName);
   if (service === undefined) return absent();
@@ -335,7 +313,7 @@ const observeService = async ({ role, desired, accessToken, request }) => {
 
   const [revision, policy] = await Promise.all([
     read(request, accessToken, `${fullName}/revisions/${revisionId}`),
-    read(request, accessToken, `${fullName}:getIamPolicy`),
+    read(request, accessToken, `${fullName}:getIamPolicy?options.requestedPolicyVersion=3`),
   ]);
   if (revision === undefined || revision.deleteTime) return fail("service-not-serving");
   if (policy === undefined) return fail("iam-unreadable");
@@ -398,6 +376,8 @@ const observeService = async ({ role, desired, accessToken, request }) => {
       entry.revision === serving &&
       entry.uri === taggedOrigin
   );
+  // Conflicting grants must block even when the revision is still settling.
+  const hasInvoker = invokerReady(policy, role, desired);
   const ready =
     service.reconciling !== true &&
     sameGeneration(service) &&
@@ -409,7 +389,7 @@ const observeService = async ({ role, desired, accessToken, request }) => {
     sameGeneration(revision) &&
     readyCondition(revision.conditions) &&
     tagged &&
-    invokerReady(policy, role, desired);
+    hasInvoker;
 
   return present({
     name: id,
@@ -441,7 +421,7 @@ export const observePreviewServices = async ({
   const all = (reason) =>
     Object.fromEntries(previewServiceRoles.map((role) => [role, unknown(reason)]));
   const canonical = canonicalDesired(desired);
-  if (!canonical) return all("desired-invalid");
+  if (!canonical || canonical.resources.project !== project) return all("desired-invalid");
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
     return all("credentials-invalid");
   }
