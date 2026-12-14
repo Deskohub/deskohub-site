@@ -16,8 +16,8 @@ name: Workspace E2E PR flows
 # `workspace-preview` label. A head with no Workspace preview deployment then
 # passes only for `none` without that label; flows or the label fail it until
 # its preview is deployed. In that mode `request-workspace-preview` also
-# dispatches `workspace-preview-request.yml` on protected main when an event
-# can change an eligible PR's preview demand; that workflow re-reads the PR
+# dispatches `workspace-preview-request.yml` on protected main when the live
+# PR requests a preview; that workflow re-reads the PR
 # and resolves the request. Any other value keeps the default behaviour.
 on:
   pull_request_target:
@@ -184,14 +184,11 @@ jobs:
 
   request-workspace-preview:
     needs: validate-pr-e2e-flows
-    # Events that cannot change preview demand never start this job: other
-    # labels, removing the label, and edits that change neither body nor base.
+    # Any event in this group can replace a pending push. Recheck live demand
+    # even on title edits. Validation already filters unrelated labels.
     if: >-
       github.repository_id == '1015951989' &&
       vars.WORKSPACE_PREVIEW_MODE == 'on-demand' &&
-      github.event.action != 'unlabeled' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'workspace-preview') &&
-      (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base) &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -217,10 +214,7 @@ jobs:
       - name: Request Workspace preview
         env:
           EVENT_ACTION: ${{ github.event.action }}
-          EVENT_BASE_CHANGED: ${{ github.event.changes.base && 'true' || 'false' }}
-          EVENT_BODY_CHANGED: ${{ github.event.changes.body && 'true' || 'false' }}
           EVENT_LABEL: ${{ github.event.label.name }}
-          EVENT_PREVIOUS_BODY: ${{ github.event.changes.body.from }}
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PREVIEW_REQUEST: .workspace-e2e-flows/.github/actions/workspace-e2e-flows/preview-request.mjs

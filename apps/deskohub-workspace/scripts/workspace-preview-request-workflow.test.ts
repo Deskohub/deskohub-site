@@ -249,12 +249,10 @@ describe("Workspace preview request workflow contract", () => {
     expect(dispatchStep?.run).not.toContain("${{");
 
     const condition = String(dispatchJob?.if).replace(/\s+/g, " ");
+    expect(condition).not.toContain("github.event.action");
     for (const guard of [
       "github.repository_id == '1015951989'",
       "vars.WORKSPACE_PREVIEW_MODE == 'on-demand'",
-      "github.event.action != 'unlabeled'",
-      "(github.event.action != 'labeled' || github.event.label.name == 'workspace-preview')",
-      "(github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)",
       "github.event.pull_request.state == 'open'",
       "github.event.pull_request.draft == false",
       "github.event.pull_request.head.repo.full_name == github.repository",
@@ -580,13 +578,7 @@ describe("Workspace preview request dispatch from PR sync", () => {
     ["reopened", { EVENT_ACTION: "reopened" }],
     ["ready_for_review", { EVENT_ACTION: "ready_for_review" }],
     ["synchronize", { EVENT_ACTION: "synchronize" }],
-    [
-      "a base change",
-      {
-        EVENT_ACTION: "edited",
-        EVENT_BASE_CHANGED: "true",
-      },
-    ],
+    ["edited", { EVENT_ACTION: "edited" }],
   ])("dispatches on %s when flows need a preview", async (_name, env) => {
     const { calls, result } = await runDispatch(makePr(), env);
     expect(result.exitCode).toBe(0);
@@ -614,16 +606,16 @@ describe("Workspace preview request dispatch from PR sync", () => {
     }
   );
 
-  test.each([
-    ["an edit to the flows", adminBody, "## E2E flows\n- all\n"],
-    ["an edit that fixes invalid flows", "## E2E flows\n- nope\n", adminBody],
-  ])("dispatches on %s", async (_name, previous, body) => {
-    const { calls } = await runDispatch(makePr({ body }), {
-      EVENT_ACTION: "edited",
-      EVENT_BODY_CHANGED: "true",
-      EVENT_PREVIOUS_BODY: previous,
-    });
-    expect(dispatches(calls)).toEqual([expectedDispatch()]);
+  test("reconciles an unchanged selection on a live labelled head after a body edit", async () => {
+    const { calls } = await runDispatch(
+      makePr({
+        body: `Updated summary\n${noneBody}`,
+        labels: [previewLabel],
+        sha: newerSha,
+      }),
+      { EVENT_ACTION: "edited" }
+    );
+    expect(dispatches(calls)).toEqual([expectedDispatch(newerSha)]);
   });
 
   test.each([
@@ -667,24 +659,9 @@ describe("Workspace preview request dispatch from PR sync", () => {
       { EVENT_ACTION: "labeled", EVENT_LABEL: "bug" },
     ],
     [
-      "the label on a PR whose flows already need a preview",
-      makePr({ labels: [previewLabel] }),
-      { EVENT_ACTION: "labeled", EVENT_LABEL: "workspace-preview" },
-    ],
-    [
-      "removing the label",
-      makePr(),
+      "removing the only request",
+      makePr({ body: noneBody }),
       { EVENT_ACTION: "unlabeled", EVENT_LABEL: "workspace-preview" },
-    ],
-    ["a title edit", makePr(), { EVENT_ACTION: "edited" }],
-    [
-      "a body edit that keeps the flows",
-      makePr({ body: "Intro\n\n## E2E flows\n- account\n- admin\n" }),
-      {
-        EVENT_ACTION: "edited",
-        EVENT_BODY_CHANGED: "true",
-        EVENT_PREVIOUS_BODY: "## E2E flows\n- admin\n- account\n",
-      },
     ],
   ])("does not dispatch for %s", async (_name, pr, env) => {
     const { calls, result } = await runDispatch(pr, env);
@@ -707,13 +684,32 @@ describe("Workspace preview request dispatch from PR sync", () => {
     expect(result.exitCode).not.toBe(0);
   });
 
-  test("never runs shell text from the previous body", async () => {
-    const { calls, result } = await runDispatch(makePr(), {
-      EVENT_ACTION: "edited",
-      EVENT_BODY_CHANGED: "true",
-      EVENT_PREVIOUS_BODY: '$(touch pwned)\n`touch pwned`\n"; touch pwned',
-    });
-    expect(result.exitCode).toBe(0);
+  test.each([
+    ["a title edit", { EVENT_ACTION: "edited" }],
+    [
+      "adding the label",
+      { EVENT_ACTION: "labeled", EVENT_LABEL: "workspace-preview" },
+    ],
+    [
+      "removing the label",
+      { EVENT_ACTION: "unlabeled", EVENT_LABEL: "workspace-preview" },
+    ],
+  ])(
+    "requests the new head when %s replaces a queued push",
+    async (_name, env) => {
+      const { calls, result } = await runDispatch(
+        makePr({ sha: newerSha }),
+        env
+      );
+      expect(result.exitCode).toBe(0);
+      expect(dispatches(calls)).toEqual([expectedDispatch(newerSha)]);
+    }
+  );
+
+  test("forwards unreadable labels to the trusted resolver for verification", async () => {
+    const { calls } = await runDispatch(
+      makePr({ body: noneBody, labels: null })
+    );
     expect(dispatches(calls)).toEqual([expectedDispatch()]);
   });
 });

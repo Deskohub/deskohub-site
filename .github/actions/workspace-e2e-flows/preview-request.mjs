@@ -3,7 +3,7 @@
 //
 // `dispatch` runs in the PR sync workflow (pull_request_target). It reads the
 // live PR and dispatches `workspace-preview-request.yml` on protected main
-// only when the event can change an eligible PR's preview demand.
+// whenever the live PR needs a preview, even on a title-only edit.
 //
 // `resolve` runs in that workflow. It trusts nothing from its dispatch inputs
 // but their format: it checks its own trusted context, reads the live PR, and
@@ -15,7 +15,7 @@ import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parsePrBodyE2EFlows } from "./flows.mjs";
-import { runGhCapture } from "./gh.mjs";
+import { appendSummary, ghApiJson, runGhCapture } from "./gh.mjs";
 
 export const PREVIEW_REQUEST_LABEL = "workspace-preview";
 export const PREVIEW_REQUEST_SCHEMA = "workspace-preview-request/v1";
@@ -132,20 +132,8 @@ export const describePreviewRequest = (pr, env, { eventAction, eventLabel } = {}
   };
 };
 
-const fetchPr = (env, prNumber) => {
-  const res = runGhCapture([
-    "api",
-    "-H",
-    "Accept: application/vnd.github+json",
-    `repos/${env.GITHUB_REPOSITORY}/pulls/${prNumber}`,
-  ]);
-  if (!res.ok) return undefined;
-  try {
-    return JSON.parse(res.stdout);
-  } catch {
-    return undefined;
-  }
-};
+const fetchPr = (env, prNumber) =>
+  ghApiJson([`repos/${env.GITHUB_REPOSITORY}/pulls/${prNumber}`]).data;
 
 const appendOutput = (env, values) => {
   if (!env.GITHUB_OUTPUT) return;
@@ -158,39 +146,19 @@ const appendOutput = (env, values) => {
   );
 };
 
-const appendSummary = (env, line) => {
-  if (env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `${line}\n`, "utf8");
-  }
-};
-
-/**
- * Decides whether a PR event should ask the trusted request workflow to
- * resolve a preview. Events that cannot change demand (other labels, title
- * edits, an edit that keeps the same flows, adding the label to a PR whose
- * flows already need a preview, and removing it) dispatch nothing.
- */
+// Any event in the PR group can replace a pending push. Always reconcile
+// live demand, even if this particular event did not change it.
 export const planPreviewRequestDispatch = (pr, env) => {
   const action = env.EVENT_ACTION ?? "";
   const eventLabel = env.EVENT_LABEL ?? "";
   if (env.WORKSPACE_PREVIEW_MODE !== "on-demand") {
     return { dispatch: false, reason: "mode-off" };
   }
-  if (action === "unlabeled") {
-    return { dispatch: false, reason: "demand-unchanged" };
-  }
   if (
-    action === "labeled" &&
+    (action === "labeled" || action === "unlabeled") &&
     eventLabel.toLowerCase() !== PREVIEW_REQUEST_LABEL
   ) {
     return { dispatch: false, reason: "other-label" };
-  }
-  if (
-    action === "edited" &&
-    env.EVENT_BODY_CHANGED !== "true" &&
-    env.EVENT_BASE_CHANGED !== "true"
-  ) {
-    return { dispatch: false, reason: "demand-unchanged" };
   }
   const current = describePreviewRequest(pr, env, {
     eventAction: action,
@@ -204,19 +172,6 @@ export const planPreviewRequestDispatch = (pr, env) => {
       : { dispatch: false, reason: current.reason };
   }
   const { request } = current;
-  if (action === "labeled" && request.run_e2e) {
-    return { dispatch: false, reason: "demand-unchanged" };
-  }
-  if (
-    action === "edited" &&
-    env.EVENT_BODY_CHANGED === "true" &&
-    env.EVENT_BASE_CHANGED !== "true"
-  ) {
-    const previous = parsePrBodyE2EFlows(env.EVENT_PREVIOUS_BODY ?? "");
-    if (previous.ok && previous.flows === request.flows) {
-      return { dispatch: false, reason: "demand-unchanged" };
-    }
-  }
   return { dispatch: true, reason: request.demand, headSha: request.head_sha };
 };
 
@@ -257,8 +212,8 @@ const runDispatch = (env) => {
     );
   }
   appendSummary(
-    env,
-    `Requested a Workspace preview for PR #${prNumber} at \`${plan.headSha}\` (${plan.reason})`
+    `Requested a Workspace preview for PR #${prNumber} at \`${plan.headSha}\` (${plan.reason})`,
+    env
   );
 };
 
@@ -324,8 +279,8 @@ const runResolve = (env) => {
   if (!result.ok) {
     appendOutput(env, { accepted: "false", reason: result.reason });
     appendSummary(
-      env,
-      `No Workspace preview request for PR #${env.PR_NUMBER}: ${result.reason}`
+      `No Workspace preview request for PR #${env.PR_NUMBER}: ${result.reason}`,
+      env
     );
     if (unreadableReasons.has(result.reason) || result.reason === "pr-changing") {
       throw new PreviewRequestError(
@@ -347,8 +302,8 @@ const runResolve = (env) => {
     run_e2e: String(request.run_e2e),
   });
   appendSummary(
-    env,
-    `Workspace preview request \`${request.request_id}\`: ${request.demand} [flows: ${request.flows}]`
+    `Workspace preview request \`${request.request_id}\`: ${request.demand} [flows: ${request.flows}]`,
+    env
   );
 };
 

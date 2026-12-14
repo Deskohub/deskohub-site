@@ -2,8 +2,8 @@ name: Workspace preview request
 run-name: Workspace preview request for PR ${{ inputs.pr_number }}
 
 # Resolves one on-demand Workspace preview request. The PR sync workflow
-# dispatches it on protected main when an event can change an eligible PR's
-# preview demand. Its inputs only name the PR and the head the event saw: the
+# dispatches it on protected main when an eligible PR needs
+# a preview. Its inputs only name the PR and the head the event saw: the
 # job reads the live PR and emits a request only when that head is still the
 # PR's head, the PR is an open internal non-draft non-Dependabot PR on main,
 # and its `## E2E flows` or the `workspace-preview` label ask for a preview.
