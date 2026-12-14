@@ -34,6 +34,10 @@ import {
   versionFromAppliedCandidate,
 } from "./preview-deployment";
 import {
+  previewReadback as readback,
+  previewReadbackSnapshot as snapshot,
+} from "./preview-readback.test-utils";
+import {
   legacyPreviewSeedRevision,
   PreviewCandidate,
   type PreviewRole,
@@ -94,30 +98,6 @@ const b: PreviewTarget = {
   databaseVersion: "6",
   publicOrigin: "https://workspace-immutable-b.vercel.app",
 };
-
-const readback = (
-  role: PreviewRole,
-  target: PreviewTarget
-): PreviewServiceReadback => {
-  const desired = previewServiceProps(role, target);
-  const uri = originFor(role);
-  return {
-    uri,
-    template: desired.template,
-    labels: desired.labels,
-    terminalCondition: { state: "CONDITION_SUCCEEDED" },
-    latestReadyRevision: previewRevision(role, target),
-    trafficStatuses: desired.traffic.map(({ revision, tag, percent }) => ({
-      revision,
-      tag,
-      percent,
-      uri: tag && taggedCloudRunOrigin(uri, tag),
-    })),
-  };
-};
-
-const snapshot = (target: PreviewTarget) =>
-  new Map(previewRoles.map((role) => [role, readback(role, target)]));
 
 test("pins email webhook secrets to the API preview revision", () => {
   const target = {

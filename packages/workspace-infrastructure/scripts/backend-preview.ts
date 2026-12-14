@@ -146,7 +146,7 @@ export const checkPilotHead = async (
   pilot: Pilot,
   state: "open" | "closed",
   request: PreviewRequest = fetch,
-  token = process.env.GH_TOKEN
+  token: string | undefined
 ) => {
   if (!token) {
     throw new Error("GitHub read credentials are required for the pilot fence");
@@ -444,17 +444,60 @@ export const previewCandidateFrom = (
   });
 };
 
-const googleRead = async (url: string, method?: "POST") => {
-  const token = process.env.GOOGLE_ACCESS_TOKEN;
-  if (!token || process.env.GOOGLE_PROJECT_ID !== previewProject) {
+/** A command the runner starts in the package root. */
+export type PreviewCommand = {
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly input: string | undefined;
+};
+
+/** The environment, HTTP client and command runner deploy and cleanup use. */
+export type PreviewRuntime = {
+  readonly env: NodeJS.ProcessEnv;
+  readonly request: PreviewRequest;
+  /** Runs a command and returns its exit code and standard output. */
+  readonly spawn: (
+    command: PreviewCommand
+  ) => Promise<{ readonly exitCode: number; readonly stdout: string }>;
+};
+
+const spawnCommand: PreviewRuntime["spawn"] = async ({ args, env, input }) => {
+  const child = Bun.spawn([...args], {
+    cwd: packageRoot,
+    env,
+    stdin: input === undefined ? "ignore" : new Blob([input]),
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const [exitCode, stdout] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+  ]);
+  return { exitCode, stdout };
+};
+
+const processRuntime: PreviewRuntime = {
+  env: process.env,
+  request: fetch,
+  spawn: spawnCommand,
+};
+
+const googleRead = async (
+  runtime: PreviewRuntime,
+  url: string,
+  method?: "POST"
+) => {
+  const token = runtime.env.GOOGLE_ACCESS_TOKEN;
+  if (!token || runtime.env.GOOGLE_PROJECT_ID !== previewProject) {
     throw new Error(
       "Preview Google Cloud credentials are missing or target another project"
     );
   }
-  return authenticatedRequest(url, token, fetch, method);
+  return authenticatedRequest(url, token, runtime.request, method);
 };
 
-const cloudRunRead = (path: string) => googleRead(`${servicesUrl}${path}`);
+const cloudRunRead = (runtime: PreviewRuntime, path: string) =>
+  googleRead(runtime, `${servicesUrl}${path}`);
 
 const PendingTasks = Schema.Struct({
   tasks: Schema.optional(Schema.Array(Schema.Unknown)),
@@ -462,12 +505,13 @@ const PendingTasks = Schema.Struct({
 });
 
 const readGoogle = async <S extends Schema.Decoder<unknown, never>>(
+  runtime: PreviewRuntime,
   schema: S,
   url: string,
   message: string,
   method?: "POST"
 ) => {
-  const response = await googleRead(url, method);
+  const response = await googleRead(runtime, url, method);
   if (!response.ok) {
     throw new Error(message);
   }
@@ -476,6 +520,7 @@ const readGoogle = async <S extends Schema.Decoder<unknown, never>>(
 
 /** The stack creates the cache queue during apply. Check its grants afterwards. */
 const checkManualQueues = async (
+  runtime: PreviewRuntime,
   target: typeof PreviewCandidate.Type,
   phase: "before" | "after"
 ) => {
@@ -487,6 +532,7 @@ const checkManualQueues = async (
   if (queues.length === 0 || !invoker) return;
   const [invokerPolicy] = await Promise.all([
     readGoogle(
+      runtime,
       PreviewInvokerPolicy,
       `https://iam.googleapis.com/v1/projects/${previewProject}/serviceAccounts/${invoker}:getIamPolicy`,
       "Could not read the preview tasks invoker policy",
@@ -496,11 +542,13 @@ const checkManualQueues = async (
       const queueUrl = `https://cloudtasks.googleapis.com/v2/${previewQueueName(manual.queueId)}`;
       const [queue, policy] = await Promise.all([
         readGoogle(
+          runtime,
           PreviewQueueReadback,
           queueUrl,
           `Could not read the approved manual preview ${manual.purpose} queue`
         ),
         readGoogle(
+          runtime,
           PreviewInvokerPolicy,
           `${queueUrl}:getIamPolicy`,
           `Could not read the manual preview ${manual.purpose} queue policy`,
@@ -514,8 +562,9 @@ const checkManualQueues = async (
 };
 
 /** Read one queue, or nothing when it does not exist. */
-const readQueue = async (queueId: string) => {
+const readQueue = async (runtime: PreviewRuntime, queueId: string) => {
   const response = await googleRead(
+    runtime,
     `https://cloudtasks.googleapis.com/v2/${previewQueueName(queueId)}`
   );
   if (response.status === 404) return undefined;
@@ -529,8 +578,9 @@ const readQueue = async (queueId: string) => {
 };
 
 /** Read the stack's Alchemy state row for one resource, if it has one. */
-const readStackRow = async (logicalId: string) => {
+const readStackRow = async (runtime: PreviewRuntime, logicalId: string) => {
   const response = await googleRead(
+    runtime,
     `https://storage.googleapis.com/storage/v1/b/${previewStateBucket}/o/${encodeURIComponent(previewStackStateKey(logicalId))}?alt=media`
   );
   if (response.status === 404) return undefined;
@@ -543,37 +593,47 @@ const readStackRow = async (logicalId: string) => {
   )(await response.json());
 };
 
-const readCacheQueueOwner = async () => {
+const readCacheQueueOwner = async (runtime: PreviewRuntime) => {
   const [row, queue] = await Promise.all([
-    readStackRow(previewCacheStackResources.queue),
-    readQueue(previewCacheQueue.queueId),
+    readStackRow(runtime, previewCacheStackResources.queue),
+    readQueue(runtime, previewCacheQueue.queueId),
   ]);
   return previewCacheQueueOwner(row, queue !== undefined);
 };
 
-const readCacheInvokerGrantRows = async () =>
+const readCacheInvokerGrantRows = async (runtime: PreviewRuntime) =>
   new Map(
     (
       await Promise.all(
         [
           ...previewCacheInvokerGrants,
           previewCacheStackResources.tasksInvoker,
-        ].map(async (id) => [id, await readStackRow(id)] as const)
+        ].map(async (id) => [id, await readStackRow(runtime, id)] as const)
       )
     ).flatMap(([id, row]) => (row ? [[id, row] as const] : []))
   );
 
-const checkCacheQueueRemoved = async (owner: PreviewCacheQueueOwner) => {
-  if (owner === "stack" && (await readQueue(previewCacheQueue.queueId))) {
+const checkCacheQueueRemoved = async (
+  runtime: PreviewRuntime,
+  owner: PreviewCacheQueueOwner
+) => {
+  if (
+    owner === "stack" &&
+    (await readQueue(runtime, previewCacheQueue.queueId))
+  ) {
     throw new Error("The preview cache invalidation queue was left behind");
   }
 };
 
 // Tasks of a replaced generation would target its removed worker tag.
-const checkQueuesDrained = async (queueIds: readonly string[]) => {
+const checkQueuesDrained = async (
+  runtime: PreviewRuntime,
+  queueIds: readonly string[]
+) => {
   await Promise.all(
     queueIds.map(async (queueId) => {
       const pending = await readGoogle(
+        runtime,
         PendingTasks,
         `https://cloudtasks.googleapis.com/v2/${previewQueueName(queueId)}/tasks?pageSize=1`,
         "Could not check a manual preview queue has drained"
@@ -590,12 +650,14 @@ export const requireDrainedQueuePage = (pending: typeof PendingTasks.Type) => {
 };
 
 const checkPrivateServices = async (
+  runtime: PreviewRuntime,
   target?: typeof PreviewCandidate.Type,
   previous?: PreviewSnapshot
 ) => {
   await Promise.all(
     previewRoles.map(async (role) => {
       const response = await cloudRunRead(
+        runtime,
         `/${previewServices[role]}:getIamPolicy`
       );
       if (!response.ok)
@@ -612,8 +674,8 @@ const checkPrivateServices = async (
   );
 };
 
-const readService = async (role: PreviewRole) => {
-  const response = await cloudRunRead(`/${previewServices[role]}`);
+const readService = async (runtime: PreviewRuntime, role: PreviewRole) => {
+  const response = await cloudRunRead(runtime, `/${previewServices[role]}`);
   if (response.status === 404) {
     return undefined;
   }
@@ -626,11 +688,13 @@ const readService = async (role: PreviewRole) => {
   )(await response.json());
 };
 
-const readSnapshot = async (): Promise<PreviewSnapshot> => {
+const readSnapshot = async (
+  runtime: PreviewRuntime
+): Promise<PreviewSnapshot> => {
   const readings = await Promise.all(
     previewRoles.map(async (role) => ({
       role,
-      service: await readService(role),
+      service: await readService(runtime, role),
     }))
   );
   const snapshot = new Map<PreviewRole, PreviewServiceReadback>();
@@ -644,11 +708,12 @@ const readSnapshot = async (): Promise<PreviewSnapshot> => {
 
 // Reserve room for unrelated sandbox work before Cloud Run reaches its regional
 // tag quota and silently drops older no-traffic tags.
-const checkTagCapacity = async () => {
+const checkTagCapacity = async (runtime: PreviewRuntime) => {
   let tags = 0;
   let next = "";
   do {
     const response = await cloudRunRead(
+      runtime,
       `?pageSize=100&pageToken=${encodeURIComponent(next)}`
     );
     if (!response.ok) {
@@ -670,41 +735,47 @@ const checkTagCapacity = async () => {
 
 // Keep secrets out of command arguments, Alchemy state, and provider diagnostics.
 const run = async (
+  runtime: PreviewRuntime,
   args: string[],
   message: string,
   input?: string,
   target?: PreviewTarget
 ) => {
-  const { PREVIEW_DATABASE_URL, GH_TOKEN, ...environment } = process.env;
-  const child = Bun.spawn(args, {
-    cwd: packageRoot,
+  const { PREVIEW_DATABASE_URL, GH_TOKEN, ...environment } = runtime.env;
+  const { exitCode, stdout } = await runtime.spawn({
+    args,
     env: {
       ...environment,
       WORKSPACE_PREVIEW_TARGET: target && JSON.stringify(target),
     },
-    stdin: input === undefined ? "ignore" : new Blob([input]),
-    stdout: "pipe",
-    stderr: "ignore",
+    input,
   });
-  const [exitCode, output] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-  ]);
   if (exitCode !== 0) {
     throw new Error(message);
   }
-  return output.trim();
+  return stdout.trim();
 };
 
-const gcloud = (args: string[], message: string, input?: string) =>
+const gcloud = (
+  runtime: PreviewRuntime,
+  args: string[],
+  message: string,
+  input?: string
+) =>
   run(
+    runtime,
     ["gcloud", ...args, `--project=${previewProject}`, "--quiet"],
     message,
     input
   );
 
-const applyStack = (command: "deploy" | "destroy", target?: PreviewTarget) =>
+const applyStack = (
+  runtime: PreviewRuntime,
+  command: "deploy" | "destroy",
+  target?: PreviewTarget
+) =>
   run(
+    runtime,
     [
       alchemy,
       command,
@@ -719,8 +790,9 @@ const applyStack = (command: "deploy" | "destroy", target?: PreviewTarget) =>
     target
   );
 
-const addDatabaseVersion = (url: string) =>
+const addDatabaseVersion = (runtime: PreviewRuntime, url: string) =>
   gcloud(
+    runtime,
     [
       "secrets",
       "versions",
@@ -733,8 +805,9 @@ const addDatabaseVersion = (url: string) =>
     url
   );
 
-const purgeDatabaseVersions = async () => {
+const purgeDatabaseVersions = async (runtime: PreviewRuntime) => {
   const values = await gcloud(
+    runtime,
     ["secrets", "versions", "list", previewDatabaseSecret, "--format=json"],
     "Could not list preview database secret versions"
   );
@@ -746,6 +819,7 @@ const purgeDatabaseVersions = async () => {
     if (version.state !== "DESTROYED") {
       const number = version.name.split("/").at(-1) ?? "";
       await gcloud(
+        runtime,
         [
           "secrets",
           "versions",
@@ -759,8 +833,9 @@ const purgeDatabaseVersions = async () => {
   }
 };
 
-const purgeImages = async () => {
+const purgeImages = async (runtime: PreviewRuntime) => {
   const values = await gcloud(
+    runtime,
     [
       "artifacts",
       "docker",
@@ -777,6 +852,7 @@ const purgeImages = async () => {
   )(JSON.parse(values));
   for (const image of images) {
     await gcloud(
+      runtime,
       [
         "artifacts",
         "docker",
@@ -790,15 +866,21 @@ const purgeImages = async () => {
   }
 };
 
-const deploy = async (pilot: Pilot) => {
-  await checkPilotHead(pilot, "open");
-  const services = await readSnapshot();
+/** Apply the approved pilot head as a new or retried preview generation, and summarize it. */
+export const deployPreview = async (
+  pilot: Pilot,
+  runtime: PreviewRuntime = processRuntime
+) => {
+  const checkHead = () =>
+    checkPilotHead(pilot, "open", runtime.request, runtime.env.GH_TOKEN);
+  await checkHead();
+  const services = await readSnapshot(runtime);
   requireOwnedServices(services, pilot.pr, pilot.neonBranch);
   const workerBaseOrigin = resolvePreviewServiceOrigin(
     "tasks-worker",
     services.get("tasks-worker")
   );
-  const databaseUrl = process.env.PREVIEW_DATABASE_URL;
+  const databaseUrl = runtime.env.PREVIEW_DATABASE_URL;
   if (
     services.size !== previewRoles.length ||
     !workerBaseOrigin ||
@@ -808,32 +890,33 @@ const deploy = async (pilot: Pilot) => {
       "Preview services or approved database must be provisioned before deploy"
     );
   }
-  const candidate = previewCandidateFrom(process.env, {
+  const candidate = previewCandidateFrom(runtime.env, {
     pilot,
     workerBaseOrigin,
     databaseEndpoint: previewDatabaseEndpoint(databaseUrl),
   });
-  await checkPrivateServices(candidate, services);
-  await checkManualQueues(candidate, "before");
-  await checkTagCapacity();
+  await checkPrivateServices(runtime, candidate, services);
+  await checkManualQueues(runtime, candidate, "before");
+  await checkTagCapacity(runtime);
   const appliedVersion = versionFromAppliedCandidate(services, candidate);
-  const cacheQueueOwner = await readCacheQueueOwner();
+  const cacheQueueOwner = await readCacheQueueOwner(runtime);
   requirePreviewCacheQueueOwner(cacheQueueOwner, candidate);
   requirePreviewCacheGrantRetention(
-    await readCacheInvokerGrantRows(),
+    await readCacheInvokerGrantRows(runtime),
     services,
     candidate
   );
   await checkQueuesDrained(
+    runtime,
     previewQueuesToDrain(services, {
       candidate,
       appliedVersion,
       stackQueues: previewStackQueues(cacheQueueOwner),
     })
   );
-  await checkPilotHead(pilot, "open");
+  await checkHead();
   const databaseVersion =
-    appliedVersion ?? (await addDatabaseVersion(databaseUrl));
+    appliedVersion ?? (await addDatabaseVersion(runtime, databaseUrl));
   const target = parse(
     PreviewTarget,
     "Invalid preview database secret version"
@@ -842,60 +925,65 @@ const deploy = async (pilot: Pilot) => {
     databaseVersion,
     legacySeedRoles: legacySeedRolesFrom(services),
   });
-  await checkPilotHead(pilot, "open");
-  await applyStack("deploy", target);
-  await checkPrivateServices(target);
-  await checkManualQueues(target, "after");
+  await checkHead();
+  await applyStack(runtime, "deploy", target);
+  await checkPrivateServices(runtime, target);
+  await checkManualQueues(runtime, target, "after");
   if (target.cacheInvalidation) {
-    if ((await readCacheQueueOwner()) !== "stack") {
+    if ((await readCacheQueueOwner(runtime)) !== "stack") {
       throw new Error(
         "The preview stack did not record its cache invalidation queue"
       );
     }
   } else {
-    await checkCacheQueueRemoved(cacheQueueOwner);
+    await checkCacheQueueRemoved(runtime, cacheQueueOwner);
   }
-  const deployed = await readSnapshot();
+  const deployed = await readSnapshot(runtime);
   for (const role of previewRoles) {
     verifyPreviewRouting(role, deployed.get(role), target);
   }
-  await checkPilotHead(pilot, "open");
-  process.stdout.write(
-    `Preview commit ${pilot.sha} serves through ${previewRevision("api", target)} with worker tag ${previewWorkerTag(target)}\n`
-  );
+  await checkHead();
+  return `Preview commit ${pilot.sha} serves through ${previewRevision("api", target)} with worker tag ${previewWorkerTag(target)}`;
 };
 
-const cleanup = async (pilot: Pilot) => {
-  await checkPilotHead(pilot, "closed");
-  const services = await readSnapshot();
+/** Remove a closed pilot's generation, database secret versions and images. */
+export const cleanupPreview = async (
+  pilot: Pilot,
+  runtime: PreviewRuntime = processRuntime
+) => {
+  const checkHead = () =>
+    checkPilotHead(pilot, "closed", runtime.request, runtime.env.GH_TOKEN);
+  await checkHead();
+  const services = await readSnapshot(runtime);
   requireOwnedServices(services, pilot.pr, pilot.neonBranch);
   if (
     previewSnapshotFence(services) !==
-    previewSnapshotFence(await readSnapshot())
+    previewSnapshotFence(await readSnapshot(runtime))
   ) {
     throw new Error("The preview changed before cleanup");
   }
-  await checkPilotHead(pilot, "closed");
-  const cacheQueueOwner = await readCacheQueueOwner();
+  await checkHead();
+  const cacheQueueOwner = await readCacheQueueOwner(runtime);
   requirePreviewCacheGrantRetention(
-    await readCacheInvokerGrantRows(),
+    await readCacheInvokerGrantRows(runtime),
     services
   );
   await checkQueuesDrained(
+    runtime,
     previewQueuesToDrain(services, {
       stackQueues: previewStackQueues(cacheQueueOwner),
     })
   );
-  await applyStack("destroy");
-  if ((await readSnapshot()).size > 0) {
+  await checkHead();
+  await applyStack(runtime, "destroy");
+  if ((await readSnapshot(runtime)).size > 0) {
     throw new Error("Preview cleanup left Cloud Run services behind");
   }
-  await checkCacheQueueRemoved(cacheQueueOwner);
-  await purgeDatabaseVersions();
-  await purgeImages();
-  process.stdout.write(
-    "Preview services, database secret versions and pilot images were removed\n"
-  );
+  await checkCacheQueueRemoved(runtime, cacheQueueOwner);
+  await checkHead();
+  await purgeDatabaseVersions(runtime);
+  await purgeImages(runtime);
+  return "Preview services, database secret versions and pilot images were removed";
 };
 
 const main = async () => {
@@ -905,13 +993,13 @@ const main = async () => {
     return;
   }
   if (mode === "seed" && process.env.GITHUB_ACTIONS !== "true") {
-    if (!canResumePreviewSeed(await readSnapshot())) {
+    if (!canResumePreviewSeed(await readSnapshot(processRuntime))) {
       throw new Error(
         "Preview services contain an active generation or are changing"
       );
     }
-    await applyStack("deploy");
-    await checkPrivateServices();
+    await applyStack(processRuntime, "deploy");
+    await checkPrivateServices(processRuntime);
     process.stdout.write("Preview seed services were created\n");
     return;
   }
@@ -925,9 +1013,9 @@ const main = async () => {
     neonBranch: process.env.NEON_BRANCH_ID,
   });
   if (mode === "deploy") {
-    await deploy(pilot);
+    process.stdout.write(`${await deployPreview(pilot)}\n`);
   } else if (mode === "cleanup") {
-    await cleanup(pilot);
+    process.stdout.write(`${await cleanupPreview(pilot)}\n`);
   } else {
     throw new Error("Unknown backend preview command");
   }
