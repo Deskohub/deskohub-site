@@ -61,6 +61,18 @@ export const previewCacheStackResources = {
 } as const;
 
 /**
+ * Every logical ID in {@link previewCacheStackResources}. A targetless apply
+ * stops declaring all of them, so any recorded row is a resource it removes.
+ */
+export const previewCacheStackResourceIds = [
+  previewCacheStackResources.queue,
+  previewCacheStackResources.tasksInvoker,
+  previewCacheStackResources.tokenCreator,
+  ...Object.values(previewCacheStackResources.enqueuer),
+  ...Object.values(previewCacheStackResources.actAs),
+];
+
+/**
  * The cache grants on the tasks invoker's own IAM policy. With paired worker
  * invokers the operator owns that account and the manual queues rely on the
  * same grants, so the stack keeps them when it stops declaring them.

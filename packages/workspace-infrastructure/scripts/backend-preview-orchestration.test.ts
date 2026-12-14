@@ -22,6 +22,7 @@ import {
   PreviewTarget,
   previewAutomationQueues,
   previewCacheInvokerGrants,
+  previewCacheStackResourceIds,
   previewCacheStackResources,
   previewDatabaseSecret,
   previewImageRepository,
@@ -45,6 +46,7 @@ import {
   deployPreview,
   type PreviewRuntime,
   previewCandidateFrom,
+  seedPreview,
 } from "./backend-preview";
 
 // Every request and command below goes to an in-memory sandbox. Nothing here
@@ -174,12 +176,6 @@ const cacheQueueRow: PreviewStackStateRow = {
   status: "created",
   attr: { name: previewQueueName(previewCacheQueue.queueId) },
 };
-const cacheRowIds = [
-  previewCacheStackResources.queue,
-  previewCacheStackResources.tasksInvoker,
-  ...previewCacheInvokerGrants,
-];
-
 /** What the stack itself creates and removes for a generation. */
 const applyStack = (sandbox: Sandbox, target: PreviewTarget | undefined) => {
   sandbox.services.clear();
@@ -192,7 +188,8 @@ const applyStack = (sandbox: Sandbox, target: PreviewTarget | undefined) => {
   if (!cache) {
     if (sandbox.stateRows.has(previewCacheStackResources.queue)) {
       sandbox.queues.delete(previewCacheQueue.queueId);
-      for (const id of cacheRowIds) sandbox.stateRows.delete(id);
+      for (const id of previewCacheStackResourceIds)
+        sandbox.stateRows.delete(id);
     }
     return;
   }
@@ -340,7 +337,7 @@ const route = (sandbox: Sandbox, method: string, url: string) => {
   if (get && object) {
     const key = decodeURIComponent(object[1] ?? "");
     return found(
-      cacheRowIds
+      previewCacheStackResourceIds
         .filter((id) => previewStackStateKey(id) === key)
         .map((id) => sandbox.stateRows.get(id))[0]
     );
@@ -370,7 +367,7 @@ const command = (
       "--no-input",
     ]);
     const target =
-      rest[0] === "deploy"
+      rest[0] === "deploy" && env.WORKSPACE_PREVIEW_TARGET !== undefined
         ? Schema.decodeUnknownSync(PreviewTarget)(
             JSON.parse(env.WORKSPACE_PREVIEW_TARGET ?? "")
           )
@@ -380,6 +377,12 @@ const command = (
     }
     if (target) sandbox.applied.push(target);
     applyStack(sandbox, target);
+    // A targetless deploy is the seed: every service converges on its seed.
+    if (rest[0] === "deploy" && !target) {
+      for (const [role, service] of previewReadbackSnapshot()) {
+        sandbox.services.set(role, service);
+      }
+    }
     sandbox.afterStack?.(sandbox);
     return "";
   }
@@ -1106,4 +1109,193 @@ test("deploy and cleanup keep the operator's paired invoker grants until the sta
   recordPairedGrants(retainedCleanup, "retain");
   await cleanupPreview(pilot, runtimeOf(retainedCleanup));
   expect(commands(retainedCleanup)[0]).toBe(alchemyRun("destroy"));
+});
+
+const seedEnvironment = {
+  GOOGLE_ACCESS_TOKEN: googleToken,
+  GOOGLE_PROJECT_ID: previewProject,
+};
+const seedRuntime = (
+  sandbox: Sandbox,
+  environment: Record<string, string> = {}
+): PreviewRuntime => ({
+  ...runtimeOf(sandbox),
+  env: { ...seedEnvironment, ...environment },
+});
+/** A runtime whose state row reads for `logicalId` get `response`. */
+const withStateResponse = (
+  runtime: PreviewRuntime,
+  logicalId: string,
+  response: () => Response
+): PreviewRuntime => ({
+  ...runtime,
+  request: async (url, init) => {
+    const answer = await runtime.request(url, init);
+    return url.startsWith(
+      `${stateUrl}/${encodeURIComponent(previewStackStateKey(logicalId))}?`
+    )
+      ? response()
+      : answer;
+  },
+});
+const sandboxState = (sandbox: Sandbox) =>
+  structuredClone({
+    services: [...sandbox.services],
+    servicePolicies: [...sandbox.servicePolicies],
+    invokerPolicies: [...sandbox.invokerPolicies],
+    queues: [...sandbox.queues],
+    stateRows: [...sandbox.stateRows],
+  });
+/** A sandbox with no generation: the given seed services and no stack rows. */
+const seedSandbox = (roles: readonly PreviewRole[]) => {
+  const sandbox = sandboxOf(previousTarget());
+  sandbox.services.clear();
+  const seed = previewReadbackSnapshot();
+  for (const role of roles) {
+    const service = seed.get(role);
+    if (service) sandbox.services.set(role, service);
+  }
+  return sandbox;
+};
+// Every logical ID the stack's cache resources declare, at any depth.
+const everyCacheRow = [
+  ...JSON.stringify(previewCacheStackResources).matchAll(/:"([^"]+)"/g),
+].map(([, id]) => id ?? "");
+const seedRefusal =
+  "The backend preview stack state records cache invalidation resources a seed would remove";
+
+test("the seed reads the state row of every cache resource the stack declares", () => {
+  expect(everyCacheRow).toContain(previewCacheStackResources.enqueuer.worker);
+  expect(previewCacheStackResourceIds.toSorted()).toEqual<string[]>(
+    everyCacheRow.toSorted()
+  );
+});
+
+test("a local seed with missing, partial or seed services and no cache rows applies without a target, then checks the invoker policies", async () => {
+  for (const roles of [[], ["api"], previewRoles] as const) {
+    const sandbox = seedSandbox(roles);
+    expect(await seedPreview(seedRuntime(sandbox))).toBe(
+      "Preview seed services were created"
+    );
+    expect(commands(sandbox)).toEqual([alchemyRun("deploy")]);
+    expect(sandbox.applied).toEqual([]);
+    const applied = indexOf(sandbox, alchemyRun("deploy"));
+    for (const id of everyCacheRow) {
+      expect(indexOf(sandbox, stateRead(id))).toBeLessThan(applied);
+    }
+    for (const role of previewRoles) {
+      expect(indexOf(sandbox, serviceRead(role))).toBeLessThan(applied);
+      indexOf(sandbox, servicePolicyRead(role), applied);
+    }
+    expect(sandbox.services).toEqual(previewReadbackSnapshot());
+    // The seed never touches GitHub, a queue or a database version.
+    expect(sandbox.calls.some((call) => call.includes(repositoryUrl))).toBe(
+      false
+    );
+    expect(sandbox.calls.some((call) => call.includes(tasksUrl))).toBe(false);
+  }
+});
+
+test("a local seed refuses before any change while the stack state records any cache resource", async () => {
+  const cases: [string, Sandbox][] = everyCacheRow.map((id, index) => {
+    const sandbox = seedSandbox(index % 2 ? ["api"] : []);
+    sandbox.stateRows.set(id, { status: "created" });
+    return [id, sandbox];
+  });
+  // A cache generation whose services are gone still records its queue,
+  // enqueuers and grants, and its queue still holds the operator's tasks.
+  const leftover = sandboxOf(previousTarget(cacheEnvironment));
+  for (const id of [
+    previewCacheStackResources.enqueuer.api,
+    previewCacheStackResources.enqueuer.worker,
+  ]) {
+    leftover.stateRows.set(id, { status: "created" });
+  }
+  const queue = leftover.queues.get(previewCacheQueue.queueId);
+  if (!queue) throw new Error("The cache generation recorded no queue");
+  leftover.queues.set(previewCacheQueue.queueId, {
+    ...queue,
+    tasks: [{ name: "pending" }],
+  });
+  leftover.services.clear();
+  cases.push(["leftover cache generation", leftover]);
+  for (const [name, sandbox] of cases) {
+    const before = sandboxState(sandbox);
+    await expect(seedPreview(seedRuntime(sandbox)), name).rejects.toThrow(
+      seedRefusal
+    );
+    expect(commands(sandbox), name).toEqual([]);
+    expect(sandboxState(sandbox), name).toEqual(before);
+  }
+});
+
+test("a local seed fails closed when the cache state cannot be read", async () => {
+  const cases: [string, (sandbox: Sandbox) => PreviewRuntime][] = [
+    ...everyCacheRow.map(
+      (id): [string, (sandbox: Sandbox) => PreviewRuntime] => [
+        "Could not read the backend preview stack state",
+        (sandbox) =>
+          withStateResponse(
+            seedRuntime(sandbox),
+            id,
+            () => new Response(null, { status: 403 })
+          ),
+      ]
+    ),
+    [
+      "Invalid backend preview stack state",
+      (sandbox) =>
+        withStateResponse(
+          seedRuntime(sandbox),
+          previewCacheStackResources.actAs.worker,
+          () => Response.json({ status: 7 })
+        ),
+    ],
+  ];
+  for (const [message, runtime] of cases) {
+    const sandbox = seedSandbox(["api"]);
+    const before = sandboxState(sandbox);
+    await expect(seedPreview(runtime(sandbox))).rejects.toThrow(message);
+    expect(commands(sandbox)).toEqual([]);
+    expect(sandboxState(sandbox)).toEqual(before);
+  }
+});
+
+test("a local seed keeps its existing guards before reading cache state", async () => {
+  const cases: [string, Sandbox, Record<string, string>][] = [
+    [
+      "Preview seed runs only from a local operator shell",
+      seedSandbox([]),
+      { GITHUB_ACTIONS: "true" },
+    ],
+    [
+      "Preview Google Cloud credentials are missing or target another project",
+      seedSandbox([]),
+      { GOOGLE_PROJECT_ID: "synthetic-other-project" },
+    ],
+    [
+      "Preview services contain an active generation or are changing",
+      sandboxOf(previousTarget()),
+      {},
+    ],
+  ];
+  const reconciling = seedSandbox(previewRoles);
+  withService("api", (service) => ({ ...service, reconciling: true }))(
+    reconciling
+  );
+  cases.push([
+    "Preview services contain an active generation or are changing",
+    reconciling,
+    {},
+  ]);
+  for (const [message, sandbox, environment] of cases) {
+    const before = sandboxState(sandbox);
+    await expect(
+      seedPreview(seedRuntime(sandbox, environment)),
+      message
+    ).rejects.toThrow(message);
+    expect(commands(sandbox)).toEqual([]);
+    expect(sandbox.calls.some((call) => call.includes(stateUrl))).toBe(false);
+    expect(sandboxState(sandbox)).toEqual(before);
+  }
 });
