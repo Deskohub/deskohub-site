@@ -1,0 +1,705 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
+import {
+  describePreviewRequest,
+  revalidatePreviewRequest,
+} from "../workspace-e2e-flows/preview-request.mjs";
+import { previewProviderInventory } from "./provider-inventory.mjs";
+
+// A synthetic GitHub, Vercel and Neon. Every value is a stub; nothing here
+// reaches a real provider.
+const repositoryId = 1015951989;
+const ownerId = 361691508;
+const repository = "Deskohub/deskohub-site";
+const projectId = "prj_7FliQBcbBiBwGaO2JLrigicnXCRd";
+const teamId = "team_MgMQ4MEWijWnYa1R48C2JU5e";
+const neonProject = "integration-project";
+const deploymentEnvironment = "Preview – deskohub-workspace-site";
+const credentials = {
+  GH_TOKEN: "stub-github-token",
+  VERCEL_CLIENT_ID: "stub-client-id",
+  VERCEL_CLIENT_SECRET: "stub-client-secret",
+  VERCEL_INSTALLATION_ID: "stub-installation-id",
+  NEON_API_KEY: "stub-neon-key",
+};
+const mintedToken = "stub-minted-token";
+const liveEnv = {
+  GITHUB_REPOSITORY: repository,
+  GITHUB_REPOSITORY_ID: String(repositoryId),
+  GITHUB_REPOSITORY_OWNER_ID: String(ownerId),
+};
+const sha = (char) => char.repeat(40);
+const roles = ["api", "tasks-worker", "scheduler-worker"];
+const repo = { full_name: repository, id: repositoryId, owner: { id: ownerId } };
+
+const emptyWorld = () => ({
+  prs: new Map(),
+  deployments: new Map(),
+  githubDeployments: [],
+  statuses: new Map(),
+  branches: new Map(),
+  endpoints: new Map(),
+  project: {
+    id: projectId,
+    accountId: teamId,
+    ssoProtection: { deploymentType: "preview" },
+  },
+});
+
+const openPr = (world, number, headSha, headRef = `feat/pr-${number}`) => {
+  world.prs.set(number, {
+    number,
+    state: "open",
+    draft: false,
+    user: { login: "developer" },
+    head: { ref: headRef, sha: headSha, repo },
+    base: { ref: "main", repo },
+    body: "## E2E flows\n- admin\n",
+    labels: [],
+  });
+};
+
+const host = (number, headSha) =>
+  `workspace-pr${number}-${headSha.slice(0, 6)}.vercel.app`;
+
+/** What Vercel's Git integration and the Neon integration record for a head. */
+const integrationReady = (world, number, headSha, headRef = `feat/pr-${number}`) => {
+  const deploymentId = `dpl_${number}x${headSha.slice(0, 6)}`;
+  const url = host(number, headSha);
+  world.deployments.set(deploymentId, {
+    id: deploymentId,
+    projectId,
+    ownerId: teamId,
+    target: null,
+    public: false,
+    readyState: "READY",
+    url,
+    gitSource: {
+      type: "github",
+      repoId: repositoryId,
+      prId: number,
+      ref: headRef,
+      sha: headSha,
+    },
+  });
+  const recordId = 1000 + world.githubDeployments.length;
+  world.githubDeployments.push({
+    id: recordId,
+    creator: { login: "vercel[bot]" },
+    sha: headSha,
+    environment: deploymentEnvironment,
+  });
+  world.statuses.set(recordId, [
+    {
+      id: recordId * 10,
+      created_at: "2026-12-01T00:00:00Z",
+      creator: { login: "vercel[bot]" },
+      state: "success",
+      environment_url: `https://${url}`,
+    },
+  ]);
+  const branchId = `br-pr-${number}`;
+  world.branches.set(branchId, {
+    id: branchId,
+    project_id: neonProject,
+    name: `preview/${headRef}`,
+    default: false,
+    primary: false,
+    parent_id: "br-main",
+  });
+  world.endpoints.set(branchId, [
+    {
+      id: `ep-pr-${number}`,
+      type: "read_write",
+      branch_id: branchId,
+      project_id: neonProject,
+      host: `ep-pr-${number}.eu-central-1.aws.neon.tech`,
+    },
+  ]);
+  return {
+    repository_id: repositoryId,
+    pr_number: number,
+    head_sha: headSha,
+    head_ref: headRef,
+    vercel_deployment_id: deploymentId,
+    neon_project_id: neonProject,
+    neon_branch_id: branchId,
+  };
+};
+
+/** A request function over the world that logs `METHOD host/path`. */
+const providers = (world, calls = []) => async (input, options = {}) => {
+  const url = new URL(input);
+  const method = options.method ?? "GET";
+  calls.push(`${method} ${url.host}${url.pathname}`);
+  const segments = url.pathname.split("/");
+  if (url.origin === "https://api.vercel.com") {
+    if (url.pathname === "/v2/oauth/access_token") {
+      return Response.json({ token_type: "Bearer", access_token: mintedToken });
+    }
+    assert.equal(options.headers.Authorization, `Bearer ${mintedToken}`);
+    if (url.pathname.startsWith("/v13/deployments/")) {
+      const record = world.deployments.get(segments[3]);
+      return record ? Response.json(record) : new Response(null, { status: 404 });
+    }
+    if (url.pathname === `/v9/projects/${projectId}`) {
+      return Response.json(world.project);
+    }
+    if (url.pathname.startsWith("/v4/aliases/")) {
+      return new Response(null, { status: 404 });
+    }
+  }
+  if (url.origin === "https://api.github.com") {
+    assert.equal(options.headers.Authorization, `Bearer ${credentials.GH_TOKEN}`);
+    const base = `/repos/${repository}/deployments`;
+    if (url.pathname === base) {
+      return Response.json(
+        world.githubDeployments.filter(
+          (record) =>
+            record.sha === url.searchParams.get("sha") &&
+            record.environment === url.searchParams.get("environment")
+        )
+      );
+    }
+    const statuses = /^\/repos\/.+\/deployments\/(\d+)\/statuses$/.exec(
+      url.pathname
+    );
+    if (statuses) return Response.json(world.statuses.get(Number(statuses[1])) ?? []);
+  }
+  if (url.origin === "https://console.neon.tech") {
+    assert.equal(options.headers.Authorization, `Bearer ${credentials.NEON_API_KEY}`);
+    const match = /^\/api\/v2\/projects\/([^/]+)\/branches\/([^/]+)(\/endpoints)?$/.exec(
+      url.pathname
+    );
+    const branch = match && world.branches.get(match[2]);
+    if (!branch || branch.project_id !== match[1]) {
+      return new Response(null, { status: 404 });
+    }
+    return Response.json(
+      match[3] ? { endpoints: world.endpoints.get(branch.id) ?? [] } : { branch }
+    );
+  }
+  assert.fail(`Unexpected provider lookup ${method} ${url.host}`);
+};
+
+const read = (world) => (env) => {
+  const pr = world.prs.get(Number(env.PR_NUMBER));
+  return pr ? describePreviewRequest(pr, env) : { ok: false, reason: "pr-unreadable" };
+};
+
+/** The request a resolver accepted from the live PR at that moment. */
+const accept = (world, number) => {
+  const described = read(world)({ ...liveEnv, PR_NUMBER: String(number) });
+  assert.equal(described.ok, true);
+  return {
+    ...described.request,
+    environment: desiredPreviewEnvironment(described.request),
+  };
+};
+
+/** Rereads the live PR and plans, as an approved stage would. */
+const reconcile = (world, requested, inventory) =>
+  planPreviewEnvironment({
+    requested,
+    live: revalidatePreviewRequest(liveEnv, requested, read(world)),
+    inventory,
+  });
+
+const inventoryOf = (world, approvals, calls = [], extra = {}) =>
+  previewProviderInventory({
+    approvals,
+    credentials: { ...credentials, ...extra },
+    request: providers(world, calls),
+  });
+
+const forbidden = [
+  ...Object.values(credentials),
+  mintedToken,
+  "vercel.app",
+  "neon.tech",
+  "https://",
+];
+const assertNothingSensitive = (value) => {
+  const text = JSON.stringify(value);
+  for (const secret of forbidden) assert.ok(!text.includes(secret), secret);
+};
+
+const notInventoried = [
+  { component: "image", reason: "not-inventoried" },
+  { component: "builds", reason: "not-inventoried" },
+  ...roles.map((component) => ({ component, reason: "not-inventoried" })),
+];
+
+const unknownOf = (result, component) =>
+  result.unknown?.find((entry) => entry.component === component)?.reason;
+
+describe("verified integrations", () => {
+  test("verifies the approved deployment and branch and leaves GCP and builds unknown", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const approval = integrationReady(world, 1, sha("a"));
+    const calls = [];
+    const inventory = inventoryOf(world, [approval], calls);
+    const requested = accept(world, 1);
+
+    const observed = await inventory.observe(requested.environment);
+    assert.deepEqual(observed.frontend, {
+      state: "present",
+      value: {
+        deployment_id: approval.vercel_deployment_id,
+        git_ref: "feat/pr-1",
+        commit_sha: sha("a"),
+        ready: true,
+      },
+    });
+    assert.deepEqual(observed.database, {
+      state: "present",
+      value: {
+        branch_id: "br-pr-1",
+        branch_name: "preview/feat/pr-1",
+        integration_owned: true,
+      },
+    });
+    // The only write is the Vercel OAuth exchange.
+    assert.deepEqual(
+      calls.filter((call) => !call.startsWith("GET ")),
+      ["POST api.vercel.com/v2/oauth/access_token"]
+    );
+
+    // No GCP or build inventory: the plan refuses rather than build or reuse.
+    const result = await reconcile(world, requested, inventory);
+    assert.equal(result.action, "refuse");
+    assert.equal(result.reason, "evidence-unknown");
+    assert.equal(result.requires_approval, false);
+    assert.deepEqual(result.unknown, notInventoried);
+    assertNothingSensitive(observed);
+    assertNothingSensitive(result);
+  });
+
+  test("never reports absence, even when nothing exists", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const requested = accept(world, 1);
+    const approval = {
+      repository_id: repositoryId,
+      pr_number: 1,
+      head_sha: sha("a"),
+      head_ref: "feat/pr-1",
+      vercel_deployment_id: "dpl_missing",
+      neon_project_id: neonProject,
+      neon_branch_id: "br-missing",
+    };
+    const observed = await inventoryOf(world, [approval]).observe(
+      requested.environment
+    );
+    assert.deepEqual(observed.frontend, { state: "unknown", reason: "vercel-unverified" });
+    assert.deepEqual(observed.database, { state: "unknown", reason: "neon-unverified" });
+    const entries = [
+      observed.frontend,
+      observed.database,
+      observed.image,
+      observed.builds,
+      ...Object.values(observed.services),
+    ];
+    assert.ok(entries.every((entry) => entry.state !== "absent"));
+    assert.deepEqual(Object.keys(observed.services), roles);
+  });
+});
+
+describe("approval binding", () => {
+  test("ignores the global pilot variables and reads only the approved IDs", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const pilot = integrationReady(world, 1, sha("a"));
+    const pilotEnv = {
+      PILOT_PR_NUMBER: "1",
+      APPROVED_NEON_BRANCH_ID: pilot.neon_branch_id,
+      NEON_PROJECT_ID: neonProject,
+      VERCEL_DEPLOYMENT_ID: pilot.vercel_deployment_id,
+      GIT_REF: "feat/pr-1",
+    };
+    const requested = accept(world, 1);
+
+    const calls = [];
+    const without = await inventoryOf(world, [], calls, pilotEnv).observe(
+      requested.environment
+    );
+    assert.equal(without.frontend.reason, "no-approval");
+    assert.equal(without.database.reason, "no-approval");
+    assert.deepEqual(calls, []);
+
+    // A different approved project is the one Neon is asked about.
+    world.branches.set("br-other-project", {
+      ...world.branches.get("br-pr-1"),
+      id: "br-other-project",
+      project_id: "approved-project",
+    });
+    world.endpoints.set("br-other-project", [
+      {
+        ...world.endpoints.get("br-pr-1")[0],
+        branch_id: "br-other-project",
+        project_id: "approved-project",
+      },
+    ]);
+    const approved = {
+      ...pilot,
+      neon_project_id: "approved-project",
+      neon_branch_id: "br-other-project",
+    };
+    const observed = await inventoryOf(world, [approved], calls, pilotEnv).observe(
+      requested.environment
+    );
+    assert.equal(observed.database.value.branch_id, "br-other-project");
+    assert.ok(
+      calls
+        .filter((call) => call.includes("neon.tech"))
+        .every((call) => call.includes("/projects/approved-project/branches/br-other-project"))
+    );
+  });
+
+  for (const [name, approvals, reason] of [
+    [
+      "a deployment shared with another PR",
+      (own, other) => [own, { ...other, vercel_deployment_id: own.vercel_deployment_id }],
+      "approval-ambiguous",
+    ],
+    [
+      "a branch shared with another PR",
+      (own, other) => [own, { ...other, neon_branch_id: own.neon_branch_id }],
+      "approval-ambiguous",
+    ],
+    [
+      "a malformed branch ID",
+      (own) => [{ ...own, neon_branch_id: "not-a-branch" }],
+      "approval-invalid",
+    ],
+    ["no approval of the PR", (own, other) => [other], "no-approval"],
+    [
+      "two approvals of the PR",
+      (own, other) => [
+        own,
+        { ...own, vercel_deployment_id: "dpl_second", neon_branch_id: "br-second" },
+        other,
+      ],
+      "approval-ambiguous",
+    ],
+    [
+      "an approval of an older head",
+      (own, other) => [{ ...own, head_sha: sha("9") }, other],
+      "approval-stale",
+    ],
+    [
+      "an approval of another head ref",
+      (own, other) => [{ ...own, head_ref: "feat/renamed" }, other],
+      "approval-stale",
+    ],
+    [
+      "an approval of another repository",
+      (own, other) => [{ ...own, repository_id: 7 }, other],
+      "no-approval",
+    ],
+    [
+      "a malformed approval anywhere in the set",
+      (own, other) => [own, { ...other, pr_number: [2] }],
+      "approval-invalid",
+    ],
+    ["an approval set that is not a list", (own) => own, "approval-invalid"],
+  ]) {
+    test(`refuses ${name} without asking a provider`, async () => {
+      const world = emptyWorld();
+      openPr(world, 1, sha("a"));
+      openPr(world, 2, sha("b"));
+      const own = integrationReady(world, 1, sha("a"));
+      const other = integrationReady(world, 2, sha("b"));
+      const calls = [];
+      const result = await reconcile(
+        world,
+        accept(world, 1),
+        inventoryOf(world, approvals(own, other), calls)
+      );
+      assert.equal(result.action, "refuse");
+      assert.equal(unknownOf(result, "frontend"), reason);
+      assert.equal(unknownOf(result, "database"), reason);
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  test("keeps the approvals it was given", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const approval = integrationReady(world, 1, sha("a"));
+    const approvals = [approval];
+    const inventory = inventoryOf(world, approvals);
+    approvals.push({ ...approval });
+    approval.neon_branch_id = "br-other";
+    const observed = await inventory.observe(accept(world, 1).environment);
+    assert.equal(observed.frontend.state, "present");
+    assert.equal(observed.database.value.branch_id, "br-pr-1");
+  });
+
+  test("answers nothing for an incoherent desired environment", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const approval = integrationReady(world, 1, sha("a"));
+    const desired = accept(world, 1).environment;
+    const calls = [];
+    const inventory = inventoryOf(world, [approval], calls);
+    for (const corrupt of [
+      undefined,
+      { ...desired, branch: { ...desired.branch, neon_branch_name: "preview/other" } },
+      { ...desired, branch: { ...desired.branch, vercel_git_branch: "other" } },
+      { ...desired, version: { ...desired.version, head_sha: "a" } },
+      { ...desired, resources: { ...desired.resources, repository_id: 7 } },
+      { ...desired, resources: { ...desired.resources, pr_number: ["1"] } },
+    ]) {
+      const observed = await inventory.observe(corrupt);
+      assert.equal(observed.frontend.reason, "desired-invalid");
+      assert.equal(observed.database.reason, "desired-invalid");
+    }
+    assert.deepEqual(calls, []);
+  });
+});
+
+describe("provider evidence", () => {
+  for (const [name, change, component] of [
+    [
+      "another PR's deployment",
+      (world, approval, other) => ({ ...approval, vercel_deployment_id: other.vercel_deployment_id }),
+      "frontend",
+    ],
+    [
+      "a deployment still building",
+      (world, approval) => {
+        world.deployments.get(approval.vercel_deployment_id).readyState = "BUILDING";
+      },
+      "frontend",
+    ],
+    [
+      "a public deployment",
+      (world, approval) => {
+        world.deployments.get(approval.vercel_deployment_id).public = true;
+      },
+      "frontend",
+    ],
+    [
+      "a production deployment",
+      (world, approval) => {
+        world.deployments.get(approval.vercel_deployment_id).target = "production";
+      },
+      "frontend",
+    ],
+    [
+      "a branch-alias URL",
+      (world, approval) => {
+        world.deployments.get(approval.vercel_deployment_id).url =
+          "workspace-git-feat-pr-1.vercel.app";
+      },
+      "frontend",
+    ],
+    [
+      "an unprotected Vercel project",
+      (world) => {
+        world.project.ssoProtection = null;
+      },
+      "frontend",
+    ],
+    [
+      "a superseded GitHub deployment record",
+      (world) => {
+        const [status] = world.statuses.get(1000);
+        world.statuses.set(1000, [
+          status,
+          { ...status, id: status.id + 1, state: "inactive" },
+        ]);
+      },
+      "frontend",
+    ],
+    [
+      "no GitHub deployment record",
+      (world) => {
+        world.githubDeployments.length = 0;
+      },
+      "frontend",
+    ],
+    [
+      "another PR's Neon branch",
+      (world, approval, other) => ({ ...approval, neon_branch_id: other.neon_branch_id }),
+      "database",
+    ],
+    [
+      "an unapproved Neon project",
+      (world, approval) => ({ ...approval, neon_project_id: "other-project" }),
+      "database",
+    ],
+    [
+      "a primary Neon branch",
+      (world, approval) => {
+        world.branches.get(approval.neon_branch_id).primary = true;
+      },
+      "database",
+    ],
+    [
+      "a default Neon branch",
+      (world, approval) => {
+        world.branches.get(approval.neon_branch_id).default = true;
+      },
+      "database",
+    ],
+    [
+      "a Neon branch with another name",
+      (world, approval) => {
+        world.branches.get(approval.neon_branch_id).name = "preview/feat/pr-2";
+      },
+      "database",
+    ],
+    [
+      "two writers on the Neon branch",
+      (world, approval) => {
+        const [writer] = world.endpoints.get(approval.neon_branch_id);
+        world.endpoints.set(approval.neon_branch_id, [writer, { ...writer, id: "ep-second" }]);
+      },
+      "database",
+    ],
+    [
+      "no writer on the Neon branch",
+      (world, approval) => {
+        world.endpoints.set(approval.neon_branch_id, []);
+      },
+      "database",
+    ],
+  ]) {
+    test(`refuses ${name}`, async () => {
+      const world = emptyWorld();
+      openPr(world, 1, sha("a"));
+      openPr(world, 2, sha("b"));
+      const own = integrationReady(world, 1, sha("a"));
+      const other = integrationReady(world, 2, sha("b"));
+      const approval = change(world, own, other) ?? own;
+      const result = await reconcile(
+        world,
+        accept(world, 1),
+        inventoryOf(world, [approval])
+      );
+      assert.equal(result.action, "refuse");
+      assert.equal(result.reason, "evidence-unknown");
+      assert.equal(
+        unknownOf(result, component),
+        component === "frontend" ? "vercel-unverified" : "neon-unverified"
+      );
+      const healthy = component === "frontend" ? "database" : "frontend";
+      assert.equal(unknownOf(result, healthy), undefined);
+      assertNothingSensitive(result);
+    });
+  }
+
+  test("treats unreadable providers as unknown without echoing them", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const approval = integrationReady(world, 1, sha("a"));
+    const requested = accept(world, 1);
+    const leak = `${credentials.NEON_API_KEY} https://${host(1, sha("a"))}`;
+    for (const failing of [
+      () => {
+        throw new Error(leak);
+      },
+      () => new Response(leak, { status: 500 }),
+      () => new Response(leak),
+    ]) {
+      const result = await reconcile(
+        world,
+        requested,
+        previewProviderInventory({
+          approvals: [approval],
+          credentials,
+          request: failing,
+        })
+      );
+      assert.equal(result.action, "refuse");
+      assert.equal(unknownOf(result, "frontend"), "vercel-unverified");
+      assert.equal(unknownOf(result, "database"), "neon-unverified");
+      assertNothingSensitive(result);
+    }
+  });
+
+  test("refuses without any credential, before reaching a provider", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const approval = integrationReady(world, 1, sha("a"));
+    const calls = [];
+    const observed = await previewProviderInventory({
+      approvals: [approval],
+      credentials: {},
+      request: providers(world, calls),
+    }).observe(accept(world, 1).environment);
+    assert.equal(observed.frontend.reason, "vercel-unverified");
+    assert.equal(observed.database.reason, "neon-unverified");
+    assert.deepEqual(calls, []);
+  });
+});
+
+describe("live demand and concurrent PRs", () => {
+  test("stops a stale request before reading any provider", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    const approval = integrationReady(world, 1, sha("a"));
+    const requested = accept(world, 1);
+    openPr(world, 1, sha("b"));
+    const calls = [];
+    const result = await reconcile(world, requested, inventoryOf(world, [approval], calls));
+    assert.equal(result.action, "stop");
+    assert.equal(result.reason, "head-moved");
+    assert.deepEqual(calls, []);
+
+    const current = accept(world, 1);
+    world.prs.get(1).state = "closed";
+    const closed = await reconcile(world, current, inventoryOf(world, [approval], calls));
+    assert.equal(closed.action, "stop");
+    assert.equal(closed.reason, "pr-closed");
+    assert.deepEqual(calls, []);
+  });
+
+  test("checks each PR's own resources concurrently and updates only the pushed one", async () => {
+    const world = emptyWorld();
+    openPr(world, 1, sha("a"));
+    openPr(world, 2, sha("b"));
+    const approvals = [
+      integrationReady(world, 1, sha("a")),
+      integrationReady(world, 2, sha("b")),
+    ];
+    const calls = { 1: [], 2: [] };
+    const plans = await Promise.all(
+      [1, 2].map((number) =>
+        reconcile(world, accept(world, number), inventoryOf(world, approvals, calls[number]))
+      )
+    );
+    for (const [index, result] of plans.entries()) {
+      const number = index + 1;
+      assert.equal(result.environment_id, desiredPreviewEnvironment(accept(world, number)).environment_id);
+      assert.deepEqual(result.unknown, notInventoried);
+      const otherNumber = number === 1 ? 2 : 1;
+      const others = [
+        approvals[otherNumber - 1].vercel_deployment_id,
+        approvals[otherNumber - 1].neon_branch_id,
+        host(otherNumber, otherNumber === 1 ? sha("a") : sha("b")),
+      ];
+      assert.ok(calls[number].length > 0);
+      assert.ok(calls[number].every((call) => others.every((id) => !call.includes(id))));
+    }
+
+    // A push to PR 1 only: its approval no longer binds the head.
+    openPr(world, 1, sha("c"));
+    integrationReady(world, 1, sha("c"));
+    calls[1].length = 0;
+    calls[2].length = 0;
+    const [pushed, untouched] = await Promise.all([
+      reconcile(world, accept(world, 1), inventoryOf(world, approvals, calls[1])),
+      reconcile(world, accept(world, 2), inventoryOf(world, approvals, calls[2])),
+    ]);
+    assert.equal(unknownOf(pushed, "frontend"), "approval-stale");
+    assert.equal(unknownOf(pushed, "database"), "approval-stale");
+    assert.deepEqual(calls[1], []);
+    assert.deepEqual(untouched.unknown, notInventoried);
+  });
+});
