@@ -16,8 +16,9 @@ import {
   previewApiCalendarSettings,
   previewAutomationQueueSettings,
   previewCandidateFrom,
+  previewPaymentQueueSettings,
   previewWorkerProviderSettings,
-  requireDrainedAutomationPage,
+  requireDrainedQueuePage,
 } from "./backend-preview";
 
 const pilot = {
@@ -229,13 +230,70 @@ test("the manual automation queue is a separate exact opt-in on top of worker pr
   ).toThrow("require every Google Calendar and Dotypos version");
 });
 
-test("an empty first page with more results does not prove the queue drained", () => {
-  requireDrainedAutomationPage({});
-  requireDrainedAutomationPage({ tasks: [], nextPageToken: "" });
-  expect(() => requireDrainedAutomationPage({ tasks: [{}] })).toThrow(
-    "not drained"
+test("the manual payment queues are a separate exact opt-in on top of worker providers", () => {
+  expect(
+    previewPaymentQueueSettings(completeProviderEnvironment)
+  ).toBeUndefined();
+  expect(
+    previewPaymentQueueSettings({
+      ...completeProviderEnvironment,
+      PREVIEW_PAYMENT_QUEUES: "",
+    })
+  ).toBeUndefined();
+  expect(
+    previewPaymentQueueSettings({
+      ...completeProviderEnvironment,
+      PREVIEW_PAYMENT_QUEUES: "enabled",
+    })
+  ).toBe("enabled");
+  for (const optIn of [
+    "true",
+    "Enabled",
+    " enabled",
+    "workspace-paid-fulfillment-preview",
+  ]) {
+    expect(() =>
+      checkPreviewOptIns({
+        ...completeProviderEnvironment,
+        PREVIEW_PAYMENT_QUEUES: optIn,
+      })
+    ).toThrow("Invalid preview payment queue opt-in");
+  }
+  const { PREVIEW_WORKER_PROVIDERS: _optIn, ...withoutProviders } =
+    completeProviderEnvironment;
+  const withoutCalendar = Object.fromEntries(
+    Object.entries(withoutProviders).filter(
+      ([name]) => !name.startsWith("PREVIEW_GOOGLE_CALENDAR_")
+    )
   );
-  expect(() => requireDrainedAutomationPage({ nextPageToken: "more" })).toThrow(
+  for (const env of [
+    { PREVIEW_PAYMENT_QUEUES: "enabled" },
+    { ...withoutCalendar, PREVIEW_PAYMENT_QUEUES: "enabled" },
+    { ...apiCalendarEnvironment, PREVIEW_PAYMENT_QUEUES: "enabled" },
+  ]) {
+    expect(() => checkPreviewOptIns(env)).toThrow(
+      "require the worker provider opt-in"
+    );
+  }
+  expect(() =>
+    checkPreviewOptIns({
+      ...completeProviderEnvironment,
+      PREVIEW_SCHEDULER_INVOKER_EMAIL: "",
+      PREVIEW_PAYMENT_QUEUES: "enabled",
+    })
+  ).toThrow("require every Google Calendar and Dotypos version");
+  checkPreviewOptIns({
+    ...completeProviderEnvironment,
+    PREVIEW_AUTOMATION_QUEUE: previewAutomationQueues.manual,
+    PREVIEW_PAYMENT_QUEUES: "enabled",
+  });
+});
+
+test("an empty first page with more results does not prove the queue drained", () => {
+  requireDrainedQueuePage({});
+  requireDrainedQueuePage({ tasks: [], nextPageToken: "" });
+  expect(() => requireDrainedQueuePage({ tasks: [{}] })).toThrow("not drained");
+  expect(() => requireDrainedQueuePage({ nextPageToken: "more" })).toThrow(
     "not drained"
   );
 });
@@ -412,6 +470,11 @@ const candidateScenarios: readonly (readonly [
       ...workerOnlyCandidate,
       automationQueue: previewAutomationQueues.manual,
     },
+  ],
+  [
+    "manual payment queues",
+    { ...completeProviderEnvironment, PREVIEW_PAYMENT_QUEUES: "enabled" },
+    { ...workerOnlyCandidate, paymentQueues: "enabled" },
   ],
   [
     "worker invokers without providers",

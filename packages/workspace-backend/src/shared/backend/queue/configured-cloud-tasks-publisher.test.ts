@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   previewAutomationQueues,
+  previewPaymentQueues,
   previewProject,
   previewRegion,
   previewServiceOrigin,
@@ -235,4 +236,139 @@ test.each([
   const { requests, result } = await publish(automation, config);
   expect(result._tag).toBe("Failure");
   expect(requests).toEqual([]);
+});
+
+const paymentTopics = [
+  "workspace-paid-fulfillment",
+  "workspace-late-payment-recovery",
+] as const satisfies readonly (keyof typeof previewPaymentQueues)[];
+const paymentQueueSettings = Object.fromEntries(
+  Object.values(previewPaymentQueues).map(({ queueId, variable }) => [
+    variable,
+    queueId,
+  ])
+);
+const manualPayments = { ...manualPreview, ...paymentQueueSettings };
+
+test.each(paymentTopics)(
+  "manual preview %s uses its dedicated sandbox queue and tagged worker",
+  async (topic) => {
+    const { requests, result } = await publish(topic, manualPayments);
+    const queue = `projects/${previewProject}/locations/${previewRegion}/queues/${previewPaymentQueues[topic].queueId}`;
+    expect(result._tag).toBe("Success");
+    expect(requests).toEqual([
+      {
+        endpoint: `https://cloudtasks.googleapis.com/v2/${queue}/tasks`,
+        body: {
+          task: {
+            name: expect.stringMatching(new RegExp(`^${queue}/tasks/`)),
+            httpRequest: expect.objectContaining({
+              url: `${manualWorker}/api/queues/workspace/${topic.replace("workspace-", "")}`,
+              oidcToken: {
+                audience: manualAudience,
+                serviceAccountEmail: invokerEmail,
+              },
+            }),
+          },
+        },
+      },
+    ]);
+  }
+);
+
+test.each(paymentTopics)(
+  "a manual preview without its %s queue refuses instead of using the shared default queue",
+  async (topic) => {
+    const unnamed = {
+      ...manualPayments,
+      [previewPaymentQueues[topic].variable]: undefined,
+    };
+    for (const config of [
+      manualPreview,
+      unnamed,
+      { ...unnamed, WORKSPACE_PREVIEW_WORKER_ORIGIN: undefined },
+      { ...manualPayments, [previewPaymentQueues[topic].variable]: topic },
+      {
+        ...manualPayments,
+        [previewPaymentQueues[topic].variable]: Object.values(
+          previewPaymentQueues
+        ).find(
+          ({ variable }) => variable !== previewPaymentQueues[topic].variable
+        )?.queueId,
+      },
+    ]) {
+      const { requests, result } = await publish(topic, config);
+      expect(result._tag).toBe("Failure");
+      expect(requests).toEqual([]);
+    }
+  }
+);
+
+test.each(
+  paymentTopics.flatMap((topic) =>
+    [
+      { WORKSPACE_TASKS_PROJECT_ID: "another-project" },
+      { WORKSPACE_TASKS_LOCATION: "europe-west3" },
+      { WORKSPACE_TASKS_AUDIENCE: audience },
+      { WORKSPACE_TASKS_AUDIENCE: manualWorker },
+      { WORKSPACE_PREVIEW_WORKER_ORIGIN: manualAudience },
+      {
+        WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
+          previewServiceOrigin("scheduler-worker"),
+          "g-fedcba9876543210"
+        ),
+      },
+      { WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin },
+      { WORKSPACE_DEPLOYMENT_STAGE: "production" },
+      { WORKSPACE_DEPLOYMENT_STAGE: undefined, VERCEL_ENV: "preview" },
+    ].map((override) => [topic, override] as const)
+  )
+)(
+  "rejects a manual preview %s queue outside the approved worker %#",
+  async (topic, override) => {
+    const { requests, result } = await publish(topic, {
+      ...manualPayments,
+      ...override,
+    });
+    expect(result._tag).toBe("Failure");
+    expect(requests).toEqual([]);
+  }
+);
+
+test.each(paymentTopics)(
+  "%s keeps its default queue for production and nightly publishers, which cannot name the manual queue",
+  async (topic) => {
+    const production = { WORKSPACE_DEPLOYMENT_STAGE: "production" };
+    const nightlyWorker = {
+      WORKSPACE_AUTOMATION_TASKS_QUEUE_ID: nightly,
+      WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
+    };
+    for (const config of [production, nightlyWorker]) {
+      const { requests, result } = await publish(topic, config);
+      expect(result._tag).toBe("Success");
+      expect(requests[0]?.endpoint).toEndWith(`/queues/${topic}/tasks`);
+      const named = await publish(topic, {
+        ...config,
+        ...paymentQueueSettings,
+      });
+      expect(named.result._tag).toBe("Failure");
+      expect(named.requests).toEqual([]);
+    }
+  }
+);
+
+test("payment queue settings leave automation, cache and unconnected topics alone", async () => {
+  for (const topic of [
+    "workspace-cache-invalidation",
+    "workspace-reservation-hold-cleanup",
+    "workspace-fio-account-poll",
+  ]) {
+    const { requests, result } = await publish(topic, manualPayments);
+    expect(result._tag).toBe("Success");
+    expect(requests[0]?.endpoint).toEndWith(`/queues/${topic}/tasks`);
+  }
+  const { requests } = await publish(automation, manualPayments);
+  expect(requests[0]?.endpoint).toEndWith(
+    `/queues/${previewAutomationQueues.manual}/tasks`
+  );
 });

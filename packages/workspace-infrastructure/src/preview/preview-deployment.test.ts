@@ -10,13 +10,14 @@ import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
   PreviewServiceReadback,
-  previewAutomationQueueName,
+  previewManualQueues,
+  previewQueueName,
+  previewQueuesToDrain,
   previewSnapshotFence,
   requireOwnedServices,
-  requirePreviewAutomationInvoker,
-  requirePreviewAutomationQueue,
   requirePreviewInvokerPolicy,
-  requiresAutomationDrain,
+  requirePreviewManualQueue,
+  requirePreviewTasksInvokerUsers,
   requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
@@ -31,6 +32,7 @@ import {
   previewDatabaseSecret,
   previewImageRepository,
   previewInvokerOwnerLabel,
+  previewPaymentQueues,
   previewProject,
   previewRevision,
   previewRoles,
@@ -1222,10 +1224,19 @@ const enqueuerBinding = {
   members: [`serviceAccount:${previewRuntimeAccounts.worker}`],
 };
 const enqueuerPolicy = { bindings: [enqueuerBinding] };
-const runningQueue = { name: previewAutomationQueueName, state: "RUNNING" };
+const [automationQueue] = previewManualQueues(automationTarget);
+if (!automationQueue) throw new Error("Missing automation queue");
+const runningQueue = {
+  name: previewQueueName(previewAutomationQueues.manual),
+  state: "RUNNING",
+};
+const requirePreviewAutomationQueue = (
+  queue: typeof runningQueue,
+  policy: Parameters<typeof requirePreviewManualQueue>[2]
+) => requirePreviewManualQueue(automationQueue, queue, policy);
 
 test("the operator-provisioned automation queue must be running, private and open to the workers", () => {
-  expect(previewAutomationQueueName).toBe(
+  expect(previewQueueName(previewAutomationQueues.manual)).toBe(
     `projects/${previewProject}/locations/europe-west1/queues/${previewAutomationQueues.manual}`
   );
   requirePreviewAutomationQueue(runningQueue, enqueuerPolicy);
@@ -1281,6 +1292,10 @@ test("the operator-provisioned automation queue must be running, private and ope
   }
 });
 
+const requirePreviewAutomationInvoker = (
+  policy: Parameters<typeof requirePreviewTasksInvokerUsers>[1]
+) => requirePreviewTasksInvokerUsers([automationQueue], policy);
+
 test("manual workers must be able to sign automation tasks as the tasks invoker", () => {
   const member = `serviceAccount:${previewRuntimeAccounts.worker}`;
   requirePreviewAutomationInvoker({
@@ -1309,6 +1324,10 @@ test("manual workers must be able to sign automation tasks as the tasks invoker"
   }
 });
 
+const requiresAutomationDrain = (
+  ...args: Parameters<typeof previewQueuesToDrain>
+) => previewQueuesToDrain(...args).length > 0;
+
 test("cleanup and queue removal require a drain even after the protected setting is cleared", () => {
   const current = snapshot(automationTarget);
   expect(requiresAutomationDrain(current)).toBe(true);
@@ -1332,6 +1351,215 @@ test("only a retry with the same ready tasks worker can keep pending automation"
   expect(requiresAutomationDrain(current, automationTarget, version)).toBe(
     true
   );
+});
+
+const paymentTarget: PreviewTarget = {
+  ...providerTarget,
+  paymentQueues: "enabled",
+};
+const paymentVariables: readonly string[] = Object.values(
+  previewPaymentQueues
+).map(({ variable }) => variable);
+const paymentQueuesOf = (service: PreviewServiceReadback) =>
+  Object.fromEntries(
+    (service.template?.containers[0]?.env ?? []).flatMap(({ name, value }) =>
+      paymentVariables.includes(name) ? [[name, value]] : []
+    )
+  );
+const paymentQueueIds = Object.values(previewPaymentQueues).map(
+  ({ queueId }) => queueId
+);
+
+test("the manual payment queues require the complete worker provider opt-in", () => {
+  for (const schema of [PreviewCandidate, PreviewTarget]) {
+    const valid = Schema.is(schema);
+    expect(valid(paymentTarget)).toBe(true);
+    expect(valid({ ...automationTarget, paymentQueues: "enabled" })).toBe(true);
+    const { workerProviders: _providers, ...withoutProviders } = paymentTarget;
+    for (const invalid of [
+      withoutProviders,
+      { ...b, paymentQueues: "enabled" },
+      { ...cacheTarget, paymentQueues: "enabled" },
+      { ...b, dotyposVersions, workerInvokers, paymentQueues: "enabled" },
+      { ...paymentTarget, paymentQueues: "workspace-paid-fulfillment-preview" },
+      { ...paymentTarget, paymentQueues: true },
+    ]) {
+      expect(valid(invalid)).toBe(false);
+    }
+  }
+});
+
+test("every service of an opted-in generation names both dedicated payment queues", () => {
+  for (const target of [a, cacheTarget, providerTarget, automationTarget]) {
+    for (const role of previewRoles) {
+      expect(paymentQueuesOf(readback(role, target))).toEqual({});
+    }
+  }
+  for (const target of [
+    paymentTarget,
+    { ...automationTarget, paymentQueues: "enabled" as const },
+  ]) {
+    for (const role of previewRoles) {
+      const service = readback(role, target);
+      expect(paymentQueuesOf(service)).toEqual({
+        WORKSPACE_PAID_FULFILLMENT_TASKS_QUEUE_ID:
+          "workspace-paid-fulfillment-preview",
+        WORKSPACE_LATE_PAYMENT_RECOVERY_TASKS_QUEUE_ID:
+          "workspace-late-payment-recovery-preview",
+      });
+      expect(service.template?.containers[0]?.env).toEqual(
+        expect.arrayContaining([
+          { name: "WORKSPACE_TASKS_PROJECT_ID", value: previewProject },
+          { name: "WORKSPACE_TASKS_LOCATION", value: "europe-west1" },
+          {
+            name: "WORKSPACE_TASKS_AUDIENCE",
+            value: originFor("tasks-worker"),
+          },
+        ])
+      );
+      verifyPreviewRouting(role, service, target);
+    }
+  }
+  expect(previewWorkerTag(paymentTarget)).not.toBe(
+    previewWorkerTag(providerTarget)
+  );
+  expect(
+    versionFromAppliedCandidate(snapshot(paymentTarget), paymentTarget)
+  ).toBe(paymentTarget.databaseVersion);
+});
+
+test("payment queue retries and readback reject a missing, swapped or stray queue on any service", () => {
+  for (const role of previewRoles) {
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([[role, readback(role, providerTarget)]]),
+        paymentTarget
+      )
+    ).toThrow("different backend candidate");
+    expect(() =>
+      versionFromAppliedCandidate(
+        new Map([[role, readback(role, paymentTarget)]]),
+        providerTarget
+      )
+    ).toThrow("different backend candidate");
+    const service = readback(role, paymentTarget);
+    for (const variable of paymentVariables) {
+      for (const drift of [
+        withEnvironment(service, (env) =>
+          env.filter(({ name }) => name !== variable)
+        ),
+        withEnvironment(service, (env) =>
+          env.map((item) =>
+            item.name === variable
+              ? { name: item.name, value: "workspace-paid-fulfillment" }
+              : item
+          )
+        ),
+      ]) {
+        expect(() => verifyPreviewRouting(role, drift, paymentTarget)).toThrow(
+          "destination"
+        );
+      }
+    }
+    const stray = withEnvironment(readback(role, providerTarget), (env) => [
+      ...env,
+      {
+        name: "WORKSPACE_PAID_FULFILLMENT_TASKS_QUEUE_ID",
+        value: "workspace-paid-fulfillment-preview",
+      },
+    ]);
+    expect(() => verifyPreviewRouting(role, stray, providerTarget)).toThrow(
+      "destination"
+    );
+  }
+});
+
+test("both payment queues must be running, private and open to the API and workers", () => {
+  const queues = previewManualQueues(paymentTarget);
+  expect(queues.map(({ queueId }) => queueId)).toEqual(paymentQueueIds);
+  expect(
+    previewManualQueues({ ...automationTarget, paymentQueues: "enabled" }).map(
+      ({ queueId }) => queueId
+    )
+  ).toEqual([previewAutomationQueues.manual, ...paymentQueueIds]);
+  const bothRuntimes = {
+    bindings: [
+      {
+        role: "roles/cloudtasks.enqueuer",
+        members: [
+          `serviceAccount:${previewRuntimeAccounts.api}`,
+          `serviceAccount:${previewRuntimeAccounts.worker}`,
+        ],
+      },
+    ],
+  };
+  for (const queue of queues) {
+    const running = { name: previewQueueName(queue.queueId), state: "RUNNING" };
+    requirePreviewManualQueue(queue, running, bothRuntimes);
+    for (const other of queues.filter((item) => item !== queue)) {
+      expect(() =>
+        requirePreviewManualQueue(
+          queue,
+          { ...running, name: previewQueueName(other.queueId) },
+          bothRuntimes
+        )
+      ).toThrow("per-task HTTP targets");
+    }
+    expect(() =>
+      requirePreviewManualQueue(
+        queue,
+        { ...running, httpTarget: {} },
+        bothRuntimes
+      )
+    ).toThrow("per-task HTTP targets");
+    expect(() =>
+      requirePreviewManualQueue(queue, running, enqueuerPolicy)
+    ).toThrow("may enqueue");
+  }
+  const serviceAccountUser = (accounts: readonly string[]) => ({
+    bindings: [
+      {
+        role: "roles/iam.serviceAccountUser",
+        members: accounts.map((email) => `serviceAccount:${email}`),
+      },
+    ],
+  });
+  requirePreviewTasksInvokerUsers(
+    queues,
+    serviceAccountUser([
+      previewRuntimeAccounts.api,
+      previewRuntimeAccounts.worker,
+    ])
+  );
+  expect(() =>
+    requirePreviewTasksInvokerUsers(
+      queues,
+      serviceAccountUser([previewRuntimeAccounts.worker])
+    )
+  ).toThrow("act as the tasks invoker");
+});
+
+test("payment queues drain before a new tasks worker generation or cleanup, even after the setting is cleared", () => {
+  const current = snapshot(paymentTarget);
+  const version = paymentTarget.databaseVersion;
+  expect(previewQueuesToDrain(current)).toEqual(paymentQueueIds);
+  expect(previewQueuesToDrain(current, providerTarget, version)).toEqual(
+    paymentQueueIds
+  );
+  expect(previewQueuesToDrain(current, paymentTarget, version)).toEqual([]);
+  expect(previewQueuesToDrain(current, paymentTarget)).toEqual(paymentQueueIds);
+  expect(previewQueuesToDrain(snapshot(a), paymentTarget, version)).toEqual(
+    paymentQueueIds
+  );
+  expect(previewQueuesToDrain(snapshot(providerTarget))).toEqual([]);
+  const both = { ...automationTarget, paymentQueues: "enabled" as const };
+  expect(previewQueuesToDrain(snapshot(both))).toEqual([
+    previewAutomationQueues.manual,
+    ...paymentQueueIds,
+  ]);
+  expect(
+    previewQueuesToDrain(snapshot(both), automationTarget, version)
+  ).toEqual([previewAutomationQueues.manual, ...paymentQueueIds]);
 });
 
 test("existing modes keep their generation and environment", () => {

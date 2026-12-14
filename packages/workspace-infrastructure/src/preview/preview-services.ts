@@ -5,6 +5,7 @@ import {
   type PreviewRole,
   PreviewRuntimeBinding,
   previewAutomationQueues,
+  previewPaymentQueues,
   previewProject,
   previewRegion,
   previewRuntimeGeneration,
@@ -19,6 +20,7 @@ import * as Schema from "effect/Schema";
 export {
   type PreviewRole,
   previewAutomationQueues,
+  previewPaymentQueues,
   previewProject,
   previewProjectNumber,
   previewRegion,
@@ -171,6 +173,9 @@ const previewCandidateFields = {
   automationQueue: Schema.optionalKey(
     Schema.Literal(previewAutomationQueues.manual)
   ),
+  // Explicit opt-in: every role delivers paid fulfillment and late payment
+  // recovery to their dedicated queues instead of refusing them.
+  paymentQueues: Schema.optionalKey(Schema.Literal("enabled")),
   capabilitySigningVersion: Schema.optionalKey(PreviewNumber),
 };
 const consistentTaskInvoker = Schema.makeFilter(
@@ -200,6 +205,13 @@ const providedAutomationQueue = Schema.makeFilter(
     readonly workerProviders?: unknown;
   }) => !target.automationQueue || target.workerProviders !== undefined
 );
+// The tasks worker fulfills paid orders with the synthetic providers.
+const providedPaymentQueues = Schema.makeFilter(
+  (target: {
+    readonly paymentQueues?: unknown;
+    readonly workerProviders?: unknown;
+  }) => !target.paymentQueues || target.workerProviders !== undefined
+);
 // The API and workers read the same dedicated calendars at the same versions.
 const sharedGoogleCalendarVersions = Schema.makeFilter(
   (target: {
@@ -218,6 +230,7 @@ export const PreviewCandidate = Schema.Struct(previewCandidateFields).check(
   consistentTaskInvoker,
   completeWorkerProviders,
   providedAutomationQueue,
+  providedPaymentQueues,
   sharedGoogleCalendarVersions
 );
 export const PreviewTarget = Schema.Struct({
@@ -230,6 +243,7 @@ export const PreviewTarget = Schema.Struct({
   consistentTaskInvoker,
   completeWorkerProviders,
   providedAutomationQueue,
+  providedPaymentQueues,
   sharedGoogleCalendarVersions
 );
 export type PreviewTarget = typeof PreviewTarget.Type;
@@ -280,6 +294,9 @@ export const previewTargetGeneration = (target: PreviewTarget) =>
         ? [{ automationQueue: target.automationQueue }]
         : []),
       ...(target.apiCalendar ? [{ apiCalendar: target.apiCalendar }] : []),
+      ...(target.paymentQueues
+        ? [{ paymentQueues: previewPaymentQueues }]
+        : []),
       ...previewApiSecretEnvironment(target),
       ...previewAccountingKeyEnvironment(target),
     ])
@@ -368,6 +385,18 @@ export const previewAutomationQueue = (
   role: PreviewRole,
   target: Pick<PreviewTarget, "automationQueue">
 ) => (role === "api" ? undefined : target.automationQueue);
+
+/**
+ * The payment queue variables each role is checked for. An undefined queue
+ * means the role must not carry the variable. Every role may settle a payment.
+ */
+export const previewPaymentQueueEnvironment = (
+  target: Pick<PreviewTarget, "paymentQueues">
+) =>
+  Object.values(previewPaymentQueues).map(({ variable, queueId }) => ({
+    name: variable,
+    value: target.paymentQueues ? queueId : undefined,
+  }));
 
 /**
  * Provider secrets each role is checked for. An undefined version means the
@@ -525,6 +554,9 @@ const targetEnvironment = (role: PreviewRole, target: PreviewTarget) => [
         },
       ]
     : []),
+  ...previewPaymentQueueEnvironment(target).filter(
+    (variable) => variable.value !== undefined
+  ),
   ...(role === "api" && target.capabilitySigningVersion
     ? [
         secretEnvironment(

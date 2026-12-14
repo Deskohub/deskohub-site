@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import type { previewAutomationQueues } from "@deskohub/workspace-cloud-run/preview-generation";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Duration, Effect, Layer, Match, Option, Schema } from "effect";
 import {
@@ -25,8 +24,11 @@ import {
 export type CloudTasksQueueSettings = {
   readonly projectId: string;
   readonly location: string;
-  /** A sandbox preview's dedicated queue for automation units. */
-  readonly automationQueueId?: (typeof previewAutomationQueues)[keyof typeof previewAutomationQueues];
+  /**
+   * A sandbox preview's dedicated queue for a topic, in place of the default
+   * queue named after it.
+   */
+  readonly queueIds?: Partial<Record<WorkspaceQueueTopic, string>>;
   /** Base URL of the private tasks worker that consumes the queues. */
   readonly workerUrl: string;
   /** The service account Cloud Tasks signs each delivery's OIDC token as. */
@@ -229,15 +231,10 @@ export const taskId = (idempotencyKey: string) =>
   createHash("sha256").update(idempotencyKey).digest("base64url");
 
 const queuePath = (
-  { projectId, location, automationQueueId }: CloudTasksQueueSettings,
+  { projectId, location, queueIds }: CloudTasksQueueSettings,
   topic: WorkspaceQueueTopic
-) => {
-  const queueId =
-    topic === "workspace-email-automation-unit"
-      ? (automationQueueId ?? topic)
-      : topic;
-  return `projects/${projectId}/locations/${location}/queues/${queueId}`;
-};
+) =>
+  `projects/${projectId}/locations/${location}/queues/${queueIds?.[topic] ?? topic}`;
 
 const workspaceTopic = (topic: string) =>
   Effect.succeed(topic).pipe(

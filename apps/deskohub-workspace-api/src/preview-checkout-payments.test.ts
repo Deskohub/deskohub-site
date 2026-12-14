@@ -10,6 +10,7 @@ import { LatePaymentRecoveryRepository } from "@deskohub/workspace-backend/featu
 import { PaymentLifecycleRepository } from "@deskohub/workspace-backend/features/checkout/backend/repositories/payment-lifecycle.repository";
 import {
   checkoutPaymentMode,
+  enqueueLatePaymentRecovery,
   enqueuePaidFulfillment,
   getCheckoutUrls,
   getProviderRuntime,
@@ -22,18 +23,23 @@ import {
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import { ConfiguredCloudTasksPublisher } from "@deskohub/workspace-backend/shared/backend/queue/configured-cloud-tasks-publisher";
 import { QueuePublisher } from "@deskohub/workspace-backend/shared/backend/queue/queue-publisher";
+import { workspaceQueueTopics } from "@deskohub/workspace-backend/shared/backend/queue/workspace-queue-topics";
 import {
+  type PreviewRole,
   previewBackendBranchTag,
+  previewPaymentQueues,
   previewProject,
   previewServiceOrigin,
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { paymentAttemptIdSchema } from "@deskohub/workspace-domain/features/checkout/checkout-identifiers";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import { reservationIdForOrder } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { sandboxServiceAccount } from "@deskohub/workspace-infrastructure/src/config/stack-config.test-utils";
 import {
   type PreviewTarget,
   previewImageRepository,
+  previewRoles,
   previewServiceProps,
   previewWorkerTag,
 } from "@deskohub/workspace-infrastructure/src/preview/preview-services";
@@ -237,35 +243,46 @@ test.each(["nexi", "fallback"] as const)(
         )
       )
     );
+    let attempts = 0;
     let admissions = 0;
     const exit = await Effect.runPromiseExit(
       onApi(
-        checkout
-          .paymentSession({
+        Effect.gen(function* () {
+          const providers = yield* PaymentProviders;
+          expect(providers.activeProviders).toEqual(
+            mode === "fallback" ? ["nexi", "mock"] : ["nexi"]
+          );
+          expect(yield* providers.selectForCustomer(syntheticCustomer)).toBe(
+            "nexi"
+          );
+          return yield* checkout.paymentSession({
             kind: "reservation",
             orderId,
             amount: { value: 30_000, exponent: 2, currency: "CZK" },
             customer: syntheticCustomer,
             locale: "en-US",
             correlationId: "synthetic-preview-checkout",
-            beforeAttempt: Effect.void,
+            beforeAttempt: Effect.sync(() => {
+              attempts++;
+            }),
             admitProvider: () => {
               admissions++;
               return Effect.die("Unexpected payment admission");
             },
-          })
-          .pipe(
-            Effect.scoped,
-            Effect.provide(
-              Layer.mergeAll(
-                runtime.providers,
-                handlers,
-                Layer.mock(CheckoutAnalytics)({})
-              )
+          });
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(
+              runtime.providers,
+              handlers,
+              Layer.mock(CheckoutAnalytics)({})
             )
           )
+        )
       )
     );
+    expect(attempts).toBe(0);
     expect(admissions).toBe(0);
     expect(exit).toMatchObject({
       _tag: "Failure",
@@ -338,7 +355,52 @@ test("only a preview API reads a test payment for the hosted page or settles its
   expect(production.statements).toEqual([]);
 });
 
-test("paid fulfillment needs publisher settings and targets the matching preview worker", async () => {
+const workerInvokers = {
+  tasks: sandboxServiceAccount("preview-tasks", previewProject),
+  scheduler: sandboxServiceAccount("preview-scheduler", previewProject),
+};
+const googleCalendarVersions = {
+  GOOGLE_CALENDAR_PRIVATE_KEY: "11",
+  GOOGLE_CALENDAR_SALES_ID: "12",
+  GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: "13",
+  GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: "14",
+};
+const providerTarget: PreviewTarget = {
+  ...target,
+  workerInvokers,
+  dotyposVersions: {
+    DOTYPOS_API_URL: "21",
+    DOTYPOS_BRANCH_ID: "22",
+    DOTYPOS_CLIENT_ID: "23",
+    DOTYPOS_CLIENT_SECRET: "24",
+    DOTYPOS_CLOUD_ID: "25",
+    DOTYPOS_EMPLOYEE_ID: "26",
+    DOTYPOS_REFRESH_TOKEN: "27",
+  },
+  workerProviders: { googleCalendarVersions },
+};
+const paymentTarget: PreviewTarget = {
+  ...providerTarget,
+  paymentQueues: "enabled",
+};
+
+/** A role's container environment, each secret reference a synthetic value. */
+const serviceEnvironment = (role: PreviewRole, deployment: PreviewTarget) => {
+  const [container] = previewServiceProps(role, deployment).template.containers;
+  return Object.fromEntries(
+    (container?.env ?? []).map((variable) => [
+      variable.name,
+      "value" in variable ? variable.value : `synthetic-${variable.name}`,
+    ])
+  );
+};
+
+/** Publishes through the Cloud Tasks publisher a role's template configures. */
+const publishFrom = async (
+  role: PreviewRole,
+  deployment: PreviewTarget,
+  publication: Effect.Effect<void, unknown, QueuePublisher>
+) => {
   const requests: { endpoint: string; body: unknown }[] = [];
   const fetch = Object.assign(
     async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -354,43 +416,89 @@ test("paid fulfillment needs publisher settings and targets the matching preview
     },
     { preconnect: globalThis.fetch.preconnect }
   );
-  const publish = (deployment: PreviewTarget) =>
-    enqueuePaidFulfillment({ orderId: reservationIdForOrder(orderId) }).pipe(
-      Effect.provide(ConfiguredCloudTasksPublisher),
-      Effect.provideService(FetchHttpClient.Fetch, fetch),
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown(apiEnvironment({}, deployment))
-        )
+  const result = await publication.pipe(
+    Effect.provide(ConfiguredCloudTasksPublisher),
+    Effect.provideService(FetchHttpClient.Fetch, fetch),
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown(serviceEnvironment(role, deployment))
+      )
+    ),
+    Effect.result,
+    Effect.runPromise
+  );
+  return { requests, result };
+};
+
+const paymentPublications = [
+  {
+    topic: "workspace-paid-fulfillment",
+    publication: enqueuePaidFulfillment({
+      orderId: reservationIdForOrder(orderId),
+    }),
+  },
+  {
+    topic: "workspace-late-payment-recovery",
+    publication: enqueueLatePaymentRecovery({
+      paymentAttemptId: paymentAttemptIdSchema.make(
+        "01a24fb1-f37f-75c0-a1e4-8189ed2a94cb"
       ),
-      Effect.result,
-      Effect.runPromise
+    }),
+  },
+] as const;
+
+test.each(previewRoles)(
+  "the manual preview %s refuses payment queue topics without the payment queue opt-in",
+  async (role) => {
+    for (const deployment of [
+      target,
+      { ...target, workerInvokers },
+      providerTarget,
+    ]) {
+      for (const { publication } of paymentPublications) {
+        const { requests, result } = await publishFrom(
+          role,
+          deployment,
+          publication
+        );
+        expect(result._tag).toBe("Failure");
+        expect(requests).toEqual([]);
+      }
+    }
+  }
+);
+
+test.each(previewRoles)(
+  "the manual preview %s template routes payment topics to their dedicated queues and the generation's tagged tasks worker",
+  async (role) => {
+    const audience = previewServiceOrigin("tasks-worker");
+    const worker = taggedCloudRunOrigin(
+      audience,
+      previewWorkerTag(paymentTarget)
     );
-  expect(await publish(target)).toMatchObject({
-    _tag: "Failure",
-    failure: { _tag: "PaidFulfillmentQueueError" },
-  });
-  expect(requests).toEqual([]);
-  const workerInvokers = {
-    tasks: sandboxServiceAccount("preview-tasks", previewProject),
-    scheduler: sandboxServiceAccount("preview-scheduler", previewProject),
-  };
-  const configured = { ...target, workerInvokers };
-  expect((await publish(configured))._tag).toBe("Success");
-  const audience = previewServiceOrigin("tasks-worker");
-  const worker = taggedCloudRunOrigin(audience, previewWorkerTag(configured));
-  expect(requests).toMatchObject([
-    {
-      endpoint:
-        "https://cloudtasks.googleapis.com/v2/projects/deskohub-workspace-sandbox/locations/europe-west1/queues/workspace-paid-fulfillment/tasks",
-      body: {
-        task: {
-          httpRequest: {
-            url: `${worker}/api/queues/workspace/paid-fulfillment`,
-            oidcToken: { audience, serviceAccountEmail: workerInvokers.tasks },
+    for (const { topic, publication } of paymentPublications) {
+      const { requests, result } = await publishFrom(
+        role,
+        paymentTarget,
+        publication
+      );
+      expect(result._tag).toBe("Success");
+      expect(requests).toMatchObject([
+        {
+          endpoint: `https://cloudtasks.googleapis.com/v2/projects/deskohub-workspace-sandbox/locations/europe-west1/queues/${previewPaymentQueues[topic].queueId}/tasks`,
+          body: {
+            task: {
+              httpRequest: {
+                url: `${worker}${workspaceQueueTopics[topic]}`,
+                oidcToken: {
+                  audience,
+                  serviceAccountEmail: workerInvokers.tasks,
+                },
+              },
+            },
           },
         },
-      },
-    },
-  ]);
-});
+      ]);
+    }
+  }
+);

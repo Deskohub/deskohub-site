@@ -1,6 +1,9 @@
 import {
+  isPreviewPaymentTopic,
   isTaggedPreviewWorkerOrigin,
+  type PreviewPaymentTopic,
   previewAutomationQueues,
+  previewPaymentQueues,
   previewProject,
   previewRegion,
   previewServiceOrigin,
@@ -16,7 +19,7 @@ import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
 
 const automationUnitTopic = "workspace-email-automation-unit";
 
-type CloudTasksSettings = Omit<CloudTasksQueueSettings, "automationQueueId">;
+type CloudTasksSettings = Omit<CloudTasksQueueSettings, "queueIds">;
 
 /**
  * The manual preview queue only delivers to a generation tag of the manual
@@ -78,7 +81,52 @@ const automationTaskDestination = Effect.fn(
   if (stage !== "preview" || automationQueueId === undefined) {
     return yield* new QueueMessageSendError({ topic: automationUnitTopic });
   }
-  return { automationQueueId, workerUrl };
+  return { queueIds: { [automationUnitTopic]: automationQueueId }, workerUrl };
+});
+
+/**
+ * Paid fulfillment and late payment recovery from the manual preview go only
+ * to their dedicated sandbox queues and its tagged tasks worker. A manual
+ * preview without them refuses the topic instead of using the shared default
+ * queue, and nothing else may name them. Other publishers keep the default.
+ */
+const paymentTaskDestination = Effect.fn("workspace.paymentTaskDestination")(
+  function* (topic: PreviewPaymentTopic, settings: CloudTasksSettings) {
+    const { queueId, variable } = previewPaymentQueues[topic];
+    const configured = yield* Config.option(Config.String(variable));
+    const manualPreview =
+      settings.audience === previewServiceOrigin("tasks-worker") ||
+      isTaggedPreviewWorkerOrigin(settings.workerUrl);
+    if (Option.isNone(configured) && !manualPreview) {
+      return {};
+    }
+    // Only the manual Cloud Run preview sets its stage; Vercel never does.
+    const cloudRunStage = yield* Config.String(
+      "WORKSPACE_DEPLOYMENT_STAGE"
+    ).pipe(Config.withDefault(""));
+    if (
+      cloudRunStage !== "preview" ||
+      Option.getOrUndefined(configured) !== queueId ||
+      !isManualPreviewDestination(settings)
+    ) {
+      return yield* new QueueMessageSendError({ topic });
+    }
+    return { queueIds: { [topic]: queueId } };
+  }
+);
+
+/** The queue and worker a topic's tasks go to, where it differs from the default. */
+const taskDestination = Effect.fn("workspace.taskDestination")(function* (
+  topic: string,
+  settings: CloudTasksSettings
+) {
+  if (topic === automationUnitTopic) {
+    return yield* automationTaskDestination(settings);
+  }
+  if (isPreviewPaymentTopic(topic)) {
+    return yield* paymentTaskDestination(topic, settings);
+  }
+  return {};
 });
 
 export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
@@ -98,14 +146,14 @@ export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
         () => new QueueMessageSendError({ topic: publication.topic })
       )
     );
-    const destination =
-      publication.topic === automationUnitTopic
-        ? yield* automationTaskDestination(settings).pipe(
-            Effect.mapError(
-              () => new QueueMessageSendError({ topic: publication.topic })
-            )
-          )
-        : {};
+    const destination = yield* taskDestination(
+      publication.topic,
+      settings
+    ).pipe(
+      Effect.mapError(
+        () => new QueueMessageSendError({ topic: publication.topic })
+      )
+    );
     return yield* Effect.flatMap(QueuePublisher, (publisher) =>
       publisher.publish(publication)
     ).pipe(

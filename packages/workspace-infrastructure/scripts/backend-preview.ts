@@ -11,17 +11,18 @@ import * as Schema from "effect/Schema";
 import {
   canResumePreviewSeed,
   legacySeedRolesFrom,
-  PreviewAutomationQueueReadback,
   PreviewInvokerPolicy,
+  PreviewQueueReadback,
   PreviewServiceReadback,
   type PreviewSnapshot,
-  previewAutomationQueueName,
+  previewManualQueues,
+  previewQueueName,
+  previewQueuesToDrain,
   previewSnapshotFence,
   requireOwnedServices,
-  requirePreviewAutomationInvoker,
-  requirePreviewAutomationQueue,
   requirePreviewInvokerPolicy,
-  requiresAutomationDrain,
+  requirePreviewManualQueue,
+  requirePreviewTasksInvokerUsers,
   requireTaskInvokerOwnership,
   resolvePreviewServiceOrigin,
   verifyPreviewRouting,
@@ -250,11 +251,33 @@ export const previewAutomationQueueSettings = (env: NodeJS.ProcessEnv) => {
   return queue;
 };
 
+/**
+ * Queued paid fulfillment and late payment recovery are a separate protected
+ * opt-in on top of the worker providers, which the tasks worker fulfills with.
+ */
+export const previewPaymentQueueSettings = (env: NodeJS.ProcessEnv) => {
+  if (
+    !isEnabled(
+      env.PREVIEW_PAYMENT_QUEUES,
+      "Invalid preview payment queue opt-in"
+    )
+  ) {
+    return undefined;
+  }
+  if (!previewWorkerProviderSettings(env)) {
+    throw new Error(
+      "The preview payment queues require the worker provider opt-in"
+    );
+  }
+  return "enabled" as const;
+};
+
 /** The protected opt-ins one deploy applies, validated together. */
 const previewOptInSettings = (env: NodeJS.ProcessEnv) => ({
   apiCalendar: previewApiCalendarSettings(env),
   workerProviders: previewWorkerProviderSettings(env),
   automationQueue: previewAutomationQueueSettings(env),
+  paymentQueues: previewPaymentQueueSettings(env),
 });
 
 /** Validate every protected opt-in before the branch lease and publication. */
@@ -288,7 +311,7 @@ export const previewCandidateFrom = (
   env: NodeJS.ProcessEnv,
   { pilot, workerBaseOrigin, databaseEndpoint }: PreviewCandidateIdentity
 ) => {
-  const { apiCalendar, workerProviders, automationQueue } =
+  const { apiCalendar, workerProviders, automationQueue, paymentQueues } =
     previewOptInSettings(env);
   return parse(
     PreviewCandidate,
@@ -354,6 +377,7 @@ export const previewCandidateFrom = (
     ...optional("workerProviders", workerProviders),
     ...optional("apiCalendar", apiCalendar),
     ...optional("automationQueue", automationQueue),
+    ...optional("paymentQueues", paymentQueues),
     ...optional(
       "accountingSnapshotKey",
       anySet({
@@ -394,48 +418,55 @@ const readGoogle = async <S extends Schema.Decoder<unknown, never>>(
   return parse(schema, message)(await response.json());
 };
 
-/** Read the operator's queue and grants without changing them. */
-const checkAutomationQueue = async (target: typeof PreviewCandidate.Type) => {
-  if (!target.automationQueue || !target.workerInvokers) return;
-  const queueUrl = `https://cloudtasks.googleapis.com/v2/${previewAutomationQueueName}`;
-  const [queue, policy, invokerPolicy] = await Promise.all([
-    readGoogle(
-      PreviewAutomationQueueReadback,
-      queueUrl,
-      "Could not read the approved manual preview automation queue"
-    ),
-    readGoogle(
-      PreviewInvokerPolicy,
-      `${queueUrl}:getIamPolicy`,
-      "Could not read the manual preview automation queue policy",
-      "POST"
-    ),
+/** Read the operator's queues and grants without changing them. */
+const checkManualQueues = async (target: typeof PreviewCandidate.Type) => {
+  const queues = previewManualQueues(target);
+  if (queues.length === 0 || !target.workerInvokers) return;
+  const [invokerPolicy] = await Promise.all([
     readGoogle(
       PreviewInvokerPolicy,
       `https://iam.googleapis.com/v1/projects/${previewProject}/serviceAccounts/${target.workerInvokers.tasks}:getIamPolicy`,
       "Could not read the preview tasks invoker policy",
       "POST"
     ),
+    ...queues.map(async (manual) => {
+      const queueUrl = `https://cloudtasks.googleapis.com/v2/${previewQueueName(manual.queueId)}`;
+      const [queue, policy] = await Promise.all([
+        readGoogle(
+          PreviewQueueReadback,
+          queueUrl,
+          `Could not read the approved manual preview ${manual.purpose} queue`
+        ),
+        readGoogle(
+          PreviewInvokerPolicy,
+          `${queueUrl}:getIamPolicy`,
+          `Could not read the manual preview ${manual.purpose} queue policy`,
+          "POST"
+        ),
+      ]);
+      requirePreviewManualQueue(manual, queue, policy);
+    }),
   ]);
-  requirePreviewAutomationQueue(queue, policy);
-  requirePreviewAutomationInvoker(invokerPolicy);
+  requirePreviewTasksInvokerUsers(queues, invokerPolicy);
 };
 
 // Tasks of a replaced generation would target its removed worker tag.
-const checkAutomationQueueDrained = async () => {
-  const pending = await readGoogle(
-    PendingTasks,
-    `https://cloudtasks.googleapis.com/v2/${previewAutomationQueueName}/tasks?pageSize=1`,
-    "Could not check the manual preview automation queue has drained"
+const checkQueuesDrained = async (queueIds: readonly string[]) => {
+  await Promise.all(
+    queueIds.map(async (queueId) => {
+      const pending = await readGoogle(
+        PendingTasks,
+        `https://cloudtasks.googleapis.com/v2/${previewQueueName(queueId)}/tasks?pageSize=1`,
+        "Could not check a manual preview queue has drained"
+      );
+      requireDrainedQueuePage(pending);
+    })
   );
-  requireDrainedAutomationPage(pending);
 };
 
-export const requireDrainedAutomationPage = (
-  pending: typeof PendingTasks.Type
-) => {
+export const requireDrainedQueuePage = (pending: typeof PendingTasks.Type) => {
   if (pending.tasks?.length || pending.nextPageToken) {
-    throw new Error("The manual preview automation queue has not drained");
+    throw new Error("A manual preview queue has not drained");
   }
 };
 
@@ -664,12 +695,12 @@ const deploy = async (pilot: Pilot) => {
     databaseEndpoint: previewDatabaseEndpoint(databaseUrl),
   });
   await checkPrivateServices(candidate, services);
-  await checkAutomationQueue(candidate);
+  await checkManualQueues(candidate);
   await checkTagCapacity();
   const appliedVersion = versionFromAppliedCandidate(services, candidate);
-  if (requiresAutomationDrain(services, candidate, appliedVersion)) {
-    await checkAutomationQueueDrained();
-  }
+  await checkQueuesDrained(
+    previewQueuesToDrain(services, candidate, appliedVersion)
+  );
   await checkPilotHead(pilot, "open");
   const databaseVersion =
     appliedVersion ?? (await addDatabaseVersion(databaseUrl));
@@ -684,7 +715,7 @@ const deploy = async (pilot: Pilot) => {
   await checkPilotHead(pilot, "open");
   await applyStack("deploy", target);
   await checkPrivateServices(target);
-  await checkAutomationQueue(target);
+  await checkManualQueues(target);
   const deployed = await readSnapshot();
   for (const role of previewRoles) {
     verifyPreviewRouting(role, deployed.get(role), target);
@@ -706,7 +737,7 @@ const cleanup = async (pilot: Pilot) => {
     throw new Error("The preview changed before cleanup");
   }
   await checkPilotHead(pilot, "closed");
-  if (requiresAutomationDrain(services)) await checkAutomationQueueDrained();
+  await checkQueuesDrained(previewQueuesToDrain(services));
   await applyStack("destroy");
   if ((await readSnapshot()).size > 0) {
     throw new Error("Preview cleanup left Cloud Run services behind");

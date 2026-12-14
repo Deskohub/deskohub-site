@@ -37,6 +37,27 @@ export const previewAutomationQueues = {
   nightly: "workspace-email-automation-unit-nightly",
 } as const;
 
+/**
+ * Operator-provisioned sandbox queues for the manual preview's paid
+ * fulfillment and the late payment recovery its settlement enqueues, with the
+ * variable that names each one. A manual preview without them refuses both
+ * topics instead of using a shared default queue.
+ */
+export const previewPaymentQueues = {
+  "workspace-paid-fulfillment": {
+    queueId: "workspace-paid-fulfillment-preview",
+    variable: "WORKSPACE_PAID_FULFILLMENT_TASKS_QUEUE_ID",
+  },
+  "workspace-late-payment-recovery": {
+    queueId: "workspace-late-payment-recovery-preview",
+    variable: "WORKSPACE_LATE_PAYMENT_RECOVERY_TASKS_QUEUE_ID",
+  },
+} as const;
+export type PreviewPaymentTopic = keyof typeof previewPaymentQueues;
+export const isPreviewPaymentTopic = (
+  topic: string
+): topic is PreviewPaymentTopic => Object.hasOwn(previewPaymentQueues, topic);
+
 export const PreviewPublicOrigin = Schema.String.check(
   Schema.isPattern(
     /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/
