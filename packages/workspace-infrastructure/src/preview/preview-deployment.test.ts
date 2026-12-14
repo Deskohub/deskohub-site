@@ -1539,6 +1539,19 @@ test("both payment queues must be running, private and open to the API and worke
   ).toThrow("act as the tasks invoker");
 });
 
+test("cleanup and rollback drain payment queues after only the API updated", () => {
+  const partial = snapshot(providerTarget);
+  partial.set("api", readback("api", paymentTarget));
+  expect(previewQueuesToDrain(partial)).toEqual(paymentQueueIds);
+  expect(
+    previewQueuesToDrain(
+      partial,
+      providerTarget,
+      providerTarget.databaseVersion
+    )
+  ).toEqual(paymentQueueIds);
+});
+
 test("payment queues drain before a new tasks worker generation or cleanup, even after the setting is cleared", () => {
   const current = snapshot(paymentTarget);
   const version = paymentTarget.databaseVersion;

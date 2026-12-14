@@ -19,9 +19,9 @@ Before approving a manual deployment, confirm that both the preview API runtime 
 
 For synthetic checkout and pass purchases, set `WORKSPACE_PAYMENT_PROVIDER=mock` on the selected protected Vercel preview. Keep Deployment Protection enabled and use only synthetic test customers. The preview API uses the caller’s mode and returns to the immutable deployment. Both `nexi` and `fallback` start with Nexi, which this API lacks settings for.
 
-Before replacing a generation or starting cleanup, stop checkout traffic, payment replays, status refreshes and manual reconciliation. Let in-flight requests and any follow-up worker tasks finish. Keep publishers idle through the transition because the queue check only establishes emptiness at the time of the read.
+Before replacing a generation or starting cleanup, stop checkout traffic, payment replays, status refreshes and manual reconciliation. Let in-flight requests and any follow-up worker tasks finish. For a pilot that predates dedicated payment queues, also confirm no outstanding tasks for its old worker tag remain in shared queues. Leave unrelated tasks intact. Keep publishers idle through the transition because the queue check only establishes emptiness at the time of the read.
 
-Before testing an approved reservation payment, enable the payment queues from step 9. Without them, the manual preview refuses paid fulfillment. Stop for approval if resources or grants are missing. Verify the fulfilled reservation separately from the payment decision.
+Before testing an approved reservation payment, enable the payment queues from step 9. Without them, the manual preview refuses to publish paid fulfillment tasks. A status refresh can still attempt inline fulfillment on an enqueue error. Keep all data and providers synthetic and verify queue delivery at the tagged worker separately from the order outcome. Stop for approval if resources or grants are missing. Verify the fulfilled reservation separately from the payment decision.
 
 ## Verify the transition from A to B
 

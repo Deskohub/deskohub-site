@@ -751,6 +751,7 @@ test("the workflow validates every opt-in before the branch lease and image publ
     "API_CALENDAR",
     "WORKER_PROVIDERS",
     "AUTOMATION_QUEUE",
+    "PAYMENT_QUEUES",
     ...Object.keys(googleCalendarVersions).map((key) => `${key}_VERSION`),
   ]) {
     expect(env[`PREVIEW_${name}`]).toBe(
