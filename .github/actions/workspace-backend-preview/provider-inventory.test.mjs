@@ -1,5 +1,5 @@
 import { previewApprovalProposal } from "./approval-proposal.mjs";
-import { preparePreviewApproval, recordPreparedApproval, recordPreviewApproval } from "./approval-controller.mjs";
+import { prepareDiscoveredApproval, preparePreviewApproval, recordPreparedApproval, recordPreviewApproval } from "./approval-controller.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { uploadFixture } from "./upload.test-utils.mjs";
@@ -96,6 +96,7 @@ const integrationReady = (world, number, headSha, headRef = `feat/pr-${number}`)
   const recordId = 1000 + world.githubDeployments.length;
   world.githubDeployments.push({
     id: recordId,
+    created_at: "2026-12-01T00:00:00Z",
     creator: { login: "vercel[bot]" },
     sha: headSha,
     environment: deploymentEnvironment,
@@ -114,6 +115,7 @@ const integrationReady = (world, number, headSha, headRef = `feat/pr-${number}`)
     id: branchId,
     project_id: neonProject,
     name: `preview/${headRef}`,
+    current_state: "ready",
     default: false,
     primary: false,
     parent_id: "br-main",
@@ -150,7 +152,8 @@ const providers = (world, calls = []) => async (input, options = {}) => {
     }
     assert.equal(options.headers.Authorization, `Bearer ${mintedToken}`);
     if (url.pathname.startsWith("/v13/deployments/")) {
-      const record = world.deployments.get(segments[3]);
+      const record = world.deployments.get(segments[3]) ??
+        Array.from(world.deployments.values()).find((deployment) => deployment.url === segments[3]);
       return record ? Response.json(record) : new Response(null, { status: 404 });
     }
     if (url.pathname === `/v9/projects/${projectId}`) {
@@ -179,6 +182,9 @@ const providers = (world, calls = []) => async (input, options = {}) => {
   }
   if (url.origin === "https://console.neon.tech") {
     assert.equal(options.headers.Authorization, `Bearer ${credentials.NEON_API_KEY}`);
+    if (url.pathname === "/api/v2/projects/" + neonProject + "/branches") {
+      return Response.json({ branches: [...world.branches.values()], pagination: {} });
+    }
     const match = /^\/api\/v2\/projects\/([^/]+)\/branches\/([^/]+)(\/endpoints)?$/.exec(
       url.pathname
     );
@@ -983,7 +989,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     const reads = { leases: 0, approvals: 0 };
     const record = { generation: "987" };
     const options = {
-      ...original, approvalAccessToken,
+      ...original, approvalAccessToken, neonProjectId: neonProject,
       readLease: assert.fail, readApprovals: assert.fail,
       query: async (_, [pool, ref]) => {
         reads.leases++;
@@ -1101,6 +1107,110 @@ describe("per-PR build ownership across sandbox reads", () => {
     };
     return { input, ids, lease, reads, record, calls, run: candidate.run, world: suite.world };
   };
+
+  test("discover each PR independently without trusting supplied IDs or stored approvals", async () => {
+    const suite = setup();
+    const runs = [1, 2].map((pr) => protectedRun(suite, suite.add(pr, sha(pr === 1 ? "a" : "b"), null)));
+    const expected = suite.approvals.splice(0);
+    const results = await Promise.all(runs.map(({ options }) => prepareDiscoveredApproval({
+      ...options, readBinding: assert.fail, readDecision: assert.fail,
+    })));
+    for (const [index, result] of results.entries()) {
+      assert.equal(result.state, "prepared");
+      assert.deepEqual(JSON.parse(result.output).decision.approval, {
+        ...expected[index], repository_id: String(repositoryId), pr_number: String(index + 1),
+      });
+      assert.doesNotMatch(JSON.stringify(result), /stub-|neon\.tech|vercel\.app/);
+    }
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("a newer pending deployment blocks an already reviewed success before saving", async () => {
+    const { input, world, store } = writerFixture();
+    const original = world.githubDeployments[0];
+    world.githubDeployments.push({ ...original, id: 7000, created_at: "2026-12-02T00:00:00Z" });
+    world.statuses.set(7000, [{ ...world.statuses.get(original.id)[0], state: "pending" }]);
+    assert.deepEqual(await recordPreviewApproval(input), { state: "refused", reason: "unauthorized" });
+    assert.equal(store.writes, 0);
+  });
+
+  test("a changed deployment ID cannot inherit approval for the same SHA", async () => {
+    const { input, world, store, rows } = writerFixture();
+    const old = world.deployments.get(rows[0].vercel_deployment_id);
+    const fresh = { ...old, id: "dpl_new", url: "workspace-new.vercel.app" };
+    world.deployments.set(fresh.id, fresh);
+    const original = world.githubDeployments[0];
+    world.githubDeployments.push({ ...original, id: 7000, created_at: "2026-12-02T00:00:00Z" });
+    world.statuses.set(7000, [{ ...world.statuses.get(original.id)[0], environment_url: "https://" + fresh.url }]);
+    assert.deepEqual(await recordPreviewApproval(input), { state: "refused", reason: "unauthorized" });
+    assert.equal(store.writes, 0);
+  });
+
+  test("discovery requires protected configuration and a live request before provider reads", async () => {
+    const suite = setup();
+    const { input, calls } = prepareFixture(suite, suite.add(1, sha("a"), null));
+    for (const change of [
+      { neonProjectId: undefined }, { neonProjectId: "../other" }, { request: undefined },
+      { credentials: { ...credentials, NEON_API_KEY: "" } }, { credentials: {} },
+      { env: { ...input.env, GITHUB_REF_PROTECTED: "false" } },
+    ]) {
+      assert.equal((await prepareDiscoveredApproval({ ...input, ...change })).state, "refused");
+    }
+    assert.deepEqual(calls, []);
+    suite.world.prs.get(1).body = "## E2E flows\n- none\n";
+    assert.equal((await prepareDiscoveredApproval(input)).reason, "request-stale");
+    assert.ok(calls.every(([url]) => url.hostname === "api.github.com" && url.pathname.includes("/actions/runs/")));
+  });
+
+  test("discovery refuses redirects, oversized and invalid UTF-8 responses", async () => {
+    const suite = setup();
+    const { input, world } = prepareFixture(suite, suite.add(1, sha("a"), null));
+    const valid = JSON.stringify(world.githubDeployments);
+    const redirected = Response.json(world.githubDeployments);
+    Object.defineProperty(redirected, "redirected", { value: true });
+    const invalid = Buffer.concat([Buffer.from('[{"ignored":"'), Buffer.from([255]), Buffer.from('"},' + valid.slice(1))]);
+    for (const reply of [
+      redirected,
+      new Response(" ".repeat(2 * 1024 * 1024) + valid),
+      new Response(invalid),
+    ]) {
+      let seen = false;
+      const request = (url, init) => {
+        if (!seen && new URL(url).pathname.endsWith("/deployments")) {
+          seen = true;
+          return reply;
+        }
+        return input.request(url, init);
+      };
+      assert.equal((await prepareDiscoveredApproval({ ...input, request })).reason, "binding-invalid");
+      assert.ok(seen);
+    }
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("discovery does not trust a reviewed Neon project over protected configuration", async () => {
+    const { input, store } = writerFixture();
+    const reads = [];
+    const request = (url, init) => {
+      if (new URL(url).host === "console.neon.tech") reads.push(new URL(url).pathname);
+      return input.request(url, init);
+    };
+    const result = await recordPreviewApproval({ ...input, neonProjectId: "other-project", request });
+    assert.equal(result.state, "refused");
+    assert.ok(reads.every((path) => path.startsWith("/api/v2/projects/other-project/")));
+    assert.equal(store.writes, 0);
+  });
+
+  test("a replacement Neon branch at the same name requires fresh approval", async () => {
+    const { input, store, world, rows } = writerFixture();
+    const id = rows[0].neon_branch_id;
+    const branch = world.branches.get(id);
+    world.branches.delete(id);
+    world.branches.set("br-new", { ...branch, id: "br-new" });
+    world.endpoints.set("br-new", [{ ...world.endpoints.get(id)[0], branch_id: "br-new" }]);
+    assert.deepEqual(await recordPreviewApproval(input), { state: "refused", reason: "unauthorized" });
+    assert.equal(store.writes, 0);
+  });
 
   test("prepare without approval, then record only the exact human-reviewed output", async () => {
     const suite = setup();
