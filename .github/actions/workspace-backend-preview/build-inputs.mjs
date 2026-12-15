@@ -1,6 +1,8 @@
 // Inputs only. The isolated candidate runner gets no controller state,
 // provider credentials, registry destination or executable shell fragment.
-import { previewEnvironmentLabels } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { repositoryId } from "./target.mjs";
+import { previewEnvironmentLabels, previewEnvironmentResources, previewEnvironmentVersion } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
@@ -11,7 +13,10 @@ export function isolatedBuildInputs(desired, generation) {
   if (!canonical || typeof generation !== "string" || !decimalPattern.test(generation)) {
     throw new TypeError("Invalid preview build identity.");
   }
-  const { resources, version } = canonical;
+  return buildInputs(canonical.resources, canonical.version, generation);
+}
+
+function buildInputs(resources, version, generation) {
   const labels = {
     ...resources.labels,
     [previewEnvironmentLabels.commit]: version.head_sha,
@@ -28,4 +33,30 @@ export function isolatedBuildInputs(desired, generation) {
       "--tag", "workspace-backend-preview:artifact", "candidate",
     ],
   };
+}
+
+// The artifact name alone carries the public PR, SHA, attempt and generation.
+// Rebuild arguments locally so the job boundary never transports a command.
+export function readBuildHandoff(output) {
+  try {
+    if (typeof output !== "string" || output.length > 128) return undefined;
+    const match = /^workspace-preview-pr-([1-9][0-9]*)-([a-f0-9]{40})-1-([1-9][0-9]*)$/.exec(output);
+    if (!match || !decimalPattern.test(match[3])) return undefined;
+    const [, prNumber, headSha, generation] = match;
+    const resources = previewEnvironmentResources({ repositoryId, prNumber });
+    const version = previewEnvironmentVersion(resources.environment_id, headSha);
+    const inputs = buildInputs(resources, version, generation);
+    return inputs.artifact_name === output ? inputs : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function prepareBuildHandoff(inputs) {
+  try {
+    const canonical = readBuildHandoff(inputs.artifact_name);
+    return canonical && isDeepStrictEqual(inputs, canonical) ? canonical.artifact_name : undefined;
+  } catch {
+    return undefined;
+  }
 }

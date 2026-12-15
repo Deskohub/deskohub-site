@@ -1468,10 +1468,14 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(claims.map((claim) => claim.state), ["claimed", "claimed"]);
     const verify = (index) => controllers[index].beforeBuild(claims[index].receipt);
     for (const { reads } of runs) assert.deepEqual(reads, { leases: 2, approvals: 2 });
-    assert.equal((await verify(0)).state, "verified");
+    const handoff = (index) => ({
+      state: "verified", phase: "build",
+      output: `workspace-preview-pr-${index + 1}-${sha("a")}-1-${claims[index].receipt.generation}`,
+    });
+    assert.deepEqual(await Promise.all([verify(0), verify(1)]), [handoff(0), handoff(1)]);
     runs[0].lease.run_id = "9002";
-    assert.equal((await verify(0)).reason, "controller-unverified");
-    assert.equal((await verify(1)).state, "verified");
+    assert.deepEqual(await verify(0), { state: "refused", reason: "controller-unverified" });
+    assert.deepEqual(await verify(1), handoff(1));
     runs[0].lease.run_id = "501";
     suite.approvals.splice(1, 1);
     assert.equal((await verify(0)).state, "verified");
