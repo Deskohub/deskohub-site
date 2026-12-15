@@ -246,17 +246,17 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
       plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
   // Check direct runtime access before reading version metadata. Keep both
   // identities private so even a restored policy invalidates a stale plan.
-  let versionMetadata;
+  let databaseSecretIdentity;
   if (plan.action === "reuse") {
     const policyEtag = await readPreviewDatabaseAccess(sandbox);
     if (!policyEtag) return refuse("database-access-unverified");
     const version = await readPreviewDatabaseVersion({ ...sandbox, version: observation.servingDatabase.version });
     if (!version) return refuse("database-version-unverified");
-    versionMetadata = { ...version, policyEtag };
+    databaseSecretIdentity = { ...version, policyEtag };
   }
   if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return { ...observation, versionMetadata, approval, deploymentOrigin: current.deployment_origin };
+  return { ...observation, databaseSecretIdentity, approval, deploymentOrigin: current.deployment_origin };
 }

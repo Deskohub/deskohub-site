@@ -1837,7 +1837,7 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.equal(first.action, "reuse", first.reason);
       assert.equal(JSON.stringify(first).includes("synthetic-etag"), false);
       Object.assign(own.metadata, change);
-      first.versionMetadata = own.metadata;
+      first.databaseSecretIdentity = own.metadata;
       const [failed, prepared] = await Promise.all([
         own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
       ]);
@@ -1845,7 +1845,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         state: "refused", reason: change.state ? "database-version-unverified" : "rollout-changed",
       });
       assert.equal(prepared.state, "prepared");
-      assert.equal(Object.hasOwn(prepared, "versionMetadata"), false);
+      assert.equal(Object.hasOwn(prepared, "databaseSecretIdentity"), false);
       for (const { desired, versionReads } of runs) {
         const name = `projects/${desired.resources.project}/secrets/${desired.environment_id}-database/versions/4`;
         const read = ["GET", `https://secretmanager.googleapis.com/v1/${name}`];
