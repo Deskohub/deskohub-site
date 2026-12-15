@@ -20,13 +20,13 @@
 import {
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
+  previewSandboxProject as project,
+  sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { absent, accessTokenPattern, digestPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { branchIdPattern, deploymentPattern, shaPattern } from "./target.mjs";
 
-const project = "deskohub-workspace-sandbox";
-const projectNumber = "759037106024";
 const api = "https://run.googleapis.com/v2";
 
 /** The roles a preview environment runs, in the planner's order. */
@@ -177,11 +177,8 @@ const bindingsOf = (container, desired) => {
 
 const secretIdOf = (secret) => {
   if (!isString(secret)) return undefined;
-  const match = /^projects\/([a-z0-9-]+)\/secrets\/([A-Za-z0-9_-]+)$/.exec(secret);
-  if (match) {
-    return match[1] === project || match[1] === projectNumber ? match[2] : undefined;
-  }
-  return /^[A-Za-z0-9_-]+$/.test(secret) ? secret : undefined;
+  // Cloud Run also allows a short reference in the service's own project.
+  return /^[A-Za-z0-9_-]{1,255}$/.test(secret) ? secret : sandboxSecretIdFromName(secret);
 };
 
 /** Every secret a revision names must be the PR's own, at a pinned version. */

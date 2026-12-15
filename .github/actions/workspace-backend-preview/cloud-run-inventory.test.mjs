@@ -45,6 +45,17 @@ describe("observePreviewServices", () => {
     }
   });
 
+  test("accepts the PR database in either sandbox project spelling", async () => {
+    const desired = desiredFor(17, sha("a"));
+    for (const project of ["deskohub-workspace-sandbox", "759037106024"]) {
+      const world = sandbox();
+      const { revision } = world.put(desired, "api");
+      const database = revision.containers[0].env.find(({ name }) => name === "DATABASE_URL");
+      database.valueSource.secretKeyRef.secret = `projects/${project}/secrets/${desired.environment_id}-database`;
+      assert.equal((await observe(world, desired)).api.value.ready, true);
+    }
+  });
+
   test("sends only GETs that refuse redirects to the exact sandbox resources", async () => {
     const world = sandbox();
     const desired = desiredFor(17, sha("a"));
@@ -341,6 +352,9 @@ describe("observePreviewServices", () => {
         },
         "shared runtime account": ({ revision }) => {
           revision.serviceAccount = "workspace-preview-worker@deskohub-workspace-sandbox.iam.gserviceaccount.com";
+        },
+        "database in another project": ({ revision }) => {
+          env(revision, "DATABASE_URL").valueSource.secretKeyRef.secret = "projects/759037106025/secrets/wp-a272a6-17-database";
         },
         "pilot database secret": ({ revision }) => {
           env(revision, "DATABASE_URL").valueSource.secretKeyRef.secret = "workspace-backend-preview-database";

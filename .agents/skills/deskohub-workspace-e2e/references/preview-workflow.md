@@ -80,6 +80,10 @@ Each PR owns a disjoint set of sandbox resources named `wp-<repo>-<pr>-<suffix>`
 
 The offline queue declaration calls `declarePreviewEnvironmentAccounts` once for the PR. It keeps the runtime and invoker accounts in both publishing and draining modes. Queue grants depend on the declared queue and account outputs. A different publisher email, tasks invoker name or queue path stops resolution of the affected grant. The declaration creates no account keys or project grants.
 
+The offline `declarePreviewEnvironmentDatabase` declaration includes the accounts and queues. It adds a single empty Secret Manager container for `database` with user-managed replication in the sandbox region. Only the API and worker get direct accessor grants on it, including while draining. Resolve the complete secret name against the sandbox project ID or number and the exact PR secret ID. A bare ID is valid only for a Cloud Run reference within the checked project.
+
+Keep connection values out of Alchemy, state, logs and outputs. No version is created here. Before activation, a separate trusted step must verify the integration-owned Neon branch and endpoint, supply a pinned version for this PR and prove that the serving revision uses it. Verify deletion and access revocation separately.
+
 Before provisioning, verify the provider's sandbox project and state bucket separately. The stack and stage checks cannot verify those settings. Confirm ownership and account unique IDs before reusing or removing resources, since a recreated account can have the same email. Never infer effective access from these declarations.
 
 The version (`image_tag`, `revision_tag`) depends on the environment and head SHA only. Another PR at the same SHA gets its own image. The live head ref decides the branch lease, the Vercel Git branch and the integration-owned Neon branch `preview/<head ref>`. Repository automation never creates or deletes that Neon branch.

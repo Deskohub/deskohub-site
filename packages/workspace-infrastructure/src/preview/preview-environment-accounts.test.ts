@@ -10,6 +10,7 @@ import { evaluate } from "../stack-evaluation.test-utils";
 import {
   declarePreviewEnvironmentAccounts,
   type PreviewAccountRole,
+  previewAccountIds,
   previewAccountLogicalIds,
 } from "./preview-environment-accounts";
 
@@ -69,6 +70,27 @@ describe("per-PR preview environment service accounts", () => {
     expect<ReadonlyArray<string>>(
       Object.values(previewAccountLogicalIds)
     ).toEqual(logicalIds);
+  });
+
+  test("rejects contract drift before any accounts can be declared", async () => {
+    const env = scope(1878);
+    const emails = env.service_accounts;
+    const { api, ...others } = emails;
+    for (const service_accounts of [
+      others,
+      { ...emails, extra: api },
+      { ...others, replacement: api },
+      { ...emails, api: api.replace(env.project, "foreign-project") },
+      {
+        ...emails,
+        api: ["", `${env.project}.iam.gserviceaccount.com`].join("@"),
+      },
+    ]) {
+      const result = await Effect.runPromiseExit(
+        previewAccountIds({ ...env, service_accounts })
+      );
+      expect(Exit.isFailure(result)).toBe(true);
+    }
   });
 
   test("declares one account per role at the top level and nothing else", async () => {

@@ -5,6 +5,7 @@ import {
   previewEnvironmentResources,
   previewEnvironmentSecretId,
   previewEnvironmentVersion,
+  sandboxSecretIdFromName,
 } from "./preview-environment.mjs";
 import {
   manualPreviewRefusedServices,
@@ -166,4 +167,26 @@ describe("preview environment version and branch", () => {
       desiredPreviewEnvironment(request(1, sha("a"), "refs/heads/x"))
     ).toThrow();
   });
+});
+
+test("recognizes only complete Secret Manager names in the sandbox", () => {
+  const id = "wp-a272a6-17-database";
+  for (const project of ["deskohub-workspace-sandbox", "759037106024"]) {
+    expect(sandboxSecretIdFromName(`projects/${project}/secrets/${id}`)).toBe(
+      id
+    );
+  }
+  for (const name of [
+    undefined,
+    null,
+    123,
+    id,
+    `projects/759037106025/secrets/${id}`,
+    `projects/other/secrets/${id}`,
+    `projects/759037106024/secrets/${id}/versions/1`,
+    "projects/759037106024/secrets/",
+    `projects/759037106024/secrets/${"s".repeat(256)}`,
+    `projects/759037106024/secrets/${id}\n`,
+  ])
+    expect(sandboxSecretIdFromName(name)).toBeUndefined();
 });
