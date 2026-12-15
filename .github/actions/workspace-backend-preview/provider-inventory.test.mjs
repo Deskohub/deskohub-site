@@ -1,3 +1,4 @@
+import { publishPreviewBuild } from "./build-publication.mjs";
 import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { claimPreviewBuild, releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { digestOf, image, labelsFor, registry } from "./registry.test-utils.mjs";
@@ -1140,6 +1141,132 @@ describe("per-PR build ownership across sandbox reads", () => {
     return result.receipt;
   };
 
+  const publication = async (suite, pr = 1) => {
+    const { add, controller, publish } = suite;
+    const candidate = add(pr, sha("a"), null);
+    const receipt = await claimed(controller, candidate);
+    const original = controller(candidate);
+    const events = [];
+    const policy = {
+      name: "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-preview-environments",
+      format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true },
+    };
+    const archive = "/trusted/synthetic-" + pr + "/image.tar";
+    const archiveDigest = "d".repeat(64);
+    const options = {
+      ...original, receipt,
+      request: async (input, init) => {
+        if (new URL(input).hostname === "artifactregistry.googleapis.com") {
+          events.push("policy");
+          return Response.json(policy);
+        }
+        return original.request(input, init);
+      },
+      stageArtifact: async (identity) => {
+        events.push("stage");
+        assert.deepEqual(identity, { claim: receipt.claim, generation: receipt.generation });
+        return { archive, archiveDigest };
+      },
+      pushImage: async (inputs) => {
+        events.push("push");
+        assert.deepEqual(inputs, {
+          desired: candidate.requested.environment, archive, archiveDigest,
+          accessToken: original.sandboxAccessToken,
+        });
+        assert.notEqual(candidate.entry.generation, receipt.generation);
+        assert.equal(candidate.entry.record.owner.run_id, receipt.claim.run_id);
+        return publish(candidate);
+      },
+    };
+    return { options, candidate, events, policy };
+  };
+
+  test("publication requires both trusted adapters and refuses a failed download without leaking it", async () => {
+    const suite = setup();
+    const { options, events } = await publication(suite);
+    for (const missing of ["stageArtifact", "pushImage"]) {
+      assert.deepEqual(await publishPreviewBuild({ ...options, [missing]: undefined }),
+        { state: "refused", reason: "publisher-unconfigured" });
+    }
+    assert.deepEqual(events, []);
+    options.stageArtifact = () => { throw new Error("private provider response"); };
+    assert.deepEqual(await publishPreviewBuild(options), { state: "refused", reason: "artifact-unverified" });
+    assert.equal(suite.writes.length, 1);
+    assert.equal(events.includes("push"), false);
+  });
+
+  test("only one publisher can consume a receipt, independently of another PR at the same SHA", async () => {
+    const suite = setup();
+    const [first, second] = await Promise.all([publication(suite), publication(suite, 2)]);
+    const results = await Promise.all([first, first, second].map(({ options }) => publishPreviewBuild(options)));
+    assert.deepEqual(results.slice(0, 2).map((r) => r.state).sort(), ["published", "refused"]);
+    assert.equal(results[2].state, "published");
+    assert.notEqual(results.find((r) => r.state === "published").digest, results[2].digest);
+    for (const { candidate, events, options } of [first, second]) {
+      assert.equal(candidate.entry.record.owner, null);
+      assert.equal((await publishPreviewBuild(options)).state, "refused");
+      assert.equal(events.filter((e) => e === "push").length, 1);
+    }
+    assertNothingSensitive(results);
+  });
+
+  for (const change of ["policy", "bad archive", "lost approval", "moved head", "new generation", "image appeared"]) {
+    test("never pushes on " + change + " before or during staging", async () => {
+      const suite = setup();
+      const { options, candidate, events, policy } = await publication(suite);
+      if (change === "policy") policy.dockerConfig.immutableTags = false;
+      const stage = options.stageArtifact;
+      options.stageArtifact = async (identity) => {
+        const archive = await stage(identity);
+        if (change === "bad archive") archive.archiveDigest = "invalid";
+        if (change === "lost approval") suite.approvals.length = 0;
+        if (change === "moved head") suite.world.prs.get(1).head.sha = sha("b");
+        if (change === "new generation") candidate.entry.generation = "999";
+        if (change === "image appeared") suite.publish(candidate);
+        return archive;
+      };
+      const result = await publishPreviewBuild(options);
+      assert.equal(result.state, "refused");
+      assert.equal(events.includes("stage"), change !== "policy");
+      assert.equal(events.includes("push"), false);
+      assert.equal(suite.writes.length, 1);
+      assertNothingSensitive(result);
+    });
+  }
+
+  for (const change of ["lost reservation", "lost lease", "lost push", "wrong digest", "mutable after push"]) {
+    test("keeps the record owned without retry on " + change, async () => {
+      const suite = setup();
+      const { options, candidate, events, policy } = await publication(suite);
+      const request = options.request;
+      const push = options.pushImage;
+      options.request = async (input, init) => {
+        const response = await request(input, init);
+        if (new URL(input).hostname === "storage.googleapis.com" && init.method === "POST") {
+          if (change === "lost reservation") throw new Error("private provider response");
+        }
+        return response;
+      };
+      const readLease = options.readLease;
+      options.readLease = () => change === "lost lease" && suite.writes.length > 1 ? undefined : readLease();
+      options.pushImage = async (inputs) => {
+        const digest = await push(inputs);
+        if (change === "lost push") throw new Error("private provider response");
+        if (change === "mutable after push") policy.dockerConfig.immutableTags = false;
+        return change === "wrong digest" ? "sha256:" + "f".repeat(64) : digest;
+      };
+      const result = await publishPreviewBuild(options);
+      assert.equal(result.state, "refused");
+      assert.doesNotMatch(JSON.stringify(result), /private provider response|generation/);
+      assert.equal((await publishPreviewBuild(options)).state, "refused");
+      assert.equal(events.filter((e) => e === "push").length,
+        ["lost reservation", "lost lease"].includes(change) ? 0 : 1);
+      assert.equal(suite.writes.length, 2);
+      assert.equal(candidate.entry.record.owner.run_id, options.receipt.claim.run_id);
+      assert.notEqual(candidate.entry.generation, options.receipt.generation);
+    });
+  }
+
   for (const phase of phases) {
     test("a " + phase + " checkpoint verifies the run's own claim without writing", async () => {
       const { add, controller, writes } = setup();
@@ -1294,11 +1421,11 @@ describe("per-PR build ownership across sandbox reads", () => {
     const receipt = await claimed(controller, candidate);
     const options = { ...controller(candidate), receipt };
     const request = options.request;
-    let registryReads = 0;
+    let recordReads = 0;
     options.request = async (input, init) => {
       const url = new URL(input);
       // The inventory's second record read is the last before the controller's own.
-      if (url.host === "storage.googleapis.com" && url.searchParams.get("alt") === "media" && ++registryReads === 3) {
+      if (url.host === "storage.googleapis.com" && url.searchParams.get("alt") === "media" && ++recordReads === 3) {
         const response = await request(input, init);
         candidate.entry.generation = String(Number(candidate.entry.generation) + 1);
         return response;

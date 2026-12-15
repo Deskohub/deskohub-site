@@ -1,11 +1,13 @@
-// Conditional claim and release of one PR's Workspace preview build record.
+// Conditional transitions for one PR's Workspace preview build record.
 //
 // `transitionBuildRecord` moves the record that `readBuildRecord` reads
-// between exactly two states, and only from the generation the caller
+// between idle and owned, and only from the generation the caller
 // verified:
 //
 // - `claim`: the idle record (`owner: null`) at `generation` becomes owned
 //   by `claim`;
+// - `publish`: keep the same owner but consume the claimed generation so
+//   competing publishers with that receipt cannot both proceed;
 // - `release`: the record owned by exactly `claim` at `generation` becomes
 //   idle again.
 //
@@ -23,7 +25,7 @@
 // 5. read the record again and require the generation the upload returned
 //    with exactly the written content.
 //
-// Resolves to `{ state: "claimed" | "released", generation }` with the new
+// Resolves to `{ state: "claimed" | "publishing" | "released", generation }` with the new
 // generation only after step 5, otherwise to `{ state: "refused", reason }`
 // with a fixed reason. A lost, failed or unexpected write response is
 // `write-unconfirmed`: the record may or may not have changed, so nothing is
@@ -56,7 +58,7 @@ const claimKeys = [
   "head_sha",
 ];
 
-const completed = { claim: "claimed", release: "released" };
+const completed = { claim: "claimed", publish: "publishing", release: "released" };
 
 const refused = (reason) => ({ state: "refused", reason });
 
@@ -130,9 +132,9 @@ const upload = async (request, accessToken, scope, generation, record) => {
 };
 
 /**
- * Claims or releases one PR's build record with a conditional write.
+ * Updates one PR's build record with a conditional write.
  * @param {{
- *   operation: "claim" | "release",
+ *   operation: "claim" | "publish" | "release",
  *   desired: unknown,
  *   accessToken: unknown,
  *   workflowId: unknown,
@@ -142,7 +144,7 @@ const upload = async (request, accessToken, scope, generation, record) => {
  *   authorize: () => boolean | Promise<boolean>,
  * }} input
  * @returns {Promise<
- *   | { state: "claimed" | "released", generation: string }
+ *   | { state: "claimed" | "publishing" | "released", generation: string }
  *   | { state: "refused", reason: string }>}
  */
 export const transitionBuildRecord = async ({
@@ -155,7 +157,7 @@ export const transitionBuildRecord = async ({
   generation,
   authorize,
 }) => {
-  if (operation !== "claim" && operation !== "release") return refused("invalid-operation");
+  if (operation !== "claim" && operation !== "publish" && operation !== "release") return refused("invalid-operation");
   if (typeof request !== "function" || typeof authorize !== "function") return refused("invalid-input");
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return refused("invalid-input");
   if (typeof workflowId !== "string" || !decimalPattern.test(workflowId)) return refused("invalid-input");
@@ -184,7 +186,7 @@ export const transitionBuildRecord = async ({
 
   let written;
   try {
-    written = await upload(request, accessToken, scope, generation, recordFor(owner, operation === "claim"));
+    written = await upload(request, accessToken, scope, generation, recordFor(owner, operation !== "release"));
   } catch (error) {
     return refused(error?.reason === "write-conflict" ? "write-conflict" : "write-unconfirmed");
   }
@@ -195,7 +197,7 @@ export const transitionBuildRecord = async ({
   if (
     !after ||
     after.generation !== written ||
-    !isDeepStrictEqual(after.claim, operation === "claim" ? owner : null)
+    !isDeepStrictEqual(after.claim, operation === "release" ? null : owner)
   ) {
     return refused("write-unconfirmed");
   }

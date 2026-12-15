@@ -1,0 +1,76 @@
+// Protected main only. Both adapters are supplied by the controller. No
+// workflow, CLI, automatic retry or recovery path consumes these inputs.
+import { isAbsolute } from "node:path";
+import { releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
+import { transitionBuildRecord } from "./build-record-write.mjs";
+import { digestPattern } from "./inventory-evidence.mjs";
+import { canonicalDesired } from "./inventory-scope.mjs";
+import { verifyPreviewRegistry } from "./registry-policy.mjs";
+
+const refuse = (reason) => ({ state: "refused", reason });
+
+async function publish(options) {
+  const { stageArtifact, pushImage, request, workflowId, sandboxAccessToken: accessToken } = options;
+  if (typeof stageArtifact !== "function" || typeof pushImage !== "function") {
+    return refuse("publisher-unconfigured");
+  }
+  // Pin controller data before awaiting any reader. Never accept a destination,
+  // receipt or publication digest from the candidate's artifact.
+  const context = {
+    ...structuredClone({
+      env: options.env, requested: options.requested, credentials: options.credentials,
+      receipt: options.receipt,
+    }),
+    request, workflowId, sandboxAccessToken: accessToken,
+    readLease: options.readLease, readPr: options.readPr, readApprovals: options.readApprovals,
+    phase: "publish",
+  };
+  const desired = canonicalDesired(context.requested?.environment);
+  const registryReady = () => verifyPreviewRegistry({ desired, accessToken, request });
+  const check = () => verifyPreviewBuildCheckpoint(context);
+  const initial = await check();
+  if (initial.state !== "verified") return initial;
+  if (!(await registryReady())) return refuse("registry-unverified");
+
+  const { receipt } = context;
+  const { claim, generation } = receipt;
+  let staged;
+  try {
+    staged = await stageArtifact({ claim: structuredClone(claim), generation });
+  } catch {
+    return refuse("artifact-unverified");
+  }
+  const { archive, archiveDigest } = staged ?? {};
+  if (typeof archive !== "string" || !isAbsolute(archive) ||
+      typeof archiveDigest !== "string" || !digestPattern.test("sha256:" + archiveDigest)) {
+    return refuse("artifact-unverified");
+  }
+
+  // Consume the original receipt once, even if a publisher subsequently
+  // loses its response. Never expose the replacement generation on failure.
+  const reservation = await transitionBuildRecord({
+    operation: "publish", desired, accessToken, workflowId, request, claim, generation,
+    authorize: async () => (await check()).state === "verified" && await registryReady(),
+  });
+  if (reservation.state !== "publishing") return reservation;
+  context.receipt = { ...receipt, generation: reservation.generation };
+  const final = await check();
+  if (final.state !== "verified") return final;
+  if (!(await registryReady())) return refuse("registry-unverified");
+
+  let publishedDigest;
+  try {
+    publishedDigest = await pushImage({ desired, archive, archiveDigest, accessToken });
+  } catch {
+    return refuse("publication-unconfirmed");
+  }
+  if (typeof publishedDigest !== "string" || !digestPattern.test(publishedDigest)) {
+    return refuse("publication-unconfirmed");
+  }
+  if (!(await registryReady())) return refuse("registry-unverified");
+  const release = await releasePreviewBuild({ ...context, publishedDigest });
+  return release.state === "released" ? { state: "published", digest: publishedDigest } : release;
+}
+
+export const publishPreviewBuild = (options) =>
+  publish(options).catch(() => refuse("publication-unconfirmed"));
