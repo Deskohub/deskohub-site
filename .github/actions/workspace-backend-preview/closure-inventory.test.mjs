@@ -5,7 +5,7 @@ import { buildRecordKey, buildRecordSchema } from "./build-record.mjs";
 import { observePreviewClosure } from "./closure-inventory.mjs";
 import { previewQueueTopics } from "./queue-inventory.mjs";
 import { accessToken, bucket, desiredFor, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
-import { ownerId } from "./target.mjs";
+import { ownerId, teamId, projectId } from "./target.mjs";
 
 const project = "stub-project";
 const workflowId = "12345";
@@ -54,6 +54,24 @@ const fixture = () => {
     const url = new URL(input);
     const path = decodeURIComponent(url.pathname);
     calls.push([url.hostname, path, init.method ?? "GET"]);
+    if (url.hostname === "api.vercel.com") {
+      world.duringScan?.("deployments");
+      const reply = world.vercel?.(url, init);
+      if (reply) return reply;
+      if (path === "/v2/oauth/access_token") {
+        return Response.json({ token_type: "Bearer", access_token: "stub-vercel" });
+      }
+      if (path === "/v9/projects/" + projectId) {
+        return Response.json({ id: projectId, accountId: teamId, ssoProtection: { deploymentType: "preview" } });
+      }
+      if (path === "/v7/deployments") {
+        return Response.json({ deployments: [], pagination: { count: 0, next: null, prev: null } });
+      }
+      if (path.startsWith("/v13/deployments/")) {
+        return Response.json({ error: { code: "not_found", message: "Deployment not found" } }, { status: 404 });
+      }
+      throw new Error("unexpected Vercel read");
+    }
     if (url.hostname === "api.github.com") {
       if (path.endsWith("/pulls")) return Response.json([]);
       return Response.json(pulls.get(path.split("/").at(-1)));
@@ -91,6 +109,9 @@ const fixture = () => {
   };
   const observe = ({ desired }, options = {}) => observePreviewClosure({
     desired, request, githubToken: "fake-github", neonAccessToken: "fake-neon",
+    vercelCredentials: {
+      VERCEL_CLIENT_ID: "stub-id", VERCEL_CLIENT_SECRET: "stub-secret", VERCEL_INSTALLATION_ID: "stub-installation",
+    },
     sandboxAccessToken: accessToken, neonProjectId: project, workflowId, ...options,
   });
   return { world, records, branches, calls, add, observe, metadata };
@@ -115,7 +136,7 @@ test("a merge waits for integration cleanup while another closed PR still drains
   world.tasks.clear();
   assert.equal((await observe(second)).reason, "sandbox-resources-remain");
   assert.ok(calls.every(([, path, method]) =>
-    method === "GET" || (method === "POST" && path.endsWith(":getIamPolicy"))
+    method === "GET" || (method === "POST" && (path.endsWith(":getIamPolicy") || path === "/v2/oauth/access_token"))
   ));
 });
 
@@ -256,7 +277,7 @@ test("a remaining revision blocks a clean scan independently of its service", as
   const result = await observe(pr);
   assert.equal(result.reason, "sandbox-resources-remain");
   assert.deepEqual(result.residue, {
-    projectGrants: "absent", imageTags: "absent",
+    projectGrants: "absent", imageTags: "absent", deployments: "absent",
     services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
   });
   metadata.revisions.length = 0;
@@ -352,3 +373,114 @@ for (const key of ["bindings", "version"]) {
     assert.equal(result.residue.projectGrants, "unknown");
   });
 }
+
+const closedSite = () => {
+  const suite = fixture();
+  const pr = suite.add(17, true);
+  suite.branches.clear();
+  suite.world.queues.clear();
+  suite.world.objects.clear();
+  const site = {
+    id: pr.row.vercel_deployment_id, projectId, ownerId: teamId, target: null,
+    gitSource: { type: "github", repoId: repositoryId, ref: pr.row.head_ref, sha: pr.row.head_sha, prId: 17 },
+  };
+  return { ...suite, pr, site };
+};
+
+test("closed preview needs installation credentials but missing credentials never suppress a drain alert", async () => {
+  const { calls, observe, pr, world } = closedSite();
+  const options = { vercelCredentials: { VERCEL_TOKEN: "static" } };
+  assert.equal((await observe(pr, options)).reason, "deployments-unverified");
+  assert.ok(!calls.some(([host]) => host === "api.vercel.com"));
+  world.deploy(pr.desired);
+  world.tasks.set(pr.queue, { nextPageToken: "work" });
+  assert.equal((await observe(pr, options)).state, "alert");
+});
+
+test("only the approved deployment is checked, with the minted token, between project checks", async () => {
+  const { world, observe, pr, site } = closedSite();
+  const reads = [];
+  world.vercel = (url, init) => {
+    reads.push([url, init]);
+  };
+  assert.equal((await observe(pr)).state, "observed");
+  assert.equal(reads.length, 5);
+  assert.equal(reads[0][0].pathname, "/v2/oauth/access_token");
+  assert.equal(reads[0][1].method, "POST");
+  assert.equal(reads[1][0].pathname, "/v9/projects/" + projectId);
+  assert.equal(reads.at(-1)[0].pathname, "/v9/projects/" + projectId);
+  assert.ok(reads.some(([url]) => url.pathname === "/v13/deployments/" + site.id));
+  for (const [url, init] of reads.slice(1)) {
+    assert.equal(url.searchParams.get("teamId"), teamId);
+    assert.equal(init.redirect, "error");
+    assert.equal(init.method ?? "GET", "GET");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer stub-vercel");
+  }
+});
+
+test("access loss and ambiguous deployment replies never prove absence", async () => {
+  const { world, observe, pr, site } = closedSite();
+  for (const reply of [
+    () => new Response(null, { status: 404 }),
+    () => Response.json({ error: { code: "not_found", message: "Project not found" } }, { status: 404 }),
+    () => Response.json({ error: { code: "forbidden", message: "Deployment not found" } }, { status: 404 }),
+    () => new Response(null, { status: 403 }),
+    () => Response.json(site),
+    () => Response.json({ ...site, projectId: "foreign" }),
+    () => new Response("x".repeat(2 * 1024 * 1024 + 1)),
+    () => { throw new Error("stub-vercel"); },
+  ]) {
+    world.vercel = (url) => url.pathname.startsWith("/v13/") ? reply() : undefined;
+    const result = await observe(pr);
+    assert.equal(result.reason, "deployments-unverified");
+    assert.equal(result.residue.deployments, "unknown");
+    assert.ok(!JSON.stringify(result).includes("stub-vercel"));
+  }
+  for (const changedRead of [1, 2]) {
+    let count = 0;
+    world.vercel = (url) => {
+      if (url.pathname.startsWith("/v9/") && ++count === changedRead) {
+        return Response.json({ id: projectId, accountId: teamId, ssoProtection: null });
+      }
+    };
+    assert.equal((await observe(pr)).reason, "deployments-unverified");
+    assert.equal(count, changedRead);
+  }
+});
+
+test("historical and current Vercel deployments block only their own closed PR", async () => {
+  const { world, branches, observe, pr, site, add } = closedSite();
+  const other = add(18);
+  branches.clear();
+  world.queues.clear();
+  world.objects.clear();
+  const remaining = {
+    uid: "dpl_older", projectId, target: null, state: "CANCELED",
+    meta: { githubCommitRef: pr.row.head_ref, githubRepoId: String(repositoryId), githubCommitSha: sha("b") },
+  };
+  let direct;
+  world.vercel = (url) => {
+    if (url.pathname === "/v7/deployments" && url.searchParams.get("branch") === pr.row.head_ref) {
+      return Response.json({ deployments: [remaining], pagination: { count: 1, next: null, prev: null } });
+    }
+    if (url.pathname === "/v13/deployments/" + site.id && direct) return Response.json(direct);
+  };
+  const [old, clean] = await Promise.all([observe(pr), observe(other)]);
+  assert.equal(old.reason, "deployments-remain");
+  assert.equal(old.residue.deployments, "present");
+  assert.equal(clean.state, "observed");
+  assert.equal(clean.residue.deployments, "absent");
+  assert.ok(!JSON.stringify(old).includes(remaining.uid));
+  direct = site;
+  remaining.uid = site.id;
+  remaining.meta.githubCommitSha = pr.row.head_sha;
+  assert.equal((await observe(pr)).reason, "deployments-remain");
+  for (const change of [
+    { ownerId: "another" }, { projectId: "another" }, { id: "dpl_other" }, { target: "production" },
+    { gitSource: { ...site.gitSource, prId: 18 } }, { gitSource: { ...site.gitSource, ref: other.row.head_ref } },
+    { gitSource: { ...site.gitSource, sha: sha("b") } }, { gitSource: { ...site.gitSource, repoId: 2 } },
+  ]) {
+    direct = { ...site, ...change };
+    assert.equal((await observe(pr)).reason, "deployments-unverified");
+  }
+});

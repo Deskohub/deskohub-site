@@ -9,8 +9,8 @@ export const repositoryId = 1015951989;
 export const ownerId = 361691508;
 const main = "refs/heads/main";
 const workflowPath = ".github/workflows/workspace-backend-preview.yml";
-const teamId = "team_MgMQ4MEWijWnYa1R48C2JU5e";
-const projectId = "prj_7FliQBcbBiBwGaO2JLrigicnXCRd";
+export const teamId = "team_MgMQ4MEWijWnYa1R48C2JU5e";
+export const projectId = "prj_7FliQBcbBiBwGaO2JLrigicnXCRd";
 export const deploymentEnvironment = "Preview – deskohub-workspace-site";
 const approvalEnvironment = "workspace-backend-preview";
 export const approvalCommentPattern = /^workspace-preview-v1 sha256:[0-9a-f]{64}$/;
@@ -324,7 +324,7 @@ function vercel(path, token, request) {
   });
 }
 
-async function mintVercelToken(env, request) {
+export async function mintVercelToken(env, request) {
   const { VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET, VERCEL_INSTALLATION_ID } = env;
   const credentials = Buffer.from(
     `${VERCEL_CLIENT_ID}:${VERCEL_CLIENT_SECRET}`,
@@ -361,6 +361,21 @@ async function mintVercelToken(env, request) {
   return token.access_token;
 }
 
+export const protectedWorkspaceProject = (project) =>
+  project?.id === projectId && project.accountId === teamId &&
+  protectionScopes.has(project.ssoProtection?.deploymentType);
+
+export const readWorkspaceProject = (token, request) =>
+  vercel(`/v9/projects/${projectId}`, token, request);
+
+const lookupDeployment = (lookup, token, request) =>
+  vercel(`/v13/deployments/${lookup}?withGitRepoInfo=true`, token, request);
+
+export const readWorkspaceDeployment = (id, token, request) => {
+  requireCondition(typeof id === "string" && deploymentPattern.test(id), "Invalid deployment ID.");
+  return lookupDeployment(id, token, request);
+};
+
 export async function verifyVercel(target, env, request = fetch) {
   requireCondition(
     env.GH_TOKEN?.trim() &&
@@ -385,12 +400,8 @@ export async function verifyVercel(target, env, request = fetch) {
   const deploymentLookup = target.deploymentId ?? expectedOrigin.hostname;
   const token = await mintVercelToken(env, request);
   const [deployment, project] = await Promise.all([
-    vercel(
-      `/v13/deployments/${deploymentLookup}?withGitRepoInfo=true`,
-      token,
-      request,
-    ).then((response) => readJson(response, "Vercel")),
-    vercel(`/v9/projects/${projectId}`, token, request).then(
+    lookupDeployment(deploymentLookup, token, request).then((response) => readJson(response, "Vercel")),
+    readWorkspaceProject(token, request).then(
       (response) => readJson(response, "Vercel"),
     ),
   ]);
@@ -414,9 +425,7 @@ export async function verifyVercel(target, env, request = fetch) {
     "Vercel did not return the exact READY Git preview deployment.",
   );
   requireCondition(
-    project.id === projectId &&
-      project.accountId === teamId &&
-      protectionScopes.has(project.ssoProtection?.deploymentType),
+    protectedWorkspaceProject(project),
     "Vercel Authentication must protect Workspace previews.",
   );
 
