@@ -4,6 +4,7 @@ import {
   previewEnvironmentState,
   previewQueueEnqueuers,
   previewQueueRetryConfigs,
+  previewQueueTopics,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
 import { isOutput, upstream } from "alchemy/Output";
@@ -12,7 +13,6 @@ import { evaluate } from "../stack-evaluation.test-utils";
 import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
-  previewQueueTopicList,
 } from "./preview-environment-queues";
 
 const repositoryId = 1015951989;
@@ -81,10 +81,10 @@ describe("per-PR preview environment queues", () => {
   test("names each queue canonically, in an explicit location, with its topic's retry", async () => {
     const env = scope(1878);
     const { resources } = await declare(1878, "publishing");
-    expect<ReadonlyArray<string>>(previewQueueTopicList).toEqual(
+    expect<ReadonlyArray<string>>(previewQueueTopics).toEqual(
       Object.keys(queueIdsByTopic)
     );
-    for (const topic of previewQueueTopicList) {
+    for (const topic of previewQueueTopics) {
       const queue = resources[queueIdsByTopic[topic]];
       expect(queue?.Type).toBe("GCP.CloudTasks.Queue");
       expect(queue?.Props).toEqual({
@@ -102,7 +102,7 @@ describe("per-PR preview environment queues", () => {
       ([, entry]) => entry.Props.role === "roles/cloudtasks.enqueuer"
     );
     expect(enqueuers.map(([id]) => id).sort()).toEqual([...enqueuerIds].sort());
-    for (const topic of previewQueueTopicList) {
+    for (const topic of previewQueueTopics) {
       const queueId = queueIdsByTopic[topic];
       const grants = enqueuers.filter(([, entry]) =>
         Object.keys(upstream(entry.Props.name)).includes(queueId)
@@ -225,9 +225,16 @@ describe("per-PR preview environment queues", () => {
 
   test("refuses a PR number the environment cannot be named for", async () => {
     for (const prNumber of [0, -1, 1.5, 1_000_000_000]) {
-      const { exit, resources } = await declare(prNumber, "publishing", "x");
-      expect(exit._tag).toBe("Failure");
-      expect(resources).toEqual({});
+      // A fallback to PR 1 would pass both stack and stage checks.
+      for (const mode of ["publishing", "draining"] as const) {
+        const { exit, resources } = await declare(
+          prNumber,
+          mode,
+          scope(1).environment_id
+        );
+        expect(exit._tag).toBe("Failure");
+        expect(resources).toEqual({});
+      }
     }
   });
 });

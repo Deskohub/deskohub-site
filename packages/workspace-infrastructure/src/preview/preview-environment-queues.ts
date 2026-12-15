@@ -11,13 +11,14 @@
 import { Queue } from "@alchemy.run/gcp/CloudTasks";
 import * as IAM from "@alchemy.run/gcp/IAM";
 import {
-  previewEnvironmentQueueTopics,
+  previewCloudTasksAgent,
+  type previewEnvironmentQueueTopics,
   previewEnvironmentResources,
   previewQueueEnqueuers,
   previewQueueLogicalIds,
   previewQueueRetryConfigs,
+  previewQueueTopics,
   previewSandboxProject,
-  previewSandboxProjectNumber,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
 import { Stack } from "alchemy/Stack";
@@ -34,13 +35,6 @@ export type PreviewQueueTopic = keyof typeof previewEnvironmentQueueTopics;
  * delivering queued work. Publisher shutdown requires separate proof.
  */
 export type PreviewQueueMode = "publishing" | "draining";
-
-const isTopic = (topic: string): topic is PreviewQueueTopic =>
-  Object.hasOwn(previewEnvironmentQueueTopics, topic);
-
-export const previewQueueTopicList = Object.keys(
-  previewEnvironmentQueueTopics
-).filter(isTopic);
 
 const publisherIds = { api: "Api", worker: "Worker" } as const;
 
@@ -83,8 +77,6 @@ const previewQueueEnqueuerLogicalId = (
   enqueuer: PreviewQueuePublisher
 ) => `${logicalId}Enqueuer${publisherIds[enqueuer]}`;
 
-const cloudTasksServiceAgent = `serviceAccount:service-${previewSandboxProjectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`;
-
 /**
  * Declares one PR's queues, at the top level of the per-PR stack. The stage
  * must be exactly that PR's environment ID, so one PR's state never records
@@ -123,7 +115,7 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
     `serviceAccount:${resources.service_accounts[account]}`;
   const invoker = `projects/${previewSandboxProject}/serviceAccounts/${resources.service_accounts["tasks-invoker"]}`;
 
-  const topics = yield* Effect.forEach(previewQueueTopicList, topicContract);
+  const topics = yield* Effect.forEach(previewQueueTopics, topicContract);
   // Every topic's enqueuers may act as the tasks invoker: api and worker.
   const publishers = [...new Set(topics.flatMap((t) => t.enqueuers))];
 
@@ -141,7 +133,7 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
     kind: "iam.serviceAccount",
     name: invoker,
     role: "roles/iam.serviceAccountTokenCreator",
-    member: cloudTasksServiceAgent,
+    member: previewCloudTasksAgent,
   });
   for (const publisher of publishers) {
     yield* IAM.Member(previewQueueInvokerGrantLogicalIds.actAs[publisher], {

@@ -37,7 +37,8 @@
 // state row it pinned, so a caller can tie a later policy write to exactly
 // what it observed.
 import {
-  previewEnvironmentQueueTopics,
+  previewQueueTopics,
+  previewCloudTasksAgent,
   previewQueueLogicalIds,
   previewQueueEnqueuers,
   previewQueueRetryConfigs,
@@ -47,18 +48,12 @@ import { parseJson, readBounded, absent, accessTokenPattern, fail, isObject, isS
 import { canonicalDesired } from "./inventory-scope.mjs";
 
 const project = "deskohub-workspace-sandbox";
-const projectNumber = "759037106024";
 const region = "europe-west1";
 const storageApi = "https://storage.googleapis.com/storage/v1";
 const tasksApi = "https://cloudtasks.googleapis.com/v2";
 const iamApi = "https://iam.googleapis.com/v1";
 const maxBodyBytes = 1024 * 1024;
 const requestTimeoutMs = 15_000;
-
-/** The canonical topics, in the order the desired environment lists them. */
-export const previewQueueTopics = Object.keys(previewEnvironmentQueueTopics);
-
-export { previewQueueLogicalIds, previewQueueEnqueuers };
 
 /** The state object that holds one topic's queue row. */
 export const previewQueueStateKey = (environmentId, topic) =>
@@ -67,7 +62,6 @@ export const previewQueueStateKey = (environmentId, topic) =>
 const leaseKey = (environmentId) =>
   `${previewEnvironmentState.stack}/${environmentId}/__lease__.json`;
 
-const cloudTasksAgent = `serviceAccount:service-${projectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`;
 const publicMembers = new Set(["allUsers", "allAuthenticatedUsers"]);
 const generationPattern = /^[1-9][0-9]{0,19}$/;
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
@@ -274,7 +268,7 @@ const checkInvokerPolicy = (policy, topic, desired) => {
   const required = new Set(
     previewQueueEnqueuers[topic].map((account) => accountMember(desired, account))
   );
-  const agent = new Set([cloudTasksAgent]);
+  const agent = new Set([previewCloudTasksAgent]);
   checkPolicy(
     policy,
     {

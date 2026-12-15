@@ -55,6 +55,11 @@ export const previewEnvironmentQueueTopics = {
   "workspace-reservation-hold-cleanup": "reservation-hold-cleanup",
 };
 
+/** @type {ReadonlyArray<keyof typeof previewEnvironmentQueueTopics>} */
+export const previewQueueTopics = Object.freeze(Object.keys(previewEnvironmentQueueTopics));
+
+export const previewCloudTasksAgent = `serviceAccount:service-${projectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`;
+
 const pascal = (suffix) =>
   suffix
     .split("-")

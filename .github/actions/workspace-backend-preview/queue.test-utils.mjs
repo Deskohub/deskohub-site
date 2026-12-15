@@ -1,10 +1,5 @@
-import { desiredPreviewEnvironment, previewQueueRetryConfigs } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import {
-  previewQueueEnqueuers,
-  previewQueueLogicalIds,
-  previewQueueStateKey,
-  previewQueueTopics,
-} from "./queue-inventory.mjs";
+import { desiredPreviewEnvironment, previewQueueRetryConfigs, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewQueueStateKey } from "./queue-inventory.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;

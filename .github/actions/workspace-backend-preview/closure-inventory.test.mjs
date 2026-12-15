@@ -1,3 +1,4 @@
+import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { inspectClosedPreview, inspectPreviewDrain, planQueueGrantRemoval } from "./closure-controller.mjs";
 import assert from "node:assert/strict";
@@ -5,7 +6,7 @@ import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
 import { buildRecordKey, buildRecordSchema } from "./build-record.mjs";
 import { observePreviewClosure, verifiedDrainSample } from "./closure-inventory.mjs";
-import { previewQueueTopics, previewQueueStateKey } from "./queue-inventory.mjs";
+import { previewQueueStateKey } from "./queue-inventory.mjs";
 import { accessToken, bucket, desiredFor, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
 import { ownerId, teamId, projectId } from "./target.mjs";
 

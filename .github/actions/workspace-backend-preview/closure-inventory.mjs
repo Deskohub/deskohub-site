@@ -1,5 +1,6 @@
 // A diagnostic for a protected controller. No result authorizes a deletion
 // or proves that publishers have stopped or that teardown is complete.
+import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
@@ -13,7 +14,7 @@ import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs"
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
-import { observeDrainQueues, observeQueueGrantTargets, previewQueueTopics } from "./queue-inventory.mjs";
+import { observeDrainQueues, observeQueueGrantTargets } from "./queue-inventory.mjs";
 import { canonicalRef, projectIdPattern } from "./target.mjs";
 
 const open = {

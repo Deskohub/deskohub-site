@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import {
   observeDrainQueues,
   observePreviewQueues,
   observeQueueGrantTargets,
-  previewQueueEnqueuers,
-  previewQueueLogicalIds,
   previewQueueStateKey,
-  previewQueueTopics,
 } from "./queue-inventory.mjs";
 
 import {
