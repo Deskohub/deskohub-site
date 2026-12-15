@@ -1,9 +1,10 @@
 // The protected workflow owns these dependencies. Only the upload identifiers
 // cross back from the isolated runner. No workflow instantiates this yet.
+import { isDeepStrictEqual } from "node:util";
 import { readPreviewApprovals } from "./approval-record.mjs";
 import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
-import { claimPreviewBuild, planRollout, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
+import { claimPreviewBuild, planPreviewBuildRollout, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
 
@@ -24,8 +25,26 @@ export function createPreviewBuildController({
     readLease,
     readApprovals: () => readPreviewApprovals({ accessToken: approvalAccessToken, request }),
   };
+  // Only a plan issued by this controller can be compared. Keep the original
+  // private so changing the caller's copy cannot change the comparison.
+  const snapshots = new WeakMap();
+  const observeRollout = () => planPreviewBuildRollout(context, neonProjectId)
+    .catch(() => refuse("rollout-unverified"));
   return {
-    planRollout: () => planRollout(context, neonProjectId).catch(() => refuse("rollout-unverified")),
+    async planRollout() {
+      const plan = await observeRollout();
+      if (plan.state === "planned") snapshots.set(plan, structuredClone(plan));
+      return plan;
+    },
+    async recheckRollout(plan) {
+      const expected = snapshots.get(plan);
+      if (!expected) return refuse("rollout-unverified");
+      snapshots.delete(plan);
+      const current = await observeRollout();
+      if (current.state !== "planned") return current;
+      // Return only fresh evidence. A caller must discard the earlier object.
+      return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
+    },
     claim: () => claimPreviewBuild(context),
     async beforeBuild(receipt) {
       const checkpoint = await verifyPreviewBuildCheckpoint({ ...context, phase: "build", receipt });
@@ -33,7 +52,7 @@ export function createPreviewBuildController({
       const output = prepareBuildHandoff(checkpoint.inputs);
       return output
         ? { state: "verified", phase: "build", output }
-        : { state: "refused", reason: "build-inputs-invalid" };
+        : refuse("build-inputs-invalid");
     },
     publish: (receipt, upload) => publishUploadedImage({ ...context, receipt, upload, crane }),
   };
