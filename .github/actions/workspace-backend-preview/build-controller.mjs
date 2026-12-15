@@ -12,7 +12,7 @@ import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
 import { verifyPreviewRegistry } from "./registry-policy.mjs";
-import { planPreviewRollout } from "./rollout-plan.mjs";
+import { observePreviewRollout } from "./rollout-plan.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
 
 // readPr returns a raw GitHub PR synchronously, like the request resolver's
@@ -231,8 +231,9 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const inventory = previewProviderInventory({
     approvals, credentials, sandboxAccessToken: accessToken, buildWorkflowId: workflowId, request,
   });
-  const plan = await planPreviewRollout({ requested, live: initial, inventory });
-  if (plan.state !== "planned") return plan;
+  const observation = await observePreviewRollout({ requested, live: initial, inventory });
+  if (observation.state !== "planned") return observation;
+  const { rollout: plan } = observation;
 
   // The exact approved deployment can still exist after a newer deployment
   // supersedes it. Rediscover the current binding before returning a plan.
@@ -245,5 +246,5 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return { state: "planned", rollout: plan, approval, deploymentOrigin: current.deployment_origin };
+  return { ...observation, approval, deploymentOrigin: current.deployment_origin };
 }

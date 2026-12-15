@@ -24,7 +24,8 @@ const action = (file: string) =>
       import.meta.url
     ).href
   );
-const { planPreviewRollout } = await action("rollout-plan");
+const { planPreviewRollout, observePreviewRollout } =
+  await action("rollout-plan");
 const {
   input: planInput,
   inventoryOf,
@@ -382,34 +383,77 @@ test("sibling outputs and swapped accounts cannot satisfy service or invoker dep
   }
 });
 
-const preparedProbe = (input: PreviewServiceBindings) =>
-  ({
-    ...input,
+// The controller's prepared result: a real raw reuse plan for the unchanged
+// stack, plus the database pin it found serving that stack.
+const preparedProbe = async (input: PreviewServiceBindings) => {
+  const pr = Number(input.approval.pr_number);
+  const sha = input.approval.head_sha;
+  const observed = observation(pr, sha, {}, input.database);
+  const { rollout, servingDatabase } = await observePreviewRollout(
+    planInput(pr, sha, inventoryOf(observed))
+  );
+  expect(rollout).toMatchObject({
+    state: "planned",
+    action: "reuse",
+    services: [],
+    queues: [],
+    image: input.rollout.image,
+  });
+  return {
+    approval: input.approval,
+    database: input.database,
     state: "prepared",
-    deploymentOrigin: `https://workspace-${input.approval.pr_number}.vercel.app`,
-    rollout: { ...input.rollout, action: "reuse", services: [], queues: [] },
-  }) as const;
+    deploymentOrigin: `https://workspace-${pr}.vercel.app`,
+    rollout,
+    servingDatabase,
+  } as const;
+};
 
 test("only a coherent prepared reuse result can bind a probe", async () => {
-  const input = preparedProbe(await inputFor(1878));
-  const sibling = preparedProbe(await inputFor(1879));
-  for (const changes of [
-    { state: "planned" },
-    { deploymentOrigin: "https://site-git-pr.vercel.app" },
-    { deploymentOrigin: "https://site.vercel.app/path" },
-    { approval: sibling.approval },
-    { database: sibling.database },
-    { rollout: sibling.rollout },
+  const input = await preparedProbe(await inputFor(1878));
+  const sibling = await preparedProbe(await inputFor(1879));
+  const binding = await Effect.runPromise(previewProbeBinding(input));
+  expect(Object.keys(binding).sort()).toEqual(["deploymentOrigin", "expected"]);
+  expect(binding.expected.databaseEndpoint).toBe(input.database.endpoint);
+  expect(JSON.stringify(binding)).not.toContain("postgresql://");
+  const { servingDatabase: _, ...unpinned } = input;
+  for (const invalid of [
+    unpinned,
     ...[
-      { action: "provision" },
-      { queues: [{}] },
-      { services: [{}] },
-      { deployment_id: "dpl_other" },
-    ].map((change) => ({ rollout: { ...input.rollout, ...change } })),
+      { state: "planned" },
+      { deploymentOrigin: "https://site-git-pr.vercel.app" },
+      { deploymentOrigin: "https://site.vercel.app/path" },
+      { approval: sibling.approval },
+      { database: sibling.database },
+      { rollout: sibling.rollout },
+      { servingDatabase: sibling.servingDatabase },
+      ...[
+        { action: "provision" },
+        { queues: [{}] },
+        { services: [{}] },
+        { deployment_id: "dpl_other" },
+      ].map((change) => ({ rollout: { ...input.rollout, ...change } })),
+      ...[
+        { version: undefined },
+        { endpoint: undefined },
+        { version: "5" },
+        { version: "latest" },
+        { version: "0" },
+        { version: 4 },
+        { endpoint: sibling.servingDatabase.endpoint },
+        { endpoint: "https://example.invalid" },
+        { endpoint: "A".repeat(64) },
+      ].map((change) => ({
+        servingDatabase: { ...input.servingDatabase, ...change },
+      })),
+    ].map((changes) => ({ ...input, ...changes })),
   ]) {
-    const invalid = JSON.parse(JSON.stringify({ ...input, ...changes }));
     expect(
-      (await Effect.runPromiseExit(previewProbeBinding(invalid)))._tag
+      (
+        await Effect.runPromiseExit(
+          previewProbeBinding(JSON.parse(JSON.stringify(invalid)))
+        )
+      )._tag
     ).toBe("Failure");
   }
 });
@@ -419,7 +463,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
     [1878, 1879].map(async (pr) => {
       const input = await inputFor(pr);
       const binding = await Effect.runPromise(
-        previewProbeBinding(preparedProbe(input))
+        previewProbeBinding(await preparedProbe(input))
       );
       return { pr, input, ...binding };
     })

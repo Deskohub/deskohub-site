@@ -11,8 +11,9 @@
 // Per role it reports:
 // - `absent` only when Cloud Run affirms NOT_FOUND for the exact service;
 // - `present` when the service serves one revision of this environment, with
-//   the actual commit, image digest, Vercel deployment, Neon branch and branch
-//   tag that revision is bound to, and `ready` only when that revision is
+//   the actual commit, image digest, Vercel deployment, Neon branch, branch
+//   tag, database secret version and database endpoint fingerprint that
+//   revision is bound to, and `ready` only when that revision is
 //   routed, tagged, ready and privately invokable at its commit;
 // - `unknown` with a fixed reason for anything unreadable, foreign,
 //   conflicting, ambiguous, public or malformed. Provider messages, origins
@@ -24,7 +25,7 @@ import {
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { absent, accessTokenPattern, digestPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { absent, accessTokenPattern, databaseEndpointPattern, digestPattern, secretVersionPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { branchIdPattern, deploymentPattern, shaPattern } from "./target.mjs";
 
@@ -51,7 +52,6 @@ export const previewBindingEnvironment = {
 
 const branchTagPattern = /^b-[0-9a-f]{12}$/;
 const generationPattern = /^[0-9]{1,19}$/;
-const secretVersionPattern = /^[1-9][0-9]{0,9}$/;
 const sandboxAccount = /^serviceAccount:([a-z][a-z0-9-]{4,28}[a-z0-9])@deskohub-workspace-sandbox\.iam\.gserviceaccount\.com$/;
 const ownedLabelKeys = Object.values(previewEnvironmentLabels);
 
@@ -155,7 +155,13 @@ const bindingsOf = (container, desired) => {
   ) {
     return fail("service-unscoped");
   }
+  // The database pin is reported, so it must already be canonical: a string
+  // of positive digits, never a coerced number or a padded spelling.
+  if (typeof database.version !== "string" || !secretVersionPattern.test(database.version)) {
+    return fail("service-unscoped");
+  }
   return {
+    databaseVersion: database.version,
     role: plain(previewBindingEnvironment.role),
     stage: plain(previewBindingEnvironment.stage),
     commit: plain(previewBindingEnvironment.commit),
@@ -339,7 +345,7 @@ const observeService = async ({ role, desired, accessToken, request }) => {
     !shaPattern.test(bindings.commit) ||
     !deploymentPattern.test(bindings.deployment) ||
     !branchIdPattern.test(bindings.neonBranch) ||
-    !/^[0-9a-f]{64}$/.test(bindings.databaseEndpoint) ||
+    !databaseEndpointPattern.test(bindings.databaseEndpoint) ||
     !branchTagPattern.test(bindings.branchTag)
   ) {
     return fail("service-malformed");
@@ -395,6 +401,8 @@ const observeService = async ({ role, desired, accessToken, request }) => {
     deployment_id: bindings.deployment,
     database_branch_id: bindings.neonBranch,
     branch_tag: bindings.branchTag,
+    database_version: bindings.databaseVersion,
+    database_endpoint: bindings.databaseEndpoint,
   });
 };
 

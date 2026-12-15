@@ -31,6 +31,33 @@ describe("planPreviewRollout", () => {
     assert.deepEqual(inventory.calls, [desired.environment_id]);
   });
 
+  test("reuse requires one canonical database pin across all serving roles", async () => {
+    for (const role of Object.keys(desired.resources.services)) {
+      for (const change of [
+        { database_version: undefined }, { database_version: "5" },
+        { database_endpoint: undefined }, { database_endpoint: "a".repeat(64) },
+      ]) {
+        const observed = observation(pr, head);
+        Object.assign(observed.services[role].value, change);
+        const inventory = inventoryOf(observed);
+        assert.deepEqual(await planPreviewRollout(input(pr, head, inventory)), {
+          state: "refused", reason: "database-pin-unverified",
+        });
+        assert.deepEqual(inventory.calls, [desired.environment_id]);
+      }
+    }
+    for (const change of [
+      { database_version: 4 }, { database_version: "04" }, { database_version: "latest" },
+      { database_endpoint: "A".repeat(64) }, { database_endpoint: "b".repeat(63) },
+    ]) {
+      const observed = observation(pr, head);
+      for (const service of Object.values(observed.services)) Object.assign(service.value, change);
+      assert.deepEqual(await planPreviewRollout(input(pr, head, inventoryOf(observed))), {
+        state: "refused", reason: "database-pin-unverified",
+      });
+    }
+  });
+
   test("lists stale services and missing queues in a fixed order", async () => {
     const base = observation(pr, head);
     const { services } = observation(pr, sha("b"));

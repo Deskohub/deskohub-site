@@ -38,7 +38,7 @@ const deploymentFor = (pr) => `dpl_pr${pr}`;
 const branchFor = (pr) => `br-pr-${pr}`;
 
 /** One environment's resources, all ready at the head unless overridden. */
-const observation = (pr, headSha, overrides = {}) => {
+const observation = (pr, headSha, overrides = {}, pin = { version: "4", endpoint: "b".repeat(64) }) => {
   const desired = desiredPreviewEnvironment(liveRequest(pr, headSha));
   const imageDigest = digest(String(pr % 10));
   const service = (role) => present({
@@ -49,6 +49,8 @@ const observation = (pr, headSha, overrides = {}) => {
     image_digest: imageDigest,
     deployment_id: deploymentFor(pr),
     database_branch_id: branchFor(pr),
+    database_version: pin.version,
+    database_endpoint: pin.endpoint,
     branch_tag: desired.branch.backend_branch_tag,
   });
   const queue = (topic) => present({

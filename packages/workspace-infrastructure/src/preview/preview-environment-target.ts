@@ -58,6 +58,12 @@ const probeBindings = Schema.Struct({
   ...bindings.fields,
   state: Schema.Literal("prepared"),
   deploymentOrigin: PreviewPublicOrigin,
+  // The database pin the controller found serving the reused stack. It must
+  // match the separately supplied secret pin, not replace it.
+  servingDatabase: Schema.Struct({
+    version: bindings.fields.database.fields.version,
+    endpoint: bindings.fields.database.fields.endpoint,
+  }),
   rollout: Schema.Struct({
     ...bindings.fields.rollout.fields,
     action: Schema.Literal("reuse"),
@@ -119,14 +125,21 @@ export const previewEnvironmentTarget = Effect.fn(
   Effect.orDie
 );
 
-// Only a freshly prepared reuse snapshot and independently verified pin
-// belong here. Do not send the approval or provider credentials to the app.
+// Only a freshly prepared reuse snapshot whose serving database matches the
+// independently verified pin belongs here. Do not send the approval or
+// provider credentials to the app.
 export const previewProbeBinding = Effect.fn(
   "PreviewEnvironmentServices.probe"
 )(
   function* (input: typeof probeBindings.Type) {
     const decoded = yield* Schema.decodeEffect(probeBindings)(input);
     const target = yield* checkedTarget(decoded);
+    if (
+      decoded.servingDatabase.version !== target.databaseVersion ||
+      decoded.servingDatabase.endpoint !== target.databaseEndpoint
+    ) {
+      return yield* Effect.fail("Serving database differs from its pin");
+    }
     return {
       deploymentOrigin: decoded.deploymentOrigin,
       expected: {
