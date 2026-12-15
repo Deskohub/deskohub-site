@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readClosedPreviewPr } from "./closed-pr.mjs";
+import { readClosedPreviewPr, readOpenPreviewPr } from "./closed-pr.mjs";
 import { ownerId, repositoryId } from "./target.mjs";
 
 // A synthetic repository. Every value is a stub; nothing here reaches GitHub.
@@ -268,6 +268,212 @@ describe("readClosedPreviewPr", () => {
       }],
     });
     const result = await readWith(stub);
+    assert.equal(result, undefined);
+    assert.ok(!JSON.stringify(result ?? null).includes(secret));
+  });
+});
+
+describe("readOpenPreviewPr", () => {
+  const openPr = (change = {}) =>
+    prFor({ state: "open", closed_at: null, merged: false, merged_at: null, ...change });
+  // The list endpoint omits `merged`.
+  const listed = (change = {}) => {
+    const { merged: _merged, ...pr } = openPr(change);
+    return pr;
+  };
+  const openGithub = ({ prs = [openPr()], open = () => json([listed()]) } = {}) => github({ prs, open });
+  const readOpenWith = (stub, input = {}) =>
+    readOpenPreviewPr({ desired, githubToken, request: stub.request, ...input });
+
+  test("returns true after PR, open list and PR reads agree", async () => {
+    const stub = openGithub();
+    assert.equal(await readOpenWith(stub), true);
+    assert.deepEqual(
+      stub.calls.map(({ url }) => url),
+      [prUrl, openUrl, prUrl],
+    );
+    for (const { init } of stub.calls) {
+      assert.equal(init.method, "GET");
+      assert.equal(init.redirect, "error");
+      assert.equal(init.body, undefined);
+      assert.equal(init.headers.Authorization, `Bearer ${githubToken}`);
+      assert.ok(init.signal instanceof AbortSignal);
+    }
+  });
+
+  test("accepts a list entry that reports merged as false", async () => {
+    assert.equal(await readOpenWith(openGithub({ open: () => json([openPr()]) })), true);
+  });
+
+  test("refuses untrusted inputs before any read", async () => {
+    assert.equal(await readOpenPreviewPr(), undefined);
+    assert.equal(await readOpenPreviewPr(null), undefined);
+    assert.equal(await readOpenPreviewPr({ desired, githubToken }), undefined);
+    const cases = {
+      "no desired": { desired: undefined },
+      "extra field": { desired: { ...desired, extra: true } },
+      "other environment": { desired: { ...desired, environment_id: "wp-000000-41" } },
+      "no token": { githubToken: undefined },
+      "bad token": { githubToken: "bad token" },
+      "numeric token": { githubToken: 7 },
+    };
+    for (const [name, input] of Object.entries(cases)) {
+      const stub = openGithub();
+      assert.equal(await readOpenWith(stub, input), undefined, name);
+      assert.equal(stub.calls.length, 0, name);
+    }
+  });
+
+  test("refuses a PR read that does not prove the open desired PR", async () => {
+    const cases = {
+      closed: unmerged(),
+      merged: prFor(),
+      "closed_at set": openPr({ closed_at: "2026-12-01T10:00:00Z" }),
+      "merged_at set": openPr({ merged_at: "2026-12-01T10:00:00Z" }),
+      "merged true": openPr({ merged: true }),
+      "missing merged": openPr({ merged: undefined }),
+      "null merged": openPr({ merged: null }),
+      "missing closed_at": openPr({ closed_at: undefined }),
+      "missing merged_at": openPr({ merged_at: undefined }),
+      "draft-like state": openPr({ state: "draft" }),
+      "other number": openPr({ number: 42 }),
+      "string number": openPr({ number: "41" }),
+      "fractional number": openPr({ number: 41.5 }),
+      "other base": openPr({ base: { ref: "release", repo: repo() } }),
+      "missing base": openPr({ base: undefined }),
+      "fork base": openPr({ base: { ref: "main", repo: repo({ id: 1 }) } }),
+      "fork head": openPr({ head: { ref: headRef, sha: headSha, repo: repo({ id: 1 }) } }),
+      "head owner": openPr({ head: { ref: headRef, sha: headSha, repo: repo({ owner: { id: 1 } }) } }),
+      "deleted fork head": openPr({ head: { ref: headRef, sha: headSha, repo: null } }),
+      "other head ref": openPr({ head: { ref: "feature/other", sha: headSha, repo: repo() } }),
+      "other head sha": openPr({ head: { ref: headRef, sha: "b".repeat(40), repo: repo() } }),
+      "missing head": openPr({ head: undefined }),
+      array: [openPr()],
+      null: null,
+    };
+    for (const [name, pr] of Object.entries(cases)) {
+      const stub = openGithub({ prs: [pr] });
+      assert.equal(await readOpenWith(stub), undefined, name);
+      assert.deepEqual(stub.calls.map(({ url }) => url), [prUrl], name);
+    }
+  });
+
+  test("refuses failed, redirected, oversized or malformed PR responses", async () => {
+    const redirected = json(openPr());
+    Object.defineProperty(redirected, "redirected", { value: true });
+    const cases = {
+      404: () => new Response("{}", { status: 404 }),
+      500: () => new Response("{}", { status: 500 }),
+      301: () => new Response(null, { status: 301, headers: { location: "https://example.test/" } }),
+      redirected: () => redirected,
+      "not json": () => json("{not json"),
+      "invalid utf-8": () => new Response(new Uint8Array([0xff, 0xfe]), { status: 200 }),
+      oversized: () => json(openPr(), { headers: { "content-length": String(2 * 1024 * 1024) } }),
+      "oversized stream": () => json(JSON.stringify({ ...openPr(), pad: "x".repeat(1024 * 1024) })),
+      "not a response": () => ({ status: 200, ok: true, json: async () => openPr() }),
+      throws: () => {
+        throw new Error(`leak ${githubToken}`);
+      },
+    };
+    for (const [name, respond] of Object.entries(cases)) {
+      const stub = openGithub({ prs: [respond] });
+      assert.equal(await readOpenWith(stub), undefined, name);
+    }
+  });
+
+  test("refuses an open list that is not exactly this PR", async () => {
+    const cases = {
+      empty: () => json([]),
+      "another PR only": () => json([listed({ number: 99 })]),
+      "this and another": () => json([listed(), listed({ number: 99 })]),
+      "another and this": () => json([listed({ number: 99 }), listed()]),
+      "paginated with this": () => json([listed()], { headers: { link: `<${api}/pulls?page=2>; rel="next"` } }),
+      "ambiguous link": () => json([listed()], { headers: { link: "invalid" } }),
+      "other head sha": () => json([listed({ head: { ref: headRef, sha: "b".repeat(40), repo: repo() } })]),
+      "other head ref": () => json([listed({ head: { ref: "feature/other", sha: headSha, repo: repo() } })]),
+      "fork head": () => json([listed({ head: { ref: headRef, sha: headSha, repo: repo({ id: 1 }) } })]),
+      "other base": () => json([listed({ base: { ref: "release", repo: repo() } })]),
+      "fork base": () => json([listed({ base: { ref: "main", repo: repo({ owner: { id: 1 } }) } })]),
+      "closed entry": () => json([listed({ state: "closed", closed_at: "2026-12-01T10:00:00Z" })]),
+      "closed_at set": () => json([listed({ closed_at: "2026-12-01T10:00:00Z" })]),
+      "merged_at set": () => json([listed({ merged_at: "2026-12-01T10:00:00Z" })]),
+      "merged true": () => json([{ ...listed(), merged: true }]),
+      "missing closed_at": () => json([listed({ closed_at: undefined })]),
+      "string number": () => json([listed({ number: "41" })]),
+      "empty entry": () => json([{}]),
+      "null entry": () => json([null]),
+      object: () => json({ items: [listed()] }),
+      null: () => json(null),
+      failed: () => new Response("[]", { status: 502 }),
+      "not json": () => json("[,"),
+    };
+    for (const [name, open] of Object.entries(cases)) {
+      const stub = openGithub({ open });
+      assert.equal(await readOpenWith(stub), undefined, name);
+      assert.deepEqual(stub.calls.map(({ url }) => url), [prUrl, openUrl], name);
+    }
+  });
+
+  test("refuses a PR closed, merged, moved or retargeted during the check", async () => {
+    const cases = {
+      closed: unmerged(),
+      merged: prFor(),
+      "new head": openPr({ head: { ref: headRef, sha: "c".repeat(40), repo: repo() } }),
+      retargeted: openPr({ base: { ref: "release", repo: repo() } }),
+      "merged flag": openPr({ merged: true }),
+      vanished: () => new Response("{}", { status: 404 }),
+      malformed: () => json("{"),
+    };
+    for (const [name, second] of Object.entries(cases)) {
+      const stub = openGithub({ prs: [openPr(), second] });
+      assert.equal(await readOpenWith(stub), undefined, name);
+      assert.equal(stub.calls.length, 3, name);
+    }
+  });
+
+  test("refuses when a concurrent open PR on the branch appears between the PR reads", async () => {
+    let raced = false;
+    const stub = openGithub({
+      prs: [
+        () => {
+          raced = true;
+          return json(openPr());
+        },
+      ],
+      open: () => json(raced ? [listed({ number: 77 }), listed()] : [listed()]),
+    });
+    assert.equal(await readOpenWith(stub), undefined);
+  });
+
+  test("keeps concurrent reads independent", async () => {
+    const otherSha = "d".repeat(40);
+    const other = desiredFor({ head_sha: otherSha });
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const atOther = { head: { ref: headRef, sha: otherSha, repo: repo() } };
+    const request = async (url) => {
+      await gate;
+      if (url === openUrl) return json([listed(atOther)]);
+      return json(openPr(atOther));
+    };
+    const results = Promise.all([
+      readOpenPreviewPr({ desired, githubToken, request }),
+      readOpenPreviewPr({ desired: other, githubToken, request }),
+    ]);
+    release();
+    assert.deepEqual(await results, [undefined, true]);
+  });
+
+  test("never throws or leaks a provider value", async () => {
+    const secret = "provider-secret-value";
+    const stub = openGithub({
+      open: () => {
+        throw new Error(secret);
+      },
+    });
+    const result = await readOpenWith(stub);
     assert.equal(result, undefined);
     assert.ok(!JSON.stringify(result ?? null).includes(secret));
   });

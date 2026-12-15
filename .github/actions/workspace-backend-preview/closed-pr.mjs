@@ -1,5 +1,5 @@
-// Read-only GitHub proof that one preview environment's pull request is
-// closed, for cleanup.
+// Read-only GitHub proofs about one preview environment's pull request: that
+// it is closed, for cleanup, or that it is open, for diagnostics.
 //
 // `readClosedPreviewPr` answers one question: is the PR the canonical
 // `desired` environment names closed at exactly the head it names, with no
@@ -17,7 +17,14 @@
 //    head change during the check shows.
 //
 // A merged and an unmerged close both qualify, and the head branch may still
-// exist. The caller injects `request`; there is no live default. Every read is
+// exist.
+//
+// `readOpenPreviewPr` answers the opposite question with the same three reads:
+// is that PR open at exactly the desired head, and the only open PR using its
+// head branch? It returns `true` only when the PR read, the open list (exactly
+// this PR, unpaginated) and the second PR read all agree; any doubt returns
+// `undefined`.
+// The caller injects `request`; there is no live default. Every read is
 // a bodiless GET against one of the two fixed URLs, refuses redirects and
 // bounds its body. No token, URL or response value leaves this module.
 import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
@@ -32,22 +39,44 @@ const validTimestamp = (value) =>
   typeof value === "string" && timestampPattern.test(value) && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString() === value.replace("Z", ".000Z");
 
-/** The closure the PR proves for the desired environment, or undefined. */
-const closure = (pr, number, headRef, headSha) => {
+/**
+ * The PR the canonical desired environment names, with its two read paths, or
+ * undefined when the inputs cannot be trusted. Runs before any read.
+ */
+const previewPrTarget = ({ desired, githubToken, request }) => {
+  if (typeof request !== "function" || typeof githubToken !== "string" || !accessTokenPattern.test(githubToken)) {
+    return undefined;
+  }
+  const canonical = canonicalDesired(desired);
+  if (!canonical || canonical.resources.repository_id !== String(repositoryId)) return undefined;
+  const number = Number(canonical.resources.pr_number);
+  const headRef = canonical.branch.head_ref;
+  const headSha = canonical.version.head_sha;
+  if (!Number.isSafeInteger(number) || !shaPattern.test(headSha) || !canonicalRef(headRef)) return undefined;
+  const openQuery = new URLSearchParams({ state: "open", head: `${ownerLogin}:${headRef}`, per_page: "1" });
+  return { number, headRef, headSha, prUrl: `pulls/${number}`, openUrl: `pulls?${openQuery}` };
+};
+
+/** Whether the PR is the target's: same number, internal main base, internal head at its ref and SHA. */
+const atTarget = (pr, { number, headRef, headSha }) =>
+  isObject(pr) &&
+  pr.number === number &&
+  isObject(pr.base) &&
+  pr.base.ref === "main" &&
+  fromRepository(pr.base.repo) &&
+  isObject(pr.head) &&
+  pr.head.ref === headRef &&
+  pr.head.sha === headSha &&
+  fromRepository(pr.head.repo);
+
+/** The closure the PR proves for the target, or undefined. */
+const closure = (pr, target) => {
   if (
-    !isObject(pr) ||
-    pr.number !== number ||
+    !atTarget(pr, target) ||
     pr.state !== "closed" ||
     !validTimestamp(pr.closed_at) ||
     typeof pr.merged !== "boolean" ||
-    (pr.merged ? !validTimestamp(pr.merged_at) : pr.merged_at !== null) ||
-    !isObject(pr.base) ||
-    pr.base.ref !== "main" ||
-    !fromRepository(pr.base.repo) ||
-    !isObject(pr.head) ||
-    pr.head.ref !== headRef ||
-    pr.head.sha !== headSha ||
-    !fromRepository(pr.head.repo)
+    (pr.merged ? !validTimestamp(pr.merged_at) : pr.merged_at !== null)
   ) {
     return undefined;
   }
@@ -55,36 +84,68 @@ const closure = (pr, number, headRef, headSha) => {
 };
 
 /**
+ * Whether the PR is open at the target. The list endpoint omits `merged`, so
+ * only the single-PR read must report it, as false.
+ */
+const openAt = (pr, target, { listed }) =>
+  atTarget(pr, target) &&
+  pr.state === "open" &&
+  pr.closed_at === null &&
+  pr.merged_at === null &&
+  (pr.merged === false || (listed && pr.merged === undefined));
+
+/**
  * @param {{ desired: unknown, githubToken: unknown, request: typeof fetch }} input
  * @returns {Promise<{ closed_at: string, merged: boolean } | undefined>}
  */
-export async function readClosedPreviewPr({ desired, githubToken, request } = {}) {
+export async function readClosedPreviewPr(input = {}) {
   try {
-    if (typeof request !== "function" || typeof githubToken !== "string" || !accessTokenPattern.test(githubToken)) {
-      return undefined;
-    }
-    const canonical = canonicalDesired(desired);
-    if (!canonical || canonical.resources.repository_id !== String(repositoryId)) return undefined;
-    const number = Number(canonical.resources.pr_number);
-    const headRef = canonical.branch.head_ref;
-    const headSha = canonical.version.head_sha;
-    if (!Number.isSafeInteger(number) || !shaPattern.test(headSha) || !canonicalRef(headRef)) return undefined;
+    const target = previewPrTarget(input);
+    if (!target) return undefined;
+    const { request, githubToken } = input;
 
-    const prUrl = `pulls/${number}`;
-    const openQuery = new URLSearchParams({ state: "open", head: `${ownerLogin}:${headRef}`, per_page: "1" });
-    const openUrl = `pulls?${openQuery}`;
-
-    const first = await readGitHubEvidence(request, githubToken, prUrl);
-    const closed = closure(first.body, number, headRef, headSha);
+    const closed = closure((await readGitHubEvidence(request, githubToken, target.prUrl)).body, target);
     if (!closed) return undefined;
 
-    const open = await readGitHubEvidence(request, githubToken, openUrl);
+    const open = await readGitHubEvidence(request, githubToken, target.openUrl);
     if (!Array.isArray(open.body) || open.body.length !== 0 || open.paginated) return undefined;
 
     // Read after the open list: a reopen or new push since shows here.
-    const again = closure((await readGitHubEvidence(request, githubToken, prUrl)).body, number, headRef, headSha);
+    const again = closure((await readGitHubEvidence(request, githubToken, target.prUrl)).body, target);
     if (!again || again.closed_at !== closed.closed_at || again.merged !== closed.merged) return undefined;
     return closed;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * @param {{ desired: unknown, githubToken: unknown, request: typeof fetch }} input
+ * @returns {Promise<true | undefined>}
+ */
+export async function readOpenPreviewPr(input = {}) {
+  try {
+    const target = previewPrTarget(input);
+    if (!target) return undefined;
+    const { request, githubToken } = input;
+
+    const first = await readGitHubEvidence(request, githubToken, target.prUrl);
+    if (!openAt(first.body, target, { listed: false })) return undefined;
+
+    const open = await readGitHubEvidence(request, githubToken, target.openUrl);
+    if (
+      !Array.isArray(open.body) ||
+      open.body.length !== 1 ||
+      open.paginated ||
+      !openAt(open.body[0], target, { listed: true })
+    ) {
+      return undefined;
+    }
+
+    // Read after the open list: a close, merge or new push since shows here.
+    const again = await readGitHubEvidence(request, githubToken, target.prUrl);
+    if (!openAt(again.body, target, { listed: false })) return undefined;
+    return true;
   } catch {
     return undefined;
   }

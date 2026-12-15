@@ -6,12 +6,12 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { observePreviewClosure } from "./closure-inventory.mjs";
+import { observePreviewClosure, observePreviewDrain } from "./closure-inventory.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { projectIdPattern, repository } from "./target.mjs";
 
-export async function inspectClosedPreview(options) {
+async function inspect(options, observe) {
   try {
     const { request, connectCoordinator, workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken } = options;
     const { env, credentials } = structuredClone({ env: options.env, credentials: options.credentials });
@@ -39,7 +39,7 @@ export async function inspectClosedPreview(options) {
     });
     const claim = await verify();
     if (!claim) return unknown("controller-unverified");
-    const result = await observePreviewClosure({
+    const result = await observe({
       desired, expectedRecord: record, workflowId, githubToken, request,
       approvalAccessToken, sandboxAccessToken, neonProjectId, neonAccessToken,
       vercelCredentials: credentials,
@@ -52,3 +52,7 @@ export async function inspectClosedPreview(options) {
     return unknown("controller-unverified");
   }
 }
+
+// The caller cannot switch the PR state check through dispatch options.
+export const inspectClosedPreview = (options) => inspect(options, observePreviewClosure);
+export const inspectPreviewDrain = (options) => inspect(options, observePreviewDrain);

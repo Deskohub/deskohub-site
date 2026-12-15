@@ -116,6 +116,14 @@ Without an inventory the plan refuses with `no-authoritative-inventory`; it neve
 - Check queue routing, state and direct grants before inspecting pending work. Never inspect tasks on a shared or unverified queue. Any pending task blocks changes across the environment, including replacing an image or rebinding a database. Stop publishers and repeat the drain check under the branch lease immediately before a change or teardown. A read-only observation cannot prevent a later enqueue. Never purge tasks or delete an integration-owned Neon branch.
 - Keep activation blocked until the protected decision source, isolated writer permissions, verified coordinator connection, controller wiring, effective IAM and frontend invocation checks exist. Verify the queue checks and lifecycle against live sandbox state before relying on reuse.
 
+#### Check pending work before closure
+
+Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.
+
+- Require the exact approved open PR to be the only open PR on its branch. Repeat the GitHub identity check around the inspection. Verify the acquired lease, active run, approval generation, idle build and both queue samples. The approved Neon branch must still be present. No post-close resource scan runs here.
+- Wait on `build-owned` or `queue-draining`. Investigate any unknown result and escalate `database-retired-with-work` immediately. Never purge the queues to obtain a quiet sample.
+- An `observed` result with `no-pending-tasks` describes only the samples. It cannot stop publishers, prevent a new enqueue, authorize closure or guarantee that the Neon integration will wait. Before activation, enforce the publisher stop and drain across every closure path, including a manual close, and verify integration timing. Repeat the closed inspection after the PR closes.
+
 #### Inspect a closed preview
 
 Use `inspectClosedPreview` in `closure-controller.mjs` only for read-only diagnostics from the protected preview request workflow on main. Supply the exact PR and head SHA in the dispatch environment, protected workflow ID and Neon project, separate approval and sandbox read tokens, provider credentials, an explicit HTTP transport and the dedicated coordinator connector. Never run PR code here. No workflow invokes this controller yet.
