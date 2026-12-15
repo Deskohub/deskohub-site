@@ -27,17 +27,12 @@
 // The caller injects `request`; there is no live default. Every read is
 // a bodiless GET against one of the two fixed URLs, refuses redirects and
 // bounds its body. No token, URL or response value leaves this module.
-import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
+import { accessTokenPattern, isObject, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { readGitHubEvidence } from "./github-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { canonicalRef, fromRepository, repositoryId, shaPattern } from "./target.mjs";
 
 const ownerLogin = "Deskohub";
-const timestampPattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
-
-const validTimestamp = (value) =>
-  typeof value === "string" && timestampPattern.test(value) && Number.isFinite(Date.parse(value)) &&
-  new Date(value).toISOString() === value.replace("Z", ".000Z");
 
 /**
  * The PR the canonical desired environment names, with its two read paths, or
@@ -74,9 +69,9 @@ const closure = (pr, target) => {
   if (
     !atTarget(pr, target) ||
     pr.state !== "closed" ||
-    !validTimestamp(pr.closed_at) ||
+    !isUtcTimestamp(pr.closed_at) ||
     typeof pr.merged !== "boolean" ||
-    (pr.merged ? !validTimestamp(pr.merged_at) : pr.merged_at !== null)
+    (pr.merged ? !isUtcTimestamp(pr.merged_at) : pr.merged_at !== null)
   ) {
     return undefined;
   }

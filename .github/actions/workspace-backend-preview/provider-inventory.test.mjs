@@ -585,6 +585,13 @@ describe("provider evidence", () => {
       "database",
     ],
     [
+      "an empty DNS label in the Neon writer host",
+      (world, approval) => {
+        world.endpoints.get(approval.neon_branch_id)[0].host = "ep-pr-1.eu..aws.neon.tech";
+      },
+      "database",
+    ],
+    [
       "two writers on the Neon branch",
       (world, approval) => {
         const [writer] = world.endpoints.get(approval.neon_branch_id);
@@ -1719,7 +1726,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(suite.writes, []);
   });
 
-  const concurrentPreviews = () => {
+  const concurrentPreviews = (onVersion = () => {}) => {
     const suite = setup();
     const services = cloudRunSandbox();
     const queues = queueSandbox();
@@ -1735,10 +1742,21 @@ describe("per-PR build ownership across sandbox reads", () => {
         env.find(item => item.name === "WORKSPACE_PREVIEW_DATABASE_ENDPOINT").value = writerFingerprint(pr);
       }
       queues.deploy(desired);
-      const { options } = rollout(suite, candidate);
+      const { options, lease } = rollout(suite, candidate);
+      const metadata = {
+        createTime: "2026-12-01T04:05:06.123456Z", state: "ENABLED", etag: '"synthetic-etag"',
+        replicationStatus: { userManaged: { replicas: [{ location: desired.resources.region }] } },
+      };
+      const versionReads = [];
       const original = options.request;
       options.request = (input, init) => {
         const url = new URL(input);
+        if (url.host === "secretmanager.googleapis.com") {
+          versionReads.push([init?.method ?? "GET", url.href]);
+          onVersion(pr, versionReads.length, lease);
+          const name = url.pathname.slice("/v1/".length);
+          return Response.json({ name, ...metadata });
+        }
         if (url.host === "run.googleapis.com") return services.request(input, init);
         if (url.host === "cloudtasks.googleapis.com" || url.host === "iam.googleapis.com" ||
             (url.host === "storage.googleapis.com" &&
@@ -1747,11 +1765,52 @@ describe("per-PR build ownership across sandbox reads", () => {
         }
         return original(input, init);
       };
-      return { desired, deployed, digest, controller: createPreviewBuildController(options) };
+      return { desired, deployed, digest, metadata, versionReads, controller: createPreviewBuildController(options) };
     });
     const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
     return { suite, services, queues, runs, plans };
   };
+
+  test("a lease lost during the version read prevents probe preparation", async () => {
+    const { runs, plans } = concurrentPreviews((pr, count, lease) => {
+      if (pr === 1 && count === 2) lease.acquired = false;
+    });
+    const initial = await plans();
+    const [own, sibling] = await Promise.all(runs.map(({ controller }, i) => controller.prepareProbe(initial[i])));
+    assert.deepEqual(own, { state: "refused", reason: "checkpoint-stale" });
+    assert.equal(sibling.state, "prepared");
+  });
+
+  test("reuse privately pins the enabled version until the probe, independently for each PR", async () => {
+    for (const change of [
+      { state: "DISABLED" }, { etag: '"changed"' }, { createTime: "2026-12-02T04:05:06Z" },
+    ]) {
+      const { suite, runs, plans } = concurrentPreviews();
+      const [own, sibling] = runs;
+      const [first, second] = await plans();
+      assert.equal(first.action, "reuse", first.reason);
+      assert.equal(JSON.stringify(first).includes("synthetic-etag"), false);
+      Object.assign(own.metadata, change);
+      first.versionMetadata = own.metadata;
+      const [failed, prepared] = await Promise.all([
+        own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
+      ]);
+      assert.deepEqual(failed, {
+        state: "refused", reason: change.state ? "database-version-unverified" : "rollout-changed",
+      });
+      assert.equal(prepared.state, "prepared");
+      assert.equal(Object.hasOwn(prepared, "versionMetadata"), false);
+      for (const { desired, versionReads } of runs) {
+        const name = `projects/${desired.resources.project}/secrets/${desired.environment_id}-database/versions/4`;
+        const read = ["GET", `https://secretmanager.googleapis.com/v1/${name}`];
+        assert.deepEqual(versionReads, [read, read]);
+      }
+      own.deployed.api.policy.bindings = [];
+      assert.equal((await own.controller.planRollout()).action, "provision");
+      assert.equal(own.versionReads.length, 2);
+      assert.deepEqual(suite.writes, []);
+    }
+  });
 
   test("a database pin cannot change between planning and a probe, even on every role", async () => {
     const { suite, runs, plans } = concurrentPreviews();

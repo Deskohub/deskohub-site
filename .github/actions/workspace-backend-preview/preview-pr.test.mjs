@@ -139,6 +139,7 @@ describe("readClosedPreviewPr", () => {
       "invalid calendar date": prFor({ closed_at: "2026-02-31T12:00:00Z" }),
       "missing closed_at": prFor({ closed_at: null }),
       "invalid closed_at": prFor({ closed_at: "2026-13-45T99:00:00Z" }),
+      "fractional closed_at": prFor({ closed_at: "2026-12-01T10:00:00.123Z" }),
       "offset closed_at": prFor({ closed_at: "2026-12-01T10:00:00+01:00" }),
       "merged without merged_at": prFor({ merged_at: null }),
       "merged_at without merged": prFor({ merged: false }),

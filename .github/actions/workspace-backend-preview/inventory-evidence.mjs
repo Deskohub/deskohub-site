@@ -2,6 +2,17 @@ export const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 export const isString = (value) => typeof value === "string" && value.length > 0;
 
+// GitHub reports whole seconds. Google timestamps may include nanoseconds.
+// Round-trip the whole seconds to reject normalized dates such as February 30.
+const utcTimestampPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d{1,9})?Z$/;
+export const isUtcTimestamp = (value, { fractionalSeconds = false } = {}) => {
+  const match = isString(value) && utcTimestampPattern.exec(value);
+  if (!match || (match[2] && !fractionalSeconds)) return false;
+  const seconds = match[1] + ".000Z";
+  const date = new Date(seconds);
+  return Number.isFinite(date.getTime()) && date.toISOString() === seconds;
+};
+
 export const hasExactKeys = (value, keys) => {
   const own = Object.keys(value);
   return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
