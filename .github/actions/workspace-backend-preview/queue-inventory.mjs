@@ -24,6 +24,12 @@
 // grants. Everything else is `unknown` with a fixed reason. Redirects are
 // refused, no URL a response carries is followed, and no provider message,
 // task, name or payload leaves this module.
+//
+// `observeDrainQueues` runs the same reads before and after direct enqueue
+// grants are removed. It does not change grants. It differs only in
+// the queue policy, where it also accepts an explicitly empty policy, and in
+// the present value, which carries just `pending` and whether the enqueuers
+// still hold their grants. Every other check is the normal one.
 import {
   previewEnvironmentQueueTopics,
   previewEnvironmentState,
@@ -311,6 +317,62 @@ const checkInvokerPolicy = (policy, topic, desired) => {
   );
 };
 
+const drainPolicyKeys = new Set(["version", "etag", "bindings"]);
+const policyVersions = new Set([0, 1, 3]);
+
+/**
+ * During a drain the queue policy is either the normal one, read strictly, or
+ * an explicitly empty one: no bindings (an empty list or none at all), a
+ * nonempty etag, and no other field. Returns whether the enqueuers hold their
+ * grants.
+ */
+const checkDrainQueuePolicy = (policy, topic, desired) => {
+  if (!isObject(policy)) return fail("queue-unreadable");
+  if (
+    !Object.keys(policy).every((key) => drainPolicyKeys.has(key)) ||
+    (Object.hasOwn(policy, "version") && !policyVersions.has(policy.version)) ||
+    (Object.hasOwn(policy, "bindings") && !Array.isArray(policy.bindings))
+  ) {
+    return fail("queue-unreadable");
+  }
+  const bindings = policy.bindings ?? [];
+  if (bindings.length === 0) {
+    if (!isString(policy.etag)) return fail("queue-unreadable");
+    return "absent";
+  }
+  for (const binding of bindings) {
+    if (
+      !isObject(binding) ||
+      !Array.isArray(binding.members) ||
+      binding.members.length === 0 ||
+      !Object.keys(binding).every((key) => key === "role" || key === "members" || key === "condition")
+    ) {
+      return fail("queue-unreadable");
+    }
+  }
+  checkQueuePolicy(policy, topic, desired);
+  return "present";
+};
+
+/** What each mode accepts of the queue policy and reports of a present queue. */
+const normalMode = Object.freeze({
+  checkQueuePolicy,
+  value: ({ queueId, desired, pending }) => ({
+    name: queueId,
+    environment_id: desired.environment_id,
+    owned: true,
+    target_safe: true,
+    grants_safe: true,
+    running: true,
+    pending,
+  }),
+});
+
+const drainMode = Object.freeze({
+  checkQueuePolicy: checkDrainQueuePolicy,
+  value: ({ pending, enqueuers }) => ({ pending, enqueuers }),
+});
+
 /** The queue is running, keeps per-task targets, and keeps its retry contract. */
 const checkQueue = (queue, topic, fullName) => {
   if (queue.name !== fullName) return fail("queue-conflicting");
@@ -347,7 +409,7 @@ const readPending = async (request, accessToken, fullName) => {
   return tasks.length > 0 || token.length > 0;
 };
 
-const observeQueue = async ({ topic, desired, accessToken, request, invokerPolicy }) => {
+const observeQueue = async ({ topic, desired, accessToken, request, invokerPolicy, mode }) => {
   const queueId = desired.resources.queues[topic];
   const fullName = `projects/${project}/locations/${region}/queues/${queueId}`;
   const { state } = desired.resources;
@@ -380,7 +442,7 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
     invokerPolicy(),
   ]);
   if (queuePolicy === undefined) return fail("queue-iam-unreadable");
-  checkQueuePolicy(queuePolicy, topic, desired);
+  const enqueuers = mode.checkQueuePolicy(queuePolicy, topic, desired);
   checkInvokerPolicy(invoker, topic, desired);
 
   // Only now is the queue proven this environment's own.
@@ -388,15 +450,7 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
   const after = await listGeneration(request, accessToken, state.bucket, key);
   if (after !== generation) return fail("state-changing");
 
-  return present({
-    name: queueId,
-    environment_id: desired.environment_id,
-    owned: true,
-    target_safe: true,
-    grants_safe: true,
-    running: true,
-    pending,
-  });
+  return present(mode.value({ queueId, desired, pending, enqueuers }));
 };
 
 /** Runs `read` once, on first use, and shares its result or failure. */
@@ -407,23 +461,7 @@ const once = (read) => {
 
 const reasonOf = (error, fallback) => (error instanceof Unknown ? error.reason : fallback);
 
-/**
- * Reads the PR's own Cloud Tasks queues and returns evidence per canonical
- * topic, in the shape `planPreviewEnvironment` validates. Never throws.
- * @param {{
- *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
- *   accessToken: string,
- *   request?: typeof fetch,
- *   now?: () => number,
- * }} options
- * @returns {Promise<Record<string, import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>>}
- */
-export const observePreviewQueues = async ({
-  desired,
-  accessToken,
-  request = fetch,
-  now = Date.now,
-}) => {
+const observeQueues = async ({ desired, accessToken, request, now, mode }) => {
   const all = (reason) =>
     Object.fromEntries(previewQueueTopics.map((topic) => [topic, unknown(reason)]));
   const canonical = canonicalDesired(desired);
@@ -465,7 +503,14 @@ export const observePreviewQueues = async ({
       try {
         return [
           topic,
-          await observeQueue({ topic, desired: canonical, accessToken, request, invokerPolicy }),
+          await observeQueue({
+            topic,
+            desired: canonical,
+            accessToken,
+            request,
+            invokerPolicy,
+            mode,
+          }),
         ];
       } catch (error) {
         return [topic, unknown(reasonOf(error, "queue-unreadable"))];
@@ -478,4 +523,38 @@ export const observePreviewQueues = async ({
     return all(reasonOf(error, "state-unreadable"));
   }
   return Object.fromEntries(entries);
+};
+
+/**
+ * Reads the PR's own Cloud Tasks queues and returns evidence per canonical
+ * topic, in the shape `planPreviewEnvironment` validates. Never throws.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request?: typeof fetch,
+ *   now?: () => number,
+ * }} options
+ * @returns {Promise<Record<string, import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>>}
+ */
+export const observePreviewQueues = async ({ desired, accessToken, request = fetch, now = Date.now }) =>
+  observeQueues({ desired, accessToken, request, now, mode: normalMode });
+
+/**
+ * Reads the PR's own Cloud Tasks queues for closure's drain, with the same
+ * reads, ownership, state, routing and invoker checks as
+ * `observePreviewQueues`. The queue policy may be the normal enqueuer grants
+ * or explicitly empty, and a present queue reports only
+ * `{ pending, enqueuers: "present" | "absent" }`. `request` must be given.
+ * Never throws.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ *   now?: () => number,
+ * }} options
+ * @returns {Promise<Record<string, import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>>}
+ */
+export const observeDrainQueues = async (options) => {
+  const { desired, accessToken, request, now = Date.now } = options ?? {};
+  return observeQueues({ desired, accessToken, request, now, mode: drainMode });
 };

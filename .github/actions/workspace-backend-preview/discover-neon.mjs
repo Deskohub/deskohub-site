@@ -15,8 +15,8 @@
 // Any doubt (malformed, ambiguous, missing, stale or ineligible evidence)
 // returns `undefined`, never a guess and never a provider message.
 //
-// `observeClosedPreviewBranch` tells cleanup whether an approved branch still
-// exists after its PR closed. It needs two independent, agreeing reads: the
+// `observeApprovedPreviewBranch` tells the drain and closure checks whether a branch
+// exists. It needs two independent, agreeing reads: the
 // complete project listing (no `search` filter, every cursor page) and a GET of
 // the approved branch ID. It never reads endpoints.
 import {
@@ -247,7 +247,7 @@ const isApproved = (branch, projectId, branchId, name) =>
   branch.primary !== true;
 
 /**
- * Whether the approved Neon branch of a closed PR still exists: `"absent"`,
+ * Whether the approved Neon branch still exists: `"absent"`,
  * `"present"` or `"unknown"`. It never throws and never returns a provider
  * message.
  *
@@ -267,7 +267,7 @@ const isApproved = (branch, projectId, branchId, name) =>
  * @param {{ desired: unknown, projectId: string, branchId: string, accessToken: string, request: typeof fetch }} input
  * @returns {Promise<"absent" | "present" | "unknown">}
  */
-export async function observeClosedPreviewBranch({ desired, projectId, branchId, accessToken, request } = {}) {
+export async function observeApprovedPreviewBranch({ desired, projectId, branchId, accessToken, request } = {}) {
   const canonical = trustedInput({ desired, projectId, accessToken, request });
   if (!canonical || typeof branchId !== "string" || !branchIdPattern.test(branchId)) return "unknown";
   const name = canonical.branch.neon_branch_name;

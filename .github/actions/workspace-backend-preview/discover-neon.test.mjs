@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { discoverPreviewBranch, observeClosedPreviewBranch } from "./discover-neon.mjs";
+import { discoverPreviewBranch, observeApprovedPreviewBranch } from "./discover-neon.mjs";
 import { repositoryId } from "./target.mjs";
 
 // A synthetic Neon. Every value is a stub; nothing here reaches a provider.
@@ -283,7 +283,7 @@ describe("discoverPreviewBranch", () => {
   });
 });
 
-describe("observeClosedPreviewBranch", () => {
+describe("observeApprovedPreviewBranch", () => {
   const name = `preview/${headRef}`;
   const concurrent = [
     branch("br-main-0", "main", { default: true, primary: true }),
@@ -292,7 +292,7 @@ describe("observeClosedPreviewBranch", () => {
     branch("br-other-3", `old/${name}`),
   ];
   const observe = (fake, change = {}) =>
-    observeClosedPreviewBranch({
+    observeApprovedPreviewBranch({
       desired,
       projectId,
       branchId: exact.id,
@@ -431,6 +431,6 @@ describe("observeClosedPreviewBranch", () => {
       assert.equal(await observe(fake, change), "unknown", Object.keys(change)[0]);
     }
     assert.equal(fake.calls.length, 0);
-    assert.equal(await observeClosedPreviewBranch(), "unknown");
+    assert.equal(await observeApprovedPreviewBranch(), "unknown");
   });
 });
