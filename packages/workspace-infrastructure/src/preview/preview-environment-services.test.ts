@@ -231,10 +231,15 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
           pr,
           input.approval.head_sha,
           inventoryOf(
-            observation(pr, input.approval.head_sha, {
-              services: result,
-              queues,
-            })
+            observation(
+              pr,
+              input.approval.head_sha,
+              {
+                services: result,
+                queues,
+              },
+              input.database
+            )
           )
         )
       );

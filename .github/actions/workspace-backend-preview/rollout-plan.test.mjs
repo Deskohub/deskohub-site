@@ -58,6 +58,26 @@ describe("planPreviewRollout", () => {
     }
   });
 
+  test("a stale API can be updated while its database version differs from the workers", async () => {
+    const current = observation(pr, head);
+    const stale = observation(pr, sha("b"));
+    stale.services.api.value.database_version = "5";
+    current.services.api = stale.services.api;
+    const plan = await planPreviewRollout(input(pr, head, inventoryOf(current)));
+    assert.equal(plan.action, "provision");
+    assert.deepEqual(plan.services, [{ role: "api", name: desired.resources.services.api, change: "update" }]);
+  });
+
+  test("a missing or different writer fingerprint cannot support reuse", async () => {
+    for (const endpoint of [undefined, "invalid", "c".repeat(64)]) {
+      const current = observation(pr, head);
+      current.database.value.database_endpoint = endpoint;
+      assert.deepEqual(await planPreviewRollout(input(pr, head, inventoryOf(current))), {
+        state: "refused", reason: "database-pin-unverified",
+      });
+    }
+  });
+
   test("lists stale services and missing queues in a fixed order", async () => {
     const base = observation(pr, head);
     const { services } = observation(pr, sha("b"));

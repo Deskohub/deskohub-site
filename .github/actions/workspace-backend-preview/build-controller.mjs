@@ -240,6 +240,7 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const current = await discover(desired);
   if (!current || current.vercel_deployment_id !== approval.vercel_deployment_id ||
       current.neon_branch_id !== approval.neon_branch_id ||
+      current.database_endpoint !== observation.writerEndpoint ||
       plan.deployment_id !== current.vercel_deployment_id ||
       plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
   if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");

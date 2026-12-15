@@ -11,6 +11,7 @@ import { publishPreviewBuild } from "./build-publication.mjs";
 import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { claimPreviewBuild, releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { digestOf, image, labelsFor, registry } from "./registry.test-utils.mjs";
+import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -73,6 +74,9 @@ const openPr = (world, number, headSha, headRef = `feat/pr-${number}`) => {
     labels: [],
   });
 };
+
+const writerFingerprint = (pr) =>
+  previewDatabaseEndpoint(`postgresql://ep-pr-${pr}.eu-central-1.aws.neon.tech/neondb`);
 
 const host = (number, headSha) =>
   `workspace-pr${number}-${headSha.slice(0, 6)}.vercel.app`;
@@ -281,6 +285,7 @@ describe("verified integrations", () => {
       state: "present",
       value: {
         branch_id: "br-pr-1",
+        database_endpoint: writerFingerprint(1),
         branch_name: "preview/feat/pr-1",
         integration_owned: true,
       },
@@ -1725,6 +1730,10 @@ describe("per-PR build ownership across sandbox reads", () => {
       const deployed = services.putAll(desired, {
         digest, deployment: suite.approvals[pr - 1].vercel_deployment_id,
       });
+      for (const { revision } of Object.values(deployed)) {
+        const env = revision.containers[0].env;
+        env.find(item => item.name === "WORKSPACE_PREVIEW_DATABASE_ENDPOINT").value = writerFingerprint(pr);
+      }
       queues.deploy(desired);
       const { options } = rollout(suite, candidate);
       const original = options.request;
@@ -1752,7 +1761,7 @@ describe("per-PR build ownership across sandbox reads", () => {
       env.find(item => item.name === "DATABASE_URL").valueSource.secretKeyRef.version = version;
       env.find(item => item.name === "WORKSPACE_PREVIEW_DATABASE_ENDPOINT").value = endpoint;
     };
-    for (const [version, endpoint] of [["5", "b".repeat(64)], ["5", "c".repeat(64)]]) {
+    for (const [version, endpoint] of [["5", writerFingerprint(1)], ["5", writerFingerprint(3)]]) {
       const [first, second] = await plans();
       assert.equal(first.action, "reuse");
       assert.equal(Object.hasOwn(first, "servingDatabase"), false);
@@ -1760,10 +1769,17 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.deepEqual(await own.controller.planRollout(), { state: "refused", reason: "database-pin-unverified" });
       setPin("api", version, endpoint);
       setPin("tasks-worker", version, endpoint);
+      if (endpoint !== writerFingerprint(1)) {
+        // Even unanimous revisions cannot use a different writer.
+        assert.deepEqual(await own.controller.planRollout(), { state: "refused", reason: "database-pin-unverified" });
+        Object.assign(suite.world.endpoints.get("br-pr-1")[0], {
+          id: "ep-pr-3", host: "ep-pr-3.eu-central-1.aws.neon.tech",
+        });
+      }
       first.servingDatabase = { version, endpoint };
       assert.deepEqual(await own.controller.prepareProbe(first), { state: "refused", reason: "rollout-changed" });
       const other = await sibling.controller.prepareProbe(second);
-      assert.deepEqual(other.servingDatabase, { version: "4", endpoint: "b".repeat(64) });
+      assert.deepEqual(other.servingDatabase, { version: "4", endpoint: writerFingerprint(2) });
       const fresh = await own.controller.prepareProbe(await own.controller.planRollout());
       assert.deepEqual(fresh.servingDatabase, { version, endpoint });
     }
@@ -1792,7 +1808,7 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.deepEqual(duplicate, invalid);
       assert.deepEqual(prepared, {
         state: "prepared", rollout: initial[i],
-        servingDatabase: { version: "4", endpoint: "b".repeat(64) },
+        servingDatabase: { version: "4", endpoint: writerFingerprint(i + 1) },
         approval: { ...suite.approvals[i], pr_number: String(i + 1), repository_id: String(repositoryId) },
         deploymentOrigin: "https://" + host(i + 1, desired.version.head_sha),
       });
@@ -1832,6 +1848,35 @@ describe("per-PR build ownership across sandbox reads", () => {
     });
     assert.ok(services.calls.every(({ options }) => options.method === "GET"));
     assert.deepEqual(suite.writes, []);
+  });
+
+  test("a new writer on the approved branch invalidates provision during or after inventory", async () => {
+    for (const during of [true, false]) {
+      const suite = setup();
+      const candidate = suite.add(1, sha("a"), null);
+      suite.publish(candidate);
+      const { options } = rollout(suite, candidate);
+      const replace = () => Object.assign(suite.world.endpoints.get("br-pr-1")[0], {
+        id: "ep-replaced", host: "ep-replaced.eu-central-1.aws.neon.tech",
+      });
+      const request = options.request;
+      options.request = (input, init) => {
+        if (during && new URL(input).pathname.endsWith("/branches")) replace();
+        return request(input, init);
+      };
+      const controller = createPreviewBuildController(options);
+      const plan = await controller.planRollout();
+      if (during) {
+        assert.deepEqual(plan, { state: "refused", reason: "binding-changed" });
+      } else {
+        assert.equal(plan.action, "provision");
+        assertNothingSensitive(plan);
+        assert.equal(JSON.stringify(plan).includes(writerFingerprint(1)), false);
+        replace();
+        assert.deepEqual(await controller.recheckRollout(plan), { state: "refused", reason: "rollout-changed" });
+      }
+      assert.deepEqual(suite.writes, []);
+    }
   });
 
   test("rediscovery rejects a replacement Neon branch with the same name", async () => {

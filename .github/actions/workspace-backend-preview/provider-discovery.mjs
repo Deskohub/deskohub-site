@@ -1,8 +1,8 @@
 // Protected main supplies the integration project and credentials. Only the
 // three verified identifiers cross into the approval proposal; the deployment
-// binding adds the immutable origin those identifiers were verified at.
+// binding adds the writer fingerprint and immutable origin those identifiers were verified at.
 import { discoverPreviewDeploymentBinding } from "./discover-vercel.mjs";
-import { discoverPreviewBranch } from "./discover-neon.mjs";
+import { discoverPreviewBranchBinding } from "./discover-neon.mjs";
 import { accessTokenPattern, fail, isString, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { canonicalRef, projectIdPattern } from "./target.mjs";
@@ -43,14 +43,15 @@ export function previewDeploymentBindingReader({ credentials, neonProjectId, req
     if (!desired || !canonicalRef(desired.branch.head_ref)) return undefined;
     const deployment = await discoverPreviewDeploymentBinding({ desired, credentials: vercel, request: metadata });
     if (!deployment) return undefined;
-    const branch = await discoverPreviewBranch({
+    const branch = await discoverPreviewBranchBinding({
       desired, projectId: neonProjectId, accessToken: NEON_API_KEY, request,
     });
     if (!branch) return undefined;
     return {
       vercel_deployment_id: deployment.deploymentId,
       neon_project_id: neonProjectId,
-      neon_branch_id: branch,
+      neon_branch_id: branch.branchId,
+      database_endpoint: branch.databaseEndpoint,
       deployment_origin: deployment.origin,
     };
   };

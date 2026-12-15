@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { discoverPreviewBranch, observeApprovedPreviewBranch } from "./discover-neon.mjs";
+import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
+import {
+  discoverPreviewBranch,
+  discoverPreviewBranchBinding,
+  observeApprovedPreviewBranch,
+  verifiedDatabaseEndpoint,
+} from "./discover-neon.mjs";
 import { repositoryId } from "./target.mjs";
 
 // A synthetic Neon. Every value is a stub; nothing here reaches a provider.
@@ -280,6 +286,110 @@ describe("discoverPreviewBranch", () => {
     }
     assert.equal(fake.calls.length, 0);
     assert.equal(await discoverPreviewBranch(), undefined);
+  });
+});
+
+describe("verifiedDatabaseEndpoint", () => {
+  // Synthetic endpoint values only.
+  const endpointId = "ep-quiet-cell-1";
+  const region = "eu-central-1.aws.neon.tech";
+  const pooledHost = `${endpointId}-pooler.${region}`;
+  const good = { branchId: "br-exact-1", endpointId, pooledHost };
+
+  test("matches the fingerprint of the direct and pooled URLs on the endpoint", () => {
+    const fingerprint = verifiedDatabaseEndpoint(good);
+    assert.match(fingerprint, /^[0-9a-f]{64}$/);
+    assert.equal(fingerprint, previewDatabaseEndpoint(`postgresql://stub-user:stub-pass@${endpointId}.${region}/neondb?sslmode=require`));
+    assert.equal(fingerprint, previewDatabaseEndpoint(`postgres://stub-user:stub-pass@${pooledHost}:5432/neondb?sslmode=require`));
+    assert.notEqual(fingerprint, previewDatabaseEndpoint(`postgresql://${endpointId}.${region}/otherdb`));
+    assert.notEqual(fingerprint, verifiedDatabaseEndpoint({ ...good, endpointId: "ep-other-2", pooledHost: `ep-other-2-pooler.${region}` }));
+    assert.ok(!fingerprint.includes(endpointId) && !fingerprint.includes(region));
+  });
+
+  test("returns undefined for malformed metadata", () => {
+    const long = `ep-${"a".repeat(60)}`;
+    for (const change of [
+      { endpointId: undefined },
+      { endpointId: "EP-quiet-cell-1", pooledHost: `EP-quiet-cell-1-pooler.${region}` },
+      { endpointId: "ep-quiet-cell-1-pooler", pooledHost: `ep-quiet-cell-1-pooler-pooler.${region}` },
+      { endpointId: "ep-quiet--cell", pooledHost: `ep-quiet--cell-pooler.${region}` },
+      { endpointId: "ep-quiet-cell-", pooledHost: `ep-quiet-cell--pooler.${region}` },
+      { endpointId: "quiet-cell-1", pooledHost: `quiet-cell-1-pooler.${region}` },
+      { endpointId: long, pooledHost: `${long}-pooler.${region}` },
+      { pooledHost: undefined },
+      { pooledHost: `${endpointId}.${region}` },
+      { pooledHost: `ep-other-2-pooler.${region}` },
+      { pooledHost: `${endpointId}-pooler.neon.tech` },
+      { pooledHost: `${endpointId}-pooler.${region}.evil.example` },
+      { pooledHost: `${endpointId}-pooler.eu-central-1.aws.neon.tech.` },
+      { pooledHost: `${endpointId}-pooler.EU-central-1.aws.neon.tech` },
+      { pooledHost: `${endpointId}-pooler.-eu.aws.neon.tech` },
+      { pooledHost: `${endpointId}-pooler.eu..aws.neon.tech` },
+      { pooledHost: `${endpointId}-pooler.${"a".repeat(64)}.neon.tech` },
+      { pooledHost: `${endpointId}-pooler.${region}:5432` },
+      { pooledHost: `user:pw@${pooledHost}` },
+      { pooledHost: `${pooledHost}/neondb` },
+      { pooledHost: `${endpointId}-pooler.${"a.".repeat(130)}neon.tech` },
+      { branchId: undefined },
+      { branchId: "not-a-branch" },
+    ]) {
+      assert.equal(verifiedDatabaseEndpoint({ ...good, ...change }), undefined, JSON.stringify(change));
+    }
+    for (const value of [undefined, null, "ep-quiet-cell-1", [good]]) {
+      assert.equal(verifiedDatabaseEndpoint(value), undefined);
+    }
+    const throwing = { ...good, get pooledHost() { throw new Error("boom"); } };
+    assert.equal(verifiedDatabaseEndpoint(throwing), undefined);
+  });
+});
+
+describe("discoverPreviewBranchBinding", () => {
+  const bind = (fake, change = {}) =>
+    discoverPreviewBranchBinding({ desired, projectId, accessToken, request: fake.request, ...change });
+  const fingerprint = (id) =>
+    previewDatabaseEndpoint(`postgresql://stub-user:stub-pass@ep-${id.slice(3)}.eu-central-1.aws.neon.tech/neondb?sslmode=require`);
+
+  test("returns the branch ID and endpoint fingerprint from the same reads, leaking no host or endpoint ID", async () => {
+    const fake = verified([[branch("br-other-1", `preview/${headRef}-2`), exact]]);
+    const binding = await bind(fake);
+    assert.deepEqual(binding, { branchId: exact.id, databaseEndpoint: fingerprint(exact.id) });
+    assert.deepEqual(Object.keys(binding), ["branchId", "databaseEndpoint"]);
+    const serialized = JSON.stringify(binding);
+    assert.ok(!serialized.includes("ep-") && !serialized.includes("neon.tech"));
+    assert.deepEqual(
+      fake.calls.map(({ url }) => new URL(url).pathname),
+      [
+        `/api/v2/projects/${projectId}/branches`,
+        `/api/v2/projects/${projectId}/branches/${exact.id}`,
+        `/api/v2/projects/${projectId}/branches/${exact.id}/endpoints`,
+      ],
+    );
+    assert.ok(fake.calls.every(({ url }) => !url.includes("connection_uri")));
+  });
+
+  test("agrees with discoverPreviewBranch on the branch ID", async () => {
+    assert.equal((await bind(verified([[exact]])))?.branchId, await discover(verified([[exact]])));
+  });
+
+  test("returns undefined whenever discovery does", async () => {
+    assert.equal(await bind(verified([[]])), undefined);
+    assert.equal(await bind(verified([[exact, branch("br-twin-1", exact.name)]])), undefined);
+    assert.equal(await bind(verified([[exact]], { endpoints: { [exact.id]: [] } })), undefined);
+    const fake = verified([[exact]]);
+    assert.equal(await bind(fake, { accessToken: "bad token" }), undefined);
+    assert.equal(fake.calls.length, 0);
+    assert.equal(await discoverPreviewBranchBinding(), undefined);
+  });
+
+  test("returns undefined for an endpoint host outside the strict pooled form", async () => {
+    for (const change of [
+      { host: "ep-exact-1.eu-.aws.neon.tech" },
+      { id: "ep-exact-1-pooler", host: "ep-exact-1-pooler.eu-central-1.aws.neon.tech" },
+      { host: "ep-exact-1.eu..aws.neon.tech" },
+    ]) {
+      const fake = verified([[exact]], { endpoints: { [exact.id]: [writer(exact.id, change)] } });
+      assert.equal(await bind(fake), undefined, JSON.stringify(change));
+    }
   });
 });
 

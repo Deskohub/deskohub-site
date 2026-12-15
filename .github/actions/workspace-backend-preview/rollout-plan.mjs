@@ -149,9 +149,16 @@ export async function observePreviewRollout(input = {}) {
     if (calls !== 1 || !isObject(observed) || !desired || !canonicalDesired(desired)) return unverified;
     const rollout = verifiedRollout(plan, desired, observed);
     if (rollout.state !== "planned") return rollout;
-    if (rollout.action !== "reuse") return { state: "planned", rollout };
+    const writerEndpoint = presentValue(observed.database)?.database_endpoint;
+    if (typeof writerEndpoint !== "string" || !databaseEndpointPattern.test(writerEndpoint)) {
+      return refuse("database-pin-unverified");
+    }
+    const snapshot = { state: "planned", rollout, writerEndpoint };
+    if (rollout.action !== "reuse") return snapshot;
     const pin = servingDatabase(desired, observed);
-    return pin ? { state: "planned", rollout, servingDatabase: pin } : refuse("database-pin-unverified");
+    return pin?.endpoint === writerEndpoint
+      ? { ...snapshot, servingDatabase: pin }
+      : refuse("database-pin-unverified");
   } catch {
     return unverified;
   }
