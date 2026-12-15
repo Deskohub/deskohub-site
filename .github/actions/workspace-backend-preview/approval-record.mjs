@@ -3,7 +3,8 @@
 // One object in the sandbox state bucket, `approvalRecordKey`, holds the
 // complete set of current per-PR provider approvals of this repository, as
 // `previewProviderInventory` and the build controller consume them. Only a
-// trusted, protected writer may replace it; this module never writes.
+// trusted, protected writer may replace it (`approval-record-write.mjs`);
+// this module never writes.
 //
 // `readPreviewApprovals` reads it afresh on every call with the same
 // generation-pinned GETs as the build record (`readPinnedObject`): the bucket
@@ -13,7 +14,9 @@
 // empty, or to `undefined` on any doubt: a missing object, a foreign
 // repository, a malformed or reserved row, or two rows that share a PR, a
 // Vercel deployment or a Neon project and branch. A partial set never
-// resolves. No provider message, body or credential leaves this module.
+// resolves. `readPreviewApprovalRecord` also returns the generation it read,
+// for a conditional writer. No provider message, body or credential leaves
+// this module.
 import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readPinnedObject } from "./build-record.mjs";
 import { accessTokenPattern, hasExactKeys, hasStringFields, isObject } from "./inventory-evidence.mjs";
@@ -24,7 +27,7 @@ export const approvalRecordSchema = "workspace-preview-approvals/v1";
 
 const repository = String(repositoryId);
 export const approvalRecordKey = `preview-approvals/v1/${repository}.json`;
-const maxApprovalRecordBytes = 256 * 1024;
+export const maxApprovalRecordBytes = 256 * 1024;
 
 const recordKeys = ["schema", "repository_id", "approvals"];
 const approvalKeys = [
@@ -42,6 +45,16 @@ const isApprovalRow = (row) =>
   hasStringFields(row, approvalKeys) &&
   row.repository_id === repository &&
   canonicalRef(row.head_ref);
+
+/**
+ * A fresh copy of one approval row, only when it is exactly the seven string
+ * fields of a valid approval of this repository; otherwise `undefined`.
+ */
+export const exactApprovalRow = (row) => {
+  if (!isApprovalRow(row)) return undefined;
+  const [copy] = approvalSnapshot([row]) ?? [];
+  return copy && approvalKeys.every((key) => copy[key] === row[key]) ? copy : undefined;
+};
 
 /** Whether no two rows share a value that `identity` derives. */
 const unique = (rows, identity) => new Set(rows.map(identity)).size === rows.length;
@@ -72,25 +85,53 @@ const readApprovals = (body) => {
 };
 
 /**
- * Reads the complete current set of preview approvals. Resolves to fresh
- * copies of every row, or `undefined` whenever anything is unverified. Never
- * throws and never caches.
- * @param {{ accessToken: unknown, request: typeof fetch }} input
- * @returns {Promise<import("./provider-inventory.mjs").PreviewProviderApproval[] | undefined>}
+ * The serialized record of `approvals`, only when the reader would accept it
+ * in full: every row valid, no shared PR, head ref, deployment or Neon
+ * branch, and at most 256 KiB. Otherwise `undefined`.
+ * @param {unknown} approvals
+ * @returns {string | undefined}
  */
-export const readPreviewApprovals = async ({ accessToken, request } = {}) => {
+export const approvalRecordBytes = (approvals) => {
+  const record = { schema: approvalRecordSchema, repository_id: repository, approvals };
+  if (!readApprovals(record)) return undefined;
+  const bytes = JSON.stringify(record);
+  return new TextEncoder().encode(bytes).byteLength <= maxApprovalRecordBytes ? bytes : undefined;
+};
+
+/**
+ * Reads the complete current set of preview approvals with the generation it
+ * was read at. Resolves to `{ generation, approvals }` with fresh copies of
+ * every row, or `undefined` whenever anything is unverified. Never throws and
+ * never caches.
+ * @param {{ accessToken: unknown, request: typeof fetch }} input
+ * @returns {Promise<{
+ *   generation: string,
+ *   approvals: import("./provider-inventory.mjs").PreviewProviderApproval[],
+ * } | undefined>}
+ */
+export const readPreviewApprovalRecord = async ({ accessToken, request } = {}) => {
   if (typeof request !== "function") return undefined;
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return undefined;
   try {
-    const { body } = await readPinnedObject({
+    const { generation, body } = await readPinnedObject({
       request,
       accessToken,
       bucket: previewEnvironmentState.bucket,
       key: approvalRecordKey,
       limit: maxApprovalRecordBytes,
     });
-    return readApprovals(body);
+    const approvals = readApprovals(body);
+    return approvals && { generation, approvals };
   } catch {
     return undefined;
   }
 };
+
+/**
+ * Reads the complete current set of preview approvals. Resolves to fresh
+ * copies of every row, or `undefined` whenever anything is unverified. Never
+ * throws and never caches.
+ * @param {{ accessToken: unknown, request: typeof fetch }} input
+ * @returns {Promise<import("./provider-inventory.mjs").PreviewProviderApproval[] | undefined>}
+ */
+export const readPreviewApprovals = async (input) => (await readPreviewApprovalRecord(input))?.approvals;
