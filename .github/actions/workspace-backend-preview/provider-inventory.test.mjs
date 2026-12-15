@@ -1747,11 +1747,23 @@ describe("per-PR build ownership across sandbox reads", () => {
         createTime: "2026-12-01T04:05:06.123456Z", state: "ENABLED", etag: '"synthetic-etag"',
         replicationStatus: { userManaged: { replicas: [{ location: desired.resources.region }] } },
       };
+      const accessPolicy = {
+        etag: "private-policy-etag",
+        bindings: [{
+          role: "roles/secretmanager.secretAccessor",
+          members: ["api", "worker"].map(role => "serviceAccount:" + desired.resources.service_accounts[role]),
+        }],
+      };
+      const policyReads = [];
       const versionReads = [];
       const original = options.request;
       options.request = (input, init) => {
         const url = new URL(input);
         if (url.host === "secretmanager.googleapis.com") {
+          if (url.pathname.endsWith(":getIamPolicy")) {
+            policyReads.push([init?.method ?? "GET", url.href]);
+            return Response.json(accessPolicy);
+          }
           versionReads.push([init?.method ?? "GET", url.href]);
           onVersion(pr, versionReads.length, lease);
           const name = url.pathname.slice("/v1/".length);
@@ -1765,11 +1777,45 @@ describe("per-PR build ownership across sandbox reads", () => {
         }
         return original(input, init);
       };
-      return { desired, deployed, digest, metadata, versionReads, controller: createPreviewBuildController(options) };
+      return { desired, deployed, digest, metadata, versionReads, accessPolicy, policyReads, controller: createPreviewBuildController(options) };
     });
     const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
     return { suite, services, queues, runs, plans };
   };
+
+  test("a changed or foreign database grant invalidates only its own preview", async () => {
+    for (const change of ["etag", "foreign", "missing"]) {
+      const { suite, runs, plans } = concurrentPreviews();
+      const [own, sibling] = runs;
+      const [first, second] = await plans();
+      assert.equal(first.action, "reuse", first.reason);
+      assert.equal(JSON.stringify(first).includes("private-policy-etag"), false);
+      const members = own.accessPolicy.bindings[0].members;
+      if (change === "foreign") members[1] = sibling.accessPolicy.bindings[0].members[1];
+      if (change === "missing") members.pop();
+      if (change === "etag") own.accessPolicy.etag = "replaced-policy";
+      first.policyEtag = own.accessPolicy.etag;
+      const [failed, prepared] = await Promise.all([
+        own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
+      ]);
+      assert.deepEqual(failed, {
+        state: "refused", reason: change === "etag" ? "rollout-changed" : "database-access-unverified",
+      });
+      assert.equal(prepared.state, "prepared");
+      assert.equal(JSON.stringify(prepared).includes("private-policy-etag"), false);
+      assert.equal(own.versionReads.length, change === "etag" ? 2 : 1);
+      assert.equal(sibling.versionReads.length, 2);
+      for (const { desired, policyReads } of runs) {
+        const name = `projects/${desired.resources.project}/secrets/${desired.environment_id}-database`;
+        const read = ["GET", `https://secretmanager.googleapis.com/v1/${name}:getIamPolicy?options.requestedPolicyVersion=3`];
+        assert.deepEqual(policyReads, [read, read]);
+      }
+      own.deployed.api.policy.bindings = [];
+      assert.equal((await own.controller.planRollout()).action, "provision");
+      assert.equal(own.policyReads.length, 2);
+      assert.deepEqual(suite.writes, []);
+    }
+  });
 
   test("a lease lost during the version read prevents probe preparation", async () => {
     const { runs, plans } = concurrentPreviews((pr, count, lease) => {
@@ -1791,7 +1837,7 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.equal(first.action, "reuse", first.reason);
       assert.equal(JSON.stringify(first).includes("synthetic-etag"), false);
       Object.assign(own.metadata, change);
-      first.versionMetadata = own.metadata;
+      first.databaseSecretIdentity = own.metadata;
       const [failed, prepared] = await Promise.all([
         own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
       ]);
@@ -1799,7 +1845,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         state: "refused", reason: change.state ? "database-version-unverified" : "rollout-changed",
       });
       assert.equal(prepared.state, "prepared");
-      assert.equal(Object.hasOwn(prepared, "versionMetadata"), false);
+      assert.equal(Object.hasOwn(prepared, "databaseSecretIdentity"), false);
       for (const { desired, versionReads } of runs) {
         const name = `projects/${desired.resources.project}/secrets/${desired.environment_id}-database/versions/4`;
         const read = ["GET", `https://secretmanager.googleapis.com/v1/${name}`];
