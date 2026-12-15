@@ -217,7 +217,7 @@ export const verifyPreviewBuildCheckpoint = (options) =>
 
 // The same read-only path handles an existing image and a newly released
 // publication. Neither a publication receipt nor an earlier plan is evidence.
-export async function planRollout(options, neonProjectId) {
+export async function planPreviewBuildRollout(options, neonProjectId) {
   const { request, workflowId, sandboxAccessToken: accessToken } = options;
   const discover = previewBindingReader({ credentials: options.credentials, neonProjectId, request });
   if (!discover) return refuse("discovery-unconfigured");

@@ -1542,7 +1542,7 @@ describe("per-PR build ownership across sandbox reads", () => {
       onPolicy(++policies, policy, lease);
       return Response.json(policy);
     };
-    return { options, reads, plan: () => createPreviewBuildController(options).planRollout() };
+    return { options, reads, lease, plan: () => createPreviewBuildController(options).planRollout() };
   };
 
   test("rollouts select each PR's published digest and resources from fresh reads only", async () => {
@@ -1571,6 +1571,60 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.deepEqual(reads, { leases: 2, approvals: 2 });
       assert.doesNotMatch(JSON.stringify(plan), /stub-|neon\.tech|vercel\.app/);
     }
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("rollout rechecks are local to one controller, one use and a fresh observation", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const { options, reads } = rollout(suite, candidate);
+    const controller = createPreviewBuildController(options);
+    const prior = await controller.planRollout();
+    assert.equal(prior.action, "provision");
+    const expected = structuredClone(prior);
+    const invalid = { state: "refused", reason: "rollout-unverified" };
+    assert.deepEqual(await createPreviewBuildController(options).recheckRollout(prior), invalid);
+    assert.deepEqual(await controller.recheckRollout(expected), invalid);
+    assert.deepEqual(await controller.recheckRollout(undefined), invalid);
+    assert.deepEqual(reads, { leases: 2, approvals: 2 });
+    prior.services.length = 0;
+    prior.image = "ignored";
+    const [fresh, duplicate] = await Promise.all([
+      controller.recheckRollout(prior), controller.recheckRollout(prior),
+    ]);
+    assert.deepEqual(duplicate, invalid);
+    assert.deepEqual(fresh, expected);
+    assert.notEqual(fresh, prior);
+    assert.deepEqual(reads, { leases: 4, approvals: 4 });
+    assert.deepEqual(await controller.recheckRollout(prior), invalid);
+    assert.deepEqual(await controller.recheckRollout(fresh), invalid);
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("a changed idle generation cannot be hidden by editing the earlier plan", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const controller = createPreviewBuildController(rollout(suite, candidate).options);
+    const prior = await controller.planRollout();
+    candidate.entry.generation = "978";
+    prior.build_generation = candidate.entry.generation;
+    assert.deepEqual(await controller.recheckRollout(prior), { state: "refused", reason: "rollout-changed" });
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("a lost lease consumes the recheck even if ownership returns", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const { options, lease } = rollout(suite, candidate);
+    const controller = createPreviewBuildController(options);
+    const prior = await controller.planRollout();
+    lease.acquired = false;
+    assert.deepEqual(await controller.recheckRollout(prior), { state: "refused", reason: "controller-unverified" });
+    lease.acquired = true;
+    assert.deepEqual(await controller.recheckRollout(prior), { state: "refused", reason: "rollout-unverified" });
     assert.deepEqual(suite.writes, []);
   });
 
@@ -1673,6 +1727,8 @@ describe("per-PR build ownership across sandbox reads", () => {
     const { desired, deployed } = runs[0];
     const grants = deployed.api.policy.bindings;
     deployed.api.policy.bindings = [];
+    const rechecked = await Promise.all(runs.map(({ controller }, i) => controller.recheckRollout(initial[i])));
+    assert.deepEqual(rechecked, [{ state: "refused", reason: "rollout-changed" }, initial[1]]);
     const [withoutGrant, unaffected] = await plans();
     assert.deepEqual(unaffected, initial[1]);
     assert.deepEqual(withoutGrant.services, [
@@ -1696,6 +1752,11 @@ describe("per-PR build ownership across sandbox reads", () => {
       ...initial[0], action: "provision",
       services: [{ role: "api", name: desired.resources.services.api, change: "update" }],
     });
+    queues.tasks.set(pending, { tasks: [{}] });
+    assert.deepEqual(await runs[0].controller.recheckRollout(changed), {
+      state: "refused", reason: "queue-draining",
+    });
+    assert.ok(services.calls.every(({ options }) => options.method === "GET"));
     assert.deepEqual(suite.writes, []);
   });
 
