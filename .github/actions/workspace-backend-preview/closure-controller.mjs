@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { requireTrustedContext } from "../workspace-e2e-flows/preview-request.mjs";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
-import { readPreviewLease } from "./branch-lease.mjs";
+import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { observePreviewClosure } from "./closure-inventory.mjs";
@@ -13,15 +13,16 @@ import { projectIdPattern, repository } from "./target.mjs";
 
 export async function inspectClosedPreview(options) {
   try {
-    const { request, query, workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken } = options;
+    const { request, connectCoordinator, workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken } = options;
     const { env, credentials } = structuredClone({ env: options.env, credentials: options.credentials });
     const { GH_TOKEN: githubToken, NEON_API_KEY: neonAccessToken } = credentials;
     requireTrustedContext(env);
+    const readLease = createLeaseReader(connectCoordinator);
     if (env.GITHUB_REPOSITORY !== repository || env.GITHUB_RUN_ATTEMPT !== "1" ||
         !isString(env.PR_NUMBER) || !isString(env.HEAD_SHA) ||
         ![env.GITHUB_RUN_ID, workflowId].every((id) => isString(id) && decimalPattern.test(id)) ||
         !isString(neonProjectId) || !projectIdPattern.test(neonProjectId) ||
-        typeof request !== "function" || typeof query !== "function" ||
+        typeof request !== "function" || !readLease ||
         ![githubToken, neonAccessToken, approvalAccessToken, sandboxAccessToken].every(
           (token) => isString(token) && accessTokenPattern.test(token)
         )) return unknown("controller-unconfigured");
@@ -34,7 +35,7 @@ export async function inspectClosedPreview(options) {
 
     const verify = () => verifyPreviewRun({
       env, desired, workflowId, githubToken, request,
-      readLease: (branch) => readPreviewLease({ branch, query }),
+      readLease,
     });
     const claim = await verify();
     if (!claim) return unknown("controller-unverified");

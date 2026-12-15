@@ -1,3 +1,4 @@
+import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { inspectClosedPreview } from "./closure-controller.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -532,7 +533,7 @@ const controller = (suite, pr) => {
     return suite.request(input, init);
   };
   const inspect = (extra = {}) => inspectClosedPreview({
-    env, query, request, workflowId, neonProjectId: project, sandboxAccessToken: accessToken,
+    env, query: assert.fail, connectCoordinator: coordinatorConnector(query), request, workflowId, neonProjectId: project, sandboxAccessToken: accessToken,
     approvalAccessToken: "stub-approval",
     credentials: {
       GH_TOKEN: "fake-github", NEON_API_KEY: "fake-neon",
@@ -559,7 +560,7 @@ test("protected closure resolves each branch from its approval and rechecks the 
     assert.deepEqual(events.slice(3, 8), proof);
     assert.deepEqual(events.slice(-5), proof);
   }
-  assert.equal((await a.inspect({ query: b.query })).reason, "controller-unverified");
+  assert.equal((await a.inspect({ connectCoordinator: coordinatorConnector(b.query) })).reason, "controller-unverified");
 });
 
 test("closure rejects an untrusted dispatch before reading the approval bucket", async () => {
@@ -569,7 +570,7 @@ test("closure rejects an untrusted dispatch before reading the approval bucket",
     { GITHUB_REF_PROTECTED: "false" }, { WORKSPACE_PREVIEW_MODE: undefined }, { GITHUB_RUN_ATTEMPT: "2" },
     { GITHUB_SHA: sha("d") }, { GITHUB_REPOSITORY: "other/repo" }, { HEAD_SHA: "bad" }, { PR_NUMBER: 17 },
   ]) assert.equal((await inspect({ env: { ...env, ...override } })).state, "unknown");
-  for (const key of ["request", "query", "workflowId", "approvalAccessToken", "sandboxAccessToken", "credentials"]) {
+  for (const key of ["request", "connectCoordinator", "workflowId", "approvalAccessToken", "sandboxAccessToken", "credentials"]) {
     assert.equal((await inspect({ [key]: undefined })).state, "unknown");
   }
   assert.deepEqual(events, []);
@@ -579,6 +580,7 @@ test("no closure scan on a stale target, lost lease, finished run or replaced ap
   const suite = closedSite();
   const { inspect, env, run, lease, query } = controller(suite, suite.pr);
   assert.equal((await inspect({ env: { ...env, HEAD_SHA: sha("b") } })).reason, "approval-unverified");
+  assert.equal((await inspect({ query, connectCoordinator: coordinatorConnector(query, { primary: false }) })).reason, "controller-unverified");
   lease.acquired = false;
   assert.equal((await inspect({ readLease: () => lease })).reason, "controller-unverified");
   lease.acquired = true;
@@ -587,10 +589,10 @@ test("no closure scan on a stale target, lost lease, finished run or replaced ap
   assert.equal((await inspect()).reason, "controller-unverified");
   run.status = "in_progress";
   run.conclusion = null;
-  const changed = await inspect({ query: (...args) => {
+  const changed = await inspect({ connectCoordinator: coordinatorConnector((...args) => {
     suite.records.get(approvalRecordKey).generation = "999";
     return query(...args);
-  } });
+  }) });
   assert.equal(changed.reason, "approval-changed");
   assert.ok(suite.calls.every(([host]) => ["storage.googleapis.com", "api.github.com"].includes(host)));
 });

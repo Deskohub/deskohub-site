@@ -1,3 +1,4 @@
+import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
 import { prepareDiscoveredApproval, preparePreviewApproval, recordPreparedApproval, recordPreviewApproval } from "./approval-controller.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
@@ -991,11 +992,12 @@ describe("per-PR build ownership across sandbox reads", () => {
     const options = {
       ...original, approvalAccessToken, neonProjectId: neonProject,
       readLease: assert.fail, readApprovals: assert.fail,
-      query: async (_, [pool, ref]) => {
+      query: assert.fail,
+      connectCoordinator: coordinatorConnector(async (_, [pool, ref]) => {
         reads.leases++;
         assert.deepEqual([pool, ref], [lease.pool_name, branch]);
         return { rows: [structuredClone(lease)] };
-      },
+      }),
       request: async (input, init) => {
         const url = new URL(input);
         if (init.headers?.Authorization !== "Bearer " + approvalAccessToken) {
@@ -1401,7 +1403,7 @@ describe("per-PR build ownership across sandbox reads", () => {
   for (const [change, mutate] of Object.entries({
     "missing writer": ({ input }) => delete input.approvalWriterToken,
     "missing decision reader": ({ input }) => delete input.readDecision,
-    "missing coordinator": ({ input }) => delete input.query,
+    "missing coordinator": ({ input }) => delete input.connectCoordinator,
     "disabled mode": ({ input }) => delete input.env.WORKSPACE_PREVIEW_MODE,
     "foreign run": ({ decision }) => { decision.claim.run_id = "502"; },
     "foreign PR": ({ decision, rows }) => { decision.approval = rows[1]; },
@@ -1449,7 +1451,7 @@ describe("per-PR build ownership across sandbox reads", () => {
   test("the protected controller has no fallback for missing readers or a disabled mode", async () => {
     const suite = setup();
     const { options, reads } = protectedRun(suite, suite.add(1, sha("a"), null));
-    for (const key of ["query", "approvalAccessToken", "request", "readPr"]) {
+    for (const key of ["connectCoordinator", "approvalAccessToken", "request", "readPr"]) {
       assert.equal(createPreviewBuildController({ ...options, [key]: undefined }), undefined);
     }
     delete options.env.WORKSPACE_PREVIEW_MODE;
@@ -1476,6 +1478,23 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.equal((await verify(1)).reason, "approval-unverified");
     assert.equal((await controllers[1].publish(claims[1].receipt, {})).reason, "approval-unverified");
     assert.equal(suite.writes.length, 2);
+  });
+
+  test("a failed coordinator rollback blocks all protected writes despite a matching lease row", async () => {
+    const { input, lease, store } = writerFixture();
+    const query = async () => ({ rows: [lease] });
+    const connectCoordinator = coordinatorConnector(query, { rollback: false });
+    assert.equal((await recordPreviewApproval({ ...input, query, connectCoordinator })).state, "refused");
+    assert.equal(store.decisions, 0);
+    assert.equal(store.writes, 0);
+
+    const suite = setup();
+    const run = protectedRun(suite, suite.add(1, sha("a"), null));
+    const lookup = async () => ({ rows: [run.lease] });
+    const options = { ...run.options, query: lookup, connectCoordinator: coordinatorConnector(lookup, { rollback: false }) };
+    assert.equal((await prepareDiscoveredApproval(options)).state, "refused");
+    assert.equal((await createPreviewBuildController(options).claim()).state, "refused");
+    assert.deepEqual(suite.writes, []);
   });
 
   for (const change of ["head", "lease", "approval", "demand"]) {
