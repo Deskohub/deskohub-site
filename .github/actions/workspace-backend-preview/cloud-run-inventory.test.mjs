@@ -407,6 +407,46 @@ describe("observePreviewServices", () => {
     }
   });
 
+  for (const role of roles) {
+    test(role + " needs its own unconditional invocation grant", async () => {
+      const desired = desiredFor(17, sha("a"));
+      const world = sandbox();
+      const { policy } = world.put(desired, role);
+      const [binding] = policy.bindings;
+      for (const bindings of [[], [{ ...binding, condition: { expression: "true" } }]]) {
+        policy.bindings = bindings;
+        const service = (await observe(world, desired))[role];
+        assert.equal(service.state, "present");
+        assert.equal(service.value.ready, false);
+      }
+      for (const bindings of [null, [{ ...binding, members: [] }]]) {
+        policy.bindings = bindings;
+        assert.deepEqual((await observe(world, desired))[role], {
+          state: "unknown", reason: "iam-unreadable",
+        });
+      }
+    });
+
+    test(role + " refuses additional invokers even alongside the correct grant", async () => {
+      const desired = desiredFor(17, sha("a"));
+      const other = desiredFor(18, sha("a"));
+      const world = sandbox();
+      const { policy } = world.put(desired, role);
+      const [binding] = policy.bindings;
+      for (const email of [
+        "workspace-frontend-preview@deskohub-workspace-sandbox.iam.gserviceaccount.com",
+        other.resources.service_accounts["frontend-invoker"],
+        desired.resources.service_accounts.api,
+        desired.resources.service_accounts[role === "api" ? "tasks-invoker" : "frontend-invoker"],
+      ]) {
+        policy.bindings = [binding, { role: "roles/run.invoker", members: ["serviceAccount:" + email] }];
+        assert.deepEqual((await observe(world, desired))[role], {
+          state: "unknown", reason: "service-foreign-invoker",
+        });
+      }
+    });
+  }
+
   describe("concurrent PRs", () => {
     test("each PR sees only its own services", async () => {
       const world = sandbox();

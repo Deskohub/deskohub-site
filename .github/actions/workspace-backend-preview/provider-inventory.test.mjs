@@ -1671,6 +1671,19 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.deepEqual(result.queues, []);
     }
     const { desired, deployed } = runs[0];
+    const grants = deployed.api.policy.bindings;
+    deployed.api.policy.bindings = [];
+    const [withoutGrant, unaffected] = await plans();
+    assert.deepEqual(unaffected, initial[1]);
+    assert.deepEqual(withoutGrant.services, [
+      { role: "api", name: desired.resources.services.api, change: "update" },
+    ]);
+    deployed.api.policy.bindings = [{
+      role: "roles/run.invoker",
+      members: ["serviceAccount:" + runs[1].desired.resources.service_accounts["frontend-invoker"]],
+    }];
+    assert.deepEqual(await plans(), [{ state: "refused", reason: "evidence-unknown" }, initial[1]]);
+    deployed.api.policy.bindings = grants;
     const pending = queueName(desired, "workspace-cache-invalidation");
     queues.tasks.set(pending, { tasks: [{}] });
     assert.deepEqual(await plans(), initial);
