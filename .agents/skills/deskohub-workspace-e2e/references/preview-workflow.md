@@ -116,6 +116,15 @@ Without an inventory the plan refuses with `no-authoritative-inventory`; it neve
 - Check queue routing, state and direct grants before inspecting pending work. Never inspect tasks on a shared or unverified queue. Any pending task blocks changes across the environment, including replacing an image or rebinding a database. Stop publishers and repeat the drain check under the branch lease immediately before a change or teardown. A read-only observation cannot prevent a later enqueue. Never purge tasks or delete an integration-owned Neon branch.
 - Keep activation blocked until the protected decision source, isolated writer permissions, verified coordinator connection, controller wiring, effective IAM and frontend invocation checks exist. Verify the queue checks and lifecycle against live sandbox state before relying on reuse.
 
+#### Inspect a closed preview
+
+Use `observePreviewClosure` in `closure-inventory.mjs` only for read-only diagnostics in a trusted controller. Supply the canonical desired environment, protected workflow ID and Neon project, read credentials and an explicit HTTP transport. Never run PR code here. No workflow invokes this reader yet.
+
+- Check both merge and close without merge while the Git branch remains. Require the exact closed internal PR on main and no open PR using its head branch. Repeat these checks around the inventory. Missing approval, an unapproved last push, a reopened PR or a reused branch needs investigation.
+- Read the approved branch ID from the complete approval record. Confirm absence only when the full Neon project listing contains neither the exact name nor the ID and the branch lookup returns a branch-specific JSON 404. Treat a rename, another branch with the same name, pagination beyond the reader limit or conflicting evidence as unknown. Validate the response shape against live sandbox data before rollout.
+- Inspect owned queues on both sides of the Neon read. Recheck the approval and build records. A build owner, pending tasks or a remaining branch means wait. An unknown result blocks progress. If work appears only before the absence check, repeat the inventory. Investigate `database-retired-with-work` immediately when tasks are observed after confirmed absence. Preserve the queues and state for recovery.
+- An `observed` result only records an absent database and no observed pending tasks with an idle build. It never authorizes deletion or completes teardown. Before activation, prove that publishers can stop and workers can drain under the branch lease before the integration retires the database. Verify removal of per-PR resources separately and retain the evidence needed for retries. Never delete the integration-owned branch from repository automation.
+
 #### Check who owns a build
 
 The pilot builds an image archive on a GitHub runner before acquiring the branch lease. The on-demand request workflow currently only resolves demand. Neither the branch lease nor a list of request runs proves an environment is idle.

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { discoverPreviewBranch } from "./discover-neon.mjs";
+import { discoverPreviewBranch, observeClosedPreviewBranch } from "./discover-neon.mjs";
 import { repositoryId } from "./target.mjs";
 
 // A synthetic Neon. Every value is a stub; nothing here reaches a provider.
@@ -46,8 +46,9 @@ const json = (value, init = {}) =>
 /**
  * A fake Neon: `pages` is the cursor-paged list in order; `records` maps a
  * branch ID to the record GET returns; `endpoints` maps it to its endpoints.
+ * `search` is the list filter the caller must send, or `null` for none.
  */
-const neon = ({ pages, records = {}, endpoints = {}, respond } = {}) => {
+const neon = ({ pages, records = {}, endpoints = {}, respond, search = `preview/${headRef}` } = {}) => {
   const calls = [];
   const request = async (input, init) => {
     const url = new URL(String(input));
@@ -59,7 +60,7 @@ const neon = ({ pages, records = {}, endpoints = {}, respond } = {}) => {
     if (override) return override;
     const list = `/api/v2/projects/${projectId}/branches`;
     if (url.pathname === list) {
-      assert.equal(url.searchParams.get("search"), `preview/${headRef}`);
+      assert.equal(url.searchParams.get("search"), search);
       assert.equal(url.searchParams.get("limit"), "100");
       const cursor = url.searchParams.get("cursor");
       const index = cursor === null ? 0 : Number(cursor.slice("page-".length));
@@ -70,7 +71,7 @@ const neon = ({ pages, records = {}, endpoints = {}, respond } = {}) => {
     const [, id, rest] = url.pathname.match(/^\/api\/v2\/projects\/[^/]+\/branches\/([^/]+)(\/endpoints)?$/) ?? [];
     if (id && !rest && records[id]) return json({ branch: records[id] });
     if (id && rest && endpoints[id]) return json({ endpoints: endpoints[id] });
-    return json({ message: "not found" }, { status: 404 });
+    return json({ request_id: "req-1", code: "", message: "branch not found" }, { status: 404 });
   };
   return { request, calls };
 };
@@ -131,6 +132,12 @@ describe("discoverPreviewBranch", () => {
   test("returns undefined when no exact branch exists", async () => {
     assert.equal(await discover(verified([[]])), undefined);
     assert.equal(await discover(verified([[branch("br-other-1", `preview/${headRef}-2`)]])), undefined);
+  });
+
+  test("returns an archived exact branch", async () => {
+    const archived = { ...exact, current_state: "archived" };
+    const fake = verified([[archived]], { records: { [exact.id]: archived } });
+    assert.equal(await discover(fake), exact.id);
   });
 
   test("ignores a stale branch left by the PR's previous head ref", async () => {
@@ -273,5 +280,157 @@ describe("discoverPreviewBranch", () => {
     }
     assert.equal(fake.calls.length, 0);
     assert.equal(await discoverPreviewBranch(), undefined);
+  });
+});
+
+describe("observeClosedPreviewBranch", () => {
+  const name = `preview/${headRef}`;
+  const concurrent = [
+    branch("br-main-0", "main", { default: true, primary: true }),
+    branch("br-other-1", `${name}-2`),
+    branch("br-other-2", `${name}/nested`),
+    branch("br-other-3", `old/${name}`),
+  ];
+  const observe = (fake, change = {}) =>
+    observeClosedPreviewBranch({
+      desired,
+      projectId,
+      branchId: exact.id,
+      accessToken,
+      request: fake.request,
+      ...change,
+    });
+  // A fake Neon listed in full, without a search filter.
+  const project = (pages, records = {}, change = {}) =>
+    neon({ pages, records, search: null, ...change });
+
+  test("reports present when the listing and the exact GET both show the approved branch", async () => {
+    const fake = project([[...concurrent, exact]], { [exact.id]: exact });
+    assert.equal(await observe(fake), "present");
+    assert.deepEqual(
+      fake.calls.map(({ url }) => new URL(url).pathname),
+      [`/api/v2/projects/${projectId}/branches`, `/api/v2/projects/${projectId}/branches/${exact.id}`],
+    );
+    assert.ok(fake.calls.every(({ url }) => url.startsWith(api) && !url.includes("endpoints") && !url.includes("connection_uri")));
+    const archived = { ...exact, current_state: "archived" };
+    assert.equal(await observe(project([[archived]], { [exact.id]: archived })), "present");
+  });
+
+  test("follows every cursor page of the whole project", async () => {
+    const fake = project([[concurrent[0]], [concurrent[1]], [exact, concurrent[2]]], { [exact.id]: exact });
+    assert.equal(await observe(fake), "present");
+    assert.deepEqual(
+      fake.calls.slice(0, 3).map(({ url }) => new URL(url).searchParams.get("cursor")),
+      [null, "page-1", "page-2"],
+    );
+    assert.equal(await observe(project([[concurrent[0]], [concurrent[1]], [concurrent[2]]])), "absent");
+  });
+
+  test("reports absent only when neither read finds the branch and Neon says not found", async () => {
+    const fake = project([concurrent, [branch("br-other-4", "unrelated")]]);
+    assert.equal(await observe(fake), "absent");
+    assert.equal(await observe(project([[]])), "absent");
+  });
+
+  test("reports unknown when the two reads disagree", async () => {
+    // Listed but missing from the exact GET, and the reverse.
+    assert.equal(await observe(project([[...concurrent, exact]])), "unknown");
+    assert.equal(await observe(project([concurrent], { [exact.id]: exact })), "unknown");
+    // The GET shows a different branch than the listing.
+    for (const change of [{ name: "preview/someone-else" }, { project_id: "other-project" }, { default: true }, { primary: true }]) {
+      const fetched = { ...exact, ...change };
+      assert.equal(await observe(project([[exact]], { [exact.id]: fetched })), "unknown", JSON.stringify(change));
+    }
+  });
+
+  test("reports unknown for a renamed, reused, duplicated or protected-role branch", async () => {
+    const renamed = { ...exact, name: `${name}-renamed` };
+    assert.equal(await observe(project([[renamed]], { [exact.id]: renamed })), "unknown", "renamed");
+    const reused = branch("br-new-1", name);
+    assert.equal(await observe(project([[reused]], { [reused.id]: reused })), "unknown", "reused name, ID still 404");
+    assert.equal(await observe(project([[reused, exact]], { [exact.id]: exact })), "unknown", "duplicate name");
+    assert.equal(await observe(project([[exact], [reused]], { [exact.id]: exact })), "unknown", "duplicate on a later page");
+    for (const change of [{ default: true }, { primary: true }]) {
+      const candidate = { ...exact, ...change };
+      assert.equal(await observe(project([[candidate]], { [exact.id]: candidate })), "unknown", JSON.stringify(change));
+    }
+  });
+
+  test("accepts only Neon's JSON not-found answer as absence", async () => {
+    const bodies = [
+      "<html>Not Found</html>",
+      "",
+      JSON.stringify({ message: "forbidden" }),
+      JSON.stringify({ message: "project not found" }),
+      JSON.stringify({ message: "not found" }),
+      JSON.stringify({ message: "branch not found", code: "PROJECT_NOT_FOUND" }),
+      JSON.stringify({ code: 404, message: "branch not found" }),
+      JSON.stringify(["not found"]),
+      JSON.stringify({ message: "branch not found", code: "", branch: exact }),
+    ];
+    for (const body of bodies) {
+      const fake = project([concurrent], {}, {
+        respond: (url) =>
+          url.pathname.endsWith(`/branches/${exact.id}`) ? json(body, { status: 404 }) : undefined,
+      });
+      assert.equal(await observe(fake), "unknown", body.slice(0, 40));
+    }
+  });
+
+  test("reports unknown for failed, redirected, oversized or malformed reads", async () => {
+    const onRecord = (response) => (url) => (url.pathname.endsWith(`/branches/${exact.id}`) ? response() : undefined);
+    const onList = (response) => (url) => (url.pathname.endsWith("/branches") ? response() : undefined);
+    const responses = [
+      () => json({}, { status: 302, headers: { location: "https://example.invalid/" } }),
+      () => json({ message: "unauthorized" }, { status: 401 }),
+      () => json({ message: "not found" }, { status: 403 }),
+      () => json({ message: "not found" }, { status: 500 }),
+      () => json({ branch: exact, filler: "x".repeat(2 * 1024 * 1024) }),
+      () => json("not json"),
+      () => Object.defineProperty(json({ branch: exact }), "redirected", { value: true }),
+      () => {
+        throw new Error("network");
+      },
+    ];
+    for (const [index, response] of responses.entries()) {
+      assert.equal(await observe(project([[exact]], { [exact.id]: exact }, { respond: onRecord(response) })), "unknown", `record ${index}`);
+      assert.equal(await observe(project([concurrent], {}, { respond: onList(response) })), "unknown", `list ${index}`);
+    }
+    for (const body of [{}, { branch: { ...exact, id: "bad" } }, { branch: { ...exact, default: "false" } }]) {
+      assert.equal(await observe(project([[exact]], { [exact.id]: exact }, { respond: onRecord(() => json(body)) })), "unknown");
+    }
+    const malformedList = project([[exact, branch("br-other-1", "x", { project_id: "other-project" })]], { [exact.id]: exact });
+    assert.equal(await observe(malformedList), "unknown");
+    const repeated = project([[exact, concurrent[1]], [concurrent[1]]], { [exact.id]: exact });
+    assert.equal(await observe(repeated), "unknown");
+    let n = 0;
+    const endless = project([[]], {}, {
+      respond: (url) => {
+        if (!url.pathname.endsWith("/branches")) return undefined;
+        n += 1;
+        return json({ branches: [branch(`br-page-${n}`, "x")], pagination: { next: `c${n}` } });
+      },
+    });
+    assert.equal(await observe(endless), "unknown");
+    assert.equal(n, 20);
+  });
+
+  test("rejects untrusted inputs before any request", async () => {
+    const fake = project([[exact]], { [exact.id]: exact });
+    const altered = structuredClone(desired);
+    altered.branch.neon_branch_name = "preview/someone-else";
+    for (const change of [
+      { desired: altered },
+      { desired: undefined },
+      { projectId: "Bad/Project" },
+      { branchId: "not-a-branch" },
+      { branchId: undefined },
+      { accessToken: "bad token" },
+      { request: undefined },
+    ]) {
+      assert.equal(await observe(fake, change), "unknown", Object.keys(change)[0]);
+    }
+    assert.equal(fake.calls.length, 0);
+    assert.equal(await observeClosedPreviewBranch(), "unknown");
   });
 });

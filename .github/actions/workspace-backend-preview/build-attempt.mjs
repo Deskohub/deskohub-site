@@ -24,13 +24,12 @@
 // API; no token, URL or response value leaves this module.
 import { claimKeys } from "./inventory-scope.mjs";
 import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
-import { ownerId, repositoryId, shaPattern } from "./target.mjs";
-const runsApi = "https://api.github.com/repos/Deskohub/deskohub-site/actions/runs";
+import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
+import { readGitHubEvidence } from "./github-evidence.mjs";
+import { fromRepository, repositoryId, shaPattern } from "./target.mjs";
+
 const workflowPath = /^\.github\/workflows\/workspace-preview-request\.yml(?:@(?:refs\/heads\/)?main)?$/;
 const integer = /^[1-9][0-9]{0,14}$/;
-const maxBodyBytes = 1024 * 1024;
-const requestTimeoutMs = 15_000;
 
 const activeStatuses = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
 const conclusions = new Set([
@@ -57,30 +56,6 @@ const validClaim = (claim) =>
   integer.test(claim.pr_number) &&
   claim.repository_id === String(repositoryId);
 
-const read = async (request, githubToken, url) => {
-  let response;
-  try {
-    response = await request(url, {
-      method: "GET",
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${githubToken}`,
-        "User-Agent": "Deskohub-Workspace-Preview-Build",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      redirect: "error",
-      signal: AbortSignal.timeout(requestTimeoutMs),
-    });
-  } catch {
-    return fail("request");
-  }
-  if (!(response instanceof Response) || response.redirected || response.status !== 200) {
-    await response?.body?.cancel?.().catch(() => {});
-    return fail("status");
-  }
-  return parseJson(await readBounded(response, maxBodyBytes, "body"), "body");
-};
-
 /** The run's state when it is the claimed run of the trusted workflow, else undefined. */
 const runState = (run, claim) => {
   if (
@@ -96,14 +71,8 @@ const runState = (run, claim) => {
     run.event !== "workflow_dispatch" ||
     run.head_branch !== "main" ||
     run.head_sha !== claim.workflow_sha ||
-    !isObject(run.repository) ||
-    run.repository.id !== repositoryId ||
-    !isObject(run.repository.owner) ||
-    run.repository.owner.id !== ownerId ||
-    !isObject(run.head_repository) ||
-    run.head_repository.id !== repositoryId ||
-    !isObject(run.head_repository.owner) ||
-    run.head_repository.owner.id !== ownerId
+    !fromRepository(run.repository) ||
+    !fromRepository(run.head_repository)
   ) return undefined;
   if (activeStatuses.has(run.status) && run.conclusion === null) return "active";
   if (run.status === "completed" && conclusions.has(run.conclusion)) return `completed:${run.conclusion}`;
@@ -119,11 +88,12 @@ export async function observeBuildAttempt({ claim, githubToken, request = fetch 
     return "unknown";
   }
   try {
-    const runUrl = `${runsApi}/${claim.run_id}`;
-    const attempt = runState(await read(request, githubToken, `${runUrl}/attempts/${claim.run_attempt}`), claim);
+    const runPath = `actions/runs/${claim.run_id}`;
+    const pinned = await readGitHubEvidence(request, githubToken, `${runPath}/attempts/${claim.run_attempt}`);
+    const attempt = runState(pinned.body, claim);
     if (!attempt) return "unknown";
     // Read after the attempt: a rerun or progress since shows here.
-    const current = runState(await read(request, githubToken, runUrl), claim);
+    const current = runState((await readGitHubEvidence(request, githubToken, runPath)).body, claim);
     if (current !== attempt) return "unknown";
     return attempt === "active" ? "active" : "completed";
   } catch {
