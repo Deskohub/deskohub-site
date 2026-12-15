@@ -140,10 +140,11 @@ Each environment has one `workspace-preview-build/v1` record at `preview-builds/
 
 #### Publish a claimed image
 
-Keep the branch lease through verification. Call `publishPreviewBuild` in `build-publication.mjs` once with the controller dependencies and the original claim receipt. The protected controller supplies both adapters. No workflow invokes them yet.
+Keep the branch lease through verification. On protected main, call `publishUploadedImage` in `upload-publication.mjs` once with the controller dependencies, original claim receipt, `upload` and `crane`. No workflow invokes it yet.
 
-- `stageArtifact({ claim, generation })` must perform the verified download above in a private directory. Return only `archive` (absolute path) and `archiveDigest` (bare inner SHA-256). Clean up that directory on every exit.
-- Bind `pushImage` to `pushClaimedImage` in `claimed-image.mjs` with a trusted, checksum-verified absolute Crane path. Never accept a tool path or registry destination from the build job. Crane transfers the verified archive without running candidate code.
+- Pass only the isolated upload’s `artifact_id`, `artifact_digest` and `image_tar_digest` strings in `upload`. The controller binds these to the claim through the Python verifier in a private directory. It supplies the GitHub token through stdin. Use a protected checkout where only the owner can write `artifact.py`. A group-writable checkout fails verification.
+- Supply `crane` as an absolute path from a trusted, checksum-verified installation. The controller checks file ownership and permissions. Never accept a tool path or registry destination from the build job. Crane transfers a digest-checked private copy without running candidate code.
+- The wrapper binds both adapters to `publishPreviewBuild` and removes the staging directory on every exit. Require `state: "published"` before proceeding. On `cleanup-failed`, stop, report the cleanup failure and inspect the nested `publication` outcome. The image may already be published and the claim released. Never repeat the push to address a cleanup failure.
 - The controller checks the sandbox Docker repository and requires immutable tags. It repeats the publish checkpoint after staging, then writes the same owner conditionally against the original generation. Only the winner can use the replacement generation. The original generation remains part of the artifact name.
 - After another ownership and policy check, the controller pushes once. It checks policy again and passes the returned digest and replacement receipt to `releasePreviewBuild`. The registry must confirm the same digest, labels and tag before conditional release.
 - Treat every refusal as a stop. A provider outage, lost response, changed head, withdrawn request or lost lease can leave the record owned. Never reconstruct a receipt from the current record, retry an uncertain push, or reset ownership on cancellation or in an unconditional cleanup step.

@@ -17,9 +17,8 @@
 // `undefined`; no provider output, path or token reaches the caller. There is
 // no retry.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, realpath, rm, stat } from "node:fs/promises";
+import { bareDigestPattern, verifyImageArchive } from "./image-archive.mjs";
+import { lstat, mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { previewEnvironmentImageRepository } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -30,13 +29,12 @@ import { canonicalDesired } from "./inventory-scope.mjs";
 const registryHost = "europe-west1-docker.pkg.dev";
 const repository = `${registryHost}/deskohub-workspace-sandbox/workspace-preview-environments/backend`;
 
-export const maxArchiveBytes = 512 * 1024 * 1024;
+export { maxArchiveBytes } from "./image-archive.mjs";
 const maxOutputBytes = 4 * 1024;
 const loginTimeoutMs = 60_000;
 const pushTimeoutMs = 4 * 60_000;
 
 const tagPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-const bareDigestPattern = /^[0-9a-f]{64}$/;
 
 /** The exact `<repository>:<tag>` destination, or undefined. */
 const destinationFor = (desired) => {
@@ -61,7 +59,7 @@ const privatelyOwned = (stats, uid) =>
  * A crane binary at a canonical absolute path: a regular, owner-executable
  * file this user owns, in a directory nobody else can write.
  */
-const trustedCrane = async (crane) => {
+export const trustedCrane = async (crane) => {
   if (typeof crane !== "string" || !isAbsolute(crane)) return false;
   const uid = process.getuid?.();
   if (uid === undefined) return false;
@@ -75,39 +73,6 @@ const trustedCrane = async (crane) => {
     return parent.isDirectory() && privatelyOwned(parent, uid);
   } catch {
     return false;
-  }
-};
-
-/**
- * Copies a regular, non-symlink archive of at most `maxArchiveBytes` into
- * `target` and reports whether its sha256 is exactly `archiveDigest`.
- */
-const copyVerified = async (archive, archiveDigest, target) => {
-  if ((await realpath(archive)) !== archive) return false;
-  const source = await open(archive, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  let sink;
-  try {
-    const before = await source.stat();
-    if (!before.isFile() || before.size === 0 || before.size > maxArchiveBytes) return false;
-    sink = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    const hash = createHash("sha256");
-    const buffer = Buffer.allocUnsafe(1024 * 1024);
-    let total = 0;
-    for (;;) {
-      const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
-      if (bytesRead === 0) break;
-      total += bytesRead;
-      if (total > maxArchiveBytes) return false;
-      const chunk = buffer.subarray(0, bytesRead);
-      hash.update(chunk);
-      if ((await sink.write(chunk)).bytesWritten !== bytesRead) return false;
-    }
-    await sink.sync();
-    // The digest covers exactly the bytes in the copy crane will push.
-    return total === before.size && hash.digest("hex") === archiveDigest;
-  } finally {
-    await sink?.close();
-    await source.close();
   }
 };
 
@@ -183,7 +148,7 @@ export async function pushClaimedImage({ desired, archive, archiveDigest, access
     const copy = join(workspace, "image.tar");
     await mkdir(dockerConfig, { mode: 0o700 });
     await mkdir(home, { mode: 0o700 });
-    if (!(await copyVerified(archive, archiveDigest, copy))) return undefined;
+    if (!(await verifyImageArchive(archive, archiveDigest, copy))) return undefined;
 
     // Nothing from this process's environment: no proxy, no ambient Docker or
     // Google credentials, no PATH lookup.

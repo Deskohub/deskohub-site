@@ -10,7 +10,10 @@ from pathlib import Path
 from urllib.error import HTTPError
 from zipfile import ZipFile, ZipInfo
 
-from artifact import ARTIFACT_API, InvalidArtifact, download_claimed_image, download_image, unpack_image
+from artifact import (
+    ARTIFACT_API, CLAIMED_INPUTS, InvalidArtifact, download_claimed_image, download_image, stage_claimed,
+    unpack_image,
+)
 
 
 def claimed_name(env):
@@ -266,6 +269,93 @@ class ClaimedArtifactTest(unittest.TestCase):
         self.env["IMAGE_TAR_DIGEST"] = "0" * 64
         with self.assertRaisesRegex(InvalidArtifact, "digest differs"):
             download_claimed_image(self.env, provider)
+
+
+class ClaimedCliTest(unittest.TestCase):
+    """The `claimed <directory>` CLI that artifact-stage.mjs runs."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(os.path.realpath(temporary.name))
+        self.directory = self.root / "stage"
+        self.directory.mkdir(mode=0o700)
+        self.image = b"opaque staged image bytes"
+        self.env = {
+            "ARTIFACT_ID": "701", "GITHUB_RUN_ID": "93", "GITHUB_RUN_ATTEMPT": "1", "BUILD_GENERATION": "12",
+            "PR_NUMBER": "45", "GIT_SHA": "b" * 40, "GITHUB_WORKFLOW_SHA": "a" * 40,
+            "IMAGE_TAR_DIGEST": sha256(self.image), "GH_TOKEN": "stub-github-token",
+        }
+
+    def provider(self):
+        provider = GitHubArtifact(self.env, self.image, name=claimed_name(self.env))
+        self.assertEqual(sorted(self.env), sorted(CLAIMED_INPUTS))
+        return provider
+
+    def stdin(self, inputs=None):
+        return io.BytesIO(json.dumps(self.env if inputs is None else inputs).encode())
+
+    def test_stages_only_image_tar_in_the_given_directory(self):
+        provider = self.provider()
+        stage_claimed(["claimed", str(self.directory)], self.stdin(), provider)
+        self.assertTrue(provider.downloaded)
+        self.assertEqual(list(self.directory.iterdir()), [self.directory / "image.tar"])
+        self.assertEqual((self.directory / "image.tar").read_bytes(), self.image)
+        self.assertEqual(sorted(self.root.iterdir()), [self.directory])
+
+    def test_refuses_invalid_arguments_directories_and_inputs_before_any_request(self):
+        provider = self.provider()
+        provider.open = lambda *args, **kwargs: self.fail("no request before validation")
+        (self.root / "used").mkdir()
+        (self.root / "used" / "image.tar").write_bytes(b"stale")
+        (self.root / "link").symlink_to(self.directory)
+        for argv in (
+            [], ["claimed"], ["pilot", str(self.directory)], ["claimed", "stage"],
+            ["claimed", str(self.root / "used")], ["claimed", str(self.root / "link")],
+            ["claimed", str(self.root / "missing")], ["claimed", str(self.directory), "extra"],
+        ):
+            with self.subTest(argv=argv):
+                with self.assertRaises((InvalidArtifact, OSError)):
+                    stage_claimed(argv, self.stdin(), provider)
+        for inputs in (
+            {**self.env, "RUNNER_TEMP": str(self.root)},
+            {key: value for key, value in self.env.items() if key != "BUILD_GENERATION"},
+            {**self.env, "ARTIFACT_ID": 701},
+            {**self.env, "GH_TOKEN": "token with spaces"},
+            {**self.env, "GITHUB_RUN_ATTEMPT": "2"},
+            [self.env],
+        ):
+            with self.subTest(inputs=inputs):
+                with self.assertRaises(InvalidArtifact):
+                    stage_claimed(["claimed", str(self.directory)], self.stdin(inputs), provider)
+        with self.assertRaises(InvalidArtifact):
+            stage_claimed(["claimed", str(self.directory)], io.BytesIO(b" " * (16 * 1024 + 1)), provider)
+        self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_cli_reports_only_fixed_messages_without_a_request(self):
+        self.provider()
+        script = Path(__file__).with_name("artifact.py")
+        inputs = json.dumps({**self.env, "GITHUB_RUN_ATTEMPT": "2"}).encode()
+        result = subprocess.run(
+            ["/usr/bin/python3", "-I", "-B", str(script), "claimed", str(self.directory)],
+            input=inputs, env={}, capture_output=True, check=False, timeout=30,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr.count(b"\n"), 1)
+        self.assertRegex(result.stderr, b"first attempt")
+        self.assertNotIn(b"stub-github-token", result.stderr)
+        self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_pilot_cli_still_reads_its_environment(self):
+        script = Path(__file__).with_name("artifact.py")
+        result = subprocess.run(
+            ["/usr/bin/python3", "-I", "-B", str(script)],
+            env={**self.env, "GITHUB_RUN_ATTEMPT": "x", "RUNNER_TEMP": str(self.root)},
+            capture_output=True, check=False, timeout=30,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertRegex(result.stderr, b"run identity")
 
 
 if __name__ == "__main__":

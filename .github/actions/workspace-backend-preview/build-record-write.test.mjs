@@ -431,11 +431,14 @@ describe("transitionBuildRecord", () => {
       // The object no longer reads as a record.
       ({ put, key: name }) => put(name, "{"),
     ];
-    for (const afterUpload of afterUploads) {
-      const store = world({ [key]: recordFor(desired) }, { afterUpload });
-      const result = await transition({ operation: "claim", desired, claim, request: store.request });
-      assert.deepEqual(result, { state: "refused", reason: "write-unconfirmed" });
-      assert.equal(store.posts().length, 1);
+    for (const operation of ["claim", "publish", "release"]) {
+      const initial = recordFor(desired, operation === "claim" ? null : claim);
+      for (const afterUpload of afterUploads) {
+        const store = world({ [key]: initial }, { afterUpload });
+        const result = await transition({ operation, desired, claim, request: store.request });
+        assert.deepEqual(result, { state: "refused", reason: "write-unconfirmed" });
+        assert.equal(store.posts().length, 1);
+      }
     }
     const deleted = world({ [key]: recordFor(desired) }, { afterUpload: ({ key: name }) => deleted.objects.delete(name) });
     assert.deepEqual(await transition({ operation: "claim", desired, claim, request: deleted.request }), {
