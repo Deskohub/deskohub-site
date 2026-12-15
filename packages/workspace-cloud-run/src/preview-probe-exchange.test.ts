@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
+import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import {
   backendRevisionHeader,
@@ -9,6 +10,8 @@ import {
 import {
   exchangePreviewProbe,
   type PreviewProbeRequest,
+  type PreviewProbeTransport,
+  PreviewProbeTransportService,
   previewProbeBodyLimitBytes,
   previewProbeTimeoutMs,
 } from "./preview-probe-exchange";
@@ -17,6 +20,17 @@ import {
   type PreviewProofTarget,
   previewProofIdentity,
 } from "./preview-proof-target";
+
+const runProbe = (
+  input: Parameters<typeof exchangePreviewProbe>[0],
+  send: PreviewProbeTransport
+) =>
+  Effect.runPromise(
+    exchangePreviewProbe(input).pipe(
+      Effect.provideService(PreviewProbeTransportService, send),
+      Effect.orElseSucceed(() => undefined)
+    )
+  );
 
 const direct = "postgresql://ep-proof.example.neon.tech/neondb";
 const databaseEndpoint = previewDatabaseEndpoint(direct);
@@ -127,7 +141,7 @@ describe("exchangePreviewProbe", () => {
     const response = declaredResponse();
     const { requests, transport } = recording(() => response);
 
-    const proof = await exchangePreviewProbe(input, transport);
+    const proof = await runProbe(input, transport);
 
     expect(proof).toEqual(declaredBody());
     expect(requests).toHaveLength(1);
@@ -157,9 +171,7 @@ describe("exchangePreviewProbe", () => {
       const { transport } = recording(() =>
         declaredResponse(target(), { "content-type": contentType })
       );
-      expect(await exchangePreviewProbe(inputFor(), transport)).toEqual(
-        declaredBody()
-      );
+      expect(await runProbe(inputFor(), transport)).toEqual(declaredBody());
     }
     const json = JSON.stringify(declaredBody());
     const padded = json.padEnd(previewProbeBodyLimitBytes, " ");
@@ -172,9 +184,7 @@ describe("exchangePreviewProbe", () => {
           },
         })
     );
-    expect(await exchangePreviewProbe(inputFor(), transport)).toEqual(
-      declaredBody()
-    );
+    expect(await runProbe(inputFor(), transport)).toEqual(declaredBody());
   });
 
   test("refuses bad inputs without calling the transport", async () => {
@@ -208,7 +218,7 @@ describe("exchangePreviewProbe", () => {
     for (const input of inputs) {
       const { requests, transport } = recording(() => declaredResponse());
       expect(
-        await Reflect.apply(exchangePreviewProbe, undefined, [input, transport])
+        await Reflect.apply(runProbe, undefined, [input, transport])
       ).toBeUndefined();
       expect(requests).toHaveLength(0);
     }
@@ -226,7 +236,7 @@ describe("exchangePreviewProbe", () => {
       const { requests, transport } = recording(() =>
         declaredResponse(sibling)
       );
-      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      expect(await runProbe(inputFor(), transport)).toBeUndefined();
       expect(requests).toHaveLength(1);
     }
     const ours = declaredBody();
@@ -246,7 +256,7 @@ describe("exchangePreviewProbe", () => {
             headers: { ...declaredHeaders(ours), [header]: swapped },
           })
       );
-      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      expect(await runProbe(inputFor(), transport)).toBeUndefined();
     }
   });
 
@@ -263,7 +273,7 @@ describe("exchangePreviewProbe", () => {
         input.deploymentOrigin = "https://other.vercel.app";
         return declaredResponse(answer);
       });
-      const proof = await exchangePreviewProbe(input, transport);
+      const proof = await runProbe(input, transport);
       expect(proof).toEqual(
         answer === original ? declaredBody(original) : undefined
       );
@@ -317,12 +327,34 @@ describe("exchangePreviewProbe", () => {
         return reply();
       };
       expect(
-        await Reflect.apply(exchangePreviewProbe, undefined, [
-          inputFor(),
-          transport,
-        ])
+        await Reflect.apply(runProbe, undefined, [inputFor(), transport])
       ).toBeUndefined();
       expect(calls).toBe(1);
+    }
+  });
+
+  test("rejects redirected, foreign and opaque replies independently of own properties", async () => {
+    for (const [field, value] of [
+      ["redirected", true],
+      ["url", "https://other.invalid/api/internal/backend-preview"],
+      ["type", "opaqueredirect"],
+    ] as const) {
+      const response = new Proxy(declaredResponse(), {
+        get(source, property) {
+          return property === field
+            ? value
+            : Reflect.get(source, property, source);
+        },
+      });
+      const { transport, requests } = recording(() => response);
+      const failure = await Effect.runPromise(
+        exchangePreviewProbe(inputFor()).pipe(
+          Effect.provideService(PreviewProbeTransportService, transport),
+          Effect.flip
+        )
+      );
+      expect(failure.reason).toBe("protocol");
+      expect(requests).toHaveLength(1);
     }
   });
 
@@ -342,7 +374,7 @@ describe("exchangePreviewProbe", () => {
       if (contentType === undefined) delete headers["content-type"];
       else headers["content-type"] = contentType;
       const { transport } = recording(() => new Response(stream, { headers }));
-      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      expect(await runProbe(inputFor(), transport)).toBeUndefined();
       await Promise.resolve();
       expect(state.cancelled).toBe(true);
     }
@@ -367,7 +399,7 @@ describe("exchangePreviewProbe", () => {
             },
           })
       );
-      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      expect(await runProbe(inputFor(), transport)).toBeUndefined();
       await Promise.resolve();
       expect(state.cancelled).toBe(true);
     }
@@ -385,7 +417,7 @@ describe("exchangePreviewProbe", () => {
     const { transport } = recording(
       () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
     );
-    expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+    expect(await runProbe(inputFor(), transport)).toBeUndefined();
     expect(state.cancelled).toBe(true);
     expect(state.pulled).toBeLessThan(5);
   });
@@ -406,7 +438,7 @@ describe("exchangePreviewProbe", () => {
       const { transport } = recording(
         () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
       );
-      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      expect(await runProbe(inputFor(), transport)).toBeUndefined();
     }
   });
 
@@ -420,28 +452,53 @@ describe("exchangePreviewProbe", () => {
     const { transport } = recording(
       () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
     );
-    expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+    expect(await runProbe(inputFor(), transport)).toBeUndefined();
+  });
+
+  test("distinguishes target and transport refusals without exposing provider errors", async () => {
+    const { requests, transport } = recording(() =>
+      Promise.reject(new Error("synthetic private detail"))
+    );
+    for (const [input, reason] of [
+      [inputFor(target({ prNumber: 0 })), "target"],
+      [inputFor(), "transport"],
+    ] as const) {
+      const failure = await Effect.runPromise(
+        exchangePreviewProbe(input).pipe(
+          Effect.provideService(PreviewProbeTransportService, transport),
+          Effect.flip
+        )
+      );
+      expect(failure.reason).toBe(reason);
+      expect(JSON.stringify(failure)).not.toContain("synthetic private detail");
+    }
+    expect(requests).toHaveLength(1);
   });
 
   test("gives up after 15 seconds on a transport that never answers", async () => {
     jest.useFakeTimers();
     let signal: AbortSignal | undefined;
-    const pending = exchangePreviewProbe(inputFor(), (request) => {
-      signal = request.init.signal ?? undefined;
-      return new Promise<Response>(() => undefined);
-    });
+    const pending = Effect.runPromise(
+      exchangePreviewProbe(inputFor()).pipe(
+        Effect.provideService(PreviewProbeTransportService, (request) => {
+          signal = request.init.signal ?? undefined;
+          return new Promise<Response>(() => undefined);
+        }),
+        Effect.flip
+      )
+    );
     await Promise.resolve();
     jest.advanceTimersByTime(previewProbeTimeoutMs - 1);
     expect(signal?.aborted).toBe(false);
     jest.advanceTimersByTime(1);
     expect(signal?.aborted).toBe(true);
-    expect(await pending).toBeUndefined();
+    expect((await pending).reason).toBe("timeout");
   });
 
   test("the timeout covers a body that stalls after its first bytes", async () => {
     jest.useFakeTimers();
     const { stream, state } = trackedStream([bytes("{")], 1);
-    const pending = exchangePreviewProbe(
+    const pending = runProbe(
       inputFor(),
       async () =>
         new Response(stream, { headers: declaredHeaders(declaredBody()) })
@@ -458,7 +515,7 @@ describe("exchangePreviewProbe", () => {
       bytes(JSON.stringify(declaredBody())),
     ]);
     let answer: (response: Response) => void = () => undefined;
-    const pending = exchangePreviewProbe(
+    const pending = runProbe(
       inputFor(),
       () =>
         new Promise<Response>((resolve) => {
@@ -476,9 +533,7 @@ describe("exchangePreviewProbe", () => {
   test("releases its timer once the exchange settles", async () => {
     jest.useFakeTimers();
     const { transport } = recording(() => declaredResponse());
-    expect(await exchangePreviewProbe(inputFor(), transport)).toEqual(
-      declaredBody()
-    );
+    expect(await runProbe(inputFor(), transport)).toEqual(declaredBody());
     expect(jest.getTimerCount()).toBe(0);
   });
 });

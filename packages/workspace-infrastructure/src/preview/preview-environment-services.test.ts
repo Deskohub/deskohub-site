@@ -6,7 +6,11 @@ import {
   previewDatabaseEndpoint,
   previewGenerationHeader,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import { exchangePreviewProbe } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
+import {
+  exchangePreviewProbe,
+  type PreviewProbeTransport,
+  PreviewProbeTransportService,
+} from "@deskohub/workspace-cloud-run/preview-probe-exchange";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
@@ -491,6 +495,17 @@ test("only a coherent prepared reuse result can bind a probe", async () => {
   }
 });
 
+const runProbe = (
+  input: Parameters<typeof exchangePreviewProbe>[0],
+  send: PreviewProbeTransport
+) =>
+  Effect.runPromise(
+    exchangePreviewProbe(input).pipe(
+      Effect.provideService(PreviewProbeTransportService, send),
+      Effect.orElseSucceed(() => undefined)
+    )
+  );
+
 test("all resolved roles prove one approved generation per PR even at the same head", async () => {
   const deployments = await Promise.all(
     [1878, 1879].map(async (pr) => {
@@ -582,7 +597,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
           });
         if (role === "api") {
           const apiHost = `${props.serviceId}-759037106024.${props.location}.run.app`;
-          const received = await exchangePreviewProbe(
+          const received = await runProbe(
             frontend,
             async ({ invoker, audience, url, init }) => {
               if (
@@ -601,9 +616,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
           apiResponse = respond;
           continue;
         }
-        expect(
-          await exchangePreviewProbe(frontend, async () => respond())
-        ).toBeUndefined();
+        expect(await runProbe(frontend, async () => respond())).toBeUndefined();
       }
       if (!apiResponse) throw new Error("Missing API proof");
       return {
@@ -618,7 +631,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
     if (!sibling) throw new Error("Missing sibling exchange");
     expect(own.generation).not.toBe(sibling.generation);
     expect(
-      await exchangePreviewProbe(own.frontend, async () => sibling.respond())
+      await runProbe(own.frontend, async () => sibling.respond())
     ).toBeUndefined();
   }
 });

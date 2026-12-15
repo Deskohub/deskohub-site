@@ -1,12 +1,5 @@
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import {
-  bodyOf,
-  cancelQuietly,
-  readBoundedText,
-  whenAborted,
-} from "./bounded-response";
-import type { PreviewEnvironmentProof } from "./preview-environment-proof";
+import { Context, Data, Effect, Option, Schema, Stream } from "effect";
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { verifyPreviewProbeResponse } from "./preview-probe-response";
 import { previewProbeTarget } from "./preview-probe-target";
 import type { PreviewProofTarget } from "./preview-proof-target";
@@ -51,107 +44,171 @@ const snapshotTarget = (expected: PreviewProofTarget): PreviewProofTarget => {
 
 const refusedTypes = new Set(["error", "opaque", "opaqueredirect"]);
 
-const acceptedBody = async (
-  response: Response,
-  url: string,
-  signal: AbortSignal
-) => {
+export class PreviewProbeTransportService extends Context.Service<
+  PreviewProbeTransportService,
+  PreviewProbeTransport
+>()("workspace/PreviewProbeTransport") {}
+
+export class PreviewProbeFailure extends Data.TaggedError(
+  "PreviewProbeFailure"
+)<{
+  readonly reason: "target" | "transport" | "protocol" | "timeout";
+}> {}
+
+const protocol = new PreviewProbeFailure({ reason: "protocol" });
+type Target = NonNullable<ReturnType<typeof previewProbeTarget>>;
+
+// Only an explicitly provided transport can send a request. It owns authentication.
+const probeClient = (target: Target, send: PreviewProbeTransport) =>
+  HttpClient.make((request, url, signal) =>
+    Effect.tryPromise({
+      try: async () => {
+        const response = await send({
+          invoker: target.invoker,
+          audience: target.audience,
+          url: url.href,
+          init: {
+            method: request.method,
+            headers: request.headers,
+            signal,
+            credentials: "omit",
+            cache: "no-store",
+            redirect: "error",
+          },
+        });
+        if (signal.aborted) void response.body?.cancel().catch(() => undefined);
+        return HttpClientResponse.fromWeb(request, response);
+      },
+      catch: () =>
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request }),
+        }),
+    })
+  );
+
+const validateReply = (response: Response, url: string) => {
   if (
+    !(response instanceof Response) ||
     Object.getPrototypeOf(response) !== Response.prototype ||
     Reflect.ownKeys(response).length > 0
-  ) {
-    cancelQuietly(bodyOf(response));
-    return undefined;
-  }
-  const { body, headers, status } = response;
-  const accepted =
-    status === 200 &&
+  )
+    return false;
+  const declared = response.headers.get("content-length");
+  return (
+    response.status === 200 &&
     !response.redirected &&
     !refusedTypes.has(response.type) &&
-    (response.url === "" || response.url === url) &&
+    (!response.url || response.url === url) &&
     !response.bodyUsed &&
-    body !== null &&
-    jsonContentType.test(headers.get("content-type") ?? "");
-  const declared = headers.get("content-length");
-  if (
-    !accepted ||
-    (declared !== null &&
-      (!/^\d+$/.test(declared) ||
-        Number(declared) > previewProbeBodyLimitBytes))
-  ) {
-    cancelQuietly(body);
-    return undefined;
-  }
-  const text = await readBoundedText(body, previewProbeBodyLimitBytes, signal);
-  if (text === undefined) return undefined;
-  return Option.match(decodeJson(text), {
-    onNone: () => undefined,
-    onSome: (parsed) => ({ status, headers, body: parsed }),
-  });
+    response.body !== null &&
+    jsonContentType.test(response.headers.get("content-type") ?? "") &&
+    (declared === null ||
+      (/^\d+$/.test(declared) &&
+        Number(declared) <= previewProbeBodyLimitBytes))
+  );
 };
 
-/**
- * Asks a PR's tagged preview API revision for its backend preview proof and
- * returns the proof only when the reply is exactly the declared one for the
- * expected target. One GET through the given transport, bounded in time and
- * size, with no retries. Returns undefined for any refusal and never throws.
- */
-export const exchangePreviewProbe = async (
-  input: Parameters<typeof previewProbeTarget>[0],
-  transport: PreviewProbeTransport
-): Promise<PreviewEnvironmentProof | undefined> => {
-  let expected: PreviewProofTarget;
-  let target: ReturnType<typeof previewProbeTarget>;
-  try {
-    const { deploymentOrigin, env, databaseUrl } = input;
-    expected = snapshotTarget(input.expected);
-    target = previewProbeTarget({
-      expected,
-      deploymentOrigin,
-      env,
-      databaseUrl,
-    });
-  } catch {
-    return undefined;
-  }
-  if (!target) return undefined;
-  const { invoker, audience, url, requestHeaders } = target;
+const readProof = (reply: HttpClientResponse.HttpClientResponse) => {
+  const bytes = new Uint8Array(previewProbeBodyLimitBytes);
+  let length = 0;
+  return reply.stream.pipe(
+    Stream.runForEach((chunk) => {
+      if (
+        !(chunk instanceof Uint8Array) ||
+        !chunk.byteLength ||
+        chunk.byteLength > bytes.length - length
+      )
+        return Effect.fail(protocol);
+      bytes.set(chunk, length);
+      length += chunk.byteLength;
+      return Effect.void;
+    }),
+    Effect.mapError(() => protocol),
+    Effect.flatMap(() =>
+      Effect.try({
+        try: () =>
+          new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+            bytes.subarray(0, length)
+          ),
+        catch: () => protocol,
+      })
+    ),
+    Effect.flatMap((text) =>
+      Effect.fromOption(decodeJson(text)).pipe(Effect.mapError(() => protocol))
+    )
+  );
+};
 
-  const controller = new AbortController();
-  const { signal } = controller;
-  const timer = setTimeout(() => controller.abort(), previewProbeTimeoutMs);
-  try {
-    const exchange = (async () => {
-      const response = await transport({
-        invoker,
-        audience,
-        url,
-        init: {
-          method: "GET",
-          headers: { ...requestHeaders, accept: "application/json" },
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-          signal,
-        },
+const verifyReply = ({
+  reply,
+  target,
+  expected,
+}: {
+  reply: HttpClientResponse.HttpClientResponse;
+  target: Target;
+  expected: PreviewProofTarget;
+}) => {
+  const response = Option.getOrUndefined(HttpClientResponse.toWeb(reply));
+  if (!response || !validateReply(response, target.url)) {
+    if (response instanceof Response)
+      void response.body?.cancel().catch(() => undefined);
+    return Effect.fail(protocol);
+  }
+  return readProof(reply).pipe(
+    Effect.flatMap((body) => {
+      const proof = verifyPreviewProbeResponse(expected, {
+        status: response.status,
+        headers: response.headers,
+        body,
       });
-      if (!(response instanceof Response)) return undefined;
-      if (signal.aborted) {
-        cancelQuietly(bodyOf(response));
-        return undefined;
-      }
-      return acceptedBody(response, url, signal);
-    })();
-    const reply = await Promise.race([
-      exchange.catch(() => undefined),
-      whenAborted(signal),
-    ]);
-    if (!reply || signal.aborted) return undefined;
-    return verifyPreviewProbeResponse(expected, reply);
-  } catch {
-    return undefined;
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-  }
+      return proof ? Effect.succeed(proof) : Effect.fail(protocol);
+    })
+  );
 };
+
+const prepare = (input: Parameters<typeof previewProbeTarget>[0]) =>
+  Effect.try({
+    try: () => {
+      const expected = snapshotTarget(input.expected);
+      const target = previewProbeTarget({
+        expected,
+        env: input.env,
+        databaseUrl: input.databaseUrl,
+        deploymentOrigin: input.deploymentOrigin,
+      });
+      return { expected, target };
+    },
+    catch: () => new PreviewProbeFailure({ reason: "target" }),
+  }).pipe(
+    Effect.flatMap(({ expected, target }) =>
+      target
+        ? Effect.succeed({ expected, target })
+        : Effect.fail(new PreviewProbeFailure({ reason: "target" }))
+    )
+  );
+
+/** One scoped request and body read against the same approved target. */
+export const exchangePreviewProbe = (
+  input: Parameters<typeof previewProbeTarget>[0]
+) =>
+  prepare(input).pipe(
+    Effect.bind("send", () => PreviewProbeTransportService),
+    Effect.bind("reply", ({ target, send }) =>
+      HttpClient.withScope(probeClient(target, send))
+        .get(target.url, {
+          headers: { ...target.requestHeaders, accept: "application/json" },
+        })
+        .pipe(
+          Effect.mapError(
+            () => new PreviewProbeFailure({ reason: "transport" })
+          )
+        )
+    ),
+    Effect.flatMap(verifyReply),
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+    Effect.scoped,
+    Effect.timeoutOrElse({
+      duration: previewProbeTimeoutMs,
+      orElse: () => Effect.fail(new PreviewProbeFailure({ reason: "timeout" })),
+    })
+  );
