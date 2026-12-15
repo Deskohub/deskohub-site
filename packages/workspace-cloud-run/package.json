@@ -6,6 +6,7 @@
   "exports": {
     "./preview-environment": "./src/preview-environment.mjs",
     "./preview-proof-target": "./src/preview-proof-target.ts",
+    "./preview-probe-exchange": "./src/preview-probe-exchange.ts",
     "./preview-probe-target": "./src/preview-probe-target.ts",
     "./preview-probe-response": "./src/preview-probe-response.ts",
     "./preview-environment-proof": "./src/preview-environment-proof.ts",

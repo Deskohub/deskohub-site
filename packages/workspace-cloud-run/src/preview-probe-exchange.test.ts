@@ -1,0 +1,484 @@
+import { afterEach, describe, expect, jest, test } from "bun:test";
+import * as Redacted from "effect/Redacted";
+import {
+  backendRevisionHeader,
+  cloudRunRevisionHeader,
+  previewDatabaseEndpoint,
+  previewGenerationHeader,
+} from "./preview-generation";
+import {
+  exchangePreviewProbe,
+  type PreviewProbeRequest,
+  previewProbeBodyLimitBytes,
+  previewProbeTimeoutMs,
+} from "./preview-probe-exchange";
+import { previewProbeTarget } from "./preview-probe-target";
+import {
+  type PreviewProofTarget,
+  previewProofIdentity,
+} from "./preview-proof-target";
+
+const direct = "postgresql://ep-proof.example.neon.tech/neondb";
+const databaseEndpoint = previewDatabaseEndpoint(direct);
+if (!databaseEndpoint) throw new Error("Invalid synthetic endpoint");
+
+const target = (
+  overrides: Partial<PreviewProofTarget> = {}
+): PreviewProofTarget => ({
+  prNumber: 1878,
+  headRef: "chore/1878-preview-probe",
+  commitSha: "a".repeat(40),
+  deploymentId: "dpl_Synthetic1878",
+  neonBranchId: "br-synthetic-proof-1878",
+  databaseEndpoint,
+  ...overrides,
+});
+
+const inputFor = (expected = target()) => {
+  const env = {
+    VERCEL_ENV: "preview",
+    VERCEL_GIT_PROVIDER: "github",
+    VERCEL_GIT_REPO_ID: "1015951989",
+    VERCEL_GIT_COMMIT_REF: expected.headRef,
+    VERCEL_GIT_COMMIT_SHA: expected.commitSha,
+    VERCEL_DEPLOYMENT_ID: expected.deploymentId,
+    VERCEL_URL: "workspace-synthetic.vercel.app",
+  };
+  return {
+    expected,
+    env,
+    deploymentOrigin: `https://${env.VERCEL_URL}`,
+    databaseUrl: Redacted.make(direct),
+  };
+};
+
+const declaredBody = (expected = target()) => {
+  const identity = previewProofIdentity(expected);
+  if (!identity) throw new Error("synthetic target must have an identity");
+  const workerTag = identity.desired.version.revision_tag;
+  return {
+    commitSha: expected.commitSha,
+    generation: identity.generation,
+    cloudRunRevision: `${identity.desired.resources.services.api}-${workerTag}`,
+    workerTag,
+  };
+};
+
+const declaredHeaders = (
+  body: ReturnType<typeof declaredBody>
+): Record<string, string> => ({
+  "content-type": "application/json",
+  [backendRevisionHeader]: body.commitSha,
+  [cloudRunRevisionHeader]: body.cloudRunRevision,
+  [previewGenerationHeader]: body.generation,
+});
+
+const declaredResponse = (
+  expected = target(),
+  headers: Record<string, string> = {}
+) => {
+  const body = declaredBody(expected);
+  return new Response(JSON.stringify(body), {
+    headers: { ...declaredHeaders(body), ...headers },
+  });
+};
+
+/** A body stream that records how far it was read and whether it was cancelled. */
+const trackedStream = (chunks: readonly unknown[], stallAfter = Infinity) => {
+  const state = { pulled: 0, cancelled: false };
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (state.pulled >= stallAfter) return new Promise(() => undefined);
+      const chunk = chunks[state.pulled];
+      state.pulled += 1;
+      if (chunk === undefined) controller.close();
+      else controller.enqueue(chunk);
+      return undefined;
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+  return { stream, state };
+};
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+const recording = (
+  reply: (request: PreviewProbeRequest) => Promise<Response> | Response
+) => {
+  const requests: PreviewProbeRequest[] = [];
+  const transport = async (request: PreviewProbeRequest) => {
+    requests.push(request);
+    return reply(request);
+  };
+  return { requests, transport };
+};
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+describe("exchangePreviewProbe", () => {
+  test("sends one credential-free GET and returns a fresh verified proof", async () => {
+    const input = inputFor();
+    const probe = previewProbeTarget(input);
+    if (!probe) throw new Error("synthetic input must have a probe target");
+    const response = declaredResponse();
+    const { requests, transport } = recording(() => response);
+
+    const proof = await exchangePreviewProbe(input, transport);
+
+    expect(proof).toEqual(declaredBody());
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    expect(request?.invoker).toBe(probe.invoker);
+    expect(request?.audience).toBe(probe.audience);
+    expect(request?.url).toBe(probe.url);
+    const { signal, ...init } = request?.init ?? {};
+    expect(init).toEqual({
+      method: "GET",
+      headers: { ...probe.requestHeaders, accept: "application/json" },
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+    });
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal?.aborted).toBe(true);
+    expect(response.bodyUsed).toBe(true);
+  });
+
+  test("accepts JSON declared as UTF-8 and a body that fills the limit", async () => {
+    for (const contentType of [
+      "application/json; charset=utf-8",
+      "Application/JSON;charset=UTF-8",
+      'application/json; charset="utf-8"',
+    ]) {
+      const { transport } = recording(() =>
+        declaredResponse(target(), { "content-type": contentType })
+      );
+      expect(await exchangePreviewProbe(inputFor(), transport)).toEqual(
+        declaredBody()
+      );
+    }
+    const json = JSON.stringify(declaredBody());
+    const padded = json.padEnd(previewProbeBodyLimitBytes, " ");
+    const { transport } = recording(
+      () =>
+        new Response(padded, {
+          headers: {
+            ...declaredHeaders(declaredBody()),
+            "content-length": String(previewProbeBodyLimitBytes),
+          },
+        })
+    );
+    expect(await exchangePreviewProbe(inputFor(), transport)).toEqual(
+      declaredBody()
+    );
+  });
+
+  test("refuses bad inputs without calling the transport", async () => {
+    const valid = inputFor();
+    const inputs: unknown[] = [
+      undefined,
+      null,
+      {},
+      { ...valid, expected: undefined },
+      { ...valid, expected: target({ commitSha: "not-a-sha" }) },
+      { ...valid, env: { ...valid.env, VERCEL_ENV: "production" } },
+      {
+        ...valid,
+        env: { ...valid.env, VERCEL_GIT_COMMIT_SHA: "b".repeat(40) },
+      },
+      { ...valid, deploymentOrigin: "https://other.vercel.app" },
+      { ...valid, databaseUrl: direct },
+      {
+        ...valid,
+        databaseUrl: Redacted.make(
+          "postgresql://ep-other.example.neon.tech/db"
+        ),
+      },
+      {
+        ...valid,
+        get expected(): PreviewProofTarget {
+          throw new Error("hostile getter");
+        },
+      },
+    ];
+    for (const input of inputs) {
+      const { requests, transport } = recording(() => declaredResponse());
+      expect(
+        await Reflect.apply(exchangePreviewProbe, undefined, [input, transport])
+      ).toBeUndefined();
+      expect(requests).toHaveLength(0);
+    }
+  });
+
+  test("refuses a sibling preview's answer and swapped headers", async () => {
+    const siblings = [
+      target({ prNumber: 1879 }),
+      target({ headRef: "chore/1878-other" }),
+      target({ commitSha: "c".repeat(40) }),
+      target({ deploymentId: "dpl_Sibling1878" }),
+      target({ neonBranchId: "br-synthetic-sibling" }),
+    ];
+    for (const sibling of siblings) {
+      const { requests, transport } = recording(() =>
+        declaredResponse(sibling)
+      );
+      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      expect(requests).toHaveLength(1);
+    }
+    const ours = declaredBody();
+    const theirs = declaredBody(
+      target({ prNumber: 1879, commitSha: "c".repeat(40) })
+    );
+    for (const header of [
+      backendRevisionHeader,
+      cloudRunRevisionHeader,
+      previewGenerationHeader,
+    ]) {
+      const swapped = declaredHeaders(theirs)[header];
+      if (swapped === undefined) throw new Error("missing synthetic header");
+      const { transport } = recording(
+        () =>
+          new Response(JSON.stringify(ours), {
+            headers: { ...declaredHeaders(ours), [header]: swapped },
+          })
+      );
+      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+    }
+  });
+
+  test("verifies against the trusted fields as they were when the probe started", async () => {
+    const original = target();
+    const swapped = target({ prNumber: 1879, commitSha: "c".repeat(40) });
+    for (const answer of [original, swapped]) {
+      const input = inputFor(target());
+      const { transport } = recording(() => {
+        Object.assign(input.expected, swapped);
+        Object.assign(input.env, {
+          VERCEL_GIT_COMMIT_SHA: swapped.commitSha,
+        });
+        input.deploymentOrigin = "https://other.vercel.app";
+        return declaredResponse(answer);
+      });
+      const proof = await exchangePreviewProbe(input, transport);
+      expect(proof).toEqual(
+        answer === original ? declaredBody(original) : undefined
+      );
+    }
+  });
+
+  test("refuses failed, foreign and non-declared responses once each", async () => {
+    class SubResponse extends Response {}
+    const withOwn = (property: string, value: string | number | boolean) => {
+      const response = declaredResponse();
+      Object.defineProperty(response, property, { value });
+      return response;
+    };
+    const replies: Array<() => unknown> = [
+      () => {
+        throw new Error("synthetic transport failure");
+      },
+      () => Promise.reject(new Error("synthetic rejection")),
+      () => undefined,
+      () => ({ status: 200, headers: new Headers(), body: declaredBody() }),
+      () =>
+        new SubResponse(JSON.stringify(declaredBody()), {
+          headers: declaredHeaders(declaredBody()),
+        }),
+      () => withOwn("status", 200),
+      () => withOwn("redirected", true),
+      () =>
+        withOwn("url", "https://other.invalid/api/internal/backend-preview"),
+      () => withOwn("type", "opaqueredirect"),
+      () =>
+        new Response(JSON.stringify(declaredBody()), {
+          status: 201,
+          headers: declaredHeaders(declaredBody()),
+        }),
+      () =>
+        new Response(null, {
+          status: 200,
+          headers: declaredHeaders(declaredBody()),
+        }),
+      () => {
+        const response = declaredResponse();
+        void response.arrayBuffer();
+        return response;
+      },
+      () => Response.error(),
+    ];
+    for (const reply of replies) {
+      let calls = 0;
+      const transport = async () => {
+        calls += 1;
+        return reply();
+      };
+      expect(
+        await Reflect.apply(exchangePreviewProbe, undefined, [
+          inputFor(),
+          transport,
+        ])
+      ).toBeUndefined();
+      expect(calls).toBe(1);
+    }
+  });
+
+  test("refuses non-JSON content types and cancels the refused body", async () => {
+    const body = declaredBody();
+    for (const contentType of [
+      undefined,
+      "text/plain",
+      "application/json; charset=latin1",
+      'application/json; charset="utf-8',
+      'application/json; charset=utf-8"',
+      "application/problem+json",
+      "application/json, text/plain",
+    ]) {
+      const { stream, state } = trackedStream([bytes(JSON.stringify(body))]);
+      const headers: Record<string, string> = declaredHeaders(body);
+      if (contentType === undefined) delete headers["content-type"];
+      else headers["content-type"] = contentType;
+      const { transport } = recording(() => new Response(stream, { headers }));
+      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      await Promise.resolve();
+      expect(state.cancelled).toBe(true);
+    }
+  });
+
+  test("refuses an oversized declared length without reading the body", async () => {
+    for (const length of [
+      String(previewProbeBodyLimitBytes + 1),
+      "1e9",
+      "-1",
+      "",
+    ]) {
+      const { stream, state } = trackedStream([
+        bytes(JSON.stringify(declaredBody())),
+      ]);
+      const { transport } = recording(
+        () =>
+          new Response(stream, {
+            headers: {
+              ...declaredHeaders(declaredBody()),
+              "content-length": length,
+            },
+          })
+      );
+      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+      await Promise.resolve();
+      expect(state.cancelled).toBe(true);
+    }
+  });
+
+  test("stops an undeclared stream once it passes 8 KiB", async () => {
+    const chunk = new Uint8Array(4096).fill(0x20);
+    const { stream, state } = trackedStream([
+      bytes(JSON.stringify(declaredBody())),
+      chunk,
+      chunk,
+      chunk,
+      chunk,
+    ]);
+    const { transport } = recording(
+      () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
+    );
+    expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+    expect(state.cancelled).toBe(true);
+    expect(state.pulled).toBeLessThan(5);
+  });
+
+  test("refuses bodies that are not strict UTF-8 JSON", async () => {
+    const json = bytes(JSON.stringify(declaredBody()));
+    const bodies: unknown[][] = [
+      [new Uint8Array([0xef, 0xbb, 0xbf]), json],
+      [json.slice(0, 10), new Uint8Array([0xc3]), json.slice(10)],
+      [new Uint8Array([0xff]), json],
+      [bytes("{not json")],
+      [bytes("")],
+      [bytes(""), json],
+      ["not bytes"],
+    ];
+    for (const chunks of bodies) {
+      const { stream } = trackedStream(chunks);
+      const { transport } = recording(
+        () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
+      );
+      expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+    }
+  });
+
+  test("refuses a stream that errors mid-body", async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes("{"));
+        controller.error(new Error("synthetic reset"));
+      },
+    });
+    const { transport } = recording(
+      () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
+    );
+    expect(await exchangePreviewProbe(inputFor(), transport)).toBeUndefined();
+  });
+
+  test("gives up after 15 seconds on a transport that never answers", async () => {
+    jest.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const pending = exchangePreviewProbe(inputFor(), (request) => {
+      signal = request.init.signal ?? undefined;
+      return new Promise<Response>(() => undefined);
+    });
+    await Promise.resolve();
+    jest.advanceTimersByTime(previewProbeTimeoutMs - 1);
+    expect(signal?.aborted).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(signal?.aborted).toBe(true);
+    expect(await pending).toBeUndefined();
+  });
+
+  test("the timeout covers a body that stalls after its first bytes", async () => {
+    jest.useFakeTimers();
+    const { stream, state } = trackedStream([bytes("{")], 1);
+    const pending = exchangePreviewProbe(
+      inputFor(),
+      async () =>
+        new Response(stream, { headers: declaredHeaders(declaredBody()) })
+    );
+    for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+    jest.advanceTimersByTime(previewProbeTimeoutMs);
+    expect(await pending).toBeUndefined();
+    expect(state.cancelled).toBe(true);
+  });
+
+  test("cancels the body of a response that arrives after the timeout", async () => {
+    jest.useFakeTimers();
+    const { stream, state } = trackedStream([
+      bytes(JSON.stringify(declaredBody())),
+    ]);
+    let answer: (response: Response) => void = () => undefined;
+    const pending = exchangePreviewProbe(
+      inputFor(),
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        })
+    );
+    await Promise.resolve();
+    jest.advanceTimersByTime(previewProbeTimeoutMs);
+    expect(await pending).toBeUndefined();
+    answer(new Response(stream, { headers: declaredHeaders(declaredBody()) }));
+    for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+    expect(state.cancelled).toBe(true);
+  });
+
+  test("releases its timer once the exchange settles", async () => {
+    jest.useFakeTimers();
+    const { transport } = recording(() => declaredResponse());
+    expect(await exchangePreviewProbe(inputFor(), transport)).toEqual(
+      declaredBody()
+    );
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});
