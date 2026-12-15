@@ -46,9 +46,9 @@ export const previewBindingEnvironment = {
   neonBranch: "WORKSPACE_PREVIEW_NEON_BRANCH_ID",
 };
 
-/** The invoker account each role's policy must grant, if any. */
+/** The invoker account each role's policy must grant. */
 const requiredInvoker = {
-  api: undefined,
+  api: "frontend-invoker",
   "tasks-worker": "tasks-invoker",
   "scheduler-worker": "scheduler-invoker",
 };
@@ -227,7 +227,7 @@ const checkVolumes = (volumes, desired) => {
  */
 const invokerReady = (policy, role, desired) => {
   if (!isObject(policy)) return fail("iam-unreadable");
-  const bindings = policy.bindings ?? [];
+  const { bindings = [] } = policy;
   if (!Array.isArray(bindings)) return fail("iam-unreadable");
   const ownAccounts = new Set(
     Object.values(desired.resources.service_accounts).map(
@@ -235,11 +235,9 @@ const invokerReady = (policy, role, desired) => {
     )
   );
   let granted = false;
-  const wanted = requiredInvoker[role]
-    ? `serviceAccount:${desired.resources.service_accounts[requiredInvoker[role]]}`
-    : undefined;
+  const wanted = `serviceAccount:${desired.resources.service_accounts[requiredInvoker[role]]}`;
   for (const binding of bindings) {
-    if (!isObject(binding) || !isString(binding.role) || !Array.isArray(binding.members)) {
+    if (!isObject(binding) || !isString(binding.role) || !Array.isArray(binding.members) || !binding.members.length) {
       return fail("iam-unreadable");
     }
     for (const member of binding.members) {
@@ -253,11 +251,13 @@ const invokerReady = (policy, role, desired) => {
         return fail("service-foreign-invoker");
       }
       if (binding.role !== "roles/run.invoker") continue;
-      if (!account) return fail("service-foreign-invoker");
-      if (member === wanted && binding.condition === undefined) granted = true;
+      // A shared account or a different role of this same PR is also
+      // outside this service's direct invocation boundary.
+      if (member !== wanted) return fail("service-foreign-invoker");
+      if (binding.condition === undefined) granted = true;
     }
   }
-  return wanted === undefined || granted;
+  return granted;
 };
 
 /** The one revision taking all default traffic. */

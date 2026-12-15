@@ -64,6 +64,7 @@ const serviceSuffixes = {
 const accountSuffixes = {
   api: "api",
   worker: "worker",
+  "frontend-invoker": "front-inv",
   "tasks-invoker": "tasks-inv",
   "scheduler-invoker": "sched-inv",
 };

@@ -121,9 +121,7 @@ const deployed = (desired, role, overrides = {}) => {
           ? [`serviceAccount:${accounts["tasks-invoker"]}`]
           : role === "scheduler-worker"
             ? [`serviceAccount:${accounts["scheduler-invoker"]}`]
-            : [
-                "serviceAccount:workspace-preview-frontend@deskohub-workspace-sandbox.iam.gserviceaccount.com",
-              ],
+            : [`serviceAccount:${accounts["frontend-invoker"]}`],
     },
   ];
   return { service, revision: revisionBody, policy: { version: 1, bindings } };
