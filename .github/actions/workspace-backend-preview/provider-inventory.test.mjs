@@ -1522,6 +1522,128 @@ describe("per-PR build ownership across sandbox reads", () => {
     });
   }
 
+  const immutableRepository = () => ({
+    name: "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-preview-environments",
+    format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true },
+  });
+
+  const rollout = (suite, candidate, onPolicy = () => {}) => {
+    const { options, lease, reads } = protectedRun(suite, candidate);
+    const request = options.request;
+    let policies = 0;
+    options.request = async (input, init) => {
+      if (new URL(input).hostname !== "artifactregistry.googleapis.com") return request(input, init);
+      assert.equal(init.method, "GET");
+      assert.equal(init.headers.Authorization, "Bearer " + options.sandboxAccessToken);
+      const policy = immutableRepository();
+      onPolicy(++policies, policy, lease);
+      return Response.json(policy);
+    };
+    return { options, reads, plan: () => createPreviewBuildController(options).planRollout() };
+  };
+
+  test("rollouts select each PR's published digest and resources from fresh reads only", async () => {
+    const suite = setup();
+    const runs = [1, 2].map((pr) => {
+      const candidate = suite.add(pr, sha(pr === 1 ? "a" : "b"), null);
+      const digest = suite.publish(candidate);
+      const { options, plan, reads } = rollout(suite, candidate);
+      Object.assign(options, { inventory: assert.fail, readBinding: assert.fail, image_digest: "wrong" });
+      return { candidate, digest, plan, reads };
+    });
+    const plans = await Promise.all(runs.map(({ plan }) => plan()));
+    for (const [index, plan] of plans.entries()) {
+      const { candidate, digest, reads } = runs[index];
+      const { resources, version } = candidate.requested.environment;
+      assert.equal(plan.state, "planned", plan.reason);
+      assert.equal(plan.action, "provision");
+      assert.equal(plan.image, resources.image_repository + "@" + digest);
+      assert.equal(plan.head_sha, version.head_sha);
+      assert.equal(plan.environment_id, resources.environment_id);
+      assert.equal(plan.build_generation, candidate.entry.generation);
+      assert.equal(plan.deployment_id, suite.approvals[index].vercel_deployment_id);
+      assert.equal(plan.database_branch_id, suite.approvals[index].neon_branch_id);
+      assert.deepEqual(plan.services.map(x => x.name).sort(), Object.values(resources.services).sort());
+      assert.deepEqual(plan.queues.map(x => x.name).sort(), Object.values(resources.queues).sort());
+      assert.deepEqual(reads, { leases: 2, approvals: 2 });
+      assert.doesNotMatch(JSON.stringify(plan), /stub-|neon\.tech|vercel\.app/);
+    }
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("an image must exist and its build must be released before planning a rollout", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    const { plan, options } = rollout(suite, candidate);
+    assert.deepEqual(await plan(), { state: "refused", reason: "image-required" });
+    const { receipt } = await createPreviewBuildController(options).claim();
+    const publishedDigest = suite.publish(candidate);
+    assert.deepEqual(await plan(), { state: "refused", reason: "build-in-flight" });
+    await releasePreviewBuild({ ...suite.controller(candidate), receipt, publishedDigest });
+    const result = await plan();
+    assert.equal(result.state, "planned", result.reason);
+    assert.equal(result.image_digest, publishedDigest);
+    assert.equal(result.build_generation, candidate.entry.generation);
+    assert.equal(suite.writes.length, 2);
+  });
+
+  for (const [change, reason, alter] of [
+    ["registry", "registry-unverified", ({ policy }) => { policy.dockerConfig.immutableTags = false; }],
+    ["generation", "build-changed", ({ entry }) => { entry.generation = "978"; }],
+    ["lease", "checkpoint-stale", ({ lease }) => { lease.acquired = false; }],
+    ["approval", "checkpoint-stale", ({ suite }) => { suite.approvals.length = 0; }],
+    ["head", "checkpoint-stale", ({ pr }) => { pr.head.sha = sha("c"); }],
+    ["demand", "checkpoint-stale", ({ pr }) => { pr.body = "## E2E flows\n- none\n"; }],
+    ["attempt", "checkpoint-stale", ({ run }) => { run.status = "completed"; }],
+  ]) {
+    test("rollout refuses late drift in " + change, async () => {
+      const suite = setup();
+      const candidate = suite.add(1, sha("a"), null);
+      suite.publish(candidate);
+      const { plan } = rollout(suite, candidate, (count, policy, lease) => {
+        if (count === 2) alter({ ...candidate, policy, lease, suite, pr: suite.world.prs.get(1) });
+      });
+      assert.deepEqual(await plan(), { state: "refused", reason });
+      assert.deepEqual(suite.writes, []);
+    });
+  }
+
+  test("rollout requires protected discovery, reviewer and immutable registry before image reads", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const { options } = rollout(suite, candidate, (_, policy) => { policy.dockerConfig.immutableTags = false; });
+    let imageReads = 0;
+    const request = async (input, init) => {
+      if (new URL(input).hostname.endsWith("-docker.pkg.dev")) imageReads++;
+      return options.request(input, init);
+    };
+    for (const [override, reason] of [
+      [{ neonProjectId: undefined }, "discovery-unconfigured"],
+      [{ neonProjectId: "another-project" }, "approval-unverified"],
+      [{ request: (input, init) => new URL(input).pathname.endsWith("/approvals")
+        ? Response.json([]) : request(input, init) }, "controller-unverified"],
+      [{}, "registry-unverified"],
+    ]) {
+      const controller = createPreviewBuildController({ ...options, request, ...override });
+      assert.deepEqual(await controller.planRollout(), { state: "refused", reason });
+    }
+    assert.equal(imageReads, 0);
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("a superseded deployment blocks rollout even while the approved URL still works", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const { world } = suite;
+    const original = world.githubDeployments[0];
+    world.githubDeployments.push({ ...original, id: 7000, created_at: "2026-12-02T00:00:00Z" });
+    world.statuses.set(7000, [{ ...world.statuses.get(original.id)[0], state: "pending" }]);
+    assert.deepEqual(await rollout(suite, candidate).plan(), { state: "refused", reason: "binding-changed" });
+    assert.deepEqual(suite.writes, []);
+  });
+
   test("retries wait only for their own head or older build while an idle PR gets a conditional plan", async () => {
     const { world, add, inventory } = setup();
     const first = add(1, sha("a"), sha("a"));
@@ -1707,10 +1829,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     const receipt = await claimed(controller, candidate);
     const original = controller(candidate);
     const events = [];
-    const policy = {
-      name: "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-preview-environments",
-      format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true },
-    };
+    const policy = immutableRepository();
     const archive = "/trusted/synthetic-" + pr + "/image.tar";
     const archiveDigest = "d".repeat(64);
     const options = {

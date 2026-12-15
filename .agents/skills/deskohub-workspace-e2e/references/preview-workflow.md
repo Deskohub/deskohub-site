@@ -201,6 +201,14 @@ Only the storage generation check is atomic. Until live verification, trusted ap
 
 Cover changes in `provider-inventory.test.mjs` beside it. It runs `revalidatePreviewRequest` and the planner together against synthetic GitHub, Vercel and Neon, and CI runs it with the other `node --test` files in that folder.
 
+#### Plan a backend rollout
+
+Call `createPreviewBuildController(...).planRollout()` on protected main under the same branch lease. Supply the trusted integration project as `neonProjectId`. Use this path both for an existing image and after confirmed publication and release. It accepts no prior plan, digest, candidate configuration or receipt.
+
+- Require `state: "planned"`. The controller checks the named reviewer, live demand, current approval and lease. It checks registry immutability around the inventory, rediscovers the current Vercel deployment and integration-owned Neon branch, and rechecks the idle build generation and controller authority. A missing image requires the normal claim path. Never plan around an outstanding claim.
+- Use the digest-qualified `image` and the per-PR service and queue names only within the trusted controller. A `provision` plan lists services to create or update and missing queues to create. A `reuse` plan has no changes. Pending tasks block changes.
+- This is a read-only snapshot. It cannot authorize provider writes, reserve resources or establish readiness for traffic or E2E. No workflow invokes it. Before applying any change, verify effective IAM, frontend invocation, resource ownership and safe drain, and revalidate the plan under the lease. Verify routing and readiness separately before use.
+
 ## Nightly run
 
 Nightly cases are too slow for the per-PR gate. They are listed in `workspaceE2ENightlyCaseIds` (`e2e/playwright-checkout/case-catalog.ts`) and run only when `WORKSPACE_E2E_NIGHTLY_CASES=true`; any other run reports them as skipped. The only nightly case is the automation journey, which waits up to one 15-minute engine tick. Don't add a path-based PR gate for it (D38).
