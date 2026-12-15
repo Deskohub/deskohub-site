@@ -1046,6 +1046,28 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(second.entry.record.owner.head_sha, sha("b"));
   });
 
+  for (const change of ["head", "receipt approval"]) {
+    test("release keeps ownership when the " + change + " changed before the call", async () => {
+      const { add, world, controller, publish, writes } = setup();
+      const candidate = add(1, sha("a"), null);
+      const result = await claimPreviewBuild(controller(candidate));
+      assert.equal(result.state, "claimed");
+      const receipt = structuredClone(result.receipt);
+      const publishedDigest = publish(candidate);
+      const before = structuredClone(candidate.entry);
+      const count = writes.length;
+      if (change === "head") world.prs.get(1).head.sha = sha("b");
+      else receipt.approval.neon_branch_id = "br-other";
+      const release = await releasePreviewBuild({ ...controller(candidate), receipt, publishedDigest });
+      assert.deepEqual(release, {
+        state: "refused",
+        reason: change === "head" ? "request-stale" : "release-unverified",
+      });
+      assert.equal(writes.length, count);
+      assert.deepEqual(candidate.entry, before);
+    });
+  }
+
   for (const change of ["head", "demand", "approval", "lease", "rerun", "closed"]) {
     for (const operation of ["claim", "release"]) {
       test(operation + " refuses a late change to " + change, async () => {

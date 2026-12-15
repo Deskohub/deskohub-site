@@ -23,13 +23,13 @@
 // compare-and-set of the build record.
 import { requireTrustedContext } from "../workspace-e2e-flows/preview-request.mjs";
 import { observeBuildAttempt } from "./build-attempt.mjs";
+import { decimalPattern } from "./build-record.mjs";
 import { accessTokenPattern, hasExactKeys, isObject, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { repositoryId, verifyApproval } from "./target.mjs";
 
 const repository = "Deskohub/deskohub-site";
 const repositoryApi = `https://api.github.com/repos/${repository}/`;
-const decimalPattern = /^[1-9][0-9]{0,19}$/;
 const maxBodyBytes = 1024 * 1024;
 const leaseKeys = ["repository", "run_id", "run_attempt", "preview_branch"];
 
