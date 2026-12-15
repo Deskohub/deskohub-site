@@ -1,3 +1,6 @@
+import { discoverPreviewBranch } from "./discover-neon.mjs";
+import { sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
+import { queueName, sandbox as queueSandbox } from "./queue.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
 import { prepareDiscoveredApproval, preparePreviewApproval, recordPreparedApproval, recordPreviewApproval } from "./approval-controller.mjs";
@@ -1629,6 +1632,89 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.deepEqual(await controller.planRollout(), { state: "refused", reason });
     }
     assert.equal(imageReads, 0);
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("reuse a complete preview while a sibling changes, and drain before updating", async () => {
+    const suite = setup();
+    const services = cloudRunSandbox();
+    const queues = queueSandbox();
+    const runs = [1, 2].map((pr) => {
+      const candidate = suite.add(pr, sha(pr === 1 ? "a" : "b"), null);
+      const desired = candidate.requested.environment;
+      const digest = suite.publish(candidate);
+      const deployed = services.putAll(desired, {
+        digest, deployment: suite.approvals[pr - 1].vercel_deployment_id,
+      });
+      queues.deploy(desired);
+      const { options } = rollout(suite, candidate);
+      const original = options.request;
+      options.request = (input, init) => {
+        const url = new URL(input);
+        if (url.host === "run.googleapis.com") return services.request(input, init);
+        if (url.host === "cloudtasks.googleapis.com" || url.host === "iam.googleapis.com" ||
+            (url.host === "storage.googleapis.com" &&
+             (url.searchParams.has("prefix") || url.searchParams.has("generation")))) {
+          return queues.request(input, init);
+        }
+        return original(input, init);
+      };
+      return { desired, deployed, digest, controller: createPreviewBuildController(options) };
+    });
+    const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
+    const initial = await plans();
+    for (const [index, result] of initial.entries()) {
+      assert.equal(result.action, "reuse", result.reason);
+      assert.equal(result.image_digest, runs[index].digest);
+      assert.equal(result.environment_id, runs[index].desired.environment_id);
+      assert.deepEqual(result.services, []);
+      assert.deepEqual(result.queues, []);
+    }
+    const { desired, deployed } = runs[0];
+    const pending = queueName(desired, "workspace-cache-invalidation");
+    queues.tasks.set(pending, { tasks: [{}] });
+    assert.deepEqual(await plans(), initial);
+    deployed.api.revision.containers[0].image = desired.resources.image_repository + "@sha256:" + "f".repeat(64);
+    assert.deepEqual(await plans(), [{ state: "refused", reason: "queue-draining" }, initial[1]]);
+    queues.tasks.delete(pending);
+    const [changed, sibling] = await plans();
+    assert.deepEqual(sibling, initial[1]);
+    assert.deepEqual(changed, {
+      ...initial[0], action: "provision",
+      services: [{ role: "api", name: desired.resources.services.api, change: "update" }],
+    });
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("rediscovery rejects a replacement Neon branch with the same name", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const { options } = rollout(suite, candidate);
+    const { branches, endpoints } = suite.world;
+    const original = options.request;
+    let replaced = false;
+    options.request = (input, init) => {
+      const url = new URL(input);
+      if (url.hostname === "console.neon.tech" && url.pathname.endsWith("/branches")) {
+        const previous = suite.approvals[0].neon_branch_id;
+        const id = "br-replacement";
+        branches.set(id, { ...branches.get(previous), id });
+        branches.delete(previous);
+        endpoints.set(id, endpoints.get(previous).map(endpoint => ({ ...endpoint, branch_id: id })));
+        endpoints.delete(previous);
+        replaced = true;
+      }
+      return original(input, init);
+    };
+    const result = await createPreviewBuildController(options).planRollout();
+    assert.equal(replaced, true);
+    // The replacement is independently discoverable. Its ID is the mismatch.
+    assert.equal(await discoverPreviewBranch({
+      desired: candidate.requested.environment, projectId: neonProject,
+      accessToken: credentials.NEON_API_KEY, request: original,
+    }), "br-replacement");
+    assert.deepEqual(result, { state: "refused", reason: "binding-changed" });
     assert.deepEqual(suite.writes, []);
   });
 

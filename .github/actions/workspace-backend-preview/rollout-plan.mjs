@@ -7,10 +7,9 @@
 // nothing else and writes nothing. Every other outcome is a refusal.
 import { isDeepStrictEqual } from "node:util";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
-import { digestPattern, isObject } from "./inventory-evidence.mjs";
+import { digestPattern, isObject, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
-const refuse = (reason) => ({ state: "refused", reason });
 const unverified = Object.freeze(refuse("plan-unverified"));
 const queuePrefix = "queue:";
 
