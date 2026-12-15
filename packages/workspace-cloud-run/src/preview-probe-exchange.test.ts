@@ -475,6 +475,70 @@ describe("exchangePreviewProbe", () => {
     expect(requests).toHaveLength(1);
   });
 
+  test("releases the request scope on a refused status or a throwing getter", async () => {
+    for (const response of [
+      new Response(null, { status: 201 }),
+      new Proxy(declaredResponse(), {
+        get(source, key) {
+          if (key === "status") throw new Error("synthetic getter");
+          return Reflect.get(source, key, source);
+        },
+      }),
+    ]) {
+      const { transport, requests } = recording(() => response);
+      const failure = await Effect.runPromise(
+        exchangePreviewProbe(inputFor()).pipe(
+          Effect.provideService(PreviewProbeTransportService, transport),
+          Effect.flip
+        )
+      );
+      expect(failure.reason).toBe("protocol");
+      expect(requests[0]?.init.signal?.aborted).toBe(true);
+    }
+  });
+
+  test("a rejected cancel cannot replace an oversized body refusal", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(previewProbeBodyLimitBytes + 1));
+      },
+      cancel() {
+        cancelled = true;
+        return Promise.reject(new Error("synthetic cancel"));
+      },
+    });
+    const { transport } = recording(
+      () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
+    );
+    expect(await runProbe(inputFor(), transport)).toBeUndefined();
+    expect(cancelled).toBe(true);
+  });
+
+  test("a stalled cancel cannot extend the body deadline", async () => {
+    jest.useFakeTimers();
+    let cancelled = false;
+    const stream = new ReadableStream({
+      cancel() {
+        cancelled = true;
+        return new Promise<void>(() => undefined);
+      },
+    });
+    const { transport } = recording(
+      () => new Response(stream, { headers: declaredHeaders(declaredBody()) })
+    );
+    const pending = Effect.runPromise(
+      exchangePreviewProbe(inputFor()).pipe(
+        Effect.provideService(PreviewProbeTransportService, transport),
+        Effect.flip
+      )
+    );
+    for (let tick = 0; tick < 10; tick += 1) await Promise.resolve();
+    jest.advanceTimersByTime(previewProbeTimeoutMs);
+    expect((await pending).reason).toBe("timeout");
+    expect(cancelled).toBe(true);
+  });
+
   test("gives up after 15 seconds on a transport that never answers", async () => {
     jest.useFakeTimers();
     let signal: AbortSignal | undefined;

@@ -28,20 +28,6 @@ const decodeJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Unknown)
 );
 
-/** Own copies of the trusted fields, read once, so later mutation is moot. */
-const snapshotTarget = (expected: PreviewProofTarget): PreviewProofTarget => {
-  const { prNumber, headRef, commitSha, deploymentId } = expected;
-  const { neonBranchId, databaseEndpoint } = expected;
-  return {
-    prNumber,
-    headRef,
-    commitSha,
-    deploymentId,
-    neonBranchId,
-    databaseEndpoint,
-  };
-};
-
 const refusedTypes = new Set(["error", "opaque", "opaqueredirect"]);
 
 export class PreviewProbeTransportService extends Context.Service<
@@ -57,6 +43,32 @@ export class PreviewProbeFailure extends Data.TaggedError(
 
 const protocol = new PreviewProbeFailure({ reason: "protocol" });
 type Target = NonNullable<ReturnType<typeof previewProbeTarget>>;
+
+/** One scoped request and body read against the same approved target. */
+export const exchangePreviewProbe = (
+  input: Parameters<typeof previewProbeTarget>[0]
+) =>
+  prepare(input).pipe(
+    Effect.bind("send", () => PreviewProbeTransportService),
+    Effect.bind("reply", ({ target, send }) =>
+      HttpClient.withScope(probeClient(target, send))
+        .get(target.url, {
+          headers: { ...target.requestHeaders, accept: "application/json" },
+        })
+        .pipe(
+          Effect.mapError(
+            () => new PreviewProbeFailure({ reason: "transport" })
+          )
+        )
+    ),
+    Effect.flatMap(verifyReply),
+    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+    Effect.scoped,
+    Effect.timeoutOrElse({
+      duration: previewProbeTimeoutMs,
+      orElse: () => Effect.fail(new PreviewProbeFailure({ reason: "timeout" })),
+    })
+  );
 
 // Only an explicitly provided transport can send a request. It owns authentication.
 const probeClient = (target: Target, send: PreviewProbeTransport) =>
@@ -86,6 +98,53 @@ const probeClient = (target: Target, send: PreviewProbeTransport) =>
     })
   );
 
+const verifyReply = ({
+  reply,
+  target,
+  expected,
+}: {
+  reply: HttpClientResponse.HttpClientResponse;
+  target: Target;
+  expected: PreviewProofTarget;
+}) => {
+  const response = Option.getOrUndefined(HttpClientResponse.toWeb(reply));
+  if (!response) return Effect.fail(protocol);
+  return Effect.try({
+    try: () => {
+      if (!validateReply(response, target.url)) return undefined;
+      const body = response.body;
+      if (!body || body.locked) return undefined;
+      return { body, headers: new Headers(response.headers) };
+    },
+    catch: () => protocol,
+  }).pipe(
+    Effect.flatMap((valid) =>
+      valid
+        ? readProof(valid.body).pipe(
+            Effect.flatMap((body) => {
+              const proof = verifyPreviewProbeResponse(expected, {
+                status: 200,
+                headers: valid.headers,
+                body,
+              });
+              return proof ? Effect.succeed(proof) : Effect.fail(protocol);
+            })
+          )
+        : Effect.fail(protocol)
+    ),
+    // The stream releases its lock first. A transport's cancellation hook
+    // must never extend the deadline or replace the original failure.
+    Effect.ensuring(
+      Effect.try({
+        try: () => {
+          void response.body?.cancel().catch(() => undefined);
+        },
+        catch: () => protocol,
+      }).pipe(Effect.ignore)
+    )
+  );
+};
+
 const validateReply = (response: Response, url: string) => {
   if (
     !(response instanceof Response) ||
@@ -108,10 +167,14 @@ const validateReply = (response: Response, url: string) => {
   );
 };
 
-const readProof = (reply: HttpClientResponse.HttpClientResponse) => {
+const readProof = (body: ReadableStream<Uint8Array>) => {
   const bytes = new Uint8Array(previewProbeBodyLimitBytes);
   let length = 0;
-  return reply.stream.pipe(
+  return Stream.fromReadableStream({
+    evaluate: () => body,
+    onError: () => protocol,
+    releaseLockOnEnd: true,
+  }).pipe(
     Stream.runForEach((chunk) => {
       if (
         !(chunk instanceof Uint8Array) ||
@@ -139,33 +202,6 @@ const readProof = (reply: HttpClientResponse.HttpClientResponse) => {
   );
 };
 
-const verifyReply = ({
-  reply,
-  target,
-  expected,
-}: {
-  reply: HttpClientResponse.HttpClientResponse;
-  target: Target;
-  expected: PreviewProofTarget;
-}) => {
-  const response = Option.getOrUndefined(HttpClientResponse.toWeb(reply));
-  if (!response || !validateReply(response, target.url)) {
-    if (response instanceof Response)
-      void response.body?.cancel().catch(() => undefined);
-    return Effect.fail(protocol);
-  }
-  return readProof(reply).pipe(
-    Effect.flatMap((body) => {
-      const proof = verifyPreviewProbeResponse(expected, {
-        status: response.status,
-        headers: response.headers,
-        body,
-      });
-      return proof ? Effect.succeed(proof) : Effect.fail(protocol);
-    })
-  );
-};
-
 const prepare = (input: Parameters<typeof previewProbeTarget>[0]) =>
   Effect.try({
     try: () => {
@@ -187,28 +223,16 @@ const prepare = (input: Parameters<typeof previewProbeTarget>[0]) =>
     )
   );
 
-/** One scoped request and body read against the same approved target. */
-export const exchangePreviewProbe = (
-  input: Parameters<typeof previewProbeTarget>[0]
-) =>
-  prepare(input).pipe(
-    Effect.bind("send", () => PreviewProbeTransportService),
-    Effect.bind("reply", ({ target, send }) =>
-      HttpClient.withScope(probeClient(target, send))
-        .get(target.url, {
-          headers: { ...target.requestHeaders, accept: "application/json" },
-        })
-        .pipe(
-          Effect.mapError(
-            () => new PreviewProbeFailure({ reason: "transport" })
-          )
-        )
-    ),
-    Effect.flatMap(verifyReply),
-    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-    Effect.scoped,
-    Effect.timeoutOrElse({
-      duration: previewProbeTimeoutMs,
-      orElse: () => Effect.fail(new PreviewProbeFailure({ reason: "timeout" })),
-    })
-  );
+/** Own copies of the trusted fields, read once, so later mutation is moot. */
+const snapshotTarget = (expected: PreviewProofTarget): PreviewProofTarget => {
+  const { prNumber, headRef, commitSha, deploymentId } = expected;
+  const { neonBranchId, databaseEndpoint } = expected;
+  return {
+    prNumber,
+    headRef,
+    commitSha,
+    deploymentId,
+    neonBranchId,
+    databaseEndpoint,
+  };
+};
