@@ -174,6 +174,20 @@ export const previewEnvironmentId = ({ repositoryId, prNumber }) => {
 export const previewEnvironmentSecretId = (environmentId, purpose) =>
   `${requireMatch(environmentIdPattern, environmentId, "environment ID")}-${requireMatch(secretPurposePattern, purpose, "secret purpose")}`;
 
+/**
+ * A fully qualified Secret Manager name may identify the sandbox by its
+ * project ID or number. A short ID alone cannot establish the project.
+ * @param {unknown} name
+ */
+export const sandboxSecretIdFromName = (name) => {
+  if (typeof name !== "string") return undefined;
+  const match = /^projects\/([a-z0-9-]+)\/secrets\/([A-Za-z0-9_-]{1,255})$/.exec(name);
+  if (!match || (match[1] !== project && match[1] !== projectNumber)) {
+    return undefined;
+  }
+  return match[2];
+};
+
 const mapValues = (record, map) =>
   Object.fromEntries(
     Object.entries(record).map(([key, value]) => [key, map(value)])

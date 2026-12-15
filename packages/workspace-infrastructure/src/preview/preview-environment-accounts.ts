@@ -9,6 +9,7 @@
 import * as IAM from "@alchemy.run/gcp/IAM";
 import { previewEnvironmentResources } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
+import * as Output from "alchemy/Output";
 import { Stack } from "alchemy/Stack";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
@@ -31,10 +32,55 @@ export type PreviewAccountRole = keyof typeof previewAccountLogicalIds;
 /** The account ID of an account email in `project`, or undefined. */
 const accountIdOf = (email: string | undefined, project: string) => {
   const [accountId, domain, ...rest] = (email ?? "").split("@");
-  return rest.length === 0 && domain === `${project}.iam.gserviceaccount.com`
+  return accountId &&
+    rest.length === 0 &&
+    domain === `${project}.iam.gserviceaccount.com`
     ? accountId
     : undefined;
 };
+
+type PreviewResources = ReturnType<typeof previewEnvironmentResources>;
+
+/** Match the exact account outputs before using them in resource-level grants. */
+export const previewRuntimeMember = (
+  resources: PreviewResources,
+  accounts: Readonly<Record<PreviewAccountRole, IAM.ServiceAccount>>,
+  role: "api" | "worker"
+) =>
+  Output.map(accounts[role].email, (email) => {
+    if (!email || email !== resources.service_accounts[role]) {
+      throw new Error("Unexpected preview runtime account");
+    }
+    return `serviceAccount:${email}`;
+  });
+
+/** Validate the whole contract before registering any accounts. */
+export const previewAccountIds = Effect.fn("PreviewEnvironmentAccounts.ids")(
+  function* (resources: PreviewResources) {
+    const emails: { readonly [role: string]: string | undefined } =
+      resources.service_accounts;
+    const contractRoles = Object.keys(emails).sort();
+    const roles = Object.keys(previewAccountLogicalIds).sort();
+    if (
+      contractRoles.length !== roles.length ||
+      !roles.every((role, index) => contractRoles[index] === role)
+    ) {
+      return yield* Effect.die(
+        "The preview account contract does not match its roles"
+      );
+    }
+    return yield* Effect.all(
+      Record.map(previewAccountLogicalIds, (_, role) => {
+        const accountId = accountIdOf(emails[role], resources.project);
+        return accountId === undefined
+          ? Effect.die(
+              "The preview account contract does not match its project"
+            )
+          : Effect.succeed(accountId);
+      })
+    );
+  }
+);
 
 /**
  * Declares one PR's service accounts, at the top level of the per-PR stack.
@@ -63,27 +109,7 @@ export const declarePreviewEnvironmentAccounts = Effect.fn(
     );
   }
 
-  const emails: { readonly [role: string]: string | undefined } =
-    resources.service_accounts;
-  const contractRoles = Object.keys(emails).sort();
-  const roles = Object.keys(previewAccountLogicalIds).sort();
-  if (
-    contractRoles.length !== roles.length ||
-    !roles.every((role, index) => contractRoles[index] === role)
-  ) {
-    return yield* Effect.die(
-      "The preview account contract does not match its roles"
-    );
-  }
-  const accountIds = yield* Effect.all(
-    Record.map(previewAccountLogicalIds, (_, role) => {
-      const accountId = accountIdOf(emails[role], resources.project);
-      return accountId === undefined
-        ? Effect.die("The preview account contract does not match its project")
-        : Effect.succeed(accountId);
-    })
-  );
-
+  const accountIds = yield* previewAccountIds(resources);
   const accounts = yield* Effect.all(
     Record.map(previewAccountLogicalIds, (logicalId, role) =>
       IAM.ServiceAccount(logicalId, {

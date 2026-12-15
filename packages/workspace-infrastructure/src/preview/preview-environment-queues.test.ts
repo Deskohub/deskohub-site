@@ -1,24 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import {
-  previewEnvironmentResources,
   previewEnvironmentState,
   previewQueueEnqueuers,
   previewQueueRetryConfigs,
   previewQueueTopics,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
-import { isOutput, evaluate as resolveOutput, upstream } from "alchemy/Output";
+import { isOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { evaluate } from "../stack-evaluation.test-utils";
+import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
 import { previewAccountLogicalIds } from "./preview-environment-accounts";
 import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
 } from "./preview-environment-queues";
-
-const repositoryId = 1015951989;
-const scope = (prNumber: number) =>
-  previewEnvironmentResources({ repositoryId, prNumber });
 
 const declare = (
   prNumber: number,
@@ -45,31 +41,6 @@ const queueIdsByTopic = {
 } as const;
 const queueIds = Object.values(queueIdsByTopic);
 const accountIds = Object.values(previewAccountLogicalIds);
-
-// Simulate the outputs of the declared resources without installing a provider.
-const outputsFor = (prNumber: number) => {
-  const env = scope(prNumber);
-  return Object.fromEntries([
-    ...Object.entries(previewAccountLogicalIds).map(([role, id]) => {
-      const email = env.service_accounts[role];
-      return [
-        id,
-        { email, name: `projects/${env.project}/serviceAccounts/${email}` },
-      ];
-    }),
-    ...previewQueueTopics.map((topic) => [
-      queueIdsByTopic[topic],
-      {
-        name: `projects/${env.project}/locations/${env.region}/queues/${env.queues[topic]}`,
-      },
-    ]),
-  ]);
-};
-
-const resolve = <A>(props: A, outputs = outputsFor(1878)) =>
-  Effect.runPromise(
-    resolveOutput(props, outputs).pipe(Effect.provide(Alchemy.inMemoryState()))
-  );
 
 const invokerGrantIds = [
   "PreviewEnvironmentTasksInvokerTokenCreator",

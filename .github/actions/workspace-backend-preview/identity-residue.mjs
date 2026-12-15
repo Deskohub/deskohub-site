@@ -20,13 +20,12 @@ import { canonicalDesired } from "./inventory-scope.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 import {
   previewSandboxProject as project,
-  previewSandboxProjectNumber as projectNumber,
+  sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 // An account ID is 6–30 characters; the domain is any listed account's own.
 const accountEmailPattern = /^([a-z0-9][a-z0-9-]{4,62}[a-z0-9])@([a-z0-9][a-z0-9.-]*[a-z0-9])$/;
 const sandboxDomain = `${project}.iam.gserviceaccount.com`;
-const secretNamePattern = /^projects\/([a-z0-9-]+)\/secrets\/([A-Za-z0-9_-]{1,255})$/;
 
 /** The account ID when the item is a well-formed sandbox-listed account. */
 const accountIdOf = (item) => {
@@ -40,9 +39,9 @@ const accountIdOf = (item) => {
 };
 
 const secretIdOf = (item) => {
-  const match = isString(item.name) ? secretNamePattern.exec(item.name) : null;
-  if (!match || (match[1] !== project && match[1] !== projectNumber)) return fail("identity-malformed");
-  return { key: match[2], id: match[2] };
+  const id = sandboxSecretIdFromName(item.name);
+  if (!id) return fail("identity-malformed");
+  return { key: id, id };
 };
 
 const residueOf = async ({ collection, identify, prefix, accessToken, request }) => {

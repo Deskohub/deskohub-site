@@ -22,7 +22,10 @@ import {
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
 
-import { declarePreviewEnvironmentAccounts } from "./preview-environment-accounts";
+import {
+  declarePreviewEnvironmentAccounts,
+  previewRuntimeMember,
+} from "./preview-environment-accounts";
 
 export type PreviewQueueTopic = keyof typeof previewEnvironmentQueueTopics;
 
@@ -95,13 +98,6 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
     yield* declarePreviewEnvironmentAccounts(prNumber);
   // Depend on the actual account resources. Never grant a different identity
   // if the provider resolves an unexpected account in this stage.
-  const member = (account: PreviewQueuePublisher) =>
-    Output.map(accounts[account].email, (email) => {
-      if (email !== resources.service_accounts[account]) {
-        throw new Error("Unexpected preview publisher account");
-      }
-      return `serviceAccount:${email}`;
-    });
   const invoker = Output.map(accounts["tasks-invoker"].name, (name) => {
     if (
       name !==
@@ -137,7 +133,7 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
       kind: "iam.serviceAccount",
       name: invoker,
       role: "roles/iam.serviceAccountUser",
-      member: member(publisher),
+      member: previewRuntimeMember(resources, accounts, publisher),
     });
   }
 
@@ -156,7 +152,7 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
             return name;
           }),
           role: "roles/cloudtasks.enqueuer",
-          member: member(enqueuer),
+          member: previewRuntimeMember(resources, accounts, enqueuer),
         });
       }
     }
