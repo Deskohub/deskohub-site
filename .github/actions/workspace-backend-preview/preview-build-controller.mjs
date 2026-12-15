@@ -1,6 +1,7 @@
 // The protected workflow owns these dependencies. Only the upload identifiers
 // cross back from the isolated runner. No workflow instantiates this yet.
 import { readPreviewApprovals } from "./approval-record.mjs";
+import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { claimPreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern } from "./inventory-evidence.mjs";
@@ -25,7 +26,14 @@ export function createPreviewBuildController({
   };
   return {
     claim: () => claimPreviewBuild(context),
-    beforeBuild: (receipt) => verifyPreviewBuildCheckpoint({ ...context, phase: "build", receipt }),
+    async beforeBuild(receipt) {
+      const checkpoint = await verifyPreviewBuildCheckpoint({ ...context, phase: "build", receipt });
+      if (checkpoint.state !== "verified") return checkpoint;
+      const output = prepareBuildHandoff(checkpoint.inputs);
+      return output
+        ? { state: "verified", phase: "build", output }
+        : { state: "refused", reason: "build-inputs-invalid" };
+    },
     publish: (receipt, upload) => publishUploadedImage({ ...context, receipt, upload, crane }),
   };
 }

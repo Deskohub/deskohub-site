@@ -21,9 +21,9 @@
 // and removes it recursively on every exit. Any doubt returns `undefined`;
 // no provider output, token or other path reaches the caller. There is no
 // retry.
-import { spawn } from "node:child_process";
+import { privateEmptyDirectory, privatelyOwned, runTool } from "./runner-tools.mjs";
 import { lstat, readdir, realpath } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   environmentIdPattern,
@@ -31,7 +31,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { claimKeys } from "./inventory-scope.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { bareDigestPattern, privatelyOwned, verifyImageArchive } from "./image-archive.mjs";
+import { bareDigestPattern, verifyImageArchive } from "./image-archive.mjs";
 import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
 import { repositoryId, shaPattern } from "./target.mjs";
 
@@ -108,43 +108,11 @@ const trustedScript = async (path) => {
   }
 };
 
-/** The caller's canonical, empty directory, private to this user. */
-const privateEmptyDirectory = async (directory) => {
-  const uid = process.getuid?.();
-  if (uid === undefined || typeof directory !== "string" || !isAbsolute(directory)) return false;
-  try {
-    if ((await realpath(directory)) !== directory) return false;
-    const stats = await lstat(directory);
-    return stats.isDirectory() && stats.uid === uid && (stats.mode & 0o077) === 0 &&
-      (await readdir(directory)).length === 0;
-  } catch {
-    return false;
-  }
-};
-
-/** Runs the interpreter once; resolves true only for a clean exit 0 in time. */
-const runStage = (python, script, directory, input) =>
-  new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(python, ["-I", "-B", script, "claimed", directory], {
-        cwd: directory,
-        env: { LC_ALL: "C.UTF-8", PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8", TMPDIR: directory },
-        shell: false,
-        stdio: ["pipe", "ignore", "ignore"],
-        timeout: stageTimeoutMs,
-        killSignal: "SIGKILL",
-        windowsHide: true,
-      });
-    } catch {
-      resolve(false);
-      return;
-    }
-    child.stdin.on("error", () => {});
-    child.stdin.end(input);
-    child.on("error", () => resolve(false));
-    child.on("close", (code, signal) => resolve(code === 0 && signal === null));
-  });
+const runStage = async (python, script, directory, input) =>
+  (await runTool(python, ["-I", "-B", script, "claimed", directory], {
+    cwd: directory, input, timeoutMs: stageTimeoutMs,
+    env: { LC_ALL: "C.UTF-8", PYTHONDONTWRITEBYTECODE: "1", PYTHONIOENCODING: "utf-8", TMPDIR: directory },
+  })) !== undefined;
 
 /**
  * Builds a stager. Production uses `stageClaimedArtifact`; tests replace only
