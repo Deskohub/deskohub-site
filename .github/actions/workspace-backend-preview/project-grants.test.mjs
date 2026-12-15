@@ -145,6 +145,8 @@ describe("observeProjectGrants", () => {
       "missing etag": { version: 3, bindings: [own] },
       "unknown version": policyWith([own], { version: 2 }),
       "bindings not a list": policyWith({ own }),
+      "null bindings": { version: 3, etag: "ACAB", bindings: null },
+      "null version": { version: null, etag: "ACAB", bindings: [own] },
       "unknown binding key": policyWith([own, { ...unrelated[0], extra: true }]),
       "role malformed": policyWith([own, { role: "owner", members: ["user:a@example.com"] }]),
       "empty members": policyWith([own, { role: "roles/viewer", members: [] }]),
