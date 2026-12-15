@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import {
+  previewEnvironmentQueueTopics,
+  previewQueueRetryConfigs,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import {
@@ -49,6 +53,23 @@ const hours = (contractTopic: string) => {
 };
 
 describe("queue contracts", () => {
+  test("per-PR queues keep each Workspace retry policy", () => {
+    const expected = Object.fromEntries(
+      workspaceQueueContracts
+        .filter(({ topic }) =>
+          Object.hasOwn(previewEnvironmentQueueTopics, topic)
+        )
+        .map((contract) => [
+          contract.topic,
+          queueProps(sandboxConfig, contract).retryConfig,
+        ])
+    );
+    expect(Object.keys(expected).sort()).toEqual(
+      Object.keys(previewEnvironmentQueueTopics).sort()
+    );
+    expect(expected).toEqual(previewQueueRetryConfigs);
+  });
+
   test("cover the legacy Vercel queues and the Cloud Tasks invalidation queue", () => {
     expect(workspaceQueueContracts).toHaveLength(7);
     expect(vercelQueues).toHaveLength(6);

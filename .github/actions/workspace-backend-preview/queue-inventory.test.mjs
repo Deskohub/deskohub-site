@@ -269,6 +269,17 @@ describe("observePreviewQueues", () => {
 
   describe("fails closed on queue drift", () => {
     const cases = [
+      ...[
+        [cache, "maxAttempts", -1],
+        [automation, "maxRetryDuration", "86400s"],
+        ["workspace-paid-fulfillment", "minBackoff", "30s"],
+        ["workspace-late-payment-recovery", "maxBackoff", "600s"],
+        [holdCleanup, "maxDoublings", 3],
+      ].map(([topic, field, value]) => [
+        `changed ${field} on ${topic}`, topic,
+        (queue) => ({ ...queue, retryConfig: { ...queue.retryConfig, [field]: value } }),
+        "queue-retry-drift",
+      ]),
       ["a paused queue", cache, (queue) => ({ ...queue, state: "PAUSED" }), "queue-not-running"],
       ["a missing state", cache, (queue) => ({ ...queue, state: undefined }), "queue-not-running"],
       [
@@ -303,8 +314,10 @@ describe("observePreviewQueues", () => {
         const desired = desiredFor(17);
         world.deploy(desired);
         world.queues.set(queueName(desired, topic), change(world.queues.get(queueName(desired, topic))));
-        const observed = await observe(world, desired);
-        assert.deepEqual(observed[topic], { state: "unknown", reason });
+        for (const read of [observePreviewQueues, observeDrainQueues, observeQueueGrantTargets]) {
+          const observed = await read({ desired, accessToken, request: world.request, now });
+          assert.deepEqual(observed[topic], { state: "unknown", reason });
+        }
         assert.ok(!tasksCalls(world).some(({ url }) => url.includes(queueName(desired, topic))));
       });
     }

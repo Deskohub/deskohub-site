@@ -38,6 +38,9 @@
 // what it observed.
 import {
   previewEnvironmentQueueTopics,
+  previewQueueLogicalIds,
+  previewQueueEnqueuers,
+  previewQueueRetryConfigs,
   previewEnvironmentState,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { parseJson, readBounded, absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
@@ -55,48 +58,7 @@ const requestTimeoutMs = 15_000;
 /** The canonical topics, in the order the desired environment lists them. */
 export const previewQueueTopics = Object.keys(previewEnvironmentQueueTopics);
 
-const pascal = (suffix) =>
-  suffix
-    .split("-")
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join("");
-
-/**
- * The logical ID each topic's queue must have in the per-PR stack
- * (`previewEnvironmentState.stack`, stage = environment ID), e.g.
- * `PreviewEnvironmentQueueCacheInvalidation`. The stack declares each queue
- * at the top level, so its row's FQN is the logical ID itself.
- */
-export const previewQueueLogicalIds = Object.freeze(
-  Object.fromEntries(
-    Object.entries(previewEnvironmentQueueTopics).map(([topic, suffix]) => [
-      topic,
-      `PreviewEnvironmentQueue${pascal(suffix)}`,
-    ])
-  )
-);
-
-/**
- * The runtimes that enqueue each topic, as in the manual pilot: only the API
- * books holds, so only it schedules their cleanup; only workers plan
- * automation units; both publish payments and cache invalidations. Each must
- * hold `roles/cloudtasks.enqueuer` on that queue alone and
- * `roles/iam.serviceAccountUser` on the environment's tasks invoker.
- */
-export const previewQueueEnqueuers = Object.freeze({
-  "workspace-cache-invalidation": Object.freeze(["api", "worker"]),
-  "workspace-email-automation-unit": Object.freeze(["worker"]),
-  "workspace-paid-fulfillment": Object.freeze(["api", "worker"]),
-  "workspace-late-payment-recovery": Object.freeze(["api", "worker"]),
-  "workspace-reservation-hold-cleanup": Object.freeze(["api"]),
-});
-
-/** Retry settings a queue must keep exactly, by topic. */
-const requiredRetry = {
-  // The hold cleanup retries for one hour after the hold's expiry
-  // (holdCleanupRetryDuration in packages/workspace-infrastructure).
-  "workspace-reservation-hold-cleanup": { maxRetryDuration: "3600s" },
-};
+export { previewQueueLogicalIds, previewQueueEnqueuers };
 
 /** The state object that holds one topic's queue row. */
 export const previewQueueStateKey = (environmentId, topic) =>
@@ -422,12 +384,10 @@ const checkQueue = (queue, topic, fullName) => {
   if (queue.httpTarget !== undefined || queue.appEngineRoutingOverride !== undefined) {
     return fail("queue-target-override");
   }
-  const retry = requiredRetry[topic];
-  if (retry) {
-    if (!isObject(queue.retryConfig)) return fail("queue-retry-drift");
-    for (const [field, value] of Object.entries(retry)) {
-      if (queue.retryConfig[field] !== value) return fail("queue-retry-drift");
-    }
+  const retry = previewQueueRetryConfigs[topic];
+  if (!retry || !isObject(queue.retryConfig)) return fail("queue-retry-drift");
+  for (const [field, value] of Object.entries(retry)) {
+    if (queue.retryConfig[field] !== value) return fail("queue-retry-drift");
   }
 };
 

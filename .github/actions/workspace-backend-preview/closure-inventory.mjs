@@ -186,7 +186,7 @@ export async function observePreviewDrain(options) {
   }
 }
 
-export async function planDirectGrantRemoval(options) {
+export async function observeQueueGrantRemoval(options) {
   try {
     return await inspect(options, grantRemoval);
   } catch {

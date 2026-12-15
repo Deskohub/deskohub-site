@@ -55,6 +55,59 @@ export const previewEnvironmentQueueTopics = {
   "workspace-reservation-hold-cleanup": "reservation-hold-cleanup",
 };
 
+const pascal = (suffix) =>
+  suffix
+    .split("-")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join("");
+
+/**
+ * The logical ID each topic's queue must have in the per-PR stack
+ * (`previewEnvironmentState.stack`, stage = environment ID), e.g.
+ * `PreviewEnvironmentQueueCacheInvalidation`. The stack declares each queue
+ * at the top level, so its row's FQN is the logical ID itself.
+ * @type {Readonly<Record<keyof typeof previewEnvironmentQueueTopics, string>>}
+ */
+export const previewQueueLogicalIds = Object.freeze(
+  Object.fromEntries(
+    Object.entries(previewEnvironmentQueueTopics).map(([topic, suffix]) => [
+      topic,
+      `PreviewEnvironmentQueue${pascal(suffix)}`,
+    ])
+  )
+);
+
+/**
+ * The runtimes that enqueue each topic, as in the manual pilot: only the API
+ * books holds, so only it schedules their cleanup; only workers plan
+ * automation units; both publish payments and cache invalidations. Each must
+ * hold `roles/cloudtasks.enqueuer` on that queue alone and
+ * `roles/iam.serviceAccountUser` on the environment's tasks invoker.
+ * @type {Readonly<Record<keyof typeof previewEnvironmentQueueTopics, readonly ("api" | "worker")[]>>}
+ */
+export const previewQueueEnqueuers = Object.freeze({
+  "workspace-cache-invalidation": Object.freeze(["api", "worker"]),
+  "workspace-email-automation-unit": Object.freeze(["worker"]),
+  "workspace-paid-fulfillment": Object.freeze(["api", "worker"]),
+  "workspace-late-payment-recovery": Object.freeze(["api", "worker"]),
+  "workspace-reservation-hold-cleanup": Object.freeze(["api"]),
+});
+
+// Keep these in sync with Workspace queue contracts. The protected Node
+// inventory cannot load the infrastructure package or its Effect runtime.
+/** @param {string} maxRetryDuration */
+const retry = (maxRetryDuration, maxAttempts = -1) => Object.freeze({
+  maxAttempts, maxRetryDuration, minBackoff: "60s", maxBackoff: "900s", maxDoublings: 4,
+});
+
+export const previewQueueRetryConfigs = Object.freeze({
+  "workspace-cache-invalidation": retry("3600s", 5),
+  "workspace-email-automation-unit": retry("604800s"),
+  "workspace-paid-fulfillment": retry("86400s"),
+  "workspace-late-payment-recovery": retry("604800s"),
+  "workspace-reservation-hold-cleanup": retry("3600s"),
+});
+
 const serviceSuffixes = {
   api: "api",
   "tasks-worker": "tasks",
