@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { discoverPreviewDeployment } from "./discover-vercel.mjs";
+import { discoverPreviewDeployment, discoverPreviewDeploymentBinding } from "./discover-vercel.mjs";
 import { deploymentEnvironment, repositoryId } from "./target.mjs";
 
 const projectId = "prj_7FliQBcbBiBwGaO2JLrigicnXCRd";
@@ -87,6 +87,31 @@ test("returns the exact deployment ID of the current successful Vercel preview",
   const slash = current(pr);
   slash.statuses[67][0].environment_url = `https://${pr.host}/`;
   assert.equal(await discover(pr, slash), pr.id);
+});
+
+test("binds the verified deployment ID to its canonical origin from one lookup", async () => {
+  const pr = preview();
+  for (const environmentUrl of [`https://${pr.host}`, `https://${pr.host}/`]) {
+    const options = current(pr);
+    options.statuses[67][0].environment_url = environmentUrl;
+    const { request, calls } = transport(options);
+    assert.deepEqual(
+      await discoverPreviewDeploymentBinding({ desired: pr.desired, credentials, request }),
+      { deploymentId: pr.id, origin: `https://${pr.host}` },
+    );
+    assert.equal(calls.filter((call) => call.endsWith(`/v13/deployments/${pr.host}`)).length, 1);
+  }
+  // Drift between the two GitHub reads yields no binding either.
+  const world = current(pr);
+  const { request } = transport(world);
+  const read = async (input, init) => {
+    if (new URL(input).pathname.startsWith("/v13/deployments/")) {
+      world.statuses[67].push(status(671, "success", "https://workspace-pr45-new.vercel.app", "2026-12-02T00:00:00Z"));
+    }
+    return request(input, init);
+  };
+  assert.equal(await discoverPreviewDeploymentBinding({ desired: pr.desired, credentials, request: read }), undefined);
+  assert.equal(await discoverPreviewDeploymentBinding(), undefined);
 });
 
 test("never falls back from the newest record or status to an older success", async () => {
@@ -210,7 +235,20 @@ test("refuses environment URLs that are not an exact immutable HTTPS origin, bef
     `https://${pr.host}/path`,
     `https://${pr.host}?q=1`,
     `https://${pr.host}:8443`,
+    `https://${pr.host}//`,
+    `https://${pr.host}/#x`,
+    `https://${pr.host}.`,
+    `HTTPS://${pr.host}`,
+    `https://${pr.host.toUpperCase()}`,
+    `https://user@${pr.host}`,
     "https://workspace-git-feat-pr-45.vercel.app",
+    "https://a.b.vercel.app",
+    "https://-workspace.vercel.app",
+    "https://workspace-.vercel.app",
+    "https://workspace_pr.vercel.app",
+    `https://${"a".repeat(64)}.vercel.app`,
+    "https://vercel.app",
+    "https://xn--wrkspace-8za.vercel.app.example.com",
     "https://preview.example.com",
     "not a url",
     "",

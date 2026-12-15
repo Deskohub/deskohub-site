@@ -10,7 +10,7 @@ import { transitionBuildRecord } from "./build-record-write.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
-import { previewBindingReader } from "./provider-discovery.mjs";
+import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
 import { verifyPreviewRegistry } from "./registry-policy.mjs";
 import { planPreviewRollout } from "./rollout-plan.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
@@ -219,7 +219,7 @@ export const verifyPreviewBuildCheckpoint = (options) =>
 // publication. Neither a publication receipt nor an earlier plan is evidence.
 export async function planPreviewBuildRollout(options, neonProjectId) {
   const { request, workflowId, sandboxAccessToken: accessToken } = options;
-  const discover = previewBindingReader({ credentials: options.credentials, neonProjectId, request });
+  const discover = previewDeploymentBindingReader({ credentials: options.credentials, neonProjectId, request });
   if (!discover) return refuse("discovery-unconfigured");
   const context = await preparePreviewBuild(options);
   if (context.refusal) return context.refusal;
@@ -245,5 +245,5 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return plan;
+  return { state: "planned", rollout: plan, approval, deploymentOrigin: current.deployment_origin };
 }
