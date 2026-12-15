@@ -9,10 +9,11 @@ import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { digestPattern, isObject, unknown } from "./inventory-evidence.mjs";
+import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
+import { previewBindingReader } from "./provider-discovery.mjs";
+import { verifyPreviewRegistry } from "./registry-policy.mjs";
+import { planPreviewRollout } from "./rollout-plan.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
-
-const refuse = (reason) => ({ state: "refused", reason });
 
 // readPr returns a raw GitHub PR synchronously, like the request resolver's
 // GitHub reader. Parse fresh demand even for a request accepted moments ago.
@@ -213,3 +214,36 @@ export const releasePreviewBuild = (options) =>
  */
 export const verifyPreviewBuildCheckpoint = (options) =>
   verify(options ?? {}).catch(() => refuse("controller-unverified"));
+
+// The same read-only path handles an existing image and a newly released
+// publication. Neither a publication receipt nor an earlier plan is evidence.
+export async function planRollout(options, neonProjectId) {
+  const { request, workflowId, sandboxAccessToken: accessToken } = options;
+  const discover = previewBindingReader({ credentials: options.credentials, neonProjectId, request });
+  if (!discover) return refuse("discovery-unconfigured");
+  const context = await preparePreviewBuild(options);
+  if (context.refusal) return context.refusal;
+  const { desired, approval, approvals, credentials, requested, initial } = context;
+  if (approval.neon_project_id !== neonProjectId) return refuse("approval-unverified");
+
+  const sandbox = { desired, accessToken, request };
+  if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
+  const inventory = previewProviderInventory({
+    approvals, credentials, sandboxAccessToken: accessToken, buildWorkflowId: workflowId, request,
+  });
+  const plan = await planPreviewRollout({ requested, live: initial, inventory });
+  if (plan.state !== "planned") return plan;
+
+  // The exact approved deployment can still exist after a newer deployment
+  // supersedes it. Rediscover the current binding before returning a plan.
+  const current = await discover(desired);
+  if (!current || current.vercel_deployment_id !== approval.vercel_deployment_id ||
+      current.neon_branch_id !== approval.neon_branch_id ||
+      plan.deployment_id !== current.vercel_deployment_id ||
+      plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
+  if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
+  const record = await readBuildRecord({ ...sandbox, workflowId });
+  if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
+  if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
+  return plan;
+}

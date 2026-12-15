@@ -8,11 +8,9 @@ import { writePreviewApproval } from "./approval-record-write.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { preparePreviewBuild, prepareReviewRequest } from "./build-controller.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
-import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
+import { accessTokenPattern, hasStringFields, refuse } from "./inventory-evidence.mjs";
 import { boundedMetadata, previewBindingReader } from "./provider-discovery.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
-
-const refuse = (reason) => ({ state: "refused", reason });
 
 async function record({
   env, requested, credentials, workflowId, request, connectCoordinator, readPr, readDecision, approvalWriterToken, neonProjectId,

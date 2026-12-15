@@ -3,11 +3,10 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { refuse } from "./inventory-evidence.mjs";
 import { stageClaimedArtifact } from "./artifact-stage.mjs";
 import { publishPreviewBuild } from "./build-publication.mjs";
 import { pushClaimedImage, trustedCrane } from "./claimed-image.mjs";
-
-const refuse = (reason) => ({ state: "refused", reason });
 
 async function publish(options) {
   const { crane, credentials, upload } = options;

@@ -11,7 +11,7 @@ export async function uploadFixture(t, desired, mode = "success") {
   t.after(() => rm(root, { force: true, recursive: true }));
   const module = join(root, "upload-publication.mjs");
   await copyFile(new URL("./upload-publication.mjs", import.meta.url), module);
-  for (const file of ["build-publication.mjs", "claimed-image.mjs"]) {
+  for (const file of ["build-publication.mjs", "claimed-image.mjs", "inventory-evidence.mjs"]) {
     await symlink(new URL("./" + file, import.meta.url), join(root, file));
   }
   const bytes = "synthetic image " + desired.environment_id;

@@ -3,11 +3,9 @@
 import { isAbsolute } from "node:path";
 import { releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
-import { digestPattern } from "./inventory-evidence.mjs";
+import { digestPattern, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { verifyPreviewRegistry } from "./registry-policy.mjs";
-
-const refuse = (reason) => ({ state: "refused", reason });
 
 async function publish(options) {
   const { stageArtifact, pushImage, request, workflowId, sandboxAccessToken: accessToken } = options;

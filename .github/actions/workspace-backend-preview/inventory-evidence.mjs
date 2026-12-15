@@ -10,6 +10,7 @@ export const hasExactKeys = (value, keys) => {
 export const hasStringFields = (value, keys) =>
   isObject(value) && hasExactKeys(value, keys) && keys.every((key) => typeof value[key] === "string");
 
+export const refuse = (reason) => ({ state: "refused", reason });
 export const unknown = (reason) => ({ state: "unknown", reason });
 export const absent = () => ({ state: "absent" });
 export const present = (value) => ({ state: "present", value });
