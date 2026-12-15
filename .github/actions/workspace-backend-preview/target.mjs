@@ -94,7 +94,7 @@ export function dispatchTarget(env) {
   };
 }
 
-function canonicalRef(ref) {
+export function canonicalRef(ref) {
   return (
     typeof ref === "string" &&
     branchRefPattern.test(ref) &&

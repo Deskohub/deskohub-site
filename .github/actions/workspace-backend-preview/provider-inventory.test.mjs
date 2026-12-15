@@ -1,3 +1,4 @@
+import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { uploadFixture } from "./upload.test-utils.mjs";
 import { publishPreviewBuild } from "./build-publication.mjs";
@@ -963,6 +964,103 @@ describe("per-PR build ownership across sandbox reads", () => {
     });
     return { world, add, inventory, controller, publish, writes, approvals };
   };
+
+  // The approval reader gets a separate read-only identity. Never pass it
+  // to the build record writer, registry or another provider.
+  const protectedRun = (suite, candidate) => {
+    const original = suite.controller(candidate);
+    const branch = candidate.requested.head_ref;
+    const lease = {
+      pool_name: "dotypos-sandbox", shard_count: 3, allocated_shard: Number(candidate.requested.pr_number),
+      acquired: true, repository, run_id: String(candidate.run.id), run_attempt: "1", preview_branch: branch,
+    };
+    const bucket = "deskohub-workspace-sandbox-preview-environments-state";
+    const name = "preview-approvals/v1/1015951989.json";
+    const root = "/storage/v1/b/" + bucket;
+    const approvalAccessToken = "stub-approval-reader";
+    const reads = { leases: 0, approvals: 0 };
+    const options = {
+      ...original, approvalAccessToken,
+      readLease: assert.fail, readApprovals: assert.fail,
+      query: async (_, [pool, ref]) => {
+        reads.leases++;
+        assert.deepEqual([pool, ref], [lease.pool_name, branch]);
+        return { rows: [structuredClone(lease)] };
+      },
+      request: async (input, init) => {
+        const url = new URL(input);
+        if (init.headers?.Authorization !== "Bearer " + approvalAccessToken) {
+          return original.request(input, init);
+        }
+        assert.equal(url.host, "storage.googleapis.com");
+        assert.equal(init.method, "GET");
+        if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+        assert.equal(url.pathname, root + "/o/" + encodeURIComponent(name));
+        const generation = "987";
+        if (!url.searchParams.has("alt")) return Response.json({ name, bucket, generation });
+        assert.equal(url.searchParams.get("ifGenerationMatch"), generation);
+        reads.approvals++;
+        return Response.json({
+          schema: "workspace-preview-approvals/v1", repository_id: String(repositoryId),
+          approvals: suite.approvals.map((entry) => ({
+            ...entry, repository_id: String(entry.repository_id), pr_number: String(entry.pr_number),
+          })),
+        }, { headers: { "x-goog-generation": generation } });
+      },
+    };
+    return { options, lease, reads };
+  };
+
+  test("the protected controller has no fallback for missing readers or a disabled mode", async () => {
+    const suite = setup();
+    const { options, reads } = protectedRun(suite, suite.add(1, sha("a"), null));
+    for (const key of ["query", "approvalAccessToken", "request", "readPr"]) {
+      assert.equal(createPreviewBuildController({ ...options, [key]: undefined }), undefined);
+    }
+    delete options.env.WORKSPACE_PREVIEW_MODE;
+    assert.equal((await createPreviewBuildController(options).claim()).state, "refused");
+    assert.deepEqual(reads, { leases: 0, approvals: 0 });
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("each gate reads current approvals and leases and ignores caller-supplied authority callbacks", async () => {
+    const suite = setup();
+    const runs = [1, 2].map((pr) => protectedRun(suite, suite.add(pr, sha("a"), null)));
+    const controllers = runs.map(({ options }) => createPreviewBuildController(options));
+    const claims = await Promise.all(controllers.map((controller) => controller.claim()));
+    assert.deepEqual(claims.map((claim) => claim.state), ["claimed", "claimed"]);
+    const verify = (index) => controllers[index].beforeBuild(claims[index].receipt);
+    for (const { reads } of runs) assert.deepEqual(reads, { leases: 2, approvals: 2 });
+    assert.equal((await verify(0)).state, "verified");
+    runs[0].lease.run_id = "9002";
+    assert.equal((await verify(0)).reason, "controller-unverified");
+    assert.equal((await verify(1)).state, "verified");
+    suite.approvals.splice(1, 1);
+    assert.equal((await verify(1)).reason, "approval-unverified");
+    assert.equal((await controllers[1].publish(claims[1].receipt, {})).reason, "approval-unverified");
+    assert.equal(suite.writes.length, 2);
+  });
+
+  for (const change of ["head", "lease", "approval", "demand"]) {
+    test("the protected controller refuses a late change to " + change + " before claiming", async () => {
+      const suite = setup();
+      const { options, lease } = protectedRun(suite, suite.add(1, sha("a"), null));
+      const request = options.request;
+      options.request = async (input, init) => {
+        if (new URL(input).hostname.endsWith("-docker.pkg.dev")) {
+          if (change === "lease") lease.acquired = false;
+          if (change === "approval") suite.approvals.length = 0;
+          if (change === "head") suite.world.prs.get(1).head.sha = sha("b");
+          if (change === "demand") suite.world.prs.get(1).body = "## E2E flows\n- none\n";
+        }
+        return request(input, init);
+      };
+      assert.deepEqual(await createPreviewBuildController(options).claim(), {
+        state: "refused", reason: "unauthorized",
+      });
+      assert.deepEqual(suite.writes, []);
+    });
+  }
 
   test("retries wait only for their own head or older build while an idle PR gets a conditional plan", async () => {
     const { world, add, inventory } = setup();

@@ -17,7 +17,7 @@
 // `undefined`; no provider output, path or token reaches the caller. There is
 // no retry.
 import { spawn } from "node:child_process";
-import { bareDigestPattern, verifyImageArchive } from "./image-archive.mjs";
+import { bareDigestPattern, privatelyOwned, verifyImageArchive } from "./image-archive.mjs";
 import { lstat, mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -50,10 +50,6 @@ const destinationFor = (desired) => {
   }
   return `${repository}:${canonical.version.image_tag}`;
 };
-
-/** Not writable by anyone but this user (or root, for system directories). */
-const privatelyOwned = (stats, uid) =>
-  (stats.uid === uid || stats.uid === 0) && (stats.mode & 0o022) === 0;
 
 /**
  * A crane binary at a canonical absolute path: a regular, owner-executable

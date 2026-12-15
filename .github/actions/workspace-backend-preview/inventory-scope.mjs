@@ -2,6 +2,17 @@ import { isDeepStrictEqual } from "node:util";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { repositoryId } from "./target.mjs";
 
+export const claimKeys = Object.freeze([
+  "repository_id",
+  "environment_id",
+  "pr_number",
+  "workflow_id",
+  "run_id",
+  "run_attempt",
+  "workflow_sha",
+  "head_sha",
+]);
+
 // Rebuild every endpoint and resource name before any asynchronous read.
 // Each reader can be called independently. Always use the rebuilt copy.
 export function canonicalDesired(desired) {

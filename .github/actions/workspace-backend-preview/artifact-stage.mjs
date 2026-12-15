@@ -29,9 +29,10 @@ import {
   environmentIdPattern,
   previewEnvironmentId,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { claimKeys } from "./inventory-scope.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { bareDigestPattern, verifyImageArchive } from "./image-archive.mjs";
-import { accessTokenPattern, hasExactKeys, isObject } from "./inventory-evidence.mjs";
+import { bareDigestPattern, privatelyOwned, verifyImageArchive } from "./image-archive.mjs";
+import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
 import { repositoryId, shaPattern } from "./target.mjs";
 
 
@@ -44,25 +45,12 @@ const runIdPattern = /^[1-9][0-9]{0,14}$/;
 const artifactIdPattern = /^[1-9][0-9]{0,18}$/;
 const artifactDigestPattern = /^(?:sha256:)?[0-9a-f]{64}$/;
 
-const claimFields = [
-  "repository_id",
-  "environment_id",
-  "pr_number",
-  "workflow_id",
-  "run_id",
-  "run_attempt",
-  "workflow_sha",
-  "head_sha",
-];
 const uploadFields = ["artifact_id", "artifact_digest", "image_tar_digest"];
-
-const strings = (value, keys) =>
-  isObject(value) && hasExactKeys(value, keys) && keys.every((key) => typeof value[key] === "string");
 
 /** A claim in the exact shape `verifyBuildAuthority` returns, on the first attempt. */
 const validClaim = (claim) => {
   if (
-    !strings(claim, claimFields) ||
+    !hasStringFields(claim, claimKeys) ||
     claim.repository_id !== String(repositoryId) ||
     !runIdPattern.test(claim.run_id) ||
     claim.run_attempt !== "1" ||
@@ -81,7 +69,7 @@ const validClaim = (claim) => {
 };
 
 const validUpload = (upload) =>
-  strings(upload, uploadFields) &&
+  hasStringFields(upload, uploadFields) &&
   artifactIdPattern.test(upload.artifact_id) &&
   artifactDigestPattern.test(upload.artifact_digest) &&
   bareDigestPattern.test(upload.image_tar_digest);
@@ -114,7 +102,7 @@ const trustedScript = async (path) => {
   try {
     if ((await realpath(path)) !== path) return false;
     const file = await lstat(path);
-    return file.isFile() && (file.uid === process.getuid?.() || file.uid === 0) && (file.mode & 0o022) === 0;
+    return file.isFile() && privatelyOwned(file, process.getuid?.());
   } catch {
     return false;
   }

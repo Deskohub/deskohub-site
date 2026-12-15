@@ -168,8 +168,8 @@ const readGeneration = async (request, accessToken, bucket, key) => {
   return metadata.generation;
 };
 
-/** The record's bytes, only while `generation` is still the live one. */
-const readContent = async (request, accessToken, bucket, key, generation) => {
+/** The object's bytes, only while `generation` is still the live one. */
+const readContent = async (request, accessToken, bucket, key, generation, limit) => {
   const response = await get(
     request,
     accessToken,
@@ -183,7 +183,20 @@ const readContent = async (request, accessToken, bucket, key, generation) => {
     await response.body?.cancel().catch(() => {});
     fail("generation-mismatch");
   }
-  return parseJson(await readBounded(response, maxRecordBytes, "unreadable"), "malformed");
+  return parseJson(await readBounded(response, limit, "unreadable"), "malformed");
+};
+
+/**
+ * Reads one JSON object of the sandbox state bucket with GET requests only:
+ * the bucket's project, the object's live generation, then at most `limit`
+ * bytes pinned to that generation. Resolves to `{ generation, body }`; fails
+ * with a fixed reason on any doubt, including a write between the reads.
+ */
+export const readPinnedObject = async ({ request, accessToken, bucket, key, limit }) => {
+  await checkBucket(request, accessToken, bucket);
+  const generation = await readGeneration(request, accessToken, bucket, key);
+  const body = await readContent(request, accessToken, bucket, key, generation, limit);
+  return { generation, body };
 };
 
 /**
@@ -248,10 +261,14 @@ export const readBuildRecord = async ({ desired, accessToken, workflowId, reques
   if (typeof workflowId !== "string" || !decimalPattern.test(workflowId)) return undefined;
   if (typeof request !== "function") return undefined;
   try {
-    await checkBucket(request, accessToken, scope.bucket);
-    const generation = await readGeneration(request, accessToken, scope.bucket, scope.key);
-    const record = await readContent(request, accessToken, scope.bucket, scope.key, generation);
-    return { generation, claim: readClaim(record, scope, workflowId) };
+    const { generation, body } = await readPinnedObject({
+      request,
+      accessToken,
+      bucket: scope.bucket,
+      key: scope.key,
+      limit: maxRecordBytes,
+    });
+    return { generation, claim: readClaim(body, scope, workflowId) };
   } catch {
     return undefined;
   }
