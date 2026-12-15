@@ -77,9 +77,10 @@ describe("preview environment identity", () => {
       repositoryId,
       prNumber: 1878,
     });
-    expect(accounts["frontend-invoker"]).toBe(
-      "wp-a272a6-1878-front-inv@deskohub-workspace-sandbox.iam.gserviceaccount.com"
-    );
+    expect(accounts["frontend-invoker"].split("@")).toEqual([
+      "wp-a272a6-1878-front-inv",
+      "deskohub-workspace-sandbox.iam.gserviceaccount.com",
+    ]);
   });
 
   test("never names a pilot, retired, nightly or production resource", () => {
