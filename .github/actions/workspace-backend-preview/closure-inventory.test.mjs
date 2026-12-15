@@ -285,7 +285,7 @@ test("a remaining revision blocks a clean scan independently of its service", as
   assert.equal(result.reason, "sandbox-resources-remain");
   assert.deepEqual(result.residue, {
     projectGrants: "absent", imageTags: "absent", deployments: "absent",
-    services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
+    queueGrants: "absent", services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
   });
   metadata.revisions.length = 0;
   assert.equal((await observe(pr)).state, "observed");
@@ -622,6 +622,10 @@ test("a lost lease or rerun discards the inventory without suppressing a drain a
   }
 });
 
+const removeEnqueuers = (world, pr, topics = previewQueueTopics) => {
+  for (const topic of topics) world.queuePolicies.set(queueName(pr.desired, topic), { etag: "BwX=", bindings: [] });
+};
+
 const openPreview = (suite, number) => {
   const pr = suite.add(number);
   Object.assign(pr.pull, { state: "open", closed_at: null });
@@ -633,7 +637,9 @@ test("inspect open previews independently before the integration can retire a br
   const a = openPreview(suite, 17);
   const b = openPreview(suite, 18);
   suite.world.tasks.set(a.queue, { tasks: [{}] });
-  const quiet = { state: "observed", database: "present", queues: "no-pending-tasks" };
+  removeEnqueuers(suite.world, a);
+  removeEnqueuers(suite.world, b);
+  const quiet = { state: "observed", database: "present", queues: "no-pending-tasks", queueGrants: "absent" };
   assert.deepEqual(await Promise.all([a.drain({ desired: b.desired }), b.drain()]), [
     { state: "wait", reason: "queue-draining", database: "present" }, quiet,
   ]);
@@ -698,4 +704,50 @@ test("a merge during the open check cannot hide stranded tasks", async () => {
     suite.world.tasks.set(pr.queue, { tasks: [{}] });
   };
   assert.deepEqual(await pr.drain(), { state: "alert", reason: "database-retired-with-work" });
+});
+
+test("an empty queue with a direct enqueuer still blocks only its own preview", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = openPreview(suite, 18);
+  const grant = suite.world.queuePolicies.get(a.queue);
+  removeEnqueuers(suite.world, a, previewQueueTopics.slice(1));
+  removeEnqueuers(suite.world, b);
+  const [waiting, quiet] = await Promise.all([a.drain(), b.drain()]);
+  assert.deepEqual(waiting, { state: "wait", database: "present", reason: "enqueue-grants-remain" });
+  assert.equal(quiet.state, "observed");
+  suite.world.duringNeon = () => removeEnqueuers(suite.world, a);
+  assert.equal((await a.drain()).reason, "queues-changed");
+  assert.equal((await a.drain()).state, "observed");
+  suite.world.duringNeon = () => suite.world.queuePolicies.set(a.queue, grant);
+  assert.equal((await a.drain()).reason, "queues-changed");
+});
+
+test("closed inspection distinguishes remaining queues from direct grants and still alerts after removal", async () => {
+  const suite = fixture();
+  const pr = suite.add(17, true);
+  suite.branches.clear();
+  const grant = suite.world.queuePolicies.get(pr.queue);
+  assert.equal((await suite.observe(pr)).residue.queueGrants, "present");
+  removeEnqueuers(suite.world, pr);
+  const result = await suite.observe(pr);
+  assert.equal(result.reason, "sandbox-resources-remain");
+  assert.equal(result.residue.queues, "present");
+  assert.equal(result.residue.queueGrants, "absent");
+  suite.world.tasks.set(pr.queue, { tasks: [{}] });
+  assert.deepEqual(await suite.observe(pr), { state: "alert", reason: "database-retired-with-work" });
+  suite.world.tasks.clear();
+  suite.world.duringScan = () => suite.world.queuePolicies.set(pr.queue, grant);
+  assert.equal((await suite.observe(pr)).reason, "queues-changed");
+});
+
+test("an open preview without queues needs agreement from state and Cloud Tasks", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  suite.world.objects.clear();
+  assert.equal((await pr.drain()).reason, "queues-unverified");
+  suite.world.queues.clear();
+  assert.deepEqual(await pr.drain(), {
+    state: "observed", database: "present", queues: "no-pending-tasks", queueGrants: "absent",
+  });
 });

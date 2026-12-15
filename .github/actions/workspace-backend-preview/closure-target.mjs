@@ -1,4 +1,4 @@
-// The closure target of one closed PR's preview, resolved from the approval
+// The target for drain and closure checks, resolved from the approval
 // record alone.
 //
 // `resolveClosureTarget` is synchronous and pure: it reads no environment,

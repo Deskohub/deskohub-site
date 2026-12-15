@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readClosedPreviewPr, readOpenPreviewPr } from "./closed-pr.mjs";
+import { readClosedPreviewPr, readOpenPreviewPr } from "./preview-pr.mjs";
 import { ownerId, repositoryId } from "./target.mjs";
 
 // A synthetic repository. Every value is a stub; nothing here reaches GitHub.
