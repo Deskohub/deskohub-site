@@ -1602,6 +1602,31 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(suite.writes, []);
   });
 
+  test("probe preparation consumes even a provision plan edited to claim reuse", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const controller = createPreviewBuildController(rollout(suite, candidate).options);
+    const plan = await controller.planRollout();
+    plan.action = "reuse";
+    assert.deepEqual(await controller.prepareProbe(plan), { state: "refused", reason: "rollout-required" });
+    assert.deepEqual(await controller.recheckRollout(plan), { state: "refused", reason: "rollout-unverified" });
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("an origin change with the same deployment ID invalidates a rollout comparison", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.publish(candidate);
+    const controller = createPreviewBuildController(rollout(suite, candidate).options);
+    const plan = await controller.planRollout();
+    const url = "changed-preview.vercel.app";
+    suite.world.deployments.get(plan.deployment_id).url = url;
+    suite.world.statuses.get(1000)[0].environment_url = "https://" + url;
+    assert.deepEqual(await controller.recheckRollout(plan), { state: "refused", reason: "rollout-changed" });
+    assert.deepEqual(suite.writes, []);
+  });
+
   test("a changed idle generation cannot be hidden by editing the earlier plan", async () => {
     const suite = setup();
     const candidate = suite.add(1, sha("a"), null);
@@ -1724,6 +1749,23 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.deepEqual(result.services, []);
       assert.deepEqual(result.queues, []);
     }
+    const originals = await plans();
+    const invalid = { state: "refused", reason: "rollout-unverified" };
+    assert.deepEqual(await runs[0].controller.prepareProbe(originals[1]), invalid);
+    assert.deepEqual(await runs[0].controller.prepareProbe(structuredClone(originals[0])), invalid);
+    await Promise.all(runs.map(async ({ controller, desired }, i) => {
+      Object.assign(originals[i], { deploymentOrigin: "https://wrong.vercel.app", approval: {}, image: "wrong" });
+      const [prepared, duplicate] = await Promise.all([
+        controller.prepareProbe(originals[i]), controller.recheckRollout(originals[i]),
+      ]);
+      assert.deepEqual(duplicate, invalid);
+      assert.deepEqual(prepared, {
+        state: "prepared", rollout: initial[i],
+        approval: { ...suite.approvals[i], pr_number: String(i + 1), repository_id: String(repositoryId) },
+        deploymentOrigin: "https://" + host(i + 1, desired.version.head_sha),
+      });
+      assert.deepEqual(await controller.prepareProbe(originals[i]), invalid);
+    }));
     const { desired, deployed } = runs[0];
     const grants = deployed.api.policy.bindings;
     deployed.api.policy.bindings = [];

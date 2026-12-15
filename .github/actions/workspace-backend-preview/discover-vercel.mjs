@@ -47,26 +47,35 @@ async function latestByBot(entries, valid) {
   return latest;
 }
 
-/** The exact immutable `https://<deployment>.vercel.app` origin, or a doubt. */
+// One canonical lowercase DNS label under vercel.app: 1-63 letters or digits,
+// with hyphens only inside. Branch aliases (`-git-`) are mutable.
+const immutableHost = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/;
+
+/**
+ * The exact immutable `https://<deployment>.vercel.app` origin, or a doubt.
+ * Vercel's status URL may carry one trailing slash; the origin never does.
+ */
 const immutableOrigin = (environmentUrl) => {
   if (typeof environmentUrl !== "string" || !URL.canParse(environmentUrl)) fail("invalid-origin");
   const url = new URL(environmentUrl);
-  if (url.protocol !== "https:" || url.port !== "" ||
-      ![url.origin, `${url.origin}/`].includes(environmentUrl) ||
-      !/^[a-z0-9-]+\.vercel\.app$/.test(url.hostname) ||
-      url.hostname.includes("-git-")) fail("invalid-origin");
-  return url.origin;
+  const origin = `https://${url.hostname}`;
+  if (url.protocol !== "https:" || url.port !== "" || url.username !== "" || url.password !== "" ||
+      ![origin, `${origin}/`].includes(environmentUrl) || url.origin !== origin ||
+      !immutableHost.test(url.hostname) || url.hostname.includes("-git-")) fail("invalid-origin");
+  return origin;
 };
 
 /**
+ * The verified deployment ID and its immutable origin, from one lookup.
+ *
  * @param {{
  *   desired: unknown,
  *   credentials: Record<string, string | undefined>,
  *   request: typeof fetch,
  * }} options
- * @returns {Promise<string | undefined>} The exact deployment ID, or nothing.
+ * @returns {Promise<{ deploymentId: string, origin: string } | undefined>}
  */
-export async function discoverPreviewDeployment({ desired, credentials, request } = {}) {
+export async function discoverPreviewDeploymentBinding({ desired, credentials, request } = {}) {
   try {
     const canonical = canonicalDesired(desired);
     // Snapshot the credentials before any read, so callers cannot swap them.
@@ -110,9 +119,21 @@ export async function discoverPreviewDeployment({ desired, credentials, request 
         before.origin !== after.origin) return undefined;
     return verified?.origin === origin && typeof verified.deploymentId === "string" &&
       deploymentPattern.test(verified.deploymentId)
-      ? verified.deploymentId
+      ? { deploymentId: verified.deploymentId, origin }
       : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * @param {{
+ *   desired: unknown,
+ *   credentials: Record<string, string | undefined>,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<string | undefined>} The exact deployment ID, or nothing.
+ */
+export async function discoverPreviewDeployment(options) {
+  return (await discoverPreviewDeploymentBinding(options))?.deploymentId;
 }

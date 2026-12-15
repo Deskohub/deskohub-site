@@ -6,6 +6,7 @@ import {
   PreviewCommitSha,
   PreviewDeploymentId,
   PreviewNeonBranchId,
+  PreviewPublicOrigin,
   PreviewRuntimeBinding,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import {
@@ -53,6 +54,18 @@ const bindings = Schema.Struct({
   }),
 });
 
+const probeBindings = Schema.Struct({
+  ...bindings.fields,
+  state: Schema.Literal("prepared"),
+  deploymentOrigin: PreviewPublicOrigin,
+  rollout: Schema.Struct({
+    ...bindings.fields.rollout.fields,
+    action: Schema.Literal("reuse"),
+    services: Schema.Tuple([]),
+    queues: Schema.Tuple([]),
+  }),
+});
+
 export type PreviewServiceBindings = typeof bindings.Type;
 
 export interface PreviewEnvironmentTarget {
@@ -66,38 +79,65 @@ export interface PreviewEnvironmentTarget {
 
 // Structural consistency only. A future protected caller must verify the
 // approval, lease, rollout and provenance of this secret version independently.
+const checkedTarget = Effect.fnUntraced(function* ({
+  approval,
+  rollout,
+  database,
+}: PreviewServiceBindings | typeof probeBindings.Type) {
+  const desired = yield* Effect.try(() => desiredPreviewEnvironment(approval));
+  const image = `${desired.resources.image_repository}@${rollout.image_digest}`;
+  if (
+    rollout.environment_id !== desired.environment_id ||
+    rollout.head_sha !== desired.version.head_sha ||
+    rollout.deployment_id !== approval.vercel_deployment_id ||
+    rollout.database_branch_id !== approval.neon_branch_id ||
+    rollout.image !== image ||
+    database.neonProjectId !== approval.neon_project_id ||
+    database.neonBranchId !== approval.neon_branch_id ||
+    database.secretId !==
+      previewEnvironmentSecretId(desired.environment_id, "database")
+  ) {
+    return yield* Effect.fail("Inconsistent bindings");
+  }
+  return {
+    desired,
+    image,
+    deploymentId: approval.vercel_deployment_id,
+    neonBranchId: approval.neon_branch_id,
+    databaseVersion: database.version,
+    databaseEndpoint: database.endpoint,
+  };
+});
+
 export const previewEnvironmentTarget = Effect.fn(
   "PreviewEnvironmentServices.target"
 )(
   function* (input: PreviewServiceBindings) {
-    const { approval, rollout, database } =
-      yield* Schema.decodeEffect(bindings)(input);
-    const desired = yield* Effect.try(() =>
-      desiredPreviewEnvironment(approval)
-    );
-    const image = `${desired.resources.image_repository}@${rollout.image_digest}`;
-    if (
-      rollout.environment_id !== desired.environment_id ||
-      rollout.head_sha !== desired.version.head_sha ||
-      rollout.deployment_id !== approval.vercel_deployment_id ||
-      rollout.database_branch_id !== approval.neon_branch_id ||
-      rollout.image !== image ||
-      database.neonProjectId !== approval.neon_project_id ||
-      database.neonBranchId !== approval.neon_branch_id ||
-      database.secretId !==
-        previewEnvironmentSecretId(desired.environment_id, "database")
-    ) {
-      return yield* Effect.fail("Inconsistent bindings");
-    }
-    return {
-      desired,
-      image,
-      deploymentId: approval.vercel_deployment_id,
-      neonBranchId: approval.neon_branch_id,
-      databaseVersion: database.version,
-      databaseEndpoint: database.endpoint,
-    };
+    return yield* checkedTarget(yield* Schema.decodeEffect(bindings)(input));
   },
   Effect.mapError(() => "Invalid preview service bindings"),
   Effect.orDie
+);
+
+// Only a freshly prepared reuse snapshot and independently verified pin
+// belong here. Do not send the approval or provider credentials to the app.
+export const previewProbeBinding = Effect.fn(
+  "PreviewEnvironmentServices.probe"
+)(
+  function* (input: typeof probeBindings.Type) {
+    const decoded = yield* Schema.decodeEffect(probeBindings)(input);
+    const target = yield* checkedTarget(decoded);
+    return {
+      deploymentOrigin: decoded.deploymentOrigin,
+      expected: {
+        prNumber: Number(target.desired.resources.pr_number),
+        headRef: target.desired.branch.head_ref,
+        commitSha: target.desired.version.head_sha,
+        deploymentId: target.deploymentId,
+        neonBranchId: target.neonBranchId,
+        databaseEndpoint: target.databaseEndpoint,
+      },
+    };
+  },
+  Effect.mapError(() => "Invalid preview probe bindings")
 );

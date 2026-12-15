@@ -12,7 +12,10 @@ import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proo
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
-import type { PreviewServiceBindings } from "./preview-environment-target";
+import {
+  type PreviewServiceBindings,
+  previewProbeBinding,
+} from "./preview-environment-target";
 
 const action = (file: string) =>
   import(
@@ -379,23 +382,50 @@ test("sibling outputs and swapped accounts cannot satisfy service or invoker dep
   }
 });
 
+const preparedProbe = (input: PreviewServiceBindings) =>
+  ({
+    ...input,
+    state: "prepared",
+    deploymentOrigin: `https://workspace-${input.approval.pr_number}.vercel.app`,
+    rollout: { ...input.rollout, action: "reuse", services: [], queues: [] },
+  }) as const;
+
+test("only a coherent prepared reuse result can bind a probe", async () => {
+  const input = preparedProbe(await inputFor(1878));
+  const sibling = preparedProbe(await inputFor(1879));
+  for (const changes of [
+    { state: "planned" },
+    { deploymentOrigin: "https://site-git-pr.vercel.app" },
+    { deploymentOrigin: "https://site.vercel.app/path" },
+    { approval: sibling.approval },
+    { database: sibling.database },
+    { rollout: sibling.rollout },
+    ...[
+      { action: "provision" },
+      { queues: [{}] },
+      { services: [{}] },
+      { deployment_id: "dpl_other" },
+    ].map((change) => ({ rollout: { ...input.rollout, ...change } })),
+  ]) {
+    const invalid = JSON.parse(JSON.stringify({ ...input, ...changes }));
+    expect(
+      (await Effect.runPromiseExit(previewProbeBinding(invalid)))._tag
+    ).toBe("Failure");
+  }
+});
+
 test("all resolved roles prove one approved generation per PR even at the same head", async () => {
   const deployments = await Promise.all(
     [1878, 1879].map(async (pr) => {
       const input = await inputFor(pr);
-      const expected = {
-        prNumber: pr,
-        headRef: input.approval.head_ref,
-        commitSha: input.approval.head_sha,
-        deploymentId: input.approval.vercel_deployment_id,
-        neonBranchId: input.approval.neon_branch_id,
-        databaseEndpoint: input.database.endpoint,
-      };
-      return { pr, input, expected };
+      const binding = await Effect.runPromise(
+        previewProbeBinding(preparedProbe(input))
+      );
+      return { pr, input, ...binding };
     })
   );
   const generations = await Promise.all(
-    deployments.map(async ({ pr, input, expected }) => {
+    deployments.map(async ({ pr, input, expected, deploymentOrigin }) => {
       const sibling = deployments.find((other) => other.pr !== pr);
       if (!sibling) throw new Error("Missing sibling");
       const { resources, exit } = await declare(input, pr);
@@ -405,7 +435,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
       const host = `workspace-${pr}.vercel.app`;
       const probe = previewProbeTarget({
         expected,
-        deploymentOrigin: `https://${host}`,
+        deploymentOrigin,
         env: {
           VERCEL_ENV: "preview",
           VERCEL_GIT_PROVIDER: "github",
@@ -468,6 +498,11 @@ test("all resolved roles prove one approved generation per PR even at the same h
           verifyPreviewProbeResponse(sibling.expected, response)
         ).toBeUndefined();
         if (role === "api") {
+          const apiHost = `${props.serviceId}-759037106024.${props.location}.run.app`;
+          expect(probe.audience).toBe(`https://${apiHost}`);
+          expect(probe.url).toBe(
+            `https://${props.traffic[0].tag}---${apiHost}/api/internal/backend-preview`
+          );
           expect(verifyPreviewProbeResponse(expected, response)).toEqual(proof);
         } else {
           expect(

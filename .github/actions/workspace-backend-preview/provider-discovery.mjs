@@ -1,6 +1,7 @@
 // Protected main supplies the integration project and credentials. Only the
-// three verified identifiers cross into the approval proposal.
-import { discoverPreviewDeployment } from "./discover-vercel.mjs";
+// three verified identifiers cross into the approval proposal; the deployment
+// binding adds the immutable origin those identifiers were verified at.
+import { discoverPreviewDeploymentBinding } from "./discover-vercel.mjs";
 import { discoverPreviewBranch } from "./discover-neon.mjs";
 import { accessTokenPattern, fail, isString, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
@@ -24,7 +25,11 @@ export const boundedMetadata = (request) => async (input, init) => {
   return new Response(body, { headers: response.headers });
 };
 
-export function previewBindingReader({ credentials, neonProjectId, request }) {
+/**
+ * A reader of one PR's verified Vercel deployment, its immutable origin and
+ * its Neon branch, from a single lookup of each. `undefined` on any doubt.
+ */
+export function previewDeploymentBindingReader({ credentials, neonProjectId, request }) {
   if (typeof request !== "function" || !isString(neonProjectId) ||
       !projectIdPattern.test(neonProjectId)) return undefined;
   const { GH_TOKEN, VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET, VERCEL_INSTALLATION_ID, NEON_API_KEY } = credentials ?? {};
@@ -36,16 +41,29 @@ export function previewBindingReader({ credentials, neonProjectId, request }) {
   return async (input) => {
     const desired = canonicalDesired(input);
     if (!desired || !canonicalRef(desired.branch.head_ref)) return undefined;
-    const deployment = await discoverPreviewDeployment({ desired, credentials: vercel, request: metadata });
+    const deployment = await discoverPreviewDeploymentBinding({ desired, credentials: vercel, request: metadata });
     if (!deployment) return undefined;
     const branch = await discoverPreviewBranch({
       desired, projectId: neonProjectId, accessToken: NEON_API_KEY, request,
     });
     if (!branch) return undefined;
     return {
-      vercel_deployment_id: deployment,
+      vercel_deployment_id: deployment.deploymentId,
       neon_project_id: neonProjectId,
       neon_branch_id: branch,
+      deployment_origin: deployment.origin,
     };
+  };
+}
+
+/** The approval's exact three verified identifiers, or `undefined`. */
+export function previewBindingReader(options) {
+  const read = previewDeploymentBindingReader(options);
+  if (!read) return undefined;
+  return async (input) => {
+    const binding = await read(input);
+    if (!binding) return undefined;
+    const { vercel_deployment_id, neon_project_id, neon_branch_id } = binding;
+    return { vercel_deployment_id, neon_project_id, neon_branch_id };
   };
 }

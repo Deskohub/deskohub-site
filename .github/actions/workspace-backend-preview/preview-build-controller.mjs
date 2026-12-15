@@ -30,20 +30,33 @@ export function createPreviewBuildController({
   const snapshots = new WeakMap();
   const observeRollout = () => planPreviewBuildRollout(context, neonProjectId)
     .catch(() => refuse("rollout-unverified"));
+  // Both uses consume the same one-shot comparison. Keep the approved branch
+  // and deployment origin private until a fresh reuse check agrees.
+  const recheck = async (plan) => {
+    const expected = snapshots.get(plan);
+    if (!expected) return refuse("rollout-unverified");
+    snapshots.delete(plan);
+    const current = await observeRollout();
+    if (current.state !== "planned") return current;
+    return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
+  };
   return {
     async planRollout() {
-      const plan = await observeRollout();
-      if (plan.state === "planned") snapshots.set(plan, structuredClone(plan));
+      const current = await observeRollout();
+      if (current.state !== "planned") return current;
+      const plan = structuredClone(current.rollout);
+      snapshots.set(plan, current);
       return plan;
     },
     async recheckRollout(plan) {
-      const expected = snapshots.get(plan);
-      if (!expected) return refuse("rollout-unverified");
-      snapshots.delete(plan);
-      const current = await observeRollout();
+      const current = await recheck(plan);
+      return current.state === "planned" ? current.rollout : current;
+    },
+    async prepareProbe(plan) {
+      const current = await recheck(plan);
       if (current.state !== "planned") return current;
-      // Return only fresh evidence. A caller must discard the earlier object.
-      return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
+      if (current.rollout.action !== "reuse") return refuse("rollout-required");
+      return { ...current, state: "prepared" };
     },
     claim: () => claimPreviewBuild(context),
     async beforeBuild(receipt) {
