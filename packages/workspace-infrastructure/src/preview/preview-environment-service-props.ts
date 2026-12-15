@@ -1,15 +1,19 @@
 // The Cloud Run service of one role in one PR's on-demand preview
 // environment, as the literal props the per-PR stack declares. Pure and
-// offline: it reads nothing and validates nothing; the caller passes a target
-// it has already validated.
+// offline. The caller validates the target. This helper also rejects worker
+// origins that cannot carry the revision tag.
 //
 // The shape matches what the protected Cloud Run inventory
 // (.github/actions/workspace-backend-preview/cloud-run-inventory.mjs) accepts
 // as this environment's revision: the canonical labels with the full head
 // commit on service and template, the revision `<service>-c-<16 hex>` taking
 // all traffic under its own tag, the role's runtime account, an image by
-// digest, a private invoker policy, the six plain binding values and the
+// digest, a private invoker policy, the eight plain binding values and the
 // database URL pinned from the PR's own secret. Nothing else is bound.
+//
+// The worker origin is the tasks worker's own head revision tag, derived only
+// from the environment's declared worker origin and revision tag; it reads no
+// connection URL and no secret.
 
 import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
 import {
@@ -17,7 +21,10 @@ import {
   previewEnvironmentSecretId,
   previewServiceAccounts,
 } from "@deskohub/workspace-cloud-run/preview-environment";
-import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
+import {
+  type PreviewRole,
+  taggedCloudRunOrigin,
+} from "@deskohub/workspace-cloud-run/preview-generation";
 
 import type { PreviewEnvironmentTarget } from "./preview-environment-target";
 
@@ -31,6 +38,18 @@ const maxInstanceCount: Readonly<Record<PreviewRole, number>> = {
   "scheduler-worker": 1,
 };
 
+/** The tasks worker's head revision origin of one PR's environment. */
+const previewWorkerOrigin = ({ desired }: PreviewEnvironmentTarget) => {
+  const origin = taggedCloudRunOrigin(
+    desired.resources.service_origins["tasks-worker"],
+    desired.version.revision_tag
+  );
+  if (!origin) {
+    throw new Error("Invalid preview worker origin");
+  }
+  return origin;
+};
+
 /** The service props of one role of one PR's environment at one head. */
 export const previewEnvironmentServiceProps = (
   role: PreviewRole,
@@ -40,6 +59,7 @@ export const previewEnvironmentServiceProps = (
   const { resources, version, branch } = desired;
   const serviceId = resources.services[role];
   const revision = `${serviceId}-${version.revision_tag}`;
+  const workerOrigin = previewWorkerOrigin(target);
   const labels = {
     ...resources.labels,
     [previewEnvironmentLabels.commit]: version.head_sha,
@@ -78,6 +98,11 @@ export const previewEnvironmentServiceProps = (
               name: "WORKSPACE_PREVIEW_NEON_BRANCH_ID",
               value: target.neonBranchId,
             },
+            {
+              name: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
+              value: target.databaseEndpoint,
+            },
+            { name: "WORKSPACE_PREVIEW_WORKER_ORIGIN", value: workerOrigin },
             {
               name: "DATABASE_URL",
               valueSource: {

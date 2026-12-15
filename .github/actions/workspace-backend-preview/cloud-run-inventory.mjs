@@ -45,6 +45,8 @@ export const previewBindingEnvironment = {
   deployment: "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
   branchTag: "WORKSPACE_PREVIEW_BRANCH_TAG",
   neonBranch: "WORKSPACE_PREVIEW_NEON_BRANCH_ID",
+  workerOrigin: "WORKSPACE_PREVIEW_WORKER_ORIGIN",
+  databaseEndpoint: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
 };
 
 const branchTagPattern = /^b-[0-9a-f]{12}$/;
@@ -160,6 +162,8 @@ const bindingsOf = (container, desired) => {
     deployment: plain(previewBindingEnvironment.deployment),
     branchTag: plain(previewBindingEnvironment.branchTag),
     neonBranch: plain(previewBindingEnvironment.neonBranch),
+    workerOrigin: plain(previewBindingEnvironment.workerOrigin),
+    databaseEndpoint: plain(previewBindingEnvironment.databaseEndpoint),
   };
 };
 
@@ -335,11 +339,17 @@ const observeService = async ({ role, desired, accessToken, request }) => {
     !shaPattern.test(bindings.commit) ||
     !deploymentPattern.test(bindings.deployment) ||
     !branchIdPattern.test(bindings.neonBranch) ||
+    !/^[0-9a-f]{64}$/.test(bindings.databaseEndpoint) ||
     !branchTagPattern.test(bindings.branchTag)
   ) {
     return fail("service-malformed");
   }
   const commitTag = `c-${bindings.commit.slice(0, 16)}`;
+  // A stale but coherent revision must still point at its own tagged worker.
+  const revisionOrigin = (base) => base.replace("https://", `https://${commitTag}---`);
+  if (bindings.workerOrigin !== revisionOrigin(desired.resources.service_origins["tasks-worker"])) {
+    return fail("service-conflicting");
+  }
   const labels = ownedLabels(service.labels);
   if (
     bindings.role !== role ||
@@ -353,7 +363,7 @@ const observeService = async ({ role, desired, accessToken, request }) => {
 
   const latestReady = lastSegment(service.latestReadyRevision, `${fullName}/revisions`);
   const latestCreated = lastSegment(service.latestCreatedRevision, `${fullName}/revisions`);
-  const taggedOrigin = origin.replace("https://", `https://${commitTag}---`);
+  const taggedOrigin = revisionOrigin(origin);
   const tagged = statuses.some(
     (entry) =>
       isObject(entry) &&

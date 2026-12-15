@@ -92,6 +92,11 @@ const deployed = (desired, role, overrides = {}) => {
             value: `br-pr-${desired.resources.pr_number}`,
           },
           {
+            name: "WORKSPACE_PREVIEW_WORKER_ORIGIN",
+            value: desired.resources.service_origins["tasks-worker"].replace("https://", `https://${tag}---`),
+          },
+          { name: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT", value: "b".repeat(64) },
+          {
             name: "DATABASE_URL",
             valueSource: {
               secretKeyRef: {
