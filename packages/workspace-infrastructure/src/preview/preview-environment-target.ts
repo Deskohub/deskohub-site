@@ -8,9 +8,12 @@ import {
   PreviewNeonBranchId,
   PreviewRuntimeBinding,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import {
+  deskohubRepositoryId,
+  PreviewHeadRef,
+} from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { deskohubRepositoryId } from "./preview-environment-accounts";
 
 // Project only the bindings needed for the complete desired stack. The plan's
 // change list is never a source of service names or a partial resource set.
@@ -19,9 +22,7 @@ const bindings = Schema.Struct({
     repository_id: Schema.Literal(String(deskohubRepositoryId)),
     pr_number: Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,8}$/)),
     head_sha: PreviewCommitSha,
-    head_ref: Schema.String.check(
-      Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/)
-    ),
+    head_ref: PreviewHeadRef,
     vercel_deployment_id: PreviewDeploymentId,
     neon_project_id: Schema.String.check(
       Schema.isPattern(/^[a-z][a-z0-9-]{0,98}[a-z0-9]$/)

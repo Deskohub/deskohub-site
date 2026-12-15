@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
+import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
+import { previewDatabaseEndpoint } from "@deskohub/workspace-cloud-run/preview-generation";
+import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import type { PreviewServiceBindings } from "./preview-environment-target";
 
 const action = (file: string) =>
@@ -31,9 +35,14 @@ import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
 import type { PreviewQueueMode } from "./preview-environment-queues";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 
+const databaseFor = (pr: number, pooled = false) =>
+  `postgresql://ep-synthetic-${pr}${pooled ? "-pooler" : ""}.example.neon.tech/neondb`;
+
 const inputFor = async (pr: number): Promise<PreviewServiceBindings> => {
   const env = scope(pr);
   const sha = "a".repeat(40);
+  const endpoint = previewDatabaseEndpoint(databaseFor(pr));
+  if (!endpoint) throw new Error("Invalid synthetic endpoint");
   const current = observation(pr, sha);
   // Only the API is missing. The desired stack must retain both workers.
   const rollout = await planPreviewRollout(
@@ -63,7 +72,7 @@ const inputFor = async (pr: number): Promise<PreviewServiceBindings> => {
     database: {
       secretId: `${env.environment_id}-database`,
       version: "4",
-      endpoint: String(pr % 10).repeat(64),
+      endpoint,
       neonProjectId: "test-sandbox",
       neonBranchId: `br-pr-${pr}`,
     },
@@ -266,6 +275,8 @@ test("inconsistent plans and secret pins fail before registering any resources",
       { repository_id: "1" },
       { pr_number: "01878" },
       { head_ref: "main" },
+      { head_ref: "HEAD" },
+      { head_ref: "feat/.bad" },
       { head_ref: "refs/heads/pr" },
     ].map((change) => ({
       ...input,
@@ -359,4 +370,61 @@ test("sibling outputs and swapped accounts cannot satisfy service or invoker dep
       resolve(resources[id]?.Props, { ...own, ...changes })
     ).rejects.toThrow();
   }
+});
+
+test("all resolved roles prove one approved generation per PR even at the same head", async () => {
+  const generations = await Promise.all(
+    [1878, 1879].map(async (pr) => {
+      const input = await inputFor(pr);
+      const { resources, exit } = await declare(input, pr);
+      expect(exit._tag).toBe("Success");
+      const expected = {
+        prNumber: pr,
+        headRef: input.approval.head_ref,
+        commitSha: input.approval.head_sha,
+        deploymentId: input.approval.vercel_deployment_id,
+        neonBranchId: input.approval.neon_branch_id,
+        databaseEndpoint: input.database.endpoint,
+      };
+      const identity = previewProofIdentity(expected);
+      if (!identity) throw new Error("Missing synthetic identity");
+      for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
+        const props = await resolve(resources[ids[role]]?.Props, outputs(pr));
+        const env = {
+          ...Object.fromEntries(
+            props.template.containers[0].env
+              .filter((item: { name: string }) => item.name !== "DATABASE_URL")
+              .map((item: { name: string; value: string }) => [
+                item.name,
+                item.value,
+              ])
+          ),
+          K_REVISION: props.template.revision,
+          K_SERVICE: props.serviceId,
+        };
+        const proof = verifyPreviewEnvironmentProof({
+          expected,
+          role,
+          env,
+          databaseUrl: Redacted.make(databaseFor(pr, true)),
+        });
+        expect(proof).toEqual({
+          commitSha: expected.commitSha,
+          cloudRunRevision: props.template.revision,
+          workerTag: identity.desired.version.revision_tag,
+          generation: identity.generation,
+        });
+        expect(
+          verifyPreviewEnvironmentProof({
+            expected,
+            role,
+            env,
+            databaseUrl: Redacted.make(databaseFor(pr === 1878 ? 1879 : 1878)),
+          })
+        ).toBeUndefined();
+      }
+      return identity.generation;
+    })
+  );
+  expect(generations[0]).not.toBe(generations[1]);
 });

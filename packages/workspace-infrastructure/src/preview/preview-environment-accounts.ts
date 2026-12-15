@@ -8,14 +8,12 @@
 
 import * as IAM from "@alchemy.run/gcp/IAM";
 import { previewEnvironmentResources } from "@deskohub/workspace-cloud-run/preview-environment";
+import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import { Stack } from "alchemy/Stack";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
-
-/** Per-PR environments exist for the Deskohub repository alone. */
-export const deskohubRepositoryId = 1015951989;
 
 /** Logical IDs of the environment's service accounts, by role. */
 export const previewAccountLogicalIds = {
