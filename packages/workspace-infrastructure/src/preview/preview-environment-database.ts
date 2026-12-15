@@ -16,6 +16,7 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
+import * as Record from "effect/Record";
 
 import { previewRuntimeMember } from "./preview-environment-accounts";
 import {
@@ -31,15 +32,6 @@ export const previewDatabaseSecretLogicalIds = {
     worker: "PreviewEnvironmentDatabaseSecretAccessorWorker",
   },
 } as const;
-
-/** The runtimes that read the database secret. */
-export type PreviewDatabaseSecretAccessor =
-  keyof typeof previewDatabaseSecretLogicalIds.accessors;
-
-const accessors = [
-  "api",
-  "worker",
-] as const satisfies ReadonlyArray<PreviewDatabaseSecretAccessor>;
 
 /**
  * Declares one PR's queues, accounts and database secret, at the top level
@@ -79,14 +71,16 @@ export const declarePreviewEnvironmentDatabase = Effect.fn(
     return name;
   });
 
-  for (const accessor of accessors) {
-    yield* IAM.Member(previewDatabaseSecretLogicalIds.accessors[accessor], {
-      kind: "secretmanager.secret",
-      name: secretName,
-      role: "roles/secretmanager.secretAccessor",
-      member: previewRuntimeMember(resources, accounts, accessor),
-    });
-  }
+  const databaseAccessors = yield* Effect.all(
+    Record.map(previewDatabaseSecretLogicalIds.accessors, (id, accessor) =>
+      IAM.Member(id, {
+        kind: "secretmanager.secret",
+        name: secretName,
+        role: "roles/secretmanager.secretAccessor",
+        member: previewRuntimeMember(resources, accounts, accessor),
+      })
+    )
+  );
 
-  return { ...foundation, databaseSecret };
+  return { ...foundation, databaseSecret, databaseAccessors };
 });

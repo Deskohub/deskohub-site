@@ -78,7 +78,13 @@ describe("per-PR preview environment database secret", () => {
       if (exit._tag === "Success") {
         const value = exit.value;
         expect(Object.keys(value).sort()).toEqual(
-          ["accounts", "databaseSecret", "queues", "resources"].sort()
+          [
+            "accounts",
+            "databaseAccessors",
+            "databaseSecret",
+            "queues",
+            "resources",
+          ].sort()
         );
         expect(value.resources).toEqual(scope(1878));
       }

@@ -19,6 +19,7 @@
 //   and extra labels never leave this module.
 import {
   previewEnvironmentLabels,
+  previewServiceAccounts,
   previewEnvironmentSecretId,
   previewSandboxProject as project,
   sandboxSecretIdFromName,
@@ -30,7 +31,7 @@ import { branchIdPattern, deploymentPattern, shaPattern } from "./target.mjs";
 const api = "https://run.googleapis.com/v2";
 
 /** The roles a preview environment runs, in the planner's order. */
-export const previewServiceRoles = ["api", "tasks-worker", "scheduler-worker"];
+export const previewServiceRoles = Object.keys(previewServiceAccounts);
 
 /**
  * Plain container settings that bind a revision to one PR head. The same
@@ -44,19 +45,6 @@ export const previewBindingEnvironment = {
   deployment: "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
   branchTag: "WORKSPACE_PREVIEW_BRANCH_TAG",
   neonBranch: "WORKSPACE_PREVIEW_NEON_BRANCH_ID",
-};
-
-/** The invoker account each role's policy must grant. */
-const requiredInvoker = {
-  api: "frontend-invoker",
-  "tasks-worker": "tasks-invoker",
-  "scheduler-worker": "scheduler-invoker",
-};
-
-const runtimeAccount = {
-  api: "api",
-  "tasks-worker": "worker",
-  "scheduler-worker": "worker",
 };
 
 const branchTagPattern = /^b-[0-9a-f]{12}$/;
@@ -232,7 +220,7 @@ const invokerReady = (policy, role, desired) => {
     )
   );
   let granted = false;
-  const wanted = `serviceAccount:${desired.resources.service_accounts[requiredInvoker[role]]}`;
+  const wanted = `serviceAccount:${desired.resources.service_accounts[previewServiceAccounts[role].invoker]}`;
   for (const binding of bindings) {
     if (!isObject(binding) || !isString(binding.role) || !Array.isArray(binding.members) || !binding.members.length) {
       return fail("iam-unreadable");
@@ -339,7 +327,7 @@ const observeService = async ({ role, desired, accessToken, request }) => {
   }
   if (
     revision.serviceAccount !==
-    desired.resources.service_accounts[runtimeAccount[role]]
+    desired.resources.service_accounts[previewServiceAccounts[role].runtime]
   ) {
     return fail("service-unscoped");
   }
