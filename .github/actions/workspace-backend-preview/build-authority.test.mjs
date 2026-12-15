@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { verifyBuildAuthority } from "./build-authority.mjs";
+import * as buildAuthority from "./build-authority.mjs";
+
+const { verifyBuildAuthority, verifyPreviewRun } = buildAuthority;
 
 // A synthetic repository, run and lease store. Every value is a stub;
 // nothing here reaches GitHub or a coordinator.
@@ -104,10 +106,10 @@ const leaseStore = (lease) => {
   return { reads, readLease };
 };
 
-const verify = ({ input = {}, routes, ...options } = {}) => {
+const verify = ({ input = {}, routes, verifier = verifyBuildAuthority, ...options } = {}) => {
   const stub = github(routes);
   const store = leaseStore("lease" in options ? options.lease : leaseFor());
-  const result = verifyBuildAuthority({
+  const result = verifier({
     env,
     desired: desiredFor(),
     workflowId,
@@ -341,5 +343,151 @@ describe("verifyBuildAuthority", () => {
       const { result } = verify({ routes });
       assert.equal(await result, undefined);
     }
+  });
+});
+
+const claimFor = (desired = desiredFor()) => ({
+  repository_id: "1015951989",
+  environment_id: desired.environment_id,
+  pr_number: "42",
+  workflow_id: workflowId,
+  run_id: runId,
+  run_attempt: "1",
+  workflow_sha: workflowSha,
+  head_sha: headSha,
+});
+
+const missingApproval = [
+  { [approvalsUrl]: () => json([]) },
+  { [approvalsUrl]: () => new Response("{}", { status: 404 }) },
+  { [environmentUrl]: () => new Response("{}", { status: 404 }) },
+  { [approvalsUrl]: () => json([{ ...approval, user: { type: "Bot", id: 7 } }]) },
+];
+
+describe("verifyPreviewRun", () => {
+  test("returns the same claim as verifyBuildAuthority from run reads alone", async () => {
+    const preview = verify({ verifier: verifyPreviewRun });
+    const authority = verify();
+    const claim = await preview.result;
+    assert.deepEqual(claim, claimFor());
+    assert.deepEqual(Object.keys(claim), Object.keys(claimFor()));
+    assert.deepEqual(claim, await authority.result);
+    assert.deepEqual(preview.store.reads, ["feat/pr-42"]);
+    // The attempt before and after the lease read; no environment or approval read.
+    assert.deepEqual(preview.stub.calls.map(({ url }) => url), [attemptUrl, runUrl, attemptUrl, runUrl]);
+    for (const { init } of preview.stub.calls) {
+      assert.equal(init.method, "GET");
+      assert.equal(init.redirect, "error");
+      assert.equal(init.body, undefined);
+    }
+  });
+
+  test("needs no environment approval, while verifyBuildAuthority still refuses without one", async () => {
+    for (const routes of missingApproval) {
+      const preview = verify({ verifier: verifyPreviewRun, routes });
+      assert.deepEqual(await preview.result, claimFor());
+      assert.equal(preview.stub.calls.filter(({ url }) => url === approvalsUrl || url === environmentUrl).length, 0);
+      const authority = verify({ routes });
+      assert.equal(await authority.result, undefined);
+      assert.equal(authority.store.reads.length, 0);
+    }
+  });
+
+  test("ignores a caller's checkReview and never calls it", async () => {
+    let called = false;
+    const checkReview = () => {
+      called = true;
+      return false;
+    };
+    const { result } = verify({ verifier: verifyPreviewRun, input: { checkReview } });
+    assert.deepEqual(await result, claimFor());
+    assert.equal(called, false);
+  });
+
+  test("refuses every run, context, input and lease doubt verifyBuildAuthority refuses", async () => {
+    const tampered = desiredFor();
+    tampered.branch = { ...tampered.branch, lease_branch: "other" };
+    const desired = desiredFor();
+    const late = (run) => ({ [runUrl]: (count) => json(count === 1 ? runFor() : run) });
+    const redirected = () => {
+      const response = json(runFor());
+      Object.defineProperty(response, "redirected", { value: true });
+      return response;
+    };
+    const cases = [
+      { input: { request: undefined } },
+      { input: { readLease: undefined } },
+      { input: { env: {} } },
+      { input: { env: { ...env, GITHUB_EVENT_NAME: "pull_request_target" } } },
+      { input: { env: { ...env, GITHUB_REF: "refs/heads/feat/pr-42" } } },
+      { input: { env: { ...env, GITHUB_REF_PROTECTED: "false" } } },
+      { input: { env: { ...env, GITHUB_RUN_ATTEMPT: "2" } } },
+      { input: { env: { ...env, GITHUB_RUN_ID: "42/../1" } } },
+      { input: { env: { ...env, PR_NUMBER: "43" } } },
+      { input: { env: { ...env, HEAD_SHA: "b".repeat(40) } } },
+      { input: { desired: tampered } },
+      { input: { desired: desiredFor({ prNumber: 43 }) } },
+      { input: { workflowId: "0" } },
+      { input: { githubToken: "bad token" } },
+      { routes: { [attemptUrl]: () => json(runFor({ status: "completed", conclusion: "success" })) } },
+      { routes: { [runUrl]: () => json(runFor({ run_attempt: 2 })) } },
+      { routes: { [attemptUrl]: () => json(runFor({ workflow_id: 778 })) } },
+      { routes: { [attemptUrl]: () => json(runFor({ head_branch: "feat/pr-42" })) } },
+      { routes: late(runFor({ status: "completed", conclusion: "cancelled" })) },
+      { routes: late(runFor({ run_attempt: 2 })) },
+      { routes: { [attemptUrl]: redirected } },
+      { routes: { [runUrl]: () => json(runFor(), { status: 201 }) } },
+      { lease: undefined },
+      { lease: leaseFor(desired, { run_id: "4241" }) },
+      { lease: leaseFor(desired, { run_attempt: "2" }) },
+      { lease: leaseFor(desired, { preview_branch: "feat/pr-43" }) },
+      { lease: leaseFor(desired, { extra: "x" }) },
+      { lease: () => Promise.reject(new Error("timeout")) },
+    ];
+    for (const change of cases) {
+      const label = JSON.stringify(change, (_, value) => (typeof value === "function" ? "fn" : value));
+      for (const verifier of [verifyPreviewRun, verifyBuildAuthority]) {
+        const { result } = verify({ ...change, verifier });
+        assert.equal(await result, undefined, `${verifier.name} ${label}`);
+      }
+    }
+    assert.equal(await verifyPreviewRun(), undefined);
+  });
+});
+
+describe("no approval bypass", () => {
+  test("verifyBuildAuthority ignores any caller flag and always reads the human approval", async () => {
+    const flags = {
+      skipReview: true,
+      skipApproval: true,
+      requireApproval: false,
+      approved: true,
+      preview: true,
+      checkReview: () => true,
+    };
+    for (const routes of missingApproval) {
+      const { stub, store, result } = verify({ routes, input: flags });
+      assert.equal(await result, undefined);
+      assert.equal(store.reads.length, 0);
+      assert.ok(stub.calls.some(({ url }) => url === approvalsUrl || url === environmentUrl));
+    }
+    const { stub, result } = verify({ input: flags });
+    assert.deepEqual(await result, claimFor());
+    assert.ok(stub.calls.some(({ url }) => url === approvalsUrl));
+    assert.ok(stub.calls.some(({ url }) => url === environmentUrl));
+  });
+
+  test("a checkReview can only refuse more", async () => {
+    for (const checkReview of [() => false, () => "true", () => 1, () => {
+      throw new Error("review unavailable");
+    }]) {
+      const { store, result } = verify({ input: { checkReview } });
+      assert.equal(await result, undefined);
+      assert.equal(store.reads.length, 0);
+    }
+  });
+
+  test("the module exports only the two verifiers", () => {
+    assert.deepEqual(Object.keys(buildAuthority).sort(), ["verifyBuildAuthority", "verifyPreviewRun"]);
   });
 });

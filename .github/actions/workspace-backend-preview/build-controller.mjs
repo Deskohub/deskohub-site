@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import { describePreviewRequest, revalidatePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { isolatedBuildInputs } from "./build-inputs.mjs";
-import { verifyBuildAuthority } from "./build-authority.mjs";
+import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
@@ -20,22 +20,17 @@ const liveRequest = (env, requested, readPr) => revalidatePreviewRequest(
   env, requested, (context) => describePreviewRequest(readPr(context.PR_NUMBER), context)
 );
 
-/**
- * The checks every controller operation shares: the request names the
- * canonical environment, this run holds the authority and the branch lease,
- * the live PR still asks for this head and ref, and one current approval
- * binds them. Resolves to `{ refusal }` or to the verified context, with
- * `stillCurrent` to repeat the authority, approval and live checks.
- */
-export async function preparePreviewBuild(options) {
-  const { workflowId, request, readApprovals, readLease, readPr, checkReview } = options;
+// Keep the choice of verifier private. No caller option can disable human
+// approval on a build or a write.
+async function prepareRequest(options, verifyRun) {
+  const { workflowId, request, readLease, readPr, checkReview } = options;
   const { env, requested, credentials, receipt } = structuredClone({
     env: options.env, requested: options.requested,
     credentials: options.credentials, receipt: options.receipt,
   });
   const desired = canonicalDesired(requested?.environment);
   if (!desired || typeof request !== "function" || typeof readPr !== "function" ||
-      typeof readApprovals !== "function" || typeof readLease !== "function") {
+      typeof readLease !== "function") {
     return { refusal: refuse("controller-unconfigured") };
   }
   if (String(requested.repository_id) !== desired.resources.repository_id ||
@@ -44,7 +39,7 @@ export async function preparePreviewBuild(options) {
       requested.head_ref !== desired.branch.head_ref) {
     return { refusal: refuse("request-mismatch") };
   }
-  const authority = () => verifyBuildAuthority({
+  const authority = () => verifyRun({
     env, desired, workflowId, githubToken: credentials?.GH_TOKEN, request, readLease, checkReview,
   });
   const claim = await authority();
@@ -57,18 +52,36 @@ export async function preparePreviewBuild(options) {
       String(initial.request.pr_number) !== desired.resources.pr_number) {
     return { refusal: refuse("request-stale") };
   }
+  const recheck = async () =>
+    isDeepStrictEqual(claim, await authority()) && isDeepStrictEqual(initial, live());
+  return { env, requested, credentials, receipt, desired, claim, initial, recheck };
+}
+
+// Read-only preparation before the reviewer has seen the proposal.
+export const prepareReviewRequest = (options) => prepareRequest(options, verifyPreviewRun);
+
+/**
+ * The checks every controller operation shares: the request names the
+ * canonical environment, this run holds the authority and the branch lease,
+ * the live PR still asks for this head and ref, and one current approval
+ * binds them. Resolves to `{ refusal }` or to the verified context, with
+ * `stillCurrent` to repeat the authority, approval and live checks.
+ */
+export async function preparePreviewBuild(options) {
+  const { readApprovals } = options;
+  if (typeof readApprovals !== "function") return { refusal: refuse("controller-unconfigured") };
+  const context = await prepareRequest(options, verifyBuildAuthority);
+  if (context.refusal) return context;
+  const { desired, recheck, ...rest } = context;
   const approvals = structuredClone(await readApprovals());
   const approval = currentBuildApproval(approvals, desired);
   if (!approval) return { refusal: refuse("approval-unverified") };
 
   const stillCurrent = async () => {
     const current = currentBuildApproval(await readApprovals(), desired);
-    if (!isDeepStrictEqual(approval, current) || !isDeepStrictEqual(claim, await authority())) {
-      return false;
-    }
-    return isDeepStrictEqual(initial, live());
+    return isDeepStrictEqual(approval, current) && await recheck();
   };
-  return { env, requested, credentials, receipt, desired, claim, initial, approvals, approval, stillCurrent };
+  return { ...rest, desired, approvals, approval, stillCurrent };
 }
 
 /** The receipt this run's claim produced, bound to the current approval. */

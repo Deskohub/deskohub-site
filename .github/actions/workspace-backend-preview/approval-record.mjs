@@ -135,3 +135,12 @@ export const readPreviewApprovalRecord = async ({ accessToken, request } = {}) =
  * @returns {Promise<import("./provider-inventory.mjs").PreviewProviderApproval[] | undefined>}
  */
 export const readPreviewApprovals = async (input) => (await readPreviewApprovalRecord(input))?.approvals;
+
+// Preparation and the writer must evaluate the same replacement and size
+// limit. Both callers supply a validated record and an exact approval row.
+export const proposedApprovalRecord = (current, row) => {
+  const index = current.findIndex((other) => other.pr_number === row.pr_number);
+  const approvals = current.slice();
+  approvals[index === -1 ? approvals.length : index] = row;
+  return { approvals, bytes: approvalRecordBytes(approvals) };
+};
