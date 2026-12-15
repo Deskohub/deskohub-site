@@ -68,6 +68,17 @@ describe("planPreviewRollout", () => {
     assert.deepEqual(plan.services, [{ role: "api", name: desired.resources.services.api, change: "update" }]);
   });
 
+  test("provision still needs a verified writer when the API is absent", async () => {
+    for (const endpoint of [undefined, "invalid"]) {
+      const current = observation(pr, head);
+      current.services.api = absent;
+      current.database.value.database_endpoint = endpoint;
+      assert.deepEqual(await planPreviewRollout(input(pr, head, inventoryOf(current))), {
+        state: "refused", reason: "database-pin-unverified",
+      });
+    }
+  });
+
   test("a missing or different writer fingerprint cannot support reuse", async () => {
     for (const endpoint of [undefined, "invalid", "c".repeat(64)]) {
       const current = observation(pr, head);
