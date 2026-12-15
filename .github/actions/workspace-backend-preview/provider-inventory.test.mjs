@@ -1,5 +1,5 @@
 import { previewApprovalProposal } from "./approval-proposal.mjs";
-import { recordPreviewApproval } from "./approval-controller.mjs";
+import { preparePreviewApproval, recordPreparedApproval, recordPreviewApproval } from "./approval-controller.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { uploadFixture } from "./upload.test-utils.mjs";
@@ -981,6 +981,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     const root = "/storage/v1/b/" + bucket;
     const approvalAccessToken = "stub-approval-reader";
     const reads = { leases: 0, approvals: 0 };
+    const record = { generation: "987" };
     const options = {
       ...original, approvalAccessToken,
       readLease: assert.fail, readApprovals: assert.fail,
@@ -998,7 +999,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         assert.equal(init.method, "GET");
         if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
         assert.equal(url.pathname, root + "/o/" + encodeURIComponent(name));
-        const generation = "987";
+        const { generation } = record;
         if (!url.searchParams.has("alt")) return Response.json({ name, bucket, generation });
         assert.equal(url.searchParams.get("ifGenerationMatch"), generation);
         reads.approvals++;
@@ -1010,7 +1011,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         }, { headers: { "x-goog-generation": generation } });
       },
     };
-    return { options, lease, reads };
+    return { options, lease, reads, record };
   };
 
   const writerFixture = () => {
@@ -1080,6 +1081,106 @@ describe("per-PR build ownership across sandbox reads", () => {
     };
     return { input, store, decision, lease, run, rows, review, world: suite.world };
   };
+
+  const prepareFixture = (suite, candidate) => {
+    const { options, lease, reads, record } = protectedRun(suite, candidate);
+    const { vercel_deployment_id, neon_project_id, neon_branch_id } =
+      suite.approvals.find((row) => String(row.pr_number) === String(candidate.requested.pr_number));
+    const ids = { vercel_deployment_id, neon_project_id, neon_branch_id };
+    const calls = [];
+    const input = {
+      ...options,
+      readBinding: (desired) => {
+        assert.deepEqual(desired, candidate.requested.environment);
+        return ids;
+      },
+      request: async (url, init) => {
+        calls.push([new URL(url), init.method ?? "GET"]);
+        return options.request(url, init);
+      },
+    };
+    return { input, ids, lease, reads, record, calls, run: candidate.run, world: suite.world };
+  };
+
+  test("prepare without approval, then record only the exact human-reviewed output", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.add(2, sha("b"), null);
+    const { input, reads, calls } = prepareFixture(suite, candidate);
+    suite.approvals.shift();
+    const prepared = await preparePreviewApproval(input);
+    assert.equal(prepared.state, "prepared");
+    assert.deepEqual(reads, { leases: 2, approvals: 2 });
+    assert.deepEqual(suite.writes, []);
+    assert.ok(calls.every(([url, method]) =>
+      !url.pathname.endsWith("/approvals") && !url.pathname.includes("/environments/") &&
+      (method === "GET" || (method === "POST" && url.href === "https://api.vercel.com/v2/oauth/access_token"))));
+    const writer = writerFixture();
+    const proposal = previewApprovalProposal(writer.decision);
+    assert.equal(prepared.summary, proposal.summary);
+    assert.doesNotMatch(JSON.stringify(prepared), /stub-|sandbox-stub|feat\/pr-2/);
+    const save = (output) => recordPreparedApproval({ ...writer.input, output });
+    assert.equal((await save(prepared.output + " ")).state, "refused");
+    writer.review.comment = "approved";
+    assert.equal((await save(prepared.output)).state, "refused");
+    assert.equal(writer.store.writes, 0);
+    writer.review.comment = proposal.comment;
+    assert.equal((await save(prepared.output)).state, "approved");
+    assert.equal(writer.store.decisions, 0);
+    assert.equal(writer.store.writes, 1);
+  });
+
+  test("parallel proposals stay separate when only one PR loses demand", async () => {
+    const suite = setup();
+    const [a, b] = [1, 2].map((pr) => prepareFixture(suite, suite.add(pr, sha("a"), null)));
+    a.input.readBinding = wrapSecond(a.input.readBinding, () => {
+      suite.world.prs.get(1).body = "## E2E flows\n- none\n";
+    });
+    const [first, second] = await Promise.all([a, b].map(({ input }) => preparePreviewApproval(input)));
+    assert.deepEqual(first, { state: "refused", reason: "proposal-stale" });
+    assert.equal(second.state, "prepared");
+    assert.equal(JSON.parse(second.output).decision.claim.pr_number, "2");
+    assert.deepEqual(suite.writes, []);
+  });
+
+  for (const [scenario, change] of Object.entries({
+    "lease loss": ({ lease }) => { lease.acquired = false; },
+    "new head": ({ world }) => { world.prs.get(1).head.sha = sha("c"); },
+    "rerun": ({ run }) => { run.run_attempt = 2; },
+    "moved generation": ({ record }) => { record.generation = "988"; },
+    "changed deployment": ({ ids }) => { ids.vercel_deployment_id = "dpl_other"; },
+  })) {
+    test("no proposal after " + scenario, async () => {
+      const suite = setup();
+      const fixture = prepareFixture(suite, suite.add(1, sha("a"), null));
+      const { input } = fixture;
+      input.readBinding = wrapSecond(input.readBinding, () => change(fixture));
+      assert.deepEqual(await preparePreviewApproval(input), { state: "refused", reason: "proposal-stale" });
+      assert.deepEqual(suite.writes, []);
+    });
+  }
+
+  for (const [scenario, reason, change] of [
+    ["no binding source", "preparation-unconfigured", ({ input }) => delete input.readBinding],
+    ["no reader credential", "preparation-unconfigured", ({ input }) => delete input.approvalAccessToken],
+    ["disabled mode", "controller-unverified", ({ input }) => delete input.env.WORKSPACE_PREVIEW_MODE],
+    ["closed PR", "request-stale", ({ world }) => { world.prs.get(1).state = "closed"; }],
+    ["invalid generation", "record-unverified", ({ record }) => { record.generation = "0"; }],
+    ["extra binding keys", "binding-invalid", ({ ids }) => { ids.head_sha = sha("a"); }],
+    ["shared Neon branch", "approval-conflict", ({ ids }, other) => { ids.neon_branch_id = other.neon_branch_id; }],
+    ["missing writer endpoint", "binding-unverified", ({ world }) => world.endpoints.clear()],
+    ["missing deployment", "binding-unverified", ({ world }) => world.deployments.clear()],
+    ["unreadable binding", "proposal-unverified", ({ input }) => { input.readBinding = () => { throw Error("private"); }; }],
+  ]) {
+    test("preparation refuses " + scenario, async () => {
+      const suite = setup();
+      const fixture = prepareFixture(suite, suite.add(1, sha("a"), null));
+      suite.add(2, sha("b"), null);
+      change(fixture, suite.approvals[1]);
+      assert.deepEqual(await preparePreviewApproval(fixture.input), { state: "refused", reason });
+      assert.deepEqual(suite.writes, []);
+    });
+  }
 
   test("a protected decision adds one verified preview and preserves the other PR", async () => {
     const { input, store, rows, decision, review } = writerFixture();

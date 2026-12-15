@@ -171,6 +171,14 @@ test("requires recorded approval by an individual configured for the exact envir
       return Response.json(reviews);
     };
   await verifyApproval(env, request());
+  const comment = "workspace-preview-v1 sha256:" + "a".repeat(64);
+  const exact = { ...approval, comment };
+  assert.deepEqual(await verifyApproval(env, request({ reviews: [exact] })),
+    { reviewerId: reviewer.id, environmentId: approvalEnvironment.id, comment });
+  // Ordinary pilot approvals remain valid without providing a proposal proof.
+  for (const reviews of [[{ ...approval, comment: "Looks good" }], [approval, exact]]) {
+    assert.equal(await verifyApproval(env, request({ reviews })), undefined);
+  }
   await assert.rejects(
     verifyApproval({ ...env, GITHUB_RUN_ATTEMPT: "2" }, request()),
     /fresh workflow dispatch/,

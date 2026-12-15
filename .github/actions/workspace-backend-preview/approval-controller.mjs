@@ -2,11 +2,13 @@
 // a trusted record of exactly what the reviewer saw. The build controller
 // cannot supply either from PR inputs or from its own approval snapshot.
 import { isDeepStrictEqual } from "node:util";
+import { prepareApprovalHandoff, readApprovalHandoff } from "./approval-handoff.mjs";
+import { exactApprovalRow, proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { writePreviewApproval } from "./approval-record-write.mjs";
 import { readPreviewLease } from "./branch-lease.mjs";
-import { preparePreviewBuild } from "./build-controller.mjs";
+import { preparePreviewBuild, prepareReviewRequest } from "./build-controller.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
-import { accessTokenPattern } from "./inventory-evidence.mjs";
+import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
 
 const refuse = (reason) => ({ state: "refused", reason });
@@ -48,16 +50,69 @@ async function record({
   return writePreviewApproval({
     approval: context.approval, generation: decision.generation, accessToken: approvalWriterToken, request,
     authorize: async () => {
-      // No sandbox token here. Only the Vercel and Neon bindings need
-      // verification, and the writer token is confined to the record.
-      const inventory = previewProviderInventory({
-        approvals: context.approvals, credentials: context.credentials, request,
-      });
-      const { frontend, database } = await inventory.observe(context.desired);
-      return frontend.state === "present" && database.state === "present" && await context.stillCurrent();
+      return await verifiedBinding(context, request) && await context.stillCurrent();
     },
   });
 }
 
 export const recordPreviewApproval = (options) =>
   record(options).catch(() => refuse("decision-unverified"));
+
+// Pass only integration credentials. Neither approval identity can be used
+// to inspect build records, queues, registry images or Cloud Run.
+async function verifiedBinding({ approvals, credentials, desired }, request) {
+  const inventory = previewProviderInventory({ approvals, credentials, request });
+  const { frontend, database } = await inventory.observe(desired);
+  return frontend.state === "present" && database.state === "present";
+}
+
+const bindingKeys = ["vercel_deployment_id", "neon_project_id", "neon_branch_id"];
+
+// The protected integration adapter supplies only provider IDs. Derive the
+// rest from this run's verified PR, never from dispatch or candidate data.
+async function prepare({
+  env, requested, credentials, workflowId, request, query, readPr, readBinding, approvalAccessToken,
+}) {
+  if (typeof query !== "function" || typeof readBinding !== "function" ||
+      typeof approvalAccessToken !== "string" || !accessTokenPattern.test(approvalAccessToken)) {
+    return refuse("preparation-unconfigured");
+  }
+  const context = await prepareReviewRequest({
+    env, requested, credentials, workflowId, request, readPr,
+    readLease: (branch) => readPreviewLease({ branch, query }),
+  });
+  if (context.refusal) return context.refusal;
+  const { desired, claim } = context;
+  const source = { request, accessToken: approvalAccessToken };
+  const before = await readPreviewApprovalRecord(source);
+  if (!before) return refuse("record-unverified");
+
+  const candidate = async () => {
+    const ids = structuredClone(await readBinding(structuredClone(desired)));
+    if (!hasStringFields(ids, bindingKeys)) return undefined;
+    return exactApprovalRow({
+      ...ids, repository_id: claim.repository_id, pr_number: claim.pr_number,
+      head_sha: claim.head_sha, head_ref: desired.branch.head_ref,
+    });
+  };
+  const approval = await candidate();
+  if (!approval) return refuse("binding-invalid");
+  const { approvals, bytes } = proposedApprovalRecord(before.approvals, approval);
+  if (!bytes) return refuse("approval-conflict");
+  if (!(await verifiedBinding({ ...context, approvals }, request))) return refuse("binding-unverified");
+
+  if (!isDeepStrictEqual(approval, await candidate()) ||
+      !isDeepStrictEqual(before, await readPreviewApprovalRecord(source)) ||
+      !(await context.recheck())) return refuse("proposal-stale");
+
+  const handoff = prepareApprovalHandoff({ claim, generation: before.generation, approval });
+  return handoff ? { state: "prepared", ...handoff } : refuse("proposal-invalid");
+}
+
+export const preparePreviewApproval = (options) =>
+  prepare(options).catch(() => refuse("proposal-unverified"));
+
+// Only the protected preparation job's output belongs here. The writer still
+// authenticates the exact decision against GitHub's human review history.
+export const recordPreparedApproval = ({ output, ...options }) =>
+  recordPreviewApproval({ ...options, readDecision: (runId) => readApprovalHandoff(output, runId) });

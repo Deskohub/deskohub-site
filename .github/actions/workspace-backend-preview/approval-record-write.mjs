@@ -29,7 +29,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import {
-  approvalRecordBytes,
+  proposedApprovalRecord,
   approvalRecordKey,
   exactApprovalRow,
   readPreviewApprovalRecord,
@@ -86,10 +86,7 @@ export const writePreviewApproval = async ({ approval, generation, accessToken, 
     return { state: "unchanged", generation };
   }
 
-  const approvals = index === -1
-    ? [...before.approvals, row]
-    : before.approvals.map((other, position) => (position === index ? row : other));
-  const bytes = approvalRecordBytes(approvals);
+  const { approvals, bytes } = proposedApprovalRecord(before.approvals, row);
   if (!bytes) return refused("approval-conflict");
 
   if (!(await authorized(authorize))) return refused("unauthorized");
