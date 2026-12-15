@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { leaseQuery, poolName, readPreviewLease } from "./branch-lease.mjs";
 import { createLeaseQuery } from "./coordinator-reader.mjs";
@@ -9,17 +10,19 @@ const steps = ["connect", "BEGIN READ ONLY", "SET LOCAL statement_timeout = '5s'
 const owner = {
   repository: "Deskohub/deskohub-site", run_id: "818", run_attempt: "1", preview_branch: branch,
 };
-const fixture = ({ fail, servers = [{ primary_server: true }] } = {}) => {
+const fixture = ({ fail, disconnect, servers = [{ primary_server: true }] } = {}) => {
   const calls = [];
   const connect = async () => {
+    const client = new EventEmitter();
     const history = [];
     calls.push(history);
     const step = (name) => {
       history.push(name);
+      if (name === disconnect) client.emit("error", new Error("connection lost"));
       if (name === fail) throw new Error("private provider error");
     };
     step("connect");
-    return {
+    return Object.assign(client, {
       async query(sql, values) {
         step(sql);
         if (sql === primary) return { rows: servers };
@@ -29,7 +32,7 @@ const fixture = ({ fail, servers = [{ primary_server: true }] } = {}) => {
         }
       },
       end: () => step("end"),
-    };
+    });
   };
   return { calls, query: createLeaseQuery({ connect }) };
 };
@@ -69,5 +72,13 @@ test("failures including rollback or disconnect discard evidence and never retry
     const expected = steps.slice(0, index + 1);
     if (index > 0) expected.push(...steps.slice(Math.max(index + 1, steps.length - 2)));
     assert.deepEqual(calls[0], expected);
+  }
+});
+
+test("an asynchronous client error invalidates even a successful query", async () => {
+  for (const disconnect of [leaseQuery, "ROLLBACK", "end"]) {
+    const { calls, query } = fixture({ disconnect });
+    assert.equal(await readPreviewLease({ branch, query }), undefined);
+    assert.deepEqual(calls, [steps]);
   }
 });

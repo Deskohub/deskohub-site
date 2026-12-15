@@ -82,10 +82,10 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
       const text = typeof first === "string" ? first : first?.text;
       if (typeof text !== "string" || !leaseTable.test(text)) return query(...args);
       const {
-        rows: [{ read_only }],
-      } = await query("select current_setting('transaction_read_only') as read_only");
+        rows: [{ read_only, statement_timeout }],
+      } = await query("select current_setting('transaction_read_only') as read_only, current_setting('statement_timeout') as statement_timeout");
       const result = await query(...args);
-      seen.leaseReads.push({ values: typeof first === "string" ? args[1] : first.values, read_only, rows: result.rows });
+      seen.leaseReads.push({ values: typeof first === "string" ? args[1] : first.values, read_only, statement_timeout, rows: result.rows });
       return result;
     };
     client.end = async (...args) => {
@@ -174,7 +174,10 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
     // The reader opens one client per read, reads read-only and closes it.
     for (const seen of opened) {
       assert.equal(seen.ended, true);
-      for (const leaseRead of seen.leaseReads) assert.equal(leaseRead.read_only, "on");
+      for (const leaseRead of seen.leaseReads) {
+        assert.equal(leaseRead.read_only, "on");
+        assert.equal(leaseRead.statement_timeout, "5s");
+      }
     }
   });
 
@@ -215,6 +218,8 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
     // Another pool's holder of the same branch is not this pool's lease.
     await request({ pool: otherPool, runId: "9000000006", branch: "feat/synthetic-d", shard: 1 });
 
+    await request({ pool: otherPool, runId: "9000000007", branch: "feat/synthetic-a", shard: 2 });
+
     const branches = ["feat/synthetic-a", "feat/synthetic-b", "feat/synthetic-c", "feat/synthetic-d"];
     assert.deepEqual(await Promise.all(branches.map(read)), [
       lease("9000000001", "feat/synthetic-a"),
@@ -247,6 +252,29 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
         acquired: true,
       },
     ]);
+  });
+
+  test("a dropped reader connection discards the lease without crashing", async () => {
+    const branch = "feat/synthetic-a";
+    await request({ runId: "9000000001", branch, shard: 1 });
+    let terminated = false;
+    const query = createLeaseQuery({
+      connect: async () => {
+        const client = await connect();
+        const execute = client.query;
+        client.query = async (sql, ...args) => {
+          if (leaseTable.test(sql)) {
+            const { rows } = await run("select pg_terminate_backend($1) as stopped", [client.processID]);
+            terminated = rows[0].stopped;
+          }
+          return execute(sql, ...args);
+        };
+        return client;
+      },
+    });
+    assert.equal(await readPreviewLease({ branch, query }), undefined);
+    assert.equal(terminated, true);
+    assert.deepEqual(await read(branch), lease("9000000001", branch));
   });
 
   test("finds no lease when the store cannot be reached", async () => {
