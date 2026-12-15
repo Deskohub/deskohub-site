@@ -30,6 +30,12 @@
 // the queue policy, where it also accepts an explicitly empty policy, and in
 // the present value, which carries just `pending` and whether the enqueuers
 // still hold their grants. Every other check is the normal one.
+//
+// `observeQueueGrantTargets` runs the drain's reads to plan grant removal.
+// Before it reads tasks it also requires the queue policy's etag in canonical
+// base64, and its present value adds that etag and the generation of the
+// state row it pinned, so a caller can tie a later policy write to exactly
+// what it observed.
 import {
   previewEnvironmentQueueTopics,
   previewEnvironmentState,
@@ -370,7 +376,41 @@ const normalMode = Object.freeze({
 
 const drainMode = Object.freeze({
   checkQueuePolicy: checkDrainQueuePolicy,
-  value: ({ pending, enqueuers }) => ({ pending, enqueuers }),
+  value: ({ pending, policyFacts }) => ({ pending, enqueuers: policyFacts }),
+});
+
+const maxEtagLength = 256;
+const base64Pattern = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * The queue policy's etag, only when it is canonical standard base64 of at
+ * least one byte: bounded, without whitespace, and re-encoding to itself.
+ */
+const canonicalEtag = (etag) => {
+  if (
+    typeof etag !== "string" ||
+    etag.length === 0 ||
+    etag.length > maxEtagLength ||
+    !base64Pattern.test(etag)
+  ) {
+    return fail("queue-etag-invalid");
+  }
+  const bytes = Buffer.from(etag, "base64");
+  if (bytes.length === 0 || bytes.toString("base64") !== etag) return fail("queue-etag-invalid");
+  return etag;
+};
+
+const grantTargetMode = Object.freeze({
+  checkQueuePolicy: (policy, topic, desired) => {
+    const enqueuers = checkDrainQueuePolicy(policy, topic, desired);
+    return { enqueuers, policyEtag: canonicalEtag(policy.etag) };
+  },
+  value: ({ pending, policyFacts, generation }) => ({
+    pending,
+    enqueuers: policyFacts.enqueuers,
+    policy_etag: policyFacts.policyEtag,
+    state_generation: generation,
+  }),
 });
 
 /** The queue is running, keeps per-task targets, and keeps its retry contract. */
@@ -442,7 +482,7 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
     invokerPolicy(),
   ]);
   if (queuePolicy === undefined) return fail("queue-iam-unreadable");
-  const enqueuers = mode.checkQueuePolicy(queuePolicy, topic, desired);
+  const policyFacts = mode.checkQueuePolicy(queuePolicy, topic, desired);
   checkInvokerPolicy(invoker, topic, desired);
 
   // Only now is the queue proven this environment's own.
@@ -450,7 +490,7 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
   const after = await listGeneration(request, accessToken, state.bucket, key);
   if (after !== generation) return fail("state-changing");
 
-  return present(mode.value({ queueId, desired, pending, enqueuers }));
+  return present(mode.value({ queueId, desired, pending, policyFacts, generation }));
 };
 
 /** Runs `read` once, on first use, and shares its result or failure. */
@@ -557,4 +597,25 @@ export const observePreviewQueues = async ({ desired, accessToken, request = fet
 export const observeDrainQueues = async (options) => {
   const { desired, accessToken, request, now = Date.now } = options ?? {};
   return observeQueues({ desired, accessToken, request, now, mode: drainMode });
+};
+
+/**
+ * Reads the PR's own Cloud Tasks queues to plan the removal of direct enqueue
+ * grants, with exactly the reads and checks of `observeDrainQueues`. A
+ * present queue reports only `{ pending, enqueuers: "present" | "absent",
+ * policy_etag, state_generation }`: the queue policy's canonical base64 etag,
+ * checked before any task is read, and the generation of the queue's state
+ * row, pinned before the reads and confirmed after them. `request` must be
+ * given. Never throws.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ *   now?: () => number,
+ * }} options
+ * @returns {Promise<Record<string, import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>>}
+ */
+export const observeQueueGrantTargets = async (options) => {
+  const { desired, accessToken, request, now = Date.now } = options ?? {};
+  return observeQueues({ desired, accessToken, request, now, mode: grantTargetMode });
 };

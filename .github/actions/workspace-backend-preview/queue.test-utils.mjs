@@ -71,7 +71,7 @@ const queueFor = (desired, topic) => ({
 
 const queuePolicyFor = (desired, topic) => ({
   version: 1,
-  etag: "BwX=",
+  etag: "BwU=",
   bindings: [
     {
       role: "roles/cloudtasks.enqueuer",

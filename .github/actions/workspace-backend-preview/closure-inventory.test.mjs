@@ -1,11 +1,11 @@
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
-import { inspectClosedPreview, inspectPreviewDrain } from "./closure-controller.mjs";
+import { inspectClosedPreview, inspectPreviewDrain, planQueueGrantRemoval } from "./closure-controller.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
 import { buildRecordKey, buildRecordSchema } from "./build-record.mjs";
-import { observePreviewClosure } from "./closure-inventory.mjs";
-import { previewQueueTopics } from "./queue-inventory.mjs";
+import { observePreviewClosure, verifiedDrainSample } from "./closure-inventory.mjs";
+import { previewQueueTopics, previewQueueStateKey } from "./queue-inventory.mjs";
 import { accessToken, bucket, desiredFor, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
 import { ownerId, teamId, projectId } from "./target.mjs";
 
@@ -550,6 +550,7 @@ const controller = (suite, pr) => {
     env, run, lease, events, query,
     inspect: (extra) => dispatch(inspectClosedPreview, extra),
     drain: (extra) => dispatch(inspectPreviewDrain, extra),
+    plan: (extra) => dispatch(planQueueGrantRemoval, extra),
   };
 };
 
@@ -623,7 +624,7 @@ test("a lost lease or rerun discards the inventory without suppressing a drain a
 });
 
 const removeEnqueuers = (world, pr, topics = previewQueueTopics) => {
-  for (const topic of topics) world.queuePolicies.set(queueName(pr.desired, topic), { etag: "BwX=", bindings: [] });
+  for (const topic of topics) world.queuePolicies.set(queueName(pr.desired, topic), { etag: "BwU=", bindings: [] });
 };
 
 const openPreview = (suite, number) => {
@@ -750,4 +751,93 @@ test("an open preview without queues needs agreement from state and Cloud Tasks"
   assert.deepEqual(await pr.drain(), {
     state: "observed", database: "present", queues: "no-pending-tasks", queueGrants: "absent",
   });
+});
+
+test("grant removal plans pin only remaining direct grants for the approved open PR", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = openPreview(suite, 170);
+  const topic = previewQueueTopics.at(-1);
+  const queue = queueName(a.desired, topic);
+  const key = previewQueueStateKey(a.desired.environment_id, topic);
+  removeEnqueuers(suite.world, a, previewQueueTopics.slice(0, -1));
+  removeEnqueuers(suite.world, b);
+  suite.world.queuePolicies.get(queue).etag = "AQID";
+  let scanned = false;
+  suite.world.duringScan = () => { scanned = true; };
+  const [first, second] = await Promise.all([
+    a.plan({ desired: b.desired, readLease: assert.fail, queues: assert.fail }),
+    b.plan(),
+  ]);
+  assert.deepEqual(first, {
+    state: "planned", environment_id: a.desired.environment_id, head_sha: a.row.head_sha,
+    approval_generation: "444", build_generation: "123",
+    remove: [{ topic, queue: a.desired.resources.queues[topic], policy_etag: "AQID",
+      state_generation: suite.world.objects.get(key).generation }],
+  });
+  assert.equal(second.state, "planned");
+  assert.equal(second.environment_id, b.desired.environment_id);
+  assert.deepEqual(second.remove, []);
+  assert.equal((await a.drain()).reason, "enqueue-grants-remain");
+  assert.equal((await b.drain()).state, "observed");
+  assert.equal(scanned, false);
+  assert.ok(suite.calls.every(([, path, method]) => method === "GET" ||
+    (method === "POST" && path.endsWith(":getIamPolicy"))));
+});
+
+test("incomplete enqueuer evidence never establishes a quiet sample", () => {
+  const sample = Object.fromEntries(previewQueueTopics.map(topic => [topic, { state: "absent" }]));
+  assert.equal(verifiedDrainSample(sample), true);
+  for (const enqueuers of [undefined, null, false, "unknown", ""]) {
+    sample[previewQueueTopics.at(-1)] = { state: "present", value: { pending: false, enqueuers } };
+    assert.equal(verifiedDrainSample(sample), false);
+  }
+});
+
+for (const [label, reason, change] of [
+  ["policy", "queues-changed", (pr, { world }) => { world.queuePolicies.get(pr.queue).etag = "AQID"; }],
+  ["ownership", "queues-changed", (pr, { world }) => world.deploy(pr.desired)],
+  ["task", "queues-changed", (pr, { world }) => world.tasks.set(pr.queue, { tasks: [{}] })],
+  ["head", "open-pr-changed", (pr) => { pr.pull.head.sha = sha("f"); }],
+  ["lease", "controller-changed", (pr) => { pr.lease.acquired = false; }],
+  ["approval", "approval-changed", (_, { records }) => { records.get(approvalRecordKey).generation = "999"; }],
+  ["build", "build-changed", (pr) => { pr.build.generation = "999"; }],
+  ["branch", "database-missing", (_, { branches }) => branches.clear()],
+]) {
+  test("discard grant plan on changed " + label, async () => {
+    const suite = fixture();
+    const pr = openPreview(suite, 17);
+    suite.world.duringNeon = () => change(pr, suite);
+    assert.deepEqual(await pr.plan(), { state: "unknown", reason });
+  });
+}
+
+test("grant planning waits for dependent work and cannot run after closure", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  suite.world.tasks.set(pr.queue, { tasks: [{}] });
+  assert.equal((await pr.plan()).reason, "queue-draining");
+  suite.branches.clear();
+  assert.equal((await pr.plan()).reason, "database-retired-with-work");
+  suite.branches.set(pr.branch.id, pr.branch);
+  suite.world.tasks.clear();
+  pr.build.body.owner = { run_id: "9001", run_attempt: "1", workflow_sha: sha("b"), head_sha: sha("c") };
+  assert.equal((await pr.plan()).reason, "build-owned");
+  pr.pull.state = "closed";
+  assert.equal((await pr.plan()).reason, "open-pr-unverified");
+});
+
+test("grant plans skip missing queues and refuse an unpinned policy even on a quiet queue", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  const [missing, empty, ...remaining] = previewQueueTopics;
+  suite.world.queues.delete(pr.queue);
+  suite.world.objects.delete(previewQueueStateKey(pr.desired.environment_id, missing));
+  removeEnqueuers(suite.world, pr, [empty]);
+  const plan = await pr.plan();
+  assert.equal(plan.state, "planned");
+  assert.deepEqual(plan.remove.map(({ topic }) => topic), remaining);
+  delete suite.world.queuePolicies.get(queueName(pr.desired, remaining.at(-1))).etag;
+  assert.deepEqual(await pr.plan(), { state: "unknown", reason: "queues-unverified" });
+  assert.equal((await pr.drain()).reason, "enqueue-grants-remain");
 });
