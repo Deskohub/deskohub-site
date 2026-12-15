@@ -89,6 +89,7 @@ const ownsLease = (lease, claim, branch) =>
  *   workflowId: unknown,
  *   githubToken: unknown,
  *   request: typeof fetch,
+ *   checkReview?: (proof: unknown) => boolean,
  *   readLease: (branch: string) => Promise<unknown>,
  * }} input
  * @returns {Promise<{
@@ -96,7 +97,7 @@ const ownsLease = (lease, claim, branch) =>
  *   workflow_id: string, run_id: string, run_attempt: string,
  *   workflow_sha: string, head_sha: string } | undefined>}
  */
-export async function verifyBuildAuthority({ env, desired, workflowId, githubToken, request, readLease } = {}) {
+export async function verifyBuildAuthority({ env, desired, workflowId, githubToken, request, readLease, checkReview } = {}) {
   try {
     if (typeof request !== "function" || typeof readLease !== "function" || !isObject(env)) return undefined;
     requireTrustedContext(env);
@@ -136,10 +137,11 @@ export async function verifyBuildAuthority({ env, desired, workflowId, githubTok
     const active = async () => (await observeBuildAttempt({ claim, githubToken, request: guarded })) === "active";
 
     // Only the fields verifyApproval reads, so nothing else in env steers it.
-    await verifyApproval(
+    const proof = await verifyApproval(
       { GITHUB_RUN_ATTEMPT: claim.run_attempt, GITHUB_RUN_ID: claim.run_id, GH_TOKEN: githubToken },
       guarded
     );
+    if (checkReview !== undefined && checkReview(proof) !== true) return undefined;
     if (!(await active())) return undefined;
     const branch = canonical.branch.lease_branch;
     if (!ownsLease(await readLease(branch), claim, branch)) return undefined;

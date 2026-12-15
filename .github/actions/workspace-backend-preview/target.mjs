@@ -13,6 +13,7 @@ const teamId = "team_MgMQ4MEWijWnYa1R48C2JU5e";
 const projectId = "prj_7FliQBcbBiBwGaO2JLrigicnXCRd";
 const deploymentEnvironment = "Preview – deskohub-workspace-site";
 const approvalEnvironment = "workspace-backend-preview";
+export const approvalCommentPattern = /^workspace-preview-v1 sha256:[0-9a-f]{64}$/;
 
 export const shaPattern = /^[0-9a-f]{40}$/;
 export const prNumberPattern = /^[1-9][0-9]{0,8}$/;
@@ -167,6 +168,14 @@ export async function verifyApproval(env, request = fetch) {
       ),
     "The pilot requires a recorded approval by a configured environment owner.",
   );
+
+  // Only a single, unambiguous review can bind a provider proposal. The
+  // pilot requires just the approval above and ignores this optional proof.
+  const [review] = reviews;
+  if (reviews.length === 1 && review.environments.length === 1 &&
+      typeof review.comment === "string" && approvalCommentPattern.test(review.comment)) {
+    return { reviewerId: review.user.id, environmentId: environment.id, comment: review.comment };
+  }
 }
 
 async function* githubPages(path, token, request) {

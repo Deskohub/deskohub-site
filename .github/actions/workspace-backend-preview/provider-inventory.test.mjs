@@ -1,3 +1,4 @@
+import { previewApprovalProposal } from "./approval-proposal.mjs";
 import { recordPreviewApproval } from "./approval-controller.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -1036,6 +1037,11 @@ describe("per-PR build ownership across sandbox reads", () => {
       generation: "987", writes: 0, decisions: 0,
       record: { schema: "workspace-preview-approvals/v1", repository_id: String(repositoryId), approvals: [rows[1]] },
     };
+    const review = {
+      state: "approved", comment: previewApprovalProposal(decision).comment,
+      user: { type: "User", id: 11 },
+      environments: [{ name: "workspace-backend-preview", id: 33 }],
+    };
     const approvalWriterToken = "stub-writer";
     const input = {
       ...options, approvalWriterToken,
@@ -1046,6 +1052,9 @@ describe("per-PR build ownership across sandbox reads", () => {
       },
       request: async (input, init) => {
         const url = new URL(input);
+        if (url.pathname === "/repos/Deskohub/deskohub-site/actions/runs/501/approvals") {
+          return Response.json([review]);
+        }
         if (url.host !== "storage.googleapis.com") {
           assert.doesNotMatch(JSON.stringify(init), /stub-writer/);
           return options.request(input, init);
@@ -1069,16 +1078,18 @@ describe("per-PR build ownership across sandbox reads", () => {
         return Response.json({ name, bucket, generation: store.generation });
       },
     };
-    return { input, store, decision, lease, run, rows, world: suite.world };
+    return { input, store, decision, lease, run, rows, review, world: suite.world };
   };
 
   test("a protected decision adds one verified preview and preserves the other PR", async () => {
-    const { input, store, rows, decision } = writerFixture();
+    const { input, store, rows, decision, review } = writerFixture();
     assert.deepEqual(await recordPreviewApproval(input), { state: "approved", generation: "988" });
     assert.equal(store.decisions, 2);
     assert.deepEqual(store.record.approvals.toSorted((a, b) => a.pr_number.localeCompare(b.pr_number)), rows);
     assert.equal((await recordPreviewApproval(input)).state, "refused");
     decision.generation = "988";
+    assert.equal((await recordPreviewApproval(input)).reason, "approval-unverified");
+    review.comment = previewApprovalProposal(decision).comment;
     assert.deepEqual(await recordPreviewApproval(input), { state: "unchanged", generation: "988" });
     assert.equal(store.writes, 1);
   });
@@ -1091,6 +1102,80 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(store.record.approvals, [rows[1], rows[0]]);
     assert.equal(store.writes, 1);
   });
+
+  for (const [scenario, change] of Object.entries({
+    "a generic approval": ({ review }) => { review.comment = "approved"; },
+    "a missing comment": ({ review }) => { delete review.comment; },
+    "a comment with trailing text": ({ review }) => { review.comment += " ok"; },
+    "a review for multiple environments": ({ review }) => { review.environments.push({ name: "other", id: 44 }); },
+    "a queued lease": ({ lease }) => { lease.acquired = false; },
+    "an earlier head": ({ world }) => { world.prs.get(1).head.sha = sha("c"); },
+    "ambiguous reviews": ({ input, review }) => {
+      const request = input.request;
+      input.request = (url, init) => new URL(url).pathname.endsWith("/approvals")
+        ? Response.json([review, { ...review, state: "rejected" }]) : request(url, init);
+    },
+  })) {
+    test("no decision or write for " + scenario, async () => {
+      const fixture = writerFixture();
+      change(fixture);
+      assert.equal((await recordPreviewApproval(fixture.input)).state, "refused");
+      assert.equal(fixture.store.decisions, 0);
+      assert.equal(fixture.store.writes, 0);
+    });
+  }
+
+  for (const field of ["run", "generation", "deployment", "branch"]) {
+    test("a valid comment for a different " + field + " cannot approve this proposal", async () => {
+      const { decision, review, input, store } = writerFixture();
+      const other = structuredClone(decision);
+      if (field === "run") other.claim.run_id = "502";
+      if (field === "generation") other.generation = "986";
+      if (field === "deployment") other.approval.vercel_deployment_id = "dpl_other";
+      if (field === "branch") other.approval.neon_branch_id = "br-other";
+      review.comment = previewApprovalProposal(other).comment;
+      assert.deepEqual(await recordPreviewApproval(input), { state: "refused", reason: "approval-unverified" });
+      assert.equal(store.decisions, 1);
+      assert.equal(store.writes, 0);
+    });
+  }
+
+  for (const field of ["workflow_id", "run_id", "workflow_sha"]) {
+    test("even a matching review cannot substitute another " + field, async () => {
+      const { decision, review, input, store } = writerFixture();
+      decision.claim[field] = field === "workflow_sha" ? sha("e") : "999";
+      review.comment = previewApprovalProposal(decision).comment;
+      assert.deepEqual(await recordPreviewApproval(input), { state: "refused", reason: "decision-mismatch" });
+      assert.equal(store.writes, 0);
+    });
+  }
+
+  for (const field of ["comment", "reviewer", "environment"]) {
+    test("the approved " + field + " must still match immediately before saving", async () => {
+      const { decision, review, input, store } = writerFixture();
+      const request = input.request;
+      input.request = async (url, init) => {
+        if (new URL(url).pathname.endsWith("/environments/workspace-backend-preview")) {
+          // Either reviewer is eligible. A different valid review must still
+          // invalidate the proof that was pinned before provider reads.
+          return Response.json({
+            ...review.environments[0],
+            protection_rules: [{ type: "required_reviewers", reviewers: [11, 12].map((id) =>
+              ({ type: "User", reviewer: { type: "User", id } })) }],
+          });
+        }
+        return request(url, init);
+      };
+      input.readDecision = wrapSecond(input.readDecision, () => {
+        if (field === "comment") review.comment = previewApprovalProposal({ ...decision, generation: "986" }).comment;
+        if (field === "reviewer") review.user.id = 12;
+        if (field === "environment") review.environments[0].id = 34;
+      });
+      assert.deepEqual(await recordPreviewApproval(input), { state: "refused", reason: "unauthorized" });
+      assert.equal(store.decisions, 2);
+      assert.equal(store.writes, 0);
+    });
+  }
 
   test("the decision reader is unreachable before environment approval", async () => {
     const { input, store } = writerFixture();

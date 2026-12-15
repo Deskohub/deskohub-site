@@ -5,8 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import { writePreviewApproval } from "./approval-record-write.mjs";
 import { readPreviewLease } from "./branch-lease.mjs";
 import { preparePreviewBuild } from "./build-controller.mjs";
-import { decimalPattern } from "./build-record.mjs";
-import { accessTokenPattern, hasExactKeys, isObject } from "./inventory-evidence.mjs";
+import { previewApprovalProposal } from "./approval-proposal.mjs";
+import { accessTokenPattern } from "./inventory-evidence.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
 
 const refuse = (reason) => ({ state: "refused", reason });
@@ -23,17 +23,22 @@ async function record({
   // checks. Pin the entire decision, including the reviewed generation,
   // across both reads. No stored approval can substitute for a decision.
   const runId = env?.GITHUB_RUN_ID;
+  let review;
+  const checkReview = (proof) => {
+    if (!proof || (review && !isDeepStrictEqual(review, proof))) return false;
+    review = proof;
+    return true;
+  };
   let decision;
   const readApprovals = async () => {
-    const next = structuredClone(await readDecision(runId));
-    if (!isObject(next) || !hasExactKeys(next, ["claim", "generation", "approval"]) ||
-        typeof next.generation !== "string" || !decimalPattern.test(next.generation) ||
-        (decision && !isDeepStrictEqual(next, decision))) return undefined;
-    decision = next;
-    return [next.approval];
+    const proposal = previewApprovalProposal(await readDecision(runId));
+    if (!proposal || proposal.comment !== review?.comment ||
+        (decision && !isDeepStrictEqual(proposal.decision, decision))) return undefined;
+    decision = proposal.decision;
+    return [decision.approval];
   };
   const context = await preparePreviewBuild({
-    env, requested, credentials, workflowId, request, readPr, readApprovals,
+    env, requested, credentials, workflowId, request, readPr, readApprovals, checkReview,
     readLease: (branch) => readPreviewLease({ branch, query }),
   });
   if (context.refusal) return context.refusal;
