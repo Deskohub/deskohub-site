@@ -9,13 +9,16 @@ import { readPreviewLease } from "./branch-lease.mjs";
 import { preparePreviewBuild, prepareReviewRequest } from "./build-controller.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
 import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
+import { boundedMetadata, previewBindingReader } from "./provider-discovery.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
 
 const refuse = (reason) => ({ state: "refused", reason });
 
 async function record({
-  env, requested, credentials, workflowId, request, query, readPr, readDecision, approvalWriterToken,
+  env, requested, credentials, workflowId, request, query, readPr, readDecision, approvalWriterToken, neonProjectId,
 }) {
+  const discover = previewBindingReader({ credentials, neonProjectId, request });
+  if (!discover) return refuse("discovery-unconfigured");
   if (typeof query !== "function" || typeof readDecision !== "function" ||
       typeof approvalWriterToken !== "string" || !accessTokenPattern.test(approvalWriterToken)) {
     return refuse("writer-unconfigured");
@@ -50,7 +53,9 @@ async function record({
   return writePreviewApproval({
     approval: context.approval, generation: decision.generation, accessToken: approvalWriterToken, request,
     authorize: async () => {
-      return await verifiedBinding(context, request) && await context.stillCurrent();
+      const current = await discover(context.desired);
+      return !!current && bindingKeys.every((key) => current[key] === context.approval[key]) &&
+        await context.stillCurrent();
     },
   });
 }
@@ -61,7 +66,7 @@ export const recordPreviewApproval = (options) =>
 // Pass only integration credentials. Neither approval identity can be used
 // to inspect build records, queues, registry images or Cloud Run.
 async function verifiedBinding({ approvals, credentials, desired }, request) {
-  const inventory = previewProviderInventory({ approvals, credentials, request });
+  const inventory = previewProviderInventory({ approvals, credentials, request: boundedMetadata(request) });
   const { frontend, database } = await inventory.observe(desired);
   return frontend.state === "present" && database.state === "present";
 }
@@ -112,7 +117,22 @@ async function prepare({
 export const preparePreviewApproval = (options) =>
   prepare(options).catch(() => refuse("proposal-unverified"));
 
-// Only the protected preparation job's output belongs here. The writer still
-// authenticates the exact decision against GitHub's human review history.
-export const recordPreparedApproval = ({ output, ...options }) =>
-  recordPreviewApproval({ ...options, readDecision: (runId) => readApprovalHandoff(output, runId) });
+// Workflow entry points. Bind discovery here so an injected readBinding or
+// readDecision cannot replace either source. The writer rediscovers the
+// current binding even if the historical reviewed deployment is still READY.
+export async function prepareDiscoveredApproval(options) {
+  try {
+    return await prepare({ ...options, readBinding: previewBindingReader(options) });
+  } catch {
+    return refuse("proposal-unverified");
+  }
+}
+
+export async function recordPreparedApproval(options) {
+  try {
+    const { output, ...context } = options;
+    return await record({ ...context, readDecision: (runId) => readApprovalHandoff(output, runId) });
+  } catch {
+    return refuse("decision-unverified");
+  }
+}

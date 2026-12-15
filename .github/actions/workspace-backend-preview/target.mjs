@@ -11,7 +11,7 @@ const main = "refs/heads/main";
 const workflowPath = ".github/workflows/workspace-backend-preview.yml";
 const teamId = "team_MgMQ4MEWijWnYa1R48C2JU5e";
 const projectId = "prj_7FliQBcbBiBwGaO2JLrigicnXCRd";
-const deploymentEnvironment = "Preview – deskohub-workspace-site";
+export const deploymentEnvironment = "Preview – deskohub-workspace-site";
 const approvalEnvironment = "workspace-backend-preview";
 export const approvalCommentPattern = /^workspace-preview-v1 sha256:[0-9a-f]{64}$/;
 
@@ -178,7 +178,7 @@ export async function verifyApproval(env, request = fetch) {
   }
 }
 
-async function* githubPages(path, token, request) {
+export async function* githubPages(path, token, request) {
   const separator = path.includes("?") ? "&" : "?";
   const pageSize = 100;
   for (let page = 1; page <= 100; page += 1) {
