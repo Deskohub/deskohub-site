@@ -2,9 +2,11 @@
 // request full service definitions, secret versions or account keys.
 import { previewSandboxProject as project } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { previewImageTagsUrl } from "./registry-policy.mjs";
 
 const services = `https://run.googleapis.com/v2/projects/${project}/locations/europe-west1/services`;
 const endpoints = {
+  tags: [previewImageTagsUrl, "name,version"],
   accounts: [`https://iam.googleapis.com/v1/projects/${project}/serviceAccounts`, "name,email,projectId"],
   secrets: [`https://secretmanager.googleapis.com/v1/projects/${project}/secrets`, "name"],
   services: [services, "name,labels"],

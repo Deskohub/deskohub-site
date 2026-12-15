@@ -35,19 +35,21 @@ const repositoryName = `projects/${previewSandboxProject}/locations/${location}/
 /** The only host the access token is ever sent to. */
 const apiOrigin = "https://artifactregistry.googleapis.com";
 const repositoryUrl = `${apiOrigin}/v1/${repositoryName}`;
+export const previewImagePackage = `${repositoryName}/packages/${imageName}`;
+export const previewImageTagsUrl = `${apiOrigin}/v1/${previewImagePackage}/tags`;
 
 /** A Repository resource is a few KiB; cleanup policies stay well inside this. */
 const maxRepositoryBytes = 256 * 1024;
 const requestTimeoutMs = 30_000;
 
 /** Only a desired environment that rebuilds exactly and uses this repository. */
-const isDesiredInScope = (desired) => {
+export const registryEnvironment = (desired) => {
   const canonical = canonicalDesired(desired);
   return (
     canonical !== undefined &&
     canonical.resources.image_repository === previewEnvironmentImageRepository &&
     previewEnvironmentImageRepository === `${registryUri}/${imageName}`
-  );
+  ) ? canonical.environment_id : undefined;
 };
 
 const readRepository = async (request, accessToken) => {
@@ -92,7 +94,7 @@ const hasRequiredPolicy = (repository) =>
 export const verifyPreviewRegistry = async (input) => {
   try {
     const { desired, accessToken, request } = input;
-    if (!isDesiredInScope(desired)) return false;
+    if (!registryEnvironment(desired)) return false;
     if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return false;
     if (typeof request !== "function") return false;
     return hasRequiredPolicy(await readRepository(request, accessToken));
