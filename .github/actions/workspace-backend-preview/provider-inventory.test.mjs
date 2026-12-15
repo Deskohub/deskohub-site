@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import { uploadFixture } from "./upload.test-utils.mjs";
 import { publishPreviewBuild } from "./build-publication.mjs";
 import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { claimPreviewBuild, releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
@@ -1180,6 +1182,58 @@ describe("per-PR build ownership across sandbox reads", () => {
     };
     return { options, candidate, events, policy };
   };
+
+  test("trusted transfer isolates concurrent PRs and removes each staged archive after release", async (t) => {
+    const suite = setup();
+    const directories = await Promise.all([1, 2].map(async (pr) => {
+      const { options, candidate, events } = await publication(suite, pr);
+      const desired = candidate.requested.environment;
+      const { calls, crane, digest, publishUploadedImage, pushed, upload } = await uploadFixture(t, desired);
+      const request = (input, init) => {
+        if (existsSync(pushed)) suite.publish(candidate);
+        return options.request(input, init);
+      };
+      const expected = structuredClone(upload);
+      const result = publishUploadedImage({ ...options, request, crane, upload });
+      upload.image_tar_digest = "0".repeat(64);
+      assert.deepEqual(await result, { state: "published", digest });
+      assert.equal(candidate.entry.record.owner, null);
+      assert.equal(readFileSync(pushed, "utf8"), desired.resources.image_repository + ":" + desired.version.image_tag);
+      assert.ok(events.every((event) => event === "policy"));
+      const directory = calls[0].directory;
+      assert.deepEqual(calls, [{
+        claim: options.receipt.claim, generation: options.receipt.generation,
+        upload: expected, githubToken: credentials.GH_TOKEN, directory,
+      }]);
+      assert.equal(existsSync(directory), false);
+      return directory;
+    }));
+    assert.notEqual(...directories);
+  });
+
+  for (const mode of ["partial", "policy", "lost", "missing-tool", "invalid-receipt"]) {
+    test("trusted transfer leaves ownership intact and no archive on " + mode, async (t) => {
+      const suite = setup();
+      const { options, candidate, policy } = await publication(suite);
+      const { calls, crane, publishUploadedImage, pushed, upload } =
+        await uploadFixture(t, candidate.requested.environment, mode);
+      const request = (input, init) => {
+        if (mode === "policy" && calls.length) policy.dockerConfig.immutableTags = false;
+        return options.request(input, init);
+      };
+      if (mode === "invalid-receipt") options.receipt.generation = "9";
+      const result = await publishUploadedImage({
+        ...options, request, crane: mode === "missing-tool" ? undefined : crane, upload,
+      });
+      assert.equal(result.state, "refused");
+      assertNothingSensitive(result);
+      assert.equal(calls.length, ["missing-tool", "invalid-receipt"].includes(mode) ? 0 : 1);
+      for (const call of calls) assert.equal(existsSync(call.directory), false);
+      assert.equal(existsSync(pushed), mode === "lost");
+      assert.equal(suite.writes.length, mode === "lost" ? 2 : 1);
+      assert.equal(candidate.entry.record.owner.run_id, options.receipt.claim.run_id);
+    });
+  }
 
   test("publication requires both trusted adapters and refuses a failed download without leaking it", async () => {
     const suite = setup();
