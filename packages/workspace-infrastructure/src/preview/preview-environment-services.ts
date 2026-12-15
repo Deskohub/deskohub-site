@@ -1,0 +1,91 @@
+// Offline desired stack only. Do not apply a partial rollout as an Alchemy
+// stack: omitted services would be destroyed.
+import * as IAM from "@alchemy.run/gcp/IAM";
+import { Service } from "@alchemy.run/gcp/Run/Service";
+import {
+  previewEnvironmentSecretId,
+  previewServiceAccounts,
+  sandboxSecretIdFromName,
+} from "@deskohub/workspace-cloud-run/preview-environment";
+import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
+import * as Output from "alchemy/Output";
+import * as Effect from "effect/Effect";
+import * as Record from "effect/Record";
+import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import type { PreviewQueueMode } from "./preview-environment-queues";
+import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
+import {
+  type PreviewServiceBindings,
+  previewEnvironmentTarget,
+} from "./preview-environment-target";
+
+const serviceIds = {
+  api: "PreviewEnvironmentApi",
+  "tasks-worker": "PreviewEnvironmentTasksWorker",
+  "scheduler-worker": "PreviewEnvironmentSchedulerWorker",
+} satisfies Record<PreviewRole, string>;
+
+export const declarePreviewEnvironmentServices = Effect.fn(
+  "PreviewEnvironmentServices.declare"
+)(function* (input: PreviewServiceBindings, mode: PreviewQueueMode) {
+  const target = yield* previewEnvironmentTarget(input);
+  const foundation = yield* declarePreviewEnvironmentDatabase({
+    prNumber: Number(target.desired.resources.pr_number),
+    mode,
+  });
+  const { resources, accounts, databaseAccessors } = foundation;
+  const secretId = previewEnvironmentSecretId(
+    resources.environment_id,
+    "database"
+  );
+  const declared = yield* Effect.all(
+    Record.map(
+      serviceIds,
+      Effect.fn("PreviewEnvironmentServices.service")(function* (
+        id: string,
+        role: PreviewRole
+      ) {
+        const { runtime, invoker } = previewServiceAccounts[role];
+        const props = previewEnvironmentServiceProps(role, target);
+        // The service must follow its own runtime's secret access grant.
+        const access = databaseAccessors[runtime];
+        const template = Output.map(
+          Output.all(accounts[runtime].email, access.name, access.member),
+          ([email, name, member]) => {
+            if (
+              !email ||
+              email !== props.template.serviceAccount ||
+              sandboxSecretIdFromName(name) !== secretId ||
+              member !== `serviceAccount:${email}`
+            ) {
+              throw new Error("Unexpected preview database access");
+            }
+            return props.template;
+          }
+        );
+        const service = yield* Service(id, { ...props, template });
+        yield* IAM.Member(`${id}Invoker`, {
+          kind: "run.service",
+          name: Output.map(service.name, (name) => {
+            if (
+              name !==
+              `projects/${resources.project}/locations/${resources.region}/services/${props.serviceId}`
+            ) {
+              throw new Error("Unexpected preview service");
+            }
+            return name;
+          }),
+          role: "roles/run.invoker",
+          member: Output.map(accounts[invoker].email, (email) => {
+            if (!email || email !== resources.service_accounts[invoker]) {
+              throw new Error("Unexpected preview invoker");
+            }
+            return `serviceAccount:${email}`;
+          }),
+        });
+        return service;
+      })
+    )
+  );
+  return { ...foundation, services: declared };
+});

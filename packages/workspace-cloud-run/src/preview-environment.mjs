@@ -119,6 +119,13 @@ const serviceSuffixes = {
   "scheduler-worker": "scheduler",
 };
 
+/** The runtime identity and the sole direct invoker of each service. */
+export const previewServiceAccounts = /** @type {const} */ ({
+  api: { runtime: "api", invoker: "frontend-invoker" },
+  "tasks-worker": { runtime: "worker", invoker: "tasks-invoker" },
+  "scheduler-worker": { runtime: "worker", invoker: "scheduler-invoker" },
+});
+
 const accountSuffixes = {
   api: "api",
   worker: "worker",

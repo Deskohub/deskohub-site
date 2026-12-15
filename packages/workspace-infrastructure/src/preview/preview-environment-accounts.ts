@@ -15,7 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
 
 /** Per-PR environments exist for the Deskohub repository alone. */
-const deskohubRepositoryId = 1015951989;
+export const deskohubRepositoryId = 1015951989;
 
 /** Logical IDs of the environment's service accounts, by role. */
 export const previewAccountLogicalIds = {

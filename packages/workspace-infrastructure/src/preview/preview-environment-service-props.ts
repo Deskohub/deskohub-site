@@ -1,0 +1,113 @@
+// The Cloud Run service of one role in one PR's on-demand preview
+// environment, as the literal props the per-PR stack declares. Pure and
+// offline: it reads nothing and validates nothing; the caller passes a target
+// it has already validated.
+//
+// The shape matches what the protected Cloud Run inventory
+// (.github/actions/workspace-backend-preview/cloud-run-inventory.mjs) accepts
+// as this environment's revision: the canonical labels with the full head
+// commit on service and template, the revision `<service>-c-<16 hex>` taking
+// all traffic under its own tag, the role's runtime account, an image by
+// digest, a private invoker policy, the six plain binding values and the
+// database URL pinned from the PR's own secret. Nothing else is bound.
+
+import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
+import {
+  previewEnvironmentLabels,
+  previewEnvironmentSecretId,
+  previewServiceAccounts,
+} from "@deskohub/workspace-cloud-run/preview-environment";
+import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
+
+import type { PreviewEnvironmentTarget } from "./preview-environment-target";
+
+/** The container port every role serves on. */
+const port = 8080;
+
+/** Upper bound of instances per role; every role scales to zero. */
+const maxInstanceCount: Readonly<Record<PreviewRole, number>> = {
+  api: 3,
+  "tasks-worker": 1,
+  "scheduler-worker": 1,
+};
+
+/** The service props of one role of one PR's environment at one head. */
+export const previewEnvironmentServiceProps = (
+  role: PreviewRole,
+  target: PreviewEnvironmentTarget
+) => {
+  const { desired } = target;
+  const { resources, version, branch } = desired;
+  const serviceId = resources.services[role];
+  const revision = `${serviceId}-${version.revision_tag}`;
+  const labels = {
+    ...resources.labels,
+    [previewEnvironmentLabels.commit]: version.head_sha,
+  };
+  return {
+    serviceId,
+    location: resources.region,
+    invokerIamDisabled: false,
+    labels,
+    scaling: { minInstanceCount: 0, maxInstanceCount: maxInstanceCount[role] },
+    template: {
+      revision,
+      labels,
+      serviceAccount:
+        resources.service_accounts[previewServiceAccounts[role].runtime],
+      scaling: {
+        minInstanceCount: 0,
+        maxInstanceCount: maxInstanceCount[role],
+      },
+      containers: [
+        {
+          image: target.image,
+          env: [
+            { name: "WORKSPACE_SERVICE_ROLE", value: role },
+            { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "preview" },
+            { name: "WORKSPACE_PREVIEW_COMMIT_SHA", value: version.head_sha },
+            {
+              name: "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
+              value: target.deploymentId,
+            },
+            {
+              name: "WORKSPACE_PREVIEW_BRANCH_TAG",
+              value: branch.backend_branch_tag,
+            },
+            {
+              name: "WORKSPACE_PREVIEW_NEON_BRANCH_ID",
+              value: target.neonBranchId,
+            },
+            {
+              name: "DATABASE_URL",
+              valueSource: {
+                secretKeyRef: {
+                  secret: previewEnvironmentSecretId(
+                    desired.environment_id,
+                    "database"
+                  ),
+                  version: target.databaseVersion,
+                },
+              },
+            },
+          ],
+          resources: {
+            limits: { memory: "1Gi" },
+            cpuIdle: true,
+            startupCpuBoost: true,
+          },
+          ports: [{ containerPort: port }],
+          startupProbe: { httpGet: { path: "/healthz", port } },
+        },
+      ],
+    },
+    traffic: [
+      {
+        type: "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION",
+        revision,
+        percent: 100,
+        tag: version.revision_tag,
+      },
+    ],
+  } satisfies ServiceProps;
+};
