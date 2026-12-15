@@ -10,6 +10,17 @@ const action = (file: string) =>
       import.meta.url
     ).href
   );
+const { planPreviewRollout } = await action("rollout-plan");
+const {
+  input: planInput,
+  inventoryOf,
+  observation,
+  absent,
+} = await action("rollout-plan.test-utils");
+const { exactApprovalRow } = await action("approval-record");
+const { sandbox: queueSandbox, now } = await action("queue.test-utils");
+const { observePreviewQueues, observeDrainQueues } =
+  await action("queue-inventory");
 const { observePreviewServices } = await action("cloud-run-inventory");
 const { desiredFor, sandbox, digest, accessToken } = await action(
   "cloud-run.test-utils"
@@ -20,11 +31,26 @@ import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
 import type { PreviewQueueMode } from "./preview-environment-queues";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 
-const inputFor = (pr: number): PreviewServiceBindings => {
+const inputFor = async (pr: number): Promise<PreviewServiceBindings> => {
   const env = scope(pr);
   const sha = "a".repeat(40);
+  const current = observation(pr, sha);
+  // Only the API is missing. The desired stack must retain both workers.
+  const rollout = await planPreviewRollout(
+    planInput(
+      pr,
+      sha,
+      inventoryOf({
+        ...current,
+        services: { ...current.services, api: absent },
+      })
+    )
+  );
+  expect(rollout.services).toEqual([
+    { role: "api", name: env.services.api, change: "create" },
+  ]);
   return {
-    approval: {
+    approval: exactApprovalRow({
       repository_id: "1015951989",
       pr_number: String(pr),
       head_sha: sha,
@@ -32,21 +58,12 @@ const inputFor = (pr: number): PreviewServiceBindings => {
       vercel_deployment_id: `dpl_pr${pr}`,
       neon_project_id: "test-sandbox",
       neon_branch_id: `br-pr-${pr}`,
-    },
-    rollout: {
-      state: "planned",
-      action: "provision",
-      environment_id: env.environment_id,
-      head_sha: sha,
-      build_generation: "9",
-      deployment_id: `dpl_pr${pr}`,
-      database_branch_id: `br-pr-${pr}`,
-      image_digest: digest("d"),
-      image: `${env.image_repository}@${digest("d")}`,
-    },
+    }),
+    rollout,
     database: {
       secretId: `${env.environment_id}-database`,
       version: "4",
+      endpoint: String(pr % 10).repeat(64),
       neonProjectId: "test-sandbox",
       neonBranchId: `br-pr-${pr}`,
     },
@@ -96,15 +113,13 @@ const outputs = (pr: number) => {
 
 test("the inventory accepts the resolved bindings of concurrent publishing and draining stacks", async () => {
   const world = sandbox();
+  const tasks = queueSandbox();
   await Promise.all(
     [1878, 1879].map(async (pr) => {
-      const input = inputFor(pr);
+      const input = await inputFor(pr);
+      const mode = pr === 1878 ? "publishing" : "draining";
       const desired = desiredFor(pr, input.approval.head_sha);
-      const { exit, resources } = await declare(
-        input,
-        pr,
-        pr === 1878 ? "publishing" : "draining"
-      );
+      const { exit, resources } = await declare(input, pr, mode);
       expect(exit._tag).toBe("Success");
       const simulated = outputs(pr);
       for (const [role, id] of Object.entries(ids)) {
@@ -129,6 +144,10 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
             { ...service.trafficStatuses[0], ...props.traffic[0] },
           ],
         });
+        expect(props.template.containers[0].env).toContainEqual({
+          name: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
+          value: input.database.endpoint,
+        });
         Object.assign(revision, props.template);
         Object.assign(policy, {
           bindings: [{ role: grant.role, members: [grant.member] }],
@@ -139,7 +158,7 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
         accessToken,
         request: world.request,
       });
-      for (const role of Object.keys(ids))
+      for (const role of Object.keys(ids)) {
         expect(result[role]).toMatchObject({
           state: "present",
           value: {
@@ -150,13 +169,95 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
             commit_sha: input.approval.head_sha,
           },
         });
+      }
+      // Keep synthetic provider state and build the direct policies from the
+      // actual IAM members. An omitted grant must never be filled by a fixture.
+      tasks.deploy(desired);
+      const grants = await resolve(
+        Object.values(resources)
+          .filter((entry) => entry.Props.kind === "cloudtasks.queue")
+          .map((entry) => entry.Props),
+        simulated
+      );
+      for (const queue of Object.values(scope(pr).queues)) {
+        const name = `projects/${desired.resources.project}/locations/${desired.resources.region}/queues/${queue}`;
+        const members = grants
+          .filter(
+            (grant) =>
+              grant.name === name && grant.role === "roles/cloudtasks.enqueuer"
+          )
+          .map((grant) => grant.member);
+        tasks.queuePolicies.get(name).bindings = members.length
+          ? [{ role: "roles/cloudtasks.enqueuer", members }]
+          : [];
+      }
+      const options = { desired, accessToken, request: tasks.request, now };
+      const queues = await observePreviewQueues(options);
+      if (mode === "draining") {
+        const drained = await observeDrainQueues(options);
+        for (const topic of Object.keys(scope(pr).queues)) {
+          expect(drained[topic]).toEqual({
+            state: "present",
+            value: { pending: false, enqueuers: "absent" },
+          });
+          expect(queues[topic]).toEqual({
+            state: "unknown",
+            reason: "queue-grants-missing",
+          });
+        }
+      }
+      const replan = await planPreviewRollout(
+        planInput(
+          pr,
+          input.approval.head_sha,
+          inventoryOf(
+            observation(pr, input.approval.head_sha, {
+              services: result,
+              queues,
+            })
+          )
+        )
+      );
+      if (mode === "draining") {
+        expect(replan).toEqual({
+          state: "refused",
+          reason: "evidence-unknown",
+        });
+        return;
+      }
+      expect(replan).toMatchObject({
+        state: "planned",
+        action: "reuse",
+        services: [],
+        queues: [],
+        image: input.rollout.image,
+      });
     })
   );
 });
 
+test("provider IDs wider than the API runtime accepts cannot reach a service", async () => {
+  const input = await inputFor(1878);
+  for (const length of [60, 61]) {
+    const id = `br-${"a".repeat(length)}`;
+    const approval = exactApprovalRow({
+      ...input.approval,
+      neon_branch_id: id,
+    });
+    expect(approval).toBeDefined();
+    const { exit, resources } = await declare({
+      approval,
+      rollout: { ...input.rollout, database_branch_id: id },
+      database: { ...input.database, neonBranchId: id },
+    });
+    expect(exit._tag).toBe(length === 60 ? "Success" : "Failure");
+    if (length === 61) expect(resources).toEqual({});
+  }
+});
+
 test("inconsistent plans and secret pins fail before registering any resources", async () => {
-  const input = inputFor(1878);
-  const sibling = inputFor(1879);
+  const input = await inputFor(1878);
+  const sibling = await inputFor(1879);
   for (const invalid of [
     { ...input, approval: sibling.approval },
     { ...input, rollout: sibling.rollout },
@@ -181,6 +282,9 @@ test("inconsistent plans and secret pins fail before registering any resources",
       { image: "other:latest" },
     ].map((change) => ({ ...input, rollout: { ...input.rollout, ...change } })),
     ...[
+      { endpoint: "https://example.invalid" },
+      { endpoint: "f".repeat(63) },
+      { endpoint: "A".repeat(64) },
       { version: "latest" },
       { version: "0" },
       { version: 4 },
@@ -201,10 +305,19 @@ test("inconsistent plans and secret pins fail before registering any resources",
 });
 
 test("sibling outputs and swapped accounts cannot satisfy service or invoker dependencies", async () => {
-  const { resources } = await declare(inputFor(1878));
+  const { resources } = await declare(await inputFor(1878));
   const own = outputs(1878);
   const other = outputs(1879);
   for (const [id, changes] of [
+    [
+      "PreviewEnvironmentApi",
+      {
+        PreviewEnvironmentDatabaseSecretAccessorApi: {
+          ...own.PreviewEnvironmentDatabaseSecretAccessorApi,
+          name: other.PreviewEnvironmentDatabaseSecretAccessorApi.name,
+        },
+      },
+    ],
     [
       "PreviewEnvironmentApi",
       {

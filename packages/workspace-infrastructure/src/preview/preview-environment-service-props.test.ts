@@ -20,11 +20,13 @@ const targetFor = ({
   headSha = headA,
   headRef = "feature/synthetic",
   imageFill = "a",
+  endpointFill = "d",
 }: {
   readonly prNumber?: number;
   readonly headSha?: string;
   readonly headRef?: string;
   readonly imageFill?: string;
+  readonly endpointFill?: string;
 } = {}): PreviewEnvironmentTarget => {
   const desired = desiredPreviewEnvironment({
     repository_id: 1015951989,
@@ -38,7 +40,39 @@ const targetFor = ({
     deploymentId: `dpl_synthetic${prNumber}`,
     neonBranchId: `br-synthetic-${prNumber}`,
     databaseVersion: "3",
+    databaseEndpoint: endpointFill.repeat(64),
   };
+};
+
+/** The tasks worker's tagged head origin, spelled out from its parts. */
+const workerOriginOf = (target: PreviewEnvironmentTarget) =>
+  `https://${target.desired.version.revision_tag}---${target.desired.resources.services["tasks-worker"]}-759037106024.europe-west1.run.app`;
+
+/** A target whose declared tasks-worker origin is replaced. */
+const withWorkerOrigin = (
+  target: PreviewEnvironmentTarget,
+  origin: string
+): PreviewEnvironmentTarget => ({
+  ...target,
+  desired: {
+    ...target.desired,
+    resources: {
+      ...target.desired.resources,
+      service_origins: {
+        ...target.desired.resources.service_origins,
+        "tasks-worker": origin,
+      },
+    },
+  },
+});
+
+/** The plain value one binding of a role's props carries. */
+const bindingValueOf = (
+  props: ReturnType<typeof previewEnvironmentServiceProps>,
+  name: string
+) => {
+  const item = envOf(props).find((entry) => entry.name === name);
+  return item && "value" in item ? item.value : undefined;
 };
 
 /** The one container's environment of a role's props. */
@@ -52,6 +86,8 @@ const bindingNames = [
   "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
   "WORKSPACE_PREVIEW_BRANCH_TAG",
   "WORKSPACE_PREVIEW_NEON_BRANCH_ID",
+  "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
+  "WORKSPACE_PREVIEW_WORKER_ORIGIN",
 ];
 
 describe("previewEnvironmentServiceProps", () => {
@@ -99,6 +135,14 @@ describe("previewEnvironmentServiceProps", () => {
                 value: "br-synthetic-42",
               },
               {
+                name: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT",
+                value: "d".repeat(64),
+              },
+              {
+                name: "WORKSPACE_PREVIEW_WORKER_ORIGIN",
+                value: `https://c-${headA.slice(0, 16)}---${resources.services["tasks-worker"]}-759037106024.europe-west1.run.app`,
+              },
+              {
                 name: "DATABASE_URL",
                 valueSource: {
                   secretKeyRef: {
@@ -129,20 +173,27 @@ describe("previewEnvironmentServiceProps", () => {
     });
   });
 
-  test.each(roles)("binds %s with six plain values and one secret", (role) => {
-    const env = envOf(previewEnvironmentServiceProps(role, targetFor()));
-    const plain = env.filter((item) => !("valueSource" in item));
-    expect(plain.map((item) => item.name).sort()).toEqual(
-      [...bindingNames].sort()
-    );
-    expect(
-      env.filter((item) => "valueSource" in item).map((item) => item.name)
-    ).toEqual(["DATABASE_URL"]);
-  });
+  test.each(roles)(
+    "binds %s with eight plain values and one secret",
+    (role) => {
+      const env = envOf(previewEnvironmentServiceProps(role, targetFor()));
+      const plain = env.filter((item) => !("valueSource" in item));
+      expect(plain.map((item) => item.name).sort()).toEqual(
+        [...bindingNames].sort()
+      );
+      expect(
+        env.filter((item) => "valueSource" in item).map((item) => item.name)
+      ).toEqual(["DATABASE_URL"]);
+    }
+  );
 
   test("keeps concurrent PRs on disjoint services, accounts and secrets", () => {
     const first = targetFor({ prNumber: 42 });
-    const second = targetFor({ prNumber: 43, imageFill: "b" });
+    const second = targetFor({
+      prNumber: 43,
+      imageFill: "b",
+      endpointFill: "e",
+    });
     for (const role of roles) {
       const a = previewEnvironmentServiceProps(role, first);
       const b = previewEnvironmentServiceProps(role, second);
@@ -155,6 +206,21 @@ describe("previewEnvironmentServiceProps", () => {
       const secretOf = (props: typeof a) =>
         envOf(props).find((item) => item.name === "DATABASE_URL");
       expect(secretOf(a)).not.toEqual(secretOf(b));
+      expect(bindingValueOf(a, "WORKSPACE_PREVIEW_DATABASE_ENDPOINT")).toBe(
+        "d".repeat(64)
+      );
+      expect(bindingValueOf(b, "WORKSPACE_PREVIEW_DATABASE_ENDPOINT")).toBe(
+        "e".repeat(64)
+      );
+      expect(bindingValueOf(a, "WORKSPACE_PREVIEW_WORKER_ORIGIN")).toBe(
+        workerOriginOf(first)
+      );
+      expect(bindingValueOf(b, "WORKSPACE_PREVIEW_WORKER_ORIGIN")).toBe(
+        workerOriginOf(second)
+      );
+      expect(bindingValueOf(a, "WORKSPACE_PREVIEW_WORKER_ORIGIN")).not.toBe(
+        bindingValueOf(b, "WORKSPACE_PREVIEW_WORKER_ORIGIN")
+      );
       for (const props of [a, b]) {
         const id = props.labels["deskohub-preview-environment"];
         expect(props.serviceId.startsWith(`${id}-`)).toBe(true);
@@ -192,6 +258,13 @@ describe("previewEnvironmentServiceProps", () => {
         name: "WORKSPACE_PREVIEW_COMMIT_SHA",
         value: headB,
       });
+      expect(bindingValueOf(b, "WORKSPACE_PREVIEW_WORKER_ORIGIN")).toBe(
+        workerOriginOf(after)
+      );
+      expect(workerOriginOf(after)).toContain(`c-${headB.slice(0, 16)}---`);
+      expect(bindingValueOf(b, "WORKSPACE_PREVIEW_WORKER_ORIGIN")).not.toBe(
+        bindingValueOf(a, "WORKSPACE_PREVIEW_WORKER_ORIGIN")
+      );
     }
   });
 
@@ -206,5 +279,33 @@ describe("previewEnvironmentServiceProps", () => {
     expect(previewEnvironmentServiceProps("api", one).template.revision).toBe(
       previewEnvironmentServiceProps("api", two).template.revision
     );
+  });
+
+  test("binds every role to the tasks worker's head origin", () => {
+    const target = targetFor();
+    const origins = roles.map((role) =>
+      bindingValueOf(
+        previewEnvironmentServiceProps(role, target),
+        "WORKSPACE_PREVIEW_WORKER_ORIGIN"
+      )
+    );
+    expect(origins).toEqual(roles.map(() => workerOriginOf(target)));
+  });
+
+  test.each([
+    "https://wp-a272a6-42-tasks-759037106024.europe-west1.run.app/",
+    "https://wp-a272a6-42-tasks-759037106024.europe-west1.run.app/rpc",
+    "http://wp-a272a6-42-tasks-759037106024.europe-west1.run.app",
+    "https://wp-a272a6-42-tasks.example.com",
+    "https://g-0123456789abcdef---wp-a272a6-42-tasks-759037106024.europe-west1.run.app",
+    `https://${"a".repeat(60)}.run.app`,
+    "",
+  ])("refuses the declared worker origin %p", (origin) => {
+    const target = withWorkerOrigin(targetFor(), origin);
+    for (const role of roles) {
+      expect(() => previewEnvironmentServiceProps(role, target)).toThrow(
+        "Invalid preview worker origin"
+      );
+    }
   });
 });

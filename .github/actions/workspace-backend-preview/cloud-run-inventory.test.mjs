@@ -317,6 +317,15 @@ describe("observePreviewServices", () => {
         },
       },
       "service-conflicting": {
+        "another PR's tagged worker": ({ revision }) => {
+          const other = desiredFor(18, sha("a"));
+          env(revision, "WORKSPACE_PREVIEW_WORKER_ORIGIN").value =
+            other.resources.service_origins["tasks-worker"].replace("https://", `https://${other.version.revision_tag}---`);
+        },
+        "another head's worker": ({ revision }) => {
+          const entry = env(revision, "WORKSPACE_PREVIEW_WORKER_ORIGIN");
+          entry.value = entry.value.replace("a".repeat(16), "b".repeat(16));
+        },
         "service answers under another name": ({ service }) => {
           service.name = `${parent}/services/workspace-api-pilot`;
         },
@@ -370,6 +379,9 @@ describe("observePreviewServices", () => {
         },
       },
       "service-malformed": {
+        "invalid database endpoint fingerprint": ({ revision }) => {
+          env(revision, "WORKSPACE_PREVIEW_DATABASE_ENDPOINT").value = "not-a-fingerprint";
+        },
         "duplicate binding": ({ revision }) => {
           revision.containers[0].env.push({ name: "WORKSPACE_PREVIEW_DEPLOYMENT_ID", value: "dpl_other" });
         },

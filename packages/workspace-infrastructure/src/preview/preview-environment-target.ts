@@ -6,6 +6,7 @@ import {
   PreviewCommitSha,
   PreviewDeploymentId,
   PreviewNeonBranchId,
+  PreviewRuntimeBinding,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -44,6 +45,7 @@ const bindings = Schema.Struct({
   }),
   database: Schema.Struct({
     secretId: Schema.String,
+    endpoint: PreviewRuntimeBinding.fields.databaseEndpoint,
     version: Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,9}$/)),
     neonProjectId: Schema.String,
     neonBranchId: Schema.String,
@@ -58,6 +60,7 @@ export interface PreviewEnvironmentTarget {
   readonly deploymentId: string;
   readonly neonBranchId: string;
   readonly databaseVersion: string;
+  readonly databaseEndpoint: string;
 }
 
 // Structural consistency only. A future protected caller must verify the
@@ -91,6 +94,7 @@ export const previewEnvironmentTarget = Effect.fn(
       deploymentId: approval.vercel_deployment_id,
       neonBranchId: approval.neon_branch_id,
       databaseVersion: database.version,
+      databaseEndpoint: database.endpoint,
     };
   },
   Effect.mapError(() => "Invalid preview service bindings"),
