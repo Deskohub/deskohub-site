@@ -7,7 +7,7 @@ import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
-import { readPreviewDatabaseVersion } from "./database-version.mjs";
+import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
@@ -244,12 +244,16 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
       current.database_endpoint !== observation.writerEndpoint ||
       plan.deployment_id !== current.vercel_deployment_id ||
       plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
-  // Only reuse has a serving pin. Keep the metadata private so rechecks
-  // detect replacement even if a recreated secret reuses the version number.
-  const versionMetadata = plan.action === "reuse"
-    ? await readPreviewDatabaseVersion({ ...sandbox, version: observation.servingDatabase.version })
-    : undefined;
-  if (plan.action === "reuse" && !versionMetadata) return refuse("database-version-unverified");
+  // Check direct runtime access before reading version metadata. Keep both
+  // identities private so even a restored policy invalidates a stale plan.
+  let versionMetadata;
+  if (plan.action === "reuse") {
+    const policyEtag = await readPreviewDatabaseAccess(sandbox);
+    if (!policyEtag) return refuse("database-access-unverified");
+    const version = await readPreviewDatabaseVersion({ ...sandbox, version: observation.servingDatabase.version });
+    if (!version) return refuse("database-version-unverified");
+    versionMetadata = { ...version, policyEtag };
+  }
   if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");

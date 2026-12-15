@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readPreviewDatabaseVersion } from "./database-version.mjs";
+import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -222,4 +222,182 @@ test("leaks neither the token, the payload nor provider text", async () => {
 test("invalid options cannot escape as a rejected read", async () => {
   assert.equal(await readPreviewDatabaseVersion(null), undefined);
   assert.equal(await readPreviewDatabaseVersion({ get desired() { throw new Error(); } }), undefined);
+});
+
+const policyEtag = "BwYsynthetic0=";
+const policyUrlFor = (environment) =>
+  `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${secretOf(environment)}:getIamPolicy?options.requestedPolicyVersion=3`;
+const memberOf = (environment, account) => `serviceAccount:${environment.resources.service_accounts[account]}`;
+const accessBinding = (environment = desired, overrides = {}) => ({
+  role: "roles/secretmanager.secretAccessor",
+  members: [memberOf(environment, "api"), memberOf(environment, "worker")],
+  ...overrides,
+});
+const policyBody = (overrides = {}, environment = desired) => ({
+  version: 1,
+  etag: policyEtag,
+  bindings: [accessBinding(environment)],
+  ...overrides,
+});
+
+const readAccess = (reply, overrides = {}) => {
+  const reads = [];
+  const result = readPreviewDatabaseAccess({
+    desired,
+    accessToken,
+    request: async (input, init) => {
+      reads.push([input, init]);
+      return typeof reply === "function" ? reply(input, init) : reply;
+    },
+    ...overrides,
+  });
+  return result.then((value) => ({ value, reads }));
+};
+
+test("reads the database secret IAM policy once and returns only its etag", async () => {
+  const { value, reads } = await readAccess(() => Response.json(policyBody()));
+  assert.equal(value, policyEtag);
+  assert.equal(reads.length, 1);
+  const [input, init] = reads[0];
+  assert.equal(input, policyUrlFor(desired));
+  assert.ok(!input.includes(":access") && !input.includes("/versions"));
+  assert.equal(init.method, "GET");
+  assert.equal(init.redirect, "error");
+  assert.equal(init.body, undefined);
+  assert.deepEqual(init.headers, { Accept: "application/json", Authorization: `Bearer ${accessToken}` });
+  assert.ok(init.signal instanceof AbortSignal);
+});
+
+test("accepts an omitted, 1 or 3 policy version and either member order", async () => {
+  const reversed = accessBinding(desired, { members: [memberOf(desired, "worker"), memberOf(desired, "api")] });
+  for (const body of [
+    policyBody({ version: undefined }),
+    policyBody({ version: 3 }),
+    policyBody({ bindings: [reversed] }),
+    policyBody({ etag: "x".repeat(256) }),
+  ]) {
+    const { value } = await readAccess(() => Response.json(body));
+    assert.equal(value, body.etag, JSON.stringify(body));
+  }
+});
+
+test("access inputs are checked before any request", async () => {
+  const changed = structuredClone(desired);
+  changed.resources.service_accounts.api = changed.resources.service_accounts["frontend-invoker"];
+  for (const overrides of [
+    { desired: undefined },
+    { desired: changed },
+    { desired: { ...desired, environment_id: desiredFor(43).environment_id } },
+    { accessToken: "" },
+    { accessToken: "bad token" },
+    { accessToken: 1 },
+    { request: undefined },
+  ]) {
+    const { value, reads } = await readAccess(() => Response.json(policyBody()), overrides);
+    assert.equal(value, undefined);
+    assert.equal(reads.length, 0);
+  }
+  assert.equal(await readPreviewDatabaseAccess(), undefined);
+  assert.equal(await readPreviewDatabaseAccess(null), undefined);
+  assert.equal(await readPreviewDatabaseAccess({ get desired() { throw new Error(); } }), undefined);
+});
+
+test("reads only the PR's own secret policy and accepts only its own accounts", async () => {
+  const other = desiredFor(4);
+  const own = await readAccess(() => Response.json(policyBody({}, other)), { desired: other });
+  assert.equal(own.reads[0][0], policyUrlFor(other));
+  assert.equal(own.value, policyEtag);
+  for (const sibling of [desiredFor(4), desiredFor(420)]) {
+    const { value } = await readAccess(() => Response.json(policyBody({}, sibling)));
+    assert.equal(value, undefined);
+  }
+  const mixed = accessBinding(desired, { members: [memberOf(desired, "api"), memberOf(other, "worker")] });
+  const { value } = await readAccess(() => Response.json(policyBody({ bindings: [mixed] })));
+  assert.equal(value, undefined);
+});
+
+test("refuses any policy that grants anything beyond exactly the runtime accessor binding", async () => {
+  const api = memberOf(desired, "api");
+  const worker = memberOf(desired, "worker");
+  const account = desired.resources.service_accounts.api;
+  for (const overrides of [
+    { bindings: [] },
+    { bindings: undefined },
+    { bindings: {} },
+    { bindings: [accessBinding(), accessBinding()] },
+    { bindings: [accessBinding(), { role: "roles/secretmanager.viewer", members: [api] }] },
+    { bindings: [accessBinding(desired, { role: "roles/secretmanager.admin" })] },
+    { bindings: [accessBinding(desired, { role: "roles/owner" })] },
+    { bindings: [accessBinding(desired, { role: undefined })] },
+    { bindings: [accessBinding(desired, { condition: { title: "t", expression: "true" } })] },
+    { bindings: [accessBinding(desired, { condition: null })] },
+    { bindings: [accessBinding(desired, { extra: 1 })] },
+    { bindings: [accessBinding(desired, { members: [api] })] },
+    { bindings: [accessBinding(desired, { members: [worker] })] },
+    { bindings: [accessBinding(desired, { members: [api, api] })] },
+    { bindings: [accessBinding(desired, { members: [api, worker, worker] })] },
+    { bindings: [accessBinding(desired, { members: [api, worker, "allUsers"] })] },
+    { bindings: [accessBinding(desired, { members: [api, worker, "allAuthenticatedUsers"] })] },
+    { bindings: [accessBinding(desired, { members: [api, "allUsers"] })] },
+    { bindings: [accessBinding(desired, { members: [api, memberOf(desired, "frontend-invoker")] })] },
+    { bindings: [accessBinding(desired, { members: [`user:${account}`, worker] })] },
+    { bindings: [accessBinding(desired, { members: [account, worker] })] },
+    { bindings: [accessBinding(desired, { members: [`deleted:${api}?uid=1`, worker] })] },
+    { bindings: [accessBinding(desired, { members: [`${api} `, worker] })] },
+    { bindings: [accessBinding(desired, { members: [api, 7] })] },
+    { bindings: [accessBinding(desired, { members: {} })] },
+    { bindings: [accessBinding(desired, { members: undefined })] },
+    { bindings: [null] },
+    { auditConfigs: [{ service: "allServices" }] },
+    { extra: true },
+    { version: 2 },
+    { version: "1" },
+    { version: null },
+    { etag: undefined },
+    { etag: "" },
+    { etag: "x".repeat(257) },
+    { etag: "with space" },
+    { etag: "line\nbreak" },
+    { etag: 7 },
+  ]) {
+    const { value } = await readAccess(() => Response.json(policyBody(overrides)));
+    assert.equal(value, undefined, JSON.stringify(overrides));
+  }
+});
+
+test("a provider error, redirect, oversized or malformed policy response is doubt", async () => {
+  const redirected = Response.json(policyBody());
+  Object.defineProperty(redirected, "redirected", { value: true });
+  for (const reply of [
+    redirected,
+    null,
+    policyBody(),
+    new Response(JSON.stringify(policyBody()), { status: 201 }),
+    new Response(null, { status: 403 }),
+    new Response(null, { status: 404 }),
+    Response.json({ error: { code: 500, message: "synthetic" } }, { status: 500 }),
+    new Response(new Uint8Array([255])),
+    new Response("not json"),
+    Response.json([policyBody()]),
+    Response.json(policyEtag),
+    new Response(" ".repeat(64 * 1024) + JSON.stringify(policyBody())),
+    new Response(JSON.stringify(policyBody()), { headers: { "content-length": String(1024 * 1024) } }),
+  ]) {
+    const { value } = await readAccess(() => reply);
+    assert.equal(value, undefined);
+  }
+  const { value } = await readAccess(() => {
+    throw new Error(`synthetic failure ${accessToken}`);
+  });
+  assert.equal(value, undefined);
+});
+
+test("the access reader leaks neither the token, accounts nor provider text", async () => {
+  const { value } = await readAccess(() => Response.json(policyBody()));
+  assert.equal(typeof value, "string");
+  for (const fragment of [accessToken, secretOf(desired), projectNumber, project, desired.resources.service_accounts.api, "secretAccessor"]) {
+    assert.ok(!value.includes(fragment), fragment);
+  }
+  const failed = await readAccess(() => Response.json({ error: { message: `denied ${accessToken}` } }, { status: 403 }));
+  assert.equal(failed.value, undefined);
 });

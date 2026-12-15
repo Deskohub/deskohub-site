@@ -36,6 +36,7 @@ const { exactApprovalRow } = await action("approval-record");
 const { sandbox: queueSandbox, now } = await action("queue.test-utils");
 const { observePreviewQueues, observeDrainQueues } =
   await action("queue-inventory");
+const { readPreviewDatabaseAccess } = await action("database-version");
 const { observePreviewServices } = await action("cloud-run-inventory");
 const { desiredFor, sandbox, digest, accessToken } = await action(
   "cloud-run.test-utils"
@@ -192,6 +193,30 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
       }
       // Keep synthetic provider state and build the direct policies from the
       // actual IAM members. An omitted grant must never be filled by a fixture.
+      const accessors = await resolve(
+        Object.values(resources)
+          .filter((entry) => entry.Props.kind === "secretmanager.secret")
+          .map((entry) => entry.Props),
+        simulated
+      );
+      const databaseAccess = await readPreviewDatabaseAccess({
+        desired,
+        accessToken,
+        request: async (url: string) => {
+          const members = accessors
+            .filter(
+              (grant) =>
+                grant.role === "roles/secretmanager.secretAccessor" &&
+                new URL(url).pathname === `/v1/${grant.name}:getIamPolicy`
+            )
+            .map((grant) => grant.member);
+          return Response.json({
+            etag: "database-policy",
+            bindings: [{ role: "roles/secretmanager.secretAccessor", members }],
+          });
+        },
+      });
+      expect(databaseAccess).toBe("database-policy");
       tasks.deploy(desired);
       const grants = await resolve(
         Object.values(resources)
