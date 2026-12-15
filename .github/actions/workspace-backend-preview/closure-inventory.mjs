@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { readClosedPreviewPr } from "./closed-pr.mjs";
+import { observeClosedDeployments } from "./closed-vercel.mjs";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
 import { observeIdentityResidue } from "./identity-residue.mjs";
 import { observeClosedPreviewBranch } from "./discover-neon.mjs";
@@ -17,7 +18,7 @@ import { canonicalRef, projectIdPattern } from "./target.mjs";
 
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
-  neonProjectId, workflowId, request,
+  neonProjectId, workflowId, request, vercelCredentials,
 }) => {
   const desired = canonicalDesired(input);
   if (!desired || !canonicalRef(desired.branch.head_ref) ||
@@ -73,11 +74,12 @@ const inspect = async ({
   // Only scan project metadata after the cheap closure and drain checks.
   // Never infer queue removal from the lack of pending tasks.
   const scope = { ...sandbox, desired };
-  const [run, identity, projectGrants, tags] = await Promise.all([
+  const [run, identity, projectGrants, tags, deployments] = await Promise.all([
     observeCloudRunResidue(scope),
     observeIdentityResidue(scope),
     observeProjectGrants(scope),
     observeImageTags(scope),
+    observeClosedDeployments({ desired, approval, credentials: vercelCredentials, request }),
   ]);
   const databaseAfter = await branch();
   const finalQueues = await queues();
@@ -98,10 +100,13 @@ const inspect = async ({
     projectGrants,
     // Keep tag names and digests inside the reader boundary.
     imageTags: tags.state,
+    deployments,
   };
+  if (!["present", "absent"].includes(deployments)) return { ...unknown("deployments-unverified"), residue };
   if (Object.values(residue).some((state) => state !== "present" && state !== "absent")) {
     return { ...unknown("sandbox-unverified"), residue };
   }
+  if (deployments === "present") return { ...observation, state: "wait", reason: "deployments-remain", residue };
   if (Object.values(residue).includes("present")) {
     return { ...observation, state: "wait", reason: "sandbox-resources-remain", residue };
   }
