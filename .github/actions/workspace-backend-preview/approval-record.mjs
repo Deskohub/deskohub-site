@@ -30,7 +30,7 @@ export const approvalRecordKey = `preview-approvals/v1/${repository}.json`;
 export const maxApprovalRecordBytes = 256 * 1024;
 
 const recordKeys = ["schema", "repository_id", "approvals"];
-const approvalKeys = [
+export const approvalKeys = Object.freeze([
   "repository_id",
   "pr_number",
   "head_sha",
@@ -38,7 +38,7 @@ const approvalKeys = [
   "vercel_deployment_id",
   "neon_project_id",
   "neon_branch_id",
-];
+]);
 
 /** One row: exactly the approval's keys, every value a string of this repository. */
 const isApprovalRow = (row) =>

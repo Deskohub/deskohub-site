@@ -28,7 +28,7 @@ const liveRequest = (env, requested, readPr) => revalidatePreviewRequest(
  * `stillCurrent` to repeat the authority, approval and live checks.
  */
 export async function preparePreviewBuild(options) {
-  const { workflowId, request, readApprovals, readLease, readPr } = options;
+  const { workflowId, request, readApprovals, readLease, readPr, checkReview } = options;
   const { env, requested, credentials, receipt } = structuredClone({
     env: options.env, requested: options.requested,
     credentials: options.credentials, receipt: options.receipt,
@@ -45,7 +45,7 @@ export async function preparePreviewBuild(options) {
     return { refusal: refuse("request-mismatch") };
   }
   const authority = () => verifyBuildAuthority({
-    env, desired, workflowId, githubToken: credentials?.GH_TOKEN, request, readLease,
+    env, desired, workflowId, githubToken: credentials?.GH_TOKEN, request, readLease, checkReview,
   });
   const claim = await authority();
   if (!claim) return { refusal: refuse("controller-unverified") };
