@@ -7,7 +7,7 @@
 // nothing else and writes nothing. Every other outcome is a refusal.
 import { isDeepStrictEqual } from "node:util";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
-import { digestPattern, isObject, refuse } from "./inventory-evidence.mjs";
+import { databaseEndpointPattern, digestPattern, isObject, refuse, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
 const unverified = Object.freeze(refuse("plan-unverified"));
@@ -115,15 +115,24 @@ const verifiedRollout = (plan, desired, observed) => {
   };
 };
 
-/**
- * Plans one rollout. Resolves to `{ state: "planned", action, ... }` when the
- * environment may be provisioned from an existing image or reused as it is,
- * and to `{ state: "refused", reason }` otherwise: the planner's own reason,
- * `image-required` when the head's image must be built first, or
- * `plan-unverified` when the result does not match its observation.
- * @param {{ requested: unknown, live: unknown, inventory?: { observe: (desired: unknown) => unknown } }} input
- */
-export async function planPreviewRollout(input = {}) {
+// Keep the serving pin with the same observation used to decide reuse.
+// A partial rollout can legitimately contain different versions, so only
+// require agreement when all roles would otherwise be reused.
+const servingDatabase = (desired, observed) => {
+  let pin;
+  for (const role of Object.keys(desired.resources.services)) {
+    const service = presentValue(observed.services[role]);
+    const version = service?.database_version;
+    const endpoint = service?.database_endpoint;
+    if (typeof version !== "string" || !secretVersionPattern.test(version) ||
+        typeof endpoint !== "string" || !databaseEndpointPattern.test(endpoint) ||
+        (pin && (pin.version !== version || pin.endpoint !== endpoint))) return undefined;
+    pin = { version, endpoint };
+  }
+  return pin;
+};
+
+export async function observePreviewRollout(input = {}) {
   try {
     const { requested, live, inventory } = input;
     const captured = capturingInventory(inventory);
@@ -138,8 +147,25 @@ export async function planPreviewRollout(input = {}) {
     }
     const { calls, desired, observed } = captured.capture;
     if (calls !== 1 || !isObject(observed) || !desired || !canonicalDesired(desired)) return unverified;
-    return verifiedRollout(plan, desired, observed);
+    const rollout = verifiedRollout(plan, desired, observed);
+    if (rollout.state !== "planned") return rollout;
+    if (rollout.action !== "reuse") return { state: "planned", rollout };
+    const pin = servingDatabase(desired, observed);
+    return pin ? { state: "planned", rollout, servingDatabase: pin } : refuse("database-pin-unverified");
   } catch {
     return unverified;
   }
+}
+
+/**
+ * Plans one rollout. Resolves to `{ state: "planned", action, ... }` when the
+ * environment may be provisioned from an existing image or reused as it is,
+ * and to `{ state: "refused", reason }` otherwise: the planner's own reason,
+ * `image-required` when the head's image must be built first, or
+ * `plan-unverified` when the result does not match its observation.
+ * @param {{ requested: unknown, live: unknown, inventory?: { observe: (desired: unknown) => unknown } }} input
+ */
+export async function planPreviewRollout(input = {}) {
+  const result = await observePreviewRollout(input);
+  return result.state === "planned" ? result.rollout : result;
 }

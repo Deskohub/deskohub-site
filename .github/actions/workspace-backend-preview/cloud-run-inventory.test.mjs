@@ -40,8 +40,97 @@ describe("observePreviewServices", () => {
           deployment_id: "dpl_pr17",
           database_branch_id: "br-pr-17",
           branch_tag: desired.branch.backend_branch_tag,
+          database_version: "4",
+          database_endpoint: "b".repeat(64),
         },
       });
+    }
+  });
+
+  const databaseEnv = (revision) =>
+    revision.containers[0].env.find(({ name }) => name === "DATABASE_URL");
+  const endpointEnv = (revision) =>
+    revision.containers[0].env.find(({ name }) => name === "WORKSPACE_PREVIEW_DATABASE_ENDPOINT");
+
+  test("reports each role's own database pin and endpoint fingerprint", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    const pins = { api: ["1", "c"], "tasks-worker": ["9999999999", "d"], "scheduler-worker": ["120", "e"] };
+    for (const role of roles) {
+      const { revision } = world.put(desired, role);
+      databaseEnv(revision).valueSource.secretKeyRef.version = pins[role][0];
+      endpointEnv(revision).value = pins[role][1].repeat(64);
+    }
+    const observed = await observe(world, desired);
+    for (const role of roles) {
+      assert.equal(observed[role].value.ready, true);
+      assert.equal(observed[role].value.database_version, pins[role][0]);
+      assert.equal(observed[role].value.database_endpoint, pins[role][1].repeat(64));
+    }
+    const text = JSON.stringify(observed);
+    for (const leak of ["DATABASE_URL", "WORKSPACE_PREVIEW_DATABASE_ENDPOINT", "secrets/", `${desired.environment_id}-database`, "postgres"]) {
+      assert.ok(!text.includes(leak), leak);
+    }
+  });
+
+  for (const role of roles) {
+    test(role + " refuses a database pin that is not a canonical version string", async () => {
+      const desired = desiredFor(17, sha("a"));
+      for (const version of [4, 4.0, 1e3, null, undefined, "", "0", "04", "+4", " 4", "4 ", "4.0", "1e3", "latest", "12345678901", ["4"], { value: "4" }]) {
+        const world = sandbox();
+        world.putAll(desired);
+        const { revision } = world.put(desired, role);
+        databaseEnv(revision).valueSource.secretKeyRef.version = version;
+        const observed = await observe(world, desired);
+        assert.deepEqual(observed[role], { state: "unknown", reason: "service-unscoped" }, String(version));
+        // The refusal stays with the drifted role.
+        for (const other of roles.filter((name) => name !== role)) {
+          assert.equal(observed[other].value.database_version, "4");
+        }
+      }
+    });
+  }
+
+  test("reports the database pin only from the PR's own database secret", async () => {
+    const desired = desiredFor(17, sha("a"));
+    for (const secret of [
+      `${desiredFor(18, sha("a")).environment_id}-database`,
+      `${desired.environment_id}-signing`,
+      "workspace-backend-preview-database",
+    ]) {
+      const world = sandbox();
+      world.putAll(desired);
+      databaseEnv(world.put(desired, "api").revision).valueSource.secretKeyRef.secret = secret;
+      assert.deepEqual((await observe(world, desired)).api, { state: "unknown", reason: "service-unscoped" });
+    }
+  });
+
+  test("another secret's version never stands in for the database pin", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    const { revision } = world.put(desired, "api");
+    revision.containers[0].env = revision.containers[0].env.filter(({ name }) => name !== "DATABASE_URL");
+    assert.deepEqual((await observe(world, desired)).api, { state: "unknown", reason: "service-unscoped" });
+  });
+
+  test("keeps each PR's database pin and endpoint separate", async () => {
+    const world = sandbox();
+    const first = desiredFor(17, sha("a"));
+    const second = desiredFor(18, sha("a"), "feat/other");
+    world.putAll(first);
+    world.putAll(second);
+    for (const role of roles) {
+      const { revision } = world.put(second, role);
+      databaseEnv(revision).valueSource.secretKeyRef.version = "7";
+      endpointEnv(revision).value = "f".repeat(64);
+    }
+    const [a, b] = await Promise.all([observe(world, first), observe(world, second)]);
+    for (const role of roles) {
+      assert.equal(a[role].value.database_version, "4");
+      assert.equal(a[role].value.database_endpoint, "b".repeat(64));
+      assert.equal(b[role].value.database_version, "7");
+      assert.equal(b[role].value.database_endpoint, "f".repeat(64));
     }
   });
 

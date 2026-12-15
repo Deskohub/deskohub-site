@@ -26,6 +26,8 @@ export const fail = (reason) => {
   throw new Unknown(reason);
 };
 
+export const secretVersionPattern = /^[1-9][0-9]{0,9}$/;
+export const databaseEndpointPattern = /^[0-9a-f]{64}$/;
 export const digestPattern = /^sha256:[0-9a-f]{64}$/;
 export const accessTokenPattern = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
 

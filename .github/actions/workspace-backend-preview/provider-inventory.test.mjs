@@ -1714,7 +1714,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(suite.writes, []);
   });
 
-  test("reuse a complete preview while a sibling changes, and drain before updating", async () => {
+  const concurrentPreviews = () => {
     const suite = setup();
     const services = cloudRunSandbox();
     const queues = queueSandbox();
@@ -1741,6 +1741,37 @@ describe("per-PR build ownership across sandbox reads", () => {
       return { desired, deployed, digest, controller: createPreviewBuildController(options) };
     });
     const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
+    return { suite, services, queues, runs, plans };
+  };
+
+  test("a database pin cannot change between planning and a probe, even on every role", async () => {
+    const { suite, runs, plans } = concurrentPreviews();
+    const [own, sibling] = runs;
+    const setPin = (role, version, endpoint) => {
+      const env = own.deployed[role].revision.containers[0].env;
+      env.find(item => item.name === "DATABASE_URL").valueSource.secretKeyRef.version = version;
+      env.find(item => item.name === "WORKSPACE_PREVIEW_DATABASE_ENDPOINT").value = endpoint;
+    };
+    for (const [version, endpoint] of [["5", "b".repeat(64)], ["5", "c".repeat(64)]]) {
+      const [first, second] = await plans();
+      assert.equal(first.action, "reuse");
+      assert.equal(Object.hasOwn(first, "servingDatabase"), false);
+      setPin("scheduler-worker", version, endpoint);
+      assert.deepEqual(await own.controller.planRollout(), { state: "refused", reason: "database-pin-unverified" });
+      setPin("api", version, endpoint);
+      setPin("tasks-worker", version, endpoint);
+      first.servingDatabase = { version, endpoint };
+      assert.deepEqual(await own.controller.prepareProbe(first), { state: "refused", reason: "rollout-changed" });
+      const other = await sibling.controller.prepareProbe(second);
+      assert.deepEqual(other.servingDatabase, { version: "4", endpoint: "b".repeat(64) });
+      const fresh = await own.controller.prepareProbe(await own.controller.planRollout());
+      assert.deepEqual(fresh.servingDatabase, { version, endpoint });
+    }
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("reuse a complete preview while a sibling changes, and drain before updating", async () => {
+    const { suite, services, queues, runs, plans } = concurrentPreviews();
     const initial = await plans();
     for (const [index, result] of initial.entries()) {
       assert.equal(result.action, "reuse", result.reason);
@@ -1761,6 +1792,7 @@ describe("per-PR build ownership across sandbox reads", () => {
       assert.deepEqual(duplicate, invalid);
       assert.deepEqual(prepared, {
         state: "prepared", rollout: initial[i],
+        servingDatabase: { version: "4", endpoint: "b".repeat(64) },
         approval: { ...suite.approvals[i], pr_number: String(i + 1), repository_id: String(repositoryId) },
         deploymentOrigin: "https://" + host(i + 1, desired.version.head_sha),
       });
