@@ -22,20 +22,18 @@
 // ambient credential, Docker config, proxy or PATH from this process. Any
 // doubt returns `undefined`. There is no retry. The caller removes
 // `directory` on every exit.
-import { spawn } from "node:child_process";
+import { privateEmptyDirectory, runTool, trustedTool } from "./runner-tools.mjs";
 import { lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { readBuildHandoff } from "./build-inputs.mjs";
-import { bareDigestPattern, imageArchiveDigest, maxArchiveBytes, privatelyOwned } from "./image-archive.mjs";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { candidateName, candidateDockerfile, imageTag, readBuildHandoff } from "./build-inputs.mjs";
+import { bareDigestPattern, imageArchiveDigest, maxArchiveBytes } from "./image-archive.mjs";
 import { shaPattern } from "./target.mjs";
 
 const productionTools = Object.freeze({ git: "/usr/bin/git", docker: "/usr/bin/docker" });
 const defaultTimeouts = Object.freeze({ git: 30_000, build: 45 * 60_000, save: 10 * 60_000 });
 
-const candidateName = "candidate";
 const archiveName = "image.tar";
 const toolHomeName = "tool-home";
-const imageTag = "workspace-backend-preview:artifact";
 const maxGitOutputBytes = 128;
 
 /** A canonical absolute path that is itself a real directory, not a link. */
@@ -48,54 +46,6 @@ const realDirectory = async (path) => {
 const within = (outer, inner) => {
   const path = relative(outer, inner);
   return path === "" || (!path.startsWith(`..${sep}`) && path !== ".." && !isAbsolute(path));
-};
-
-/** The caller's empty directory, private to this user and apart from the workspace. */
-const privateEmptyDirectory = async (directory, workspace, uid) => {
-  if (!(await realDirectory(directory)) || within(workspace, directory) || within(directory, workspace)) {
-    return false;
-  }
-  const stats = await lstat(directory);
-  return stats.uid === uid && (stats.mode & 0o077) === 0 && (await readdir(directory)).length === 0;
-};
-
-/**
- * A tool at a canonical absolute path: a regular executable file that only
- * its owner (this user or root) can write, in a directory likewise private.
- */
-const trustedTool = async (tool, uid) => {
-  if (typeof tool !== "string" || !isAbsolute(tool) || (await realpath(tool)) !== tool) return false;
-  const file = await lstat(tool);
-  if (!file.isFile() || !privatelyOwned(file, uid) || (file.mode & 0o111) === 0) return false;
-  const parent = await lstat(dirname(tool));
-  return parent.isDirectory() && privatelyOwned(parent, uid);
-};
-
-/** The handoff's build arguments, when they have the shape this runner builds. */
-const buildPlan = (inputs) => {
-  const args = inputs.buildx_args;
-  if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) return undefined;
-  const file = args.indexOf("--file");
-  const tag = args.indexOf("--tag");
-  if (
-    args[0] !== "buildx" ||
-    args[1] !== "build" ||
-    args.at(-1) !== candidateName ||
-    !args.includes("--load") ||
-    args.some((arg) => arg === "--push" || arg.startsWith("--output") || arg === "-o") ||
-    file === -1 ||
-    args.lastIndexOf("--file") !== file ||
-    tag === -1 ||
-    args.lastIndexOf("--tag") !== tag ||
-    args[tag + 1] !== imageTag
-  ) {
-    return undefined;
-  }
-  const parts = args[file + 1]?.split("/") ?? [];
-  if (parts[0] !== candidateName || parts.length < 2 || parts.some((part) => part === "" || part === "." || part === "..")) {
-    return undefined;
-  }
-  return { args: [...args], dockerfile: parts };
 };
 
 /** Every component from the workspace to the Dockerfile is real; the last is a regular file. */
@@ -119,46 +69,6 @@ const ownCheckout = async (workspace) => {
   const linked = await lstat(join(gitDirectory, "commondir")).then(() => true, (error) => error?.code !== "ENOENT");
   return linked ? undefined : { candidate, gitDirectory };
 };
-
-/**
- * Runs a tool once without a shell. Resolves to its stdout (at most
- * `maxOutput` bytes; 0 discards it) on a clean exit 0 in time, else undefined.
- * Stderr is always discarded: it can hold provider or build output.
- */
-const run = (tool, args, { cwd, env, timeoutMs, maxOutput = 0 }) =>
-  new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(tool, args, {
-        cwd,
-        env,
-        shell: false,
-        stdio: ["ignore", maxOutput > 0 ? "pipe" : "ignore", "ignore"],
-        timeout: timeoutMs,
-        killSignal: "SIGKILL",
-        windowsHide: true,
-      });
-    } catch {
-      resolve(undefined);
-      return;
-    }
-    const chunks = [];
-    let size = 0;
-    let overflow = false;
-    child.stdout?.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > maxOutput) {
-        overflow = true;
-        child.kill("SIGKILL");
-        return;
-      }
-      chunks.push(chunk);
-    });
-    child.on("error", () => resolve(undefined));
-    child.on("close", (code, signal) => {
-      resolve(code === 0 && signal === null && !overflow ? Buffer.concat(chunks).toString("utf8") : undefined);
-    });
-  });
 
 /** Exactly one regular, single-link, bounded `image.tar` owned by this user. */
 const soleArchive = async (directory, uid) => {
@@ -194,18 +104,16 @@ export const createIsolatedArchiveBuilder = ({ tools = productionTools, timeouts
         return undefined;
       }
       if (typeof inputs.artifact_name !== "string" || inputs.artifact_name === "") return undefined;
-      const plan = buildPlan(inputs);
       if (
-        plan === undefined ||
         !(await realDirectory(workspace)) ||
-        !(await privateEmptyDirectory(directory, workspace, uid)) ||
-        !(await trustedTool(tools.git, uid)) ||
-        !(await trustedTool(tools.docker, uid))
+        !(await privateEmptyDirectory(directory)) || within(workspace, directory) || within(directory, workspace) ||
+        !(await trustedTool(tools.git, { allowRoot: true })) ||
+        !(await trustedTool(tools.docker, { allowRoot: true }))
       ) {
         return undefined;
       }
       const checkout = await ownCheckout(workspace);
-      if (checkout === undefined || !(await normalDockerfile(workspace, plan.dockerfile))) return undefined;
+      if (checkout === undefined || !(await normalDockerfile(workspace, candidateDockerfile.split("/")))) return undefined;
 
       // Private home and Docker config: no ambient credential, context or
       // builder configuration reaches the tools.
@@ -229,19 +137,19 @@ export const createIsolatedArchiveBuilder = ({ tools = productionTools, timeouts
         timeoutMs: timeouts.git,
         maxOutput: maxGitOutputBytes,
       };
-      const head = await run(tools.git, ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"], gitOptions);
+      const head = await runTool(tools.git, ["rev-parse", "--verify", "--end-of-options", "HEAD^{commit}"], gitOptions);
       if (head !== `${inputs.checkout_sha}\n`) return undefined;
       // Docker sees the working tree, including files Git would normally ignore.
-      const status = await run(tools.git, ["status", "--porcelain=v1", "--ignored", "--untracked-files=all"], gitOptions);
+      const status = await runTool(tools.git, ["status", "--porcelain=v1", "--ignored", "--untracked-files=all"], gitOptions);
       if (status !== "") return undefined;
 
       const docker = {
         env: { ...base, DOCKER_CONFIG: dockerConfig, DOCKER_CLI_HINTS: "false", BUILDX_NO_DEFAULT_ATTESTATIONS: "1" },
       };
-      const built = await run(tools.docker, plan.args, { ...docker, cwd: workspace, timeoutMs: timeouts.build });
+      const built = await runTool(tools.docker, inputs.buildx_args, { ...docker, cwd: workspace, timeoutMs: timeouts.build });
       if (built === undefined) return undefined;
       const archive = join(directory, archiveName);
-      const saved = await run(tools.docker, ["image", "save", "--output", archive, imageTag], {
+      const saved = await runTool(tools.docker, ["image", "save", "--output", archive, imageTag], {
         ...docker,
         cwd: directory,
         timeoutMs: timeouts.save,

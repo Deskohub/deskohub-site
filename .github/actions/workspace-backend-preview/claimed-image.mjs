@@ -16,11 +16,11 @@
 // bytes crane pushes are the bytes whose digest was checked. Any doubt returns
 // `undefined`; no provider output, path or token reaches the caller. There is
 // no retry.
-import { spawn } from "node:child_process";
-import { bareDigestPattern, privatelyOwned, verifyImageArchive } from "./image-archive.mjs";
-import { lstat, mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
+import { runTool, trustedTool } from "./runner-tools.mjs";
+import { bareDigestPattern, verifyImageArchive } from "./image-archive.mjs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { previewEnvironmentImageRepository } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
@@ -55,64 +55,10 @@ const destinationFor = (desired) => {
  * A crane binary at a canonical absolute path: a regular, owner-executable
  * file this user owns, in a directory nobody else can write.
  */
-export const trustedCrane = async (crane) => {
-  if (typeof crane !== "string" || !isAbsolute(crane)) return false;
-  const uid = process.getuid?.();
-  if (uid === undefined) return false;
-  try {
-    if ((await realpath(crane)) !== crane) return false;
-    const file = await lstat(crane);
-    if (!file.isFile() || file.uid !== uid || (file.mode & 0o022) !== 0 || (file.mode & 0o100) === 0) {
-      return false;
-    }
-    const parent = await stat(dirname(crane));
-    return parent.isDirectory() && privatelyOwned(parent, uid);
-  } catch {
-    return false;
-  }
-};
+export const trustedCrane = (crane) => trustedTool(crane);
 
-/**
- * Runs crane once without a shell. Resolves to its stdout when it exits 0 with
- * at most `maxOutputBytes` of output, otherwise undefined. Stderr is discarded:
- * a provider message can hold an origin or a credential.
- */
-const runCrane = (crane, args, { env, cwd, input, timeoutMs }) =>
-  new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(crane, args, {
-        cwd,
-        env,
-        shell: false,
-        stdio: ["pipe", "pipe", "ignore"],
-        timeout: timeoutMs,
-        killSignal: "SIGKILL",
-        windowsHide: true,
-      });
-    } catch {
-      resolve(undefined);
-      return;
-    }
-    const chunks = [];
-    let size = 0;
-    let overflow = false;
-    child.stdout.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > maxOutputBytes) {
-        overflow = true;
-        child.kill("SIGKILL");
-        return;
-      }
-      chunks.push(chunk);
-    });
-    child.stdin.on("error", () => {});
-    child.stdin.end(input ?? "");
-    child.on("error", () => resolve(undefined));
-    child.on("close", (code, signal) => {
-      resolve(code === 0 && signal === null && !overflow ? Buffer.concat(chunks).toString("utf8") : undefined);
-    });
-  });
+const runCrane = (crane, args, options) =>
+  runTool(crane, args, { ...options, maxOutput: maxOutputBytes });
 
 /**
  * Pushes the claimed archive to the PR's canonical tag.

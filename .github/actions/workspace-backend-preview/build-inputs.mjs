@@ -6,6 +6,10 @@ import { previewEnvironmentLabels, previewEnvironmentResources, previewEnvironme
 import { decimalPattern } from "./build-record.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
+export const candidateName = "candidate";
+export const candidateDockerfile = `${candidateName}/apps/deskohub-workspace-api/Dockerfile`;
+export const imageTag = "workspace-backend-preview:artifact";
+
 // Call only after a fresh build checkpoint. These public values are never
 // evidence of authority. Publication checks the receipt again on trusted main.
 export function isolatedBuildInputs(desired, generation) {
@@ -28,9 +32,9 @@ function buildInputs(resources, version, generation) {
     buildx_args: [
       "buildx", "build", "--platform", "linux/amd64", "--target", "production",
       "--load", "--provenance=false", "--sbom=false",
-      "--file", "candidate/apps/deskohub-workspace-api/Dockerfile",
+      "--file", candidateDockerfile,
       ...Object.entries(labels).flatMap(([key, value]) => ["--label", `${key}=${value}`]),
-      "--tag", "workspace-backend-preview:artifact", "candidate",
+      "--tag", imageTag, candidateName,
     ],
   };
 }

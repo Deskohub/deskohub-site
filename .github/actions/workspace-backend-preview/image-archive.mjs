@@ -43,7 +43,3 @@ export const imageArchiveDigest = (archive) => hashArchive(archive);
 export const verifyImageArchive = async (archive, archiveDigest, target) =>
   typeof archiveDigest === "string" && bareDigestPattern.test(archiveDigest) &&
   (await hashArchive(archive, target)) === archiveDigest;
-
-/** Not writable by anyone but this user (or root, for system directories). */
-export const privatelyOwned = (stats, uid) =>
-  (stats.uid === uid || stats.uid === 0) && (stats.mode & 0o022) === 0;

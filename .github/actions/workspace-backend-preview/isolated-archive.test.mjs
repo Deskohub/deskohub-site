@@ -70,6 +70,7 @@ if (args[0] === "buildx") {
   if (mode === "empty") { fs.writeFileSync(out, ""); process.exit(0); }
   if (mode === "symlink") { fs.writeFileSync(path.join(dir, "real.tar"), bytes); fs.symlinkSync(path.join(dir, "real.tar"), out); fs.renameSync(path.join(dir, "real.tar"), path.join(dir, "..", "moved-${mode}.tar")); process.exit(0); }
   fs.writeFileSync(out, bytes);
+  if (mode === "oversized") fs.truncateSync(out, 512 * 1024 * 1024 + 1);
   if (mode === "extraFile") fs.writeFileSync(path.join(dir, "extra"), "x");
   if (mode === "hardlink") fs.linkSync(out, path.join(dir, "..", "hardlink-" + process.pid));
   if (mode === "directory") fs.mkdirSync(path.join(dir, "nested"));
@@ -152,6 +153,23 @@ describe("buildIsolatedArchive", () => {
       assert.deepEqual(f.calls(), []);
     });
   }
+
+  test("both Git checks receive only the fixed runner environment", async () => {
+    const f = await fixture();
+    const wrapper = join(f.base, "tools", "git");
+    const log = join(f.base, "git-keys");
+    await writeFile(wrapper, `#!${process.execPath}
+require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(Object.keys(process.env).sort()) + "\\n");
+require("node:child_process").execFileSync("/usr/bin/git", process.argv.slice(2), { stdio: "inherit" });
+`, { mode: 0o700 });
+    const build = createIsolatedArchiveBuilder({ tools: { git: wrapper, docker: f.docker } });
+    assert.equal((await build(f))?.image_tar_digest, archiveDigest);
+    const keys = [
+      "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR",
+      "GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "HOME", "LC_ALL", "PATH", "TMPDIR",
+    ];
+    assert.deepEqual(readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)), [keys, keys]);
+  });
 
   test("discards tool output of any size", async () => {
     const f = await fixture({ mode: "noisy" });
@@ -277,6 +295,7 @@ describe("buildIsolatedArchive", () => {
   refusesDocker("failSave", 2);
   refusesDocker("noArchive", 2);
   refusesDocker("empty", 2);
+  refusesDocker("oversized", 2);
   refusesDocker("symlink", 2);
   refusesDocker("hardlink", 2);
   refusesDocker("extraFile", 2);
