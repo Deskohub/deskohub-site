@@ -7,7 +7,7 @@ const accessToken = "synthetic-token";
 const list = async (request, overrides = {}) => {
   const results = [];
   for await (const item of sandboxMetadata({
-    request, accessToken, url, collection: "secrets", fields: "name", ...overrides,
+    request, accessToken, collection: "secrets", ...overrides,
   })) results.push(item);
   return results;
 };
@@ -15,12 +15,18 @@ const list = async (request, overrides = {}) => {
 test("only fixed sandbox collections and metadata fields can be requested", async () => {
   let calls = 0;
   for (const change of [
-    { url: url.replace("sandbox", "production") }, { url: url + "/name/versions/latest:access" },
-    { url: url + "?fields=*" }, { url: "https://example.invalid/" }, { collection: "accounts" },
-    { collection: "__proto__" }, { fields: "*" }, { fields: "name),payload(data" },
-    { fields: "name,versions" }, { accessToken: "bad token" }, { request: undefined },
+    { collection: "versions" }, { collection: "__proto__" }, { collection: ["accounts"] },
+    { collection: "secrets(name),payload(data)" }, { accessToken: "bad token" }, { request: undefined },
   ]) await assert.rejects(list(() => { calls++; }, change));
   assert.equal(calls, 0);
+  const reads = [];
+  await list((input) => {
+    reads.push(new URL(input));
+    return Response.json({});
+  }, { url: "https://example.invalid/", fields: "*" });
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0].origin + reads[0].pathname, url);
+  assert.equal(reads[0].searchParams.get("fields"), "secrets(name),nextPageToken");
 });
 
 test("uses opaque pagination tokens only as data on the same endpoint", async () => {

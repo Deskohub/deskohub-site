@@ -15,32 +15,13 @@
 // formed, in the sandbox, unique, and none has the prefix; `present` when at
 // least one does; `unknown` on any doubt. No identifier, provider message or
 // count ever leaves this module.
-import { isObject, isString } from "./inventory-evidence.mjs";
+import { fail, isString } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 import {
   previewSandboxProject as project,
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-
-/** The fixed list endpoints, without a query; the helper adds paging. */
-export const identityResidueLists = Object.freeze({
-  accounts: Object.freeze({
-    url: `https://iam.googleapis.com/v1/projects/${project}/serviceAccounts`,
-    collection: "accounts",
-    fields: "name,email,projectId",
-  }),
-  secrets: Object.freeze({
-    url: `https://secretmanager.googleapis.com/v1/projects/${project}/secrets`,
-    collection: "secrets",
-    fields: "name",
-  }),
-});
-
-class Doubt extends Error {}
-const doubt = () => {
-  throw new Doubt();
-};
 
 // An account ID is 6–30 characters; the domain is any listed account's own.
 const accountEmailPattern = /^([a-z0-9][a-z0-9-]{4,62}[a-z0-9])@([a-z0-9][a-z0-9.-]*[a-z0-9])$/;
@@ -49,10 +30,10 @@ const secretNamePattern = /^projects\/([a-z0-9-]+)\/secrets\/([A-Za-z0-9_-]{1,25
 
 /** The account ID when the item is a well-formed sandbox-listed account. */
 const accountIdOf = (item) => {
-  if (!isString(item.email) || item.projectId !== project) return doubt();
-  if (item.name !== `projects/${project}/serviceAccounts/${item.email}`) return doubt();
+  if (!isString(item.email) || item.projectId !== project) return fail("identity-malformed");
+  if (item.name !== `projects/${project}/serviceAccounts/${item.email}`) return fail("identity-malformed");
   const match = accountEmailPattern.exec(item.email);
-  if (!match) return doubt();
+  if (!match) return fail("identity-malformed");
   // Google-managed default accounts live in another domain; they are never
   // a preview's own, but they are still unique items of this listing.
   return { key: item.email, id: match[2] === sandboxDomain ? match[1] : undefined };
@@ -60,16 +41,15 @@ const accountIdOf = (item) => {
 
 const secretIdOf = (item) => {
   const match = isString(item.name) ? secretNamePattern.exec(item.name) : null;
-  if (!match || (match[1] !== project && match[1] !== projectNumber)) return doubt();
+  if (!match || (match[1] !== project && match[1] !== projectNumber)) return fail("identity-malformed");
   return { key: match[2], id: match[2] };
 };
 
-const residueOf = async ({ list, identify, prefix, accessToken, request }) => {
+const residueOf = async ({ collection, identify, prefix, accessToken, request }) => {
   try {
     const seen = new Set();
     let found = false;
-    for await (const item of sandboxMetadata({ request, accessToken, ...list })) {
-      if (!isObject(item)) return "unknown";
+    for await (const item of sandboxMetadata({ request, accessToken, collection })) {
       const { key, id } = identify(item);
       if (seen.has(key)) return "unknown";
       seen.add(key);
@@ -104,8 +84,8 @@ export const observeIdentityResidue = async ({ desired, accessToken, request }) 
     return { accounts: "unknown", secrets: "unknown" };
   }
   const [accounts, secrets] = await Promise.all([
-    residueOf({ list: identityResidueLists.accounts, identify: accountIdOf, prefix, accessToken, request }),
-    residueOf({ list: identityResidueLists.secrets, identify: secretIdOf, prefix, accessToken, request }),
+    residueOf({ collection: "accounts", identify: accountIdOf, prefix, accessToken, request }),
+    residueOf({ collection: "secrets", identify: secretIdOf, prefix, accessToken, request }),
   ]);
   return { accounts, secrets };
 };

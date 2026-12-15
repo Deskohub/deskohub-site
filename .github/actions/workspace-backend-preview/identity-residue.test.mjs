@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { identityResidueLists, observeIdentityResidue } from "./identity-residue.mjs";
+import { observeIdentityResidue } from "./identity-residue.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -37,8 +37,12 @@ const unrelatedAccounts = [
 const unrelatedSecrets = [secret("workspace-pilot-database"), secret("workspace-nightly-signing", project)];
 
 const lists = {
-  [identityResidueLists.accounts.url]: identityResidueLists.accounts,
-  [identityResidueLists.secrets.url]: identityResidueLists.secrets,
+  [`https://iam.googleapis.com/v1/projects/${project}/serviceAccounts`]: {
+    collection: "accounts", fields: "name,email,projectId",
+  },
+  [`https://secretmanager.googleapis.com/v1/projects/${project}/secrets`]: {
+    collection: "secrets", fields: "name",
+  },
 };
 
 /**
@@ -88,21 +92,6 @@ describe("observeIdentityResidue", () => {
       assert.ok(lists[`${url.origin}${url.pathname}`]);
       assert.doesNotMatch(url.pathname, /versions|:access|getIamPolicy|keys/);
     }
-  });
-
-  test("states the exact list endpoints and minimal fields", () => {
-    assert.deepEqual(identityResidueLists, {
-      accounts: {
-        url: `https://iam.googleapis.com/v1/projects/${project}/serviceAccounts`,
-        collection: "accounts",
-        fields: "name,email,projectId",
-      },
-      secrets: {
-        url: `https://secretmanager.googleapis.com/v1/projects/${project}/secrets`,
-        collection: "secrets",
-        fields: "name",
-      },
-    });
   });
 
   test("finds the PR's canonical residue on any page", async () => {

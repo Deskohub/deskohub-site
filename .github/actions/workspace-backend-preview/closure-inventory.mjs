@@ -79,10 +79,11 @@ const inspect = async ({
   const finalQueues = await queues();
   if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
   if (!isDeepStrictEqual(closed, await closure())) return unknown("closure-changed");
-  if (databaseAfter !== database) return unknown("database-changed");
-  if (previewQueueTopics.some((topic) => finalQueues[topic]?.value?.pending === true)) {
+  // An unreadable second sample cannot clear the earlier evidence of absence.
+  if (databaseAfter !== "present" && previewQueueTopics.some((topic) => finalQueues[topic]?.value?.pending === true)) {
     return { state: "alert", reason: "database-retired-with-work" };
   }
+  if (databaseAfter !== database) return unknown("database-changed");
   if (!isDeepStrictEqual(last, finalQueues)) return unknown("queues-changed");
   if (!isDeepStrictEqual(before, await build())) return unknown("build-changed");
 

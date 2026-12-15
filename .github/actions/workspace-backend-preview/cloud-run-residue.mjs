@@ -31,11 +31,6 @@ import { canonicalDesired } from "./inventory-scope.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 
 const region = "europe-west1";
-const location = `projects/${previewSandboxProject}/locations/${region}`;
-const servicesUrl = `https://run.googleapis.com/v2/${location}/services`;
-const revisionsUrl = `https://run.googleapis.com/v2/${location}/services/-/revisions`;
-const fields = "name,labels";
-
 // Cloud Run resource IDs: lowercase DNS labels of at most 63 characters.
 const resourceId = "[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const scope = `projects/(?:${previewSandboxProject}|${previewSandboxProjectNumber})/locations/${region}`;
@@ -80,11 +75,11 @@ const idsOf = {
   },
 };
 
-const observeCollection = async ({ collection, url, desired, accessToken, request }) => {
+const observeCollection = async ({ collection, desired, accessToken, request }) => {
   try {
     const seen = new Set();
     let state = "absent";
-    for await (const item of sandboxMetadata({ request, accessToken, url, collection, fields })) {
+    for await (const item of sandboxMetadata({ request, accessToken, collection })) {
       if (!isObject(item)) return "unknown";
       const ids = idsOf[collection](item.name);
       // A project number and ID spell the same resource: compare by IDs.
@@ -125,8 +120,8 @@ export const observeCloudRunResidue = async ({ desired, accessToken, request }) 
   }
   const read = { desired: canonical, accessToken, request };
   const [services, revisions] = await Promise.all([
-    observeCollection({ ...read, collection: "services", url: servicesUrl }),
-    observeCollection({ ...read, collection: "revisions", url: revisionsUrl }),
+    observeCollection({ ...read, collection: "services" }),
+    observeCollection({ ...read, collection: "revisions" }),
   ]);
   return { services, revisions };
 };

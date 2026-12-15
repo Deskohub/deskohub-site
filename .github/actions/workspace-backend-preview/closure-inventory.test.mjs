@@ -254,3 +254,19 @@ test("a remaining revision blocks a clean scan independently of its service", as
   metadata.revisions.length = 0;
   assert.equal((await observe(pr)).state, "observed");
 });
+
+for (const restored of [false, true]) {
+  test("work arrives after confirmed absence and Neon " + (restored ? "returns" : "becomes unreadable"), async () => {
+    const { world, branches, add, observe } = fixture();
+    const pr = add(17);
+    branches.clear();
+    world.duringScan = () => {
+      world.tasks.set(pr.queue, { nextPageToken: "work" });
+      if (restored) branches.set(pr.branch.id, pr.branch);
+      else world.duringNeon = () => { throw new Error("unavailable"); };
+    };
+    assert.deepEqual(await observe(pr), restored
+      ? { state: "unknown", reason: "database-changed" }
+      : { state: "alert", reason: "database-retired-with-work" });
+  });
+}
