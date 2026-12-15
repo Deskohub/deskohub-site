@@ -49,9 +49,9 @@ const inspect = async ({
   if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
   if (!isDeepStrictEqual(closed, await closure())) return unknown("closure-changed");
 
-  const pending = previewQueueTopics.some((topic) =>
-    [first, last].some((sample) => sample[topic]?.value?.pending === true)
-  );
+  // Earlier work may already have drained by the time Neon retired the
+  // branch. A before-only observation falls through to queues-changed.
+  const pending = previewQueueTopics.some((topic) => last[topic]?.value?.pending === true);
   if (pending && database === "absent") return { state: "alert", reason: "database-retired-with-work" };
   if (database !== "present" && database !== "absent") return unknown("database-unverified");
   if (!before || !after) return unknown("build-unverified");

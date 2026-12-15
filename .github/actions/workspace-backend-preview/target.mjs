@@ -107,7 +107,7 @@ export function canonicalRef(ref) {
   );
 }
 
-function fromRepository(repo) {
+export function fromRepository(repo) {
   return repo?.id === repositoryId && repo.owner?.id === ownerId;
 }
 

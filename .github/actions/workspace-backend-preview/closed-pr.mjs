@@ -20,49 +20,17 @@
 // exist. The caller injects `request`; there is no live default. Every read is
 // a bodiless GET against one of the two fixed URLs, refuses redirects and
 // bounds its body. No token, URL or response value leaves this module.
-import { accessTokenPattern, fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
+import { readGitHubEvidence } from "./github-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { canonicalRef, ownerId, repositoryId, shaPattern } from "./target.mjs";
+import { canonicalRef, fromRepository, repositoryId, shaPattern } from "./target.mjs";
 
-const repositoryApi = "https://api.github.com/repos/Deskohub/deskohub-site";
 const ownerLogin = "Deskohub";
-const maxBodyBytes = 1024 * 1024;
-const requestTimeoutMs = 15_000;
 const timestampPattern = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/;
 
 const validTimestamp = (value) =>
   typeof value === "string" && timestampPattern.test(value) && Number.isFinite(Date.parse(value)) &&
   new Date(value).toISOString() === value.replace("Z", ".000Z");
-
-const internal = (repo) =>
-  isObject(repo) && repo.id === repositoryId && isObject(repo.owner) && repo.owner.id === ownerId;
-
-/** One guarded GET: the body as JSON and whether GitHub supplies pagination links. */
-const read = async (request, githubToken, url) => {
-  let response;
-  try {
-    response = await request(url, {
-      method: "GET",
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${githubToken}`,
-        "User-Agent": "Deskohub-Workspace-Preview-Cleanup",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      redirect: "error",
-      signal: AbortSignal.timeout(requestTimeoutMs),
-    });
-  } catch {
-    return fail("request");
-  }
-  if (!(response instanceof Response) || response.redirected || response.status !== 200) {
-    await response?.body?.cancel?.().catch(() => {});
-    return fail("status");
-  }
-  const paginated = response.headers.has("link");
-  const body = parseJson(await readBounded(response, maxBodyBytes, "body"), "body");
-  return { body, paginated };
-};
 
 /** The closure the PR proves for the desired environment, or undefined. */
 const closure = (pr, number, headRef, headSha) => {
@@ -75,11 +43,11 @@ const closure = (pr, number, headRef, headSha) => {
     (pr.merged ? !validTimestamp(pr.merged_at) : pr.merged_at !== null) ||
     !isObject(pr.base) ||
     pr.base.ref !== "main" ||
-    !internal(pr.base.repo) ||
+    !fromRepository(pr.base.repo) ||
     !isObject(pr.head) ||
     pr.head.ref !== headRef ||
     pr.head.sha !== headSha ||
-    !internal(pr.head.repo)
+    !fromRepository(pr.head.repo)
   ) {
     return undefined;
   }
@@ -102,19 +70,19 @@ export async function readClosedPreviewPr({ desired, githubToken, request } = {}
     const headSha = canonical.version.head_sha;
     if (!Number.isSafeInteger(number) || !shaPattern.test(headSha) || !canonicalRef(headRef)) return undefined;
 
-    const prUrl = `${repositoryApi}/pulls/${number}`;
+    const prUrl = `pulls/${number}`;
     const openQuery = new URLSearchParams({ state: "open", head: `${ownerLogin}:${headRef}`, per_page: "1" });
-    const openUrl = `${repositoryApi}/pulls?${openQuery}`;
+    const openUrl = `pulls?${openQuery}`;
 
-    const first = await read(request, githubToken, prUrl);
+    const first = await readGitHubEvidence(request, githubToken, prUrl);
     const closed = closure(first.body, number, headRef, headSha);
     if (!closed) return undefined;
 
-    const open = await read(request, githubToken, openUrl);
+    const open = await readGitHubEvidence(request, githubToken, openUrl);
     if (!Array.isArray(open.body) || open.body.length !== 0 || open.paginated) return undefined;
 
     // Read after the open list: a reopen or new push since shows here.
-    const again = closure((await read(request, githubToken, prUrl)).body, number, headRef, headSha);
+    const again = closure((await readGitHubEvidence(request, githubToken, prUrl)).body, number, headRef, headSha);
     if (!again || again.closed_at !== closed.closed_at || again.merged !== closed.merged) return undefined;
     return closed;
   } catch {

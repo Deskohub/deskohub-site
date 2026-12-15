@@ -366,7 +366,7 @@ describe("observeClosedPreviewBranch", () => {
       JSON.stringify({ message: "branch not found", code: "PROJECT_NOT_FOUND" }),
       JSON.stringify({ code: 404, message: "branch not found" }),
       JSON.stringify(["not found"]),
-      JSON.stringify({ message: "not found", branch: exact }),
+      JSON.stringify({ message: "branch not found", code: "", branch: exact }),
     ];
     for (const body of bodies) {
       const fake = project([concurrent], {}, {

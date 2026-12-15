@@ -155,3 +155,20 @@ test("unconfigured closure never reads providers", async () => {
   }
   assert.deepEqual(calls, []);
 });
+
+test("work seen only before branch absence needs another check", async () => {
+  const { world, branches, add, observe } = fixture();
+  const pr = add(17);
+  world.tasks.set(pr.queue, { nextPageToken: "work" });
+  branches.delete(pr.branch.id);
+  world.duringNeon = () => world.tasks.clear();
+  assert.deepEqual(await observe(pr), { state: "unknown", reason: "queues-changed" });
+});
+
+test("work first seen after branch absence raises an alert", async () => {
+  const { world, branches, add, observe } = fixture();
+  const pr = add(17);
+  branches.delete(pr.branch.id);
+  world.duringNeon = () => world.tasks.set(pr.queue, { nextPageToken: "work" });
+  assert.deepEqual(await observe(pr), { state: "alert", reason: "database-retired-with-work" });
+});
