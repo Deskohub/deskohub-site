@@ -3,11 +3,13 @@
 import { isDeepStrictEqual } from "node:util";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import { describePreviewRequest, revalidatePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
+import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { verifyBuildAuthority } from "./build-authority.mjs";
+import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { digestPattern } from "./inventory-evidence.mjs";
+import { digestPattern, isObject, unknown } from "./inventory-evidence.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
 
 const refuse = (reason) => ({ state: "refused", reason });
@@ -18,11 +20,15 @@ const liveRequest = (env, requested, readPr) => revalidatePreviewRequest(
   env, requested, (context) => describePreviewRequest(readPr(context.PR_NUMBER), context)
 );
 
-async function transition(operation, options) {
-  const {
-    workflowId, request, readApprovals, readLease, readPr, sandboxAccessToken,
-    publishedDigest,
-  } = options;
+/**
+ * The checks every controller operation shares: the request names the
+ * canonical environment, this run holds the authority and the branch lease,
+ * the live PR still asks for this head and ref, and one current approval
+ * binds them. Resolves to `{ refusal }` or to the verified context, with
+ * `stillCurrent` to repeat the authority, approval and live checks.
+ */
+async function prepare(options) {
+  const { workflowId, request, readApprovals, readLease, readPr } = options;
   const { env, requested, credentials, receipt } = structuredClone({
     env: options.env, requested: options.requested,
     credentials: options.credentials, receipt: options.receipt,
@@ -30,30 +36,54 @@ async function transition(operation, options) {
   const desired = canonicalDesired(requested?.environment);
   if (!desired || typeof request !== "function" || typeof readPr !== "function" ||
       typeof readApprovals !== "function" || typeof readLease !== "function") {
-    return refuse("controller-unconfigured");
+    return { refusal: refuse("controller-unconfigured") };
   }
   if (String(requested.repository_id) !== desired.resources.repository_id ||
       String(requested.pr_number) !== desired.resources.pr_number ||
       requested.head_sha !== desired.version.head_sha ||
       requested.head_ref !== desired.branch.head_ref) {
-    return refuse("request-mismatch");
+    return { refusal: refuse("request-mismatch") };
   }
   const authority = () => verifyBuildAuthority({
-    env, desired, workflowId, githubToken: credentials.GH_TOKEN, request, readLease,
+    env, desired, workflowId, githubToken: credentials?.GH_TOKEN, request, readLease,
   });
   const claim = await authority();
-  if (!claim) return refuse("controller-unverified");
+  if (!claim) return { refusal: refuse("controller-unverified") };
 
   const live = () => liveRequest(env, requested, readPr);
   const initial = live();
   if (!initial.ok || initial.request.head_sha !== desired.version.head_sha ||
       initial.request.head_ref !== desired.branch.head_ref ||
       String(initial.request.pr_number) !== desired.resources.pr_number) {
-    return refuse("request-stale");
+    return { refusal: refuse("request-stale") };
   }
   const approvals = structuredClone(await readApprovals());
   const approval = currentBuildApproval(approvals, desired);
-  if (!approval) return refuse("approval-unverified");
+  if (!approval) return { refusal: refuse("approval-unverified") };
+
+  const stillCurrent = async () => {
+    const current = currentBuildApproval(await readApprovals(), desired);
+    if (!isDeepStrictEqual(approval, current) || !isDeepStrictEqual(claim, await authority())) {
+      return false;
+    }
+    return isDeepStrictEqual(initial, live());
+  };
+  return { env, requested, credentials, receipt, desired, claim, initial, approvals, approval, stillCurrent };
+}
+
+/** The receipt this run's claim produced, bound to the current approval. */
+const ownsReceipt = (receipt, claim, approval) =>
+  isObject(receipt) &&
+  isDeepStrictEqual(receipt.claim, claim) &&
+  isDeepStrictEqual(receipt.approval, approval) &&
+  typeof receipt.generation === "string" &&
+  decimalPattern.test(receipt.generation);
+
+async function transition(operation, options) {
+  const { workflowId, request, sandboxAccessToken, publishedDigest } = options;
+  const context = await prepare(options);
+  if (context.refusal) return context.refusal;
+  const { requested, credentials, receipt, desired, claim, initial, approvals, approval } = context;
 
   let generation;
   if (operation === "claim") {
@@ -70,8 +100,7 @@ async function transition(operation, options) {
   } else {
     // A receipt travels only between trusted jobs of this attempt. Even a
     // valid receipt cannot release a newer generation or an unpublished tag.
-    if (!isDeepStrictEqual(receipt?.claim, claim) ||
-        !isDeepStrictEqual(receipt?.approval, approval) ||
+    if (!ownsReceipt(receipt, claim, approval) ||
         typeof publishedDigest !== "string" || !digestPattern.test(publishedDigest)) {
       return refuse("release-unverified");
     }
@@ -84,13 +113,7 @@ async function transition(operation, options) {
 
   const result = await transitionBuildRecord({
     operation, desired, accessToken: sandboxAccessToken, workflowId, request, claim, generation,
-    authorize: async () => {
-      const current = currentBuildApproval(await readApprovals(), desired);
-      if (!isDeepStrictEqual(approval, current) || !isDeepStrictEqual(claim, await authority())) {
-        return false;
-      }
-      return isDeepStrictEqual(initial, live());
-    },
+    authorize: context.stillCurrent,
   });
   if (result.state === "claimed") {
     return { state: "claimed", receipt: { claim, generation: result.generation, approval } };
@@ -98,8 +121,82 @@ async function transition(operation, options) {
   return result;
 }
 
+/**
+ * Shows the planner this run's own build as the only writer's slot, so the
+ * plan reads as it did when the claim was taken. Any other build evidence,
+ * including an idle record, another head or another generation, becomes
+ * unknown and blocks the plan. The planner contract is unchanged.
+ */
+const asOwnSlot = (observed, claim, generation) => {
+  if (!isObject(observed) || !isObject(observed.builds) || observed.builds.state !== "present") {
+    return observed;
+  }
+  const own = [{ environment_id: claim.environment_id, head_sha: claim.head_sha }];
+  const { value } = observed.builds;
+  const builds = isObject(value) && value.generation === generation &&
+    isDeepStrictEqual(value.in_flight, own)
+    ? { state: "present", value: { generation, in_flight: [] } }
+    : unknown("build-not-owned");
+  return { ...observed, builds };
+};
+
+async function verify(options) {
+  const { phase, workflowId, request, sandboxAccessToken } = options;
+  if (phase !== "build" && phase !== "publish") return refuse("controller-unconfigured");
+  const context = await prepare(options);
+  if (context.refusal) return context.refusal;
+  const { requested, credentials, receipt, desired, claim, initial, approvals, approval } = context;
+  if (!ownsReceipt(receipt, claim, approval)) return refuse("receipt-unverified");
+
+  const expected = { generation: receipt.generation, claim };
+  const owned = async () => isDeepStrictEqual(
+    await readBuildRecord({ desired, accessToken: sandboxAccessToken, workflowId, request }),
+    expected
+  );
+  if (!(await owned())) return refuse("ownership-unverified");
+
+  // A fresh plan from fresh provider reads. Only this run's slot is masked.
+  const inventory = previewProviderInventory({
+    approvals, credentials, sandboxAccessToken, buildWorkflowId: workflowId, request,
+  });
+  const plan = await planPreviewEnvironment({
+    requested,
+    live: initial,
+    inventory: {
+      observe: async (target) => asOwnSlot(await inventory.observe(target), claim, receipt.generation),
+    },
+  });
+  if (plan.action !== "provision") return refuse(plan.reason);
+  if (!plan.build_image || plan.build_generation !== receipt.generation ||
+      plan.environment_id !== claim.environment_id ||
+      plan.deployment_id !== approval.vercel_deployment_id ||
+      plan.database_branch_id !== approval.neon_branch_id) {
+    return refuse("evidence-unverified");
+  }
+
+  if (!(await owned())) return refuse("ownership-changed");
+  if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
+  return phase === "build"
+    ? { state: "verified", phase, inputs: isolatedBuildInputs(desired, receipt.generation) }
+    : { state: "verified", phase };
+}
+
 export const claimPreviewBuild = (options) =>
   transition("claim", options).catch(() => refuse("controller-unverified"));
 
 export const releasePreviewBuild = (options) =>
   transition("release", options).catch(() => refuse("controller-unverified"));
+
+/**
+ * Proves, without writing, that this run still owns the build it claimed:
+ * call it with the claim's options, its `receipt` and `phase` (`build`
+ * before the build starts, `publish` before the image is pushed). It checks
+ * the run's authority and lease, the live PR, demand and approval, the exact
+ * claim and generation in the build record before and after a fresh provider
+ * read, the approved Vercel deployment and Neon branch, and that the image is
+ * still absent with no other unknown, unsafe or pending evidence. Resolves to
+ * a verified phase (with isolated inputs only for build) or a refusal. It never runs
+ * anything, and says nothing about what the build produced.
+ */
+export const verifyPreviewBuildCheckpoint = (options) =>
+  verify(options ?? {}).catch(() => refuse("controller-unverified"));

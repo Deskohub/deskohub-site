@@ -1,4 +1,5 @@
-import { claimPreviewBuild, releasePreviewBuild } from "./build-controller.mjs";
+import { isolatedBuildInputs } from "./build-inputs.mjs";
+import { claimPreviewBuild, releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { digestOf, image, labelsFor, registry } from "./registry.test-utils.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
@@ -8,7 +9,7 @@ import {
   describePreviewRequest,
   revalidatePreviewRequest,
 } from "../workspace-e2e-flows/preview-request.mjs";
-import { previewProviderInventory } from "./provider-inventory.mjs";
+import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
 
 // A synthetic GitHub, Vercel and Neon. Every value is a stub; nothing here
 // reaches a real provider.
@@ -1124,5 +1125,228 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.equal(writes.length, 0);
     pr.labels = [{ name: "workspace-preview" }];
     assert.equal((await claimPreviewBuild(controller(candidate))).state, "claimed");
+  });
+
+  const phases = ["build", "publish"];
+  const checkpoint = async (options, phase) => {
+    const result = await verifyPreviewBuildCheckpoint({ ...options, phase });
+    assertNothingSensitive(result);
+    if (result.state === "refused") assert.equal("inputs" in result, false);
+    return result;
+  };
+  const claimed = async (controller, candidate) => {
+    const result = await claimPreviewBuild(controller(candidate));
+    assert.equal(result.state, "claimed");
+    return result.receipt;
+  };
+
+  for (const phase of phases) {
+    test("a " + phase + " checkpoint verifies the run's own claim without writing", async () => {
+      const { add, controller, writes } = setup();
+      const candidate = add(1, sha("a"), null);
+      const receipt = await claimed(controller, candidate);
+      const before = structuredClone(candidate.entry);
+      const count = writes.length;
+      const result = await checkpoint({ ...controller(candidate), receipt }, phase);
+      assert.deepEqual(result, phase === "build"
+        ? { state: "verified", phase, inputs: isolatedBuildInputs(candidate.requested.environment, receipt.generation) }
+        : { state: "verified", phase });
+      assert.equal(writes.length, count);
+      assert.deepEqual(candidate.entry, before);
+      // Verification is repeatable and never consumes the claim.
+      assert.deepEqual(await checkpoint({ ...controller(candidate), receipt }, phase), result);
+    });
+  }
+
+  test("a checkpoint names exactly one known phase", async () => {
+    const { add, controller } = setup();
+    const candidate = add(1, sha("a"), null);
+    const receipt = await claimed(controller, candidate);
+    for (const phase of [undefined, "release", "Build", ["build"]]) {
+      assert.deepEqual(await checkpoint({ ...controller(candidate), receipt }, phase),
+        { state: "refused", reason: "controller-unconfigured" });
+    }
+    assert.deepEqual(await verifyPreviewBuildCheckpoint(), { state: "refused", reason: "controller-unconfigured" });
+  });
+
+  test("a checkpoint refuses without every controller dependency, before any read", async () => {
+    const { add, controller } = setup();
+    const candidate = add(1, sha("a"), null);
+    const receipt = await claimed(controller, candidate);
+    for (const missing of ["request", "readPr", "readApprovals", "readLease", "requested"]) {
+      const options = { ...controller(candidate), receipt, [missing]: undefined };
+      let reads = 0;
+      if (missing !== "request") options.request = async () => { reads++; return missingResources(new URL("https://x.invalid")); };
+      const result = await checkpoint(options, "build");
+      assert.deepEqual(result, { state: "refused", reason: "controller-unconfigured" }, missing);
+      assert.equal(reads, 0, missing);
+    }
+    for (const missing of ["credentials", "env", "workflowId"]) {
+      const result = await checkpoint({ ...controller(candidate), receipt, [missing]: undefined }, "build");
+      assert.deepEqual(result, { state: "refused", reason: "controller-unverified" }, missing);
+    }
+    for (const sandboxAccessToken of [undefined, "", " "]) {
+      const result = await checkpoint({ ...controller(candidate), receipt, sandboxAccessToken }, "publish");
+      assert.deepEqual(result, { state: "refused", reason: "ownership-unverified" });
+    }
+  });
+
+  test("a checkpoint needs this run's unchanged receipt and its live claim", async () => {
+    const { add, controller, publish } = setup();
+    const candidate = add(1, sha("a"), null);
+    const options = controller(candidate);
+    assert.deepEqual(await checkpoint({ ...options, receipt: undefined }, "build"),
+      { state: "refused", reason: "receipt-unverified" });
+    const receipt = await claimed(controller, candidate);
+    const tamper = [
+      (r) => { delete r.generation; },
+      (r) => { r.generation = String(Number(r.generation) + 1); },
+      (r) => { r.generation = Number(r.generation); },
+      (r) => { r.claim.run_id = "999"; },
+      (r) => { r.claim.head_sha = sha("b"); },
+      (r) => { r.approval.vercel_deployment_id = "dpl_other"; },
+    ];
+    for (const [index, change] of tamper.entries()) {
+      const forged = structuredClone(receipt);
+      change(forged);
+      const result = await checkpoint({ ...options, receipt: forged }, "build");
+      assert.equal(result.state, "refused", String(index));
+      assert.ok(["receipt-unverified", "ownership-unverified"].includes(result.reason), result.reason);
+    }
+    // Once released, the old receipt proves nothing.
+    const released = await releasePreviewBuild({ ...options, receipt, publishedDigest: publish(candidate) });
+    assert.equal(released.state, "released");
+    assert.deepEqual(await checkpoint({ ...options, receipt }, "build"),
+      { state: "refused", reason: "ownership-unverified" });
+  });
+
+  test("a checkpoint refuses once the image exists, even before release", async () => {
+    const { add, controller, publish, writes } = setup();
+    const candidate = add(1, sha("a"), null);
+    const receipt = await claimed(controller, candidate);
+    publish(candidate);
+    const count = writes.length;
+    for (const phase of phases) {
+      assert.deepEqual(await checkpoint({ ...controller(candidate), receipt }, phase),
+        { state: "refused", reason: "evidence-unverified" });
+    }
+    assert.equal(writes.length, count);
+    assert.notEqual(candidate.entry.record.owner, null);
+  });
+
+  test("a checkpoint reverifies the approved deployment and database", async () => {
+    for (const change of ["vercel", "neon", "neon-endpoint"]) {
+      const { add, controller, world } = setup();
+      const candidate = add(1, sha("a"), null);
+      const receipt = await claimed(controller, candidate);
+      if (change === "vercel") world.deployments.get(receipt.approval.vercel_deployment_id).readyState = "ERROR";
+      if (change === "neon") world.branches.delete(receipt.approval.neon_branch_id);
+      if (change === "neon-endpoint") world.endpoints.set(receipt.approval.neon_branch_id, []);
+      const result = await checkpoint({ ...controller(candidate), receipt }, "build");
+      assert.deepEqual(result, { state: "refused", reason: "evidence-unknown" }, change);
+    }
+  });
+
+  for (const change of ["head", "demand", "approval", "lease", "rerun", "closed", "generation", "owner", "foreign owner", "terminal", "image"]) {
+    for (const phase of phases) {
+      test("a " + phase + " checkpoint refuses a change to " + change + " during provider reads", async () => {
+        const { add, world, controller, writes, approvals, publish } = setup();
+        const candidate = add(1, sha("a"), null);
+        const receipt = await claimed(controller, candidate);
+        const pr = world.prs.get(1);
+        let changed = false;
+        const options = { ...controller(candidate, () => {
+          if (changed) return;
+          changed = true;
+          if (change === "head") pr.head.sha = sha("b");
+          if (change === "demand") pr.body = "## E2E flows\n- none\n";
+          if (change === "approval") approvals[0].neon_branch_id = "br-replaced";
+          if (change === "rerun") candidate.run.run_attempt++;
+          if (change === "closed") pr.state = "closed";
+          if (change === "generation") candidate.entry.generation = String(Number(candidate.entry.generation) + 1);
+          if (change === "owner") candidate.entry.record.owner = null;
+          if (change === "foreign owner") candidate.entry.record.owner.run_id = "777";
+          if (change === "terminal") Object.assign(candidate.run, { status: "completed", conclusion: "success" });
+          if (change === "image") publish(candidate);
+        }), receipt };
+        if (change === "lease") {
+          const read = options.readLease;
+          options.readLease = () => changed ? undefined : read();
+        }
+        const count = writes.length;
+        const result = await checkpoint(options, phase);
+        assert.equal(changed, true);
+        // Live, approval and authority drift shows after the reads; record and
+        // attempt drift shows in the inventory's own bracket; a pushed image
+        // is no longer the confirmed absence the claim was taken on.
+        const expected = change === "image" ? "evidence-unverified"
+          : ["generation", "owner", "foreign owner", "rerun", "terminal"].includes(change)
+            ? "evidence-unknown" : "checkpoint-stale";
+        assert.deepEqual(result, { state: "refused", reason: expected });
+        assert.equal(writes.length, count);
+      });
+    }
+  }
+
+  test("a change between the reads and the final check refuses as lost ownership", async () => {
+    const { add, controller } = setup();
+    const candidate = add(1, sha("a"), null);
+    const receipt = await claimed(controller, candidate);
+    const options = { ...controller(candidate), receipt };
+    const request = options.request;
+    let registryReads = 0;
+    options.request = async (input, init) => {
+      const url = new URL(input);
+      // The inventory's second record read is the last before the controller's own.
+      if (url.host === "storage.googleapis.com" && url.searchParams.get("alt") === "media" && ++registryReads === 3) {
+        const response = await request(input, init);
+        candidate.entry.generation = String(Number(candidate.entry.generation) + 1);
+        return response;
+      }
+      return request(input, init);
+    };
+    assert.deepEqual(await checkpoint(options, "publish"), { state: "refused", reason: "ownership-changed" });
+  });
+
+  test("each PR verifies only its own claim, beside another PR's build", async () => {
+    const { add, controller, writes } = setup();
+    const first = add(1, sha("a"), null);
+    const second = add(2, sha("b"), null);
+    const other = add(3, sha("c"), sha("c"));
+    const [one, two] = await Promise.all([first, second].map((candidate) => claimed(controller, candidate)));
+    const count = writes.length;
+    const results = await Promise.all([
+      checkpoint({ ...controller(first), receipt: one }, "build"),
+      checkpoint({ ...controller(second), receipt: two }, "publish"),
+      checkpoint({ ...controller(first), receipt: two }, "build"),
+      checkpoint({ ...controller(second), receipt: one }, "build"),
+      // Another run's claim of PR 3 is not this run's to verify.
+      checkpoint({ ...controller(first), requested: other.requested, receipt: one }, "build"),
+    ]);
+    assert.deepEqual(results.slice(0, 2), [
+      { state: "verified", phase: "build", inputs: isolatedBuildInputs(first.requested.environment, one.generation) },
+      { state: "verified", phase: "publish" },
+    ]);
+    for (const result of results.slice(2)) assert.equal(result.state, "refused");
+    assert.equal(writes.length, count);
+  });
+
+  test("a run never verifies a claim another run of the same PR holds", async () => {
+    const { add, controller, approvals } = setup();
+    const candidate = add(1, sha("a"), sha("a"));
+    const options = controller(candidate);
+    const receipt = {
+      claim: {
+        repository_id: String(repositoryId), environment_id: candidate.requested.environment.environment_id,
+        pr_number: "1", workflow_id: "321", run_id: String(candidate.run.id), run_attempt: "1",
+        workflow_sha: sha("f"), head_sha: sha("a"),
+      },
+      generation: candidate.entry.generation,
+      approval: currentBuildApproval(approvals, candidate.requested.environment),
+    };
+    assert.equal((await checkpoint({ ...options, receipt }, "build")).state, "verified");
+    candidate.entry.record.owner.run_id = "777";
+    assert.deepEqual(await checkpoint({ ...options, receipt }, "build"),
+      { state: "refused", reason: "ownership-unverified" });
   });
 });

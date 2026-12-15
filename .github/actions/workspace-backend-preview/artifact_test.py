@@ -10,7 +10,11 @@ from pathlib import Path
 from urllib.error import HTTPError
 from zipfile import ZipFile, ZipInfo
 
-from artifact import ARTIFACT_API, InvalidArtifact, download_image, unpack_image
+from artifact import ARTIFACT_API, InvalidArtifact, download_claimed_image, download_image, unpack_image
+
+
+def claimed_name(env):
+    return f"workspace-preview-pr-{env['PR_NUMBER']}-{env['GIT_SHA']}-{env['GITHUB_RUN_ATTEMPT']}-{env['BUILD_GENERATION']}"
 
 
 def sha256(data):
@@ -163,6 +167,105 @@ class ArtifactTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(b"immutable preview image reference", result.stderr)
         self.assertEqual(output.read_text(), f"image_ref={ref}\n")
+
+
+class ClaimedArtifactTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.image = b"opaque claimed image bytes"
+        self.env = {
+            "ARTIFACT_ID": "601",
+            "GITHUB_RUN_ID": "91",
+            "GITHUB_RUN_ATTEMPT": "1",
+            "BUILD_GENERATION": "7",
+            "PR_NUMBER": "45",
+            "GIT_SHA": "b" * 40,
+            "GITHUB_WORKFLOW_SHA": "a" * 40,
+            "IMAGE_TAR_DIGEST": sha256(self.image),
+            "GH_TOKEN": "stub-github-token",
+            "RUNNER_TEMP": temporary.name,
+        }
+
+    def provider(self, **metadata):
+        return GitHubArtifact(self.env, self.image, **{"name": claimed_name(self.env), **metadata})
+
+    def test_downloads_the_claimed_generation_from_the_first_attempt(self):
+        provider = self.provider()
+        image = Path(download_claimed_image(self.env, provider))
+        self.assertTrue(provider.downloaded)
+        self.assertEqual(image.read_bytes(), self.image)
+        self.assertEqual(list(image.parent.iterdir()), [image])
+        self.env["BUILD_GENERATION"] = "9" * 20
+        image = Path(download_claimed_image(self.env, self.provider()))
+        self.assertEqual(image.read_bytes(), self.image)
+
+    def test_refuses_invalid_controller_inputs_before_any_request(self):
+        for key, value in (
+            ("GITHUB_RUN_ATTEMPT", "2"), ("BUILD_GENERATION", "0"), ("BUILD_GENERATION", "07"),
+            ("BUILD_GENERATION", "1" * 21), ("BUILD_GENERATION", "-1"), ("BUILD_GENERATION", "1\n"),
+            ("BUILD_GENERATION", ""), ("BUILD_GENERATION", None), ("PR_NUMBER", "45/../1"),
+            ("GIT_SHA", "B" * 40), ("GITHUB_WORKFLOW_SHA", None), ("GITHUB_RUN_ID", "0"),
+        ):
+            with self.subTest(key=key, value=value):
+                provider = self.provider()
+                provider.open = lambda *args, **kwargs: self.fail("no request before validation")
+                env = dict(self.env)
+                if value is None:
+                    del env[key]
+                else:
+                    env[key] = value
+                with self.assertRaisesRegex(InvalidArtifact, "Invalid|first attempt"):
+                    download_claimed_image(env, provider)
+
+    def test_refuses_artifacts_of_another_pr_attempt_generation_or_the_pilot(self):
+        pilot = f"workspace-backend-pr-{self.env['PR_NUMBER']}-{self.env['GIT_SHA']}-{self.env['GITHUB_RUN_ATTEMPT']}"
+        for name in (
+            pilot,
+            claimed_name({**self.env, "PR_NUMBER": "46"}),
+            claimed_name({**self.env, "GIT_SHA": "c" * 40}),
+            claimed_name({**self.env, "GITHUB_RUN_ATTEMPT": "2"}),
+            claimed_name({**self.env, "BUILD_GENERATION": "6"}),
+            claimed_name({**self.env, "BUILD_GENERATION": "8"}),
+            claimed_name(self.env) + "-1",
+        ):
+            with self.subTest(name=name):
+                provider = self.provider(name=name)
+                with self.assertRaisesRegex(InvalidArtifact, "run and attempt"):
+                    download_claimed_image(self.env, provider)
+                self.assertFalse(provider.downloaded)
+
+    def test_refuses_another_run_workflow_or_repository(self):
+        for change in (
+            {"id": 92}, {"head_sha": "c" * 40}, {"head_branch": "candidate"},
+            {"repository_id": 1}, {"head_repository_id": 1},
+        ):
+            with self.subTest(change=change):
+                provider = self.provider()
+                provider.metadata["workflow_run"].update(change)
+                with self.assertRaisesRegex(InvalidArtifact, "run and attempt"):
+                    download_claimed_image(self.env, provider)
+                self.assertFalse(provider.downloaded)
+
+    def test_pilot_refuses_a_claimed_artifact(self):
+        provider = self.provider()
+        with self.assertRaisesRegex(InvalidArtifact, "run and attempt"):
+            download_image(self.env, provider)
+        self.assertFalse(provider.downloaded)
+
+    def test_refuses_digest_mismatches(self):
+        provider = self.provider(digest="sha256:" + "0" * 64)
+        with self.assertRaisesRegex(InvalidArtifact, "run and attempt"):
+            download_claimed_image(self.env, provider)
+        self.assertFalse(provider.downloaded)
+        provider = self.provider()
+        provider.zip = provider.zip[:-1] + b"!"
+        with self.assertRaisesRegex(InvalidArtifact, "digest differs"):
+            download_claimed_image(self.env, provider)
+        provider = self.provider()
+        self.env["IMAGE_TAR_DIGEST"] = "0" * 64
+        with self.assertRaisesRegex(InvalidArtifact, "digest differs"):
+            download_claimed_image(self.env, provider)
 
 
 if __name__ == "__main__":
