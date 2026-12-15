@@ -13,14 +13,15 @@ import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs"
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
-import { observeDrainQueues, previewQueueTopics } from "./queue-inventory.mjs";
+import { observeDrainQueues, observeQueueGrantTargets, previewQueueTopics } from "./queue-inventory.mjs";
 import { canonicalRef, projectIdPattern } from "./target.mjs";
 
 const open = {
   readPr: readOpenPreviewPr, unverified: "open-pr-unverified", changed: "open-pr-changed",
   keepMergeAlert: true,
   observation: (_, database) => database === "present" ? { database } : undefined,
-  quiet: (_, grants) => grants === "present"
+  queues: observeDrainQueues,
+  quiet: ({ queueGrants }) => queueGrants === "present"
     ? { state: "wait", database: "present", reason: "enqueue-grants-remain" }
     : { state: "observed", database: "present", queues: "no-pending-tasks", queueGrants: "absent" },
 };
@@ -29,10 +30,36 @@ const closed = {
   readPr: readClosedPreviewPr, unverified: "closure-unverified", changed: "closure-changed",
   keepMergeAlert: false,
   observation: ({ merged }, database) => ({ merged, database }),
-  quiet: (observation) => observation.database === "present"
+  queues: observeDrainQueues,
+  quiet: ({ observation }) => observation.database === "present"
     ? { ...observation, state: "wait", reason: "integration-cleanup" }
     : undefined,
 };
+
+// In-process planning only. Never hand these policy versions to a PR job.
+const grantRemoval = {
+  ...open,
+  queues: observeQueueGrantTargets,
+  quiet: ({ desired, record, before, last }) => ({
+    state: "planned",
+    environment_id: desired.environment_id,
+    head_sha: desired.version.head_sha,
+    approval_generation: record.generation,
+    build_generation: before.generation,
+    remove: previewQueueTopics.flatMap((topic) => {
+      const entry = last[topic];
+      if (entry.state === "absent" || entry.value.enqueuers === "absent") return [];
+      const { policy_etag, state_generation } = entry.value;
+      return [{ topic, queue: desired.resources.queues[topic], policy_etag, state_generation }];
+    }),
+  }),
+};
+
+export const verifiedDrainSample = (sample) => previewQueueTopics.every((topic) => {
+  const entry = sample?.[topic];
+  return entry?.state === "absent" || (entry?.state === "present" &&
+    typeof entry.value?.pending === "boolean" && ["absent", "present"].includes(entry.value.enqueuers));
+});
 
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
@@ -63,7 +90,7 @@ const inspect = async ({
   // A claim on an older head blocks just as a claim on this head does.
   const build = () => readBuildRecord({ ...sandbox, desired, workflowId });
   const before = await build();
-  const queues = () => observeDrainQueues({ ...sandbox, desired });
+  const queues = () => phase.queues({ ...sandbox, desired });
   const first = await queues();
   const branch = () => observeApprovedPreviewBranch({
     desired, projectId: neonProjectId, branchId: approval.neon_branch_id,
@@ -86,13 +113,7 @@ const inspect = async ({
   if (database !== "present" && database !== "absent") return unknown("database-unverified");
   if (!before || !after) return unknown("build-unverified");
   if (!isDeepStrictEqual(before, after)) return unknown("build-changed");
-  if (previewQueueTopics.some((topic) =>
-    [first, last].some((sample) => {
-      const entry = sample[topic];
-      return entry?.state !== "absent" && (entry?.state !== "present" ||
-        typeof entry.value?.pending !== "boolean" || !["absent", "present"].includes(entry.value.enqueuers));
-    })
-  )) return unknown("queues-unverified");
+  if (!verifiedDrainSample(first) || !verifiedDrainSample(last)) return unknown("queues-unverified");
   if (!isDeepStrictEqual(first, last)) return unknown("queues-changed");
 
   const observation = phase.observation(initial, database);
@@ -101,8 +122,9 @@ const inspect = async ({
   if (pending) return { ...observation, state: "wait", reason: "queue-draining" };
   const queueGrants = previewQueueTopics.some((topic) => last[topic].value?.enqueuers === "present")
     ? "present" : "absent";
-  const result = phase.quiet(observation, queueGrants);
+  const result = phase.quiet({ observation, queueGrants, desired, record, before, last });
   if (result) return result;
+  if (phase !== closed) return unknown("drain-unverified");
 
   // Only scan project metadata after the cheap closure and drain checks.
   // Never infer queue removal from the lack of pending tasks.
@@ -159,6 +181,14 @@ export async function observePreviewClosure(options) {
 export async function observePreviewDrain(options) {
   try {
     return await inspect(options, open);
+  } catch {
+    return unknown("drain-unverified");
+  }
+}
+
+export async function planDirectGrantRemoval(options) {
+  try {
+    return await inspect(options, grantRemoval);
   } catch {
     return unknown("drain-unverified");
   }

@@ -6,7 +6,7 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { observePreviewClosure, observePreviewDrain } from "./closure-inventory.mjs";
+import { observePreviewClosure, observePreviewDrain, planDirectGrantRemoval } from "./closure-inventory.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { projectIdPattern, repository } from "./target.mjs";
@@ -56,3 +56,4 @@ async function inspect(options, observe) {
 // The caller cannot switch the PR state check through dispatch options.
 export const inspectClosedPreview = (options) => inspect(options, observePreviewClosure);
 export const inspectPreviewDrain = (options) => inspect(options, observePreviewDrain);
+export const planQueueGrantRemoval = (options) => inspect(options, planDirectGrantRemoval);

@@ -4,6 +4,7 @@ import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/sr
 import {
   observeDrainQueues,
   observePreviewQueues,
+  observeQueueGrantTargets,
   previewQueueEnqueuers,
   previewQueueLogicalIds,
   previewQueueStateKey,
@@ -1123,6 +1124,369 @@ describe("observeDrainQueues", () => {
     });
     const text = JSON.stringify(await drain(world, desired));
     for (const leak of ["https://", "projects/", accessToken, "NOT_FOUND", "order-9", "c2VjcmV0", bucket, "BwY="]) {
+      assert.ok(!text.includes(leak), leak);
+    }
+  });
+});
+
+describe("observeQueueGrantTargets", () => {
+  // Every plan here pins its own canonical etag, independent of the sandbox
+  // default, unless the case is about the etag itself.
+  const etag = "BwY=";
+  const plan = (world, desired, extra = {}) =>
+    observeQueueGrantTargets({ desired, accessToken, request: world.request, now, ...extra });
+  const generationOf = (world, desired, topic) =>
+    world.objects.get(previewQueueStateKey(desired.environment_id, topic)).generation;
+  const targetFor = (world, desired, topic, { pending = false, enqueuers = "present", policyEtag = etag } = {}) => ({
+    state: "present",
+    value: {
+      pending,
+      enqueuers,
+      policy_etag: policyEtag,
+      state_generation: generationOf(world, desired, topic),
+    },
+  });
+  const setEtag = (world, desired, topic, value) => {
+    const key = queueName(desired, topic);
+    world.queuePolicies.set(key, { ...world.queuePolicies.get(key), etag: value });
+  };
+  const deployPlanned = (world, desired, topics) => {
+    world.deploy(desired, topics);
+    for (const topic of topics ?? previewQueueTopics) setEtag(world, desired, topic, etag);
+  };
+  const revoke = (world, desired, topic, policy = { version: 1, etag }) =>
+    world.queuePolicies.set(queueName(desired, topic), policy);
+
+  test("reports pending, enqueuers, the policy etag and the pinned state generation", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17);
+    deployPlanned(world, desired);
+    world.tasks.set(queueName(desired, cache), { tasks: [{ name: "x/tasks/order-secret-1" }] });
+    const observed = await plan(world, desired);
+    assert.deepEqual(Object.keys(observed), previewQueueTopics);
+    for (const topic of previewQueueTopics) {
+      assert.deepEqual(observed[topic], targetFor(world, desired, topic, { pending: topic === cache }));
+      assert.deepEqual(Object.keys(observed[topic].value).sort(), [
+        "enqueuers",
+        "pending",
+        "policy_etag",
+        "state_generation",
+      ]);
+      assert.match(observed[topic].value.state_generation, /^[1-9][0-9]*$/);
+    }
+    assert.ok(!JSON.stringify(observed).includes("order-secret"));
+  });
+
+  test("keeps reporting the etag and pending after the grants are revoked", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17);
+    deployPlanned(world, desired);
+    world.tasks.set(queueName(desired, holdCleanup), { nextPageToken: "opaque" });
+    revoke(world, desired, cache, { etag: "Bwc=" });
+    revoke(world, desired, holdCleanup, { etag: "AAAAAAAAAAE=", bindings: [] });
+    const observed = await plan(world, desired);
+    assert.deepEqual(observed[cache], targetFor(world, desired, cache, { enqueuers: "absent", policyEtag: "Bwc=" }));
+    assert.deepEqual(
+      observed[holdCleanup],
+      targetFor(world, desired, holdCleanup, { pending: true, enqueuers: "absent", policyEtag: "AAAAAAAAAAE=" })
+    );
+    assert.deepEqual(observed[automation], targetFor(world, desired, automation));
+  });
+
+  test("reports absence exactly as the normal inventory does", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17);
+    deployPlanned(world, desired, previewQueueTopics.filter((topic) => topic !== cache));
+    const observed = await plan(world, desired);
+    assert.deepEqual(observed[cache], { state: "absent" });
+    assert.deepEqual(observed[automation], targetFor(world, desired, automation));
+  });
+
+  test("reports what moved between two calls", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17);
+    deployPlanned(world, desired);
+    const first = await plan(world, desired);
+    setEtag(world, desired, cache, "BwgB");
+    world.putObject(previewQueueStateKey(desired.environment_id, automation), rowFor(desired, automation));
+    revoke(world, desired, holdCleanup);
+    const second = await plan(world, desired);
+    assert.equal(second[cache].value.policy_etag, "BwgB");
+    assert.equal(second[cache].value.state_generation, first[cache].value.state_generation);
+    assert.notEqual(second[automation].value.state_generation, first[automation].value.state_generation);
+    assert.equal(second[automation].value.policy_etag, first[automation].value.policy_etag);
+    assert.deepEqual(first[holdCleanup].value.enqueuers, "present");
+    assert.deepEqual(second[holdCleanup].value.enqueuers, "absent");
+  });
+
+  describe("requires a canonical base64 policy etag before reading tasks", () => {
+    const cases = [
+      ["a missing etag on a granted policy", (policy) => ({ version: policy.version, bindings: policy.bindings })],
+      ["a non-string etag", (policy) => ({ ...policy, etag: 7 })],
+      ["an empty etag", (policy) => ({ ...policy, etag: "" })],
+      ["non-canonical trailing bits", (policy) => ({ ...policy, etag: "BwX=" })],
+      ["missing padding", (policy) => ({ ...policy, etag: "BwY" })],
+      ["URL-safe characters", (policy) => ({ ...policy, etag: "B_-Y" })],
+      ["an inner space", (policy) => ({ ...policy, etag: "Bw Y=" })],
+      ["a trailing newline", (policy) => ({ ...policy, etag: "BwY=\n" })],
+      ["padding in the middle", (policy) => ({ ...policy, etag: "Bw==BwY=" })],
+      ["only padding", (policy) => ({ ...policy, etag: "====" })],
+      ["an etag over 256 characters", (policy) => ({ ...policy, etag: "A".repeat(260) })],
+    ];
+    for (const [name, change] of cases) {
+      test(name, async () => {
+        const world = sandbox();
+        const desired = desiredFor(17);
+        deployPlanned(world, desired);
+        world.tasks.set(queueName(desired, cache), { tasks: [{}] });
+        const key = queueName(desired, cache);
+        world.queuePolicies.set(key, change(world.queuePolicies.get(key)));
+        const observed = await plan(world, desired);
+        assert.deepEqual(observed[cache], { state: "unknown", reason: "queue-etag-invalid" });
+        assert.ok(!tasksCalls(world).some(({ url }) => url.includes(key)));
+        assert.deepEqual(observed[automation], targetFor(world, desired, automation));
+      });
+    }
+
+    test("an empty revoked policy without a canonical etag", async () => {
+      const world = sandbox();
+      const desired = desiredFor(17);
+      deployPlanned(world, desired);
+      revoke(world, desired, cache, { etag: "BwX=", bindings: [] });
+      revoke(world, desired, automation, { bindings: [] });
+      const observed = await plan(world, desired);
+      assert.deepEqual(observed[cache], { state: "unknown", reason: "queue-etag-invalid" });
+      assert.deepEqual(observed[automation], { state: "unknown", reason: "queue-unreadable" });
+    });
+
+    test("the longest accepted etag", async () => {
+      const world = sandbox();
+      const desired = desiredFor(17);
+      deployPlanned(world, desired);
+      const longest = Buffer.alloc(192, 7).toString("base64");
+      assert.equal(longest.length, 256);
+      setEtag(world, desired, cache, longest);
+      const observed = await plan(world, desired);
+      assert.equal(observed[cache].value.policy_etag, longest);
+    });
+  });
+
+  describe("keeps the drain's policy and ownership checks", () => {
+    const other = desiredFor(18);
+    const cases = [
+      [
+        "a partial removal",
+        (world, desired) =>
+          revoke(world, desired, cache, {
+            etag,
+            bindings: [{ role: "roles/cloudtasks.enqueuer", members: [member(desired, "api")] }],
+          }),
+        "queue-grants-missing",
+      ],
+      [
+        "another PR's enqueuer",
+        (world, desired) =>
+          revoke(world, desired, cache, {
+            etag,
+            bindings: [{ role: "roles/cloudtasks.enqueuer", members: [member(other, "api"), member(other, "worker")] }],
+          }),
+        "queue-grants-foreign",
+      ],
+      [
+        "an unexpected policy field",
+        (world, desired) => revoke(world, desired, cache, { etag, bindings: [], auditConfigs: [] }),
+        "queue-unreadable",
+      ],
+      [
+        "an unrecorded queue",
+        (world, desired) => world.objects.delete(previewQueueStateKey(desired.environment_id, cache)),
+        "queue-unowned",
+      ],
+      [
+        "another PR's row under this PR's key",
+        (world, desired) =>
+          world.putObject(previewQueueStateKey(desired.environment_id, cache), rowFor(other, cache)),
+        "state-foreign",
+      ],
+      [
+        "an adopted row",
+        (world, desired) =>
+          world.putObject(previewQueueStateKey(desired.environment_id, cache), {
+            ...rowFor(desired, cache),
+            adopting: true,
+          }),
+        "state-adopted",
+      ],
+      [
+        "an interrupted row",
+        (world, desired) =>
+          world.putObject(previewQueueStateKey(desired.environment_id, cache), {
+            ...rowFor(desired, cache),
+            status: "updating",
+          }),
+        "state-interrupted",
+      ],
+      [
+        "a queue-level target",
+        (world, desired) =>
+          world.queues.set(queueName(desired, cache), {
+            ...world.queues.get(queueName(desired, cache)),
+            httpTarget: { uri: "https://evil.example/" },
+          }),
+        "queue-target-override",
+      ],
+      [
+        "an unreadable queue policy",
+        (world, desired) => world.queuePolicies.delete(queueName(desired, cache)),
+        "queue-iam-unreadable",
+      ],
+    ];
+    for (const [name, change, reason] of cases) {
+      test(name, async () => {
+        const world = sandbox();
+        const desired = desiredFor(17);
+        deployPlanned(world, desired);
+        world.tasks.set(queueName(desired, cache), { tasks: [{}] });
+        change(world, desired);
+        const observed = await plan(world, desired);
+        assert.deepEqual(observed[cache], { state: "unknown", reason });
+        assert.ok(!tasksCalls(world).some(({ url }) => url.includes(queueName(desired, cache))));
+      });
+    }
+
+    test("a live deploy lease keeps every topic unknown", async () => {
+      const world = sandbox();
+      const desired = desiredFor(17);
+      deployPlanned(world, desired);
+      world.putObject(`${stack}/${desired.environment_id}/__lease__.json`, { token: "deploy", expiresAt: now() + 1 });
+      assert.deepEqual(await plan(world, desired), allUnknown("state-busy"));
+    });
+
+    test("a deploy that takes the lease while tasks are read", async () => {
+      const world = sandbox();
+      const desired = desiredFor(17);
+      deployPlanned(world, desired);
+      world.hooks.push((url) => {
+        if (url.pathname.endsWith("/tasks")) {
+          world.putObject(`${stack}/${desired.environment_id}/__lease__.json`, {
+            token: "deploy",
+            expiresAt: now() + 1,
+          });
+        }
+      });
+      assert.deepEqual(await plan(world, desired), allUnknown("state-busy"));
+    });
+
+    test("a state row rewritten while tasks are read", async () => {
+      const world = sandbox();
+      const desired = desiredFor(17);
+      deployPlanned(world, desired);
+      const key = previewQueueStateKey(desired.environment_id, cache);
+      world.hooks.push((url) => {
+        if (url.pathname.endsWith(`${desired.resources.queues[cache]}/tasks`)) {
+          world.putObject(key, rowFor(desired, cache));
+        }
+      });
+      const observed = await plan(world, desired);
+      assert.deepEqual(observed[cache], { state: "unknown", reason: "state-changing" });
+      assert.deepEqual(observed[automation], targetFor(world, desired, automation));
+    });
+
+    test("a desired environment that is not canonical or a malformed token", async () => {
+      const world = sandbox();
+      const desired = desiredFor(17);
+      deployPlanned(world, desired);
+      const tampered = {
+        ...desired,
+        resources: { ...desired.resources, queues: { ...desired.resources.queues, [cache]: "workspace-cache-invalidation" } },
+      };
+      assert.deepEqual(await plan(world, tampered), allUnknown("desired-invalid"));
+      assert.deepEqual(await plan(world, desired, { accessToken: "bad token" }), allUnknown("credentials-invalid"));
+      assert.equal(world.calls.length, 0);
+    });
+  });
+
+  test("sends only reads and never falls back to fetch", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17);
+    deployPlanned(world, desired);
+    await plan(world, desired);
+    for (const { url, options } of world.calls) {
+      assert.equal(options.redirect, "error");
+      if (options.method === "POST") assert.match(url, /:getIamPolicy(\?|$)/);
+      else assert.equal(options.method, "GET");
+    }
+    const original = globalThis.fetch;
+    let fetched = 0;
+    globalThis.fetch = async () => {
+      fetched += 1;
+      return Response.json({}, { status: 500 });
+    };
+    try {
+      assert.deepEqual(await observeQueueGrantTargets(), allUnknown("desired-invalid"));
+      assert.deepEqual(await observeQueueGrantTargets({ desired, accessToken, now }), allUnknown("request-invalid"));
+      assert.deepEqual(
+        await observeQueueGrantTargets({ desired, accessToken, request: "fetch", now }),
+        allUnknown("request-invalid")
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+    assert.equal(fetched, 0);
+  });
+
+  test("keeps concurrent PRs apart", async () => {
+    const world = sandbox();
+    const first = desiredFor(17);
+    const second = desiredFor(18);
+    deployPlanned(world, first);
+    deployPlanned(world, second);
+    for (const topic of previewQueueTopics) revoke(world, first, topic);
+    setEtag(world, second, cache, "BwgB");
+    world.tasks.set(queueName(second, cache), { tasks: [{}] });
+    const [one, two] = await Promise.all([plan(world, first), plan(world, second)]);
+    for (const topic of previewQueueTopics) {
+      assert.deepEqual(one[topic], targetFor(world, first, topic, { enqueuers: "absent" }));
+      assert.deepEqual(
+        two[topic],
+        targetFor(world, second, topic, { pending: topic === cache, policyEtag: topic === cache ? "BwgB" : etag })
+      );
+      assert.notEqual(one[topic].value.state_generation, two[topic].value.state_generation);
+    }
+    for (const { url } of world.calls) {
+      assert.ok(!(url.includes(first.resources.queues[cache]) && url.includes(second.resources.queues[cache])));
+    }
+  });
+
+  test("ignores any caller mode and never relaxes the other readers", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17);
+    deployPlanned(world, desired);
+    revoke(world, desired, cache);
+    const extras = [{ mode: "normal" }, { mode: { checkQueuePolicy: () => "present", value: () => ({}) } }, { drain: false }];
+    const expected = await plan(world, desired);
+    for (const extra of extras) {
+      assert.deepEqual(await plan(world, desired, extra), expected);
+      assert.deepEqual((await observe(world, desired, extra))[cache], {
+        state: "unknown",
+        reason: "queue-grants-missing",
+      });
+      const drained = await observeDrainQueues({ desired, accessToken, request: world.request, now, ...extra });
+      assert.deepEqual(drained[cache], { state: "present", value: { pending: false, enqueuers: "absent" } });
+    }
+    assert.deepEqual(expected[cache], targetFor(world, desired, cache, { enqueuers: "absent" }));
+  });
+
+  test("never carries paths, provider messages, task names or the token", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17);
+    deployPlanned(world, desired);
+    world.queues.delete(queueName(desired, cache));
+    world.tasks.set(queueName(desired, holdCleanup), {
+      tasks: [{ name: "projects/x/tasks/order-9-hold-2026", httpRequest: { body: "c2VjcmV0" } }],
+    });
+    const text = JSON.stringify(await plan(world, desired));
+    for (const leak of ["https://", "projects/", accessToken, "NOT_FOUND", "order-9", "c2VjcmV0", bucket]) {
       assert.ok(!text.includes(leak), leak);
     }
   });
