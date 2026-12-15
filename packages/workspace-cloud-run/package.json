@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     "./preview-environment": "./src/preview-environment.mjs",
+    "./preview-proof-target": "./src/preview-proof-target.ts",
+    "./preview-environment-proof": "./src/preview-environment-proof.ts",
     "./preview-environment-plan": "./src/preview-environment-plan.mjs",
     "./preview-generation": "./src/preview-generation.ts",
     "./sandbox-probe": "./src/sandbox-probe/probe.ts",
