@@ -20,7 +20,7 @@
 // 5. that the run attempt is still active after the lease read.
 //
 // `verifyPreviewRun` is the same proof without step 2, for preparing the
-// proposal a human reviews before any approval exists. It takes the same
+// proposal a human reviews or inspecting a closed preview. It takes the same
 // inputs except `checkReview`, returns the same claim, never reads the
 // environment or its approvals, and authorizes no build: only
 // `verifyBuildAuthority` does, and it always requires the human approval.
@@ -35,9 +35,8 @@ import { observeBuildAttempt } from "./build-attempt.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { accessTokenPattern, hasStringFields, isObject, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { repositoryId, verifyApproval } from "./target.mjs";
+import { repository, repositoryId, verifyApproval } from "./target.mjs";
 
-const repository = "Deskohub/deskohub-site";
 const repositoryApi = `https://api.github.com/repos/${repository}/`;
 const maxBodyBytes = 1024 * 1024;
 const leaseKeys = ["repository", "run_id", "run_attempt", "preview_branch"];

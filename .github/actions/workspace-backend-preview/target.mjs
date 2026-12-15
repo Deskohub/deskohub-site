@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { backendGenerationRequired } from "./paths.mjs";
 
-const repository = "Deskohub/deskohub-site";
+export const repository = "Deskohub/deskohub-site";
 export const repositoryId = 1015951989;
 export const ownerId = 361691508;
 const main = "refs/heads/main";
