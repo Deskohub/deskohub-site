@@ -13,19 +13,16 @@ import * as IAM from "@alchemy.run/gcp/IAM";
 import {
   previewCloudTasksAgent,
   type previewEnvironmentQueueTopics,
-  previewEnvironmentResources,
   previewQueueEnqueuers,
   previewQueueLogicalIds,
   previewQueueRetryConfigs,
   previewQueueTopics,
   previewSandboxProject,
 } from "@deskohub/workspace-cloud-run/preview-environment";
-import * as Alchemy from "alchemy";
-import { Stack } from "alchemy/Stack";
+import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
 
-/** Per-PR environments exist for the Deskohub repository alone. */
-const deskohubRepositoryId = 1015951989;
+import { declarePreviewEnvironmentAccounts } from "./preview-environment-accounts";
 
 export type PreviewQueueTopic = keyof typeof previewEnvironmentQueueTopics;
 
@@ -94,26 +91,26 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
   if (mode !== "publishing" && mode !== "draining") {
     return yield* Effect.die("Unknown preview queue mode");
   }
-  const resources = yield* Effect.try(() =>
-    previewEnvironmentResources({
-      repositoryId: deskohubRepositoryId,
-      prNumber,
-    })
-  ).pipe(Effect.orDie);
-  const stage = yield* Alchemy.Stage;
-  const stack = yield* Stack;
-  if (
-    stage !== resources.state.stage ||
-    stack.stage !== stage ||
-    stack.name !== resources.state.stack
-  ) {
-    return yield* Effect.die(
-      "Preview environment queues require their PR's own stage"
-    );
-  }
+  const { resources, accounts } =
+    yield* declarePreviewEnvironmentAccounts(prNumber);
+  // Depend on the actual account resources. Never grant a different identity
+  // if the provider resolves an unexpected account in this stage.
   const member = (account: PreviewQueuePublisher) =>
-    `serviceAccount:${resources.service_accounts[account]}`;
-  const invoker = `projects/${previewSandboxProject}/serviceAccounts/${resources.service_accounts["tasks-invoker"]}`;
+    Output.map(accounts[account].email, (email) => {
+      if (email !== resources.service_accounts[account]) {
+        throw new Error("Unexpected preview publisher account");
+      }
+      return `serviceAccount:${email}`;
+    });
+  const invoker = Output.map(accounts["tasks-invoker"].name, (name) => {
+    if (
+      name !==
+      `projects/${previewSandboxProject}/serviceAccounts/${resources.service_accounts["tasks-invoker"]}`
+    ) {
+      throw new Error("Unexpected preview tasks invoker");
+    }
+    return name;
+  });
 
   const topics = yield* Effect.forEach(previewQueueTopics, topicContract);
   // Every topic's enqueuers may act as the tasks invoker: api and worker.
@@ -145,16 +142,30 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
   }
 
   if (mode === "publishing") {
-    for (const { logicalId, enqueuers, queue } of queues) {
+    for (const { topic, logicalId, enqueuers, queue } of queues) {
       for (const enqueuer of enqueuers) {
         yield* IAM.Member(previewQueueEnqueuerLogicalId(logicalId, enqueuer), {
           kind: "cloudtasks.queue",
-          name: queue.name,
+          name: Output.map(queue.name, (name) => {
+            if (
+              name !==
+              `projects/${previewSandboxProject}/locations/${resources.region}/queues/${resources.queues[topic]}`
+            ) {
+              throw new Error("Unexpected preview queue");
+            }
+            return name;
+          }),
           role: "roles/cloudtasks.enqueuer",
           member: member(enqueuer),
         });
       }
     }
   }
-  return Object.fromEntries(queues.map(({ topic, queue }) => [topic, queue]));
+  return {
+    resources,
+    accounts,
+    queues: Object.fromEntries(
+      queues.map(({ topic, queue }) => [topic, queue])
+    ),
+  };
 });

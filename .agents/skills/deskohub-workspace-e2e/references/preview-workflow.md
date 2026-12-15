@@ -78,7 +78,9 @@ Each PR owns a disjoint set of sandbox resources named `wp-<repo>-<pr>-<suffix>`
 - Alchemy state: stack `DeskohubWorkspacePreviewEnvironment`, stage = environment ID, in bucket `deskohub-workspace-sandbox-preview-environments-state`.
 - Images: `workspace-preview-environments/backend` tagged `<environment ID>-<head SHA>`.
 
-Separate state and images keep these environments away from the pilot's.
+The offline queue declaration calls `declarePreviewEnvironmentAccounts` once for the PR. It keeps the runtime and invoker accounts in both publishing and draining modes. Queue grants depend on the declared queue and account outputs. A different publisher email, tasks invoker name or queue path stops resolution of the affected grant. The declaration creates no account keys or project grants.
+
+Before provisioning, verify the provider's sandbox project and state bucket separately. The stack and stage checks cannot verify those settings. Confirm ownership and account unique IDs before reusing or removing resources, since a recreated account can have the same email. Never infer effective access from these declarations.
 
 The version (`image_tag`, `revision_tag`) depends on the environment and head SHA only. Another PR at the same SHA gets its own image. The live head ref decides the branch lease, the Vercel Git branch and the integration-owned Neon branch `preview/<head ref>`. Repository automation never creates or deletes that Neon branch.
 
