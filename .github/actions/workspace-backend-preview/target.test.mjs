@@ -179,6 +179,10 @@ test("requires recorded approval by an individual configured for the exact envir
     { protection_rules: [] },
     { reviews: [] },
     { reviews: [{ ...approval, state: "rejected" }] },
+    {
+      protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User", reviewer: {} }] }],
+      reviews: [{ ...approval, user: { type: "User" } }],
+    },
     { reviews: [{ ...approval, user: { ...reviewer, id: 8 } }] },
     {
       reviews: [

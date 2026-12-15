@@ -34,11 +34,12 @@ export const buildRecordSchema = "workspace-preview-build/v1";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
 const recordPrefix = "preview-builds/v1/";
-const maxMetadataBytes = 64 * 1024;
+export const maxMetadataBytes = 64 * 1024;
 const maxRecordBytes = 4 * 1024;
 const requestTimeoutMs = 15_000;
 
-const decimalPattern = /^[1-9][0-9]{0,19}$/;
+/** A GCS generation, a GitHub run ID or a run attempt. */
+export const decimalPattern = /^[1-9][0-9]{0,19}$/;
 
 const recordKeys = ["schema", "repository_id", "environment_id", "pr_number", "workflow_id", "owner"];
 const ownerKeys = ["run_id", "run_attempt", "workflow_sha", "head_sha"];
@@ -56,8 +57,11 @@ export const buildRecordKey = (environmentId) => {
   return `${recordPrefix}${environmentId}.json`;
 };
 
-/** The bucket and key, only for a canonical desired environment of this repository. */
-const readScope = (desired) => {
+/**
+ * The bucket and key, only for a canonical desired environment of this
+ * repository. `canonical` is the rebuilt copy every later step must use.
+ */
+export const buildRecordScope = (desired) => {
   const canonical = canonicalDesired(desired);
   if (!canonical) return undefined;
   const { resources } = canonical;
@@ -72,6 +76,7 @@ const readScope = (desired) => {
     return undefined;
   }
   return {
+    canonical,
     bucket: resources.state.bucket,
     key: buildRecordKey(canonical.environment_id),
     environmentId: canonical.environment_id,
@@ -80,25 +85,42 @@ const readScope = (desired) => {
   };
 };
 
-const get = async (request, accessToken, url) => {
+/**
+ * One Cloud Storage request that never follows a redirect. Resolves to the
+ * `Response` for any status, or fails with `reason` when the transport fails,
+ * answers with something other than a `Response`, or was redirected. The
+ * caller reads or cancels the body.
+ */
+export const storageRequest = async (request, accessToken, url, { method = "GET", headers = {}, body, reason }) => {
   let response;
   try {
     response = await request(url, {
-      method: "GET",
+      method,
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${accessToken}`,
         "User-Agent": "Deskohub-Workspace-Preview-Build-Record",
+        ...headers,
       },
+      body,
       redirect: "error",
       signal: AbortSignal.timeout(requestTimeoutMs),
     });
   } catch {
-    return fail("unreadable");
+    return fail(reason);
   }
-  if (!(response instanceof Response)) return fail("unreadable");
-  if (response.redirected || response.status !== 200) {
-    // Missing, moved, forbidden, redirected or failing: none proves anything.
+  if (!(response instanceof Response)) return fail(reason);
+  if (response.redirected) {
+    await response.body?.cancel().catch(() => {});
+    return fail(reason);
+  }
+  return response;
+};
+
+const get = async (request, accessToken, url) => {
+  const response = await storageRequest(request, accessToken, url, { reason: "unreadable" });
+  if (response.status !== 200) {
+    // Missing, moved, forbidden or failing: none proves anything.
     await response.body?.cancel().catch(() => {});
     return fail("unreadable");
   }
@@ -164,8 +186,11 @@ const readContent = async (request, accessToken, bucket, key, generation) => {
   return parseJson(await readBounded(response, maxRecordBytes, "unreadable"), "malformed");
 };
 
-/** The claim the record holds, `null` when idle; fails for any other record. */
-const readClaim = (record, scope, workflowId) => {
+/**
+ * The claim a record holds, `null` when idle; fails for any other record.
+ * Its flattened shape is the one `readBuildRecord` returns.
+ */
+export const readClaim = (record, scope, workflowId) => {
   if (!isObject(record) || !hasExactKeys(record, recordKeys)) fail("malformed");
   if (
     record.schema !== buildRecordSchema ||
@@ -217,7 +242,7 @@ const readClaim = (record, scope, workflowId) => {
  *   workflow_sha: string, head_sha: string } } | undefined>}
  */
 export const readBuildRecord = async ({ desired, accessToken, workflowId, request = fetch }) => {
-  const scope = readScope(desired);
+  const scope = buildRecordScope(desired);
   if (!scope) return undefined;
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return undefined;
   if (typeof workflowId !== "string" || !decimalPattern.test(workflowId)) return undefined;

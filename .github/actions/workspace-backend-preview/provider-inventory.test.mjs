@@ -1,3 +1,5 @@
+import { claimPreviewBuild, releasePreviewBuild } from "./build-controller.mjs";
+import { digestOf, image, labelsFor, registry } from "./registry.test-utils.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -879,34 +881,83 @@ describe("per-PR build ownership across sandbox reads", () => {
       runs.set(String(runId), run);
       return { requested, entry, run };
     };
+    const writes = [];
+    const images = {};
+    const requestFor = (onImageRead) => async (input, options) => {
+      const url = new URL(input);
+      const environment = { name: "workspace-backend-preview", id: 33 };
+      const user = { type: "User", id: 11 };
+      if (url.pathname.endsWith("/environments/" + environment.name)) {
+        return Response.json({ ...environment, protection_rules: [
+          { type: "required_reviewers", reviewers: [{ type: "User", reviewer: user }] },
+        ] });
+      }
+      if (url.pathname.endsWith("/approvals")) {
+        return Response.json([{ state: "approved", user, environments: [environment] }]);
+      }
+      if (url.host === "api.github.com" && url.pathname.includes("/actions/runs/")) {
+        const id = url.pathname.split("/actions/runs/")[1].split("/")[0];
+        return Response.json(runs.get(id));
+      }
+      if (["api.vercel.com", "console.neon.tech", "api.github.com"].includes(url.host)) {
+        return integrations(input, options);
+      }
+      if (url.host === "storage.googleapis.com") {
+        if (options.method === "POST") {
+          const name = url.searchParams.get("name");
+          const entry = records.get(root + "/o/" + encodeURIComponent(name));
+          writes.push(name);
+          if (!entry || url.searchParams.get("ifGenerationMatch") !== entry.generation) {
+            return new Response(null, { status: 412 });
+          }
+          entry.record = JSON.parse(options.body);
+          entry.generation = String(Number(entry.generation) + 1);
+          return Response.json({ bucket, name, generation: entry.generation });
+        }
+        if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+        const entry = records.get(url.pathname);
+        if (entry) {
+          if (entry.unavailable) return new Response(null, { status: 503 });
+          const { name, generation, record } = entry;
+          if (url.searchParams.get("alt") === "media") {
+            return Response.json(record, { headers: { "x-goog-generation": generation } });
+          }
+          return Response.json({ name, bucket, generation });
+        }
+      }
+      if (url.host.endsWith("-docker.pkg.dev")) {
+        onImageRead?.();
+        if (Object.keys(images).length) return registry(images).request(input, options);
+      }
+      return missingResources(url);
+    };
     const inventory = (onImageRead) => previewProviderInventory({
       approvals, credentials, sandboxAccessToken: "sandbox-stub", buildWorkflowId: workflowId,
-      request: async (input, options) => {
-        const url = new URL(input);
-        if (url.host === "api.github.com" && url.pathname.includes("/actions/runs/")) {
-          const id = url.pathname.split("/actions/runs/")[1].split("/")[0];
-          return Response.json(runs.get(id));
-        }
-        if (["api.vercel.com", "console.neon.tech", "api.github.com"].includes(url.host)) {
-          return integrations(input, options);
-        }
-        if (url.host === "storage.googleapis.com") {
-          if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
-          const entry = records.get(url.pathname);
-          if (entry) {
-            if (entry.unavailable) return new Response(null, { status: 503 });
-            const { name, generation, record } = entry;
-            if (url.searchParams.get("alt") === "media") {
-              return Response.json(record, { headers: { "x-goog-generation": generation } });
-            }
-            return Response.json({ name, bucket, generation });
-          }
-        }
-        if (url.host.endsWith("-docker.pkg.dev")) onImageRead?.();
-        return missingResources(url);
-      },
+      request: requestFor(onImageRead),
     });
-    return { world, add, inventory };
+    const publish = ({ requested: { environment } }) => {
+      const artifact = image({ labels: labelsFor(environment) });
+      images[environment.version.image_tag] = artifact;
+      return digestOf(artifact.manifest);
+    };
+    const controller = ({ requested, run }, onImageRead) => ({
+      env: {
+        ...liveEnv, GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main",
+        GITHUB_REF_PROTECTED: "true", GITHUB_WORKFLOW_REF: repository + "/" + run.path + "@refs/heads/main",
+        GITHUB_RUN_ID: String(run.id), GITHUB_RUN_ATTEMPT: "1",
+        GITHUB_SHA: run.head_sha, GITHUB_WORKFLOW_SHA: run.head_sha,
+        PR_NUMBER: String(requested.pr_number), HEAD_SHA: requested.head_sha,
+        WORKSPACE_PREVIEW_MODE: "on-demand",
+      },
+      workflowId, requested, credentials, sandboxAccessToken: "sandbox-stub",
+      readPr: (number) => world.prs.get(Number(number)),
+      readApprovals: async () => approvals,
+      readLease: async () => ({
+        repository, run_id: String(run.id), run_attempt: "1", preview_branch: requested.head_ref,
+      }),
+      request: requestFor(onImageRead),
+    });
+    return { world, add, inventory, controller, publish, writes, approvals };
   };
 
   test("retries wait only for their own head or older build while an idle PR gets a conditional plan", async () => {
@@ -963,5 +1014,93 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.equal(await reason(), "build-attempt-unverified");
     entry.record = {};
     assert.equal(await reason(), "build-record-unverified");
+  });
+
+  test("concurrent claims serialize per PR and release only the verified publication", async () => {
+    const { add, controller, writes, publish } = setup();
+    const first = add(1, sha("a"), null);
+    const second = add(2, sha("b"), null);
+    const [one, retry, other] = await Promise.all([first, first, second].map(
+      (candidate) => claimPreviewBuild(controller(candidate))
+    ));
+    const claimed = [one, retry].filter((r) => r.state === "claimed");
+    assert.equal(claimed.length, 1, JSON.stringify([one, retry]));
+    assert.equal(other.state, "claimed");
+    const { receipt } = claimed[0];
+    const { generation } = second.entry;
+    const count = writes.length;
+    const release = (publishedDigest, proof = receipt) =>
+      releasePreviewBuild({ ...controller(first), receipt: proof, publishedDigest });
+    assert.equal((await claimPreviewBuild(controller(first))).state, "skipped");
+    assert.equal((await release("sha256:" + "a".repeat(64))).state, "refused");
+    const digest = publish(first);
+    assert.equal((await release("sha256:" + "b".repeat(64))).state, "refused");
+    assert.equal((await release(digest, other.receipt)).state, "refused");
+    assert.equal(writes.length, count);
+    assert.equal((await release(digest)).state, "released");
+    assert.equal(first.entry.record.owner, null);
+    assert.equal((await release(digest)).state, "refused");
+    assert.equal((await claimPreviewBuild(controller(first))).state, "skipped");
+    assert.equal(writes.length, count + 1);
+    assert.equal(second.entry.generation, generation);
+    assert.deepEqual(second.entry.record.owner.head_sha, sha("b"));
+  });
+
+  for (const change of ["head", "demand", "approval", "lease", "rerun", "closed"]) {
+    for (const operation of ["claim", "release"]) {
+      test(operation + " refuses a late change to " + change, async () => {
+        const { add, world, controller, writes, approvals, publish } = setup();
+        const candidate = add(1, sha("a"), null);
+        const pr = world.prs.get(1);
+        let changed = false;
+        const options = controller(candidate, () => {
+          changed = true;
+          if (change === "head") pr.head.sha = sha("b");
+          if (change === "demand") pr.body = "## E2E flows\n- none\n";
+          if (change === "approval") approvals[0].neon_branch_id = "br-replaced";
+          if (change === "rerun") candidate.run.run_attempt++;
+          if (change === "closed") pr.state = "closed";
+        });
+        if (change === "lease") {
+          const read = options.readLease;
+          options.readLease = () => changed ? undefined : read();
+        }
+        if (operation === "release") {
+          const result = await claimPreviewBuild(controller(candidate));
+          assert.equal(result.state, "claimed");
+          options.receipt = result.receipt;
+          options.publishedDigest = publish(candidate);
+        }
+        const count = writes.length;
+        const result = await (operation === "claim" ? claimPreviewBuild : releasePreviewBuild)(options);
+        assert.equal(changed, true);
+        assert.equal(result.state, "refused");
+        assert.equal(writes.length, count);
+        assertNothingSensitive(result);
+      });
+    }
+  }
+
+  test("unverified inventory and a request naming another repository refuse without a write", async () => {
+    const { add, controller, writes } = setup();
+    const candidate = add(1, sha("a"), null);
+    candidate.entry.unavailable = true;
+    const result = await claimPreviewBuild(controller(candidate));
+    assert.deepEqual(result, { state: "refused", reason: "evidence-unknown" });
+    candidate.entry.unavailable = false;
+    candidate.requested.repository_id++;
+    assert.equal((await claimPreviewBuild(controller(candidate))).state, "refused");
+    assert.equal(writes.length, 0);
+  });
+
+  test("a label alone permits a claim but none without the label does not", async () => {
+    const { add, world, controller, writes } = setup();
+    const candidate = add(1, sha("a"), null);
+    const pr = world.prs.get(1);
+    pr.body = "## E2E flows\n- none\n";
+    assert.equal((await claimPreviewBuild(controller(candidate))).state, "refused");
+    assert.equal(writes.length, 0);
+    pr.labels = [{ name: "workspace-preview" }];
+    assert.equal((await claimPreviewBuild(controller(candidate))).state, "claimed");
   });
 });
