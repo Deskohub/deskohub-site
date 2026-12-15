@@ -1,10 +1,5 @@
-import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import {
-  previewQueueEnqueuers,
-  previewQueueLogicalIds,
-  previewQueueStateKey,
-  previewQueueTopics,
-} from "./queue-inventory.mjs";
+import { desiredPreviewEnvironment, previewQueueRetryConfigs, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewQueueStateKey } from "./queue-inventory.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -59,14 +54,7 @@ const queueFor = (desired, topic) => ({
   name: queueName(desired, topic),
   state: "RUNNING",
   rateLimits: { maxDispatchesPerSecond: 1, maxConcurrentDispatches: 1 },
-  retryConfig: {
-    maxAttempts: -1,
-    minBackoff: "60s",
-    maxBackoff: "900s",
-    maxDoublings: 4,
-    maxRetryDuration:
-      topic === "workspace-reservation-hold-cleanup" ? "3600s" : "86400s",
-  },
+  retryConfig: { ...previewQueueRetryConfigs[topic] },
 });
 
 const queuePolicyFor = (desired, topic) => ({

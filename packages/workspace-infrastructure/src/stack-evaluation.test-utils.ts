@@ -24,14 +24,15 @@ export const evaluate = async <A, E>(
     A,
     E,
     Stack | Layer.Success<typeof evaluationProviders>
-  >
+  >,
+  { name = "DeskohubWorkspaceTest", stage = "sandbox" } = {}
 ) => {
   const resources: Record<string, ResourceLike> = {};
   const registration = declaration.pipe(
     Effect.provide(evaluationProviders),
     Effect.provideService(Stack, {
-      name: "DeskohubWorkspaceTest",
-      stage: "sandbox",
+      name,
+      stage,
       resources,
       bindings: {},
       actions: {},
