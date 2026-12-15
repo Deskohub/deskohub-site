@@ -16,6 +16,7 @@ const fixture = () => {
   const pulls = new Map();
   const branches = new Map();
   const calls = [];
+  const metadata = { accounts: [], secrets: [], services: [], revisions: [] };
   const approvals = { schema: approvalRecordSchema, repository_id: String(repositoryId), approvals: [] };
   records.set(approvalRecordKey, { generation: "444", body: approvals });
   const add = (number, merged = false) => {
@@ -62,6 +63,11 @@ const fixture = () => {
         { code: "BRANCH_NOT_FOUND", message: "branch not found" }, { status: 404 }
       );
     }
+    if (url.searchParams.has("fields") && ["run.googleapis.com", "iam.googleapis.com", "secretmanager.googleapis.com"].includes(url.hostname)) {
+      const collection = url.searchParams.get("fields").split("(")[0];
+      world.duringScan?.(collection);
+      return Response.json({ [collection]: metadata[collection] });
+    }
     const base = "/storage/v1/b/" + bucket;
     if (path === base) return Response.json({ name: bucket, projectNumber: "759037106024" });
     if (path.startsWith(base + "/o/")) {
@@ -80,7 +86,7 @@ const fixture = () => {
     desired, request, githubToken: "fake-github", neonAccessToken: "fake-neon",
     sandboxAccessToken: accessToken, neonProjectId: project, workflowId, ...options,
   });
-  return { world, records, branches, calls, add, observe };
+  return { world, records, branches, calls, add, observe, metadata };
 };
 
 test("a merge waits for integration cleanup while another closed PR still drains", async () => {
@@ -93,14 +99,14 @@ test("a merge waits for integration cleanup while another closed PR still drains
     { state: "wait", reason: "queue-draining", merged: false, database: "present" },
   ]);
   branches.delete(first.branch.id);
-  assert.deepEqual(await observe(first), {
-    state: "observed", merged: true, database: "absent", queues: "no-pending-tasks",
-  });
+  const remaining = await observe(first);
+  assert.equal(remaining.reason, "sandbox-resources-remain");
+  assert.equal(remaining.residue.queues, "present");
   assert.equal((await observe(second)).reason, "queue-draining");
   branches.delete(second.branch.id);
   assert.deepEqual(await observe(second), { state: "alert", reason: "database-retired-with-work" });
   world.tasks.clear();
-  assert.equal((await observe(second)).state, "observed");
+  assert.equal((await observe(second)).reason, "sandbox-resources-remain");
   assert.ok(calls.every(([, path, method]) =>
     method === "GET" || (method === "POST" && path.endsWith(":getIamPolicy"))
   ));
@@ -172,3 +178,95 @@ test("work first seen after branch absence raises an alert", async () => {
   world.duringNeon = () => world.tasks.set(pr.queue, { nextPageToken: "work" });
   assert.deepEqual(await observe(pr), { state: "alert", reason: "database-retired-with-work" });
 });
+
+test("only scans the project after verified closure, idle builds, quiet queues and Neon absence", async () => {
+  const { world, branches, add, observe } = fixture();
+  const pr = add(17);
+  let reads = 0;
+  world.duringScan = () => reads++;
+  assert.equal((await observe(pr)).reason, "integration-cleanup");
+  branches.clear();
+  world.tasks.set(pr.queue, { nextPageToken: "work" });
+  assert.equal((await observe(pr)).state, "alert");
+  world.tasks.clear();
+  pr.build.body.owner = { run_id: "9001", run_attempt: "1", workflow_sha: sha("b"), head_sha: sha("c") };
+  assert.equal((await observe(pr)).reason, "build-owned");
+  assert.equal(reads, 0);
+});
+
+test("distinguishes queues that still exist and limits residual metadata to the closed PR", async () => {
+  const { world, branches, metadata, add, observe } = fixture();
+  const first = add(17);
+  const second = add(170);
+  branches.clear();
+  world.queues.clear();
+  world.objects.clear();
+  const secret = "projects/759037106024/secrets/" + second.desired.resources.secret_prefix + "database";
+  metadata.secrets.push({ name: secret });
+  const [clean, remaining] = await Promise.all([observe(first), observe(second)]);
+  assert.equal(clean.state, "observed");
+  assert.equal(clean.residue.queues, "absent");
+  assert.equal(clean.residue.secrets, "absent");
+  assert.equal(remaining.reason, "sandbox-resources-remain");
+  assert.equal(remaining.residue.secrets, "present");
+  assert.ok(!JSON.stringify(remaining).includes(secret));
+  metadata.accounts = null;
+  const incomplete = await observe(second);
+  assert.equal(incomplete.state, "unknown");
+  assert.equal(incomplete.residue.accounts, "unknown");
+  assert.equal(incomplete.residue.secrets, "present");
+});
+
+for (const [reason, change] of [
+  ["closure-changed", ({ pull }) => { pull.state = "open"; }],
+  ["approval-changed", (_, suite) => { suite.records.get(approvalRecordKey).generation = "445"; }],
+  ["build-changed", ({ build }) => { build.generation = "125"; }],
+  ["database-changed", ({ branch }, suite) => suite.branches.set(branch.id, branch)],
+  ["queues-changed", ({ queue }, suite) => suite.world.queues.delete(queue)],
+  ["database-retired-with-work", ({ queue }, suite) => suite.world.tasks.set(queue, { nextPageToken: "work" })],
+]) {
+  test("discards the project scan on drift – " + reason, async () => {
+    const suite = fixture();
+    const pr = suite.add(17);
+    suite.branches.clear();
+    suite.world.duringScan = () => change(pr, suite);
+    const result = await suite.observe(pr);
+    assert.equal(result.reason, reason);
+    assert.equal(result.state, reason === "database-retired-with-work" ? "alert" : "unknown");
+    assert.ok(!Object.hasOwn(result, "residue"));
+  });
+}
+
+test("a remaining revision blocks a clean scan independently of its service", async () => {
+  const { world, branches, metadata, add, observe } = fixture();
+  const pr = add(17, true);
+  branches.clear();
+  world.queues.clear();
+  world.objects.clear();
+  const { labels, project, region, services } = pr.desired.resources;
+  const name = `projects/${project}/locations/${region}/services/${services.api}`;
+  metadata.revisions.push({ name: name + "/revisions/" + services.api + "-00001-abc", labels });
+  const result = await observe(pr);
+  assert.equal(result.reason, "sandbox-resources-remain");
+  assert.deepEqual(result.residue, {
+    services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
+  });
+  metadata.revisions.length = 0;
+  assert.equal((await observe(pr)).state, "observed");
+});
+
+for (const restored of [false, true]) {
+  test("work arrives after confirmed absence and Neon " + (restored ? "returns" : "becomes unreadable"), async () => {
+    const { world, branches, add, observe } = fixture();
+    const pr = add(17);
+    branches.clear();
+    world.duringScan = () => {
+      world.tasks.set(pr.queue, { nextPageToken: "work" });
+      if (restored) branches.set(pr.branch.id, pr.branch);
+      else world.duringNeon = () => { throw new Error("unavailable"); };
+    };
+    assert.deepEqual(await observe(pr), restored
+      ? { state: "unknown", reason: "database-changed" }
+      : { state: "alert", reason: "database-retired-with-work" });
+  });
+}

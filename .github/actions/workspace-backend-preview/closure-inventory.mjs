@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { readClosedPreviewPr } from "./closed-pr.mjs";
+import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
+import { observeIdentityResidue } from "./identity-residue.mjs";
 import { observeClosedPreviewBranch } from "./discover-neon.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
@@ -40,10 +42,11 @@ const inspect = async ({
   const before = await build();
   const queues = () => observePreviewQueues({ ...sandbox, desired });
   const first = await queues();
-  const database = await observeClosedPreviewBranch({
+  const branch = () => observeClosedPreviewBranch({
     desired, projectId: neonProjectId, branchId: approval.neon_branch_id,
     accessToken: neonAccessToken, request,
   });
+  const database = await branch();
   const last = await queues();
   const after = await build();
   if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
@@ -65,7 +68,37 @@ const inspect = async ({
   if (before.claim) return { ...observation, state: "wait", reason: "build-owned" };
   if (pending) return { ...observation, state: "wait", reason: "queue-draining" };
   if (database === "present") return { ...observation, state: "wait", reason: "integration-cleanup" };
-  return { ...observation, state: "observed", queues: "no-pending-tasks" };
+  // Only scan project metadata after the cheap closure and drain checks.
+  // Never infer queue removal from the lack of pending tasks.
+  const scope = { ...sandbox, desired };
+  const [run, identity] = await Promise.all([
+    observeCloudRunResidue(scope),
+    observeIdentityResidue(scope),
+  ]);
+  const databaseAfter = await branch();
+  const finalQueues = await queues();
+  if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
+  if (!isDeepStrictEqual(closed, await closure())) return unknown("closure-changed");
+  // An unreadable second sample cannot clear the earlier evidence of absence.
+  if (databaseAfter !== "present" && previewQueueTopics.some((topic) => finalQueues[topic]?.value?.pending === true)) {
+    return { state: "alert", reason: "database-retired-with-work" };
+  }
+  if (databaseAfter !== database) return unknown("database-changed");
+  if (!isDeepStrictEqual(last, finalQueues)) return unknown("queues-changed");
+  if (!isDeepStrictEqual(before, await build())) return unknown("build-changed");
+
+  const residue = {
+    queues: previewQueueTopics.some((topic) => last[topic].state === "present") ? "present" : "absent",
+    ...run,
+    ...identity,
+  };
+  if (Object.values(residue).includes("unknown")) {
+    return { ...unknown("sandbox-unverified"), residue };
+  }
+  if (Object.values(residue).includes("present")) {
+    return { ...observation, state: "wait", reason: "sandbox-resources-remain", residue };
+  }
+  return { ...observation, state: "observed", queues: "no-pending-tasks", residue };
 };
 
 export async function observePreviewClosure(options) {
