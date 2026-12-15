@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
-import { previewDatabaseEndpoint } from "@deskohub/workspace-cloud-run/preview-generation";
+import {
+  backendRevisionHeader,
+  cloudRunRevisionHeader,
+  previewDatabaseEndpoint,
+  previewGenerationHeader,
+} from "@deskohub/workspace-cloud-run/preview-generation";
+import { verifyPreviewProbeResponse } from "@deskohub/workspace-cloud-run/preview-probe-response";
+import { previewProbeTarget } from "@deskohub/workspace-cloud-run/preview-probe-target";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
@@ -373,11 +380,9 @@ test("sibling outputs and swapped accounts cannot satisfy service or invoker dep
 });
 
 test("all resolved roles prove one approved generation per PR even at the same head", async () => {
-  const generations = await Promise.all(
+  const deployments = await Promise.all(
     [1878, 1879].map(async (pr) => {
       const input = await inputFor(pr);
-      const { resources, exit } = await declare(input, pr);
-      expect(exit._tag).toBe("Success");
       const expected = {
         prNumber: pr,
         headRef: input.approval.head_ref,
@@ -386,8 +391,41 @@ test("all resolved roles prove one approved generation per PR even at the same h
         neonBranchId: input.approval.neon_branch_id,
         databaseEndpoint: input.database.endpoint,
       };
+      return { pr, input, expected };
+    })
+  );
+  const generations = await Promise.all(
+    deployments.map(async ({ pr, input, expected }) => {
+      const sibling = deployments.find((other) => other.pr !== pr);
+      if (!sibling) throw new Error("Missing sibling");
+      const { resources, exit } = await declare(input, pr);
+      expect(exit._tag).toBe("Success");
       const identity = previewProofIdentity(expected);
       if (!identity) throw new Error("Missing synthetic identity");
+      const host = `workspace-${pr}.vercel.app`;
+      const probe = previewProbeTarget({
+        expected,
+        deploymentOrigin: `https://${host}`,
+        env: {
+          VERCEL_ENV: "preview",
+          VERCEL_GIT_PROVIDER: "github",
+          VERCEL_GIT_REPO_ID: input.approval.repository_id,
+          VERCEL_URL: host,
+          VERCEL_DEPLOYMENT_ID: input.approval.vercel_deployment_id,
+          VERCEL_GIT_COMMIT_REF: input.approval.head_ref,
+          VERCEL_GIT_COMMIT_SHA: input.approval.head_sha,
+        },
+        databaseUrl: Redacted.make(databaseFor(pr)),
+      });
+      if (!probe) throw new Error("Missing probe");
+      expect(probe.requestHeaders[previewGenerationHeader]).toBe(
+        identity.generation
+      );
+      const grant = await resolve(
+        resources[`${ids.api}Invoker`]?.Props,
+        outputs(pr)
+      );
+      expect(grant.member).toBe(`serviceAccount:${probe.invoker}`);
       for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
         const props = await resolve(resources[ids[role]]?.Props, outputs(pr));
         const env = {
@@ -408,6 +446,34 @@ test("all resolved roles prove one approved generation per PR even at the same h
           env,
           databaseUrl: Redacted.make(databaseFor(pr, true)),
         });
+        if (!proof) throw new Error("Missing runtime proof");
+        expect(
+          verifyPreviewEnvironmentProof({
+            expected: sibling.expected,
+            role,
+            env,
+            databaseUrl: Redacted.make(databaseFor(sibling.pr)),
+          })
+        ).toBeUndefined();
+        const response = {
+          status: 200,
+          body: proof,
+          headers: new Headers({
+            [backendRevisionHeader]: proof.commitSha,
+            [cloudRunRevisionHeader]: proof.cloudRunRevision,
+            [previewGenerationHeader]: proof.generation,
+          }),
+        };
+        expect(
+          verifyPreviewProbeResponse(sibling.expected, response)
+        ).toBeUndefined();
+        if (role === "api") {
+          expect(verifyPreviewProbeResponse(expected, response)).toEqual(proof);
+        } else {
+          expect(
+            verifyPreviewProbeResponse(expected, response)
+          ).toBeUndefined();
+        }
         expect(proof).toEqual({
           commitSha: expected.commitSha,
           cloudRunRevision: props.template.revision,
