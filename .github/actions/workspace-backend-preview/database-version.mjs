@@ -11,7 +11,7 @@
 // replicated by user-managed replication to the desired region alone.
 // Any doubt, including a key it does not know, returns `undefined`. It never
 // throws and never returns an identifier, provider message or token.
-import { accessTokenPattern, hasExactKeys, isObject, isString, parseJson, readBounded, secretVersionPattern } from "./inventory-evidence.mjs";
+import { accessTokenPattern, hasExactKeys, isObject, isString, isUtcTimestamp, parseJson, readBounded, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentSecretId,
@@ -21,22 +21,10 @@ import {
 
 const responseLimit = 64 * 1024;
 const etagPattern = /^[!-~]{1,256}$/;
-// RFC 3339 in UTC as Google formats a Timestamp: `Z`, up to nanoseconds.
-const createTimePattern = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,9})?Z$/;
 // Output fields of a SecretVersion this reader understands. `payload`,
 // `destroyTime`, `scheduledDestroyTime` and anything new are doubt.
 const required = ["name", "createTime", "state", "replicationStatus", "etag"];
 const optional = ["clientSpecifiedPayloadChecksum"];
-
-const isCreateTime = (value) => {
-  const match = isString(value) ? createTimePattern.exec(value) : null;
-  if (!match) return false;
-  const [year, month, day, hour, minute, second] = match.slice(1).map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
-  return year >= 1970 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day && date.getUTCHours() === hour && date.getUTCMinutes() === minute &&
-    date.getUTCSeconds() === second;
-};
 
 const isOnlyReplica = (status, region) => {
   if (!isObject(status) || !hasExactKeys(status, ["userManaged"])) return false;
@@ -56,7 +44,8 @@ const verified = (body, { secretId, version, region }) => {
     return undefined;
   }
   const names = [project, projectNumber].map((parent) => `projects/${parent}/secrets/${secretId}/versions/${version}`);
-  if (!names.includes(body.name) || body.state !== "ENABLED" || !isCreateTime(body.createTime) ||
+  if (!names.includes(body.name) || body.state !== "ENABLED" ||
+      !isUtcTimestamp(body.createTime, { fractionalSeconds: true }) || body.createTime < "1970" ||
       !isString(body.etag) || !etagPattern.test(body.etag) || !isOnlyReplica(body.replicationStatus, region)) {
     return undefined;
   }
