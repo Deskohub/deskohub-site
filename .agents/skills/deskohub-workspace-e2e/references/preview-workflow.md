@@ -118,7 +118,9 @@ Without an inventory the plan refuses with `no-authoritative-inventory`; it neve
 
 #### Inspect a closed preview
 
-Use `observePreviewClosure` in `closure-inventory.mjs` only for read-only diagnostics in a trusted controller. Supply the canonical desired environment, protected workflow ID and Neon project, read credentials and an explicit HTTP transport. Never run PR code here. No workflow invokes this reader yet.
+Use `inspectClosedPreview` in `closure-controller.mjs` only for read-only diagnostics from the protected preview request workflow on main. Supply the exact PR and head SHA in the dispatch environment, protected workflow ID and Neon project, separate approval and sandbox read tokens, provider credentials, an explicit HTTP transport and the coordinator query adapter. Never run PR code here. No workflow invokes this controller yet.
+
+- Resolve the branch from the complete approval record. Never supply a branch from a close event as proof of ownership. Pin the record and generation through `observePreviewClosure`. Require the same active first attempt and acquired coordinator lease before and after the observation. Discard results on lost authority, except for a pending-work alert which still needs investigation. These checks sample the lease and do not acquire, renew or release it. They grant no authority to write or delete.
 
 - Check both merge and close without merge while the Git branch remains. Require the exact closed internal PR on main and no open PR using its head branch. Repeat these checks around the inventory. Missing approval, an unapproved last push, a reopened PR or a reused branch needs investigation.
 - Read the approved branch ID from the complete approval record. Confirm absence only when the full Neon project listing contains neither the exact name nor the ID and the branch lookup returns a branch-specific JSON 404. Treat a rename, another branch with the same name, pagination beyond the reader limit or conflicting evidence as unknown. Validate the response shape against live sandbox data before rollout.

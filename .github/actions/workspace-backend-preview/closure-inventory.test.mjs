@@ -1,3 +1,4 @@
+import { inspectClosedPreview } from "./closure-controller.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
@@ -114,7 +115,7 @@ const fixture = () => {
     },
     sandboxAccessToken: accessToken, neonProjectId: project, workflowId, ...options,
   });
-  return { world, records, branches, calls, add, observe, metadata };
+  return { world, records, branches, calls, add, observe, metadata, request };
 };
 
 test("a merge waits for integration cleanup while another closed PR still drains", async () => {
@@ -425,6 +426,7 @@ test("access loss and ambiguous deployment replies never prove absence", async (
     () => Response.json({ error: { code: "not_found", message: "Project not found" } }, { status: 404 }),
     () => Response.json({ error: { code: "forbidden", message: "Deployment not found" } }, { status: 404 }),
     () => new Response(null, { status: 403 }),
+    // The approved deployment still exists despite an empty branch listing.
     () => Response.json(site),
     () => Response.json({ ...site, projectId: "foreign" }),
     () => new Response("x".repeat(2 * 1024 * 1024 + 1)),
@@ -471,9 +473,11 @@ test("historical and current Vercel deployments block only their own closed PR",
   assert.equal(clean.state, "observed");
   assert.equal(clean.residue.deployments, "absent");
   assert.ok(!JSON.stringify(old).includes(remaining.uid));
-  direct = site;
+  direct = { ...site, gitSource: { ...site.gitSource, prId: undefined } };
   remaining.uid = site.id;
   remaining.meta.githubCommitSha = pr.row.head_sha;
+  assert.equal((await observe(pr)).reason, "deployments-remain");
+  direct = site;
   assert.equal((await observe(pr)).reason, "deployments-remain");
   for (const change of [
     { ownerId: "another" }, { projectId: "another" }, { id: "dpl_other" }, { target: "production" },
@@ -482,5 +486,127 @@ test("historical and current Vercel deployments block only their own closed PR",
   ]) {
     direct = { ...site, ...change };
     assert.equal((await observe(pr)).reason, "deployments-unverified");
+  }
+});
+
+const controller = (suite, pr) => {
+  const run = {
+    id: Number(pr.row.pr_number) + 100, run_attempt: 1, workflow_id: Number(workflowId),
+    path: ".github/workflows/workspace-preview-request.yml", event: "workflow_dispatch",
+    head_branch: "main", head_sha: sha("c"), repository: repo, head_repository: repo,
+    status: "in_progress", conclusion: null,
+  };
+  const env = {
+    GITHUB_EVENT_NAME: run.event, GITHUB_REPOSITORY: repo.full_name,
+    GITHUB_REPOSITORY_ID: String(repositoryId), GITHUB_REPOSITORY_OWNER_ID: String(ownerId),
+    GITHUB_REF: "refs/heads/main", GITHUB_REF_PROTECTED: "true",
+    GITHUB_WORKFLOW_REF: repo.full_name + "/" + run.path + "@refs/heads/main",
+    GITHUB_WORKFLOW_SHA: run.head_sha, GITHUB_SHA: run.head_sha,
+    GITHUB_RUN_ID: String(run.id), GITHUB_RUN_ATTEMPT: "1",
+    WORKSPACE_PREVIEW_MODE: "on-demand", PR_NUMBER: pr.row.pr_number, HEAD_SHA: pr.row.head_sha,
+  };
+  const lease = {
+    pool_name: "dotypos-sandbox", shard_count: 4, allocated_shard: 1, acquired: true,
+    preview_branch: pr.row.head_ref, repository: repo.full_name, run_id: String(run.id), run_attempt: "1",
+  };
+  const events = [];
+  const query = async (_, [pool, branch]) => {
+    events.push("lease");
+    return { rows: pool === lease.pool_name && branch === lease.preview_branch ? [lease] : [] };
+  };
+  const request = async (input, init) => {
+    const url = new URL(input);
+    const path = decodeURIComponent(url.pathname);
+    if (path.includes("/actions/runs/")) {
+      events.push("run");
+      assert.ok(["", "/attempts/1"].some((suffix) => path === "/repos/" + repo.full_name + "/actions/runs/" + run.id + suffix));
+      return Response.json(run);
+    }
+    events.push(path);
+    if (url.hostname === "storage.googleapis.com") {
+      const expected = path.includes(approvalRecordKey) || path.endsWith(bucket) ? null : accessToken;
+      const auth = new Headers(init.headers).get("authorization");
+      if (path.includes(approvalRecordKey)) assert.equal(auth, "Bearer stub-approval");
+      if (expected) assert.equal(auth, "Bearer " + expected);
+    }
+    return suite.request(input, init);
+  };
+  const inspect = (extra = {}) => inspectClosedPreview({
+    env, query, request, workflowId, neonProjectId: project, sandboxAccessToken: accessToken,
+    approvalAccessToken: "stub-approval",
+    credentials: {
+      GH_TOKEN: "fake-github", NEON_API_KEY: "fake-neon",
+      VERCEL_CLIENT_ID: "stub-id", VERCEL_CLIENT_SECRET: "stub-secret", VERCEL_INSTALLATION_ID: "stub-installation",
+    },
+    ...extra,
+  });
+  return { env, run, lease, events, inspect, query };
+};
+
+test("protected closure resolves each branch from its approval and rechecks the acquired lease", async () => {
+  const suite = closedSite();
+  const other = suite.add(18);
+  const a = controller(suite, suite.pr);
+  const b = controller(suite, other);
+  const [clean, waiting] = await Promise.all([
+    a.inspect({ desired: other.desired, readLease: () => undefined, readApprovals: () => [] }), b.inspect(),
+  ]);
+  assert.equal(clean.state, "observed");
+  assert.equal(clean.merged, true);
+  assert.equal(waiting.reason, "integration-cleanup");
+  for (const { events } of [a, b]) {
+    const proof = ["run", "run", "lease", "run", "run"];
+    assert.deepEqual(events.slice(3, 8), proof);
+    assert.deepEqual(events.slice(-5), proof);
+  }
+  assert.equal((await a.inspect({ query: b.query })).reason, "controller-unverified");
+});
+
+test("closure rejects an untrusted dispatch before reading the approval bucket", async () => {
+  const suite = closedSite();
+  const { env, events, inspect } = controller(suite, suite.pr);
+  for (const override of [
+    { GITHUB_REF_PROTECTED: "false" }, { WORKSPACE_PREVIEW_MODE: undefined }, { GITHUB_RUN_ATTEMPT: "2" },
+    { GITHUB_SHA: sha("d") }, { GITHUB_REPOSITORY: "other/repo" }, { HEAD_SHA: "bad" }, { PR_NUMBER: 17 },
+  ]) assert.equal((await inspect({ env: { ...env, ...override } })).state, "unknown");
+  for (const key of ["request", "query", "workflowId", "approvalAccessToken", "sandboxAccessToken", "credentials"]) {
+    assert.equal((await inspect({ [key]: undefined })).state, "unknown");
+  }
+  assert.deepEqual(events, []);
+});
+
+test("no closure scan on a stale target, lost lease, finished run or replaced approval", async () => {
+  const suite = closedSite();
+  const { inspect, env, run, lease, query } = controller(suite, suite.pr);
+  assert.equal((await inspect({ env: { ...env, HEAD_SHA: sha("b") } })).reason, "approval-unverified");
+  lease.acquired = false;
+  assert.equal((await inspect({ readLease: () => lease })).reason, "controller-unverified");
+  lease.acquired = true;
+  run.status = "completed";
+  run.conclusion = "success";
+  assert.equal((await inspect()).reason, "controller-unverified");
+  run.status = "in_progress";
+  run.conclusion = null;
+  const changed = await inspect({ query: (...args) => {
+    suite.records.get(approvalRecordKey).generation = "999";
+    return query(...args);
+  } });
+  assert.equal(changed.reason, "approval-changed");
+  assert.ok(suite.calls.every(([host]) => ["storage.googleapis.com", "api.github.com"].includes(host)));
+});
+
+test("a lost lease or rerun discards the inventory without suppressing a drain alert", async () => {
+  for (const drift of ["lease", "rerun", "alert"]) {
+    const suite = closedSite();
+    const { inspect, lease, run } = controller(suite, suite.pr);
+    if (drift === "alert") suite.world.deploy(suite.pr.desired);
+    suite.world.duringScan = () => {
+      if (drift === "rerun") run.run_attempt = 2;
+      else lease.run_id = "987";
+      if (drift === "alert") suite.world.tasks.set(suite.pr.queue, { nextPageToken: "pending" });
+    };
+    assert.deepEqual(await inspect(), drift === "alert"
+      ? { state: "alert", reason: "database-retired-with-work" }
+      : { state: "unknown", reason: "controller-changed" });
   }
 });

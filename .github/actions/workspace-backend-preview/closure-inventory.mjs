@@ -18,7 +18,7 @@ import { canonicalRef, projectIdPattern } from "./target.mjs";
 
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
-  neonProjectId, workflowId, request, vercelCredentials,
+  neonProjectId, workflowId, request, vercelCredentials, expectedRecord, approvalAccessToken = sandboxAccessToken,
 }) => {
   const desired = canonicalDesired(input);
   if (!desired || !canonicalRef(desired.branch.head_ref) ||
@@ -34,8 +34,9 @@ const inspect = async ({
   if (!closed) return unknown("closure-unverified");
 
   const sandbox = { request, accessToken: sandboxAccessToken };
-  const approvals = () => readPreviewApprovalRecord(sandbox);
+  const approvals = () => readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
   const record = await approvals();
+  if (expectedRecord !== undefined && !isDeepStrictEqual(record, expectedRecord)) return unknown("approval-changed");
   const approval = record && currentBuildApproval(record.approvals, desired);
   if (!approval || approval.neon_project_id !== neonProjectId) return unknown("approval-unverified");
 
