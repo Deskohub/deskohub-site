@@ -24,7 +24,7 @@
 import { requireTrustedContext } from "../workspace-e2e-flows/preview-request.mjs";
 import { observeBuildAttempt } from "./build-attempt.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { accessTokenPattern, hasExactKeys, isObject, readBounded } from "./inventory-evidence.mjs";
+import { accessTokenPattern, hasStringFields, isObject, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { repositoryId, verifyApproval } from "./target.mjs";
 
@@ -76,9 +76,7 @@ const guardRequest = (request, runId) => {
 
 /** The lease names this repository, this run's first attempt and the branch. */
 const ownsLease = (lease, claim, branch) =>
-  isObject(lease) &&
-  hasExactKeys(lease, leaseKeys) &&
-  leaseKeys.every((key) => typeof lease[key] === "string") &&
+  hasStringFields(lease, leaseKeys) &&
   lease.repository === repository &&
   lease.run_id === claim.run_id &&
   lease.run_attempt === claim.run_attempt &&

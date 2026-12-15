@@ -33,6 +33,7 @@
 // until an independent check settles it. No provider message, body or
 // credential leaves this module, and no default transport exists: the
 // caller injects `request`.
+import { claimKeys } from "./inventory-scope.mjs";
 import { isDeepStrictEqual } from "node:util";
 import {
   buildRecordSchema,
@@ -43,20 +44,9 @@ import {
   readClaim,
   storageRequest,
 } from "./build-record.mjs";
-import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { accessTokenPattern, fail, hasStringFields, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
-
-const claimKeys = [
-  "repository_id",
-  "environment_id",
-  "pr_number",
-  "workflow_id",
-  "run_id",
-  "run_attempt",
-  "workflow_sha",
-  "head_sha",
-];
 
 const completed = { claim: "claimed", publish: "publishing", release: "released" };
 
@@ -81,8 +71,7 @@ const recordFor = (claim, owned) => ({
 
 /** The claim, only when it is exactly the flattened shape bound to this scope and head. */
 const exactClaim = (claim, scope, workflowId) => {
-  if (!isObject(claim) || !hasExactKeys(claim, claimKeys)) return undefined;
-  if (!claimKeys.every((key) => typeof claim[key] === "string")) return undefined;
+  if (!hasStringFields(claim, claimKeys)) return undefined;
   let parsed;
   try {
     parsed = readClaim(recordFor(claim, true), scope, workflowId);

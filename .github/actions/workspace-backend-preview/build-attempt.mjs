@@ -22,6 +22,7 @@
 // idle, and `completed` authorizes nothing: the caller decides what a
 // finished build releases. Requests are GET only against the fixed GitHub
 // API; no token, URL or response value leaves this module.
+import { claimKeys } from "./inventory-scope.mjs";
 import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
 import { ownerId, repositoryId, shaPattern } from "./target.mjs";
@@ -44,20 +45,9 @@ const conclusions = new Set([
   "startup_failure",
 ]);
 
-const claimFields = [
-  "run_id",
-  "run_attempt",
-  "workflow_id",
-  "workflow_sha",
-  "head_sha",
-  "environment_id",
-  "pr_number",
-  "repository_id",
-];
-
 const validClaim = (claim) =>
   isObject(claim) &&
-  claimFields.every((field) => typeof claim[field] === "string") &&
+  claimKeys.every((field) => typeof claim[field] === "string") &&
   integer.test(claim.run_id) &&
   integer.test(claim.run_attempt) &&
   integer.test(claim.workflow_id) &&

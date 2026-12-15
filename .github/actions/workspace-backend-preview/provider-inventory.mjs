@@ -137,7 +137,7 @@ const approvalFor = (approvals, scope) => {
   return shared ? { reason: "approval-ambiguous" } : { approval };
 };
 
-const approvalSnapshot = (approvals) => {
+export const approvalSnapshot = (approvals) => {
   if (!Array.isArray(approvals)) return undefined;
   const parsed = Array.from(approvals, readApproval);
   return parsed.every(Boolean) ? parsed : undefined;
