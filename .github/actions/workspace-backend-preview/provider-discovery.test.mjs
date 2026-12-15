@@ -1,3 +1,4 @@
+import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -79,6 +80,7 @@ describe("previewDeploymentBindingReader", () => {
       vercel_deployment_id: deploymentId,
       neon_project_id: neonProjectId,
       neon_branch_id: branchId,
+      database_endpoint: previewDatabaseEndpoint("postgresql://ep-exact-1.eu-central-1.aws.neon.tech/neondb"),
       deployment_origin: `https://${host}`,
     });
     assert.equal(calls.filter((path) => path === `/v13/deployments/${host}`).length, 1);

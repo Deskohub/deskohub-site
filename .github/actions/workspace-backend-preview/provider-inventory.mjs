@@ -18,6 +18,7 @@
 // credential. Only after both checks pass may the sandbox readers inspect
 // this PR's services, queues and image. A trusted, stable build record is mandatory.
 import { isDeepStrictEqual } from "node:util";
+import { verifiedDatabaseEndpoint } from "./discover-neon.mjs";
 import { readBuildRecord } from "./build-record.mjs";
 import { observeBuildAttempt } from "./build-attempt.mjs";
 import { isObject, isString, present, unknown } from "./inventory-evidence.mjs";
@@ -184,13 +185,15 @@ const observeDatabase = async (approval, credentials, request, branchName) => {
       },
       request
     );
-    if (verified?.branchId !== approval.neon_branch_id) {
+    const endpoint = verifiedDatabaseEndpoint(verified);
+    if (!endpoint || verified?.branchId !== approval.neon_branch_id) {
       return unknown("neon-unverified");
     }
     // Ownership rests on the approved integration project and branch ID that
     // Neon confirmed together with the name, never on the name alone.
     return present({
       branch_id: verified.branchId,
+      database_endpoint: endpoint,
       branch_name: branchName,
       integration_owned: true,
     });

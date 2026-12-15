@@ -56,7 +56,8 @@ export function createPreviewBuildController({
       const current = await recheck(plan);
       if (current.state !== "planned") return current;
       if (current.rollout.action !== "reuse") return refuse("rollout-required");
-      return { ...current, state: "prepared" };
+      const { rollout, approval, deploymentOrigin, servingDatabase } = current;
+      return { state: "prepared", rollout, approval, deploymentOrigin, servingDatabase };
     },
     claim: () => claimPreviewBuild(context),
     async beforeBuild(receipt) {

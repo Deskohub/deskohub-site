@@ -10,6 +10,10 @@
 // 2. `verifyNeon` on the one exact candidate: the branch itself and its
 //    endpoints, which must hold one read-write endpoint.
 //
+// `discoverPreviewBranchBinding` makes the same reads and also returns the
+// fingerprint of the branch's database endpoint (`verifiedDatabaseEndpoint`),
+// never the host or endpoint ID itself.
+//
 // Every read goes through a guard that allows only those fixed URLs, refuses
 // redirects and bounds each body, so nothing can reach `connection_uri`.
 // Any doubt (malformed, ambiguous, missing, stale or ineligible evidence)
@@ -27,6 +31,7 @@ import {
   readBounded,
 } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
+import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import {
   branchIdPattern,
   canonicalRef,
@@ -172,17 +177,63 @@ const trustedInput = ({ desired, projectId, accessToken, request }) => {
   return canonical;
 };
 
+// A DNS label: 1–63 lowercase letters, digits and inner hyphens.
+const dnsLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+// A canonical Neon endpoint ID, which is never itself a pooler host label.
+const endpointIdPattern = /^ep-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const poolerSuffix = "-pooler";
+// The database `pooledNeonUrl` connects to.
+const databaseName = "neondb";
+
 /**
- * The exact ID of the PR's integration-owned Neon branch, or `undefined`.
+ * The fingerprint of a verified Neon endpoint's database, or `undefined` on
+ * any doubt.
  *
- * `desired` must be exactly what `desiredPreviewEnvironment` derives, and
- * `projectId` the trusted integration project, never a value from PR text or
- * PR code. `request` is the mandatory fetch-compatible transport.
+ * `verified` is `verifyNeon`'s result. The endpoint ID must be canonical and
+ * the pooled host must be exactly `<endpoint ID>-pooler.<labels>.neon.tech`
+ * with valid DNS labels. The fingerprint is `previewDatabaseEndpoint` of the
+ * credential-free pooled URL, so it equals the fingerprint of the direct and
+ * pooled connection URLs on that endpoint; the host and ID never leave.
  *
- * @param {{ desired: unknown, projectId: string, accessToken: string, request: typeof fetch }} input
- * @returns {Promise<string | undefined>}
+ * @param {{ endpointId: string, pooledHost: string, branchId: string } | undefined} verified
+ * @returns {string | undefined}
  */
-export async function discoverPreviewBranch({ desired, projectId, accessToken, request } = {}) {
+export function verifiedDatabaseEndpoint(verified) {
+  try {
+    if (!isObject(verified)) return undefined;
+    const { endpointId, pooledHost, branchId } = verified;
+    if (
+      typeof branchId !== "string" ||
+      !branchIdPattern.test(branchId) ||
+      typeof endpointId !== "string" ||
+      !endpointIdPattern.test(endpointId) ||
+      endpointId.endsWith(poolerSuffix) ||
+      typeof pooledHost !== "string" ||
+      pooledHost.length > 253
+    ) {
+      return undefined;
+    }
+    const labels = pooledHost.split(".");
+    if (
+      labels.length < 4 ||
+      labels[0] !== `${endpointId}${poolerSuffix}` ||
+      labels.at(-2) !== "neon" ||
+      labels.at(-1) !== "tech" ||
+      !labels.every((label) => dnsLabelPattern.test(label))
+    ) {
+      return undefined;
+    }
+    return previewDatabaseEndpoint(`postgresql://${pooledHost}/${databaseName}`);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `verifyNeon`'s result for the PR's one exact, eligible integration-owned
+ * Neon branch, or `undefined`.
+ */
+const discoverVerifiedBranch = async ({ desired, projectId, accessToken, request }) => {
   const canonical = trustedInput({ desired, projectId, accessToken, request });
   if (!canonical) return undefined;
   const name = canonical.branch.neon_branch_name;
@@ -216,10 +267,38 @@ export async function discoverPreviewBranch({ desired, projectId, accessToken, r
         allowed.has(url) ? maxRecordBytes : undefined,
       ),
     );
-    return verified?.branchId === candidate.id ? candidate.id : undefined;
+    return verified?.branchId === candidate.id ? verified : undefined;
   } catch {
     return undefined;
   }
+};
+
+/**
+ * The exact ID of the PR's integration-owned Neon branch, or `undefined`.
+ *
+ * `desired` must be exactly what `desiredPreviewEnvironment` derives, and
+ * `projectId` the trusted integration project, never a value from PR text or
+ * PR code. `request` is the mandatory fetch-compatible transport.
+ *
+ * @param {{ desired: unknown, projectId: string, accessToken: string, request: typeof fetch }} input
+ * @returns {Promise<string | undefined>}
+ */
+export async function discoverPreviewBranch({ desired, projectId, accessToken, request } = {}) {
+  return (await discoverVerifiedBranch({ desired, projectId, accessToken, request }))?.branchId;
+}
+
+/**
+ * The PR's integration-owned Neon branch ID with its database endpoint
+ * fingerprint, or `undefined`. Same inputs and reads as
+ * `discoverPreviewBranch`; nothing else is read.
+ *
+ * @param {{ desired: unknown, projectId: string, accessToken: string, request: typeof fetch }} input
+ * @returns {Promise<{ branchId: string, databaseEndpoint: string } | undefined>}
+ */
+export async function discoverPreviewBranchBinding({ desired, projectId, accessToken, request } = {}) {
+  const verified = await discoverVerifiedBranch({ desired, projectId, accessToken, request });
+  const databaseEndpoint = verifiedDatabaseEndpoint(verified);
+  return databaseEndpoint === undefined ? undefined : { branchId: verified.branchId, databaseEndpoint };
 }
 
 /**

@@ -71,6 +71,7 @@ const observation = (pr, headSha, overrides = {}, pin = { version: "4", endpoint
     }),
     database: present({
       branch_id: branchFor(pr),
+      database_endpoint: pin.endpoint,
       branch_name: desired.branch.neon_branch_name,
       integration_owned: true,
     }),
