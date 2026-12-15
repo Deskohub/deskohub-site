@@ -7,9 +7,10 @@ import {
   previewQueueTopics,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
-import { isOutput, upstream } from "alchemy/Output";
+import { isOutput, evaluate as resolveOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { evaluate } from "../stack-evaluation.test-utils";
+import { previewAccountLogicalIds } from "./preview-environment-accounts";
 import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
@@ -43,6 +44,33 @@ const queueIdsByTopic = {
     "PreviewEnvironmentQueueReservationHoldCleanup",
 } as const;
 const queueIds = Object.values(queueIdsByTopic);
+const accountIds = Object.values(previewAccountLogicalIds);
+
+// Simulate the outputs of the declared resources without installing a provider.
+const outputsFor = (prNumber: number) => {
+  const env = scope(prNumber);
+  return Object.fromEntries([
+    ...Object.entries(previewAccountLogicalIds).map(([role, id]) => {
+      const email = env.service_accounts[role];
+      return [
+        id,
+        { email, name: `projects/${env.project}/serviceAccounts/${email}` },
+      ];
+    }),
+    ...previewQueueTopics.map((topic) => [
+      queueIdsByTopic[topic],
+      {
+        name: `projects/${env.project}/locations/${env.region}/queues/${env.queues[topic]}`,
+      },
+    ]),
+  ]);
+};
+
+const resolve = <A>(props: A, outputs = outputsFor(1878)) =>
+  Effect.runPromise(
+    resolveOutput(props, outputs).pipe(Effect.provide(Alchemy.inMemoryState()))
+  );
+
 const invokerGrantIds = [
   "PreviewEnvironmentTasksInvokerTokenCreator",
   "PreviewEnvironmentTasksInvokerActAsApi",
@@ -69,7 +97,7 @@ describe("per-PR preview environment queues", () => {
     const { exit, resources } = await declare(1878, "publishing");
     expect(exit._tag).toBe("Success");
     expect(Object.keys(resources).sort()).toEqual(
-      [...queueIds, ...invokerGrantIds, ...enqueuerIds].sort()
+      [...accountIds, ...queueIds, ...invokerGrantIds, ...enqueuerIds].sort()
     );
     for (const [id, entry] of Object.entries(resources)) {
       expect(entry.LogicalId).toBe(id);
@@ -107,7 +135,18 @@ describe("per-PR preview environment queues", () => {
       const grants = enqueuers.filter(([, entry]) =>
         Object.keys(upstream(entry.Props.name)).includes(queueId)
       );
-      expect(grants.map(([, entry]) => entry.Props.member).sort()).toEqual(
+      expect(
+        grants
+          .flatMap(([, entry]) => Object.keys(upstream(entry.Props.member)))
+          .sort()
+      ).toEqual(
+        previewQueueEnqueuers[topic]
+          .map((account) => previewAccountLogicalIds[account])
+          .sort()
+      );
+      expect(
+        (await resolve(grants.map(([, entry]) => entry.Props.member))).sort()
+      ).toEqual(
         previewQueueEnqueuers[topic]
           .map((account) => `serviceAccount:${env.service_accounts[account]}`)
           .sort()
@@ -116,6 +155,9 @@ describe("per-PR preview environment queues", () => {
         expect(entry.Type).toBe("GCP.IAM.Member");
         expect(entry.Props.kind).toBe("cloudtasks.queue");
         expect(isOutput(entry.Props.name)).toBe(true);
+        expect(await resolve(entry.Props.name)).toBe(
+          `projects/${env.project}/locations/${env.region}/queues/${env.queues[topic]}`
+        );
         expect(Object.keys(upstream(entry.Props.name))).toEqual([queueId]);
       }
     }
@@ -128,20 +170,57 @@ describe("per-PR preview environment queues", () => {
       kind: "iam.serviceAccount",
       name: `projects/deskohub-workspace-sandbox/serviceAccounts/${env.service_accounts["tasks-invoker"]}`,
     };
-    expect(resources.PreviewEnvironmentTasksInvokerTokenCreator?.Props).toEqual(
-      {
-        ...invoker,
-        role: "roles/iam.serviceAccountTokenCreator",
-        member: cloudTasksAgent,
-      }
-    );
+    for (const id of invokerGrantIds) {
+      expect(Object.keys(upstream(resources[id]?.Props.name))).toEqual([
+        previewAccountLogicalIds["tasks-invoker"],
+      ]);
+    }
+    expect(
+      await resolve(resources.PreviewEnvironmentTasksInvokerTokenCreator?.Props)
+    ).toEqual({
+      ...invoker,
+      role: "roles/iam.serviceAccountTokenCreator",
+      member: cloudTasksAgent,
+    });
     for (const account of ["api", "worker"] as const) {
       const id = `PreviewEnvironmentTasksInvokerActAs${account === "api" ? "Api" : "Worker"}`;
-      expect(resources[id]?.Props).toEqual({
+      expect(Object.keys(upstream(resources[id]?.Props.member))).toEqual([
+        previewAccountLogicalIds[account],
+      ]);
+      expect(await resolve(resources[id]?.Props)).toEqual({
         ...invoker,
         role: "roles/iam.serviceAccountUser",
         member: `serviceAccount:${env.service_accounts[account]}`,
       });
+    }
+  });
+
+  test("rejects foreign queue, publisher and invoker outputs before granting access", async () => {
+    const { resources } = await declare(1878, "publishing");
+    const sibling = outputsFor(1879);
+    for (const [source, grant] of [
+      [
+        queueIdsByTopic["workspace-cache-invalidation"],
+        "PreviewEnvironmentQueueCacheInvalidationEnqueuerApi",
+      ],
+      [
+        previewAccountLogicalIds.api,
+        "PreviewEnvironmentQueueCacheInvalidationEnqueuerApi",
+      ],
+      [
+        previewAccountLogicalIds.worker,
+        "PreviewEnvironmentTasksInvokerActAsWorker",
+      ],
+      [
+        previewAccountLogicalIds["tasks-invoker"],
+        "PreviewEnvironmentTasksInvokerTokenCreator",
+      ],
+    ] as const) {
+      const props = resources[grant]?.Props;
+      await resolve(props);
+      await expect(
+        resolve(props, { ...outputsFor(1878), [source]: sibling[source] })
+      ).rejects.toThrow("Unexpected preview");
     }
   });
 
@@ -150,11 +229,11 @@ describe("per-PR preview environment queues", () => {
     const draining = await declare(1878, "draining");
     expect(draining.exit._tag).toBe("Success");
     expect(Object.keys(draining.resources).sort()).toEqual(
-      [...queueIds, ...invokerGrantIds].sort()
+      [...accountIds, ...queueIds, ...invokerGrantIds].sort()
     );
-    for (const id of [...queueIds, ...invokerGrantIds]) {
-      expect(draining.resources[id]?.Props).toEqual(
-        publishing.resources[id]?.Props
+    for (const id of [...accountIds, ...queueIds, ...invokerGrantIds]) {
+      expect(await resolve(draining.resources[id]?.Props)).toEqual(
+        await resolve(publishing.resources[id]?.Props)
       );
     }
   });
@@ -165,16 +244,21 @@ describe("per-PR preview environment queues", () => {
       declare(1879, "publishing"),
     ]);
     // Every PR-specific name: queue IDs, the invoker and each runtime member.
-    const names = ({ resources }: typeof first) =>
-      Object.values(resources).map((entry) => {
-        if (entry.Type === "GCP.CloudTasks.Queue") return entry.Props.queueId;
-        return entry.Props.member === cloudTasksAgent
-          ? entry.Props.name
-          : entry.Props.member;
-      });
-    const firstNames = new Set(names(first));
+    const names = ({ resources }: typeof first, pr: number) =>
+      resolve(
+        Object.values(resources).map((entry) => {
+          if (entry.Type === "GCP.IAM.ServiceAccount")
+            return entry.Props.accountId;
+          if (entry.Type === "GCP.CloudTasks.Queue") return entry.Props.queueId;
+          return entry.Props.member === cloudTasksAgent
+            ? entry.Props.name
+            : entry.Props.member;
+        }),
+        outputsFor(pr)
+      );
+    const firstNames = new Set(await names(first, 1878));
     expect(firstNames.size).toBeGreaterThan(0);
-    for (const name of names(second)) {
+    for (const name of await names(second, 1879)) {
       expect(firstNames.has(name)).toBe(false);
     }
     for (const queueId of queueIds) {
