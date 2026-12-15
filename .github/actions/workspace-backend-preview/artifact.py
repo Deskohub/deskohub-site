@@ -1,4 +1,10 @@
-"""Read one immutable same-run image artifact without extracting archive paths."""
+"""Read one immutable same-run image artifact without extracting archive paths.
+
+`download_image` serves the pilot CLI. `download_claimed_image` serves a
+per-PR build that the trusted controller claimed: it accepts only the first
+run attempt and the claimed build generation, and never falls back to the
+pilot artifact name.
+"""
 
 import hashlib
 import hmac
@@ -35,13 +41,12 @@ def require(condition, reason):
         raise InvalidArtifact(reason)
 
 
-def metadata_matches(artifact, env):
+def metadata_matches(artifact, env, name):
     run = artifact.get("workflow_run") or {}
     digest = env["ARTIFACT_DIGEST"].removeprefix("sha256:")
     return (
         artifact.get("id") == int(env["ARTIFACT_ID"])
-        and artifact.get("name")
-        == f"workspace-backend-pr-{env['PR_NUMBER']}-{env['GIT_SHA']}-{env['GITHUB_RUN_ATTEMPT']}"
+        and artifact.get("name") == name
         and artifact.get("expired") is False
         and type(artifact.get("size_in_bytes")) is int
         and 0 < artifact["size_in_bytes"] <= MAX_BYTES
@@ -84,13 +89,41 @@ def unpack_image(archive, image, digest):
             write_verified(content, image, member.file_size, digest)
 
 
-def download_image(env, opener):
+def require_run_identity(env):
     for key in ("ARTIFACT_ID", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "PR_NUMBER"):
-        require(re.fullmatch(r"[1-9][0-9]{0,18}", env[key]), "Invalid preview artifact run identity.")
+        require(re.fullmatch(r"[1-9][0-9]{0,18}", env.get(key, "")), "Invalid preview artifact run identity.")
     for key in ("GIT_SHA", "GITHUB_WORKFLOW_SHA"):
-        require(re.fullmatch(r"[0-9a-f]{40}", env[key]), "Invalid preview artifact commit identity.")
-    require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", env["ARTIFACT_DIGEST"]), "Invalid artifact digest.")
-    require(re.fullmatch(r"[0-9a-f]{64}", env["IMAGE_TAR_DIGEST"]), "Invalid image archive digest.")
+        require(re.fullmatch(r"[0-9a-f]{40}", env.get(key, "")), "Invalid preview artifact commit identity.")
+    require(re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", env.get("ARTIFACT_DIGEST", "")), "Invalid artifact digest.")
+    require(re.fullmatch(r"[0-9a-f]{64}", env.get("IMAGE_TAR_DIGEST", "")), "Invalid image archive digest.")
+
+
+def download_image(env, opener):
+    """Pilot: the same-run artifact of any attempt of this workflow run."""
+    require_run_identity(env)
+    name = f"workspace-backend-pr-{env['PR_NUMBER']}-{env['GIT_SHA']}-{env['GITHUB_RUN_ATTEMPT']}"
+    return download_verified(env, opener, name)
+
+
+def download_claimed_image(env, opener):
+    """Per-PR build: the claimed generation's artifact from the first attempt.
+
+    The controller supplies PR_NUMBER, GIT_SHA, GITHUB_WORKFLOW_SHA,
+    GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT and BUILD_GENERATION from its claim, and
+    ARTIFACT_ID, ARTIFACT_DIGEST and IMAGE_TAR_DIGEST from the upload.
+    """
+    require_run_identity(env)
+    require(env["GITHUB_RUN_ATTEMPT"] == "1", "Claimed preview builds run only on the first attempt.")
+    generation = env.get("BUILD_GENERATION", "")
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", generation), "Invalid preview build generation.")
+    name = (
+        f"workspace-preview-pr-{env['PR_NUMBER']}-{env['GIT_SHA']}-"
+        f"{env['GITHUB_RUN_ATTEMPT']}-{generation}"
+    )
+    return download_verified(env, opener, name)
+
+
+def download_verified(env, opener, name):
     base = f"{ARTIFACT_API}/{env['ARTIFACT_ID']}"
     headers = {
         "Accept": "application/vnd.github+json",
@@ -101,7 +134,7 @@ def download_image(env, opener):
         body = response.read(64 * 1024 + 1)
         require(len(body) <= 64 * 1024, "Preview artifact metadata exceeds the size limit.")
         artifact = json.loads(body)
-    require(metadata_matches(artifact, env), "The image artifact is not from this workflow run and attempt.")
+    require(metadata_matches(artifact, env, name), "The image artifact is not from this workflow run and attempt.")
 
     try:
         with opener.open(Request(f"{base}/zip", headers=headers), timeout=30):
