@@ -18,7 +18,7 @@ import { decimalPattern } from "./build-record.mjs";
 import { hasExactKeys, isObject } from "./inventory-evidence.mjs";
 
 /** `allocationPoolName` in `apps/deskohub-workspace/e2e/coordination/allocation.ts`. */
-const poolName = "dotypos-sandbox";
+export const poolName = "dotypos-sandbox";
 const repositoryPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const rowKeys = [
   "pool_name",
@@ -31,7 +31,7 @@ const rowKeys = [
   "acquired",
 ];
 
-const leaseQuery = `
+export const leaseQuery = `
   select
     request.pool_name,
     pool.shard_count,
