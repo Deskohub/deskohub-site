@@ -1,5 +1,5 @@
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
-import { inspectClosedPreview } from "./closure-controller.mjs";
+import { inspectClosedPreview, inspectPreviewDrain } from "./closure-controller.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
@@ -75,7 +75,12 @@ const fixture = () => {
       throw new Error("unexpected Vercel read");
     }
     if (url.hostname === "api.github.com") {
-      if (path.endsWith("/pulls")) return Response.json([]);
+      if (path.endsWith("/pulls")) {
+        const head = url.searchParams.get("head");
+        return Response.json([...pulls.values()].filter(
+          (pull) => pull.state === "open" && head === "Deskohub:" + pull.head.ref
+        ));
+      }
       return Response.json(pulls.get(path.split("/").at(-1)));
     }
     if (url.hostname === "console.neon.tech") {
@@ -532,7 +537,7 @@ const controller = (suite, pr) => {
     }
     return suite.request(input, init);
   };
-  const inspect = (extra = {}) => inspectClosedPreview({
+  const dispatch = (inspect, extra) => inspect({
     env, query: assert.fail, connectCoordinator: coordinatorConnector(query), request, workflowId, neonProjectId: project, sandboxAccessToken: accessToken,
     approvalAccessToken: "stub-approval",
     credentials: {
@@ -541,7 +546,11 @@ const controller = (suite, pr) => {
     },
     ...extra,
   });
-  return { env, run, lease, events, inspect, query };
+  return {
+    env, run, lease, events, query,
+    inspect: (extra) => dispatch(inspectClosedPreview, extra),
+    drain: (extra) => dispatch(inspectPreviewDrain, extra),
+  };
 };
 
 test("protected closure resolves each branch from its approval and rechecks the acquired lease", async () => {
@@ -611,4 +620,82 @@ test("a lost lease or rerun discards the inventory without suppressing a drain a
       ? { state: "alert", reason: "database-retired-with-work" }
       : { state: "unknown", reason: "controller-changed" });
   }
+});
+
+const openPreview = (suite, number) => {
+  const pr = suite.add(number);
+  Object.assign(pr.pull, { state: "open", closed_at: null });
+  return { ...pr, ...controller(suite, pr) };
+};
+
+test("inspect open previews independently before the integration can retire a branch", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = openPreview(suite, 18);
+  suite.world.tasks.set(a.queue, { tasks: [{}] });
+  const quiet = { state: "observed", database: "present", queues: "no-pending-tasks" };
+  assert.deepEqual(await Promise.all([a.drain({ desired: b.desired }), b.drain()]), [
+    { state: "wait", reason: "queue-draining", database: "present" }, quiet,
+  ]);
+  for (const { events } of [a, b]) assert.equal(events.filter(x => x === "lease").length, 2);
+  suite.world.tasks.clear();
+  assert.deepEqual(await a.drain(), quiet);
+  a.build.body.owner = { run_id: "9001", run_attempt: "1", workflow_sha: sha("b"), head_sha: sha("c") };
+  assert.equal((await a.drain()).reason, "build-owned");
+  assert.deepEqual(await b.drain(), quiet);
+  assert.ok(suite.calls.every(([, path, method]) => method === "GET" ||
+    (method === "POST" && path.endsWith(":getIamPolicy"))));
+});
+
+test("open and closed dispatches cannot substitute for each other", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = controller(suite, suite.add(18, true));
+  assert.equal((await a.inspect({ beforeClose: true })).reason, "closure-unverified");
+  assert.equal((await b.drain({ beforeClose: false })).reason, "open-pr-unverified");
+  assert.equal((await a.drain({ connectCoordinator: coordinatorConnector(b.query) })).reason, "controller-unverified");
+  assert.equal(suite.world.calls.length, 0);
+});
+
+test("an open preview without its approved database cannot pass or start a cleanup scan", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  suite.branches.clear();
+  let scanned = false;
+  suite.world.duringScan = () => { scanned = true; };
+  assert.deepEqual(await pr.drain(), { state: "unknown", reason: "database-missing" });
+  suite.world.tasks.set(pr.queue, { tasks: [{}] });
+  suite.world.duringNeon = () => { pr.lease.acquired = false; };
+  assert.deepEqual(await pr.drain(), { state: "alert", reason: "database-retired-with-work" });
+  assert.equal(scanned, false);
+});
+
+for (const [reason, change] of [
+  ["open-pr-changed", ({ pull }) => { pull.state = "closed"; }],
+  ["open-pr-changed", ({ pull }) => { pull.head.sha = sha("f"); }],
+  ["build-changed", ({ build }) => { build.generation = "125"; }],
+  ["approval-changed", (_, suite) => { suite.records.get(approvalRecordKey).generation = "999"; }],
+  ["queues-changed", ({ queue }, suite) => suite.world.tasks.set(queue, { tasks: [{}] })],
+  ["queues-unverified", ({ queue }, suite) => suite.world.queues.delete(queue)],
+  ["database-unverified", ({ branch }) => { branch.name = "preview/reused"; }],
+  ["controller-changed", ({ lease }) => { lease.acquired = false; }],
+]) {
+  test("discard open drain evidence on drift – " + reason, async () => {
+    const suite = fixture();
+    const pr = openPreview(suite, 17);
+    suite.world.duringNeon = () => change(pr, suite);
+    assert.deepEqual(await pr.drain(), { state: "unknown", reason });
+  });
+}
+
+test("a merge during the open check cannot hide stranded tasks", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  suite.world.duringNeon = () => {
+    const now = "2026-12-01T10:00:00Z";
+    Object.assign(pr.pull, { state: "closed", merged: true, merged_at: now, closed_at: now });
+    suite.branches.clear();
+    suite.world.tasks.set(pr.queue, { tasks: [{}] });
+  };
+  assert.deepEqual(await pr.drain(), { state: "alert", reason: "database-retired-with-work" });
 });

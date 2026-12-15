@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
-import { readClosedPreviewPr } from "./closed-pr.mjs";
+import { readClosedPreviewPr, readOpenPreviewPr } from "./closed-pr.mjs";
 import { observeClosedDeployments } from "./closed-vercel.mjs";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
 import { observeIdentityResidue } from "./identity-residue.mjs";
@@ -19,7 +19,7 @@ import { canonicalRef, projectIdPattern } from "./target.mjs";
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
   neonProjectId, workflowId, request, vercelCredentials, expectedRecord, approvalAccessToken = sandboxAccessToken,
-}) => {
+}, beforeClose) => {
   const desired = canonicalDesired(input);
   if (!desired || !canonicalRef(desired.branch.head_ref) ||
       typeof request !== "function" ||
@@ -29,9 +29,10 @@ const inspect = async ({
         (token) => isString(token) && accessTokenPattern.test(token)
       )) return unknown("configuration-invalid");
 
-  const closure = () => readClosedPreviewPr({ desired, githubToken, request });
-  const closed = await closure();
-  if (!closed) return unknown("closure-unverified");
+  const readPr = beforeClose ? readOpenPreviewPr : readClosedPreviewPr;
+  const readIdentity = () => readPr({ desired, githubToken, request });
+  const initial = await readIdentity();
+  if (!initial) return unknown(beforeClose ? "open-pr-unverified" : "closure-unverified");
 
   const sandbox = { request, accessToken: sandboxAccessToken };
   const approvals = () => readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
@@ -54,12 +55,16 @@ const inspect = async ({
   const last = await queues();
   const after = await build();
   if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
-  if (!isDeepStrictEqual(closed, await closure())) return unknown("closure-changed");
+  const samePr = isDeepStrictEqual(initial, await readIdentity());
+  if (!beforeClose && !samePr) return unknown("closure-changed");
 
   // Earlier work may already have drained by the time Neon retired the
   // branch. A before-only observation falls through to queues-changed.
   const pending = previewQueueTopics.some((topic) => last[topic]?.value?.pending === true);
   if (pending && database === "absent") return { state: "alert", reason: "database-retired-with-work" };
+  // A concurrent merge can itself cause retirement. Keep the incident
+  // above, but never report a quiet sample for a PR no longer verified open.
+  if (!samePr) return unknown("open-pr-changed");
   if (database !== "present" && database !== "absent") return unknown("database-unverified");
   if (!before || !after) return unknown("build-unverified");
   if (!isDeepStrictEqual(before, after)) return unknown("build-changed");
@@ -68,9 +73,13 @@ const inspect = async ({
   )) return unknown("queues-unverified");
   if (!isDeepStrictEqual(first, last)) return unknown("queues-changed");
 
-  const observation = { merged: closed.merged, database };
+  // An open PR still needs its database. Never enter the post-close
+  // residue scan, even if the integration has already retired the branch.
+  if (beforeClose && database !== "present") return unknown("database-missing");
+  const observation = beforeClose ? { database } : { merged: initial.merged, database };
   if (before.claim) return { ...observation, state: "wait", reason: "build-owned" };
   if (pending) return { ...observation, state: "wait", reason: "queue-draining" };
+  if (beforeClose) return { ...observation, state: "observed", queues: "no-pending-tasks" };
   if (database === "present") return { ...observation, state: "wait", reason: "integration-cleanup" };
   // Only scan project metadata after the cheap closure and drain checks.
   // Never infer queue removal from the lack of pending tasks.
@@ -85,7 +94,7 @@ const inspect = async ({
   const databaseAfter = await branch();
   const finalQueues = await queues();
   if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
-  if (!isDeepStrictEqual(closed, await closure())) return unknown("closure-changed");
+  if (!isDeepStrictEqual(initial, await readIdentity())) return unknown("closure-changed");
   // An unreadable second sample cannot clear the earlier evidence of absence.
   if (databaseAfter !== "present" && previewQueueTopics.some((topic) => finalQueues[topic]?.value?.pending === true)) {
     return { state: "alert", reason: "database-retired-with-work" };
@@ -116,8 +125,17 @@ const inspect = async ({
 
 export async function observePreviewClosure(options) {
   try {
-    return await inspect(options);
+    return await inspect(options, false);
   } catch {
     return unknown("closure-unverified");
+  }
+}
+
+// A quiet sample is not a publisher fence or permission to close the PR.
+export async function observePreviewDrain(options) {
+  try {
+    return await inspect(options, true);
+  } catch {
+    return unknown("drain-unverified");
   }
 }
