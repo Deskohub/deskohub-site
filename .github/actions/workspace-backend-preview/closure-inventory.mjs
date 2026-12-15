@@ -7,8 +7,10 @@ import { readClosedPreviewPr } from "./closed-pr.mjs";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
 import { observeIdentityResidue } from "./identity-residue.mjs";
 import { observeClosedPreviewBranch } from "./discover-neon.mjs";
+import { observeImageTags } from "./image-tags.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
+import { observeProjectGrants } from "./project-grants.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
 import { observePreviewQueues, previewQueueTopics } from "./queue-inventory.mjs";
 import { canonicalRef, projectIdPattern } from "./target.mjs";
@@ -71,9 +73,11 @@ const inspect = async ({
   // Only scan project metadata after the cheap closure and drain checks.
   // Never infer queue removal from the lack of pending tasks.
   const scope = { ...sandbox, desired };
-  const [run, identity] = await Promise.all([
+  const [run, identity, projectGrants, tags] = await Promise.all([
     observeCloudRunResidue(scope),
     observeIdentityResidue(scope),
+    observeProjectGrants(scope),
+    observeImageTags(scope),
   ]);
   const databaseAfter = await branch();
   const finalQueues = await queues();
@@ -91,8 +95,11 @@ const inspect = async ({
     queues: previewQueueTopics.some((topic) => last[topic].state === "present") ? "present" : "absent",
     ...run,
     ...identity,
+    projectGrants,
+    // Keep tag names and digests inside the reader boundary.
+    imageTags: tags.state,
   };
-  if (Object.values(residue).includes("unknown")) {
+  if (Object.values(residue).some((state) => state !== "present" && state !== "absent")) {
     return { ...unknown("sandbox-unverified"), residue };
   }
   if (Object.values(residue).includes("present")) {

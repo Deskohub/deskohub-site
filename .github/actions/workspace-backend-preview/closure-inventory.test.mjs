@@ -16,7 +16,10 @@ const fixture = () => {
   const pulls = new Map();
   const branches = new Map();
   const calls = [];
-  const metadata = { accounts: [], secrets: [], services: [], revisions: [] };
+  const metadata = {
+    accounts: [], secrets: [], services: [], revisions: [], tags: [],
+    policy: { version: 1, etag: "AQID", bindings: [] },
+  };
   const approvals = { schema: approvalRecordSchema, repository_id: String(repositoryId), approvals: [] };
   records.set(approvalRecordKey, { generation: "444", body: approvals });
   const add = (number, merged = false) => {
@@ -63,7 +66,11 @@ const fixture = () => {
         { code: "BRANCH_NOT_FOUND", message: "branch not found" }, { status: 404 }
       );
     }
-    if (url.searchParams.has("fields") && ["run.googleapis.com", "iam.googleapis.com", "secretmanager.googleapis.com"].includes(url.hostname)) {
+    if (url.hostname === "cloudresourcemanager.googleapis.com") {
+      world.duringScan?.("policy");
+      return Response.json(metadata.policy);
+    }
+    if (url.searchParams.has("fields") && ["artifactregistry.googleapis.com", "run.googleapis.com", "iam.googleapis.com", "secretmanager.googleapis.com"].includes(url.hostname)) {
       const collection = url.searchParams.get("fields").split("(")[0];
       world.duringScan?.(collection);
       return Response.json({ [collection]: metadata[collection] });
@@ -249,6 +256,7 @@ test("a remaining revision blocks a clean scan independently of its service", as
   const result = await observe(pr);
   assert.equal(result.reason, "sandbox-resources-remain");
   assert.deepEqual(result.residue, {
+    projectGrants: "absent", imageTags: "absent",
     services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
   });
   metadata.revisions.length = 0;
@@ -268,5 +276,79 @@ for (const restored of [false, true]) {
     assert.deepEqual(await observe(pr), restored
       ? { state: "unknown", reason: "database-changed" }
       : { state: "alert", reason: "database-retired-with-work" });
+  });
+}
+
+test("Neon becoming unreadable after a quiet scan cannot confirm absence", async () => {
+  const { world, branches, add, observe } = fixture();
+  const pr = add(17);
+  branches.clear();
+  world.queues.clear();
+  world.objects.clear();
+  world.duringScan = () => {
+    world.duringNeon = () => { throw new Error("unavailable"); };
+  };
+  assert.deepEqual(await observe(pr), { state: "unknown", reason: "database-changed" });
+});
+
+test("old tags and project grants block only the matching closed preview", async () => {
+  const { world, branches, metadata, add, observe } = fixture();
+  const first = add(17, true);
+  const second = add(170);
+  branches.clear();
+  world.queues.clear();
+  world.objects.clear();
+  const { project, region, service_accounts } = first.desired.resources;
+  const pkg = `projects/${project}/locations/${region}/repositories/workspace-preview-environments/packages/backend`;
+  const tag = second.desired.environment_id + "-" + sha("b");
+  metadata.tags.push({ name: pkg + "/tags/" + tag, version: pkg + "/versions/sha256:" + "a".repeat(64) });
+  metadata.policy.bindings.push({
+    role: "roles/logging.logWriter", members: ["serviceAccount:" + service_accounts.api],
+  });
+  const [a, b] = await Promise.all([observe(first), observe(second)]);
+  for (const result of [a, b]) {
+    assert.equal(result.reason, "sandbox-resources-remain");
+    assert.equal(result.state, "wait");
+    assert.ok(!JSON.stringify(result).includes(tag));
+    assert.ok(!JSON.stringify(result).includes(service_accounts.api));
+  }
+  assert.equal(a.residue.projectGrants, "present");
+  assert.equal(a.residue.imageTags, "absent");
+  assert.equal(b.residue.projectGrants, "absent");
+  assert.equal(b.residue.imageTags, "present");
+  metadata.policy.bindings.length = 0;
+  assert.equal((await observe(first)).state, "observed");
+  assert.equal((await observe(second)).reason, "sandbox-resources-remain");
+  metadata.tags.length = 0;
+  assert.equal((await observe(second)).state, "observed");
+});
+
+for (const [source, field] of [["policy", "projectGrants"], ["tags", "imageTags"]]) {
+  test("invalid " + source + " evidence blocks a clean result and preserves other samples", async () => {
+    const { world, branches, metadata, add, observe } = fixture();
+    const pr = add(17);
+    branches.clear();
+    world.queues.clear();
+    world.objects.clear();
+    metadata[source] = null;
+    const result = await observe(pr);
+    assert.equal(result.state, "unknown");
+    assert.equal(result.reason, "sandbox-unverified");
+    assert.equal(result.residue[field], "unknown");
+    assert.equal(result.residue.queues, "absent");
+  });
+}
+
+for (const key of ["bindings", "version"]) {
+  test("an explicit null policy " + key + " field cannot establish grant removal", async () => {
+    const { world, branches, metadata, add, observe } = fixture();
+    const pr = add(17);
+    branches.clear();
+    world.queues.clear();
+    world.objects.clear();
+    metadata.policy[key] = null;
+    const result = await observe(pr);
+    assert.equal(result.reason, "sandbox-unverified");
+    assert.equal(result.residue.projectGrants, "unknown");
   });
 }
