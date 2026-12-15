@@ -1,7 +1,7 @@
 // The trusted caller supplies a new, connected node-postgres Client for each
 // read. Do not reuse the allocator's connection or an existing transaction.
 import { previewEnvironmentBranch } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { leaseQuery, poolName } from "./branch-lease.mjs";
+import { leaseQuery, poolName, readPreviewLease } from "./branch-lease.mjs";
 
 export function createLeaseQuery({ connect } = {}) {
   if (typeof connect !== "function") return undefined;
@@ -41,4 +41,12 @@ export function createLeaseQuery({ connect } = {}) {
     }
     return disconnected ? undefined : result;
   };
+}
+
+// Protected controllers accept a connector only. Never let a caller replace
+// the transaction or interpret the coordinator row on their behalf.
+export function createLeaseReader(connectCoordinator) {
+  const query = createLeaseQuery({ connect: connectCoordinator });
+  if (!query) return undefined;
+  return (branch) => readPreviewLease({ branch, query });
 }

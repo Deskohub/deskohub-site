@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { prepareApprovalHandoff, readApprovalHandoff } from "./approval-handoff.mjs";
 import { exactApprovalRow, proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { writePreviewApproval } from "./approval-record-write.mjs";
-import { readPreviewLease } from "./branch-lease.mjs";
+import { createLeaseReader } from "./coordinator-reader.mjs";
 import { preparePreviewBuild, prepareReviewRequest } from "./build-controller.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
 import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
@@ -15,11 +15,12 @@ import { previewProviderInventory } from "./provider-inventory.mjs";
 const refuse = (reason) => ({ state: "refused", reason });
 
 async function record({
-  env, requested, credentials, workflowId, request, query, readPr, readDecision, approvalWriterToken, neonProjectId,
+  env, requested, credentials, workflowId, request, connectCoordinator, readPr, readDecision, approvalWriterToken, neonProjectId,
 }) {
   const discover = previewBindingReader({ credentials, neonProjectId, request });
   if (!discover) return refuse("discovery-unconfigured");
-  if (typeof query !== "function" || typeof readDecision !== "function" ||
+  const readLease = createLeaseReader(connectCoordinator);
+  if (!readLease || typeof readDecision !== "function" ||
       typeof approvalWriterToken !== "string" || !accessTokenPattern.test(approvalWriterToken)) {
     return refuse("writer-unconfigured");
   }
@@ -44,7 +45,7 @@ async function record({
   };
   const context = await preparePreviewBuild({
     env, requested, credentials, workflowId, request, readPr, readApprovals, checkReview,
-    readLease: (branch) => readPreviewLease({ branch, query }),
+    readLease,
   });
   if (context.refusal) return context.refusal;
   if (!isDeepStrictEqual(decision.claim, context.claim) ||
@@ -76,15 +77,16 @@ const bindingKeys = ["vercel_deployment_id", "neon_project_id", "neon_branch_id"
 // The protected integration adapter supplies only provider IDs. Derive the
 // rest from this run's verified PR, never from dispatch or candidate data.
 async function prepare({
-  env, requested, credentials, workflowId, request, query, readPr, readBinding, approvalAccessToken,
+  env, requested, credentials, workflowId, request, connectCoordinator, readPr, readBinding, approvalAccessToken,
 }) {
-  if (typeof query !== "function" || typeof readBinding !== "function" ||
+  const readLease = createLeaseReader(connectCoordinator);
+  if (!readLease || typeof readBinding !== "function" ||
       typeof approvalAccessToken !== "string" || !accessTokenPattern.test(approvalAccessToken)) {
     return refuse("preparation-unconfigured");
   }
   const context = await prepareReviewRequest({
     env, requested, credentials, workflowId, request, readPr,
-    readLease: (branch) => readPreviewLease({ branch, query }),
+    readLease,
   });
   if (context.refusal) return context.refusal;
   const { desired, claim } = context;
