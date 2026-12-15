@@ -148,13 +148,14 @@ export async function verifyApproval(env, request = fetch) {
   )?.reviewers;
   requireCondition(
     environment.name === approvalEnvironment &&
-      Number.isSafeInteger(environment.id) &&
+      Number.isSafeInteger(environment.id) && environment.id > 0 &&
       Array.isArray(reviewers) &&
       Array.isArray(reviews) &&
       reviews.some(
         (review) =>
           review.state === "approved" &&
           review.user?.type === "User" &&
+          Number.isSafeInteger(review.user.id) && review.user.id > 0 &&
           reviewers.some(
             (entry) =>
               entry.type === "User" && entry.reviewer?.id === review.user.id,

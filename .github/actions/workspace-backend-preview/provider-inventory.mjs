@@ -137,6 +137,17 @@ const approvalFor = (approvals, scope) => {
   return shared ? { reason: "approval-ambiguous" } : { approval };
 };
 
+const approvalSnapshot = (approvals) => {
+  if (!Array.isArray(approvals)) return undefined;
+  const parsed = Array.from(approvals, readApproval);
+  return parsed.every(Boolean) ? parsed : undefined;
+};
+
+export const currentBuildApproval = (approvals, desired) => {
+  const scope = readDesired(desired);
+  return scope && approvalFor(approvalSnapshot(approvals), scope).approval;
+};
+
 const observeFrontend = async (approval, credentials, request) => {
   try {
     const verified = await verifyVercel(
@@ -229,9 +240,7 @@ export const previewProviderInventory = ({
   request = fetch,
 }) => {
   // Snapshot both, so later changes by the caller cannot alter the evidence.
-  const parsed = Array.isArray(approvals) ? Array.from(approvals, readApproval) : [];
-  const snapshot =
-    Array.isArray(approvals) && parsed.every(Boolean) ? parsed : undefined;
+  const snapshot = approvalSnapshot(approvals);
   const picked = Object.fromEntries(
     credentialKeys.map((key) => [key, credentials?.[key]])
   );
