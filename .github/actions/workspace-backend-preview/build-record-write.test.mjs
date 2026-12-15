@@ -160,6 +160,33 @@ describe("transitionBuildRecord", () => {
     assert.equal(post.init.headers["Content-Type"], "application/json");
   });
 
+  for (const outcome of ["success", "conflict", "lost response"]) {
+    test("publication reservation keeps the owner on " + outcome, async () => {
+      const desired = desiredFor();
+      const key = buildRecordKey(desired.environment_id);
+      const claim = claimFor(desired);
+      const record = recordFor(desired, claim);
+      const store = world({ [key]: record });
+      let attempts = 0;
+      const request = async (url, init) => {
+        if (init.method !== "POST") return store.request(url, init);
+        attempts++;
+        assert.equal(new URL(url).searchParams.get("ifGenerationMatch"), firstGeneration);
+        if (outcome === "conflict") return new Response(null, { status: 412 });
+        const response = await store.request(url, init);
+        if (outcome === "lost response") throw new Error("unconfirmed");
+        return response;
+      };
+      const result = await transition({ operation: "publish", desired, claim, request });
+      const generation = "1700000000000002";
+      assert.equal(attempts, 1);
+      assert.deepEqual(store.recordAt(key), { record, generation: outcome === "conflict" ? firstGeneration : generation });
+      assert.deepEqual(result, outcome === "success"
+        ? { state: "publishing", generation }
+        : { state: "refused", reason: outcome === "conflict" ? "write-conflict" : "write-unconfirmed" });
+    });
+  }
+
   test("releases exactly the owned record", async () => {
     const desired = desiredFor();
     const key = buildRecordKey(desired.environment_id);
@@ -211,7 +238,7 @@ describe("transitionBuildRecord", () => {
       // A claim must name the desired head, even an otherwise valid one.
       [{ claim: { ...claim, head_sha: sha("c") } }, "invalid-claim"],
     ];
-    for (const operation of ["claim", "release"]) {
+    for (const operation of ["claim", "publish", "release"]) {
       for (const [overrides, reason] of cases) {
         const result = await transition({ operation, desired, claim, request: store.request, ...overrides });
         assert.deepEqual(result, { state: "refused", reason }, JSON.stringify(overrides));
@@ -224,7 +251,7 @@ describe("transitionBuildRecord", () => {
   test("never creates a missing record", async () => {
     const desired = desiredFor();
     const store = world();
-    for (const operation of ["claim", "release"]) {
+    for (const operation of ["claim", "publish", "release"]) {
       const result = await transition({ operation, desired, claim: claimFor(desired), request: store.request });
       assert.deepEqual(result, { state: "refused", reason: "record-unverified" });
     }
@@ -253,13 +280,15 @@ describe("transitionBuildRecord", () => {
     assert.equal(store.posts().length, 0);
   });
 
-  test("claims only an idle record and releases only its own", async () => {
+  test("claims only an idle record and reserves or releases only its own", async () => {
     const desired = desiredFor();
     const key = buildRecordKey(desired.environment_id);
     const claim = claimFor(desired);
     const cases = [
       ["claim", recordFor(desired, claim), claim, "record-not-idle"],
       ["claim", recordFor(desired, claimFor(desired, { run_id: "9002" })), claim, "record-not-idle"],
+      ["publish", recordFor(desired), claim, "record-not-owned"],
+      ["publish", recordFor(desired, claimFor(desired, { run_id: "9002" })), claim, "record-not-owned"],
       ["release", recordFor(desired), claim, "record-not-owned"],
       ["release", recordFor(desired, claimFor(desired, { run_id: "9002" })), claim, "record-not-owned"],
       ["release", recordFor(desired, claimFor(desired, { run_attempt: "2" })), claim, "record-not-owned"],

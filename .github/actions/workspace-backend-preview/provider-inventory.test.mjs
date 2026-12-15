@@ -1234,6 +1234,33 @@ describe("per-PR build ownership across sandbox reads", () => {
     });
   }
 
+  for (const after of ["staging", "reservation"]) {
+    test("stops before pushing if tags become mutable after " + after, async () => {
+      const suite = setup();
+      const { options, candidate, events, policy } = await publication(suite);
+      const stage = options.stageArtifact;
+      const request = options.request;
+      options.stageArtifact = async (identity) => {
+        const archive = await stage(identity);
+        if (after === "staging") policy.dockerConfig.immutableTags = false;
+        return archive;
+      };
+      options.request = async (input, init) => {
+        const response = await request(input, init);
+        if (after === "reservation" && new URL(input).hostname === "storage.googleapis.com" && init.method === "POST") {
+          policy.dockerConfig.immutableTags = false;
+        }
+        return response;
+      };
+      assert.deepEqual(await publishPreviewBuild(options), {
+        state: "refused", reason: after === "staging" ? "unauthorized" : "registry-unverified",
+      });
+      assert.equal(events.includes("push"), false);
+      assert.equal(suite.writes.length, after === "staging" ? 1 : 2);
+      assert.equal(candidate.entry.record.owner.run_id, options.receipt.claim.run_id);
+    });
+  }
+
   for (const change of ["lost reservation", "lost lease", "lost push", "wrong digest", "mutable after push"]) {
     test("keeps the record owned without retry on " + change, async () => {
       const suite = setup();
