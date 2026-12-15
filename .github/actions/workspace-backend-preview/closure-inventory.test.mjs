@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
+import { buildRecordKey, buildRecordSchema } from "./build-record.mjs";
+import { observePreviewClosure } from "./closure-inventory.mjs";
+import { previewQueueTopics } from "./queue-inventory.mjs";
+import { accessToken, bucket, desiredFor, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
+import { ownerId } from "./target.mjs";
+
+const project = "stub-project";
+const workflowId = "12345";
+const repo = { id: repositoryId, owner: { id: ownerId, login: "Deskohub" }, full_name: "Deskohub/deskohub-site" };
+const fixture = () => {
+  const world = sandbox();
+  const records = new Map();
+  const pulls = new Map();
+  const branches = new Map();
+  const calls = [];
+  const approvals = { schema: approvalRecordSchema, repository_id: String(repositoryId), approvals: [] };
+  records.set(approvalRecordKey, { generation: "444", body: approvals });
+  const add = (number, merged = false) => {
+    const desired = desiredFor(number);
+    world.deploy(desired);
+    const pr = String(number);
+    const ref = desired.branch.head_ref;
+    const closed_at = "2026-12-01T10:00:00Z";
+    const pull = {
+      number, state: "closed", closed_at, merged, merged_at: merged ? closed_at : null,
+      head: { ref, sha: sha("a"), repo }, base: { ref: "main", repo },
+    };
+    pulls.set(pr, pull);
+    const row = {
+      repository_id: String(repositoryId), pr_number: pr, head_ref: ref, head_sha: sha("a"),
+      vercel_deployment_id: "dpl_stub" + pr, neon_project_id: project, neon_branch_id: "br-stub-" + pr,
+    };
+    approvals.approvals.push(row);
+    const branch = {
+      name: desired.branch.neon_branch_name, id: row.neon_branch_id,
+      project_id: project, default: false, primary: false, current_state: "ready",
+    };
+    branches.set(branch.id, branch);
+    const build = { generation: "123", body: {
+      schema: buildRecordSchema, repository_id: String(repositoryId), environment_id: desired.environment_id,
+      pr_number: pr, workflow_id: workflowId, owner: null,
+    } };
+    records.set(buildRecordKey(desired.environment_id), build);
+    return { desired, row, branch, build, pull, queue: queueName(desired, previewQueueTopics[0]) };
+  };
+  const request = async (input, init) => {
+    const url = new URL(input);
+    const path = decodeURIComponent(url.pathname);
+    calls.push([url.hostname, path, init.method ?? "GET"]);
+    if (url.hostname === "api.github.com") {
+      if (path.endsWith("/pulls")) return Response.json([]);
+      return Response.json(pulls.get(path.split("/").at(-1)));
+    }
+    if (url.hostname === "console.neon.tech") {
+      world.duringNeon?.();
+      if (path.endsWith("/branches")) return Response.json({ branches: [...branches.values()], pagination: {} });
+      const branch = branches.get(path.split("/").at(-1));
+      return branch ? Response.json({ branch }) : Response.json(
+        { code: "BRANCH_NOT_FOUND", message: "branch not found" }, { status: 404 }
+      );
+    }
+    const base = "/storage/v1/b/" + bucket;
+    if (path === base) return Response.json({ name: bucket, projectNumber: "759037106024" });
+    if (path.startsWith(base + "/o/")) {
+      const name = path.slice(base.length + 3);
+      if (name.startsWith("preview-")) {
+        const record = records.get(name);
+        if (!record) return new Response(null, { status: 404 });
+        const { generation, body } = record;
+        if (!url.searchParams.has("alt")) return Response.json({ name, bucket, generation });
+        return Response.json(body, { headers: { "x-goog-generation": generation } });
+      }
+    }
+    return world.request(input, init);
+  };
+  const observe = ({ desired }, options = {}) => observePreviewClosure({
+    desired, request, githubToken: "fake-github", neonAccessToken: "fake-neon",
+    sandboxAccessToken: accessToken, neonProjectId: project, workflowId, ...options,
+  });
+  return { world, records, branches, calls, add, observe };
+};
+
+test("a merge waits for integration cleanup while another closed PR still drains", async () => {
+  const { world, branches, calls, add, observe } = fixture();
+  const first = add(17, true);
+  const second = add(18);
+  world.tasks.set(second.queue, { nextPageToken: "more" });
+  assert.deepEqual(await Promise.all([observe(first), observe(second)]), [
+    { state: "wait", reason: "integration-cleanup", merged: true, database: "present" },
+    { state: "wait", reason: "queue-draining", merged: false, database: "present" },
+  ]);
+  branches.delete(first.branch.id);
+  assert.deepEqual(await observe(first), {
+    state: "observed", merged: true, database: "absent", queues: "no-pending-tasks",
+  });
+  assert.equal((await observe(second)).reason, "queue-draining");
+  branches.delete(second.branch.id);
+  assert.deepEqual(await observe(second), { state: "alert", reason: "database-retired-with-work" });
+  world.tasks.clear();
+  assert.equal((await observe(second)).state, "observed");
+  assert.ok(calls.every(([, path, method]) =>
+    method === "GET" || (method === "POST" && path.endsWith(":getIamPolicy"))
+  ));
+});
+
+test("refuses a stale or missing approval, open PR or wrong project before queue and Neon reads", async () => {
+  for (const change of [
+    ({ pull }) => { pull.state = "open"; },
+    ({ row }) => { row.head_sha = sha("b"); },
+    ({ row }) => { row.neon_project_id = "other-project"; },
+    (_, suite) => suite.records.delete(approvalRecordKey),
+  ]) {
+    const suite = fixture();
+    const pr = suite.add(17);
+    change(pr, suite);
+    assert.equal((await suite.observe(pr)).state, "unknown");
+    assert.equal(suite.world.calls.length, 0);
+    assert.ok(!suite.calls.some(([host]) => host === "console.neon.tech"));
+  }
+});
+
+test("requires explicit build evidence and reports even an older owner", async () => {
+  const { add, observe, records } = fixture();
+  const pr = add(17);
+  pr.build.body.owner = { run_id: "9001", run_attempt: "1", workflow_sha: sha("b"), head_sha: sha("c") };
+  assert.equal((await observe(pr)).reason, "build-owned");
+  records.delete(buildRecordKey(pr.desired.environment_id));
+  assert.equal((await observe(pr)).reason, "build-unverified");
+});
+
+for (const [reason, drift] of [
+  ["closure-changed", ({ pull }) => { pull.state = "open"; }],
+  ["approval-changed", (_, suite) => { suite.records.get(approvalRecordKey).generation = "445"; }],
+  ["build-changed", ({ build }) => { build.generation = "124"; }],
+  ["queues-changed", ({ queue }, suite) => suite.world.tasks.set(queue, { nextPageToken: "work" })],
+  ["queues-unverified", ({ queue }, suite) => suite.world.queues.delete(queue)],
+  ["database-unverified", ({ branch }) => { branch.name = "preview/reused"; }],
+]) {
+  test("rechecks closure evidence around Neon reads – " + reason, async () => {
+    const suite = fixture();
+    const pr = suite.add(17);
+    suite.world.duringNeon = () => drift(pr, suite);
+    assert.deepEqual(await suite.observe(pr), { state: "unknown", reason });
+  });
+}
+
+test("unconfigured closure never reads providers", async () => {
+  const { add, calls, observe } = fixture();
+  const pr = add(17);
+  for (const key of ["desired", "request", "workflowId", "githubToken", "sandboxAccessToken", "neonAccessToken", "neonProjectId"]) {
+    assert.equal((await observe(pr, { [key]: undefined })).reason, "configuration-invalid");
+  }
+  assert.deepEqual(calls, []);
+});

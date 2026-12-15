@@ -1,0 +1,77 @@
+// A diagnostic for a protected controller. No result authorizes a deletion
+// or proves that publishers have stopped or that teardown is complete.
+import { isDeepStrictEqual } from "node:util";
+import { readPreviewApprovalRecord } from "./approval-record.mjs";
+import { decimalPattern, readBuildRecord } from "./build-record.mjs";
+import { readClosedPreviewPr } from "./closed-pr.mjs";
+import { observeClosedPreviewBranch } from "./discover-neon.mjs";
+import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
+import { canonicalDesired } from "./inventory-scope.mjs";
+import { currentBuildApproval } from "./provider-inventory.mjs";
+import { observePreviewQueues, previewQueueTopics } from "./queue-inventory.mjs";
+import { canonicalRef, projectIdPattern } from "./target.mjs";
+
+const inspect = async ({
+  desired: input, githubToken, sandboxAccessToken, neonAccessToken,
+  neonProjectId, workflowId, request,
+}) => {
+  const desired = canonicalDesired(input);
+  if (!desired || !canonicalRef(desired.branch.head_ref) ||
+      typeof request !== "function" ||
+      !isString(workflowId) || !decimalPattern.test(workflowId) ||
+      !isString(neonProjectId) || !projectIdPattern.test(neonProjectId) ||
+      ![githubToken, sandboxAccessToken, neonAccessToken].every(
+        (token) => isString(token) && accessTokenPattern.test(token)
+      )) return unknown("configuration-invalid");
+
+  const closure = () => readClosedPreviewPr({ desired, githubToken, request });
+  const closed = await closure();
+  if (!closed) return unknown("closure-unverified");
+
+  const sandbox = { request, accessToken: sandboxAccessToken };
+  const approvals = () => readPreviewApprovalRecord(sandbox);
+  const record = await approvals();
+  const approval = record && currentBuildApproval(record.approvals, desired);
+  if (!approval || approval.neon_project_id !== neonProjectId) return unknown("approval-unverified");
+
+  // Keep checking for stranded tasks even when a build is still claimed.
+  // A claim on an older head blocks just as a claim on this head does.
+  const build = () => readBuildRecord({ ...sandbox, desired, workflowId });
+  const before = await build();
+  const queues = () => observePreviewQueues({ ...sandbox, desired });
+  const first = await queues();
+  const database = await observeClosedPreviewBranch({
+    desired, projectId: neonProjectId, branchId: approval.neon_branch_id,
+    accessToken: neonAccessToken, request,
+  });
+  const last = await queues();
+  const after = await build();
+  if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
+  if (!isDeepStrictEqual(closed, await closure())) return unknown("closure-changed");
+
+  const pending = previewQueueTopics.some((topic) =>
+    [first, last].some((sample) => sample[topic]?.value?.pending === true)
+  );
+  if (pending && database === "absent") return { state: "alert", reason: "database-retired-with-work" };
+  if (database !== "present" && database !== "absent") return unknown("database-unverified");
+  if (!before || !after) return unknown("build-unverified");
+  if (!isDeepStrictEqual(before, after)) return unknown("build-changed");
+  if (previewQueueTopics.some((topic) =>
+    [first, last].some((sample) => !["absent", "present"].includes(sample[topic]?.state))
+  )) return unknown("queues-unverified");
+  if (!isDeepStrictEqual(first, last)) return unknown("queues-changed");
+
+  const observation = { merged: closed.merged, database };
+  if (before.claim) return { ...observation, state: "wait", reason: "build-owned" };
+  if (pending) return { ...observation, state: "wait", reason: "queue-draining" };
+  if (database === "present") return { ...observation, state: "wait", reason: "integration-cleanup" };
+  return { ...observation, state: "observed", queues: "no-pending-tasks" };
+};
+
+export async function observePreviewClosure(options) {
+  try {
+    return await inspect(options);
+  } catch {
+    return unknown("closure-unverified");
+  }
+}
