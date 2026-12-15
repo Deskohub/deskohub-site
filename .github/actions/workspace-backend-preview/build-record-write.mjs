@@ -39,14 +39,11 @@ import {
   buildRecordSchema,
   buildRecordScope,
   decimalPattern,
-  maxMetadataBytes,
   readBuildRecord,
   readClaim,
-  storageRequest,
 } from "./build-record.mjs";
-import { accessTokenPattern, fail, hasStringFields, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
-
-const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
+import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
+import { replaceStoredRecord } from "./record-storage-write.mjs";
 
 const completed = { claim: "claimed", publish: "publishing", release: "released" };
 
@@ -81,43 +78,6 @@ const exactClaim = (claim, scope, workflowId) => {
   if (!isDeepStrictEqual(parsed, claim)) return undefined;
   if (claim.head_sha !== scope.canonical.version.head_sha) return undefined;
   return parsed;
-};
-
-/** Uploads `record` over the live `generation`; resolves to the new generation. */
-const upload = async (request, accessToken, scope, generation, record) => {
-  const url = `${uploadApi}/b/${encodeURIComponent(scope.bucket)}/o?${new URLSearchParams({
-    uploadType: "media",
-    name: scope.key,
-    ifGenerationMatch: generation,
-    fields: "bucket,name,generation",
-  })}`;
-  const response = await storageRequest(request, accessToken, url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(record),
-    reason: "write-unconfirmed",
-  });
-  if (response.status === 412) {
-    // The precondition failed: this request changed nothing.
-    await response.body?.cancel().catch(() => {});
-    fail("write-conflict");
-  }
-  if (response.status !== 200) {
-    await response.body?.cancel().catch(() => {});
-    fail("write-unconfirmed");
-  }
-  const metadata = parseJson(await readBounded(response, maxMetadataBytes, "write-unconfirmed"), "write-unconfirmed");
-  if (
-    !isObject(metadata) ||
-    metadata.bucket !== scope.bucket ||
-    metadata.name !== scope.key ||
-    typeof metadata.generation !== "string" ||
-    !decimalPattern.test(metadata.generation) ||
-    metadata.generation === generation
-  ) {
-    fail("write-unconfirmed");
-  }
-  return metadata.generation;
 };
 
 /**
@@ -175,7 +135,9 @@ export const transitionBuildRecord = async ({
 
   let written;
   try {
-    written = await upload(request, accessToken, scope, generation, recordFor(owner, operation !== "release"));
+    written = await replaceStoredRecord(
+      request, accessToken, scope, generation, JSON.stringify(recordFor(owner, operation !== "release"))
+    );
   } catch (error) {
     return refused(error?.reason === "write-conflict" ? "write-conflict" : "write-unconfirmed");
   }

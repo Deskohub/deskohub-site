@@ -27,7 +27,7 @@ const liveRequest = (env, requested, readPr) => revalidatePreviewRequest(
  * binds them. Resolves to `{ refusal }` or to the verified context, with
  * `stillCurrent` to repeat the authority, approval and live checks.
  */
-async function prepare(options) {
+export async function preparePreviewBuild(options) {
   const { workflowId, request, readApprovals, readLease, readPr } = options;
   const { env, requested, credentials, receipt } = structuredClone({
     env: options.env, requested: options.requested,
@@ -81,7 +81,7 @@ const ownsReceipt = (receipt, claim, approval) =>
 
 async function transition(operation, options) {
   const { workflowId, request, sandboxAccessToken, publishedDigest } = options;
-  const context = await prepare(options);
+  const context = await preparePreviewBuild(options);
   if (context.refusal) return context.refusal;
   const { requested, credentials, receipt, desired, claim, initial, approvals, approval } = context;
 
@@ -143,7 +143,7 @@ const asOwnSlot = (observed, claim, generation) => {
 async function verify(options) {
   const { phase, workflowId, request, sandboxAccessToken } = options;
   if (phase !== "build" && phase !== "publish") return refuse("controller-unconfigured");
-  const context = await prepare(options);
+  const context = await preparePreviewBuild(options);
   if (context.refusal) return context.refusal;
   const { requested, credentials, receipt, desired, claim, initial, approvals, approval } = context;
   if (!ownsReceipt(receipt, claim, approval)) return refuse("receipt-unverified");

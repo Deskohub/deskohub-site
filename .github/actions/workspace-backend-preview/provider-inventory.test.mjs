@@ -1,3 +1,4 @@
+import { recordPreviewApproval } from "./approval-controller.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { existsSync, readFileSync } from "node:fs";
 import { uploadFixture } from "./upload.test-utils.mjs";
@@ -1011,6 +1012,144 @@ describe("per-PR build ownership across sandbox reads", () => {
     return { options, lease, reads };
   };
 
+  const writerFixture = () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    suite.add(2, sha("b"), null);
+    const { options, lease } = protectedRun(suite, candidate);
+    const { requested, run } = candidate;
+    const rows = suite.approvals.map((entry) => ({
+      ...entry, repository_id: String(entry.repository_id), pr_number: String(entry.pr_number),
+    }));
+    const decision = {
+      generation: "987", approval: rows[0],
+      claim: {
+        repository_id: String(repositoryId), pr_number: "1", head_sha: requested.head_sha,
+        environment_id: requested.environment.environment_id, run_id: String(run.id),
+        run_attempt: "1", workflow_id: options.workflowId, workflow_sha: run.head_sha,
+      },
+    };
+    const bucket = "deskohub-workspace-sandbox-preview-environments-state";
+    const name = "preview-approvals/v1/1015951989.json";
+    const root = "/storage/v1/b/" + bucket;
+    const store = {
+      generation: "987", writes: 0, decisions: 0,
+      record: { schema: "workspace-preview-approvals/v1", repository_id: String(repositoryId), approvals: [rows[1]] },
+    };
+    const approvalWriterToken = "stub-writer";
+    const input = {
+      ...options, approvalWriterToken,
+      readDecision: async (id) => {
+        assert.equal(id, String(run.id));
+        store.decisions++;
+        return decision;
+      },
+      request: async (input, init) => {
+        const url = new URL(input);
+        if (url.host !== "storage.googleapis.com") {
+          assert.doesNotMatch(JSON.stringify(init), /stub-writer/);
+          return options.request(input, init);
+        }
+        assert.equal(init.headers.Authorization, "Bearer " + approvalWriterToken);
+        if (init.method === "POST") {
+          store.writes++;
+          assert.equal(url.pathname, "/upload" + root + "/o");
+          assert.equal(url.searchParams.get("name"), name);
+          assert.equal(url.searchParams.get("ifGenerationMatch"), store.generation);
+          store.record = JSON.parse(init.body);
+          store.generation = "988";
+        } else {
+          assert.equal(init.method, "GET");
+          if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+          assert.equal(url.pathname, root + "/o/" + encodeURIComponent(name));
+          if (url.searchParams.has("alt")) {
+            return Response.json(store.record, { headers: { "x-goog-generation": store.generation } });
+          }
+        }
+        return Response.json({ name, bucket, generation: store.generation });
+      },
+    };
+    return { input, store, decision, lease, run, rows, world: suite.world };
+  };
+
+  test("a protected decision adds one verified preview and preserves the other PR", async () => {
+    const { input, store, rows, decision } = writerFixture();
+    assert.deepEqual(await recordPreviewApproval(input), { state: "approved", generation: "988" });
+    assert.equal(store.decisions, 2);
+    assert.deepEqual(store.record.approvals.toSorted((a, b) => a.pr_number.localeCompare(b.pr_number)), rows);
+    assert.equal((await recordPreviewApproval(input)).state, "refused");
+    decision.generation = "988";
+    assert.deepEqual(await recordPreviewApproval(input), { state: "unchanged", generation: "988" });
+    assert.equal(store.writes, 1);
+  });
+
+  test("a reviewed push updates only its own approval and never starts a build", async () => {
+    const { input, store, rows, world } = writerFixture();
+    const previous = integrationReady(world, 1, sha("c"));
+    store.record.approvals.push({ ...previous, repository_id: String(repositoryId), pr_number: "1" });
+    assert.deepEqual(await recordPreviewApproval(input), { state: "approved", generation: "988" });
+    assert.deepEqual(store.record.approvals, [rows[1], rows[0]]);
+    assert.equal(store.writes, 1);
+  });
+
+  test("the decision reader is unreachable before environment approval", async () => {
+    const { input, store } = writerFixture();
+    const request = input.request;
+    input.request = (url, init) => new URL(url).pathname.endsWith("/approvals")
+      ? Response.json([]) : request(url, init);
+    assert.deepEqual(await recordPreviewApproval(input), { state: "refused", reason: "controller-unverified" });
+    assert.equal(store.decisions, 0);
+    assert.equal(store.writes, 0);
+  });
+
+  for (const [change, mutate] of Object.entries({
+    "missing writer": ({ input }) => delete input.approvalWriterToken,
+    "missing decision reader": ({ input }) => delete input.readDecision,
+    "missing coordinator": ({ input }) => delete input.query,
+    "disabled mode": ({ input }) => delete input.env.WORKSPACE_PREVIEW_MODE,
+    "foreign run": ({ decision }) => { decision.claim.run_id = "502"; },
+    "foreign PR": ({ decision, rows }) => { decision.approval = rows[1]; },
+    "foreign workflow": ({ decision }) => { decision.claim.workflow_id = "322"; },
+    "unverified deployment": ({ world }) => world.deployments.clear(),
+    "another PR’s deployment": ({ decision, rows }) => { decision.approval.vercel_deployment_id = rows[1].vercel_deployment_id; },
+    "missing Neon writer": ({ world }) => world.endpoints.clear(),
+    "decision withdrawn": ({ input, decision }) => {
+      let reads = 0;
+      input.readDecision = () => ++reads === 1 ? decision : undefined;
+    },
+    "reviewed generation changes": ({ input, decision }) => {
+      let reads = 0;
+      input.readDecision = () => ++reads === 1 ? decision : { ...decision, generation: "988" };
+    },
+    "late lease loss": ({ input, lease }) => {
+      input.readDecision = wrapSecond(input.readDecision, () => { lease.acquired = false; });
+    },
+    "late push": ({ input, world }) => {
+      input.readDecision = wrapSecond(input.readDecision, () => { world.prs.get(1).head.sha = sha("c"); });
+    },
+    "late withdrawal": ({ input, world }) => {
+      input.readDecision = wrapSecond(input.readDecision, () => { world.prs.get(1).body = "## E2E flows\n- none\n"; });
+    },
+    "rerun": ({ input, run }) => {
+      input.readDecision = wrapSecond(input.readDecision, () => { run.run_attempt = 2; });
+    },
+  })) {
+    test("the approval writer refuses " + change + " without a write", async () => {
+      const fixture = writerFixture();
+      mutate(fixture);
+      assert.equal((await recordPreviewApproval(fixture.input)).state, "refused");
+      assert.equal(fixture.store.writes, 0);
+    });
+  }
+
+  function wrapSecond(read, change) {
+    let calls = 0;
+    return (id) => {
+      if (++calls === 2) change();
+      return read(id);
+    };
+  }
+
   test("the protected controller has no fallback for missing readers or a disabled mode", async () => {
     const suite = setup();
     const { options, reads } = protectedRun(suite, suite.add(1, sha("a"), null));
@@ -1035,7 +1174,9 @@ describe("per-PR build ownership across sandbox reads", () => {
     runs[0].lease.run_id = "9002";
     assert.equal((await verify(0)).reason, "controller-unverified");
     assert.equal((await verify(1)).state, "verified");
+    runs[0].lease.run_id = "501";
     suite.approvals.splice(1, 1);
+    assert.equal((await verify(0)).state, "verified");
     assert.equal((await verify(1)).reason, "approval-unverified");
     assert.equal((await controllers[1].publish(claims[1].receipt, {})).reason, "approval-unverified");
     assert.equal(suite.writes.length, 2);
