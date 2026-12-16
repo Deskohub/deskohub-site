@@ -275,23 +275,17 @@ function PinnedFooters({
 /**
  * A scrolling screen under a navigation header (or its own `masthead`) and
  * above the tab bar, which own the top and bottom insets. Content sits on
- * the screen gutter. A `masthead` scrolls with the content, and the first
- * content overlaps its navy band. Passing `onRefresh` turns on
- * pull-to-refresh; `refreshing` shows the loading indicator at the top
- * while it runs. Its content can scroll it back to the top with
- * `useScrollScreenToTop`. A `collapsedHeader`, such as an `AppBar` with the
- * masthead's title and actions (and a dark `FocusedStatusBar`), takes the
- * top of the screen under the status bar once the masthead has scrolled
- * away. `overlap={false}` starts the content below a band that ends with
- * its own content, such as the access PIN's. A focused field scrolls whole
- * above whatever follows the screen, such as an `ActionFooter`. A
+ * the screen gutter. The masthead stays above the scroll viewport.
+ * Passing `onRefresh` enables pull-to-refresh. The indicator appears at
+ * the lower edge of the band. Content can scroll back to the top with
+ * `useScrollScreenToTop`. A full-width banner scrolls with the content.
+ * A focused field scrolls above the footer, such as an `ActionFooter`. A
  * `StickyFooterGroup` in the content pins its footer above the tab bar.
  */
 export function ScrollScreen({
   children,
   masthead,
-  fixedMasthead = false,
-  collapsedHeader,
+  banner,
   refreshing = false,
   onRefresh,
   overlap = true,
@@ -300,10 +294,8 @@ export function ScrollScreen({
   readonly children: ReactNode;
   /** The tab root's `Masthead`, drawn above the content. */
   readonly masthead?: ReactNode;
-  /** Keep the masthead above the scroll viewport, including its safe area. */
-  readonly fixedMasthead?: boolean;
-  /** Shown at the top while the masthead is scrolled out of view. */
-  readonly collapsedHeader?: ReactNode;
+  /** Full-width content below a navigation header, such as the access PIN. */
+  readonly banner?: ReactNode;
   readonly refreshing?: boolean;
   readonly onRefresh?: () => void;
   /** Whether the first content overlaps the masthead's navy band. */
@@ -313,8 +305,7 @@ export function ScrollScreen({
   const insets = useSafeAreaInsets();
   const column = useContentColumn(contentWidth);
   const { isWide } = useViewport();
-  const [mastheadHeight, setMastheadHeight] = useState<number>();
-  const [collapsed, setCollapsed] = useState(false);
+  const [bandHeight, setBandHeight] = useState<number>();
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   // Instantly: a screen coming back into view shows its top right away.
   const sticky = useStickyFooterHost(scrollView, isWide);
@@ -326,20 +317,12 @@ export function ScrollScreen({
   const focusedField = useFocusedFieldScroll(scrollView);
   const withMasthead = masthead !== undefined;
   const overlapping = withMasthead && overlap;
-  const collapsing =
-    !fixedMasthead &&
-    collapsedHeader !== undefined &&
-    mastheadHeight !== undefined;
-  const header = masthead !== undefined && (
-    <View
-      onLayout={(event) => setMastheadHeight(event.nativeEvent.layout.height)}
-    >
-      {masthead}
-    </View>
-  );
+  const hasBand = withMasthead || banner !== undefined;
+  const measureBand = (event: LayoutChangeEvent) =>
+    setBandHeight(event.nativeEvent.layout.height);
   return (
     <SafeAreaView edges={["left", "right"]} style={styles.screen}>
-      {fixedMasthead && header}
+      {withMasthead && <View onLayout={measureBand}>{masthead}</View>}
       <FocusedFieldContext value={focusedField.tracker}>
         <StickyFooterHostContext value={sticky.host}>
           <ScrollView
@@ -355,22 +338,14 @@ export function ScrollScreen({
             // The responder system follows the React tree, so a modal sheet's
             // rows sit inside this ScrollView too.
             keyboardShouldPersistTaps="handled"
-            scrollEventThrottle={
-              collapsedHeader === undefined && !sticky.tracking ? undefined : 16
-            }
+            scrollEventThrottle={sticky.tracking ? 16 : undefined}
             onScroll={
-              !collapsing && !sticky.tracking
-                ? undefined
-                : (event) => {
-                    const y = event.nativeEvent.contentOffset.y;
-                    if (collapsing) setCollapsed(y >= mastheadHeight);
-                    sticky.onScroll(y);
-                  }
+              sticky.tracking
+                ? (event) => sticky.onScroll(event.nativeEvent.contentOffset.y)
+                : undefined
             }
             // A masthead clears the status bar itself.
-            contentInsetAdjustmentBehavior={
-              withMasthead ? "never" : "automatic"
-            }
+            contentInsetAdjustmentBehavior={hasBand ? "never" : "automatic"}
             refreshControl={
               onRefresh && (
                 <RefreshControl
@@ -384,7 +359,11 @@ export function ScrollScreen({
             }
           >
             <ScrollScreenContext value={scrollToTop}>
-              {!fixedMasthead && header}
+              {banner !== undefined && (
+                <View onLayout={withMasthead ? undefined : measureBand}>
+                  {banner}
+                </View>
+              )}
               <View style={styles.page}>
                 {overlapping && <View aria-hidden style={styles.overlap} />}
                 <View
@@ -393,7 +372,7 @@ export function ScrollScreen({
                     column,
                     isWide && { paddingBottom: insets.bottom + space.xxl },
                     overlapping && styles.overlapping,
-                    withMasthead && !overlap && styles.belowBand,
+                    hasBand && !overlapping && styles.belowBand,
                   ]}
                 >
                   {children}
@@ -410,19 +389,14 @@ export function ScrollScreen({
           left={insets.left}
         />
       )}
-      {collapsed && collapsedHeader !== undefined && (
-        <View style={[styles.collapsedHeader, { paddingTop: insets.top }]}>
-          {collapsedHeader}
-        </View>
-      )}
       {refreshing && (
         <View
           style={[
             styles.refresh,
-            // On the masthead's lower edge, clear of its title (board 10b).
-            withMasthead &&
-              mastheadHeight !== undefined && {
-                top: mastheadHeight - refreshDiscSize / 2,
+            // On the band's lower edge, clear of its title (board 10b).
+            hasBand &&
+              bandHeight !== undefined && {
+                top: bandHeight - refreshDiscSize / 2,
               },
           ]}
         >
@@ -555,13 +529,6 @@ const styles = StyleSheet.create({
   },
   overlapping: { paddingTop: 0 },
   belowBand: { paddingTop: space.lg },
-  collapsedHeader: {
-    backgroundColor: color.paper,
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
-  },
   // The overlap less the gap the content's column adds after it.
   clearance: { height: mastheadOverlap - space.md },
   coveredFooter: { opacity: 0 },
