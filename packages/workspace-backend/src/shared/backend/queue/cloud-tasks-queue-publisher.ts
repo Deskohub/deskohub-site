@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { previewGenerationHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Data, Duration, Effect, Layer, Match, Option, Schema } from "effect";
 import {
@@ -22,6 +23,8 @@ import {
 
 /** Where and as whom Cloud Tasks delivers Workspace queue messages. */
 export type CloudTasksQueueSettings = {
+  /** Only the isolated per-PR publisher supplies a verified generation. */
+  readonly previewGeneration?: string;
   readonly projectId: string;
   readonly location: string;
   /**
@@ -90,7 +93,10 @@ type HttpTask = {
   readonly httpRequest: {
     readonly url: string;
     readonly httpMethod: "POST";
-    readonly headers: { readonly "Content-Type": "application/json" };
+    readonly headers: {
+      readonly "Content-Type": "application/json";
+      readonly [previewGenerationHeader]: string | undefined;
+    };
     /** The message JSON, base64-encoded. */
     readonly body: string;
     readonly oidcToken: {
@@ -293,7 +299,10 @@ const httpTask = ({
         httpRequest: {
           url,
           httpMethod: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            [previewGenerationHeader]: settings.previewGeneration,
+          },
           body,
           oidcToken: {
             serviceAccountEmail: settings.invokerServiceAccountEmail,
