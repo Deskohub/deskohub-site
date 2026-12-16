@@ -24,12 +24,6 @@ const paidFulfillment = {
   message: { orderId },
   options: { idempotencyKey: `paid-fulfillment:${orderId}` },
 };
-const latePaymentRecovery = {
-  topic: "workspace-late-payment-recovery" as const,
-  message: { paymentAttemptId: attempt.id },
-  options: { idempotencyKey: `late-payment-recovery:${attempt.id}` },
-};
-
 const revalidateTag = mock(
   (_tag: string, _profile: { readonly expire: number }) => {}
 );
@@ -123,8 +117,6 @@ const notify = (body: string, signal?: AbortSignal) =>
     })
   );
 
-// Queue messages a backend may still return; the backend publishes them.
-const returnedPublications = { publications: [latePaymentRecovery] };
 const refused = (
   failure: ConstructorParameters<typeof NexiWebhookRefused>[0]["failure"]
 ) =>
@@ -134,7 +126,6 @@ const refused = (
       eventId,
       orderId,
       analytics: [],
-      ...returnedPublications,
     })
   );
 

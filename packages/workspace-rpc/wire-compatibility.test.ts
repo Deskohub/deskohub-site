@@ -314,8 +314,8 @@ const errorFields = (error: { readonly _tag: string }) => {
     error instanceof NexiWebhookRefused ||
     error instanceof MockPaymentWebhookRefused
   ) {
-    const { _tag, failure, eventId, orderId, analytics, publications } = error;
-    return { _tag, failure, eventId, orderId, analytics, publications };
+    const { _tag, failure, eventId, orderId, analytics } = error;
+    return { _tag, failure, eventId, orderId, analytics };
   }
   return { _tag: error._tag };
 };
@@ -546,13 +546,6 @@ const passPaymentEffects = {
       kind: "started",
       attempt: { ...webhookAttempt, workspaceReservationId: null },
       timestamp: "2026-06-10T08:00:00Z",
-    },
-  ],
-  publications: [
-    {
-      topic: "workspace-late-payment-recovery",
-      message: { paymentAttemptId: webhookAttempt.id },
-      options: { idempotencyKey: `late-payment-recovery:${webhookAttempt.id}` },
     },
   ],
   fulfillments: [passOrderId],
@@ -1997,16 +1990,6 @@ const successValues = {
             timestamp: preparedPayState.expiresAt,
           },
         ],
-        publications: [
-          {
-            topic: "workspace-paid-fulfillment",
-            message: { orderId: preparedPayState.orderId },
-            options: {
-              idempotencyKey: `paid-fulfillment:${preparedPayState.orderId}`,
-              retentionSeconds: 86400,
-            },
-          },
-        ],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
@@ -2036,15 +2019,6 @@ const successValues = {
           inviteeAdditionEndsAt: statusTimes.reservedUntil,
         },
         analytics: [],
-        publications: [
-          {
-            topic: "workspace-late-payment-recovery",
-            message: { paymentAttemptId: preparedPayState.orderId },
-            options: {
-              idempotencyKey: `late-payment-recovery:${preparedPayState.orderId}`,
-            },
-          },
-        ],
       },
       invalidated: [],
     },
@@ -2069,7 +2043,6 @@ const successValues = {
           people: { ...statusPeople, resendable: false },
         },
         analytics: [],
-        publications: [],
       },
       invalidated: [],
     },
@@ -2092,7 +2065,6 @@ const successValues = {
           },
         },
         analytics: [],
-        publications: [],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
@@ -2105,7 +2077,6 @@ const successValues = {
           status: "not_found",
         },
         analytics: [],
-        publications: [],
       },
       invalidated: [],
     },
@@ -2410,7 +2381,6 @@ const successValues = {
       result: {
         checkout: { status: "paid", statusUrl: "/cs-CZ/reservation/status" },
         analytics: [],
-        publications: [],
         fulfillments: [passOrderId],
       },
       invalidated: [workspaceCacheTags.reservations],
@@ -2448,7 +2418,6 @@ const successValues = {
           priorPaymentAttemptId: webhookAttempt.id,
         },
         analytics: [],
-        publications: [],
         fulfillments: [],
       },
       invalidated: [],
@@ -2457,7 +2426,6 @@ const successValues = {
       result: {
         status: { status: "sign_in" },
         analytics: [],
-        publications: [],
         fulfillments: [],
       },
       invalidated: [],
@@ -2575,7 +2543,6 @@ const successValues = {
           },
         ],
         forgetReferral: false,
-        publications: [],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
@@ -2587,7 +2554,6 @@ const successValues = {
         },
         analytics: [],
         forgetReferral: false,
-        publications: [],
       },
       invalidated: [],
     },
@@ -2604,7 +2570,6 @@ const successValues = {
         },
         analytics: [],
         forgetReferral: false,
-        publications: [],
       },
       invalidated: [],
     },
@@ -2613,7 +2578,6 @@ const successValues = {
         checkout: { status: "in_progress" },
         analytics: [],
         forgetReferral: false,
-        publications: [],
       },
       invalidated: [],
     },
@@ -2622,7 +2586,6 @@ const successValues = {
         checkout: { status: "rejected", reason: "legal_consent_required" },
         analytics: [],
         forgetReferral: false,
-        publications: [],
       },
       invalidated: [],
     },
@@ -2635,7 +2598,6 @@ const successValues = {
         },
         analytics: [],
         forgetReferral: false,
-        publications: [],
       },
       invalidated: [],
     },
@@ -2660,23 +2622,6 @@ const successValues = {
           },
         ],
         forgetReferral: true,
-        publications: [
-          {
-            topic: "workspace-paid-fulfillment",
-            message: { orderId: preparedPayState.orderId },
-            options: {
-              idempotencyKey: `paid-fulfillment:${preparedPayState.orderId}`,
-            },
-          },
-          {
-            topic: "workspace-late-payment-recovery",
-            message: { paymentAttemptId: preparedPayState.orderId },
-            options: {
-              idempotencyKey: `late-payment-recovery:${preparedPayState.orderId}`,
-              delaySeconds: 60,
-            },
-          },
-        ],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
@@ -2805,16 +2750,6 @@ const successValues = {
           redirectUrl: "https://payment.example.test/hosted",
         },
         analytics: [],
-        publications: [
-          {
-            topic: "workspace-fio-account-poll",
-            message: {
-              accountKey: "synthetic-account",
-              deliveryId: preparedPayState.orderId,
-            },
-            options: { idempotencyKey: preparedPayState.orderId },
-          },
-        ],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
@@ -2822,7 +2757,6 @@ const successValues = {
       result: {
         checkout: { status: "qr_pending" },
         analytics: [],
-        publications: [],
       },
       invalidated: [],
     },
@@ -2830,7 +2764,6 @@ const successValues = {
       result: {
         checkout: { status: "unavailable" },
         analytics: [],
-        publications: [],
       },
       invalidated: [],
     },
@@ -2839,24 +2772,18 @@ const successValues = {
     {
       result: {
         retry: { state: "ready", payUrl: preparedPayState.redirectUrl },
-        cleanup: [
-          {
-            orderId: preparedPayState.orderId,
-            reservationHoldExpiresAt: preparedPayState.expiresAt,
-          },
-        ],
       },
       invalidated: [workspaceCacheTags.reservations],
     },
     {
-      result: { retry: { state: "spot_unavailable" }, cleanup: [] },
+      result: { retry: { state: "spot_unavailable" } },
       invalidated: [],
     },
     {
-      result: { retry: { state: "payment_settling" }, cleanup: [] },
+      result: { retry: { state: "payment_settling" } },
       invalidated: [],
     },
-    { result: { retry: { state: "refused" }, cleanup: [] }, invalidated: [] },
+    { result: { retry: { state: "refused" } }, invalidated: [] },
   ],
   "Referrals.acknowledgeSignupNotice": [
     {
@@ -2874,7 +2801,6 @@ const successValues = {
       result: {
         result: { status: "accepted", eventId: "mock-event" },
         analytics: [],
-        publications: [],
       },
       invalidated: [],
     },
@@ -2899,17 +2825,6 @@ const successValues = {
           { kind: "completed", attempt: webhookAttempt, timestamp: webhookAt },
           { kind: "abandoned", attempt: webhookAttempt, timestamp: webhookAt },
         ],
-        publications: [
-          {
-            topic: "workspace-paid-fulfillment",
-            message: { orderId: "72823c14-d2de-4a19-94ec-8b70ad590242" },
-            options: {
-              idempotencyKey:
-                "paid-fulfillment:72823c14-d2de-4a19-94ec-8b70ad590242",
-              retentionSeconds: 86_400,
-            },
-          },
-        ],
       },
       invalidated: [workspaceCacheTags.reservationRecords],
     },
@@ -2917,7 +2832,6 @@ const successValues = {
       result: {
         result: { status: "duplicate" },
         analytics: [],
-        publications: [],
       },
       invalidated: [],
     },
@@ -3615,7 +3529,6 @@ const getCallSample = (tag: string) => {
           eventId: "mock-event",
           orderId: "mock-session",
           analytics: [],
-          publications: [],
         }),
       };
     case "EmailWebhooks.receiveResend":
@@ -3655,15 +3568,6 @@ const getCallSample = (tag: string) => {
           eventId: "synthetic-event",
           orderId: "synthetic-provider-order",
           analytics: [],
-          publications: [
-            {
-              topic: "workspace-late-payment-recovery",
-              message: { paymentAttemptId: webhookAttempt.id },
-              options: {
-                idempotencyKey: `late-payment-recovery:${webhookAttempt.id}`,
-              },
-            },
-          ],
         }),
       };
     case "Checkout.refreshReservationStatus":

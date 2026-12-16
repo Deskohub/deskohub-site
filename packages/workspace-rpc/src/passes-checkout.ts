@@ -3,8 +3,7 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
-import { CheckoutQueuePublication, PaymentAnalytics } from "./checkout";
-import { RetiringArray } from "./retiring-array";
+import { PaymentAnalytics } from "./checkout";
 
 const orderId = Schema.String.check(Schema.isUUID());
 const plainDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
@@ -378,13 +377,11 @@ const PassPurchaseStatus = Schema.Union([
 ]);
 
 /**
- * What a payment step leaves for the website: the payment analytics, the
- * queue messages it publishes, and the paid pass purchases whose receipts,
- * invoices and gift invitations it delivers.
+ * The website records payment analytics and delivers receipts, invoices
+ * and gift invitations for paid passes. The backend publishes queue messages.
  */
 const PassPaymentEffects = {
   analytics: Schema.Array(PaymentAnalytics),
-  publications: RetiringArray(CheckoutQueuePublication),
   fulfillments: Schema.Array(orderId),
 };
 

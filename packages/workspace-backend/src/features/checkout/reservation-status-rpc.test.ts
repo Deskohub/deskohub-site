@@ -214,7 +214,7 @@ test("publishes the paid fulfillment, Fio poll wake and late-payment recovery th
   expect(invalidated).toEqual([
     workspaceCacheTag(workspaceCacheTags.reservationRecords),
   ]);
-  expect(result.publications).toEqual([]);
+  expect(result).not.toHaveProperty("publications");
   expect(seen.published.map(({ topic }) => topic)).toEqual([
     "workspace-paid-fulfillment",
     "workspace-fio-account-poll",
@@ -298,7 +298,6 @@ test("answers not found without reading or refreshing a status the caller may no
     authorized: false,
     status: { orderId, returnOutcome: "success", status: "not_found" },
     analytics: [],
-    publications: [],
   });
   expect(invalidated).toEqual([]);
   expect(seen.authorizations).toEqual([{ orderId }]);

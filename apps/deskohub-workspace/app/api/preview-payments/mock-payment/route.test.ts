@@ -11,14 +11,11 @@ import {
 
 const preview = await import("@/shared/rpc/workspace-backend-preview.server");
 const rpc = await import("@/shared/rpc/workspace-rpc-client.server");
-// Spread rather than written inline, so the fixture still compiles once the
-// backend stops returning queue messages.
-const refusedEffects = { analytics: [], publications: [] };
 const processMockPaymentWebhook = mock(() =>
   Effect.fail(
     new MockPaymentWebhookRefused({
       failure: "unsupported_order_kind",
-      ...refusedEffects,
+      analytics: [],
     })
   )
 );

@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect-rpc-baseline";
 import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 import type { readBaseline } from "./baseline-reader";
+import { publications } from "./checkout-replay-baseline";
 
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 
@@ -50,21 +51,7 @@ const schemas = {
           }),
         ])
       ),
-      publications: Schema.Array(
-        Schema.Struct({
-          topic: Schema.Literals([
-            "workspace-paid-fulfillment",
-            "workspace-fio-account-poll",
-            "workspace-late-payment-recovery",
-          ]),
-          message: Schema.JsonObject,
-          options: Schema.Struct({
-            idempotencyKey: Schema.NonEmptyString,
-            delaySeconds: Schema.optionalKey(Schema.Number),
-            retentionSeconds: Schema.optionalKey(Schema.Number),
-          }),
-        })
-      ),
+      publications,
     }),
     invalidated: Schema.Array(Schema.String),
   }),

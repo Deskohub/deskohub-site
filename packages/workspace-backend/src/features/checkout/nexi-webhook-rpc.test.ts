@@ -217,7 +217,6 @@ test.each(["reservation", "pass-purchase"] as const)(
             orderId: notification.operation.orderId,
           },
           analytics: [],
-          publications: [],
         },
         invalidated: [],
       })

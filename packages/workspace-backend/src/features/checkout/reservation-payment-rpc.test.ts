@@ -230,7 +230,7 @@ test("publishes zero-total fulfillment and late-payment recovery itself instead 
     });
   const response = await submit();
   const { result, invalidated } = response;
-  expect(result.publications).toEqual([]);
+  expect(result).not.toHaveProperty("publications");
   expect(published).toEqual([
     {
       topic: "workspace-paid-fulfillment",
@@ -361,7 +361,6 @@ test("publishes a Fio poll wake from a resumed QR payment", async () => {
   expect(result).toEqual({
     checkout: { status: "qr_pending" },
     analytics: [],
-    publications: [],
   });
   expect(published).toEqual([
     {

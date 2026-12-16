@@ -3,7 +3,6 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext } from "./caller";
-import { RetiringArray } from "./retiring-array";
 
 const PayStateToken = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){3}$/)
@@ -142,24 +141,6 @@ export const PaymentAnalytics = Schema.Union([
     ]),
   }),
 ]);
-
-/**
- * A queue message the backend produced during the call. The caller
- * publishes it to the live queue topic with the same idempotency key.
- */
-export const CheckoutQueuePublication = Schema.Struct({
-  topic: Schema.Literals([
-    "workspace-paid-fulfillment",
-    "workspace-fio-account-poll",
-    "workspace-late-payment-recovery",
-  ]),
-  message: Schema.JsonObject,
-  options: Schema.Struct({
-    idempotencyKey: Schema.NonEmptyString,
-    delaySeconds: Schema.optionalKey(Schema.Number),
-    retentionSeconds: Schema.optionalKey(Schema.Number),
-  }),
-});
 
 const ContinueReservationPaymentResult = Schema.Union([
   Schema.Struct({
@@ -302,10 +283,10 @@ const NexiWebhookResult = Schema.Struct({
 });
 
 /**
- * The backend refused a Nexi notification. Queue messages and analytics
- * recorded before the refusal still reach the caller, which publishes them.
- * `unsupported_order_kind` means the backend has no handler for the order's
- * kind and wrote nothing; every kind settles on the backend today.
+ * The backend publishes any queued work even when it refuses a Nexi
+ * notification. The caller still records analytics captured before refusal.
+ * `unsupported_order_kind` means the backend had no handler and wrote
+ * nothing. Every current order kind settles on the backend.
  */
 export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()(
   "NexiWebhookRefused",
@@ -314,7 +295,6 @@ export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()
     eventId: Schema.optionalKey(Schema.String),
     orderId: Schema.optionalKey(Schema.String),
     analytics: Schema.Array(WebhookPaymentAnalytics),
-    publications: RetiringArray(CheckoutQueuePublication),
   }
 ) {}
 
@@ -340,7 +320,6 @@ export class MockPaymentWebhookRefused extends Schema.TaggedError<MockPaymentWeb
     eventId: Schema.optionalKey(Schema.String),
     orderId: Schema.optionalKey(Schema.String),
     analytics: Schema.Array(WebhookPaymentAnalytics),
-    publications: RetiringArray(CheckoutQueuePublication),
   }
 ) {}
 
@@ -352,7 +331,6 @@ export class CheckoutRpcs extends RpcGroup.make(
         checkout: SubmitReservationResult,
         analytics: Schema.Array(PaymentAnalytics),
         forgetReferral: Schema.Boolean,
-        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: PayStateRejected,
@@ -363,7 +341,6 @@ export class CheckoutRpcs extends RpcGroup.make(
       Schema.Struct({
         checkout: ContinueReservationPaymentResult,
         analytics: Schema.Array(PaymentAnalytics),
-        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: PayStateRejected,
@@ -373,12 +350,6 @@ export class CheckoutRpcs extends RpcGroup.make(
     success: Mutation(
       Schema.Struct({
         retry: PaymentRetryStart,
-        cleanup: RetiringArray(
-          Schema.Struct({
-            orderId: Schema.NonEmptyString,
-            reservationHoldExpiresAt: Schema.NonEmptyString,
-          })
-        ),
       })
     ),
     error: PayStateRejected,
@@ -399,7 +370,6 @@ export class CheckoutRpcs extends RpcGroup.make(
       Schema.Struct({
         result: NexiWebhookResult,
         analytics: Schema.Array(WebhookPaymentAnalytics),
-        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: MockPaymentWebhookRefused,
@@ -410,7 +380,6 @@ export class CheckoutRpcs extends RpcGroup.make(
       Schema.Struct({
         result: NexiWebhookResult,
         analytics: Schema.Array(WebhookPaymentAnalytics),
-        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: NexiWebhookRefused,
@@ -463,7 +432,6 @@ export class CheckoutRpcs extends RpcGroup.make(
         /** The domain `CheckoutStatusSnapshot` in its JSON encoding. */
         status: Schema.JsonObject,
         analytics: Schema.Array(PaymentAnalytics),
-        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: CheckoutStatusUnavailable,

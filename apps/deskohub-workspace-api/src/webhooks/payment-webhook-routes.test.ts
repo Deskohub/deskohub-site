@@ -38,7 +38,6 @@ const refusal = {
   eventId: "synthetic-event",
   orderId: "synthetic-order",
   analytics,
-  publications: [],
 } as const;
 
 const settled: Schema.Json[] = [];
