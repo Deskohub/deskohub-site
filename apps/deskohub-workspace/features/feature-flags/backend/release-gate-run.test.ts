@@ -91,7 +91,7 @@ describe("releaseGateForRun", () => {
       constancy: async () => ({ kind: "constant", value: true }) as const,
       liveConstantValue: () => Effect.succeed(Option.some(true)),
       makeRequestFlags: () => ({
-        evaluate: Effect.succeed({ getFlag: () => false }),
+        evaluate: () => Effect.succeed({ getFlag: () => false }),
         isEnabled: () => Effect.succeed(false),
       }),
     });

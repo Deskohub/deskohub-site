@@ -1,3 +1,4 @@
+import { customerAnalyticsConsentHeader } from "@deskohub/workspace-customer-api/consent-banner";
 import { customerSignInLocaleHeader } from "@deskohub/workspace-customer-api/customer-locale";
 import { mobileAppVersionHeader } from "@deskohub/workspace-customer-api/mobile-version";
 import { allowlistCallerCookies } from "./caller-cookies";
@@ -76,7 +77,10 @@ export const httpExchangePolicies: Readonly<
       "DELETE",
     ]),
     cookieScope: "customer",
-    requestHeaders: customerHeaders,
+    requestHeaders: new Set([
+      ...customerHeaders,
+      customerAnalyticsConsentHeader,
+    ]),
     requestHeaderPrefixes: [],
     // Two MiB of upload plus multipart framing.
     bodyLimit: 2 * mebibyte + 64 * kibibyte,

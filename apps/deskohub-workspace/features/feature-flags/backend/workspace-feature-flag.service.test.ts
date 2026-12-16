@@ -46,6 +46,10 @@ mock.module("./node", () => ({
 }));
 
 mock.module("./feature-flag-evaluation-mode.server", () => ({
+  classifyNextWorkspaceFeatureFlags: async () => ({
+    classified: true,
+    values: {},
+  }),
   getGlobalWorkspaceFeatureFlagValue,
   getGlobalWorkspaceFeatureFlagValues,
   getWorkspaceFeatureFlagConstancy,
@@ -231,7 +235,7 @@ describe("WorkspaceFeatureFlagService", () => {
         ),
       liveConstantValue: () => Effect.succeed(Option.none()),
       makeRequestFlags: () => ({
-        evaluate: remoteEvaluations(),
+        evaluate: remoteEvaluations,
         isEnabled: () => remoteEvaluations().pipe(Effect.as(true)),
       }),
     };

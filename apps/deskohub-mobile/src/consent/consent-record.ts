@@ -56,3 +56,17 @@ export const serializeConsentRecord = ({
   decidedAt,
   locale,
 }: ConsentChoice): string => JSON.stringify({ categories, decidedAt, locale });
+
+/**
+ * Whether a stored native consent record holds a valid, dated analytics grant.
+ * Malformed records (missing or invalid `decidedAt`), undecided states, and
+ * refusals all return `false`.
+ */
+export const hasValidNativeAnalyticsGrant = (
+  consent: StoredConsent | undefined
+): boolean =>
+  consent !== undefined &&
+  consent.kind === "decided" &&
+  consent.decidedAt !== undefined &&
+  isDecisionTime(consent.decidedAt) &&
+  consent.categories.includes("analytics");

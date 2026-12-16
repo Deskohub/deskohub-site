@@ -11,8 +11,6 @@ import { accountAtom } from "../customer-api/customer-data-runtime";
 import type { AppLocale } from "../i18n/app-locale";
 import { useAppLocale } from "../i18n/locale-context";
 import { m } from "../i18n/messages";
-import { AppBar } from "../ui/app-bar";
-import { FocusedStatusBar } from "../ui/focused-status-bar";
 import { ListGroup, ListRow } from "../ui/list";
 import { Masthead } from "../ui/masthead";
 import { Notice } from "../ui/notice";
@@ -78,7 +76,6 @@ const appVersion = Constants.expoConfig?.version;
  * The Account tab: the signed-in identity on the navy masthead with the
  * sign-out icon, then the account's sections as rows that say their current
  * state, gated by the account's state (GET /account), and the app version.
- * Once the masthead scrolls away an app bar keeps the title and sign-out.
  */
 export function AccountIndexScreen({
   menu,
@@ -129,12 +126,6 @@ export function AccountIndexScreen({
             contentWidth="wide"
           />
         )
-      }
-      collapsedHeader={
-        <>
-          {!inPane && <FocusedStatusBar style="dark" />}
-          <AppBar title={title} raised actions={<SignOutButton />} />
-        </>
       }
       // The first load shows the skeleton alone.
       refreshing={account.waiting && !AsyncResult.isInitial(account)}

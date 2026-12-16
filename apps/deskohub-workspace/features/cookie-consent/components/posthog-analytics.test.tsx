@@ -110,6 +110,7 @@ let currentUserState: "anonymous" | "identified" = "anonymous";
 let initConfig: Partial<PostHogConfig> | undefined;
 const featureFlagListeners = new Set<() => void>();
 let featureFlagOverrides: Readonly<Record<string, boolean | string>> = {};
+let remoteFeatureFlags: Readonly<Record<string, boolean | string>> = {};
 const capturedEvents: CaptureResult[] = [];
 let sessionIdListener: ((sessionId: string) => void) | undefined;
 let sessionCookiesDuringIdentify = "";
@@ -188,6 +189,18 @@ const setConfig = mock((config: Partial<PostHogConfig>) => {
     posthogLifecycle.push("enable-feature-flags");
   }
 });
+const onFeatureFlags = mock((listener: () => void) => {
+  featureFlagListeners.add(listener);
+  return () => {
+    featureFlagListeners.delete(listener);
+  };
+});
+const publishRemoteFeatureFlags = (
+  flags: Readonly<Record<string, boolean | string>>
+) => {
+  remoteFeatureFlags = flags;
+  for (const listener of [...featureFlagListeners]) listener();
+};
 const reloadFeatureFlags = mock(() => {
   posthogLifecycle.push("reload-feature-flags");
 });
@@ -214,15 +227,10 @@ const posthog = {
   identify,
   init,
   isFeatureEnabled: (key: string) => {
-    const value = featureFlagOverrides[key];
+    const value = featureFlagOverrides[key] ?? remoteFeatureFlags[key];
     return value === undefined ? undefined : value !== false;
   },
-  onFeatureFlags: (listener: () => void) => {
-    featureFlagListeners.add(listener);
-    return () => {
-      featureFlagListeners.delete(listener);
-    };
-  },
+  onFeatureFlags,
   onSessionId,
   opt_in_capturing: optInCapturing,
   opt_out_capturing: optOutCapturing,
@@ -328,6 +336,7 @@ describe("PostHogAnalytics", () => {
     initConfig = undefined;
     featureFlagListeners.clear();
     featureFlagOverrides = {};
+    remoteFeatureFlags = {};
     capturedEvents.length = 0;
     sessionIdListener = undefined;
     sessionCookiesDuringIdentify = "";
@@ -347,6 +356,7 @@ describe("PostHogAnalytics", () => {
     reset.mockClear();
     unregister.mockClear();
     overrideFeatureFlags.mockClear();
+    onFeatureFlags.mockClear();
     setConfig.mockClear();
     reloadFeatureFlags.mockClear();
     startSessionRecording.mockClear();
@@ -1067,14 +1077,21 @@ describe("PostHogAnalytics", () => {
   });
 
   test("synchronizes consent across tabs before restoring fresh identity", async () => {
-    const { PostHogAnalytics, PostHogProvider } = await import(
-      "./posthog-analytics?cross-tab-consent"
-    );
+    const [{ PostHogAnalytics, PostHogProvider }, { useFeatureFlagEnabled }] =
+      await Promise.all([
+        import("./posthog-analytics?cross-tab-consent"),
+        import("@/features/feature-flags/react"),
+      ]);
+
+    const DiscountCodesProbe = () => {
+      const enabled = useFeatureFlagEnabled("discount_codes", false);
+      return <p>{enabled ? "enabled" : "disabled"}</p>;
+    };
 
     const AnalyticsBoundary = () => (
       <PostHogProvider>
         <PostHogAnalytics analyticsAccepted posthogEnvironment="production">
-          <p>synthetic analytics content</p>
+          <DiscountCodesProbe />
         </PostHogAnalytics>
       </PostHogProvider>
     );
@@ -1632,9 +1649,15 @@ describe("PostHogAnalytics", () => {
   test.each(["preview", "development"] as const)(
     "never requests remote feature flags in %s",
     async (posthogEnvironment) => {
-      const { PostHogAnalytics, PostHogProvider } = await import(
-        `./posthog-analytics?no-remote-flags-${posthogEnvironment}`
-      );
+      const [{ PostHogAnalytics, PostHogProvider }, { useFeatureFlagEnabled }] =
+        await Promise.all([
+          import(`./posthog-analytics?no-remote-flags-${posthogEnvironment}`),
+          import("@/features/feature-flags/react"),
+        ]);
+      const DiscountCodesProbe = () => {
+        const enabled = useFeatureFlagEnabled("discount_codes", false);
+        return <>{enabled && <form aria-label="Discount code" />}</>;
+      };
       const AnalyticsBoundary = ({
         analyticsAccepted,
       }: {
@@ -1645,7 +1668,9 @@ describe("PostHogAnalytics", () => {
             analyticsAccepted={analyticsAccepted}
             featureFlagOverrides={{ discount_codes: true }}
             posthogEnvironment={posthogEnvironment}
-          />
+          >
+            <DiscountCodesProbe />
+          </PostHogAnalytics>
         </PostHogProvider>
       );
 
@@ -1658,6 +1683,7 @@ describe("PostHogAnalytics", () => {
       expect(overrideFeatureFlags).toHaveBeenLastCalledWith({
         flags: { discount_codes: true },
       });
+      expect(view.getByRole("form", { name: "Discount code" })).toBeDefined();
 
       await act(async () => {
         publishAnalyticsAccountIdentity({
@@ -1786,5 +1812,410 @@ describe("PostHogAnalytics", () => {
     expect(capturedEvents.map(({ event }) => event)).toEqual(["$pageview"]);
 
     remountedView.unmount();
+  });
+
+  test("never enables or reloads remote feature flags in production without a flag subscriber", async () => {
+    const { PostHogAnalytics, PostHogProvider } = await import(
+      "./posthog-analytics?production-no-flag-subscribers"
+    );
+    const AnalyticsBoundary = ({
+      analyticsAccepted,
+    }: {
+      readonly analyticsAccepted: boolean;
+    }) => (
+      <PostHogProvider>
+        <PostHogAnalytics
+          analyticsAccepted={analyticsAccepted}
+          featureFlagOverrides={{ discount_codes: true }}
+          posthogEnvironment="production"
+        >
+          <p>page without client flag hooks</p>
+        </PostHogAnalytics>
+      </PostHogProvider>
+    );
+
+    discardAnalyticsEvents();
+    discardWorkspaceBrowserLogs();
+    setConsentCookie(["necessary", "analytics"]);
+    captureAnalyticsEvent("before production load");
+    const view = render(<AnalyticsBoundary analyticsAccepted />);
+
+    await act(async () => {
+      publishAnalyticsAccountIdentity({ status: "anonymous" });
+    });
+    expect(initConfig?.advanced_disable_feature_flags).toBe(true);
+    expect(overrideFeatureFlags).toHaveBeenLastCalledWith({
+      flags: { discount_codes: true },
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+      tracing_headers: [window.location.hostname],
+    });
+    expect(capturedEvents.map(({ event }) => event)).toEqual([
+      "$pageview",
+      "before production load",
+    ]);
+
+    await act(async () => {
+      await reportWorkspaceBrowserFailure(
+        "test.production-no-flags",
+        new Error("synthetic browser failure")
+      ).pipe(runWorkspaceBrowserEffect("test.production-no-flags"));
+    });
+    expect(captureLog).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      publishAnalyticsAccountIdentity({
+        accountId: "account-a",
+        status: "authenticated",
+      });
+    });
+    await act(async () => {
+      linkDotyposCustomer("account-a", "customer-a");
+    });
+    expect(setPersonProperties).toHaveBeenCalledTimes(1);
+
+    pathname = "/pricing";
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary analyticsAccepted />);
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    setConsentCookie(["necessary"]);
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary analyticsAccepted={false} />);
+    });
+    setConsentCookie(["necessary", "analytics"]);
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary analyticsAccepted />);
+    });
+    await act(async () => {
+      publishAnalyticsAccountIdentity({
+        accountId: "account-b",
+        status: "authenticated",
+      });
+    });
+
+    expect(identify).toHaveBeenLastCalledWith("workspace-account:account-b");
+    expect(setPersonProperties).toHaveBeenCalledTimes(2);
+    expect(
+      setConfig.mock.calls.some(
+        ([config]) => config.advanced_disable_feature_flags === false
+      )
+    ).toBe(false);
+    expect(reloadFeatureFlags).not.toHaveBeenCalled();
+
+    view.unmount();
+  });
+
+  test("enables remote feature flags on demand in production and disables them when the last subscriber unmounts", async () => {
+    const [{ PostHogAnalytics, PostHogProvider }, { useFeatureFlagEnabled }] =
+      await Promise.all([
+        import("./posthog-analytics?production-on-demand-flags"),
+        import("@/features/feature-flags/react"),
+      ]);
+
+    const FlagConsumer = ({ label }: { readonly label: string }) => {
+      const enabled = useFeatureFlagEnabled("discount_codes", false);
+      return (
+        <output aria-label={label}>{enabled ? "enabled" : "disabled"}</output>
+      );
+    };
+
+    const AnalyticsBoundary = ({
+      showFirst,
+      showSecond,
+    }: {
+      readonly showFirst: boolean;
+      readonly showSecond: boolean;
+    }) => (
+      <PostHogProvider>
+        <PostHogAnalytics analyticsAccepted posthogEnvironment="production">
+          {showFirst && <FlagConsumer label="First consumer" />}
+          {showSecond && <FlagConsumer label="Second consumer" />}
+        </PostHogAnalytics>
+      </PostHogProvider>
+    );
+
+    setConsentCookie(["necessary", "analytics"]);
+    const view = render(
+      <AnalyticsBoundary showFirst={false} showSecond={false} />
+    );
+    await act(async () => {
+      publishAnalyticsAccountIdentity({
+        accountId: "account-a",
+        status: "authenticated",
+      });
+    });
+
+    expect(reloadFeatureFlags).not.toHaveBeenCalled();
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+      tracing_headers: [window.location.hostname],
+    });
+
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary showFirst showSecond={false} />);
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: false,
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+    expect(
+      view.getByRole("status", { name: "First consumer" }).textContent
+    ).toBe("disabled");
+
+    await act(async () => {
+      publishRemoteFeatureFlags({ discount_codes: true });
+    });
+    expect(
+      view.getByRole("status", { name: "First consumer" }).textContent
+    ).toBe("enabled");
+
+    const setConfigCountWithOne = setConfig.mock.calls.length;
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary showFirst showSecond />);
+    });
+    expect(setConfig).toHaveBeenCalledTimes(setConfigCountWithOne);
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+    expect(
+      view.getByRole("status", { name: "Second consumer" }).textContent
+    ).toBe("enabled");
+
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary showFirst={false} showSecond />);
+    });
+    expect(setConfig).toHaveBeenCalledTimes(setConfigCountWithOne);
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary showFirst={false} showSecond={false} />);
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      publishAnalyticsAccountIdentity({
+        accountId: "account-b",
+        status: "authenticated",
+      });
+    });
+    expect(identify).toHaveBeenLastCalledWith("workspace-account:account-b");
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+      tracing_headers: [window.location.hostname],
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary showFirst showSecond={false} />);
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: false,
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(2);
+
+    view.unmount();
+  });
+
+  test("gates subscriber-driven flag reloads on consent, readiness, pause, and production environment", async () => {
+    const [{ PostHogAnalytics, PostHogProvider }, { useFeatureFlagEnabled }] =
+      await Promise.all([
+        import("./posthog-analytics?subscriber-privacy-guards"),
+        import("@/features/feature-flags/react"),
+      ]);
+
+    const FlagConsumer = () => {
+      const enabled = useFeatureFlagEnabled("discount_codes", false);
+      return <output aria-label="Flag">{enabled ? "on" : "off"}</output>;
+    };
+
+    const AnalyticsBoundary = ({
+      analyticsAccepted,
+      mountAnalytics = true,
+      mountConsumer,
+      mountSecondConsumer = false,
+      posthogEnvironment = "production",
+    }: {
+      readonly analyticsAccepted: boolean;
+      readonly mountAnalytics?: boolean;
+      readonly mountConsumer: boolean;
+      readonly mountSecondConsumer?: boolean;
+      readonly posthogEnvironment?: "development" | "preview" | "production";
+    }) => (
+      <PostHogProvider>
+        {mountAnalytics && (
+          <PostHogAnalytics
+            analyticsAccepted={analyticsAccepted}
+            posthogEnvironment={posthogEnvironment}
+          />
+        )}
+        {mountConsumer && <FlagConsumer />}
+        {mountSecondConsumer && <FlagConsumer />}
+      </PostHogProvider>
+    );
+
+    // Subscribing before consent must never load the SDK or reload flags.
+    const view = render(
+      <AnalyticsBoundary analyticsAccepted={false} mountConsumer />
+    );
+    expect(init).not.toHaveBeenCalled();
+    expect(onFeatureFlags).not.toHaveBeenCalled();
+    expect(reloadFeatureFlags).not.toHaveBeenCalled();
+
+    // Granting consent loads and initializes the SDK, registering onFeatureFlags
+    // only after init, while still waiting for identity to settle.
+    setConsentCookie(["necessary", "analytics"]);
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary analyticsAccepted mountConsumer />);
+    });
+    expect(init).toHaveBeenCalledTimes(1);
+    expect(onFeatureFlags).toHaveBeenCalledTimes(1);
+    expect(reloadFeatureFlags).not.toHaveBeenCalled();
+
+    // Unmounting the consumer before identity settles keeps flags disabled on ready.
+    await act(async () => {
+      view.rerender(
+        <AnalyticsBoundary analyticsAccepted mountConsumer={false} />
+      );
+    });
+    await act(async () => {
+      publishAnalyticsAccountIdentity({ status: "anonymous" });
+    });
+    expect(reloadFeatureFlags).not.toHaveBeenCalled();
+    expect(
+      setConfig.mock.calls.some(
+        ([config]) => config.advanced_disable_feature_flags === false
+      )
+    ).toBe(false);
+
+    // Mounting a consumer while ready enables and reloads flags; switching to
+    // preview disables them again and returning to production re-enables them.
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary analyticsAccepted mountConsumer />);
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      view.rerender(
+        <AnalyticsBoundary
+          analyticsAccepted
+          mountConsumer
+          posthogEnvironment="preview"
+        />
+      );
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      view.rerender(
+        <AnalyticsBoundary
+          analyticsAccepted
+          mountConsumer
+          posthogEnvironment="production"
+        />
+      );
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: false,
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(2);
+
+    // Pausing analytics while the consumer stays mounted under PostHogProvider
+    // disables flags and tracing; remounting analytics resumes and reloads.
+    await act(async () => {
+      view.rerender(
+        <AnalyticsBoundary
+          analyticsAccepted
+          mountAnalytics={false}
+          mountConsumer
+        />
+      );
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+      tracing_headers: [],
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      view.rerender(<AnalyticsBoundary analyticsAccepted mountConsumer />);
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: false,
+      tracing_headers: [window.location.hostname],
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(3);
+
+    // If the consent cookie disappears before a focus/storage event fires,
+    // even adding another subscriber fails closed and disables remote flags.
+    clearConsentCookie();
+    await act(async () => {
+      view.rerender(
+        <AnalyticsBoundary
+          analyticsAccepted
+          mountConsumer
+          mountSecondConsumer
+        />
+      );
+    });
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+    });
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(3);
+
+    view.unmount();
+  });
+
+  test("handles idempotent unsubscribe and identical listener references on featureFlagClient", async () => {
+    const { createBrowserAnalyticsSession } = await import(
+      "../browser-analytics-session"
+    );
+    const session = createBrowserAnalyticsSession();
+
+    setConsentCookie(["necessary", "analytics"]);
+    session.sync({
+      analyticsAccepted: true,
+      pathname: "/account",
+      posthogEnvironment: "production",
+      posthogHost: "https://posthog.example",
+      posthogProjectToken: "phc_test",
+    });
+    const disconnect = session.connect();
+    await act(async () => {
+      publishAnalyticsAccountIdentity({ status: "anonymous" });
+    });
+    expect(reloadFeatureFlags).not.toHaveBeenCalled();
+
+    const sharedListener = () => undefined;
+    const unsubscribeFirst =
+      session.featureFlagClient.subscribe(sharedListener);
+    const unsubscribeSecond =
+      session.featureFlagClient.subscribe(sharedListener);
+    expect(reloadFeatureFlags).toHaveBeenCalledTimes(1);
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: false,
+    });
+
+    // Unsubscribing the first subscription twice must not drop the second.
+    unsubscribeFirst();
+    unsubscribeFirst();
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: false,
+    });
+
+    unsubscribeSecond();
+    expect(setConfig).toHaveBeenLastCalledWith({
+      advanced_disable_feature_flags: true,
+    });
+
+    disconnect();
   });
 });

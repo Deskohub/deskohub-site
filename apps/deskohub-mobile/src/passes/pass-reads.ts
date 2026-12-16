@@ -6,6 +6,7 @@ import type {
 import { Effect, Result } from "effect";
 import { Atom } from "effect/reactivity";
 import type { PragueDate } from "../booking/selection/prague-date";
+import { refreshOnAccountConsentChange } from "../consent/account-consent-release";
 import { CustomerApi } from "../customer-api/customer-api.service";
 import { customerDataRuntime } from "../customer-api/customer-data-runtime";
 import {
@@ -17,24 +18,28 @@ import {
 const passes = Effect.map(Effect.service(CustomerApi), (api) => api.passes);
 const workspaceRead = customerRead({ accountRead: false });
 
-export const passCatalogAtom = customerDataRuntime.atom(
-  Effect.flatMap(passes, (api) => api.listPassOffers()).pipe(workspaceRead)
+export const passCatalogAtom = customerDataRuntime.atom((get) =>
+  Effect.flatMap(passes, (api) => api.listPassOffers()).pipe(
+    workspaceRead,
+    refreshOnAccountConsentChange(get)
+  )
 );
 
 export const heldPassesAtom = Atom.family((locale: CustomerLocale) =>
-  customerDataRuntime.atom(
+  customerDataRuntime.atom((get) =>
     Effect.flatMap(passes, (api) => api.listPasses({ query: { locale } })).pipe(
-      workspaceRead
+      workspaceRead,
+      refreshOnAccountConsentChange(get)
     )
   )
 );
 
 /** Automatic-renewal details for the signed-in customer. */
 export const unlimitedAutoRenewalsAtom = Atom.family((locale: CustomerLocale) =>
-  customerDataRuntime.atom(
+  customerDataRuntime.atom((get) =>
     Effect.flatMap(passes, (api) =>
       api.getUnlimitedAutoRenewals({ query: { locale } })
-    ).pipe(workspaceRead)
+    ).pipe(workspaceRead, refreshOnAccountConsentChange(get))
   )
 );
 
@@ -45,10 +50,10 @@ export const passBookingOptionsAtom = Atom.family(
     readonly monitorOption?: CustomerMonitorOption;
     readonly stay?: "day" | "overnight";
   }) =>
-    customerDataRuntime.atom(
+    customerDataRuntime.atom((get) =>
       Effect.flatMap(passes, (api) =>
         api.getPassBookingOptions({ query: key })
-      ).pipe(workspaceRead)
+      ).pipe(workspaceRead, refreshOnAccountConsentChange(get))
     )
 );
 

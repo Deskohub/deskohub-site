@@ -8,6 +8,7 @@ import { customerAvailabilityReplacementHeader } from "@deskohub/workspace-custo
 import type { DiscoveryAdapter } from "@deskohub/workspace-ports";
 import { Clock, Duration, Effect, Equal, Hash } from "effect";
 import { Atom } from "effect/reactivity";
+import { refreshOnAccountConsentChange } from "../../consent/account-consent-release";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { customerDataRuntime } from "../../customer-api/customer-data-runtime";
 import { customerRead } from "../../customer-api/customer-request";
@@ -136,7 +137,8 @@ const makeBookingOfferingsAtom = Atom.family((locale: CustomerLocale) =>
         catalogRead,
         Effect.tap(({ advertisedOn }) =>
           refreshOfferingsAfter(get, advertisedOn)
-        )
+        ),
+        refreshOnAccountConsentChange(get)
       )
     )
     .pipe(Atom.setIdleTTL(catalogIdleTTL.offerings))
@@ -164,7 +166,8 @@ export const teamTableOfferingsAtom = Atom.family((locale: CustomerLocale) =>
         catalogRead,
         Effect.tap(({ advertisedOn }) =>
           refreshOfferingsAfter(get, advertisedOn)
-        )
+        ),
+        refreshOnAccountConsentChange(get)
       )
     )
     .pipe(Atom.setIdleTTL(catalogIdleTTL.offerings))

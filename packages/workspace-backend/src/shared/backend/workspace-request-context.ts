@@ -1,3 +1,4 @@
+import type { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
 import {
   type AgentTraffic,
   classifyAgentTraffic,
@@ -10,6 +11,15 @@ import {
   readVisitorIdentity,
   type VisitorIdentity,
 } from "./analytics/visitor-identity";
+
+/** Read only for a per-visitor decision, once the request is authenticated. */
+export type FeatureFlagAccount = Effect.Effect<PostHogDistinctId | undefined>;
+
+/** Customer API authentication supplies this even when the device declined. */
+export const CurrentFeatureFlagAccount = Context.Reference(
+  "@deskohub-workspace/CurrentFeatureFlagAccount",
+  { defaultValue: (): FeatureFlagAccount | undefined => undefined }
+);
 
 export const CurrentWorkspaceRequestHeaders = Context.Reference(
   "@deskohub-workspace/CurrentWorkspaceRequestHeaders",
@@ -59,7 +69,11 @@ export const currentVisitorIdentity = Effect.flatMap(
  */
 export const withAnonymousVisitor = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
-    Effect.provideService(CurrentVisitorIdentity, Option.some(anonymousVisitor))
+    Effect.provideService(
+      CurrentVisitorIdentity,
+      Option.some(anonymousVisitor)
+    ),
+    Effect.provideService(CurrentFeatureFlagAccount, Effect.succeed(undefined))
   );
 
 /**

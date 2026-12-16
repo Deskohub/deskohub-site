@@ -149,7 +149,15 @@ shows there as the account sync applies it. A failed read shows
   applies, and marks test and non-production accounts internal.
 - `analytics/feature-flags.ts`: `useFeatureFlagEnabled(flag, fallback)`
   returns the fallback until the identity's flags load, without consent, and
-  after withdrawal. In production, flags reload when the identity changes;
-  other environments never request flags (`allowsRemoteFeatureFlags`), so
-  reads keep the fallback. Flag definitions
-  live in the Workspace (`deskohub-workspace-feature-flags` skill).
+  after withdrawal. Register client-only keys in `analytics/client-feature-flags.ts`
+  before using the hook. An empty list disables remote flags in the SDK
+  constructor, including implicit reloads on identify and reset. Only a
+  production client with registered keys reloads on identity changes.
+- Workspace releases come from the Customer API. Each send rechecks the
+  device grant, consent hold, session and account scope. Send only the current
+  banner revision in `x-deskohub-analytics-consent` to the configured API
+  origin when eligible. Keep it off auth requests. The server independently
+  checks the signed-in account and its latest preference. In release-gated
+  atoms use `refreshOnAccountConsentChange` to refresh on a settled transition
+  and avoid repeated reads on unchanged foreground checks. See
+  `deskohub-workspace-feature-flags` for the evaluation policy.

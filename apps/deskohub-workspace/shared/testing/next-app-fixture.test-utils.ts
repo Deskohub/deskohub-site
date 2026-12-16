@@ -74,7 +74,7 @@ const fixtureTsconfig = (
         target: "ES2022",
       },
       include: ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-      // `source` links the whole Workspace in for `@/*` imports. Left in the
+      // `source` links Workspace directories in for `@/*` imports. Left in the
       // program it makes Next read every Workspace file's name from
       // `tsc --showConfig` on each start; imports still resolve without it.
       exclude: ["node_modules", "source"],
@@ -118,7 +118,9 @@ const writeFixture = async (
   }
 
   await mkdir(join(fixtureRoot, "source"), { recursive: true });
-  for (const directory of ["features", "shared"]) {
+  // Webpack also resolves lazy imports, including the account authority's
+  // database and email dependencies, even on an anonymous public page.
+  for (const directory of ["db", "emails", "features", "shared"]) {
     await symlink(
       resolve(appRoot, directory),
       join(fixtureRoot, "source", directory),
@@ -174,8 +176,8 @@ const buildFixture = (
 
 /**
  * Runs `run` against a throwaway Next app built from `files`, whose
- * `@/*` imports resolve to the real Workspace `features` and `shared`
- * sources. The server and its directory are removed afterwards; a teardown
+ * `@/*` imports resolve to the real Workspace sources.
+ * The server and its directory are removed afterwards; a teardown
  * failure fails the caller only when `run` succeeded.
  */
 export const withNextAppFixture = async <A>(

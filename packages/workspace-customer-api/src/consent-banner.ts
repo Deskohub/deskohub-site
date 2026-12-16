@@ -14,3 +14,15 @@ export const consentBannerRevision = 83810565548440;
  * analytics choice.
  */
 export const consentCookieName = "cc_cookie";
+
+/**
+ * Request header on Workspace Customer API requests conveying that this client
+ * currently holds active local analytics consent under `consentBannerRevision`
+ * (sent as `String(consentBannerRevision)`). Clients send it only to the
+ * configured Workspace API origin when local analytics consent is active and
+ * settled for the signed-in account, and omit it while undecided, pending,
+ * held, invalid, withdrawn, stale, anonymous, or for another account. The
+ * server resolves the authenticated customer and verifies the account's
+ * current consent ledger grant itself.
+ */
+export const customerAnalyticsConsentHeader = "x-deskohub-analytics-consent";

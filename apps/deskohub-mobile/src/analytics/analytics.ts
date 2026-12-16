@@ -7,12 +7,18 @@ import type {
 import {
   type AnalyticsSettings,
   allowsRemoteFeatureFlags,
+  type DeploymentEnvironment,
 } from "./analytics-settings";
+import {
+  normalizeClientFeatureFlags,
+  registeredClientFeatureFlags,
+} from "./client-feature-flags";
 import {
   type AnalyticsIdentity,
   type AppliedDistinctId,
   analyticsDistinctId,
   identitySteps,
+  type SettledAnalyticsIdentity,
 } from "./identity";
 
 /** An app analytics event, sent once analytics is ready. */
@@ -62,6 +68,16 @@ export interface AnalyticsRuntime {
   readonly warn: (message: string) => void;
 }
 
+export interface AnalyticsOptions {
+  /**
+   * PostHog feature flag keys this controller evaluates remotely in
+   * production. Defaults to `registeredClientFeatureFlags` (empty while
+   * releases come from the server), which keeps `disableRemoteFeatureFlags`
+   * on and sends zero `/flags` requests.
+   */
+  readonly clientFeatureFlags?: readonly string[];
+}
+
 export interface AnalyticsController {
   /** Attaches the runtime. Returns the detach function, which tears down. */
   readonly connect: (runtime: AnalyticsRuntime) => () => void;
@@ -104,7 +120,13 @@ const internalOrTestUser = { $internal_or_test_user: true } as const;
  * it: nothing is identified, captured or flushed for the account until the
  * check releases it, so a withdrawal the check applies discards it all.
  */
-export const createAnalytics = (): AnalyticsController => {
+export const createAnalytics = (
+  options: AnalyticsOptions = {}
+): AnalyticsController => {
+  const registeredFlags = normalizeClientFeatureFlags(
+    options.clientFeatureFlags ?? registeredClientFeatureFlags
+  );
+  let warnedUnregisteredFlag = false;
   let runtime: AnalyticsRuntime | undefined;
   let detachConsent: (() => void) | undefined;
   let detachAccountCheck: (() => void) | undefined;
@@ -154,6 +176,9 @@ export const createAnalytics = (): AnalyticsController => {
   const notifyFlags = () => {
     for (const listener of flagListeners) listener();
   };
+
+  const remoteFlagsEnabled = (environment: DeploymentEnvironment): boolean =>
+    registeredFlags.size > 0 && allowsRemoteFeatureFlags(environment);
 
   const consentStatus = (): AnalyticsConsentStatus =>
     runtime?.consent.status() ?? "loading";
@@ -313,9 +338,11 @@ export const createAnalytics = (): AnalyticsController => {
     );
   };
 
-  const applyIdentity = (target: AnalyticsClient) => {
-    if (identity.kind === "pending") return;
-    const steps = identitySteps(applied, identity);
+  const updateClientIdentity = (
+    target: AnalyticsClient,
+    next: SettledAnalyticsIdentity
+  ) => {
+    const steps = identitySteps(applied, next);
     for (const step of steps) {
       if (step.kind === "reset") {
         target.reset();
@@ -325,23 +352,35 @@ export const createAnalytics = (): AnalyticsController => {
         applied = step.distinctId;
       }
     }
-    if (identity.kind === "authenticated" && (steps.length > 0 || adopting)) {
-      const markInternal =
-        identity.testAccount || runtime?.settings?.environment !== "production";
-      if (markInternal) target.setPersonProperties(internalOrTestUser);
+    return steps.length > 0;
+  };
+
+  const markInternalTraffic = (target: AnalyticsClient) => {
+    if (identity.kind !== "authenticated") return;
+    if (
+      identity.testAccount ||
+      runtime?.settings?.environment !== "production"
+    ) {
+      target.setPersonProperties(internalOrTestUser);
     }
+  };
+
+  const applyIdentity = (target: AnalyticsClient) => {
+    if (identity.kind === "pending") return;
+    const changed = updateClientIdentity(target, identity);
+    if (!changed && !adopting) return;
+    adopting = false;
+    markInternalTraffic(target);
     // A new client's stored flags may not match its stored identity, since
     // identify() persists the new ID before the new flags arrive, so it waits
-    // for its own load too. Outside production flags never load, so flag
-    // reads keep their fallback.
-    const loadsFlags =
-      runtime?.settings != null &&
-      allowsRemoteFeatureFlags(runtime.settings.environment);
-    if (loadsFlags && (steps.length > 0 || adopting)) {
+    // for its own load too. Remote flags only load in production when at least
+    // one client flag is explicitly registered; otherwise reads keep their
+    // fallback without issuing `/flags` requests.
+    const settings = runtime?.settings;
+    if (settings && remoteFlagsEnabled(settings.environment)) {
       flagsCurrent = false;
       loadFlagsForAppliedIdentity(target);
     }
-    adopting = false;
   };
 
   const flush = (target: AnalyticsClient) => {
@@ -419,10 +458,11 @@ export const createAnalytics = (): AnalyticsController => {
 
   const construct = (owner: AnalyticsRuntime, settings: AnalyticsSettings) => {
     storedState = "present";
+    const remoteFeatureFlags = remoteFlagsEnabled(settings.environment);
     const created = owner.createClient({
       apiKey: settings.apiKey,
       host: settings.host,
-      remoteFeatureFlags: allowsRemoteFeatureFlags(settings.environment),
+      remoteFeatureFlags,
       superProperties: {
         "deployment.environment.name": settings.environment,
       },
@@ -437,7 +477,9 @@ export const createAnalytics = (): AnalyticsController => {
         client = created;
         applied = created.identifiedAs();
         adopting = true;
-        detachClientFlags = created.onFeatureFlags(notifyFlags);
+        detachClientFlags = remoteFeatureFlags
+          ? created.onFeatureFlags(notifyFlags)
+          : undefined;
         reconcile();
       },
       (error: unknown) => {
@@ -459,6 +501,7 @@ export const createAnalytics = (): AnalyticsController => {
       blockedByOtherSdk = false;
       startFailed = false;
       clearFailedPeriod = undefined;
+      warnedUnregisteredFlag = false;
       detachConsent = next.consent.subscribe(reconcile);
       detachAccountCheck = next.accountCheck?.subscribe(reconcile);
       reconcile();
@@ -470,6 +513,7 @@ export const createAnalytics = (): AnalyticsController => {
         detachAccountCheck = undefined;
         discardPending();
         shutDownClient();
+        warnedUnregisteredFlag = false;
         runtime = undefined;
       };
     },
@@ -480,10 +524,20 @@ export const createAnalytics = (): AnalyticsController => {
     },
     capture: (event) => enqueue({ kind: "capture", event }),
     screen: (name) => enqueue({ kind: "screen", name }),
-    featureFlag: (flag) =>
-      client !== undefined && flagsReadable()
+    featureFlag: (flag) => {
+      if (!registeredFlags.has(flag)) {
+        if (runtime !== undefined && !warnedUnregisteredFlag) {
+          warnedUnregisteredFlag = true;
+          runtime.warn(
+            "Using a fallback for an unregistered client feature flag. Add the key to registeredClientFeatureFlags to enable evaluation."
+          );
+        }
+        return undefined;
+      }
+      return client !== undefined && flagsReadable()
         ? client.getFeatureFlag(flag)
-        : undefined,
+        : undefined;
+    },
     subscribeFeatureFlags: (listener) => {
       flagListeners.add(listener);
       return () => {

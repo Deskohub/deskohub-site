@@ -78,6 +78,10 @@ mock.module("./node", () => ({
   },
 }));
 mock.module("./feature-flag-evaluation-mode.server", () => ({
+  classifyNextWorkspaceFeatureFlags: async () => ({
+    classified: true,
+    values: constants,
+  }),
   getGlobalWorkspaceFeatureFlagValue: (key: PostHogFeatureFlagKey) =>
     Promise.resolve(constants[key]),
   getWorkspaceFeatureFlagConstancy: (key: PostHogFeatureFlagKey) =>

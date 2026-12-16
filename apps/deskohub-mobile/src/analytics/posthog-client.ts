@@ -94,7 +94,9 @@ export const createPostHogClient: CreateAnalyticsClient = ({
     screen: (name) => void posthog.screen(name),
     identify: (distinctId) => posthog.identify(distinctId),
     setPersonProperties: (properties) =>
-      posthog.setPersonProperties(properties),
+      // The controller drives flag reloads after identity transitions; never
+      // trigger an implicit reload when setting person properties.
+      posthog.setPersonProperties(properties, undefined, false),
     reset: () => {
       posthog.reset();
       // reset() clears registered properties too.
@@ -104,6 +106,7 @@ export const createPostHogClient: CreateAnalyticsClient = ({
     // settles with flags requested after the call. It stores the response's
     // outcome before resolving.
     reloadFeatureFlags: async () => {
+      if (!remoteFeatureFlags) return;
       const flags = await posthog.reloadFeatureFlagsAsync();
       const failure = failedFlagReload(
         flags,

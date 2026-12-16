@@ -505,7 +505,25 @@ Filter every step to `deployment.environment.name = production`.
   the shared `reservation_id` property; never persist a category on the
   reservation.
 
+## Release flag identity
+
+Resolve an account only for a production decision that needs a subject. On
+the website require a current analytics grant in every copy of `cc_cookie`.
+The native and PWA Customer API transport conveys just the current banner
+revision in `x-deskohub-analytics-consent`. The gateway keeps this header
+only on the Customer API. Older apps without the signal use the global subject.
+
+Use the authenticated session to derive `workspace-account:<accountId>` only
+after the server confirms the account's current analytics grant. A missing,
+withdrawn or unavailable preference and a pending deletion rule out targeting.
+Never derive an account from SDK cookies, trace headers or a submitted ID.
+A release decision grants no authorization. Keep normal access checks.
+
 ## Flag-request gotcha
+
+Keep browser SDK flags disabled until a production flag hook subscribes with
+consent and settled identity. Check the unsubscribed browser fixture for zero
+requests and the subscribed scenarios for consent and campaign filtering.
 
 The `posthog-js` 1.452.0 `/flags` request bypasses `before_send` and merges
 persisted `$initial_person_info`, `$initial_referrer_info`, `$initial_campaign_params`,

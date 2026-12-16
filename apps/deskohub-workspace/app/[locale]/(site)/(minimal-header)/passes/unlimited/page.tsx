@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache, Suspense } from "react";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -88,15 +89,16 @@ const readContinuation = cache(
     )
 );
 
-const readOwnedLocale = cache((orderId: OrderId) =>
-  readOwnedPassPurchaseOrderLocale(orderId, "unlimited").pipe(
+const readOwnedLocale = cache(async (orderId: OrderId) => {
+  await connection();
+  return readOwnedPassPurchaseOrderLocale(orderId, "unlimited").pipe(
     Effect.provide(customerServices),
     runWorkspaceEffectOrElse("passes.unlimited-checkout-order-locale", {
       failureCode: "unlimited_checkout_unavailable",
       orElse: () => undefined,
     })
-  )
-);
+  );
+});
 
 const readRenewal = (passId: OrderId, resumePending: boolean) =>
   readUnlimitedCheckoutRenewal(passId, resumePending).pipe(
@@ -239,6 +241,7 @@ async function UnlimitedPassPageContent({
   readonly searchParams: Promise<Query>;
   readonly locale: Locale;
 }) {
+  await connection();
   const query = await searchParams;
   const order = readOrderLink(query);
   const handoffToken = Schema.is(passCheckoutHandoffTokenSchema)(query.handoff)

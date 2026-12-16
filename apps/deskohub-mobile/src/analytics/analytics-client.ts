@@ -44,8 +44,10 @@ export interface AnalyticsClientOptions {
   readonly apiKey: string;
   readonly host: string;
   /**
-   * Whether the client may request flags from PostHog. Only production does:
-   * other builds share production's project and its flag-request quota.
+   * Whether the client may request flags from PostHog. Only production with
+   * explicitly registered client flags does: other builds share production's
+   * project and quota, and production avoids `/flags` requests while no
+   * screen registers a client-side flag.
    */
   readonly remoteFeatureFlags: boolean;
   /** Properties sent with every event the client captures. */

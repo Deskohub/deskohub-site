@@ -1,10 +1,23 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { RegistryContext } from "@effect/atom-react";
-import { Effect } from "effect";
-import { makeFakeCustomerData } from "../customer-api/testing/customer-data-test-registry";
+import { Effect, Layer } from "effect";
+import { act } from "react";
+import type { StoredConsent } from "../consent/analytics-consent";
+import { consentAnalyticsGate } from "../consent/analytics-gate";
+import { makeFakeDeviceConsent } from "../consent/testing/fake-device-consent";
+import { readNativeAnalyticsConsent } from "../customer-api/analytics-consent-header";
+import {
+  makeCustomerDataRegistry,
+  makeFakeCustomerData,
+} from "../customer-api/testing/customer-data-test-registry";
+import {
+  fakeCustomerDataLayer,
+  makeFakeDevice,
+} from "../customer-api/testing/fake-customer-data";
+import { FakeWorkspace } from "../customer-api/testing/fake-workspace";
 import { AppLocaleProvider } from "../i18n/locale-context";
 import { clientRoot } from "../testing/client-root";
-import { eventually } from "../testing/eventually";
+import { eventually, quietly } from "../testing/eventually";
 import type { AccountRelease } from "./account-gating";
 
 // The test runs as a development build without sample data.
@@ -132,6 +145,144 @@ describe("useAccountRelease", () => {
         eventually(() => seen.release?.passes !== undefined)
       );
       expect(seen.release?.passes).toEqual({ activeCount: undefined });
+    } finally {
+      registry.dispose();
+    }
+  });
+
+  test("updates saved-card visibility for a linked account after cold-launch consent hold settles and on revoke without foreground churn", async () => {
+    const seen: { release?: AccountRelease } = {};
+    function Probe() {
+      seen.release = useAccountRelease();
+      return null;
+    }
+
+    const granted: StoredConsent = {
+      kind: "decided",
+      categories: ["necessary", "analytics"],
+      decidedAt: "2026-11-01T08:00:00.000Z",
+      locale: "en-US",
+    };
+    const workspace = FakeWorkspace.forKind("linked");
+    workspace.savedCards = {
+      enabled: true,
+      cards: [
+        { contractId: "dh123456789abc", circuit: "VISA", suffix: "4242" },
+      ],
+    };
+    workspace.savedCardsRequiresConsentHeader = true;
+    const accountId = workspace.data.accountId;
+    const device = makeFakeDeviceConsent({ stored: granted, accountId });
+    const registry = makeCustomerDataRegistry(
+      Layer.mergeAll(
+        fakeCustomerDataLayer({
+          workspace,
+          device: makeFakeDevice(),
+          readAnalyticsConsent: readNativeAnalyticsConsent({
+            consent: () => device.consent,
+            gate: () => consentAnalyticsGate(device.consent),
+            accountCheck: () => device.check,
+            readSession: () => ({
+              data: { user: { id: accountId } },
+              isPending: false,
+            }),
+          }),
+        }),
+        device.layer
+      )
+    );
+    try {
+      await render(
+        <RegistryContext.Provider value={registry}>
+          <AppLocaleProvider locale="en-US">
+            <Probe />
+          </AppLocaleProvider>
+        </RegistryContext.Provider>
+      );
+      await Effect.runPromise(
+        eventually(() => workspace.calls.includes("getSavedCards"))
+      );
+      expect(seen.release?.paymentMethods).toBe(false);
+
+      // Cold-launch consent hold settles -> saved cards become visible.
+      await act(async () => {
+        device.check.settle(accountId, granted);
+      });
+      await Effect.runPromise(
+        eventually(() => seen.release?.paymentMethods === true)
+      );
+
+      // Unchanged foreground recheck does not re-query account or saved cards.
+      const callsAfterSettle = workspace.calls.length;
+      await act(async () => {
+        device.check.recheck();
+        device.check.settle(accountId, granted);
+      });
+      await Effect.runPromise(quietly);
+      expect(workspace.calls).toHaveLength(callsAfterSettle);
+      expect(seen.release?.paymentMethods).toBe(true);
+
+      // Revoking consent hides saved cards again.
+      await act(async () => {
+        const denied = await device.consent.applyAccountDecision({
+          analytics: false,
+          decidedAt: "2026-11-12T08:00:00.000Z",
+        });
+        device.check.settle(accountId, denied);
+      });
+      await Effect.runPromise(
+        eventually(() => seen.release?.paymentMethods === false)
+      );
+    } finally {
+      registry.dispose();
+    }
+  });
+
+  test("still never requests saved cards for an unlinked account when consent settles", async () => {
+    const seen: { release?: AccountRelease } = {};
+    function Probe() {
+      seen.release = useAccountRelease();
+      return null;
+    }
+
+    const granted: StoredConsent = {
+      kind: "decided",
+      categories: ["necessary", "analytics"],
+      decidedAt: "2026-11-01T08:00:00.000Z",
+      locale: "en-US",
+    };
+    const workspace = FakeWorkspace.forKind("completion-required");
+    const accountId = workspace.data.accountId;
+    const device = makeFakeDeviceConsent({ stored: granted, accountId });
+    const registry = makeCustomerDataRegistry(
+      Layer.mergeAll(
+        fakeCustomerDataLayer({ workspace, device: makeFakeDevice() }),
+        device.layer
+      )
+    );
+    try {
+      await render(
+        <RegistryContext.Provider value={registry}>
+          <AppLocaleProvider locale="en-US">
+            <Probe />
+          </AppLocaleProvider>
+        </RegistryContext.Provider>
+      );
+      await Effect.runPromise(
+        eventually(() => workspace.calls.includes("getAccount"))
+      );
+      await act(async () => {
+        device.check.settle(accountId, granted);
+      });
+      await Effect.runPromise(
+        eventually(
+          () =>
+            workspace.calls.filter((call) => call === "getAccount").length === 2
+        )
+      );
+      await Effect.runPromise(quietly);
+      expect(seen.release?.paymentMethods).toBe(false);
+      expect(workspace.calls).not.toContain("getSavedCards");
     } finally {
       registry.dispose();
     }

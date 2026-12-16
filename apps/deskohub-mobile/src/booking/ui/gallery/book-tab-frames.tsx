@@ -26,7 +26,6 @@ function BookTab({ read }: { readonly read: BookingRead<ReactNode> }) {
   return (
     <ScrollScreen
       overlap={false}
-      fixedMasthead
       contentWidth="wide"
       masthead={
         <Masthead

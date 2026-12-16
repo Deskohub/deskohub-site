@@ -8,11 +8,23 @@ import {
   CustomerSessionRequired,
   customerApiClientHeader,
 } from "@deskohub/workspace-customer-api";
+import {
+  consentBannerRevision,
+  customerAnalyticsConsentHeader,
+} from "@deskohub/workspace-customer-api/consent-banner";
+import { getPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
 import { Effect, Layer, Option, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { RequestBudget } from "../../shared/backend/request-budget/request-budget.service";
+import { CurrentFeatureFlagAccount } from "../../shared/backend/workspace-request-context";
+import { cached } from "../../shared/cached";
 import { CustomerRequestOrigins } from "../account/auth/customer-request-origins.service";
-import { CustomerAuthentication } from "../account/backend/customer-authentication.service";
+import {
+  type CustomerAccountSession,
+  CustomerAuthentication,
+} from "../account/backend/customer-authentication.service";
+import { AnalyticsConsentLedger } from "../legal/backend/analytics-consent-ledger";
+import { CustomerAccountLayers } from "./customer-account-layers";
 import { accountAccessApiFailure } from "./customer-api-failure";
 import { spendCustomerRequestBudgets } from "./customer-request-budget";
 
@@ -63,6 +75,33 @@ export const CustomerRequestOriginCheckLive = Layer.effect(
   })
 );
 
+// Only the authoritative session names the account. The app supplies its
+// device choice under the current banner revision, never an identity.
+const customerFlagAccount = Effect.fnUntraced(function* (
+  { accountId, deletionRequested }: CustomerAccountSession,
+  ledger: Layer.Layer<AnalyticsConsentLedger>
+) {
+  const { headers } = yield* HttpServerRequest.HttpServerRequest;
+  if (
+    deletionRequested ||
+    headers[customerAnalyticsConsentHeader] !== String(consentBannerRevision)
+  ) {
+    return Effect.succeed(undefined);
+  }
+  return yield* cached(
+    AnalyticsConsentLedger.pipe(
+      Effect.flatMap((consent) => consent.currentDecision(accountId)),
+      Effect.map((decision) =>
+        Option.exists(decision, (current) => current.decision === "grant")
+          ? getPostHogAccountDistinctId(accountId)
+          : undefined
+      ),
+      Effect.provide(ledger),
+      Effect.orElseSucceed(() => undefined)
+    )
+  );
+});
+
 const decodeAccountId = Schema.decodeUnknownEffect(CustomerAccountId);
 
 /**
@@ -76,6 +115,7 @@ export const CustomerSessionAuthenticationLive = Layer.effect(
   Effect.gen(function* () {
     const authentication = yield* CustomerAuthentication;
     const budget = yield* RequestBudget;
+    const { services } = yield* CustomerAccountLayers;
 
     const currentSession = authentication.currentUser.pipe(
       Effect.mapError(accountAccessApiFailure),
@@ -87,13 +127,16 @@ export const CustomerSessionAuthenticationLive = Layer.effect(
         Option.fromNullishOr(session).pipe(
           Option.match({
             onNone: () => Effect.fail(new CustomerSessionRequired()),
-            onSome: ({ accountId, email, localePreference }) =>
-              decodeAccountId(accountId).pipe(
+            onSome: (verified) =>
+              decodeAccountId(verified.accountId).pipe(
                 Effect.mapError(() => new CustomerSessionRequired()),
                 Effect.map((accountId) => ({
-                  accountId,
-                  email,
-                  locale: localePreference ?? null,
+                  verified,
+                  session: {
+                    accountId,
+                    email: verified.email,
+                    locale: verified.localePreference ?? null,
+                  },
                 }))
               ),
           })
@@ -103,15 +146,22 @@ export const CustomerSessionAuthenticationLive = Layer.effect(
 
     return (httpEffect, { group, endpoint }) =>
       currentSession.pipe(
-        Effect.tap((session) =>
+        Effect.tap(({ session }) =>
           spendCustomerRequestBudgets({
             session,
             group: group.identifier,
             endpoint: endpoint.identifier,
           }).pipe(Effect.provideService(RequestBudget, budget))
         ),
-        Effect.flatMap((session) =>
-          Effect.provideService(httpEffect, CurrentCustomerSession, session)
+        Effect.flatMap(({ verified, session }) =>
+          customerFlagAccount(verified, services.analyticsConsentLedger).pipe(
+            Effect.flatMap((account) =>
+              httpEffect.pipe(
+                Effect.provideService(CurrentCustomerSession, session),
+                Effect.provideService(CurrentFeatureFlagAccount, account)
+              )
+            )
+          )
         )
       );
   })

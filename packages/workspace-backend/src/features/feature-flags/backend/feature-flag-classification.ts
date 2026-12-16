@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type {
   PostHogFeatureFlagOverrides,
   PostHogFeatureFlagSnapshot,
@@ -7,6 +8,8 @@ import {
   type PostHogFeatureFlagError,
   postHogFeatureFlagFailureLogFields,
 } from "@deskohub/analytics-posthog/feature-flags/management";
+import type { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
+import { isPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
 import {
   type PostHogFeatureFlagDefinitions,
   type PostHogFeatureFlagKey,
@@ -24,6 +27,30 @@ const clockSkewAllowance = Duration.minutes(5);
 export type ConstantFeatureFlagValues =
   PostHogFeatureFlagOverrides<PostHogFeatureFlagDefinitions>;
 
+/** Only account fingerprints cross the server's shared classification cache. */
+export const accountTargetFingerprint = (id: PostHogDistinctId) =>
+  createHash("sha256").update(id).digest("base64url");
+
+export type AccountFlagTargets = Readonly<
+  Partial<Record<PostHogFeatureFlagKey, readonly string[]>>
+>;
+
+const accountTargets = (
+  definitions: readonly PostHogFeatureFlagDefinition[]
+) => {
+  const targets: Partial<Record<PostHogFeatureFlagKey, readonly string[]>> = {};
+  for (const { key, exactDistinctIds } of definitions) {
+    if (
+      isContractKey(key) &&
+      exactDistinctIds?.length &&
+      exactDistinctIds.every(isPostHogAccountDistinctId)
+    ) {
+      targets[key] = exactDistinctIds.map(accountTargetFingerprint);
+    }
+  }
+  return targets;
+};
+
 /**
  * Where a classification's constants came from: PostHog now, the last
  * complete PostHog answer in this process, the generated snapshot, or
@@ -37,6 +64,8 @@ type FeatureFlagClassificationSource =
 
 export interface FeatureFlagClassification {
   readonly source: FeatureFlagClassificationSource;
+  /** Never kept as last-known values or written into the generated snapshot. */
+  readonly accountTargets?: AccountFlagTargets;
   /** Constant flags, with the overrides applied last. */
   readonly values: ConstantFeatureFlagValues;
 }
@@ -91,20 +120,21 @@ export const makeFeatureFlagClassifier = ({
     readonly overrides: ConstantFeatureFlagValues;
   }): Effect.Effect<FeatureFlagClassification> =>
     definitions.pipe(
-      Effect.map((definitions) =>
-        contractConstants(
+      Effect.map((definitions) => ({
+        source: "live" as const,
+        accountTargets: accountTargets(definitions),
+        constants: contractConstants(
           definitions.map(({ constantEnabledValue, key }) => [
             key,
             constantEnabledValue,
           ])
-        )
-      ),
-      Effect.tap((constants) =>
+        ),
+      })),
+      Effect.tap(({ constants }) =>
         Effect.sync(() => {
           lastKnown = constants;
         })
       ),
-      Effect.map((constants) => ({ source: "live", constants }) as const),
       Effect.catch((error) =>
         Effect.logWarning(
           error.message,
@@ -112,9 +142,13 @@ export const makeFeatureFlagClassifier = ({
         ).pipe(Effect.andThen(fallback))
       ),
       Effect.map(
-        ({ constants, source }): FeatureFlagClassification => ({
-          source,
-          values: { ...constants, ...overrides },
+        (classification): FeatureFlagClassification => ({
+          source: classification.source,
+          ...(classification.source === "live" &&
+            Object.keys(classification.accountTargets).length > 0 && {
+              accountTargets: classification.accountTargets,
+            }),
+          values: { ...classification.constants, ...overrides },
         })
       )
     );

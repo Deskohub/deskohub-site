@@ -127,68 +127,53 @@ describe("ScrollScreen", () => {
     });
   });
 
-  test("a masthead leads the scrolling content, which overlaps its navy band by 40", () => {
-    const tree = elementTree(ScrollScreen, {
-      masthead: createElement("Masthead"),
-      children: createElement("Content"),
-    });
-    const provider = find(tree, "ScrollView")?.props.children;
-    if (!isValidElement<{ children: unknown }>(provider)) {
-      throw new Error("ScrollScreen renders nothing inside its ScrollView");
+  test.each([true, false])(
+    "the masthead stays above the scroll viewport (overlap %s)",
+    (overlap) => {
+      const tree = elementTree(ScrollScreen, {
+        masthead: createElement("Masthead"),
+        overlap,
+        children: createElement("Content"),
+      });
+      const [header, body] = Children.toArray(
+        (tree as ReactElement<{ children: ReactNode }>).props.children
+      );
+      expect(find(header, "Masthead")).toBeDefined();
+      const scroll = find(body, "ScrollView");
+      expect(find(scroll, "Masthead")).toBeUndefined();
+      expect(find(scroll, "Content")).toBeDefined();
+      expect(scroll?.props.contentInsetAdjustmentBehavior).toBe("never");
+      const views = findAll(scroll, "View");
+      const band = views.find((view) => view.props["aria-hidden"]);
+      if (overlap) {
+        expect(flatStyle(band?.props.style)).toMatchObject({
+          backgroundColor: color.navy,
+          height: 40,
+          position: "absolute",
+          top: 0,
+        });
+      } else {
+        expect(band).toBeUndefined();
+      }
+      const content = views.find(
+        (view) =>
+          isValidElement(view.props.children) &&
+          view.props.children.type === "Content"
+      );
+      expect(flatStyle(content?.props.style)).toMatchObject({
+        paddingTop: overlap ? 0 : space.lg,
+      });
     }
-    const scrolled = Children.toArray(
-      provider.props.children as ReactNode
-    ) as ReactElement<{ children: ReactNode }>[];
-    // Measured in a wrapper, so a collapsed header knows when it has gone.
-    expect(find(scrolled[0], "Masthead")).toBeDefined();
-    const [band, content] = Children.toArray(
-      scrolled[1]?.props.children
-    ) as ReactElement<{ style: unknown }>[];
-    expect(flatStyle(band?.props.style)).toMatchObject({
-      backgroundColor: color.navy,
-      height: 40,
-      position: "absolute",
-      top: 0,
-    });
-    expect(flatStyle(content?.props.style)).toMatchObject({
-      paddingTop: 0,
-    });
-  });
+  );
 
-  test("a fixed masthead stays outside the scrolling content and owns the top inset", () => {
+  test("a full-width banner scrolls beneath the stack header", () => {
     const tree = elementTree(ScrollScreen, {
-      masthead: createElement("Masthead"),
-      fixedMasthead: true,
-      overlap: false,
+      banner: createElement("Banner"),
       children: createElement("Content"),
     });
     const scroll = find(tree, "ScrollView");
-    expect(find(tree, "Masthead")).toBeDefined();
-    expect(find(scroll, "Masthead")).toBeUndefined();
+    expect(find(scroll, "Banner")).toBeDefined();
     expect(find(scroll, "Content")).toBeDefined();
-    expect(scroll?.props.contentInsetAdjustmentBehavior).toBe("never");
-  });
-
-  test("without the overlap, content starts a step below the masthead's band", () => {
-    const tree = elementTree(ScrollScreen, {
-      masthead: createElement("Masthead"),
-      overlap: false,
-      children: createElement("Content"),
-    });
-    const provider = find(tree, "ScrollView")?.props.children;
-    if (!isValidElement<{ children: unknown }>(provider)) {
-      throw new Error("ScrollScreen renders nothing inside its ScrollView");
-    }
-    const scrolled = Children.toArray(
-      provider.props.children as ReactNode
-    ) as ReactElement<{ children: ReactNode }>[];
-    const page = Children.toArray(scrolled[1]?.props.children) as ReactElement<{
-      style: unknown;
-    }>[];
-    expect(page).toHaveLength(1);
-    expect(flatStyle(page[0]?.props.style)).toMatchObject({
-      paddingTop: space.lg,
-    });
   });
 
   test("pull-to-refresh keeps the gesture but hides the native spinner", () => {

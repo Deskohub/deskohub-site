@@ -47,22 +47,25 @@ export const readVisitorIdentity = (headers: Headers) =>
         }).pipe(Effect.as(identity));
   });
 
+/** The device's choice, including the current revision and every duplicate. */
+export const hasDeviceAnalyticsConsent = (
+  cookieHeader: string,
+  unexpectedConsentCookieReasons?: UnexpectedConsentCookieReason[]
+) =>
+  isConsentCategoryAcceptedInCookie(cookieHeader, "analytics", {
+    revision: getConsentBannerRevision(),
+    onUnexpectedValue: (reason) => {
+      unexpectedConsentCookieReasons?.push(reason);
+    },
+  });
+
 function visitorIdentityOf(
   headers: Headers,
   unexpectedConsentCookieReasons: UnexpectedConsentCookieReason[]
 ): VisitorIdentity {
   const cookieHeader = headers.get("cookie") ?? "";
-  const hasAnalyticsConsent = isConsentCategoryAcceptedInCookie(
-    cookieHeader,
-    "analytics",
-    {
-      revision: getConsentBannerRevision(),
-      onUnexpectedValue: (reason) => {
-        unexpectedConsentCookieReasons.push(reason);
-      },
-    }
-  );
-  if (!hasAnalyticsConsent) return anonymousVisitor;
+  if (!hasDeviceAnalyticsConsent(cookieHeader, unexpectedConsentCookieReasons))
+    return anonymousVisitor;
 
   const cookieIdentity = identityFromCookies(
     cookieStoreFromHeader(cookieHeader)
