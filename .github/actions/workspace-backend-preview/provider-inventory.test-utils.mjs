@@ -9,7 +9,9 @@ import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { digestOf, image, labelsFor, registry } from "./registry.test-utils.mjs";
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
-import { desiredPreviewEnvironment, previewAccountLogicalIds, previewServiceLogicalIds } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import {
+  desiredPreviewEnvironment, previewAccountLogicalIds, previewSandboxProjectNumber, previewServiceLogicalIds,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { describePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
 
@@ -230,9 +232,17 @@ export const missingResources = (url) => {
   );
 };
 
+const projectPolicyUrl = `https://cloudresourcemanager.googleapis.com/v3/projects/${previewSandboxProjectNumber}:getIamPolicy`;
+const projectPolicyResponse = (init, policy) => {
+  assert.equal(init.method, "POST");
+  assert.deepEqual(JSON.parse(init.body), { options: { requestedPolicyVersion: 3 } });
+  return Response.json(policy);
+};
+
 export const setup = () => {
   const world = emptyWorld();
   const federation = frontendFederation();
+  const projectPolicy = { etag: "test" };
   const approvals = [];
   const records = new Map();
   const runs = new Map();
@@ -273,6 +283,7 @@ export const setup = () => {
   const images = {};
   const requestFor = (onImageRead) => async (input, options) => {
     const url = new URL(input);
+    if (url.href === projectPolicyUrl) return projectPolicyResponse(options, projectPolicy);
     const environment = { name: "workspace-backend-preview", id: 33 };
     const user = { type: "User", id: 11 };
     if (url.pathname.endsWith("/environments/" + environment.name)) {
@@ -345,7 +356,7 @@ export const setup = () => {
     }),
     request: requestFor(onImageRead),
   });
-  return { world, add, inventory, controller, publish, writes, approvals, federation };
+  return { world, add, inventory, controller, publish, writes, approvals, federation, projectPolicy };
 };
 
 // The approval reader gets a separate read-only identity. Never pass it
@@ -435,11 +446,10 @@ export const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
       calls.push("stage");
       return Response.json(onStage(++stages, { lease, candidate }) ?? {});
     }
-    if (url.host === "cloudresourcemanager.googleapis.com") {
-      assert.equal(init.method, "POST");
-      assert.ok(url.pathname.endsWith(":getIamPolicy"));
+    if (url.href === projectPolicyUrl) {
       calls.push("grants");
-      return Response.json(metadata.grants ?? { etag: "test" });
+      if (metadata.grants !== undefined) return projectPolicyResponse(init, metadata.grants);
+      return request(input, init);
     }
     if (["accounts", "secrets", "services", "revisions"].includes(collection)) {
       assert.equal(init.method, "GET");

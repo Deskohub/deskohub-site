@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   desiredPreviewEnvironment,
   previewEnvironmentSecretId,
@@ -18,61 +19,123 @@ import * as Schema from "effect/Schema";
 
 // Project only the bindings needed for the complete desired stack. The plan's
 // change list is never a source of service names or a partial resource set.
+const approval = Schema.Struct({
+  repository_id: Schema.Literal(String(deskohubRepositoryId)),
+  pr_number: Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,8}$/)),
+  head_sha: PreviewCommitSha,
+  head_ref: PreviewHeadRef,
+  vercel_deployment_id: PreviewDeploymentId,
+  neon_project_id: Schema.String.check(
+    Schema.isPattern(/^[a-z][a-z0-9-]{0,98}[a-z0-9]$/)
+  ),
+  neon_branch_id: PreviewNeonBranchId,
+});
+
+const plannedRollout = Schema.Struct({
+  state: Schema.Literal("planned"),
+  action: Schema.Literal("provision"),
+  environment_id: Schema.String,
+  head_sha: PreviewCommitSha,
+  build_generation: Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,19}$/)),
+  deployment_id: PreviewDeploymentId,
+  database_branch_id: PreviewNeonBranchId,
+  image_digest: Schema.String.check(Schema.isPattern(/^sha256:[0-9a-f]{64}$/)),
+  image: Schema.String,
+});
+
+const databaseEndpoint = PreviewRuntimeBinding.fields.databaseEndpoint;
+const databaseVersion = Schema.String.check(
+  Schema.isPattern(/^[1-9][0-9]{0,9}$/)
+);
+
 const bindings = Schema.Struct({
-  approval: Schema.Struct({
-    repository_id: Schema.Literal(String(deskohubRepositoryId)),
-    pr_number: Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,8}$/)),
-    head_sha: PreviewCommitSha,
-    head_ref: PreviewHeadRef,
-    vercel_deployment_id: PreviewDeploymentId,
-    neon_project_id: Schema.String.check(
-      Schema.isPattern(/^[a-z][a-z0-9-]{0,98}[a-z0-9]$/)
-    ),
-    neon_branch_id: PreviewNeonBranchId,
-  }),
-  rollout: Schema.Struct({
-    state: Schema.Literal("planned"),
-    action: Schema.Literal("provision"),
-    environment_id: Schema.String,
-    head_sha: PreviewCommitSha,
-    build_generation: Schema.String.check(
-      Schema.isPattern(/^[1-9][0-9]{0,19}$/)
-    ),
-    deployment_id: PreviewDeploymentId,
-    database_branch_id: PreviewNeonBranchId,
-    image_digest: Schema.String.check(
-      Schema.isPattern(/^sha256:[0-9a-f]{64}$/)
-    ),
-    image: Schema.String,
-  }),
+  approval,
+  rollout: plannedRollout,
   database: Schema.Struct({
     secretId: Schema.String,
-    endpoint: PreviewRuntimeBinding.fields.databaseEndpoint,
-    version: Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,9}$/)),
+    endpoint: databaseEndpoint,
+    version: databaseVersion,
     neonProjectId: Schema.String,
     neonBranchId: Schema.String,
   }),
+});
+
+// The database pin the controller found serving the existing stack. It must
+// match the separately supplied secret pin, not replace it.
+const servingDatabase = Schema.Struct({
+  version: databaseVersion,
+  endpoint: databaseEndpoint,
 });
 
 const probeBindings = Schema.Struct({
   ...bindings.fields,
   state: Schema.Literal("prepared"),
   deploymentOrigin: PreviewPublicOrigin,
-  // The database pin the controller found serving the reused stack. It must
-  // match the separately supplied secret pin, not replace it.
-  servingDatabase: Schema.Struct({
-    version: bindings.fields.database.fields.version,
-    endpoint: bindings.fields.database.fields.endpoint,
-  }),
+  servingDatabase,
   rollout: Schema.Struct({
-    ...bindings.fields.rollout.fields,
+    ...plannedRollout.fields,
     action: Schema.Literal("reuse"),
     services: Schema.Tuple([]),
     queues: Schema.Tuple([]),
   }),
 });
 
+const serviceChange = <Change extends "create" | "update">(change: Change) =>
+  Schema.Array(
+    Schema.Struct({
+      role: Schema.String,
+      name: Schema.String,
+      change: Schema.Literal(change),
+    })
+  );
+
+const queueCreation = Schema.Array(
+  Schema.Struct({
+    topic: Schema.String,
+    name: Schema.String,
+    change: Schema.Literal("create"),
+  })
+);
+
+// A protected controller's provision preparation: the action it decided,
+// the approval and rollout it rechecked and the Neon writer it rediscovered.
+// Only an update names the database pin its previous head still serves.
+const provisionPreparation = Schema.Union([
+  Schema.Struct({
+    state: Schema.Literal("prepared"),
+    action: Schema.Literal("create"),
+    approval,
+    rollout: Schema.Struct({
+      ...plannedRollout.fields,
+      services: serviceChange("create"),
+      queues: queueCreation,
+    }),
+    writerEndpoint: databaseEndpoint,
+  }),
+  Schema.Struct({
+    state: Schema.Literal("prepared"),
+    action: Schema.Literal("update"),
+    approval,
+    rollout: Schema.Struct({
+      ...plannedRollout.fields,
+      services: serviceChange("update"),
+      queues: Schema.Tuple([]),
+    }),
+    writerEndpoint: databaseEndpoint,
+    servingDatabase,
+  }),
+]);
+
+// Every field the preparation and pin carry is accounted for.
+const exactly = { onExcessProperty: "error" } as const;
+
 export type PreviewServiceBindings = typeof bindings.Type;
+
+/** A controller's prepared `create` or `update`, as the controller sends it. */
+export type PreviewProvisionPreparation = typeof provisionPreparation.Encoded;
+
+/** The independently verified database secret version and endpoint pin. */
+export type PreviewDatabasePin = PreviewServiceBindings["database"];
 
 export interface PreviewEnvironmentTarget {
   readonly desired: ReturnType<typeof desiredPreviewEnvironment>;
@@ -83,13 +146,17 @@ export interface PreviewEnvironmentTarget {
   readonly databaseEndpoint: string;
 }
 
-// Structural consistency only. A future protected caller must verify the
-// approval, lease, rollout and provenance of this secret version independently.
-const checkedTarget = Effect.fnUntraced(function* ({
+// The approval and the rollout fields every planned action shares.
+interface ApprovedRolloutBindings {
+  readonly approval: typeof approval.Type;
+  readonly rollout: Omit<typeof plannedRollout.Type, "action">;
+}
+
+// The approved desired environment of a rollout, checked against it.
+const approvedRollout = Effect.fnUntraced(function* ({
   approval,
   rollout,
-  database,
-}: PreviewServiceBindings | typeof probeBindings.Type) {
+}: ApprovedRolloutBindings) {
   const desired = yield* Effect.try(() => desiredPreviewEnvironment(approval));
   const image = `${desired.resources.image_repository}@${rollout.image_digest}`;
   if (
@@ -97,11 +164,7 @@ const checkedTarget = Effect.fnUntraced(function* ({
     rollout.head_sha !== desired.version.head_sha ||
     rollout.deployment_id !== approval.vercel_deployment_id ||
     rollout.database_branch_id !== approval.neon_branch_id ||
-    rollout.image !== image ||
-    database.neonProjectId !== approval.neon_project_id ||
-    database.neonBranchId !== approval.neon_branch_id ||
-    database.secretId !==
-      previewEnvironmentSecretId(desired.environment_id, "database")
+    rollout.image !== image
   ) {
     return yield* Effect.fail("Inconsistent bindings");
   }
@@ -110,9 +173,58 @@ const checkedTarget = Effect.fnUntraced(function* ({
     image,
     deploymentId: approval.vercel_deployment_id,
     neonBranchId: approval.neon_branch_id,
+  };
+});
+
+// Structural consistency only. A future protected caller must verify the
+// approval, lease, rollout and provenance of this secret version independently.
+const checkedTarget = Effect.fnUntraced(function* ({
+  approval,
+  rollout,
+  database,
+}: ApprovedRolloutBindings & Pick<PreviewServiceBindings, "database">) {
+  const target = yield* approvedRollout({ approval, rollout });
+  if (
+    database.neonProjectId !== approval.neon_project_id ||
+    database.neonBranchId !== approval.neon_branch_id ||
+    database.secretId !==
+      previewEnvironmentSecretId(target.desired.environment_id, "database")
+  ) {
+    return yield* Effect.fail("Inconsistent bindings");
+  }
+  return {
+    ...target,
     databaseVersion: database.version,
     databaseEndpoint: database.endpoint,
-  };
+  } satisfies PreviewEnvironmentTarget;
+});
+
+const servesPin = (
+  serving: typeof servingDatabase.Type,
+  target: PreviewEnvironmentTarget
+) =>
+  serving.version === target.databaseVersion &&
+  serving.endpoint === target.databaseEndpoint;
+
+// The exact change set that touches every canonical service, in the
+// environment's own order, and creates every queue or none.
+const canonicalChanges = (
+  { resources }: PreviewEnvironmentTarget["desired"],
+  change: "create" | "update"
+) => ({
+  services: Object.entries(resources.services).map(([role, name]) => ({
+    role,
+    name,
+    change,
+  })),
+  queues:
+    change === "create"
+      ? Object.entries(resources.queues).map(([topic, name]) => ({
+          topic,
+          name,
+          change,
+        }))
+      : [],
 });
 
 export const previewEnvironmentTarget = Effect.fn(
@@ -134,10 +246,7 @@ export const previewProbeBinding = Effect.fn(
   function* (input: typeof probeBindings.Type) {
     const decoded = yield* Schema.decodeEffect(probeBindings)(input);
     const target = yield* checkedTarget(decoded);
-    if (
-      decoded.servingDatabase.version !== target.databaseVersion ||
-      decoded.servingDatabase.endpoint !== target.databaseEndpoint
-    ) {
+    if (!servesPin(decoded.servingDatabase, target)) {
       return yield* Effect.fail("Serving database differs from its pin");
     }
     return {
@@ -153,4 +262,69 @@ export const previewProbeBinding = Effect.fn(
     };
   },
   Effect.mapError(() => "Invalid preview probe bindings")
+);
+
+/**
+ * The complete target a protected controller prepared for provisioning, or
+ * a failure. `create` requires the whole environment to be created and no
+ * database pin: the verified stage is empty. `update` requires every service
+ * to be updated with no queue change, and the independent database pin to
+ * match the approved target, the rediscovered writer and the pin the
+ * previous head serves. Structural agreement only; it grants no authority.
+ */
+export const previewProvisionTarget = Effect.fn(
+  "PreviewEnvironmentServices.provision"
+)(
+  function* (
+    prepared: PreviewProvisionPreparation,
+    database?: PreviewDatabasePin
+  ) {
+    const decoded = yield* Schema.decodeEffect(provisionPreparation)(
+      prepared,
+      exactly
+    );
+    const { approval, rollout } = decoded;
+    if (decoded.action === "create") {
+      if (database !== undefined) {
+        return yield* Effect.fail("A first rollout has no database pin");
+      }
+      const target = yield* approvedRollout({ approval, rollout });
+      const { services, queues } = canonicalChanges(target.desired, "create");
+      if (
+        !isDeepStrictEqual(rollout.services, services) ||
+        !isDeepStrictEqual(rollout.queues, queues)
+      ) {
+        return yield* Effect.fail("Incomplete first rollout");
+      }
+      return { action: decoded.action, desired: target.desired } as const;
+    }
+    if (database === undefined) {
+      return yield* Effect.fail("An update requires its database pin");
+    }
+    const input = {
+      approval,
+      rollout,
+      database: yield* Schema.decodeEffect(bindings.fields.database)(
+        database,
+        exactly
+      ),
+    };
+    const target = yield* checkedTarget(input);
+    if (
+      !isDeepStrictEqual(
+        rollout.services,
+        canonicalChanges(target.desired, "update").services
+      ) ||
+      decoded.writerEndpoint !== target.databaseEndpoint ||
+      !servesPin(decoded.servingDatabase, target)
+    ) {
+      return yield* Effect.fail("Inconsistent update");
+    }
+    return {
+      action: decoded.action,
+      desired: target.desired,
+      bindings: input,
+    } as const;
+  },
+  Effect.mapError(() => "Invalid preview provision bindings")
 );

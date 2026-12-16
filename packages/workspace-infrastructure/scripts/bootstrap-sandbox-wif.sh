@@ -295,12 +295,10 @@ for account in workspace-deployer "${runtime_accounts[@]}" "${invoker_accounts[@
     --display-name "Workspace ${account#workspace-}"
 done
 
-echo "== Runtime accounts may enqueue Cloud Tasks"
-# The stack grants each queue publisher actAs on the tasks invoker.
-for account in "${runtime_accounts[@]}"; do
-  run gcloud projects add-iam-policy-binding "$project_id" --condition=None --quiet \
-    --member "serviceAccount:$(sa_email "$account")" --role roles/cloudtasks.enqueuer --format=none
-done
+# No project-wide Cloud Tasks grant: the Workspace stack grants each queue
+# producer roles/cloudtasks.enqueuer on its own queues and actAs on the
+# tasks invoker, and the preview stack and nightly workers grant their own
+# runtimes on their queues. This script never revokes an earlier grant.
 
 echo "== Retired runtime trace-writer grants"
 # No collector sidecar exports traces any more. Earlier versions granted

@@ -22,11 +22,12 @@ describe("the dedicated frontend federation pool", () => {
       assert.equal(url.origin, "https://iam.googleapis.com");
     }
     assert.equal(pool.url.pathname, "/v1/" + evidence.pool.name);
+    assert.equal(pool.url.searchParams.get("fields"), "name,state,disabled,mode");
     assert.equal(providers.url.pathname, pool.url.pathname + "/providers");
     assert.equal(providers.url.searchParams.get("showDeleted"), "true");
     assert.equal(providers.url.searchParams.get("pageSize"), "2");
-    assert.match(providers.url.searchParams.get("fields"), /\boidc\b/);
-    assert.match(providers.url.searchParams.get("fields"), /\bnextPageToken\b/);
+    assert.equal(providers.url.searchParams.get("fields"),
+      "workloadIdentityPoolProviders(name,state,disabled,attributeMapping,attributeCondition,oidc),nextPageToken");
     evidence.pool.disabled = false;
     evidence.provider.disabled = false;
     assert.equal(await verify(evidence), true);
