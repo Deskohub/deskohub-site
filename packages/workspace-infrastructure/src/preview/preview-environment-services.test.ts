@@ -628,6 +628,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
             "serviceAccount:",
             ""
           ),
+          previewGeneration: proof.generation,
           queueId: queue.queueId,
         });
         expect(

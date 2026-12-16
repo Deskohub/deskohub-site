@@ -17,12 +17,15 @@ export interface PreviewTaskDestination {
   readonly workerUrl: string;
   readonly invokerServiceAccountEmail: string;
   readonly audience: string;
+  readonly previewGeneration: string;
   readonly queueId: string;
 }
 
 // Literal matches only: a boxed string or another object that converts to a
 // topic or role never passes, so no later conversion can name another one.
-const isQueueTopic = Schema.is(Schema.Literals(previewQueueTopics));
+export const isPreviewTaskTopic = Schema.is(
+  Schema.Literals(previewQueueTopics)
+);
 const isRole = Schema.is(
   Schema.Literals([
     "api",
@@ -46,10 +49,10 @@ export const previewTaskRouting = (
       databaseUrl,
     });
     if (!verified) return undefined;
-    const { resources, workerOrigin } = verified;
+    const { resources, workerOrigin, proof } = verified;
     return (topic) => {
       if (
-        !isQueueTopic(topic) ||
+        !isPreviewTaskTopic(topic) ||
         !previewQueueEnqueuers[topic].includes(runtime)
       )
         return undefined;
@@ -59,6 +62,7 @@ export const previewTaskRouting = (
         workerUrl: workerOrigin,
         invokerServiceAccountEmail: resources.service_accounts["tasks-invoker"],
         audience: resources.service_origins["tasks-worker"],
+        previewGeneration: proof.generation,
         queueId: resources.queues[topic],
       });
     };

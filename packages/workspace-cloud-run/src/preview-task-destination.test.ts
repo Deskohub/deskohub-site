@@ -15,6 +15,7 @@ import {
 import {
   deskohubRepositoryId,
   type PreviewProofTarget,
+  previewProofIdentity,
 } from "./preview-proof-target";
 import { previewTaskRouting } from "./preview-task-destination";
 
@@ -85,6 +86,8 @@ const proofInput = (
 
 /** The destination written out from the PR's declared names. */
 const expectedDestination = (topic: string, expected = target()) => {
+  const identity = previewProofIdentity(expected);
+  if (!identity) throw new Error("Missing synthetic preview identity");
   const {
     environment_id: id,
     resources: { project },
@@ -97,6 +100,7 @@ const expectedDestination = (topic: string, expected = target()) => {
     workerUrl: `https://${tag}---${id}-tasks-759037106024.europe-west1.run.app`,
     invokerServiceAccountEmail: `${id}-tasks-inv@${project}.iam.gserviceaccount.com`,
     audience: `https://${id}-tasks-759037106024.europe-west1.run.app`,
+    previewGeneration: identity.generation,
     queueId: `${id}-${suffix}`,
   };
 };
@@ -163,6 +167,7 @@ describe("previewTaskDestination", () => {
       "audience",
       "invokerServiceAccountEmail",
       "location",
+      "previewGeneration",
       "projectId",
       "queueId",
       "workerUrl",
@@ -198,6 +203,7 @@ describe("previewTaskDestination", () => {
       "workerUrl",
       "invokerServiceAccountEmail",
       "audience",
+      "previewGeneration",
       "queueId",
     ] as const) {
       expect(mine?.[key]).not.toBe(theirs?.[key]);
