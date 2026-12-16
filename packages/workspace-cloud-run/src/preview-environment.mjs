@@ -116,11 +116,11 @@ export const previewQueueEnqueuerLogicalId = (logicalId, enqueuer) =>
   `${logicalId}Enqueuer${pascal(enqueuer)}`;
 
 /**
- * The PR's workers share a runtime account. Only workers plan automation
- * units. Both runtimes publish payments and cache invalidations and can
- * schedule hold cleanup through the shared reservation service. Each must
- * hold `roles/cloudtasks.enqueuer` on that queue alone and
- * `roles/iam.serviceAccountUser` on the environment's tasks invoker.
+ * Map the producers declared by workspaceQueueContracts to PR runtimes.
+ * Both workers share one account. The contract includes both workers for
+ * hold cleanup even though only the API currently schedules it.
+ * Each listed runtime needs roles/cloudtasks.enqueuer on the topic's queue
+ * and roles/iam.serviceAccountUser on this PR's tasks invoker.
  * @type {Readonly<Record<keyof typeof previewEnvironmentQueueTopics, readonly ("api" | "worker")[]>>}
  */
 export const previewQueueEnqueuers = Object.freeze({
