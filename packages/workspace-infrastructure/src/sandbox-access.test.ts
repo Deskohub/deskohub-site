@@ -665,14 +665,99 @@ describe("sandbox bootstrap script", () => {
     });
   });
 
-  test("gives the API runtime the retired web runtime's task and deploy access", () => {
+  describe("Cloud Tasks access", () => {
+    const runtimeAccounts = [
+      "workspace-api",
+      "workspace-tasks-worker",
+      "workspace-scheduler-worker",
+      "workspace-webhooks",
+    ];
+    const variants = [
+      [],
+      ["--grant-deploy-roles"],
+      ["--grant-deploy-roles", "--managed-secret", "workspace-database-url"],
+      ["--grant-deploy-roles", "--revoke-retired-edge-roles"],
+    ];
+    // Dry runs print each command after "+ gcloud"; the stub logs it bare.
+    const cloudTasksRoleCommands = (commands: ReadonlyArray<string>) =>
+      commands.filter((command) => /roles\/cloudtasks\./.test(command));
+
+    test("bootstrap grants no project-wide Cloud Tasks role in any phase", () => {
+      for (const variant of variants) {
+        const result = runBootstrap(...dryRunArgs, ...variant);
+        expect(result.exitCode).toBe(0);
+        const commands = result.stdout
+          .toString()
+          .split("\n")
+          .filter((line) => line.startsWith("+ gcloud "));
+        // Only the deployer administers queues; no runtime account is bound.
+        expect(
+          cloudTasksRoleCommands(commands).every(
+            (command) =>
+              command.includes(" projects add-iam-policy-binding ") &&
+              command.includes(
+                `--member serviceAccount:${sandboxServiceAccount("workspace-deployer")} --role roles/cloudtasks.admin `
+              )
+          )
+        ).toBe(true);
+        expect(
+          commands.some((command) => command.includes("cloudtasks.enqueuer"))
+        ).toBe(false);
+      }
+    });
+
+    test("a live bootstrap neither grants nor revokes runtime enqueuers", () => {
+      for (const variant of variants) {
+        const { result, calls } = runLiveBootstrap(
+          {
+            projectNumber: "123456789012",
+            deployerRoles:
+              "roles/logging.viewer\nroles/cloudtrace.user\nroles/logging.configWriter",
+          },
+          ...liveArgs,
+          ...variant
+        );
+        expect(result.exitCode).toBe(0);
+        expect(calls.some((call) => call.includes("cloudtasks.enqueuer"))).toBe(
+          false
+        );
+        for (const account of runtimeAccounts) {
+          expect(
+            calls.filter(
+              (call) =>
+                call.includes(
+                  `--member serviceAccount:${sandboxServiceAccount(account)} `
+                ) && /roles\/cloudtasks\./.test(call)
+            )
+          ).toEqual([]);
+        }
+      }
+    });
+
+    test("leaves the tasks invoker's publisher actAs grants to the stack", () => {
+      const tasksInvoker = sandboxServiceAccount("workspace-tasks-invoker");
+      for (const variant of variants) {
+        const output = runBootstrap(
+          ...dryRunArgs,
+          ...variant
+        ).stdout.toString();
+        for (const account of runtimeAccounts) {
+          expect(output).not.toContain(
+            `add-iam-policy-binding ${tasksInvoker} --project deskohub-ws-sandbox --member serviceAccount:${sandboxServiceAccount(account)} `
+          );
+        }
+      }
+    });
+  });
+
+  test("gives the API runtime the retired web runtime's deploy access", () => {
     const secondPhase = runBootstrap(
       ...dryRunArgs,
       "--grant-deploy-roles"
     ).stdout.toString();
     const api = sandboxServiceAccount("workspace-api");
-    expect(secondPhase).toContain(
-      `gcloud projects add-iam-policy-binding deskohub-ws-sandbox --condition=None --quiet --member serviceAccount:${api} --role roles/cloudtasks.enqueuer --format=none`
+    expect(secondPhase).not.toContain(
+      `--member serviceAccount:${api} --role roles/cloudtasks.enqueuer`
     );
     expect(secondPhase).toContain(
       `gcloud iam service-accounts add-iam-policy-binding ${api} --project deskohub-ws-sandbox --member serviceAccount:${sandboxServiceAccount("workspace-deployer")} --role roles/iam.serviceAccountUser --format=none`
