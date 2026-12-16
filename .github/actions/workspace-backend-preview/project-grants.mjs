@@ -1,4 +1,4 @@
-// Read-only check for a closed preview's direct grants on the sandbox project.
+// Read-only checks of the sandbox project's grants for preview rollout and closure.
 //
 // `observeProjectGrants` answers whether the fixed sandbox project's own
 // allow policy still names any service account of one PR's environment. It
@@ -25,10 +25,10 @@
 // `observeProjectQueueEnqueuers` reads the same policy under the same evidence
 // rules and answers a narrower question: does any direct binding grant the
 // exact predefined role `roles/cloudtasks.enqueuer`, to any member at all,
-// conditional or not? A project binding reaches every queue in the project,
-// so one such binding is enough for `present`. It says nothing about custom
-// roles, broader roles that include the permission, ancestor grants,
-// effective access or deny policies.
+// conditional or not? A project grant can reach every queue. We don't
+// evaluate conditions, so even one conditional grant counts as present.
+// This does not cover custom or broader roles, ancestor grants, effective
+// access or deny policies.
 import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
@@ -185,17 +185,18 @@ const prefixOf = (desired) => {
 };
 
 /** Reads the policy once for a canonical environment and judges it, or doubts. */
-const observePolicy = async ({ desired, accessToken, request }, judge) => {
-  const prefix = prefixOf(desired);
-  if (
-    !prefix ||
-    typeof request !== "function" ||
-    !isString(accessToken) ||
-    !accessTokenPattern.test(accessToken)
-  ) {
-    return "unknown";
-  }
+const observePolicy = async (options, judge) => {
   try {
+    const { desired, accessToken, request } = options;
+    const prefix = prefixOf(desired);
+    if (
+      !prefix ||
+      typeof request !== "function" ||
+      !isString(accessToken) ||
+      !accessTokenPattern.test(accessToken)
+    ) {
+      return "unknown";
+    }
     return judge(await readPolicy(request, accessToken), prefix) ? "present" : "absent";
   } catch {
     return "unknown";
@@ -213,8 +214,7 @@ const observePolicy = async ({ desired, accessToken, request }, judge) => {
  * }} options
  * @returns {Promise<"absent" | "present" | "unknown">}
  */
-export const observeProjectGrants = async ({ desired, accessToken, request } = {}) =>
-  observePolicy({ desired, accessToken, request }, grantsIn);
+export const observeProjectGrants = (options) => observePolicy(options, grantsIn);
 
 /**
  * Whether the sandbox project's direct allow policy grants the exact
@@ -224,5 +224,4 @@ export const observeProjectGrants = async ({ desired, accessToken, request } = {
  * @param {Parameters<typeof observeProjectGrants>[0]} options
  * @returns {Promise<"absent" | "present" | "unknown">}
  */
-export const observeProjectQueueEnqueuers = async ({ desired, accessToken, request } = {}) =>
-  observePolicy({ desired, accessToken, request }, enqueuersIn);
+export const observeProjectQueueEnqueuers = (options) => observePolicy(options, enqueuersIn);

@@ -367,3 +367,10 @@ describe("observeProjectQueueEnqueuers", () => {
     assert.equal(world.calls.length, 0);
   });
 });
+
+test("an unreadable project scope cannot establish either kind of absence", async () => {
+  for (const observe of [observeProjectGrants, observeProjectQueueEnqueuers]) {
+    assert.equal(await observe(null), "unknown");
+    assert.equal(await observe({ get desired() { throw new Error("unreadable"); } }), "unknown");
+  }
+});

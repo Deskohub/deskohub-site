@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
+import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewFrontendRoute } from "@deskohub/workspace-cloud-run/preview-frontend-route";
 import { previewProbePath } from "@deskohub/workspace-cloud-run/preview-generation";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { HttpRouter } from "effect/http";
 import * as Redacted from "effect/Redacted";
 
+import { sandboxServiceAccount } from "../config/stack-config.test-utils";
 import { previewAction } from "./preview-environment.test-utils";
 
 // This Bun entry point also loads the protected GitHub action outside the
@@ -25,6 +27,21 @@ const {
 
 const sameHead = () =>
   concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+
+const databaseFor = (pr: number, environmentId: string) => ({
+  secretId: `${environmentId}-database`,
+  version: "4",
+  endpoint: writerFingerprint(pr),
+  neonProjectId: "integration-project",
+  neonBranchId: `br-pr-${pr}`,
+});
+
+const sharedEnqueuer = {
+  role: "roles/cloudtasks.enqueuer",
+  members: [
+    `serviceAccount:${sandboxServiceAccount("workspace-api", previewSandboxProject)}`,
+  ],
+};
 
 // The caller, frontend and API start with separate inputs. Only the two
 // synthetic HTTP requests connect them. The service env is the actual
@@ -47,13 +64,7 @@ const serveFrontend = (pr: number, commitSha: string, revision: Revision) => {
   const identity = previewProofIdentity(expected);
   if (!identity) throw new Error("Missing synthetic target");
   const { desired, generation } = identity;
-  const database = {
-    secretId: `${desired.environment_id}-database`,
-    version: "4",
-    endpoint: expected.databaseEndpoint,
-    neonProjectId: "integration-project",
-    neonBranchId: expected.neonBranchId,
-  };
+  const database = databaseFor(pr, desired.environment_id);
   const databaseUrl = Redacted.make(
     `postgresql://ep-pr-${pr}.eu-central-1.aws.neon.tech/neondb`
   );
@@ -269,7 +280,7 @@ test("creation requires an empty stage, and no observation can claim a missing i
     { state: "provision-required", action: "create" },
     { state: "refused", reason: "image-required" },
   ]);
-  expect(calls.filter((call: string) => call === "stage")).toHaveLength(2);
+  expect(calls.filter((call: string) => call === "stage")).toHaveLength(4);
   expect(suite.writes).toEqual([]);
   const occupied = firstRollout(setup(), 1, {}, () => ({
     nextPageToken: "unconfirmed",
@@ -278,6 +289,112 @@ test("creation requires an empty stage, and no observation can claim a missing i
     state: "refused",
     reason: "stage-not-verified-empty",
   });
+});
+
+test("two same-head requests verify separate stages and refuse a stale database pin", async () => {
+  const suite = setup();
+  const a = firstRollout(suite, 1);
+  const b = firstRollout(suite, 2);
+  expect(a.desired.environment_id).not.toEqual(b.desired.environment_id);
+  const create = { state: "provision-required", action: "create" };
+  expect(
+    await Promise.all(
+      [a, b].map(({ options }) => inspectRequestedPreview(options))
+    )
+  ).toEqual([create, create]);
+  expect(
+    await inspectRequestedPreview({
+      ...a.options,
+      database: databaseFor(1, a.desired.environment_id),
+    })
+  ).toEqual({ state: "refused", reason: "provision-unverified" });
+  expect(suite.writes).toEqual([]);
+});
+
+test("a prepared stage cannot hide new resources or a change to the requested flows", async () => {
+  const occupied = firstRollout(setup(), 1, {}, (read: number) =>
+    read === 3 ? { nextPageToken: "unconfirmed" } : undefined
+  );
+  expect(await inspectRequestedPreview(occupied.options)).toEqual({
+    state: "refused",
+    reason: "stage-not-verified-empty",
+  });
+  const suite = setup();
+  const changed = firstRollout(suite, 1, {}, (read: number) => {
+    if (read === 3) suite.world.prs.get(1).body = "## E2E flows\n- payments\n";
+  });
+  expect(await inspectRequestedPreview(changed.options)).toEqual({
+    state: "refused",
+    reason: "request-stale",
+  });
+  expect(suite.writes).toEqual([]);
+});
+
+test("an update requires the serving version and the same PR's independently pinned database", async () => {
+  const {
+    suite,
+    runs: [own, sibling],
+  } = concurrentPreviews(undefined, true, [sha("a"), sha("a")]);
+  const database = databaseFor(1, own.desired.environment_id);
+  for (const pin of [
+    undefined,
+    databaseFor(2, sibling.desired.environment_id),
+    { ...database, version: "5" },
+    { ...database, endpoint: writerFingerprint(2) },
+  ]) {
+    expect(
+      await inspectRequestedPreview({ ...own.options, database: pin })
+    ).toEqual({ state: "refused", reason: "provision-unverified" });
+  }
+  expect(await inspectRequestedPreview({ ...own.options, database })).toEqual({
+    state: "provision-required",
+    action: "update",
+  });
+  expect(suite.writes).toEqual([]);
+});
+
+test("project-wide enqueue access or an unreadable policy blocks creation, update and reuse", async () => {
+  const {
+    suite,
+    runs: [own, sibling],
+  } = concurrentPreviews(undefined, true, [sha("a"), sha("a")]);
+  const first = firstRollout(suite, 3);
+  const b = serveFrontend(2, sha("a"), sibling.deployed.api.revision);
+  try {
+    const database = databaseFor(1, own.desired.environment_id);
+    for (const [bindings, reason] of [
+      [[sharedEnqueuer], "project-queue-enqueuer"],
+      [null, "project-queue-unverified"],
+    ]) {
+      suite.projectPolicy.bindings = bindings;
+      for (const input of [
+        first.options,
+        { ...own.options, database },
+        { ...sibling.options, ...b },
+      ]) {
+        expect(await inspectRequestedPreview(input)).toEqual({
+          state: "refused",
+          reason,
+        });
+      }
+    }
+    expect(b.calls).toEqual([]);
+    expect(suite.writes).toEqual([]);
+  } finally {
+    await b.dispose();
+  }
+});
+
+test("a project grant added during the second stage inspection blocks creation", async () => {
+  const suite = setup();
+  const first = firstRollout(suite, 1, {}, (read: number) => {
+    if (read === 3) suite.projectPolicy.bindings = [sharedEnqueuer];
+  });
+  expect(await inspectRequestedPreview(first.options)).toEqual({
+    state: "refused",
+    reason: "project-queue-enqueuer",
+  });
+  expect(suite.writes).toEqual([]);
 });
 
 test("an update with an unverified serving image never reports provision-required", async () => {
@@ -361,6 +478,7 @@ for (const change of [
   "frontend provider disabled",
   "database grant replaced",
   "version changed",
+  "project enqueue permission granted",
   "demand withdrawn",
   "head moved",
   "flow selection changed",
@@ -404,6 +522,9 @@ for (const change of [
           break;
         case "version changed":
           own.metadata.etag = '"replacement"';
+          break;
+        case "project enqueue permission granted":
+          suite.projectPolicy.bindings = [sharedEnqueuer];
           break;
         case "demand withdrawn":
           pr.body = "## E2E flows\n- none\n";
