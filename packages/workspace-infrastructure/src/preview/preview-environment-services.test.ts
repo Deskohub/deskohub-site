@@ -6,8 +6,11 @@ import {
   previewDatabaseEndpoint,
   previewGenerationHeader,
 } from "@deskohub/workspace-cloud-run/preview-generation";
-import { verifyPreviewProbeResponse } from "@deskohub/workspace-cloud-run/preview-probe-response";
-import { previewProbeTarget } from "@deskohub/workspace-cloud-run/preview-probe-target";
+import {
+  exchangePreviewProbe,
+  type PreviewProbeTransport,
+  PreviewProbeTransportService,
+} from "@deskohub/workspace-cloud-run/preview-probe-exchange";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
@@ -492,6 +495,17 @@ test("only a coherent prepared reuse result can bind a probe", async () => {
   }
 });
 
+const runProbe = (
+  input: Parameters<typeof exchangePreviewProbe>[0],
+  send: PreviewProbeTransport
+) =>
+  Effect.runPromise(
+    exchangePreviewProbe(input).pipe(
+      Effect.provideService(PreviewProbeTransportService, send),
+      Effect.orElseSucceed(() => undefined)
+    )
+  );
+
 test("all resolved roles prove one approved generation per PR even at the same head", async () => {
   const deployments = await Promise.all(
     [1878, 1879].map(async (pr) => {
@@ -502,7 +516,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
       return { pr, input, ...binding };
     })
   );
-  const generations = await Promise.all(
+  const exchanges = await Promise.all(
     deployments.map(async ({ pr, input, expected, deploymentOrigin }) => {
       const sibling = deployments.find((other) => other.pr !== pr);
       if (!sibling) throw new Error("Missing sibling");
@@ -511,7 +525,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
       const identity = previewProofIdentity(expected);
       if (!identity) throw new Error("Missing synthetic identity");
       const host = `workspace-${pr}.vercel.app`;
-      const probe = previewProbeTarget({
+      const frontend = {
         expected,
         deploymentOrigin,
         env: {
@@ -524,16 +538,12 @@ test("all resolved roles prove one approved generation per PR even at the same h
           VERCEL_GIT_COMMIT_SHA: input.approval.head_sha,
         },
         databaseUrl: Redacted.make(databaseFor(pr)),
-      });
-      if (!probe) throw new Error("Missing probe");
-      expect(probe.requestHeaders[previewGenerationHeader]).toBe(
-        identity.generation
-      );
+      };
       const grant = await resolve(
         resources[`${ids.api}Invoker`]?.Props,
         outputs(pr)
       );
-      expect(grant.member).toBe(`serviceAccount:${probe.invoker}`);
+      let apiResponse: (() => Response) | undefined;
       for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
         const props = await resolve(resources[ids[role]]?.Props, outputs(pr));
         const env = {
@@ -563,30 +573,6 @@ test("all resolved roles prove one approved generation per PR even at the same h
             databaseUrl: Redacted.make(databaseFor(sibling.pr)),
           })
         ).toBeUndefined();
-        const response = {
-          status: 200,
-          body: proof,
-          headers: new Headers({
-            [backendRevisionHeader]: proof.commitSha,
-            [cloudRunRevisionHeader]: proof.cloudRunRevision,
-            [previewGenerationHeader]: proof.generation,
-          }),
-        };
-        expect(
-          verifyPreviewProbeResponse(sibling.expected, response)
-        ).toBeUndefined();
-        if (role === "api") {
-          const apiHost = `${props.serviceId}-759037106024.${props.location}.run.app`;
-          expect(probe.audience).toBe(`https://${apiHost}`);
-          expect(probe.url).toBe(
-            `https://${props.traffic[0].tag}---${apiHost}/api/internal/backend-preview`
-          );
-          expect(verifyPreviewProbeResponse(expected, response)).toEqual(proof);
-        } else {
-          expect(
-            verifyPreviewProbeResponse(expected, response)
-          ).toBeUndefined();
-        }
         expect(proof).toEqual({
           commitSha: expected.commitSha,
           cloudRunRevision: props.template.revision,
@@ -601,9 +587,51 @@ test("all resolved roles prove one approved generation per PR even at the same h
             databaseUrl: Redacted.make(databaseFor(pr === 1878 ? 1879 : 1878)),
           })
         ).toBeUndefined();
+        const respond = () =>
+          Response.json(proof, {
+            headers: {
+              [backendRevisionHeader]: proof.commitSha,
+              [cloudRunRevisionHeader]: proof.cloudRunRevision,
+              [previewGenerationHeader]: proof.generation,
+            },
+          });
+        if (role === "api") {
+          const apiHost = `${props.serviceId}-759037106024.${props.location}.run.app`;
+          const received = await runProbe(
+            frontend,
+            async ({ invoker, audience, url, init }) => {
+              if (
+                grant.member !== `serviceAccount:${invoker}` ||
+                audience !== `https://${apiHost}` ||
+                url !==
+                  `https://${props.traffic[0].tag}---${apiHost}/api/internal/backend-preview` ||
+                new Headers(init.headers).get(previewGenerationHeader) !==
+                  proof.generation
+              )
+                return new Response(null, { status: 403 });
+              return respond();
+            }
+          );
+          expect(received).toEqual(proof);
+          apiResponse = respond;
+          continue;
+        }
+        expect(await runProbe(frontend, async () => respond())).toBeUndefined();
       }
-      return identity.generation;
+      if (!apiResponse) throw new Error("Missing API proof");
+      return {
+        frontend,
+        respond: apiResponse,
+        generation: identity.generation,
+      };
     })
   );
-  expect(generations[0]).not.toBe(generations[1]);
+  for (const own of exchanges) {
+    const sibling = exchanges.find((other) => other !== own);
+    if (!sibling) throw new Error("Missing sibling exchange");
+    expect(own.generation).not.toBe(sibling.generation);
+    expect(
+      await runProbe(own.frontend, async () => sibling.respond())
+    ).toBeUndefined();
+  }
 });
