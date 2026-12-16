@@ -18,7 +18,12 @@
 // Anything else, including a missing, unreadable, redirected or malformed
 // answer, is `false`. No provider message, URL or credential is returned or
 // logged, and the token is sent only to the fixed Artifact Registry API host.
-import { accessTokenPattern, fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+//
+// The sandbox setup tool shares the same read through
+// `observePreviewImageRepository`, which tells a repository Google affirms is
+// absent apart from one it cannot vouch for, and takes the create request it
+// sends when absent from `previewImageRepositoryCreation`.
+import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentImageRepository,
@@ -52,6 +57,7 @@ export const registryEnvironment = (desired) => {
   ) ? canonical.environment_id : undefined;
 };
 
+/** The Repository resource, or `undefined` only for Google's own NOT_FOUND. */
 const readRepository = async (request, accessToken) => {
   let response;
   try {
@@ -65,12 +71,18 @@ const readRepository = async (request, accessToken) => {
     fail("registry-unreadable");
   }
   if (!(response instanceof Response)) fail("registry-unreadable");
-  if (response.redirected || response.status !== 200) {
+  if (response.redirected || (response.status !== 200 && response.status !== 404)) {
     await response.body?.cancel().catch(() => {});
     fail("registry-unreadable");
   }
   const bytes = await readBounded(response, maxRepositoryBytes, "registry-unreadable");
-  return parseJson(bytes, "registry-malformed");
+  const body = parseJson(bytes, "registry-malformed");
+  if (response.status === 404) {
+    return body?.error?.code === 404 && body?.error?.status === "NOT_FOUND"
+      ? undefined
+      : fail("registry-unreadable");
+  }
+  return body;
 };
 
 const hasRequiredPolicy = (repository) =>
@@ -102,3 +114,46 @@ export const verifyPreviewRegistry = async (input) => {
     return false;
   }
 };
+
+/**
+ * What the sandbox holds at the preview image repository's exact name:
+ * - `"absent"` only when Google answers 404 `NOT_FOUND` for it,
+ * - `"present"` only for the exact standard Docker repository with immutable
+ *   tags that `verifyPreviewRegistry` accepts,
+ * - `"unknown"` for anything else, including a repository with another
+ *   configuration and any invalid input, transport failure or malformed answer.
+ * Sends at most one metadata GET; never throws. Has no default transport: the
+ * caller passes exactly `{ accessToken, request }`.
+ * @param {{ accessToken: unknown, request: unknown }} input
+ * @returns {Promise<"absent" | "present" | "unknown">}
+ */
+export const observePreviewImageRepository = async (input) => {
+  try {
+    if (!isObject(input) || !hasExactKeys(input, ["accessToken", "request"])) return "unknown";
+    const { accessToken, request } = input;
+    if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return "unknown";
+    if (typeof request !== "function") return "unknown";
+    if (previewEnvironmentImageRepository !== `${registryUri}/${imageName}`) return "unknown";
+    const repository = await readRepository(request, accessToken);
+    if (repository === undefined) return "absent";
+    return hasRequiredPolicy(repository) ? "present" : "unknown";
+  } catch {
+    return "unknown";
+  }
+};
+
+/**
+ * The Artifact Registry v1 `projects.locations.repositories.create` request
+ * for the dedicated preview image repository: a standard Docker repository
+ * with immutable tags, and nothing else. Returns a fresh plain value on every
+ * call; the caller sends `body` as JSON with `POST`.
+ * @returns {{ url: string, body: { format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true } } }}
+ */
+export const previewImageRepositoryCreation = () => ({
+  url: `${apiOrigin}/v1/projects/${previewSandboxProject}/locations/${location}/repositories?repositoryId=${repositoryId}`,
+  body: {
+    format: "DOCKER",
+    mode: "STANDARD_REPOSITORY",
+    dockerConfig: { immutableTags: true },
+  },
+});
