@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Effect, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
+import { previewApiRoutes, previewProbeRoute } from "./preview-api-routes";
 import { desiredPreviewEnvironment } from "./preview-environment.mjs";
 import type { PreviewEnvironmentProofInput } from "./preview-environment-proof";
 import {
@@ -14,7 +15,6 @@ import {
   previewRpcPath,
   taggedCloudRunOrigin,
 } from "./preview-generation";
-import { previewApiRoutes, previewProbeRoute } from "./preview-probe-route";
 import {
   deskohubRepositoryId,
   type PreviewProofTarget,

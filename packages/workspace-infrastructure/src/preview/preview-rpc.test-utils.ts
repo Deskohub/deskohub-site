@@ -1,10 +1,10 @@
 import { expect } from "bun:test";
+import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import { cloudRunRevisionHeader } from "@deskohub/workspace-cloud-run/preview-generation";
 import {
   PreviewProbeTransportService,
   preparePreviewRpcTarget,
 } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
-import { previewApiRoutes } from "@deskohub/workspace-cloud-run/preview-probe-route";
 import {
   BackendUnavailable,
   Caller,

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
   backendRevisionHeader,
@@ -11,7 +12,6 @@ import {
   type PreviewProbeTransport,
   PreviewProbeTransportService,
 } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
-import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-probe-route";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
