@@ -80,6 +80,7 @@ export function createQueueGrantController(options) {
   const context = copyDispatch(options);
   if (!context) return undefined;
   const snapshots = new WeakMap();
+  const verifiedTargets = new WeakMap();
   const observe = () => inspect(context, observeQueueGrantSnapshot);
   return {
     async planQueueGrantRemoval() {
@@ -97,7 +98,34 @@ export function createQueueGrantController(options) {
       if (current.state !== "planned") return current;
       if (!isDeepStrictEqual(current, expected)) return unknown("grant-plan-changed");
       const [target] = current.plan.remove;
-      return target ? { state: "verified", target } : { state: "empty" };
+      if (!target) return { state: "empty" };
+      const verified = { state: "verified", target: structuredClone(target) };
+      verifiedTargets.set(verified, current);
+      return verified;
+    },
+    async verifyQueueGrantRemoval(verified) {
+      const before = verifiedTargets.get(verified);
+      if (!before) return unknown("grant-target-unverified");
+      verifiedTargets.delete(verified);
+      const after = await observe();
+      if (after.state !== "planned") return after;
+      if (isDeepStrictEqual(before, after)) return { state: "wait", reason: "enqueue-grants-remain" };
+      return onlyTargetCleared(before, after)
+        ? { state: "observed", enqueuers: "absent", topic: before.plan.remove[0].topic }
+        : unknown("grant-plan-changed");
     },
   };
+}
+
+// A fresh grant sample requires missing member rows for every empty policy.
+// Permit only that policy transition, retaining the queue's own generation.
+function onlyTargetCleared(before, after) {
+  const expected = structuredClone(before);
+  const target = expected.plan.remove.shift();
+  const next = after.queues[target.topic];
+  if (next.state !== "present" || next.value.policy_etag === target.policy_etag) return false;
+  const queue = expected.queues[target.topic].value;
+  queue.enqueuers = "absent";
+  queue.policy_etag = next.value.policy_etag;
+  return isDeepStrictEqual(expected, after);
 }

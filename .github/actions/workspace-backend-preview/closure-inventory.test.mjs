@@ -1184,3 +1184,116 @@ for (const [label, state, reason, change] of [
     assert.equal((await grants.recheckQueueGrantRemoval(plan)).reason, "grant-plan-unverified");
   });
 }
+
+const plannedDrain = async (suite, number) => {
+  const pr = openPreview(suite, number);
+  const keys = recordGrants(suite.world, pr);
+  const grants = pr.grants();
+  const verified = await grants.recheckQueueGrantRemoval(await grants.planQueueGrantRemoval());
+  assert.equal(verified.state, "verified");
+  return { pr, keys, grants, verified };
+};
+
+const clearTopic = (world, { pr, keys }, topic) => {
+  world.queuePolicies.set(queueName(pr.desired, topic), { etag: "AQID", bindings: [] });
+  for (const key of Object.values(keys[topic])) world.objects.delete(key);
+};
+
+test("verify just one cleared queue with a private single-use target, then replan", async () => {
+  const suite = fixture();
+  const drain = await plannedDrain(suite, 17);
+  const { grants, verified, pr } = drain;
+  const [topic, next] = previewQueueTopics;
+  const invalid = { state: "unknown", reason: "grant-target-unverified" };
+  const calls = suite.calls.length;
+  assert.deepEqual(await grants.verifyQueueGrantRemoval(structuredClone(verified)), invalid);
+  assert.deepEqual(await pr.grants().verifyQueueGrantRemoval(verified), invalid);
+  assert.equal(suite.calls.length, calls);
+  verified.target.topic = next;
+  verified.target.policy_etag = "AQID";
+  clearTopic(suite.world, drain, topic);
+  assert.deepEqual(await Promise.all([
+    grants.verifyQueueGrantRemoval(verified), grants.verifyQueueGrantRemoval(verified),
+  ]), [{ state: "observed", topic, enqueuers: "absent" }, invalid]);
+  assert.equal((await pr.drain()).reason, "enqueue-grants-remain");
+  assert.equal((await grants.planQueueGrantRemoval()).remove[0].topic, next);
+  assert.ok(suite.calls.every(([, path, method]) => method === "GET" ||
+    (method === "POST" && path.endsWith(":getIamPolicy"))));
+});
+
+test("verify a complete synthetic drain one queue at a time without affecting a sibling", async () => {
+  const suite = fixture();
+  const other = openPreview(suite, 170);
+  recordGrants(suite.world, other);
+  const drain = await plannedDrain(suite, 17);
+  const { grants, pr } = drain;
+  let verified = drain.verified;
+  for (const topic of previewQueueTopics) {
+    assert.equal(verified.target.topic, topic);
+    clearTopic(suite.world, drain, topic);
+    assert.deepEqual(await grants.verifyQueueGrantRemoval(verified), { state: "observed", topic, enqueuers: "absent" });
+    verified = await grants.recheckQueueGrantRemoval(await grants.planQueueGrantRemoval());
+  }
+  assert.deepEqual(verified, { state: "empty" });
+  assert.equal((await grants.verifyQueueGrantRemoval(verified)).reason, "grant-target-unverified");
+  assert.equal((await pr.drain()).state, "observed");
+  assert.equal((await other.drain()).reason, "enqueue-grants-remain");
+});
+
+for (const [label, state, reason, change] of [
+  ["unchanged grants", "wait", "enqueue-grants-remain", () => {}],
+  ["stale member rows", "unknown", "grant-state-unverified", ({ world }, { pr }) =>
+    world.queuePolicies.set(pr.queue, { etag: "AQID", bindings: [] })],
+  ["unchanged etag", "unknown", "grant-plan-changed", ({ world }, drain, topic) => {
+    clearTopic(world, drain, topic);
+    world.queuePolicies.get(drain.pr.queue).etag = drain.verified.target.policy_etag;
+  }],
+  ["a second queue cleared", "unknown", "grant-plan-changed", ({ world }, drain, topic) => {
+    clearTopic(world, drain, topic);
+    clearTopic(world, drain, previewQueueTopics[1]);
+  }],
+  ["a rewritten queue row", "unknown", "grant-plan-changed", ({ world }, drain, topic) => {
+    clearTopic(world, drain, topic);
+    const key = previewQueueStateKey(drain.pr.desired.environment_id, topic);
+    world.putObject(key, world.objects.get(key).body);
+  }],
+  ["a deleted queue", "unknown", "grant-plan-changed", ({ world }, drain, topic) => {
+    clearTopic(world, drain, topic);
+    world.queues.delete(drain.pr.queue);
+    world.objects.delete(previewQueueStateKey(drain.pr.desired.environment_id, topic));
+  }],
+  ["another build", "unknown", "grant-plan-changed", ({ world }, drain, topic) => {
+    clearTopic(world, drain, topic);
+    drain.pr.build.generation = "999";
+  }],
+  ["a lost lease", "unknown", "controller-unverified", (_, { pr }) => { pr.lease.acquired = false; }],
+  ["pending work", "wait", "queue-draining", ({ world }, { pr }) => world.tasks.set(pr.queue, { tasks: [{}] })],
+  ["stranded work", "alert", "database-retired-with-work", ({ branches, world }, { pr }) => {
+    branches.clear();
+    world.tasks.set(pr.queue, { tasks: [{}] });
+  }],
+]) {
+  test("consume the verification on " + label, async () => {
+    const suite = fixture();
+    const drain = await plannedDrain(suite, 17);
+    change(suite, drain, previewQueueTopics[0]);
+    const { grants, verified } = drain;
+    const result = await grants.verifyQueueGrantRemoval(verified);
+    assert.deepEqual([result.state, result.reason], [state, reason]);
+    assert.equal((await grants.verifyQueueGrantRemoval(verified)).reason, "grant-target-unverified");
+  });
+}
+
+for (const method of ["inspect", "drain", "plan"]) {
+  test("standalone " + method + " retains the original dispatch across awaits", async () => {
+    const suite = fixture();
+    const pr = method === "inspect" ? suite.add(17, true) : openPreview(suite, 17);
+    const dispatch = controller(suite, pr);
+    if (method === "plan") recordGrants(suite.world, pr);
+    const expected = await dispatch[method]();
+    assert.notEqual(expected.state, "unknown");
+    const result = dispatch[method]();
+    dispatch.env.PR_NUMBER = "170";
+    assert.deepEqual(await result, expected);
+  });
+}
