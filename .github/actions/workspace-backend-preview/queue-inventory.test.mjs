@@ -71,6 +71,17 @@ describe("previewQueueLogicalIds", () => {
     );
     assert.deepEqual(Object.keys(previewQueueEnqueuers), previewQueueTopics);
   });
+
+  test("grants hold-cleanup enqueue to the API alone", async () => {
+    assert.deepEqual(previewQueueEnqueuers[holdCleanup], ["api"]);
+    const world = sandbox();
+    const desired = desiredFor(17);
+    world.deploy(desired);
+    assert.deepEqual(world.queuePolicies.get(queueName(desired, holdCleanup)).bindings, [
+      { role: "roles/cloudtasks.enqueuer", members: [member(desired, "api")] },
+    ]);
+    assert.deepEqual(await observe(world, desired), allPresent(desired));
+  });
 });
 
 describe("observePreviewQueues", () => {
@@ -341,14 +352,22 @@ describe("observePreviewQueues", () => {
         "queue-grants-foreign",
       ],
       [
-        "a missing worker enqueuer on hold cleanup",
+        "a worker enqueuer on API-only hold cleanup",
         holdCleanup,
         (policy, desired) => ({
           bindings: [
-            { role: "roles/cloudtasks.enqueuer", members: [member(desired, "api")] },
+            { role: "roles/cloudtasks.enqueuer", members: [member(desired, "api"), member(desired, "worker")] },
           ],
         }),
-        "queue-grants-missing",
+        "queue-grants-foreign",
+      ],
+      [
+        "only a worker enqueuer on API-only hold cleanup",
+        holdCleanup,
+        (policy, desired) => ({
+          bindings: [{ role: "roles/cloudtasks.enqueuer", members: [member(desired, "worker")] }],
+        }),
+        "queue-grants-foreign",
       ],
       [
         "an API enqueuer on worker-only automation",
@@ -406,8 +425,8 @@ describe("observePreviewQueues", () => {
     });
   });
 
-  describe("requires the pilot's act-as grants on the tasks invoker", () => {
-    test("a missing worker act-as blocks every preview topic", async () => {
+  describe("requires each topic’s producers to have act-as grants on the preview tasks invoker", () => {
+    test("a missing worker act-as blocks every topic the worker enqueues", async () => {
       const world = sandbox();
       const desired = desiredFor(17);
       world.deploy(desired);
@@ -419,9 +438,13 @@ describe("observePreviewQueues", () => {
         ],
       });
       const observed = await observe(world, desired);
-      for (const topic of previewQueueTopics) {
+      const workerTopics = previewQueueTopics.filter((topic) => topic !== holdCleanup);
+      for (const topic of workerTopics) {
+        assert.ok(previewQueueEnqueuers[topic].includes("worker"), topic);
         assert.deepEqual(observed[topic], { state: "unknown", reason: "invoker-grants-missing" });
       }
+      // Only the API enqueues hold cleanup, so its own act-as suffices there.
+      assert.deepEqual(observed[holdCleanup], presentFor(desired, holdCleanup));
     });
 
     const cases = [
@@ -890,13 +913,13 @@ describe("observeDrainQueues", () => {
         "queue-public",
       ],
       [
-        "a missing worker enqueuer on hold cleanup",
+        "a worker enqueuer on API-only hold cleanup",
         holdCleanup,
         (policy, desired) => ({
           ...policy,
-          bindings: [enqueuer([member(desired, "api")])],
+          bindings: [enqueuer([member(desired, "api"), member(desired, "worker")])],
         }),
-        "queue-grants-missing",
+        "queue-grants-foreign",
       ],
     ];
     for (const [name, topic, change, reason] of cases) {

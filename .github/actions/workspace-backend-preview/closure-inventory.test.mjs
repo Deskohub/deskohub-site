@@ -1051,6 +1051,20 @@ test("grant plans refuse both unrecorded live grants and stale rows after remova
   assert.equal((await pr.drain()).state, "observed");
 });
 
+test("a stale hold cleanup worker row blocks only its own grant removal plan", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = openPreview(suite, 170);
+  recordGrants(suite.world, a);
+  recordGrants(suite.world, b);
+  const logicalId = previewQueueEnqueuerLogicalId(previewQueueLogicalIds["workspace-reservation-hold-cleanup"], "worker");
+  suite.world.putObject(previewStateKey(a.desired.environment_id, logicalId), {});
+  const [first, second] = await Promise.all([a.plan(), b.plan()]);
+  assert.deepEqual(first, { state: "unknown", reason: "grant-state-unverified" });
+  assert.equal(second.state, "planned");
+  assert.deepEqual(Object.keys(second.remove.find(({ topic }) => topic === "workspace-reservation-hold-cleanup").grant_generations), ["api"]);
+});
+
 test("grant removal plans pin only remaining direct grants for the approved open PR", async () => {
   const suite = fixture();
   const a = openPreview(suite, 17);
@@ -1073,8 +1087,8 @@ test("grant removal plans pin only remaining direct grants for the approved open
     approval_generation: "444", build_generation: "123",
     remove: [{ topic, queue: a.desired.resources.queues[topic], policy_etag: "AQID",
       state_generation: suite.world.objects.get(key).generation,
-      grant_generations: { api: suite.world.objects.get(grant.api).generation,
-        worker: suite.world.objects.get(grant.worker).generation } }],
+      grant_generations: Object.fromEntries(previewQueueEnqueuers[topic].map((role) =>
+        [role, suite.world.objects.get(grant[role]).generation])) }],
   });
   assert.equal(second.state, "planned");
   assert.equal(second.environment_id, b.desired.environment_id);
@@ -1220,7 +1234,7 @@ for (const [label, state, reason, change] of [
   ["build generation", "unknown", "grant-plan-changed", (pr) => { pr.build.generation = "456"; }],
   ["policy", "unknown", "grant-plan-changed", (pr, { world }) => { world.queuePolicies.get(pr.queue).etag = "AQID"; }],
   ["grant generation", "unknown", "grant-plan-changed", (_, { world }, keys) => {
-    const key = keys[previewQueueTopics.at(-1)].worker;
+    const key = keys[previewQueueTopics.at(-1)].api;
     world.putObject(key, world.objects.get(key).body);
   }],
   ["lost lease", "unknown", "controller-unverified", (pr) => { pr.lease.acquired = false; }],

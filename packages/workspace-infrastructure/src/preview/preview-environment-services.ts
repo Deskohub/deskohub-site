@@ -7,6 +7,7 @@ import {
   previewFrontendGrantLogicalId,
   previewFrontendPrincipal,
   previewServiceAccounts,
+  previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
   sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
@@ -70,13 +71,11 @@ export const declarePreviewEnvironmentServices = Effect.fn(
           }
         );
         const service = yield* Service(id, { ...props, template });
-        yield* IAM.Member(`${id}Invoker`, {
+        const expected = `projects/${resources.project}/locations/${resources.region}/services/${props.serviceId}`;
+        const grant = yield* IAM.Member(previewServiceInvokerLogicalIds[role], {
           kind: "run.service",
           name: Output.map(service.name, (name) => {
-            if (
-              name !==
-              `projects/${resources.project}/locations/${resources.region}/services/${props.serviceId}`
-            ) {
+            if (name !== expected) {
               throw new Error("Unexpected preview service");
             }
             return name;
@@ -89,17 +88,27 @@ export const declarePreviewEnvironmentServices = Effect.fn(
             return `serviceAccount:${email}`;
           }),
         });
-        return service;
+        return {
+          service,
+          granted: Output.map(grant.name, (name) => {
+            if (name !== expected)
+              throw new Error("Unexpected preview service grant");
+            return name;
+          }),
+        };
       })
     )
   );
   // Only the checked deployment may act as this PR's frontend invoker. The
   // grant stays while draining, like the invocation grants.
+  // Defer this last permission until each service and its invocation grant
+  // have finished. A failed worker must leave frontend access closed.
+  const grants = Object.values(declared).map(({ granted }) => granted);
   const frontendInvoker = accounts["frontend-invoker"];
   yield* IAM.Member(previewFrontendGrantLogicalId, {
     kind: "iam.serviceAccount",
     name: Output.map(
-      Output.all(frontendInvoker.name, frontendInvoker.email),
+      Output.all(frontendInvoker.name, frontendInvoker.email, ...grants),
       ([name, email]) => {
         const expected = resources.service_accounts["frontend-invoker"];
         if (
@@ -115,5 +124,8 @@ export const declarePreviewEnvironmentServices = Effect.fn(
     role: "roles/iam.workloadIdentityUser",
     member: frontendPrincipal,
   });
-  return { ...foundation, services: declared };
+  return {
+    ...foundation,
+    services: Record.map(declared, ({ service }) => service),
+  };
 }, adopt(false));

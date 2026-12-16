@@ -1,7 +1,8 @@
 // The normal rollout reader correctly refuses a partially-created stage.
 // While Alchemy owns that stage, check the original authority and build
 // independently at every mutation. Only a complete receipt can finish it.
-import { setImmediate } from "node:timers/promises";
+import { firstWritePermissions } from "./first-write-permissions.mjs";
+import { initialServiceCheckpoint } from "./initial-service-controller.mjs";
 import { isDeepStrictEqual } from "node:util";
 import {
   previewAccountLogicalIds, previewDatabaseSecretLogicalIds,
@@ -58,28 +59,13 @@ const matches = (desired, receipt, evidence) => {
 };
 
 export function foundationCheckpoint(input, expected, intact) {
-  const remaining = new Set(previewFoundationLogicalIds);
-  let inFlight = 0;
-  let closed = false;
   const current = async () => intact() && await unchanged(input, expected) && intact();
-  // Alchemy schedules independent creates concurrently. Only callers
-  // already waiting before the first read can use the same observation.
-  // Never reuse a started check or cache a successful authorization.
-  let waiting;
-  const beforeMutation = () => {
-    waiting ??= setImmediate().then(() => {
-      waiting = undefined;
-      return !closed && current();
-    });
-    return waiting;
-  };
+  const permissions = firstWritePermissions(previewFoundationLogicalIds, current);
   // Finishing with an empty secret and initializing it are mutually
   // exclusive. Never reconstruct this capability from a serialized pin.
   const finish = async (result) => {
-    if (closed) return;
-    closed = true;
+    if (!permissions.finish()) return;
     try {
-      if (remaining.size !== 0 || inFlight !== 0) return;
       const receipt = structuredClone(result);
       if (!isObject(receipt) || !hasExactKeys(receipt, ["generations", "identities", "access", "invoker"])) return;
       const reader = { ...input.sandbox, receipt: receipt.generations };
@@ -94,30 +80,14 @@ export function foundationCheckpoint(input, expected, intact) {
   };
   return Object.freeze({
     state: "prepared",
-    async beforeWrite(logicalId) {
-      // Consume each permission before any await. A failed or duplicate
-      // request invalidates concurrent authorizations as well.
-      if (closed || !remaining.delete(logicalId)) {
-        closed = true;
-        return false;
-      }
-      inFlight++;
-      try {
-        if (!await beforeMutation()) closed = true;
-      } catch {
-        closed = true;
-      } finally {
-        inFlight--;
-      }
-      return !closed;
-    },
+    beforeWrite: permissions.beforeWrite,
     async confirm(result) {
       return !!await finish(result);
     },
     async prepareDatabase(result) {
       const completed = await finish(result);
       if (!completed) return refuse("foundation-unconfirmed");
-      return pinDatabase(input.context, expected.writerEndpoint, completed)
+      return pinDatabase(input.context, expected, completed)
         .catch(() => refuse("database-unconfirmed"));
     },
   });
@@ -126,7 +96,8 @@ export function foundationCheckpoint(input, expected, intact) {
 // Only this protected, in-process continuation can take the PR from an empty
 // secret to its first version. Neither the connection nor its encoding goes
 // to Alchemy. A lost operation must be inspected, never retried here.
-async function pinDatabase(context, databaseEndpoint, completed) {
+async function pinDatabase(context, expected, completed) {
+  const { writerEndpoint: databaseEndpoint } = expected;
   const { reader, foundation, unchanged } = completed;
   const { desired, accessToken, request } = reader;
   const { approval, credentials } = context;
@@ -157,6 +128,12 @@ async function pinDatabase(context, databaseEndpoint, completed) {
       neonProjectId: projectId,
       neonBranchId: branchId,
     }),
+    async beginServices() {
+      if (spent) return refuse("database-consumed");
+      spent = true;
+      if (!await current().catch(() => false)) return refuse("database-unconfirmed");
+      return initialServiceCheckpoint({ reader, foundation, unchanged, expected, created });
+    },
     async recheck() {
       if (spent) return false;
       spent = true;

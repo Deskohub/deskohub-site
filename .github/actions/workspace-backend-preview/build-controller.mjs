@@ -7,7 +7,8 @@ import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
-import { readPreviewServiceIdentities } from "./service-state.mjs";
+import { readPreviewServiceGrants } from "./service-grants.mjs";
+import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-state.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { readFoundationGrantState } from "./foundation-grants.mjs";
 import { foundationCheckpoint } from "./foundation-controller.mjs";
@@ -330,9 +331,11 @@ async function readServingIdentities(sandbox, services, pin, deploymentId) {
   const serviceIdentities = await readPreviewServiceIdentities({ ...sandbox, services });
   if (!serviceIdentities) return refuse("services-unverified");
   const accountIdentities = await readPreviewAccountIdentities(sandbox);
-  if (!accountIdentities) return refuse("accounts-unverified");
+  if (!matchesServiceRuntimes(serviceIdentities, accountIdentities)) return refuse("accounts-unverified");
   const foundationGrants = await readFoundationGrantState(sandbox);
   if (!foundationGrants) return refuse("foundation-grants-unverified");
+  const serviceGrants = await readPreviewServiceGrants(sandbox);
+  if (!serviceGrants) return refuse("service-grants-unverified");
   const frontendAccess = await readPreviewFrontendAccess({ ...sandbox, deploymentId });
   if (!frontendAccess) return refuse("frontend-access-unverified");
   const secret = await readPreviewDatabaseSecret(sandbox);
@@ -341,7 +344,7 @@ async function readServingIdentities(sandbox, services, pin, deploymentId) {
   if (!policyEtag) return refuse("database-access-unverified");
   const version = await readPreviewDatabaseVersion({ ...sandbox, version: pin.version });
   if (!version) return refuse("database-version-unverified");
-  return { serviceIdentities, accountIdentities, foundationGrants, frontendAccess, databaseSecretIdentity: { secret, policyEtag, version } };
+  return { serviceIdentities, accountIdentities, foundationGrants, serviceGrants, frontendAccess, databaseSecretIdentity: { secret, policyEtag, version } };
 }
 
 // Called only between fresh controller observations. The prior image must

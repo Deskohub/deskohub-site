@@ -4,7 +4,7 @@ import {
   desiredPreviewEnvironment,
   previewEnvironmentLabels,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
+import { observeCloudRunResidue, verifyFirstRunResources } from "./cloud-run-residue.mjs";
 
 // A synthetic Cloud Run. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -287,5 +287,52 @@ describe("observeCloudRunResidue", () => {
       assert.deepEqual(await observe(region, options), both);
     }
     assert.equal(region.calls.length, 0);
+  });
+});
+
+describe("the complete first Cloud Run inventory", () => {
+  const roles = Object.keys(desired.resources.services);
+  const deployed = () => ({
+    services: [...bystanders.services, ...roles.map(ownService)],
+    revisions: [...bystanders.revisions, ...roles.map(ownRevision)],
+    pageSize: 1,
+  });
+  const verified = (region, options = {}) =>
+    verifyFirstRunResources({ desired, accessToken, request: region.request, ...options });
+
+  test("finds every requested service and current revision across pages alongside sibling previews", async () => {
+    const all = deployed();
+    const region = cloudRun(all);
+    assert.equal(await verified(region), true);
+    assert.equal(region.calls.length, all.services.length + all.revisions.length);
+    assert.ok(region.calls.every(({ init }) => init.method === "GET"));
+  });
+
+  for (const key of ["services", "revisions"]) {
+    for (const [why, edit] of [
+      ["missing", (items) => items.pop()],
+      ["duplicate", (items) => items.push(structuredClone(items.at(-1)))],
+      ["unexpected", (items) => items.push({ ...items.at(-1), name: items.at(-1).name + "-other" })],
+      ["owned by another preview", (items) => { items.at(-1).labels = labelsOf(neighbour); }],
+      ["without labels", (items) => { delete items.at(-1).labels; }],
+    ]) {
+      test("refuses " + key + " with an entry " + why + " on the final page", async () => {
+        const all = deployed();
+        edit(all[key]);
+        assert.equal(await verified(cloudRun(all)), false);
+      });
+    }
+    test("refuses a failed " + key + " listing even when the other collection matches", async () => {
+      const region = cloudRun({ ...deployed(), failures: { [key]: () => json({}, 403) } });
+      assert.equal(await verified(region), false);
+    });
+  }
+
+  test("rejects bad input before reading either collection", async () => {
+    const region = cloudRun(deployed());
+    for (const options of [{ request: false }, { accessToken: " " }, { desired: otherRepository }]) {
+      assert.equal(await verified(region, options), false);
+    }
+    assert.deepEqual(region.calls, []);
   });
 });

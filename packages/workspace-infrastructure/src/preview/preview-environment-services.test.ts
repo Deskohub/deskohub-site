@@ -5,6 +5,7 @@ import {
   previewFrontendGrantLogicalId,
   previewFrontendPool,
   previewQueueLogicalIds,
+  previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
@@ -828,9 +829,14 @@ test("only the checked deployment may act as its own PR's frontend invoker, whil
         ).toEqual([previewFrontendGrantLogicalId]);
         const entry = resources[previewFrontendGrantLogicalId];
         expect(entry?.Type).toBe("GCP.IAM.Member");
-        expect(Object.keys(upstream(entry?.Props.name))).toEqual([
-          previewAccountLogicalIds["frontend-invoker"],
-        ]);
+        expect(Object.keys(upstream(entry?.Props.name)).sort()).toEqual(
+          [
+            previewAccountLogicalIds["frontend-invoker"],
+            ...Object.values(previewServiceLogicalIds).map(
+              (id) => `${id}Invoker`
+            ),
+          ].sort()
+        );
         // No grant reaches the project or another account's keys.
         for (const other of Object.values(resources)) {
           expect(other.Type).not.toBe("GCP.IAM.ServiceAccountKey");
@@ -912,5 +918,24 @@ test("only the PR's own frontend invoker output can receive the deployment's ide
     await expect(resolve(props, { ...own, [id]: changed })).rejects.toThrow(
       "Unexpected preview frontend invoker"
     );
+  }
+});
+
+test("the frontend grant waits for all three invokers of this environment", async () => {
+  const { resources } = await declare(await inputFor(1878));
+  const props = resources[previewFrontendGrantLogicalId]?.Props;
+  const own = outputs(1878);
+  const sibling: ReturnType<typeof outputsFor> = outputs(1879);
+  for (const id of Object.values(previewServiceLogicalIds)) {
+    const key = `${id}Invoker`;
+    for (const substitute of [
+      sibling[key],
+      { name: "projects/unexpected" },
+      { name: "" },
+    ]) {
+      await expect(
+        resolve(props, { ...own, [key]: substitute })
+      ).rejects.toThrow("Unexpected preview service grant");
+    }
   }
 });

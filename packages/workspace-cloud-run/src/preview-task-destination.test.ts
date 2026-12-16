@@ -150,6 +150,22 @@ describe("previewTaskDestination", () => {
     expect(refused).toContainEqual(["api", "workspace-email-automation-unit"]);
   });
 
+  test("routes hold cleanup only from the API, though its contract lists both workers", () => {
+    const topic = "workspace-reservation-hold-cleanup";
+    expect(allowed).toContainEqual(["api", topic]);
+    expect(refused).toContainEqual(["tasks-worker", topic]);
+    expect(refused).toContainEqual(["scheduler-worker", topic]);
+    expect(previewTaskDestination(proofInput("api"), topic)).toEqual(
+      expectedDestination(topic)
+    );
+    for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+      expect(previewTaskDestination(proofInput(role), topic)).toBeUndefined();
+      expect(
+        previewTaskDestination(proofInput(role), "workspace-paid-fulfillment")
+      ).toBeDefined();
+    }
+  });
+
   test.each(refused)(
     "refuses %s for %s, which its runtime may not enqueue",
     (role, topic) => {

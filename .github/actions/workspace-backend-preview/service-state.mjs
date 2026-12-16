@@ -28,7 +28,7 @@ import {
   previewServiceLogicalIds,
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { fail, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
+import { accountUniqueIdPattern, fail, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { checkResourceRow, listGeneration, noGrants, previewStageReader, previewStateKey, readObject, readStableRoleIdentities } from "./preview-state.mjs";
 
 const resourceType = "GCP.Run.Service";
@@ -110,6 +110,8 @@ const checkServiceRow = (row, { serviceId, location, revision, serviceAccount, o
     attr.reconciling !== false ||
     attr.managedServiceAccount !== false ||
     attr.serviceAccount !== serviceAccount ||
+    !isString(attr.serviceAccountUniqueId) ||
+    !accountUniqueIdPattern.test(attr.serviceAccountUniqueId) ||
     !noGrants(attr.iamGrants) ||
     !noGrants(row.bindings)
   ) {
@@ -145,8 +147,15 @@ const readService = async ({ role, desired, accessToken, request, observed }) =>
     serviceAccount: desired.resources.service_accounts[previewServiceAccounts[role].runtime],
     observed,
   });
-  return { key, identity: { generation, ...observed } };
+  return { key, identity: { generation, ...observed, runtimeUniqueId: row.attr.serviceAccountUniqueId } };
 };
+
+// A new principal may reuse a deleted runtime's email. The service row
+// records the account the provider actually resolved during deployment.
+export const matchesServiceRuntimes = (services, accounts) => roles.every((role) => {
+  const account = accounts?.[previewServiceAccounts[role].runtime];
+  return isString(account?.uniqueId) && services?.[role]?.runtimeUniqueId === account.uniqueId;
+});
 
 /**
  * Reads the PR's own Cloud Run service rows for reuse. Returns, for every
@@ -163,7 +172,7 @@ const readService = async ({ role, desired, accessToken, request, observed }) =>
  *   now?: () => number,
  *   services: Record<string, import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>,
  * }} options
- * @returns {Promise<Record<keyof typeof previewServiceLogicalIds, { generation: string, uid: string, serviceGeneration: string, createTime: string }> | undefined>}
+ * @returns {Promise<Record<keyof typeof previewServiceLogicalIds, { generation: string, uid: string, runtimeUniqueId: string, serviceGeneration: string, createTime: string }> | undefined>}
  */
 export const readPreviewServiceIdentities = async (options) => {
   try {

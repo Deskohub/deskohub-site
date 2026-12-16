@@ -200,6 +200,31 @@ const readPending = async (request, accessToken, fullName) => {
   return tasks.length > 0 || token.length > 0;
 };
 
+const readQueuePolicy = (request, accessToken, fullName) =>
+  readResource(request, accessToken, `${tasksApi}/${fullName}:getIamPolicy`, {
+    method: "POST",
+    body: { options: { requestedPolicyVersion: 3 } },
+    reason: "queue-iam-unreadable",
+  });
+
+// With the stage lease held, the trusted state adapter separately checks
+// the generations. Verify the live queues directly against the receipt.
+export const verifyLiveDrainQueues = async ({ desired, request, accessToken }, policies) => {
+  const verified = await Promise.all(previewQueueTopics.map(async (topic) => {
+    const fullName = `projects/${project}/locations/${region}/queues/${desired.resources.queues[topic]}`;
+    const [queue, policy] = await Promise.all([
+      readResource(request, accessToken, `${tasksApi}/${fullName}`, { reason: "queue-unreadable" }),
+      readQueuePolicy(request, accessToken, fullName),
+    ]);
+    if (!queue || !policy) return false;
+    checkQueue(queue, topic, fullName);
+    const { enqueuers, policyEtag } = grantTargetMode.checkQueuePolicy(policy, topic, desired);
+    return enqueuers === "absent" && policyEtag === policies[topic] &&
+      !await readPending(request, accessToken, fullName);
+  }));
+  return verified.every(Boolean);
+};
+
 const observeQueue = async ({ topic, desired, accessToken, request, invokerPolicy, mode }) => {
   const queueId = desired.resources.queues[topic];
   const fullName = `projects/${project}/locations/${region}/queues/${queueId}`;
@@ -225,11 +250,7 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
   checkQueue(queue, topic, fullName);
 
   const [queuePolicy, invoker] = await Promise.all([
-    readResource(request, accessToken, `${tasksApi}/${fullName}:getIamPolicy`, {
-      method: "POST",
-      body: { options: { requestedPolicyVersion: 3 } },
-      reason: "queue-iam-unreadable",
-    }),
+    readQueuePolicy(request, accessToken, fullName),
     invokerPolicy(),
   ]);
   if (queuePolicy === undefined) return fail("queue-iam-unreadable");

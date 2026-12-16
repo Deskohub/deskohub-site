@@ -10,6 +10,7 @@
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
+    "@alchemy.run/docker": "2.0.0-beta.87",
     "@alchemy.run/gcp": "2.0.0-beta.87",
     "@deskohub/workspace-cloud-run": "workspace:*",
     "@deskohub/workspace-rpc": "workspace:*",

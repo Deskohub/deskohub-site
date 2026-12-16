@@ -135,6 +135,7 @@ const unconsultedReadback = ReleaseServiceReadback.of({
 describe("Alchemy beta.87 surface", () => {
   test("pins exact versions and installs exactly them", async () => {
     expect(packageJson.dependencies).toEqual({
+      "@alchemy.run/docker": "2.0.0-beta.87",
       "@alchemy.run/gcp": "2.0.0-beta.87",
       "@deskohub/workspace-cloud-run": "workspace:*",
       "@deskohub/workspace-rpc": "workspace:*",
@@ -144,6 +145,7 @@ describe("Alchemy beta.87 surface", () => {
       alchemy: "2.0.0-beta.87",
       effect: "4.1.4",
     });
+    expect(await installedVersion("@alchemy.run/docker")).toBe("2.0.0-beta.87");
     expect(await installedVersion("@alchemy.run/gcp")).toBe("2.0.0-beta.87");
     expect(await installedVersion("@distilled.cloud/gcp")).toBe("1.0.0-rc.20");
     expect(await installedVersion("alchemy")).toBe("2.0.0-beta.87");

@@ -117,6 +117,23 @@ const checkLiveSecret = (secret, recorded, labels) => {
   }
 };
 
+// A recorded state row also pins the spelling of the parent. During an
+// apply the receipt holds its creation time and etag, and the live name
+// must belong to this same sandbox secret under the project ID or number.
+export const verifyLiveDatabaseSecret = async ({ desired, request, accessToken }, recorded) => {
+  const { state } = desired.resources;
+  const secretId = previewEnvironmentSecretId(desired.environment_id, "database");
+  const secret = await readResource(
+    request,
+    accessToken,
+    `${secretApi}/projects/${project}/secrets/${encodeURIComponent(secretId)}`,
+    { reason: "secret-unreadable" }
+  );
+  if (secret === undefined) return fail("secret-missing");
+  if (sandboxSecretIdFromName(secret.name) !== secretId) return fail("secret-foreign");
+  checkLiveSecret(secret, { name: secret.name, ...recorded }, ownershipLabels(state.stage));
+};
+
 const readSecret = async ({ desired, accessToken, request, now }) => {
   const { state } = desired.resources;
   const secretId = previewEnvironmentSecretId(desired.environment_id, "database");
@@ -129,14 +146,7 @@ const readSecret = async ({ desired, accessToken, request, now }) => {
   checkResourceRow(row, { logicalId, resourceType });
   const recorded = checkSecretRow(row, { secretId });
 
-  const secret = await readResource(
-    request,
-    accessToken,
-    `${secretApi}/projects/${project}/secrets/${encodeURIComponent(secretId)}`,
-    { reason: "secret-unreadable" }
-  );
-  if (secret === undefined) return fail("secret-missing");
-  checkLiveSecret(secret, recorded, ownershipLabels(state.stage));
+  await verifyLiveDatabaseSecret({ desired, request, accessToken }, recorded);
 
   if ((await listGeneration(request, accessToken, state.bucket, key)) !== generation) {
     return fail("state-changing");

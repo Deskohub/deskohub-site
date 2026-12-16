@@ -25,14 +25,13 @@ import {
   previewEnvironmentState,
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { fail, hasExactKeys, isObject, isString } from "./inventory-evidence.mjs";
+import { accountUniqueIdPattern, fail, hasExactKeys, isObject, isString } from "./inventory-evidence.mjs";
 import { checkResourceRow, listGeneration, noGrants, previewStageReader, previewStateKey, readObject, readStableRoleIdentities } from "./preview-state.mjs";
 import { readResource } from "./provider-read.mjs";
 
 const iamApi = "https://iam.googleapis.com/v1";
 const resourceType = "GCP.IAM.ServiceAccount";
 const roles = Object.freeze(Object.keys(previewAccountLogicalIds));
-const uniqueIdPattern = /^[1-9][0-9]{0,39}$/;
 const attrKeys = new Set([
   "name",
   "project",
@@ -68,7 +67,7 @@ const checkAccountRow = (row, { accountId, email }) => {
     attr.accountId !== accountId ||
     attr.email !== email ||
     typeof attr.uniqueId !== "string" ||
-    !uniqueIdPattern.test(attr.uniqueId) ||
+    !accountUniqueIdPattern.test(attr.uniqueId) ||
     !(attr.oauth2ClientId === undefined || isString(attr.oauth2ClientId)) ||
     (attr.displayName !== undefined && attr.displayName !== "") ||
     attr.description !== undefined ||
@@ -95,6 +94,22 @@ const checkLiveAccount = (account, { email, uniqueId, marker }) => {
   }
 };
 
+// The same identity check runs under the initial service deploy's lease,
+// where the prior settled receipt supplies each account's pinned unique ID.
+export const verifyLiveAccount = async ({ desired, request, accessToken }, role, uniqueId) => {
+  const { state } = desired.resources;
+  const logicalId = previewAccountLogicalIds[role];
+  const email = desired.resources.service_accounts[role];
+  const account = await readResource(
+    request,
+    accessToken,
+    `${iamApi}/projects/${project}/serviceAccounts/${encodeURIComponent(email)}`,
+    { reason: "account-unreadable" }
+  );
+  if (account === undefined) return fail("account-missing");
+  checkLiveAccount(account, { email, uniqueId, marker: ownershipMarker(state.stage, logicalId) });
+};
+
 const readAccount = async ({ role, desired, accessToken, request }) => {
   const { state } = desired.resources;
   const logicalId = previewAccountLogicalIds[role];
@@ -108,14 +123,7 @@ const readAccount = async ({ role, desired, accessToken, request }) => {
   checkResourceRow(row, { logicalId, resourceType });
   const uniqueId = checkAccountRow(row, { accountId, email });
 
-  const account = await readResource(
-    request,
-    accessToken,
-    `${iamApi}/projects/${project}/serviceAccounts/${encodeURIComponent(email)}`,
-    { reason: "account-unreadable" }
-  );
-  if (account === undefined) return fail("account-missing");
-  checkLiveAccount(account, { email, uniqueId, marker: ownershipMarker(state.stage, logicalId) });
+  await verifyLiveAccount({ desired, request, accessToken }, role, uniqueId);
   return { key, identity: { generation, uniqueId } };
 };
 

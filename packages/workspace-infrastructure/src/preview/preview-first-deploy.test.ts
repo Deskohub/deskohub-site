@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Member, ServiceAccount } from "@alchemy.run/gcp/IAM";
-import { freshCreation } from "./preview-first-deploy";
+import { freshCreation, unchangedResource } from "./preview-first-deploy";
 
 test("requires explicit no-adoption at registration and again for a deferred member", () => {
   const account = { Type: ServiceAccount.Type, Adopt: false };
@@ -23,5 +23,41 @@ test("requires explicit no-adoption at registration and again for a deferred mem
   );
   expect(
     freshCreation(account, { ...create, adoptionBlocked: "migrated-fqn" })
+  ).toBe(false);
+});
+
+test("a drift repair cannot count as a fresh creation", () => {
+  const account = { Type: ServiceAccount.Type, Adopt: false };
+  const repair = {
+    state: undefined,
+    drift: { expected: {}, actual: undefined, missing: true },
+  };
+  expect(freshCreation(account, repair)).toBe(false);
+});
+
+test("an earlier resource must be an unmodified creation with adoption disabled", () => {
+  const resource = { Adopt: false };
+  const existing = { state: { status: "created" } } as const;
+  expect(unchangedResource(resource, existing)).toBe(true);
+  for (const Adopt of [true, undefined]) {
+    expect(unchangedResource({ Adopt }, existing)).toBe(false);
+  }
+  expect(unchangedResource(resource, { state: { status: "updated" } })).toBe(
+    false
+  );
+  expect(
+    unchangedResource(resource, { ...existing, renamedFrom: ["Other"] })
+  ).toBe(false);
+  expect(
+    unchangedResource(resource, {
+      ...existing,
+      adoptionBlocked: "migrated-fqn",
+    })
+  ).toBe(false);
+  expect(
+    unchangedResource(resource, {
+      ...existing,
+      drift: { expected: {}, actual: {} },
+    })
   ).toBe(false);
 });
