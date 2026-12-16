@@ -108,6 +108,14 @@ export const previewQueueLogicalIds = Object.freeze(
 );
 
 /**
+ * Top-level Alchemy ID for one runtime's enqueue grant on a preview queue.
+ * @param {string} logicalId
+ * @param {"api" | "worker"} enqueuer
+ */
+export const previewQueueEnqueuerLogicalId = (logicalId, enqueuer) =>
+  `${logicalId}Enqueuer${pascal(enqueuer)}`;
+
+/**
  * The runtimes that enqueue each topic, as in the manual pilot: only the API
  * books holds, so only it schedules their cleanup; only workers plan
  * automation units; both publish payments and cache invalidations. Each must

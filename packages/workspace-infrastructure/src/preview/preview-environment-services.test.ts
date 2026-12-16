@@ -37,7 +37,9 @@ const {
 } = await action("rollout-plan.test-utils");
 const { exactApprovalRow } = await action("approval-record");
 const { sandbox: queueSandbox, now } = await action("queue.test-utils");
-const { observePreviewQueues, observeDrainQueues } =
+const { readQueueGrantState } = await action("queue-grant-state");
+const { previewStateKey } = await action("preview-state");
+const { observePreviewQueues, observeDrainQueues, observeQueueGrantTargets } =
   await action("queue-inventory");
 const { readPreviewDatabaseAccess } = await action("database-version");
 const { observePreviewServices } = await action("cloud-run-inventory");
@@ -234,12 +236,20 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
       });
       expect(databaseAccess).toBe("database-policy");
       tasks.deploy(desired);
-      const grants = await resolve(
-        Object.values(resources)
-          .filter((entry) => entry.Props.kind === "cloudtasks.queue")
-          .map((entry) => entry.Props),
-        simulated
-      );
+      const grants = [];
+      for (const [logicalId, entry] of Object.entries(resources)) {
+        if (entry.Props.kind !== "cloudtasks.queue") continue;
+        const props = await resolve(entry.Props, simulated);
+        grants.push(props);
+        tasks.putObject(previewStateKey(desired.environment_id, logicalId), {
+          resourceType: entry.Type,
+          logicalId,
+          fqn: logicalId,
+          status: "created",
+          props,
+          attr: { ...props },
+        });
+      }
       for (const queue of Object.values(scope(pr).queues)) {
         const name = `projects/${desired.resources.project}/locations/${desired.resources.region}/queues/${queue}`;
         const members = grants
@@ -248,11 +258,22 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
               grant.name === name && grant.role === "roles/cloudtasks.enqueuer"
           )
           .map((grant) => grant.member);
+        tasks.queuePolicies.get(name).etag = "AQID";
         tasks.queuePolicies.get(name).bindings = members.length
           ? [{ role: "roles/cloudtasks.enqueuer", members }]
           : [];
       }
       const options = { desired, accessToken, request: tasks.request, now };
+      const recorded = await readQueueGrantState({
+        ...options,
+        queues: await observeQueueGrantTargets(options),
+      });
+      expect(recorded).toBeDefined();
+      for (const topic of Object.keys(scope(pr).queues)) {
+        expect(Object.keys(recorded[topic]).length > 0).toBe(
+          mode === "publishing"
+        );
+      }
       const queues = await observePreviewQueues(options);
       if (mode === "draining") {
         const drained = await observeDrainQueues(options);
