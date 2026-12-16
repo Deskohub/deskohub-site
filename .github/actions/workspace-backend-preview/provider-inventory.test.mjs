@@ -2071,6 +2071,18 @@ describe("per-PR build ownership across sandbox reads", () => {
     });
   }
 
+  test("a task pending only between serving identity reads stops the update before the second read", async () => {
+    const { runs: [own], queues } = concurrentPreviews((pr, count) => {
+      if (pr !== 1) return;
+      const name = queueName(own.desired, "workspace-cache-invalidation");
+      if (count === 1) queues.tasks.set(name, { tasks: [{}] });
+      else queues.tasks.delete(name);
+    }, true);
+    const plan = await own.controller.planRollout();
+    assert.deepEqual(await own.controller.inspectUpdate(plan), { state: "refused", reason: "queue-draining" });
+    assert.equal(own.versionReads.length, 1);
+  });
+
   test("reuse and partial updates cannot be presented as first provision or a full head update", async () => {
     const { runs, plans } = concurrentPreviews();
     const [own, sibling] = runs;
