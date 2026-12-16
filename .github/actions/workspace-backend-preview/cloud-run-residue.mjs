@@ -24,18 +24,10 @@
 import {
   previewEnvironmentLabels,
   previewSandboxProject,
-  previewSandboxProjectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, fail, isObject } from "./inventory-evidence.mjs";
+import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { sandboxMetadata } from "./sandbox-metadata.mjs";
-
-const region = "europe-west1";
-// Cloud Run resource IDs: lowercase DNS labels of at most 63 characters.
-const resourceId = "[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?";
-const scope = `projects/(?:${previewSandboxProject}|${previewSandboxProjectNumber})/locations/${region}`;
-const servicePattern = new RegExp(`^${scope}/services/(${resourceId})$`);
-const revisionPattern = new RegExp(`^${scope}/services/(${resourceId})/revisions/(${resourceId})$`);
+import { regionalRunResources, sandboxRunRegion } from "./cloud-run-resources.mjs";
 
 /** Labels are absent or a map of strings; anything else is malformed. */
 const validLabels = (labels) =>
@@ -62,31 +54,6 @@ const classify = (ids, labels, desired) => {
   if (named && owned) return "owned";
   return named || claims ? "conflicting" : "unrelated";
 };
-
-/** The item's IDs, or undefined when it is not a resource of the region. */
-const idsOf = {
-  services: (name) => {
-    const match = typeof name === "string" ? servicePattern.exec(name) : null;
-    return match ? [match[1]] : undefined;
-  },
-  revisions: (name) => {
-    const match = typeof name === "string" ? revisionPattern.exec(name) : null;
-    return match ? [match[1], match[2]] : undefined;
-  },
-};
-
-// A project number and ID spell the same resource. Both label and
-// image scans must reject repeated resources even across page boundaries.
-export async function* regionalRunResources({ collection, request, accessToken, images = false }) {
-  const seen = new Set();
-  for await (const item of sandboxMetadata({ request, accessToken, collection, images })) {
-    const ids = idsOf[collection](item.name);
-    const key = ids?.join("/");
-    if (!ids || seen.has(key)) fail("run-resource-invalid");
-    seen.add(key);
-    yield { item, ids };
-  }
-}
 
 const observeCollection = async ({ collection, desired, accessToken, request }) => {
   try {
@@ -118,7 +85,7 @@ export const observeCloudRunResidue = async ({ desired, accessToken, request }) 
   if (
     !canonical ||
     canonical.resources.project !== previewSandboxProject ||
-    canonical.resources.region !== region ||
+    canonical.resources.region !== sandboxRunRegion ||
     typeof accessToken !== "string" ||
     !accessTokenPattern.test(accessToken) ||
     typeof request !== "function"

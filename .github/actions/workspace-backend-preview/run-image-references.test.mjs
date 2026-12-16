@@ -121,6 +121,14 @@ test("finds the PR's images by digest or tag in any service or revision, sidecar
   }
 });
 
+test("the same service under a project ID and number on separate pages invalidates a match", async () => {
+  const images = [`${repository}:${ownTag}`];
+  const { request } = cloudRun({
+    services: [[service("api", images)], [service("api", images, numbered)]],
+  });
+  assert.equal(await observe(request), "unknown");
+});
+
 test("doubt about the listing or an item wins over a match", async () => {
   const match = service(`${id}-api`, [`${repository}@${digest("1")}`]);
   const { name: _name, ...nameless } = match;

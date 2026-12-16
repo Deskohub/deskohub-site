@@ -22,7 +22,7 @@ import {
   previewSandboxProject,
   previewSandboxProjectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { regionalRunResources } from "./cloud-run-residue.mjs";
+import { regionalRunResources } from "./cloud-run-resources.mjs";
 import { accessTokenPattern, digestPattern, imageTagPattern, hasExactKeys, isObject } from "./inventory-evidence.mjs";
 import { registryEnvironment } from "./registry-policy.mjs";
 
