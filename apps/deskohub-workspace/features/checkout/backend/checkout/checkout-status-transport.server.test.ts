@@ -70,7 +70,8 @@ type StatusReply = {
       readonly attempt: typeof attempt;
       readonly timestamp: string;
     }>;
-    readonly publications: ReadonlyArray<
+    /** Queue messages a backend may still return; the backend publishes them. */
+    readonly publications?: ReadonlyArray<
       typeof paidFulfillment | typeof lateRecovery
     >;
   };
@@ -207,7 +208,7 @@ const respond = (
   invalidated: readonly string[] = []
 ) => {
   reply = Effect.succeed({
-    result: { analytics: [], publications: [], ...result },
+    result: { analytics: [], ...result },
     invalidated,
   });
 };
@@ -221,7 +222,7 @@ beforeEach(() => {
   sandboxStatus = Option.none();
 });
 
-test("publishes the refresh's queue messages, expires its tags and records its payment analytics", async () => {
+test("expires the refresh's tags and records its payment analytics without publishing its queue messages", async () => {
   respond(
     {
       authorized: true,
@@ -240,7 +241,7 @@ test("publishes the refresh's queue messages, expires its tags and records its p
   const exit = await load();
 
   expect(Exit.isSuccess(exit)).toBe(true);
-  expect(queue.published()).toEqual([paidFulfillment, lateRecovery]);
+  expect(queue.published()).toEqual([]);
   expect(revalidateTag.mock.calls.map(([tag]) => tag)).toEqual([
     workspaceCacheTags.reservationRecords,
     workspaceCacheTags.reservations,

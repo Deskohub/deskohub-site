@@ -5,7 +5,6 @@ import { Effect, Option, type Schema } from "effect";
 import { revalidateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
-import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -22,9 +21,8 @@ const unavailable = (cause: unknown) =>
 
 /**
  * Processes a Nexi notification on the Workspace backend when checkout runs
- * there. The queue messages
- * and analytics it recorded are published here, refused or not, and its
- * cache tags are revalidated. `None` means the backend has no handler for the
+ * there. The analytics it recorded are captured here, refused or not, and
+ * its cache tags are revalidated. `None` means the backend has no handler for the
  * order's kind and wrote nothing, or that checkout runs locally, so the
  * caller processes it locally.
  */
@@ -46,9 +44,6 @@ export const processNexiWebhookOnBackend = Effect.fnUntraced(
       Effect.mapError(unavailable)
     );
     const recorded = outcome.refused ?? outcome.mutation.result;
-    yield* replayQueuePublications(recorded.publications).pipe(
-      Effect.mapError(unavailable)
-    );
     yield* capturePaymentAnalytics(recorded.analytics);
     if (outcome.mutation) {
       for (const tag of outcome.mutation.invalidated) {

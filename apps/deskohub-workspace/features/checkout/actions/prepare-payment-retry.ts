@@ -7,7 +7,6 @@ import { paymentRelease } from "@/features/checkout/backend/checkout/reservation
 import { paymentProviderSettings } from "@/features/checkout/backend/payment/payment-provider-selection";
 import { m } from "@/features/i18n";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
-import { publishCleanupSchedules } from "@/features/reservation/actions/prepare-pay-state-transport.server";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { defineWorkspaceAction } from "@/shared/backend/workspace-action";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
@@ -59,7 +58,6 @@ const preparePaymentRetryAction = defineWorkspaceAction(
       "40 seconds"
     );
     for (const tag of invalidated) updateTag(tag);
-    yield* publishCleanupSchedules(result.cleanup);
     return result.retry;
   }, Effect.provide(ReferralReleaseGateRequest))
 );

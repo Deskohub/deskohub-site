@@ -15,7 +15,7 @@ import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/feat
 import { customerProfileSchemas } from "@deskohub/workspace-customer-api";
 import { reservationBillingSelectionSchema } from "@deskohub/workspace-domain/features/accounting/reservation-billing-selection.i18n";
 import type { PassCheckoutResults } from "@deskohub/workspace-rpc";
-import { Effect, Layer, Option, Result, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { updateTag } from "next/cache";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -44,7 +44,6 @@ import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -62,9 +61,9 @@ import { passCheckoutTerms } from "./pass-payment-terms.server";
 /**
  * Pass checkout through `WORKSPACE_PASSES_TRANSPORT`: on this deployment
  * with its own services, or through `PassesCheckout` on the Workspace
- * backend. Each step answers the same result either way. A backend call
- * leaves its cache invalidations, queue messages, payment analytics and paid
- * pass deliveries here, and this deployment replays them.
+ * backend. Each step answers the same result either way. After a backend
+ * call, this deployment invalidates caches, captures payment analytics
+ * and delivers paid passes.
  */
 
 type BeginEntryPackResult = typeof PassCheckoutResults.beginEntryPack.Type;
@@ -201,28 +200,24 @@ const refusedCaller =
     );
   };
 
-/** Replays what a backend payment step left for this deployment. */
-const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
+/** Capture analytics and deliver settled passes on this deployment. */
+const deliverPaymentEffects = Effect.fnUntraced(function* (effects: {
   readonly analytics: Parameters<typeof capturePaymentAnalytics>[0];
-  readonly publications: Parameters<typeof replayQueuePublications>[0];
   readonly fulfillments: readonly string[];
 }) {
-  // Each runs even when another fails: a queue outage must not hold back a
-  // paid pass's delivery, and the caller still sees the first failure.
-  const outcomes = yield* Effect.all(
+  // Capture is best effort. Let it finish even if delivery fails.
+  const [, delivered] = yield* Effect.all(
     [
-      replayQueuePublications(effects.publications),
       capturePaymentAnalytics(effects.analytics),
-      fulfillPassPurchases(
-        effects.fulfillments.map((id) => orderIdSchema.make(id))
-      ).pipe(Effect.provide(VercelQueuePublisher)),
+      Effect.result(
+        fulfillPassPurchases(
+          effects.fulfillments.map((id) => orderIdSchema.make(id))
+        )
+      ),
     ],
-    { concurrency: "unbounded", mode: "result" }
+    { concurrency: "unbounded" }
   );
-  const [queued, captured, delivered] = outcomes;
-  if (Result.isFailure(queued)) return yield* Effect.fail(queued.failure);
-  if (Result.isFailure(captured)) return yield* Effect.fail(captured.failure);
-  if (Result.isFailure(delivered)) return yield* Effect.fail(delivered.failure);
+  return yield* Effect.fromResult(delivered);
 });
 
 const encodeBuyerProfile = (
@@ -385,7 +380,7 @@ export const payPassCheckoutWithTransport = Effect.fnUntraced(function* (
     checkoutSubmitDeadline
   ).pipe(
     Effect.map(updateInvalidated),
-    Effect.tap(replayPaymentEffects),
+    Effect.tap(deliverPaymentEffects),
     Effect.map(({ checkout }) => checkout),
     refusedCaller("unavailable")
   );
@@ -419,14 +414,14 @@ export const loadPassPurchaseStatusRemotely = Effect.fnUntraced(function* (
     "protected-reservation"
   );
   const first = yield* refresh;
-  yield* replayPaymentEffects(first.result);
+  yield* deliverPaymentEffects(first.result);
   if (first.result.fulfillments.length === 0) {
     return { status: first.result.status, invalidated: first.invalidated };
   }
   // The refresh settled a payment that this deployment just delivered, so
   // the status page reads the delivered purchase.
   const delivered = yield* refresh;
-  yield* replayPaymentEffects(delivered.result);
+  yield* deliverPaymentEffects(delivered.result);
   return {
     status: delivered.result.status,
     invalidated: [...first.invalidated, ...delivered.invalidated],

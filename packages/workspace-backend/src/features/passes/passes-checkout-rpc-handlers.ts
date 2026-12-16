@@ -215,7 +215,6 @@ const passCheckoutRuntime = (
  */
 const websiteEffects = (effects: PassPaymentEffects) => ({
   analytics: effects.analytics,
-  publications: [],
   fulfillments: effects.fulfillments,
 });
 

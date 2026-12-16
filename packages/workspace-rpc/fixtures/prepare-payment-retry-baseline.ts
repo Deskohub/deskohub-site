@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect-rpc-baseline";
 import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 import type { readBaseline } from "./baseline-reader";
+import { cleanup } from "./checkout-replay-baseline";
 
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 const schemas = {
@@ -33,12 +34,7 @@ const schemas = {
           ]),
         }),
       ]),
-      cleanup: Schema.Array(
-        Schema.Struct({
-          orderId: Schema.NonEmptyString,
-          reservationHoldExpiresAt: Schema.NonEmptyString,
-        })
-      ),
+      cleanup,
     }),
     invalidated: Schema.Array(Schema.String),
   }),

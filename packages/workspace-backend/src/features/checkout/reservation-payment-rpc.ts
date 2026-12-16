@@ -142,7 +142,6 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
           checkout: { ...result, freshSummary, changedKeys },
           analytics,
           forgetReferral: false,
-          publications: [],
         };
       }
       return {
@@ -150,7 +149,6 @@ export const submitReservationRpc = Effect.fnUntraced(function* (
         analytics,
         forgetReferral:
           input.referralCode !== undefined && referral.value === undefined,
-        publications: [],
       };
     }).pipe(
       Effect.provide(remembered.pipe(Layer.provideMerge(checkout))),
@@ -168,7 +166,7 @@ export const continueReservationPaymentRpc = Effect.fnUntraced(function* (
   const publications: QueuePublication[] = [];
   const reservationId = workspaceReservationIdSchema.make(input.orderId);
   const respond = <Checkout>(checkout: Checkout) =>
-    Effect.succeed({ checkout, analytics, publications: [] });
+    Effect.succeed({ checkout, analytics });
   return yield* collectCacheInvalidation(
     Effect.gen(function* () {
       const mode = yield* checkoutPaymentMode(input.provider);

@@ -42,22 +42,25 @@ const orderPaymentHandlers = Layer.effect(
   })
 );
 
-const handlerDependencies = Layer.mergeAll(
-  WorkspaceReservationRepository.Default,
+const passDelivery = Layer.mergeAll(
   WorkspaceEmailLayer,
   WorkspaceDotyposLayer,
-  GoogleCalendarWorkspaceLimitationsService.Live,
   WorkspaceDatabaseAdvisoryLock.Default,
   CustomerAccountSections.Live,
   AccountingStorage.Live,
   InvoiceEmailDeliveryService.Live,
-  InvoiceEmailDeliveryRepository.Live,
+  InvoiceEmailDeliveryRepository.Live
+).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
+
+const handlerDependencies = Layer.mergeAll(
+  WorkspaceReservationRepository.Default,
+  GoogleCalendarWorkspaceLimitationsService.Live,
   livePaymentLifecycleRepository,
   ReservationFulfillment.Live,
   PaidFulfillmentQueueService.Default,
   LatePaymentRecoveryRepository.Default,
   LatePaymentRecoveryQueueService.Default
-).pipe(Layer.provideMerge(WorkspaceDatabase.Default));
+).pipe(Layer.provideMerge(passDelivery));
 
 export const liveOrderPaymentHandlers = orderPaymentHandlers.pipe(
   Layer.provide(handlerDependencies)
@@ -83,4 +86,4 @@ export const fulfillPassPurchases = (orderIds: readonly OrderId[]) =>
         ),
       { discard: true }
     )
-  ).pipe(Effect.provide(handlerDependencies));
+  ).pipe(Effect.provide(passDelivery));

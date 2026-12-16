@@ -58,7 +58,6 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
     return yield* new MockPaymentWebhookRefused({
       failure: "inactive_provider",
       analytics: [],
-      publications: [],
     });
   }
   const analytics: (typeof WebhookPaymentAnalytics.Type)[] = [];
@@ -87,7 +86,6 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
       return {
         result,
         analytics,
-        publications: [],
       };
     }).pipe(
       Effect.provide(webhook),
@@ -114,12 +112,10 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
           return yield* new MockPaymentWebhookRefused({
             ...identity,
             analytics,
-            publications: [],
           });
         })
       ),
-      // Messages of a processed webhook that cannot be published refuse it,
-      // as the website's replay failing did, so the provider retries.
+      // Refuse the webhook if publication fails so the provider retries.
       Effect.tap(() =>
         publishQueuePublications(publications).pipe(
           Effect.mapError(
@@ -127,7 +123,6 @@ export const processMockPaymentWebhookRpc = Effect.fnUntraced(function* (
               new MockPaymentWebhookRefused({
                 failure: "transition_failed",
                 analytics,
-                publications: [],
               })
           )
         )

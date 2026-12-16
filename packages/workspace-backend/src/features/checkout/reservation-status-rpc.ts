@@ -190,7 +190,6 @@ export const makeRefreshReservationStatusRpc = <E, R>(
               status: "not_found",
             }),
             analytics: [],
-            publications: [],
           };
         }
         const statuses = yield* ReservationCheckoutStatus;
@@ -208,7 +207,6 @@ export const makeRefreshReservationStatusRpc = <E, R>(
           authorized,
           status: yield* encodeStatus(status),
           analytics,
-          publications: [],
         };
       }).pipe(
         Effect.provide(services(input, analytics, publications)),

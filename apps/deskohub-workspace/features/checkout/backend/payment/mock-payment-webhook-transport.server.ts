@@ -5,7 +5,6 @@ import { Effect, Option, type Schema } from "effect";
 import { revalidateTag } from "next/cache";
 import { capturePaymentAnalytics } from "@/features/checkout/backend/analytics/captured-payment-analytics.server";
 import { checkoutSubmitDeadline } from "@/features/checkout/backend/checkout/checkout-submit-deadline";
-import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
   RequestCaller,
@@ -21,7 +20,7 @@ const unavailable = (cause: unknown) =>
     cause,
   });
 
-/** Publishes the backend's queue and analytics effects for RPC checkout. */
+/** Captures the backend's analytics effects for RPC checkout. */
 export const processMockPaymentWebhookOnBackend = Effect.fnUntraced(
   function* (notification: Schema.Json) {
     const { transport, preview } = yield* checkoutBackend;
@@ -40,9 +39,6 @@ export const processMockPaymentWebhookOnBackend = Effect.fnUntraced(
       Effect.mapError(unavailable)
     );
     const recorded = outcome.refused ?? outcome.mutation.result;
-    yield* replayQueuePublications(recorded.publications).pipe(
-      Effect.mapError(unavailable)
-    );
     yield* capturePaymentAnalytics(recorded.analytics);
     if (outcome.mutation) {
       for (const tag of outcome.mutation.invalidated) {

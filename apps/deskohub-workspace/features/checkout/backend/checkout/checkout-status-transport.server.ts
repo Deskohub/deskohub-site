@@ -7,7 +7,6 @@ import { checkoutPaymentProviderMode } from "@/features/checkout/backend/payment
 import { SeatingMapReleaseGate } from "@/features/reservation/backend/seating-map-release-gate";
 import { ReviewSandbox } from "@/features/review-accounts";
 import { expireCacheTag } from "@/shared/backend/cache-invalidation";
-import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { withWorkspaceRequestContext } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
 import {
@@ -22,9 +21,8 @@ type Preview = Effect.Success<typeof checkoutBackend>["preview"];
 /**
  * The status page's order status read through `Checkout.refreshReservationStatus`.
  * The backend authorizes the caller and refreshes the order; Vercel then
- * publishes the queue messages the refresh produced, expires the cache tags
- * it invalidated, records its payment analytics, and adds the reservation
- * links. A review account's sandbox order, which the backend has no row for,
+ * expires the cache tags it invalidated, records its payment analytics, and
+ * adds the reservation links. A review account's sandbox order, which the backend has no row for,
  * is read here.
  */
 export const loadCheckoutStatusRemotely = Effect.fn(
@@ -56,7 +54,6 @@ export const loadCheckoutStatusRemotely = Effect.fn(
       }),
     "protected-reservation"
   );
-  yield* replayQueuePublications(result.publications);
   yield* Effect.forEach(invalidated, expireCacheTag, { discard: true });
   yield* capturePaymentAnalytics(result.analytics).pipe(
     withWorkspaceRequestContext(requestHeaders)

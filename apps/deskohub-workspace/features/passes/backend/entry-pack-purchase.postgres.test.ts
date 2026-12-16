@@ -1510,7 +1510,7 @@ describe.skipIf(!process.env.WORKSPACE_TEST_DATABASE_URL)(
         )
       );
       expect(result.result.result).toMatchObject({ status: "accepted" });
-      expect(result.result.publications).toEqual([]);
+      expect(result.result).not.toHaveProperty("publications");
       const { rows } = await db.pool.query(
         "select payment_state, fulfillment_state from orders where id = $1",
         [orderId]

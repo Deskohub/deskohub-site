@@ -16,7 +16,6 @@ const processMockPaymentWebhook = mock(() =>
     new MockPaymentWebhookRefused({
       failure: "unsupported_order_kind",
       analytics: [],
-      publications: [],
     })
   )
 );

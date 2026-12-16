@@ -9,9 +9,20 @@ import {
   CallerUnauthenticated,
   workspaceCacheTags,
 } from "@deskohub/workspace-rpc";
-import { ConfigProvider, Effect } from "effect";
+import { ConfigProvider, Effect, Layer, Option } from "effect";
 import { orderIdSchema } from "@/features/order";
+import { QueuePublisher } from "@/shared/backend/queue/queue-publisher";
 import { CurrentWorkspaceRequestHeaders } from "@/shared/backend/workspace-request-context";
+
+const analytics = await import("@/features/checkout/backend/analytics");
+const captureAnalytics = mock(() => Effect.die("Analytics unavailable"));
+mock.module("@/features/checkout/backend/analytics", () => ({
+  CheckoutAnalytics: class extends analytics.CheckoutAnalytics {
+    static override Live = Layer.mock(analytics.CheckoutAnalytics)({
+      paymentCompleted: captureAnalytics,
+    });
+  },
+}));
 
 const rpcModule = await import("@/shared/rpc/workspace-rpc-client.server");
 type RpcClient = Effect.Success<
@@ -28,7 +39,7 @@ type CheckoutClient = Pick<
 
 const orderId = orderIdSchema.make("72823c14-d2de-4a19-94ec-8b70ad590242");
 const paidOrderId = orderIdSchema.make("1f0c5d0e-3f0b-4c39-9a51-0b8a8a4b7e10");
-const noEffects = { analytics: [], publications: [], fulfillments: [] };
+const noEffects = { analytics: [], fulfillments: [] };
 
 const beginEntryPack = mock<CheckoutClient["beginEntryPackCheckout"]>(() =>
   Effect.die("not stubbed")
@@ -100,25 +111,16 @@ mock.module("@/features/referrals/remembered-referral.service", () => ({
   },
 }));
 
-const queueOutage = new Error("queue unavailable");
-const replayQueue = mock((_publications: readonly unknown[]) =>
-  Effect.succeed(undefined)
-);
-mock.module("@/shared/backend/queue/replay-queue-publications", () => ({
-  replayQueuePublications: replayQueue,
-}));
-const captureAnalytics = mock((_events: readonly unknown[]) =>
-  Effect.succeed(undefined)
-);
-mock.module(
-  "@/features/checkout/backend/analytics/captured-payment-analytics.server",
-  () => ({ capturePaymentAnalytics: captureAnalytics })
-);
 const handlersModule = await import(
   "@/features/checkout/backend/payment/order-payment-handlers.service"
 );
 const fulfill = mock((_orderIds: readonly string[]) =>
-  Effect.succeed(undefined)
+  Effect.gen(function* () {
+    // A settled pass needs delivery, without another queue publisher.
+    expect(Option.isNone(yield* Effect.serviceOption(QueuePublisher))).toBe(
+      true
+    );
+  })
 );
 mock.module(
   "@/features/checkout/backend/payment/order-payment-handlers.service",
@@ -195,7 +197,7 @@ const refuseEveryStep = (
 };
 
 beforeEach(() => {
-  for (const spy of [replayQueue, captureAnalytics, fulfill, refresh]) {
+  for (const spy of [captureAnalytics, fulfill, refresh]) {
     spy.mockClear();
   }
 });
@@ -233,20 +235,32 @@ test("answers a review account as this deployment's purchase does", async () => 
   });
 });
 
-test("delivers paid passes when the queue replay fails", async () => {
+test("delivers paid passes when analytics capture fails", async () => {
   pay.mockImplementationOnce(() =>
     Effect.succeed({
       result: {
-        checkout: { status: "purchase_error", reason: "unavailable" },
-        ...noEffects,
+        checkout: { status: "paid", statusUrl: "/passes/status" },
+        analytics: [
+          {
+            kind: "completed",
+            attempt: {
+              id: "019edbd2-82f7-7cc0-8536-f2b3874d62d5",
+              workspaceReservationId: null,
+              provider: "mock",
+              amount: { value: 3900, exponent: 2, currency: "CZK" },
+            },
+            timestamp: "2026-04-04T06:00:00Z",
+          },
+        ],
         fulfillments: [paidOrderId],
       },
       invalidated: [],
     })
   );
-  replayQueue.mockImplementationOnce(() => Effect.fail(queueOutage));
-  const outcome = await run(Effect.flip(steps.pay()));
-  expect(outcome).toBe(queueOutage);
+  expect(await run(steps.pay())).toEqual({
+    status: "paid",
+    statusUrl: "/passes/status",
+  });
   expect(captureAnalytics).toHaveBeenCalledTimes(1);
   expect(fulfill).toHaveBeenCalledWith([paidOrderId]);
 });

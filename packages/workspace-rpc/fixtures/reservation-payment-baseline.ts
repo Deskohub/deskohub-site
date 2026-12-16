@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, Option, Schema } from "effect-rpc-baseline";
 import { RpcMessage, RpcSerialization } from "effect-rpc-baseline/rpc";
 import type { readBaseline } from "./baseline-reader";
+import { publications } from "./checkout-replay-baseline";
 
 const InvalidCaller = Schema.TaggedStruct("InvalidCallerHeaders", {});
 const paymentMethod = Schema.Literals(["card", "qr"]);
@@ -77,19 +78,6 @@ const PaymentAnalytics = Schema.Union([
  * A queue message the backend produced during the call. The caller
  * publishes it to the live queue topic with the same idempotency key.
  */
-const CheckoutQueuePublication = Schema.Struct({
-  topic: Schema.Literals([
-    "workspace-paid-fulfillment",
-    "workspace-fio-account-poll",
-    "workspace-late-payment-recovery",
-  ]),
-  message: Schema.JsonObject,
-  options: Schema.Struct({
-    idempotencyKey: Schema.NonEmptyString,
-    delaySeconds: Schema.optionalKey(Schema.Number),
-    retentionSeconds: Schema.optionalKey(Schema.Number),
-  }),
-});
 
 const ContinueReservationPaymentResult = Schema.Union([
   Schema.Struct({
@@ -161,7 +149,7 @@ const submit = {
       checkout: SubmitReservationResult,
       analytics: Schema.Array(PaymentAnalytics),
       forgetReferral: Schema.Boolean,
-      publications: Schema.Array(CheckoutQueuePublication),
+      publications,
     }),
     invalidated: Schema.Array(Schema.String),
   }),
@@ -173,7 +161,7 @@ const continuation = {
     result: Schema.Struct({
       checkout: ContinueReservationPaymentResult,
       analytics: Schema.Array(PaymentAnalytics),
-      publications: Schema.Array(CheckoutQueuePublication),
+      publications,
     }),
     invalidated: Schema.Array(Schema.String),
   }),

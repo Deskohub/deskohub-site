@@ -1,17 +1,13 @@
-import { enqueueReservationHoldCleanup } from "@deskohub/workspace-backend/features/reservation/backend/reservation-holds.service";
 import { catchRecoverableCause } from "@deskohub/workspace-backend/shared/recoverable-cause";
 import { payStateSubmissionSchema } from "@deskohub/workspace-domain/features/checkout/pay-state-submission";
 import { preparePayStateAnalyticsSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-analytics";
 import { preparePayStateResponseSchema } from "@deskohub/workspace-domain/features/checkout/prepare-pay-state-result";
-import { reservationHoldCleanupScheduleSchema } from "@deskohub/workspace-domain/features/checkout/reservation-hold-cleanup-schedule";
 import { CheckoutAnalytics } from "@/features/checkout/backend/analytics";
-import { ReservationHoldCleanupScheduleService } from "@/features/checkout/backend/holds/reservation-hold-cleanup-queue.service";
 import { cookieAnalyticsChoiceOf } from "@/features/legal/backend/analytics-consent-mirror";
-import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { WorkspaceActionDeadlineAt } from "@/shared/backend/workspace-action";
 import "server-only";
 
-import { Clock, Duration, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Duration, Effect, Option, Schema } from "effect";
 import { updateTag } from "next/cache";
 import { checkoutDiscountRelease } from "@/features/checkout/backend/checkout/checkout-discount-transport.server";
 import { m } from "@/features/i18n";
@@ -130,24 +126,13 @@ export const preparePayStateRemotely = Effect.fnUntraced(function* (
   );
   for (const tag of invalidated) updateTag(tag);
 
-  const { cleanup, analytics, forgetReferral } = wireResult;
+  const { analytics, forgetReferral } = wireResult;
   const deliveryMillis = Math.min(
     2_000,
     responseDeadline - (yield* Clock.currentTimeMillis)
   );
-  if (
-    deliveryMillis > 0 &&
-    (cleanup !== undefined || analytics !== undefined)
-  ) {
-    yield* Effect.all(
-      [
-        cleanup === undefined ? Effect.void : publishCleanupSchedules(cleanup),
-        analytics === undefined
-          ? Effect.void
-          : captureBookingAnalytics(analytics),
-      ],
-      { concurrency: "unbounded", discard: true }
-    ).pipe(
+  if (deliveryMillis > 0 && analytics !== undefined) {
+    yield* captureBookingAnalytics(analytics).pipe(
       Effect.timeoutOrElse({
         duration: Duration.millis(deliveryMillis),
         orElse: () =>
@@ -205,28 +190,6 @@ const captureBookingAnalytics = Effect.fnUntraced(
       Effect.provide(CheckoutAnalytics.Live),
       catchRecoverableCause(() =>
         Effect.logWarning("Reservation preparation analytics were not captured")
-      )
-    )
-);
-
-export const publishCleanupSchedules = Effect.fnUntraced(
-  function* (wireSchedules: typeof Schema.Json.Type) {
-    const schedules = yield* Schema.decodeUnknownEffect(
-      Schema.Array(reservationHoldCleanupScheduleSchema)
-    )(wireSchedules);
-    for (const schedule of schedules) {
-      yield* enqueueReservationHoldCleanup(schedule);
-    }
-  },
-  (effect) =>
-    effect.pipe(
-      Effect.provide(
-        ReservationHoldCleanupScheduleService.Default.pipe(
-          Layer.provide(VercelQueuePublisher)
-        )
-      ),
-      catchRecoverableCause(() =>
-        Effect.logWarning("Reservation hold cleanup could not be scheduled")
       )
     )
 );

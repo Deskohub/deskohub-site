@@ -27,7 +27,7 @@ let cleanup = false;
 let forgetReferral = false;
 let analytics = false;
 let replyDelay = 0;
-let publishStarted: Deferred.Deferred<void> | undefined;
+const publish = mock(() => Effect.succeed("published" as const));
 
 mock.module("server-only", () => ({}));
 const cache = await import("next/cache");
@@ -40,12 +40,7 @@ mock.module("next/headers", () => ({
 }));
 mock.module("@/shared/backend/queue/vercel-queue-publisher", () => ({
   VercelQueuePublisher: Layer.succeed(QueuePublisher, {
-    publish: () =>
-      publishStarted
-        ? Deferred.succeed(publishStarted, undefined).pipe(
-            Effect.andThen(Effect.never)
-          )
-        : Effect.succeed("published"),
+    publish,
   }),
 }));
 mock.module(
@@ -173,7 +168,7 @@ beforeEach(() => {
   forgetReferral = false;
   analytics = false;
   replyDelay = 0;
-  publishStarted = undefined;
+  publish.mockClear();
 });
 
 test("omits explicit undefined fields at both levels of the RPC submission", async () => {
@@ -229,19 +224,13 @@ test("normalizes the forwarded code and reports settlement to the browser", asyn
   expect(setCookie).not.toHaveBeenCalled();
 });
 
-test("returns the committed hold after the cleanup publisher reaches its limit", async () => {
+// The backend schedules the hold's cleanup itself; a schedule it still
+// returns is not published again here.
+test("leaves hold cleanup a backend still returns unscheduled", async () => {
   cleanup = true;
-  await Effect.runPromise(
-    Effect.gen(function* () {
-      const started = yield* Deferred.make<void>();
-      publishStarted = started;
-      const booking = yield* Effect.forkChild(book());
-      yield* Deferred.await(started);
-      yield* TestClock.adjust("2 seconds");
-      const ready = yield* Fiber.join(booking);
-      expect(ready.status).toBe("ready");
-    }).pipe(Effect.provide(TestClock.layer()))
-  );
+  const result = await Effect.runPromise(book());
+  expect(result.status).toBe("ready");
+  expect(publish).not.toHaveBeenCalled();
 });
 
 test("keeps a late successful RPC reply when the analytics lookup stalls", async () => {

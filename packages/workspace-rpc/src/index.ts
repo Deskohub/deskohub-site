@@ -252,7 +252,6 @@ export {
   CapabilityExchangeRejected,
 } from "./capabilities";
 export {
-  CheckoutQueuePublication,
   CheckoutRpcs,
   CheckoutStatusUnavailable,
   ContinueReservationPaymentRequest,

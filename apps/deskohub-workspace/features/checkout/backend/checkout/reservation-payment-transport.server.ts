@@ -22,7 +22,6 @@ import { checkoutSubmissionError } from "@/features/reservation/actions/submit-w
 import { OvernightStayReleaseGate } from "@/features/reservation/backend/overnight-stay-release-gate";
 import { WorkspaceTableUnavailableError } from "@/features/reservation/backend/workspace-availability.service";
 import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-release-gate";
-import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { getRequestCookies } from "@/shared/backend/utils/request-cookies";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import type { checkoutBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -83,7 +82,6 @@ export const submitReservationRemotely = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   );
-  yield* replayQueuePublications(result.publications);
   for (const tag of invalidated) updateTag(tag);
   yield* capturePaymentAnalytics(result.analytics);
   const checkout = result.checkout;
@@ -145,7 +143,6 @@ export const continueReservationPaymentRemotely = Effect.fnUntraced(function* (
     "protected-reservation",
     checkoutSubmitDeadline
   );
-  yield* replayQueuePublications(result.publications);
   for (const tag of invalidated) updateTag(tag);
   yield* capturePaymentAnalytics(result.analytics);
   return result.checkout;

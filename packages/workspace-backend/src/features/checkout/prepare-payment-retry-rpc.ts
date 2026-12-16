@@ -165,7 +165,7 @@ export const preparePaymentRetryRpc = Effect.fnUntraced(function* (
           not_retryable: () => ({ state: "refused" as const }),
         })
       );
-      return { retry, cleanup: [] };
+      return { retry };
     }).pipe(
       Effect.provide(
         paymentRetryServices({
