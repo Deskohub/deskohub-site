@@ -997,7 +997,7 @@ test("grant removal plans pin only remaining direct grants for the approved open
   const key = previewQueueStateKey(a.desired.environment_id, topic);
   removeEnqueuers(suite.world, a, previewQueueTopics.slice(0, -1));
   removeEnqueuers(suite.world, b);
-  const grant = recordGrants(suite.world, a, [topic])[topic].api;
+  const grant = recordGrants(suite.world, a, [topic])[topic];
   suite.world.queuePolicies.get(queue).etag = "AQID";
   let scanned = false;
   suite.world.duringScan = () => { scanned = true; };
@@ -1010,7 +1010,8 @@ test("grant removal plans pin only remaining direct grants for the approved open
     approval_generation: "444", build_generation: "123",
     remove: [{ topic, queue: a.desired.resources.queues[topic], policy_etag: "AQID",
       state_generation: suite.world.objects.get(key).generation,
-      grant_generations: { api: suite.world.objects.get(grant).generation } }],
+      grant_generations: { api: suite.world.objects.get(grant.api).generation,
+        worker: suite.world.objects.get(grant.worker).generation } }],
   });
   assert.equal(second.state, "planned");
   assert.equal(second.environment_id, b.desired.environment_id);
