@@ -155,6 +155,20 @@ describe("ScrollScreen", () => {
     });
   });
 
+  test("a fixed masthead stays outside the scrolling content and owns the top inset", () => {
+    const tree = elementTree(ScrollScreen, {
+      masthead: createElement("Masthead"),
+      fixedMasthead: true,
+      overlap: false,
+      children: createElement("Content"),
+    });
+    const scroll = find(tree, "ScrollView");
+    expect(find(tree, "Masthead")).toBeDefined();
+    expect(find(scroll, "Masthead")).toBeUndefined();
+    expect(find(scroll, "Content")).toBeDefined();
+    expect(scroll?.props.contentInsetAdjustmentBehavior).toBe("never");
+  });
+
   test("without the overlap, content starts a step below the masthead's band", () => {
     const tree = elementTree(ScrollScreen, {
       masthead: createElement("Masthead"),
