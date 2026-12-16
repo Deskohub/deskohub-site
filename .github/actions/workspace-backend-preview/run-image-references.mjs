@@ -20,21 +20,11 @@
 // Images of other repositories, a sibling PR's included, are ignored even
 // when they share a digest. No name, image or provider message leaves this
 // module.
-import { previewImageRegistry } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewImageScope } from "./registry-policy.mjs";
 import { regionalRunResources } from "./cloud-run-resources.mjs";
 import { accessTokenPattern, digestPattern, imageTagPattern, hasExactKeys, isObject } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
 
 const unknownReference = Symbol("unknown");
-
-/**
- * The PR's registry when `desired` is canonical, or undefined. A canonical
- * `desired` already names that registry's image as its repository.
- */
-const registryOf = (desired) => {
-  const canonical = canonicalDesired(desired);
-  return canonical && { ...previewImageRegistry(canonical.environment_id), environmentId: canonical.environment_id };
-};
 
 /**
  * How one container image relates to the PR's repository: the `{ digest }`
@@ -138,13 +128,13 @@ const observeCollection = async ({ collection, accessToken, request, registry, o
 export const observeRunImageReferences = async (input) => {
   try {
     const { desired, accessToken, request, tags } = input ?? {};
-    const registry = registryOf(desired);
-    if (!registry) return "unknown";
+    const scope = previewImageScope(desired);
+    if (!scope) return "unknown";
     if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return "unknown";
     if (typeof request !== "function") return "unknown";
-    const owned = readTags(tags, registry.environmentId);
+    const owned = readTags(tags, scope.environmentId);
     if (!owned) return "unknown";
-    const read = { accessToken, request, registry, owned };
+    const read = { accessToken, request, registry: scope.registry, owned };
     const states = await Promise.all([
       observeCollection({ ...read, collection: "services" }),
       observeCollection({ ...read, collection: "revisions" }),

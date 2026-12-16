@@ -4,7 +4,6 @@ import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run
 import {
   observePreviewImageRepository,
   previewImageRepositoryCreation,
-  verifyPreviewRegistry,
 } from "./registry-policy.mjs";
 
 // A synthetic Artifact Registry API. Every value is a stub; nothing here
@@ -12,7 +11,7 @@ import {
 const accessToken = "stub-access-token";
 const repositoryId = 1015951989;
 const name =
-  "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-preview-environments";
+  "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/wp-a272a6-42-images";
 const url = `https://artifactregistry.googleapis.com/v1/${name}`;
 const sha = (char) => char.repeat(40);
 const desiredFor = (prNumber = 42, headSha = sha("a")) =>
@@ -27,9 +26,9 @@ const policy = (overrides = {}) => ({
   name,
   format: "DOCKER",
   mode: "STANDARD_REPOSITORY",
-  registryUri: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments",
+  registryUri: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/wp-a272a6-42-images",
   dockerConfig: { immutableTags: true },
-  labels: { owner: "workspace" },
+  labels: desiredFor().resources.labels,
   createTime: "2026-12-01T00:00:00Z",
   updateTime: "2026-12-01T00:00:00Z",
   sizeBytes: "1024",
@@ -55,8 +54,10 @@ const api = (respond = () => json(200, policy())) => {
   return { request, calls };
 };
 
+const repositoryIsPresent = async (input) => (await observePreviewImageRepository(input)).state === "present";
+
 const verify = (request, desired = desiredFor(), token = accessToken) =>
-  verifyPreviewRegistry({ desired, accessToken: token, request });
+  repositoryIsPresent({ desired, accessToken: token, request });
 
 const assertOneSafeRead = (calls) => {
   assert.equal(calls.length, 1);
@@ -69,7 +70,7 @@ const assertOneSafeRead = (calls) => {
   assert.equal(init.body, undefined);
 };
 
-describe("verifyPreviewRegistry", () => {
+describe("repositoryIsPresent", () => {
   test("accepts the exact standard Docker repository with immutable tags", async () => {
     const { request, calls } = api();
     assert.equal(await verify(request), true);
@@ -97,9 +98,9 @@ describe("verifyPreviewRegistry", () => {
 
   test("refuses another project, location, repository or the pilot repository", async () => {
     for (const other of [
-      "projects/deskohub-workspace-production/locations/europe-west1/repositories/workspace-preview-environments",
-      "projects/759037106024/locations/europe-west1/repositories/workspace-preview-environments",
-      "projects/deskohub-workspace-sandbox/locations/us-central1/repositories/workspace-preview-environments",
+      "projects/deskohub-workspace-production/locations/europe-west1/repositories/wp-a272a6-42-images",
+      "projects/759037106024/locations/europe-west1/repositories/wp-a272a6-42-images",
+      "projects/deskohub-workspace-sandbox/locations/us-central1/repositories/wp-a272a6-42-images",
       "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-backend-preview",
       `${name}/`,
       `${name}-other`,
@@ -192,48 +193,65 @@ describe("verifyPreviewRegistry", () => {
     crossed.resources.pr_number = "43";
     for (const desired of [undefined, null, {}, "desired", tampered, crossed]) {
       const { request, calls } = api();
-      assert.equal(await verifyPreviewRegistry({ desired, accessToken, request }), false);
+      assert.equal(await repositoryIsPresent({ desired, accessToken, request }), false);
       assert.equal(calls.length, 0);
     }
     for (const token of [undefined, "", 42, "bad token", "a\nb", "x".repeat(4097)]) {
       const { request, calls } = api();
-      assert.equal(await verifyPreviewRegistry({ desired: valid, accessToken: token, request }), false);
+      assert.equal(await repositoryIsPresent({ desired: valid, accessToken: token, request }), false);
       assert.equal(calls.length, 0);
     }
     for (const request of [undefined, null, "fetch", {}]) {
-      assert.equal(await verifyPreviewRegistry({ desired: valid, accessToken, request }), false);
+      assert.equal(await repositoryIsPresent({ desired: valid, accessToken, request }), false);
     }
     for (const input of [undefined, null, 42]) {
-      assert.equal(await verifyPreviewRegistry(input), false);
+      assert.equal(await repositoryIsPresent(input), false);
     }
     const hostile = {
       get desired() {
         throw new Error(accessToken);
       },
     };
-    assert.equal(await verifyPreviewRegistry(hostile), false);
+    assert.equal(await repositoryIsPresent(hostile), false);
   });
 
-  test("answers concurrent PRs independently from the one shared repository", async () => {
-    const { request, calls } = api();
-    const results = await Promise.all([
-      verify(request, desiredFor(42, sha("a"))),
-      verify(request, desiredFor(43, sha("b"))),
-      verify(request, desiredFor(42, sha("c"))),
-    ]);
-    assert.deepEqual(results, [true, true, true]);
-    assert.equal(calls.length, 3);
-    for (const call of calls) assert.equal(call.url, url);
+  test("same-head siblings require separate policies and an update keeps only its own", async () => {
+    const sibling = desiredFor(420);
+    const targets = [];
+    const otherUrl = url.replace("42-images", "420-images");
+    const siblingPolicy = policy({
+      name: name.replace("42-images", "420-images"),
+      registryUri: sibling.resources.image_repository.replace("/backend", ""),
+      labels: sibling.resources.labels,
+    });
+    const read = async (target) => {
+      targets.push(target);
+      return json(200, target === url ? policy() : siblingPolicy);
+    };
+    assert.deepEqual(await Promise.all([
+      verify(read, desiredFor(42)),
+      verify(read, sibling),
+      verify(read, desiredFor(42, sha("b"))),
+    ]), [true, true, true]);
+    assert.deepEqual(targets, [url, otherUrl, url]);
+    assert.equal(await verify(() => json(200, siblingPolicy)), false);
+    assert.equal(await verify(() => json(200, policy()), sibling), false);
+    assert.equal(await verify(() => json(200, policy({ labels: sibling.resources.labels }))), false);
+  });
 
-    let reads = 0;
-    const flipping = api(() =>
-      json(200, policy({ dockerConfig: { immutableTags: reads++ === 0 } }))
-    );
-    const [first, second] = await Promise.all([
-      verify(flipping.request, desiredFor(42)),
-      verify(flipping.request, desiredFor(43)),
-    ]);
-    assert.deepEqual([first, second], [true, false]);
+  test("requires all owner labels, a stable creation time, and no competing lifecycle", async () => {
+    for (const overrides of [
+      { labels: undefined }, { labels: {} }, { labels: { ...policy().labels, extra: "foreign" } },
+      { createTime: undefined }, { createTime: "2026-02-31T12:00:00Z" },
+      { cleanupPolicies: { changes: {} } }, { cleanupPolicies: null }, { cleanupPolicyDryRun: true },
+      { kmsKeyName: "foreign" }, { name: name.replace("wp-a272a6-42-images", "workspace-preview-environments") },
+    ]) {
+      assert.equal(await verify(() => json(200, policy(overrides))), false);
+    }
+    const identity = await observePreviewImageRepository({
+      desired: desiredFor(), accessToken, request: () => json(200, policy({ cleanupPolicies: {} })),
+    });
+    assert.deepEqual(identity, { state: "present", value: { created: policy().createTime } });
   });
 
   test("resolves strictly to a boolean", async () => {
@@ -245,7 +263,8 @@ describe("verifyPreviewRegistry", () => {
 });
 
 describe("observePreviewImageRepository", () => {
-  const observe = (request, token = accessToken) => observePreviewImageRepository({ accessToken: token, request });
+  const observe = async (request, token = accessToken) =>
+    (await observePreviewImageRepository({ desired: desiredFor(), accessToken: token, request })).state;
 
   test("reports the exact immutable repository as present after one safe read", async () => {
     const { request, calls } = api();
@@ -318,15 +337,15 @@ describe("observePreviewImageRepository", () => {
   test("never reads without explicit valid input and an injected transport", async () => {
     for (const token of [undefined, "", 42, "bad token", "a\nb", "x".repeat(4097)]) {
       const { request, calls } = api();
-      assert.equal(await observePreviewImageRepository({ accessToken: token, request }), "unknown");
+      assert.equal((await observePreviewImageRepository({ desired: desiredFor(), accessToken: token, request })).state, "unknown");
       assert.equal(calls.length, 0);
     }
     for (const request of [undefined, null, "fetch", {}]) {
-      assert.equal(await observePreviewImageRepository({ accessToken, request }), "unknown");
+      assert.equal((await observePreviewImageRepository({ desired: desiredFor(), accessToken, request })).state, "unknown");
     }
     const { request, calls } = api();
     for (const input of [undefined, null, 42, [], {}, { accessToken }, { request }, { accessToken, request, extra: 1 }]) {
-      assert.equal(await observePreviewImageRepository(input), "unknown");
+      assert.equal((await observePreviewImageRepository(input)).state, "unknown");
     }
     assert.equal(calls.length, 0);
     const hostile = {
@@ -335,30 +354,40 @@ describe("observePreviewImageRepository", () => {
         throw new Error(accessToken);
       },
     };
-    assert.equal(await observePreviewImageRepository(hostile), "unknown");
+    assert.equal((await observePreviewImageRepository(hostile)).state, "unknown");
     assert.equal(calls.length, 0);
   });
 });
 
 describe("previewImageRepositoryCreation", () => {
+  test("refuses a missing or foreign scope, even under the same head", () => {
+    const tampered = desiredFor();
+    tampered.resources.image_repository = desiredFor(420).resources.image_repository;
+    for (const input of [undefined, null, {}, tampered]) {
+      assert.equal(previewImageRepositoryCreation(input), undefined);
+    }
+    assert.notEqual(previewImageRepositoryCreation(desiredFor()).url, previewImageRepositoryCreation(desiredFor(420)).url);
+  });
+
   test("describes the dedicated immutable Docker repository create request", () => {
-    assert.deepEqual(previewImageRepositoryCreation(), {
+    assert.deepEqual(previewImageRepositoryCreation(desiredFor()), {
       url:
-        "https://artifactregistry.googleapis.com/v1/projects/deskohub-workspace-sandbox/locations/europe-west1/repositories?repositoryId=workspace-preview-environments",
-      body: { format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true } },
+        "https://artifactregistry.googleapis.com/v1/projects/deskohub-workspace-sandbox/locations/europe-west1/repositories?repositoryId=wp-a272a6-42-images",
+      body: { format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true }, labels: desiredFor().resources.labels },
     });
   });
 
   test("returns a fresh value that a caller's mutation cannot change", () => {
-    const first = previewImageRepositoryCreation();
+    const first = previewImageRepositoryCreation(desiredFor());
     first.url = "https://attacker.example/";
     first.body.mode = "REMOTE_REPOSITORY";
     first.body.dockerConfig.immutableTags = false;
     first.body.labels = { extra: "grant" };
-    const second = previewImageRepositoryCreation();
+    const second = previewImageRepositoryCreation(desiredFor());
     assert.notEqual(second, first);
     assert.equal(second.url.startsWith("https://artifactregistry.googleapis.com/v1/"), true);
     assert.deepEqual(second.body, {
+      labels: desiredFor().resources.labels,
       format: "DOCKER",
       mode: "STANDARD_REPOSITORY",
       dockerConfig: { immutableTags: true },
@@ -366,11 +395,11 @@ describe("previewImageRepositoryCreation", () => {
   });
 
   test("describes the repository the observation accepts as present", async () => {
-    const { url: createUrl, body } = previewImageRepositoryCreation();
+    const { url: createUrl, body } = previewImageRepositoryCreation(desiredFor());
     const created = new URL(createUrl);
     const createdName = `${created.pathname.slice("/v1/".length)}/${created.searchParams.get("repositoryId")}`;
     assert.equal(createdName, name);
-    const { request } = api(() => json(200, { ...body, name }));
-    assert.equal(await observePreviewImageRepository({ accessToken, request }), "present");
+    const { request } = api(() => json(200, { ...body, name, createTime: policy().createTime }));
+    assert.equal((await observePreviewImageRepository({ desired: desiredFor(), accessToken, request })).state, "present");
   });
 });

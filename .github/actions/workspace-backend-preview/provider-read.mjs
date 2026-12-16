@@ -4,7 +4,7 @@ import { fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs
 const maxBodyBytes = 1024 * 1024;
 const requestTimeoutMs = 15_000;
 
-export const readProviderJson = async (request, accessToken, url, { method = "GET", body, reason }) => {
+export const readProviderJson = async (request, accessToken, url, { method = "GET", body, reason, maxBytes = maxBodyBytes }) => {
   let response;
   try {
     response = await request(url, {
@@ -31,7 +31,7 @@ export const readProviderJson = async (request, accessToken, url, { method = "GE
     return fail(reason);
   }
   try {
-    const bytes = await readBounded(response, maxBodyBytes, reason);
+    const bytes = await readBounded(response, Math.min(maxBytes, maxBodyBytes), reason);
     return { status: response.status, body: parseJson(bytes, reason) };
   } catch {
     return fail(reason);

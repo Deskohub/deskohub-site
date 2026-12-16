@@ -87,7 +87,6 @@ test("reads every page of the PR's own tags collection with a strict read-only r
   assert.deepEqual(await observe(desired, request), {
     state: "present",
     value: {
-      sharedDigest: false,
       tags: [
         { tag: desired.version.image_tag, digest: `sha256:${digest("1")}` },
         { tag: headTag(12, "b"), digest: `sha256:${digest("2")}` },
@@ -208,7 +207,6 @@ test("probes every page of the whole repository, then cross-checks every tag", a
   assert.deepEqual(await probe(desired, request), {
     state: "present",
     value: {
-      sharedDigest: false,
       tags: [
         { tag: current, digest: `sha256:${digest("1")}` },
         { tag: older, digest: `sha256:${digest("2")}` },

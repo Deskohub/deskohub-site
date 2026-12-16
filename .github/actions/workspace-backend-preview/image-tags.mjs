@@ -25,7 +25,8 @@ import {
   Unknown,
   unknown,
 } from "./inventory-evidence.mjs";
-import { desiredImageRegistry, sandboxMetadata } from "./sandbox-metadata.mjs";
+import { previewImageScope } from "./registry-policy.mjs";
+import { sandboxMetadata } from "./sandbox-metadata.mjs";
 
 const headShaPattern = /^[0-9a-f]{40}$/;
 // Docker versions are manifest digests: `sha256:<hex>`. The installed API
@@ -41,13 +42,13 @@ const isHeadTag = (environmentId, tag) =>
 /** The registry and environment of a canonical input, or a fixed failure. */
 const readInput = (input, unreadable) => {
   const { desired, accessToken, request } = input ?? {};
-  const registry = desiredImageRegistry(desired);
-  if (!registry) return { failure: unknown("desired-invalid") };
+  const scope = previewImageScope(desired);
+  if (!scope) return { failure: unknown("desired-invalid") };
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
     return { failure: unknown("credentials-invalid") };
   }
   if (typeof request !== "function") return { failure: unknown(unreadable) };
-  return { registry, environmentId: desired.environment_id, desired, accessToken, request };
+  return { ...scope, accessToken, request };
 };
 
 /** The `sha256:<hex>` digest after `prefix`, or a fixed failure. */
@@ -84,13 +85,13 @@ const evidenceOf = (tags) => {
   sorted.sort((a, b) => (a.tag < b.tag ? -1 : 1));
   // The repository holds this PR's images alone, so no other owner's tag
   // can point at one of its digests.
-  return present({ tags: sorted, sharedDigest: false });
+  return present({ tags: sorted });
 };
 
 /**
  * Observes the tags of one PR's images across all of its heads. Resolves to
  * Evidence and never throws:
- * - `present` with `{ tags: [{ tag, digest }], sharedDigest: false }`, sorted
+ * - `present` with `{ tags: [{ tag, digest }] }`, sorted
  *   by tag, when the complete listing holds at least one tag;
  * - `absent` when the complete listing holds none;
  * - `unknown` with a fixed reason otherwise, including for any tag that is

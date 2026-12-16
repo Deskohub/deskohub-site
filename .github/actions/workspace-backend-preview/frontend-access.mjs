@@ -24,9 +24,9 @@ const poolPath = /^(projects\/[0-9]+\/locations\/global)\/workloadIdentityPools\
 const providerId = provider.startsWith(`${pool}/providers/`) ? provider.slice(pool.length + "/providers/".length) : "";
 if (!poolPath || !/^[a-z0-9-]+$/.test(providerId)) throw new Error("Invalid frontend federation constants.");
 
-// The provider's writable configuration: the only copy, deep-frozen so neither
-// a creation description nor a caller can change what the verifier expects.
-const providerConfiguration = deepFreeze({
+// Creation and verification use the same private configuration. Only a
+// structured copy goes to a caller.
+const providerConfiguration = Object.freeze({
   attributeMapping: { "google.subject": "assertion.deployment_id" },
   attributeCondition: [
     `assertion.owner_id=='${teamId}'`,
@@ -40,13 +40,8 @@ const providerConfiguration = deepFreeze({
     allowedAudiences: [`https://vercel.com/${owner}`],
   },
 });
-const configuredPool = deepFreeze({ name: pool, state: "ACTIVE", mode: poolMode });
-const configuredProvider = deepFreeze({ name: provider, state: "ACTIVE", ...providerConfiguration });
-
-function deepFreeze(value) {
-  for (const child of Object.values(value)) if (typeof child === "object") deepFreeze(child);
-  return Object.freeze(value);
-}
+const configuredPool = Object.freeze({ name: pool, state: "ACTIVE", mode: poolMode });
+const configuredProvider = Object.freeze({ name: provider, state: "ACTIVE", ...providerConfiguration });
 
 const poolFields = "name,state,disabled,mode";
 const providerFields =

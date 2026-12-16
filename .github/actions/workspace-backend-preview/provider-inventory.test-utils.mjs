@@ -245,6 +245,7 @@ export const setup = () => {
   const projectPolicy = { etag: "test" };
   const approvals = [];
   const records = new Map();
+  const repositories = new Map();
   const runs = new Map();
   const integrations = providers(world, []);
   const repo = { id: repositoryId, owner: { id: ownerId } };
@@ -255,6 +256,8 @@ export const setup = () => {
     openPr(world, number, head);
     approvals.push(integrationReady(world, number, head));
     const requested = accept(world, number);
+    const policy = immutableRepository(requested.environment);
+    repositories.set("/v1/" + policy.name, policy);
     const id = requested.environment.environment_id;
     const name = "preview-builds/v1/" + id + ".json";
     const runId = 500 + number;
@@ -284,6 +287,11 @@ export const setup = () => {
   const requestFor = (onImageRead) => async (input, options) => {
     const url = new URL(input);
     if (url.href === projectPolicyUrl) return projectPolicyResponse(options, projectPolicy);
+    if (url.hostname === "artifactregistry.googleapis.com") {
+      assert.equal(options.method, "GET");
+      const repository = repositories.get(url.pathname);
+      return repository ? Response.json(repository) : missingResources(url);
+    }
     const environment = { name: "workspace-backend-preview", id: 33 };
     const user = { type: "User", id: 11 };
     if (url.pathname.endsWith("/environments/" + environment.name)) {
@@ -356,7 +364,7 @@ export const setup = () => {
     }),
     request: requestFor(onImageRead),
   });
-  return { world, add, inventory, controller, publish, writes, approvals, federation, projectPolicy };
+  return { world, add, inventory, controller, publish, writes, approvals, federation, projectPolicy, repositories };
 };
 
 // The approval reader gets a separate read-only identity. Never pass it
@@ -407,9 +415,10 @@ export const protectedRun = (suite, candidate) => {
   return { options, lease, reads, record };
 };
 
-export const immutableRepository = () => ({
-  name: "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-preview-environments",
+export const immutableRepository = (desired) => ({
+  name: "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/" + desired.environment_id + "-images",
   format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true },
+  labels: structuredClone(desired.resources.labels), createTime: "2026-12-01T10:00:00Z",
 });
 
 export const rollout = (suite, candidate, onPolicy = () => {}) => {
@@ -422,16 +431,15 @@ export const rollout = (suite, candidate, onPolicy = () => {}) => {
     if (url.hostname !== "artifactregistry.googleapis.com") return request(input, init);
     assert.equal(init.method, "GET");
     assert.equal(init.headers.Authorization, "Bearer " + options.sandboxAccessToken);
-    const policy = immutableRepository();
+    const policy = immutableRepository(candidate.requested.environment);
+    assert.equal(url.pathname, "/v1/" + policy.name);
     onPolicy(++policies, policy, lease);
     return Response.json(policy);
   };
   return { options, reads, lease, plan: () => createPreviewBuildController(options).planRollout() };
 };
 
-export const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
-  const candidate = suite.add(pr, sha("a"), null);
-  suite.publish(candidate);
+const initialEnvironment = (suite, candidate, metadata, onStage) => {
   const { options, lease, reads } = rollout(suite, candidate);
   const desired = candidate.requested.environment;
   const calls = [];
@@ -459,6 +467,30 @@ export const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
     return request(input, init);
   };
   return { controller: createPreviewBuildController(options), desired, calls, reads, options, lease, candidate };
+};
+
+export const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
+  const candidate = suite.add(pr, sha("a"), null);
+  suite.publish(candidate);
+  return initialEnvironment(suite, candidate, metadata, onStage);
+};
+
+export const beforeRepository = (suite, pr, metadata = {}, onRead = () => {}) => {
+  const candidate = suite.add(pr, sha("a"), null);
+  const initial = initialEnvironment(suite, candidate, metadata, () => metadata.stage);
+  const { options, desired } = initial;
+  const request = options.request;
+  const reads = [];
+  options.request = async (input, init) => {
+    const url = new URL(input);
+    reads.push([url.host, url.pathname, init.method ?? "GET"]);
+    const reply = onRead(url, init, initial);
+    if (reply) return reply;
+    if (url.host !== "artifactregistry.googleapis.com") return request(input, init);
+    assert.equal(url.pathname, "/v1/" + immutableRepository(desired).name);
+    return missingResources(url);
+  };
+  return { ...initial, controller: createPreviewBuildController(options), requests: reads };
 };
 
 const deployDatabaseSecret = (sandbox, desired) => {

@@ -22,47 +22,13 @@ import { bareDigestPattern, verifyImageArchive } from "./image-archive.mjs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { previewImageRegistry } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, imageTagPattern } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
-
-/** The only registry host and project this adapter writes. */
-const registryHost = "europe-west1-docker.pkg.dev";
-const sandboxProject = "deskohub-workspace-sandbox";
+import { accessTokenPattern } from "./inventory-evidence.mjs";
+import { previewImageScope, registryHost } from "./registry-policy.mjs";
 
 export { maxArchiveBytes } from "./image-archive.mjs";
 const maxOutputBytes = 4 * 1024;
 const loginTimeoutMs = 60_000;
 const pushTimeoutMs = 4 * 60_000;
-
-/**
- * The PR's exact `<repository>:<tag>` destination and the `<repository>@`
- * prefix its pushed digest must carry, or undefined. The repository is the
- * PR's own, derived from its canonical environment ID on the fixed sandbox
- * host and project; there is no shared fallback.
- */
-const destinationFor = (desired) => {
-  const canonical = canonicalDesired(desired);
-  if (!canonical) return undefined;
-  const environmentId = canonical.environment_id;
-  const tag = canonical.version.image_tag;
-  let repository;
-  try {
-    repository = previewImageRegistry(environmentId).image;
-  } catch {
-    return undefined;
-  }
-  if (
-    repository !== `${registryHost}/${sandboxProject}/${environmentId}-images/backend` ||
-    canonical.resources.image_repository !== repository ||
-    typeof tag !== "string" ||
-    !imageTagPattern.test(tag) ||
-    tag !== `${environmentId}-${canonical.version.head_sha}`
-  ) {
-    return undefined;
-  }
-  return { destination: `${repository}:${tag}`, digestPrefix: `${repository}@sha256:` };
-};
 
 /**
  * A crane binary at a canonical absolute path: a regular, owner-executable
@@ -80,7 +46,7 @@ const runCrane = (crane, args, options) =>
  * exactly the PR's own repository, or undefined on any doubt.
  */
 export async function pushClaimedImage({ desired, archive, archiveDigest, accessToken, crane } = {}) {
-  const target = destinationFor(desired);
+  const target = previewImageScope(desired);
   if (
     !target ||
     typeof archive !== "string" ||
@@ -115,14 +81,14 @@ export async function pushClaimedImage({ desired, archive, archiveDigest, access
     );
     if (login === undefined) return undefined;
 
-    const output = await runCrane(crane, ["push", copy, target.destination], {
+    const output = await runCrane(crane, ["push", copy, `${target.registry.image}:${target.tag}`], {
       env,
       cwd: workspace,
       timeoutMs: pushTimeoutMs,
     });
     if (output === undefined) return undefined;
     const reference = output.endsWith("\n") ? output.slice(0, -1) : output;
-    const prefix = target.digestPrefix;
+    const prefix = `${target.registry.image}@sha256:`;
     const hex = reference.startsWith(prefix) ? reference.slice(prefix.length) : undefined;
     if (hex === undefined || !bareDigestPattern.test(hex)) return undefined;
     digest = `sha256:${hex}`;

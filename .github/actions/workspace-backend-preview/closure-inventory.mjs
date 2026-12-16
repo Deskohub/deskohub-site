@@ -10,7 +10,8 @@ import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
 import { observeIdentityResidue } from "./identity-residue.mjs";
 import { observeApprovedPreviewBranch } from "./discover-neon.mjs";
 import { observeRunImageReferences } from "./run-image-references.mjs";
-import { observeImageTags } from "./image-tags.mjs";
+import { observeRepositoryImages } from "./image-tags.mjs";
+import { observePreviewImageRepository } from "./registry-policy.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { observePreviewStage } from "./preview-state.mjs";
@@ -71,20 +72,26 @@ export const verifiedDrainSample = (sample) => previewQueueTopics.every((topic) 
     typeof entry.value?.pending === "boolean" && ["absent", "present"].includes(entry.value.enqueuers));
 });
 
-// A digest can remain in another branch's template or in a revision
-// receiving no traffic. Inspect all regional services and revisions, but
-// only report references to the digests and tags sampled for this PR.
-const observeTaggedImages = async (scope) => {
-  const before = await observeImageTags(scope);
-  if (before.state !== "present") return { imageTags: before.state };
-  const references = await observeRunImageReferences({ ...scope, tags: before.value.tags });
-  const after = await observeImageTags(scope);
-  if (!isDeepStrictEqual(before, after)) return { imageTags: "unknown" };
-  return {
-    imageTags: "present",
-    sharedImageDigests: before.value.sharedDigest ? "present" : "absent",
-    cloudRunImageReferences: references,
-  };
+const imageSample = async (scope) => {
+  const repository = await observePreviewImageRepository(scope);
+  if (repository.state !== "present") return { repository, images: { state: repository.state } };
+  return { repository, images: await observeRepositoryImages(scope) };
+};
+
+// A missing or empty repository can still be named by a service or old
+// revision. Require the same repository and image set on both sides of
+// the regional scan. No image name or digest leaves this reader.
+const observePreviewImages = async (scope) => {
+  const before = await imageSample(scope);
+  const { images, repository } = before;
+  const evidence = { imageRepository: repository.state, imageTags: images.state };
+  if (images.state === "unknown") return evidence;
+  const tags = images.state === "present" ? images.value.tags : [];
+  const references = await observeRunImageReferences({ ...scope, tags });
+  if (!isDeepStrictEqual(before, await imageSample(scope))) {
+    return { imageRepository: "unknown", imageTags: "unknown" };
+  }
+  return { ...evidence, cloudRunImageReferences: references };
 };
 
 const inspect = async ({
@@ -176,7 +183,7 @@ const inspect = async ({
     observeCloudRunResidue(scope),
     observeIdentityResidue(scope),
     observeProjectGrants(scope),
-    observeTaggedImages(scope),
+    observePreviewImages(scope),
     observeClosedDeployments({ desired, approval, credentials: vercelCredentials, request }),
   ]);
   const stageAfter = await observePreviewStage(scope);

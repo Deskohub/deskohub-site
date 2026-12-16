@@ -29,7 +29,7 @@
 // evaluate conditions, so even one conditional grant counts as present.
 // This does not cover custom or broader roles, ancestor grants, effective
 // access or deny policies.
-import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewSandboxProject as project,
@@ -184,20 +184,28 @@ const prefixOf = (desired) => {
   return prefix;
 };
 
-/** Reads the policy once for a canonical environment and judges it, or doubts. */
-const observePolicy = async (options, judge) => {
+/** Reads only the fixed sandbox's direct policy. */
+const observeSandboxPolicy = async (options, judge) => {
   try {
-    const { desired, accessToken, request } = options;
-    const prefix = prefixOf(desired);
-    if (
-      !prefix ||
-      typeof request !== "function" ||
-      !isString(accessToken) ||
-      !accessTokenPattern.test(accessToken)
-    ) {
+    const { accessToken, request } = options;
+    if (typeof request !== "function" || !isString(accessToken) || !accessTokenPattern.test(accessToken)) {
       return "unknown";
     }
-    return judge(await readPolicy(request, accessToken), prefix) ? "present" : "absent";
+    return judge(await readPolicy(request, accessToken)) ? "present" : "absent";
+  } catch {
+    return "unknown";
+  }
+};
+
+// Before any PR exists, an operator needs the same project-wide check.
+export const observeSandboxQueueEnqueuers = (options) => observeSandboxPolicy(options, enqueuersIn);
+
+/** Every PR-specific read still requires the canonical environment. */
+const observePolicy = async (options, judge) => {
+  try {
+    const prefix = prefixOf(options.desired);
+    if (!prefix) return "unknown";
+    return observeSandboxPolicy(options, (policy) => judge(policy, prefix));
   } catch {
     return "unknown";
   }
@@ -225,3 +233,11 @@ export const observeProjectGrants = (options) => observePolicy(options, grantsIn
  * @returns {Promise<"absent" | "present" | "unknown">}
  */
 export const observeProjectQueueEnqueuers = (options) => observePolicy(options, enqueuersIn);
+
+// A direct project grant is inherited by every queue. A clean per-queue
+// policy cannot exclude a shared runtime with this role on the project.
+export async function checkProjectQueueAccess(scope) {
+  const grant = await observeProjectQueueEnqueuers(scope);
+  if (grant === "absent") return undefined;
+  return refuse(grant === "present" ? "project-queue-enqueuer" : "project-queue-unverified");
+}

@@ -36,6 +36,7 @@ export function createPreviewBuildController({
     .catch(() => refuse("rollout-unverified"));
   const compareRollout = async (expected) => {
     const current = await observeRollout();
+    if (current.state === "repository-required") return refuse("rollout-changed");
     if (current.state !== "planned") return current;
     return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
   };

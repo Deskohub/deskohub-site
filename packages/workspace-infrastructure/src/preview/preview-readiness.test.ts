@@ -16,6 +16,7 @@ const { inspectRequestedPreview } = await import(
   new URL("./inspect-requested-preview.mjs", import.meta.url).href
 );
 const {
+  beforeRepository,
   concurrentPreviews,
   setup,
   firstRollout,
@@ -265,6 +266,39 @@ test("no demand skips before provider reads and stale, invalid or untrusted requ
   pr.state = "closed";
   expect(await inspect()).toEqual({ state: "refused", reason: "pr-closed" });
   expect(providerCalls).toBe(0);
+});
+
+test("the first requested repository needs an approved empty preview and still cannot claim a build", async () => {
+  const suite = setup();
+  const first = beforeRepository(suite, 1);
+  const second = beforeRepository(suite, 2, {}, (url: URL) => {
+    if (url.hostname === "artifactregistry.googleapis.com") {
+      return new Response(null, { status: 404 });
+    }
+  });
+  const result = await Promise.all(
+    [first, second].map(({ options }) => inspectRequestedPreview(options))
+  );
+  expect(result).toEqual([
+    { state: "repository-required" },
+    { state: "refused", reason: "registry-unverified" },
+  ]);
+  expect(suite.writes).toEqual([]);
+});
+
+test("demand must remain current through the final repository read", async () => {
+  const suite = setup();
+  let reads = 0;
+  const { options } = beforeRepository(suite, 1, {}, (url: URL) => {
+    if (url.hostname === "artifactregistry.googleapis.com" && ++reads === 2) {
+      suite.world.prs.get(1).body = "## E2E flows\n- payments\n";
+    }
+  });
+  expect(await inspectRequestedPreview(options)).toEqual({
+    state: "refused",
+    reason: "checkpoint-stale",
+  });
+  expect(suite.writes).toEqual([]);
 });
 
 test("creation requires an empty stage, and no observation can claim a missing image", async () => {

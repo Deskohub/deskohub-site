@@ -1,4 +1,4 @@
-import { previewImagePackage } from "./registry-policy.mjs";
+import { previewImageRegistry } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { previewQueueEnqueuerLogicalId, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { createQueueGrantController, inspectClosedPreview, inspectPreviewDrain, planQueueGrantRemoval } from "./closure-controller.mjs";
@@ -22,7 +22,7 @@ const fixture = () => {
   const branches = new Map();
   const calls = [];
   const metadata = {
-    accounts: [], secrets: [], services: [], revisions: [], tags: [],
+    accounts: [], secrets: [], services: [], revisions: [], repositories: new Map(),
     policy: { version: 1, etag: "AQID", bindings: [] },
   };
   const approvals = { schema: approvalRecordSchema, repository_id: String(repositoryId), approvals: [] };
@@ -98,7 +98,18 @@ const fixture = () => {
       world.duringScan?.("policy");
       return Response.json(metadata.policy);
     }
-    if (url.searchParams.has("fields") && ["artifactregistry.googleapis.com", "run.googleapis.com", "iam.googleapis.com", "secretmanager.googleapis.com"].includes(url.hostname)) {
+    if (url.hostname === "artifactregistry.googleapis.com") {
+      assert.equal(init.method, "GET");
+      const [name, suffix] = path.slice(4).split(/(?=\/dockerImages|\/packages\/backend\/tags)/);
+      const repository = metadata.repositories.get(name);
+      world.duringScan?.("repository");
+      if (!repository) return Response.json({ error: { code: 404, status: "NOT_FOUND" } }, { status: 404 });
+      if (suffix === "/dockerImages") return Response.json({ dockerImages: repository.images });
+      if (suffix === "/packages/backend/tags") return Response.json({ tags: repository.tags });
+      assert.equal(suffix, undefined);
+      return Response.json(repository.policy);
+    }
+    if (url.searchParams.has("fields") && ["run.googleapis.com", "iam.googleapis.com", "secretmanager.googleapis.com"].includes(url.hostname)) {
       const collection = url.searchParams.get("fields").split("(")[0];
       if (url.searchParams.get("fields").includes("containers(image)")) {
         world.duringImageScan?.(collection);
@@ -291,7 +302,7 @@ test("a remaining revision blocks a clean scan independently of its service", as
   const result = await observe(pr);
   assert.equal(result.reason, "sandbox-resources-remain");
   assert.deepEqual(result.residue, {
-    alchemyStage: "absent", projectGrants: "absent", imageTags: "absent", deployments: "absent",
+    alchemyStage: "absent", projectGrants: "absent", imageRepository: "absent", imageTags: "absent", cloudRunImageReferences: "absent", deployments: "absent",
     queueGrants: "absent", services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
   });
   metadata.revisions.length = 0;
@@ -326,6 +337,23 @@ test("Neon becoming unreadable after a quiet scan cannot confirm absence", async
   assert.deepEqual(await observe(pr), { state: "unknown", reason: "database-changed" });
 });
 
+const addRegistry = (metadata, desired, shaChar = "a") => {
+  const { name, image, packageName } = previewImageRegistry(desired.environment_id);
+  const tag = desired.environment_id + "-" + sha(shaChar);
+  const digest = "sha256:" + "d".repeat(64);
+  const item = { name: packageName + "/tags/" + tag, version: packageName + "/versions/" + digest };
+  const registry = {
+    policy: {
+      name, labels: desired.resources.labels, format: "DOCKER", mode: "STANDARD_REPOSITORY",
+      dockerConfig: { immutableTags: true }, createTime: "2026-12-01T10:00:00Z",
+    },
+    tags: [item],
+    images: [{ name: name + "/dockerImages/backend@" + digest, uri: image + "@" + digest, tags: [tag] }],
+  };
+  metadata.repositories.set(name, registry);
+  return { registry, packageName, item, digest, tag };
+};
+
 test("old tags and project grants block only the matching closed preview", async () => {
   const { world, branches, metadata, add, observe } = fixture();
   const first = add(17, true);
@@ -333,10 +361,8 @@ test("old tags and project grants block only the matching closed preview", async
   branches.clear();
   world.queues.clear();
   world.objects.clear();
-  const { project, region, service_accounts } = first.desired.resources;
-  const pkg = `projects/${project}/locations/${region}/repositories/workspace-preview-environments/packages/backend`;
-  const tag = second.desired.environment_id + "-" + sha("b");
-  metadata.tags.push({ name: pkg + "/tags/" + tag, version: pkg + "/versions/sha256:" + "a".repeat(64) });
+  const { service_accounts } = first.desired.resources;
+  const { registry, tag } = addRegistry(metadata, second.desired, "b");
   metadata.policy.bindings.push({
     role: "roles/logging.logWriter", members: ["serviceAccount:" + service_accounts.api],
   });
@@ -351,13 +377,19 @@ test("old tags and project grants block only the matching closed preview", async
   assert.equal(a.residue.imageTags, "absent");
   assert.equal(b.residue.projectGrants, "absent");
   assert.equal(b.residue.imageTags, "present");
-  assert.equal(b.residue.sharedImageDigests, "absent");
+  assert.equal(b.residue.imageRepository, "present");
   assert.equal(b.residue.cloudRunImageReferences, "absent");
-  assert.ok(!Object.hasOwn(a.residue, "cloudRunImageReferences"));
+  assert.equal(a.residue.cloudRunImageReferences, "absent");
   metadata.policy.bindings.length = 0;
   assert.equal((await observe(first)).state, "observed");
   assert.equal((await observe(second)).reason, "sandbox-resources-remain");
-  metadata.tags.length = 0;
+  registry.tags.length = 0;
+  registry.images.length = 0;
+  const empty = await observe(second);
+  assert.equal(empty.reason, "sandbox-resources-remain");
+  assert.equal(empty.residue.imageRepository, "present");
+  assert.equal(empty.residue.imageTags, "absent");
+  metadata.repositories.clear();
   assert.equal((await observe(second)).state, "observed");
 });
 
@@ -368,7 +400,8 @@ for (const [source, field] of [["policy", "projectGrants"], ["tags", "imageTags"
     branches.clear();
     world.queues.clear();
     world.objects.clear();
-    metadata[source] = null;
+    if (source === "tags") addRegistry(metadata, pr.desired).registry.tags = null;
+    else metadata[source] = null;
     const result = await observe(pr);
     assert.equal(result.state, "unknown");
     assert.equal(result.reason, "sandbox-unverified");
@@ -406,31 +439,40 @@ const closedSite = () => {
 
 const taggedSite = () => {
   const suite = closedSite();
-  const tag = suite.pr.desired.version.image_tag;
-  const digest = "sha256:" + "d".repeat(64);
-  const item = { name: previewImagePackage + "/tags/" + tag, version: previewImagePackage + "/versions/" + digest };
-  suite.metadata.tags.push(item);
-  return { ...suite, item, digest, tag };
+  return { ...suite, ...addRegistry(suite.metadata, suite.pr.desired) };
 };
 
-test("a sibling revision and a separate alias can reference the closed PR's image independently", async () => {
-  const { pr, metadata, item, digest, tag, observe } = taggedSite();
+test("a sibling revision blocks only when it names the closed PR's repository", async () => {
+  const { pr, metadata, digest, tag, observe } = taggedSite();
   const { services, project, region, image_repository } = desiredFor(170).resources;
   const name = `projects/${project}/locations/${region}/services/${services.api}/revisions/${services.api}-old`;
-  metadata.images = { revisions: [{ name, containers: [{ image: image_repository + "@" + digest }] }] };
-  for (const shared of [false, true]) {
-    if (shared) metadata.tags.push({ ...item, name: previewImagePackage + "/tags/another-owner" });
-    for (const referenced of [true, false]) {
-      metadata.images.revisions[0].containers[0].image = image_repository + "@" +
-        (referenced ? digest : "sha256:" + "b".repeat(64));
-      const result = await observe(pr);
-      assert.equal(result.reason, "sandbox-resources-remain");
-      assert.equal(result.residue.sharedImageDigests, shared ? "present" : "absent");
-      assert.equal(result.residue.cloudRunImageReferences, referenced ? "present" : "absent");
-      for (const value of [name, digest, tag, "another-owner", image_repository]) {
-        assert.ok(!JSON.stringify(result).includes(value));
-      }
+  for (const [image, expected] of [
+    [image_repository + "@" + digest, "absent"],
+    [pr.desired.resources.image_repository + "@" + digest, "present"],
+    [pr.desired.resources.image_repository + ":" + tag, "present"],
+    [pr.desired.resources.image_repository + "@sha256:" + "b".repeat(64), "unknown"],
+  ]) {
+    metadata.images = { revisions: [{ name, containers: [{ image }] }] };
+    const result = await observe(pr);
+    assert.equal(result.reason, expected === "unknown" ? "sandbox-unverified" : "sandbox-resources-remain");
+    assert.equal(result.residue.cloudRunImageReferences, expected);
+    for (const value of [name, digest, tag, image_repository, pr.desired.environment_id]) {
+      assert.ok(!JSON.stringify(result).includes(value));
     }
+  }
+});
+
+test("unknown ownership, untagged images and foreign packages never look clean", async () => {
+  for (const alter of [
+    ({ policy }) => { policy.labels = desiredFor(170).resources.labels; },
+    ({ policy }) => { policy.dockerConfig.immutableTags = false; },
+    ({ images }) => { images[0].tags = []; },
+    ({ images }) => { images[0].name = images[0].name.replace("/backend@", "/other@"); },
+    ({ tags }) => { tags.push({ ...tags[0], name: tags[0].name + "-other" }); },
+  ]) {
+    const { pr, registry, observe } = taggedSite();
+    alter(registry);
+    assert.equal((await observe(pr)).reason, "sandbox-unverified");
   }
 });
 
@@ -443,21 +485,22 @@ test("incomplete Cloud Run image evidence blocks closure but preserves stable ta
   assert.equal(result.residue.cloudRunImageReferences, "unknown");
 });
 
-for (const drift of ["removed", "digest", "shared", "unreadable"]) {
+for (const drift of ["removed", "digest", "shared", "unreadable", "replaced", "gone"]) {
   test("discard image references on tag drift during the regional scan — " + drift, async () => {
-    const { pr, world, metadata, item, observe } = taggedSite();
+    const { pr, world, metadata, item, registry, packageName, observe } = taggedSite();
     world.duringImageScan = () => {
       delete world.duringImageScan;
-      if (drift === "removed") metadata.tags.length = 0;
-      if (drift === "digest") item.version = previewImagePackage + "/versions/sha256:" + "e".repeat(64);
-      if (drift === "shared") metadata.tags.push({ ...item, name: previewImagePackage + "/tags/another-owner" });
-      if (drift === "unreadable") metadata.tags = null;
+      if (drift === "removed") registry.tags.length = 0;
+      if (drift === "digest") item.version = packageName + "/versions/sha256:" + "e".repeat(64);
+      if (drift === "shared") registry.tags.push({ ...item, name: packageName + "/tags/another-owner" });
+      if (drift === "unreadable") registry.tags = null;
+      if (drift === "replaced") registry.policy.createTime = "2026-12-01T10:00:01Z";
+      if (drift === "gone") metadata.repositories.clear();
     };
     const result = await observe(pr);
     assert.equal(result.reason, "sandbox-unverified");
     assert.equal(result.residue.imageTags, "unknown");
     assert.ok(!Object.hasOwn(result.residue, "cloudRunImageReferences"));
-    assert.ok(!Object.hasOwn(result.residue, "sharedImageDigests"));
   });
 }
 
@@ -471,14 +514,26 @@ test("incomplete image references cannot suppress tasks arriving after database 
   assert.deepEqual(await observe(pr), { state: "alert", reason: "database-retired-with-work" });
 });
 
-test("no regional image reads for absent or unreadable tags", async () => {
-  const { pr, world, metadata, observe } = closedSite();
-  let reads = 0;
-  world.duringImageScan = () => reads++;
+test("an absent or empty repository still needs a regional reference scan", async () => {
+  const { pr, metadata, observe, registry, digest } = taggedSite();
+  registry.tags = [];
+  registry.images = [];
+  const { project, region, services, image_repository } = pr.desired.resources;
+  const name = `projects/${project}/locations/${region}/services/${services.api}`;
+  metadata.images = { services: [{ name, template: { containers: [{ image: image_repository + "@" + digest }] } }] };
+  assert.equal((await observe(pr)).reason, "sandbox-unverified");
+  metadata.repositories.clear();
+  assert.equal((await observe(pr)).reason, "sandbox-unverified");
+  metadata.images.services.length = 0;
   assert.equal((await observe(pr)).state, "observed");
-  metadata.tags = null;
-  assert.equal((await observe(pr)).state, "unknown");
-  assert.equal(reads, 0);
+});
+
+test("a repository created during an empty scan invalidates the result", async () => {
+  const { pr, world, metadata, observe } = closedSite();
+  world.duringImageScan = () => addRegistry(metadata, pr.desired);
+  const result = await observe(pr);
+  assert.equal(result.reason, "sandbox-unverified");
+  assert.equal(result.residue.imageRepository, "unknown");
 });
 
 test("closed preview needs installation credentials but missing credentials never suppress a drain alert", async () => {

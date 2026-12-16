@@ -1,11 +1,10 @@
 // Fixed sandbox list endpoints. Never follow a provider-supplied URL or
 // request full service definitions, secret versions or account keys.
 import {
-  previewImageRegistry,
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
+import { artifactRegistry, previewImageScope } from "./registry-policy.mjs";
 
 const services = `https://run.googleapis.com/v2/projects/${project}/locations/europe-west1/services`;
 const endpoints = {
@@ -17,24 +16,15 @@ const endpoints = {
 
 // Collections of one PR's own image repository. Their endpoint is rebuilt
 // from the canonical desired environment, never taken from the caller.
-const artifactRegistry = "https://artifactregistry.googleapis.com/v1";
 const registryEndpoints = {
   tags: (registry) => [`${artifactRegistry}/${registry.packageName}/tags`, "name,version"],
   dockerImages: (registry) => [`${artifactRegistry}/${registry.name}/dockerImages`, "name,uri,tags"],
 };
 
-/** The image registry of a canonical desired environment, or undefined. */
-export const desiredImageRegistry = (desired) => {
-  const canonical = canonicalDesired(desired);
-  if (canonical === undefined) return undefined;
-  const registry = previewImageRegistry(canonical.environment_id);
-  return canonical.resources.image_repository === registry.image ? registry : undefined;
-};
-
 const endpointFor = (collection, desired) => {
   if (!isString(collection)) return undefined;
   if (Object.hasOwn(registryEndpoints, collection)) {
-    const registry = desiredImageRegistry(desired);
+    const registry = previewImageScope(desired)?.registry;
     return registry && registryEndpoints[collection](registry);
   }
   return desired === undefined && Object.hasOwn(endpoints, collection) ? endpoints[collection] : undefined;

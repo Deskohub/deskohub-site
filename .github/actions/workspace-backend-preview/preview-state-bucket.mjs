@@ -6,11 +6,12 @@ import {
   previewEnvironmentState,
   previewSandboxProject,
   previewSandboxProjectNumber,
+  previewSandboxRegion,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
 const { bucket } = previewEnvironmentState;
-const location = "EUROPE-WEST1";
+const location = previewSandboxRegion.toUpperCase();
 const bucketUrl = `${storageApi}/b/${encodeURIComponent(bucket)}`;
 const isDecimal = (value) => typeof value === "string" && /^[0-9]{1,20}$/.test(value);
 

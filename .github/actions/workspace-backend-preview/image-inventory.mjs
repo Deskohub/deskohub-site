@@ -18,16 +18,9 @@
 // an origin or a credential, so none is ever returned. `absent` needs the
 // registry's definitive `MANIFEST_UNKNOWN` answer for the tag.
 import { createHash } from "node:crypto";
-import { parseJson, readBounded, accessTokenPattern, digestPattern, imageTagPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
-import {
-  previewEnvironmentLabels,
-  previewImageRegistry,
-} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-
-/** The only registry host and project this inventory reads. */
-const registryHost = "europe-west1-docker.pkg.dev";
-const sandboxProject = "deskohub-workspace-sandbox";
+import { parseJson, readBounded, accessTokenPattern, digestPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
+import { previewImageScope, registryHost } from "./registry-policy.mjs";
+import { previewEnvironmentLabels } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const dockerManifest = "application/vnd.docker.distribution.manifest.v2+json";
 const ociManifest = "application/vnd.oci.image.manifest.v1+json";
@@ -53,39 +46,6 @@ const ownershipKeys = [
   previewEnvironmentLabels.repository,
   previewEnvironmentLabels.pr,
 ];
-
-/**
- * The desired tag, labels and repository path, only when `desired` is exactly
- * what `desiredPreviewEnvironment` derives from its own request fields and
- * names the PR's own repository on the fixed sandbox host and project.
- */
-const readDesired = (desired) => {
-  const canonical = canonicalDesired(desired);
-  if (!canonical) return undefined;
-  const environmentId = canonical.environment_id;
-  const repositoryPath = `${sandboxProject}/${environmentId}-images/backend`;
-  let repository;
-  try {
-    repository = previewImageRegistry(environmentId).image;
-  } catch {
-    return undefined;
-  }
-  if (
-    repository !== `${registryHost}/${repositoryPath}` ||
-    canonical.resources.image_repository !== repository ||
-    typeof canonical.version.image_tag !== "string" ||
-    !imageTagPattern.test(canonical.version.image_tag) ||
-    canonical.version.image_tag !== `${environmentId}-${canonical.version.head_sha}`
-  ) {
-    return undefined;
-  }
-  return {
-    repositoryPath,
-    tag: canonical.version.image_tag,
-    headSha: canonical.version.head_sha,
-    labels: canonical.resources.labels,
-  };
-};
 
 const registryUrl = (repositoryPath, kind, reference) =>
   `https://${registryHost}/v2/${repositoryPath}/${kind}/${reference}`;
@@ -245,7 +205,7 @@ const readConfigLabels = async (request, scope, descriptor, accessToken) => {
  * @returns {Promise<import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>}
  */
 export const observePreviewImage = async ({ desired, accessToken, request = fetch }) => {
-  const scope = readDesired(desired);
+  const scope = previewImageScope(desired);
   if (!scope) return unknown("desired-invalid");
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
     return unknown("credentials-invalid");

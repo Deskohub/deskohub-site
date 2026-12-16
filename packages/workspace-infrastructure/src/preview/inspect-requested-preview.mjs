@@ -10,7 +10,7 @@ import {
 } from "../../../../.github/actions/workspace-e2e-flows/preview-request.mjs";
 import { refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { createPreviewBuildController } from "../../../../.github/actions/workspace-backend-preview/preview-build-controller.mjs";
-import { observeProjectQueueEnqueuers } from "../../../../.github/actions/workspace-backend-preview/project-grants.mjs";
+import { checkProjectQueueAccess } from "../../../../.github/actions/workspace-backend-preview/project-grants.mjs";
 import { repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
 
 // The event is only a wake-up. Never consume a serialized request, plan,
@@ -23,14 +23,6 @@ const resolve = (env, readPr) => resolvePreviewRequest(env, (context) => {
   }
   return current;
 });
-
-// Project grants are inherited by every queue. A clean per-queue policy
-// alone cannot exclude a shared runtime with this role on the project.
-async function checkProjectQueueAccess(scope) {
-  const grant = await observeProjectQueueEnqueuers(scope);
-  if (grant === "absent") return undefined;
-  return refuse(grant === "present" ? "project-queue-enqueuer" : "project-queue-unverified");
-}
 
 async function inspect(input) {
   const { readPr, request, workflowId, connectCoordinator, approvalAccessToken,
@@ -50,6 +42,9 @@ async function inspect(input) {
   });
   if (!controller) return refuse("controller-unconfigured");
   const plan = await controller.planRollout();
+  if (plan.state === "repository-required") {
+    return isDeepStrictEqual(resolve(env, readPr), demand) ? plan : refuse("request-stale");
+  }
   if (plan.state !== "planned") return plan;
   const scope = { desired: requested.environment, accessToken: sandboxAccessToken, request };
   const blocked = await checkProjectQueueAccess(scope);
