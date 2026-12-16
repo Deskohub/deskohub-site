@@ -138,12 +138,14 @@ describe("Alchemy beta.87 surface", () => {
       "@alchemy.run/gcp": "2.0.0-beta.87",
       "@deskohub/workspace-cloud-run": "workspace:*",
       "@deskohub/workspace-rpc": "workspace:*",
+      "@distilled.cloud/gcp": "1.0.0-rc.20",
       "@effect/platform-bun": "4.1.4",
       "@effect/platform-node": "4.1.4",
       alchemy: "2.0.0-beta.87",
       effect: "4.1.4",
     });
     expect(await installedVersion("@alchemy.run/gcp")).toBe("2.0.0-beta.87");
+    expect(await installedVersion("@distilled.cloud/gcp")).toBe("1.0.0-rc.20");
     expect(await installedVersion("alchemy")).toBe("2.0.0-beta.87");
     expect(await installedVersion("effect")).toBe("4.1.4");
   });

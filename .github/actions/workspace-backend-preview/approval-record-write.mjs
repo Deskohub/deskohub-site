@@ -36,19 +36,11 @@ import {
 } from "./approval-record.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { accessTokenPattern } from "./inventory-evidence.mjs";
-import { replaceStoredRecord } from "./record-storage-write.mjs";
+import { authorizeRecordWrite, replaceStoredRecord } from "./record-storage-write.mjs";
 
 const scope = { bucket: previewEnvironmentState.bucket, key: approvalRecordKey };
 
 const refused = (reason) => ({ state: "refused", reason });
-
-const authorized = async (authorize) => {
-  try {
-    return (await authorize()) === true;
-  } catch {
-    return false;
-  }
-};
 
 /**
  * Approves one PR's preview with a conditional write of the approval record.
@@ -77,7 +69,7 @@ export const writePreviewApproval = async ({ approval, generation, accessToken, 
 
   const index = before.approvals.findIndex((other) => other.pr_number === row.pr_number);
   if (index !== -1 && isDeepStrictEqual(before.approvals[index], row)) {
-    if (!(await authorized(authorize))) return refused("unauthorized");
+    if (!(await authorizeRecordWrite(authorize))) return refused("unauthorized");
     const again = await readPreviewApprovalRecord(source);
     if (!again) return refused("record-unverified");
     if (again.generation !== generation || !isDeepStrictEqual(again.approvals, before.approvals)) {
@@ -89,7 +81,7 @@ export const writePreviewApproval = async ({ approval, generation, accessToken, 
   const { approvals, bytes } = proposedApprovalRecord(before.approvals, row);
   if (!bytes) return refused("approval-conflict");
 
-  if (!(await authorized(authorize))) return refused("unauthorized");
+  if (!(await authorizeRecordWrite(authorize))) return refused("unauthorized");
 
   let written;
   try {

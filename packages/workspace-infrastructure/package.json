@@ -13,6 +13,7 @@
     "@alchemy.run/gcp": "2.0.0-beta.87",
     "@deskohub/workspace-cloud-run": "workspace:*",
     "@deskohub/workspace-rpc": "workspace:*",
+    "@distilled.cloud/gcp": "1.0.0-rc.20",
     "@effect/platform-bun": "4.1.4",
     "@effect/platform-node": "4.1.4",
     "alchemy": "2.0.0-beta.87",

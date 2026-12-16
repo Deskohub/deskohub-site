@@ -1,3 +1,4 @@
+import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 // Shared, generation-pinned reads of the per-PR Alchemy stage.
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { accessTokenPattern, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
@@ -95,7 +96,7 @@ export const observePreviewStage = async (options) => {
  */
 export const isEmptyPreviewStage = async (options) => (await observePreviewStage(options)) === "absent";
 
-export const generationPattern = /^[1-9][0-9]{0,19}$/;
+export { generationPattern };
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
 const settledStatuses = new Set(["created", "updated"]);
 const migratedLease = "migrated:dynamodb";

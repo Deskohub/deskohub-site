@@ -1,4 +1,5 @@
 import { immutableRepository, registryKey } from "./registry.test-utils.mjs";
+import { previewRegistryRow } from "./registry-state.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -122,3 +123,84 @@ test("a missing registry at rollout recheck is a change, never permission to sta
   assert.deepEqual(await controller.planRollout(), required);
   assert.deepEqual(suite.writes, []);
 });
+
+test("the create checkpoint belongs to a fresh inspection and can be used once", async () => {
+  const suite = setup();
+  const a = beforeRepository(suite, 1);
+  const b = beforeRepository(suite, 2);
+  assert.deepEqual(await a.controller.planRollout(), required);
+  const [first, second] = await Promise.all([a, b].map((run) => run.controller.prepareRegistry()));
+  for (const proof of [first, second]) {
+    assert.equal(proof.state, "prepared");
+    assert.equal(JSON.stringify(proof), '{"state":"prepared"}');
+  }
+  assert.deepEqual(await Promise.all([first.beforeCreate(), first.beforeCreate(), second.beforeCreate()]), [true, false, true]);
+  assert.equal(await first.beforeCreate(), false);
+  assert.deepEqual(suite.writes, []);
+});
+
+for (const [label, change] of [
+  ["idle build generation", (run) => { run.candidate.entry.generation = "454"; }],
+  ["lease", (run) => { run.lease.acquired = false; }],
+  ["stage", (_, data) => { data.stage = { nextPageToken: "more" }; }],
+  ["project access", (_, data) => { data.grants = { etag: "test", bindings: [sharedGrant] }; }],
+  ["demand", (_, data, suite) => { suite.world.prs.get(1).body = "## E2E flows\n- payments\n"; }],
+  ["Vercel binding", (_, data, suite) => { suite.world.deployments.clear(); }],
+  ["repository", (_, data) => { data.created = true; }],
+]) {
+  test("do not create after drift in " + label, async () => {
+    const suite = setup();
+    const data = {};
+    const run = beforeRepository(suite, 1, data, (url, init, { desired }) => {
+      if (data.created && registry(url)) return Response.json(immutableRepository(desired));
+    });
+    const guard = await run.controller.prepareRegistry();
+    assert.equal(guard.state, "prepared");
+    change(run, data, suite);
+    assert.equal(await guard.beforeCreate(), false);
+    assert.equal(await guard.beforeCreate(), false);
+    assert.equal(await guard.confirm({}), false);
+    assert.deepEqual(suite.writes, []);
+  });
+}
+
+test("a previous read-only report cannot stand in for the current lease", async () => {
+  const suite = setup();
+  const run = beforeRepository(suite, 1);
+  assert.deepEqual(await run.controller.planRollout(), required);
+  run.lease.acquired = false;
+  assert.equal((await run.controller.prepareRegistry()).state, "refused");
+  assert.deepEqual(suite.writes, []);
+});
+
+for (const label of ["settled", "missing row", "wrong generation", "wrong creation", "rewritten", "not empty", "lease"]) {
+  test("confirm only the exact empty repository created by this request: " + label, async () => {
+    const suite = setup();
+    let created;
+    const run = beforeRepository(suite, 1, {}, (url) => {
+      if (!created || !registry(url)) return;
+      if (url.pathname.endsWith("/dockerImages")) {
+        if (label === "rewritten") created.record();
+        return Response.json(label === "not empty" ? { dockerImages: [{}] } : {});
+      }
+      return Response.json(created.repository);
+    });
+    const guard = await run.controller.prepareRegistry();
+    assert.equal(guard.state, "prepared");
+    assert.equal(await guard.beforeCreate(), true);
+    const { desired } = run;
+    const repository = immutableRepository(desired);
+    const key = registryKey(desired);
+    const record = () => suite.registryState.putObject(key, previewRegistryRow(desired, repository.createTime));
+    created = { repository, record };
+    if (label !== "missing row") record();
+    const generation = suite.registryState.objects.get(key)?.generation;
+    if (label === "lease") run.lease.acquired = false;
+    const receipt = {
+      created: label === "wrong creation" ? "2026-12-01T10:00:01Z" : repository.createTime,
+      generation: label === "wrong generation" ? "999" : generation,
+    };
+    assert.deepEqual(await Promise.all([guard.confirm(receipt), guard.confirm(receipt)]), [label === "settled", false]);
+    assert.deepEqual(suite.writes, []);
+  });
+}

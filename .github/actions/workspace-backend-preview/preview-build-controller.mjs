@@ -5,7 +5,7 @@ import { readPreviewApprovals } from "./approval-record.mjs";
 import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { previousRollout } from "./previous-rollout.mjs";
-import { claimPreviewBuild, inspectServingRollout, planPreviewBuildRollout, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
+import { claimPreviewBuild, initializePreviewBuild, inspectServingRollout, planPreviewBuildRollout, prepareRegistryCreation, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
 import { observeInitialProvision } from "./initial-provision.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
@@ -96,6 +96,10 @@ export function createPreviewBuildController({
     }
   };
   return {
+    initializeBuild: () => initializePreviewBuild(context, neonProjectId)
+      .catch(() => refuse("initial-build-unconfirmed")),
+    prepareRegistry: () => prepareRegistryCreation(context, neonProjectId)
+      .catch(() => refuse("registry-unverified")),
     async planRollout() {
       const current = await observeRollout();
       if (current.state !== "planned") return current;

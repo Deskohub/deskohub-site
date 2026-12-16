@@ -6,7 +6,7 @@
 // present bucket must also show a direct IAM policy holding nothing more. This
 // is a bootstrap check of the bucket's own policy, not effective access:
 // project, folder and organization grants and deny policies are out of scope.
-import { accessTokenPattern, etagPattern, hasExactKeys, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
+import { accessTokenPattern, iamPolicyEtagPattern, hasExactKeys, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { readProviderJson } from "./provider-read.mjs";
 import {
   previewEnvironmentState,
@@ -154,7 +154,7 @@ const isCleanPolicy = (policy) =>
   (policy.resourceId === undefined || policy.resourceId === `projects/_/buckets/${bucket}`) &&
   (policy.version === 1 || policy.version === 3) &&
   isString(policy.etag) &&
-  etagPattern.test(policy.etag) &&
+  iamPolicyEtagPattern.test(policy.etag) &&
   (policy.bindings === undefined || (Array.isArray(policy.bindings) && policy.bindings.every(isDefaultBinding)));
 
 /**

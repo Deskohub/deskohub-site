@@ -29,7 +29,7 @@
 // evaluate conditions, so even one conditional grant counts as present.
 // This does not cover custom or broader roles, ancestor grants, effective
 // access or deny policies.
-import { accessTokenPattern, etagPattern, fail, isObject, isString, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
+import { accessTokenPattern, iamPolicyEtagPattern, fail, isObject, isString, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewSandboxProject as project,
@@ -99,7 +99,7 @@ const checkCondition = (condition) => {
  */
 const validBindings = (policy) => {
   if (!isObject(policy) || !hasOnlyKeys(policy, policyKeys)) return fail("grants-malformed");
-  if (!isString(policy.etag) || !etagPattern.test(policy.etag)) return fail("grants-malformed");
+  if (!isString(policy.etag) || !iamPolicyEtagPattern.test(policy.etag)) return fail("grants-malformed");
   const { version = 0, bindings = [] } = policy;
   if (![0, 1, 3].includes(version)) return fail("grants-malformed");
   if (policy.auditConfigs !== undefined && !Array.isArray(policy.auditConfigs)) {

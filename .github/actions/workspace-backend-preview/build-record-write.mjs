@@ -36,48 +36,37 @@
 import { claimKeys } from "./inventory-scope.mjs";
 import { isDeepStrictEqual } from "node:util";
 import {
-  buildRecordSchema,
+  buildRecordFor,
   buildRecordScope,
   decimalPattern,
   readBuildRecord,
   readClaim,
 } from "./build-record.mjs";
 import { accessTokenPattern, hasStringFields } from "./inventory-evidence.mjs";
-import { replaceStoredRecord } from "./record-storage-write.mjs";
+import { authorizeRecordWrite, replaceStoredRecord } from "./record-storage-write.mjs";
 
 const completed = { claim: "claimed", publish: "publishing", release: "released" };
 
 const refused = (reason) => ({ state: "refused", reason });
-
-/** The record a claim's binding names, owned by it or idle. */
-const recordFor = (claim, owned) => ({
-  schema: buildRecordSchema,
-  repository_id: claim.repository_id,
-  environment_id: claim.environment_id,
-  pr_number: claim.pr_number,
-  workflow_id: claim.workflow_id,
-  owner: owned
-    ? {
-        run_id: claim.run_id,
-        run_attempt: claim.run_attempt,
-        workflow_sha: claim.workflow_sha,
-        head_sha: claim.head_sha,
-      }
-    : null,
-});
 
 /** The claim, only when it is exactly the flattened shape bound to this scope and head. */
 const exactClaim = (claim, scope, workflowId) => {
   if (!hasStringFields(claim, claimKeys)) return undefined;
   let parsed;
   try {
-    parsed = readClaim(recordFor(claim, true), scope, workflowId);
+    parsed = readClaim(buildRecordFor(claim, true), scope, workflowId);
   } catch {
     return undefined;
   }
   if (!isDeepStrictEqual(parsed, claim)) return undefined;
   if (claim.head_sha !== scope.canonical.version.head_sha) return undefined;
   return parsed;
+};
+
+/** An initial slot has the same owner-free encoding as a successful release. */
+export const initialBuildBytes = (claim, scope, workflowId) => {
+  const owner = exactClaim(claim, scope, workflowId);
+  return owner && JSON.stringify(buildRecordFor(owner, false));
 };
 
 /**
@@ -125,18 +114,12 @@ export const transitionBuildRecord = async ({
     return refused(operation === "claim" ? "record-not-idle" : "record-not-owned");
   }
 
-  let authorized;
-  try {
-    authorized = (await authorize()) === true;
-  } catch {
-    authorized = false;
-  }
-  if (!authorized) return refused("unauthorized");
+  if (!(await authorizeRecordWrite(authorize))) return refused("unauthorized");
 
   let written;
   try {
     written = await replaceStoredRecord(
-      request, accessToken, scope, generation, JSON.stringify(recordFor(owner, operation !== "release"))
+      request, accessToken, scope, generation, JSON.stringify(buildRecordFor(owner, operation !== "release"))
     );
   } catch (error) {
     return refused(error?.reason === "write-conflict" ? "write-conflict" : "write-unconfirmed");

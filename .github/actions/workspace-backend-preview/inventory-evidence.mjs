@@ -1,3 +1,7 @@
+import { readBoundedBody } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
+
+export { accessTokenPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
+
 export const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 export const isEmptyRecord = (value) => isObject(value) && Object.keys(value).length === 0;
@@ -42,37 +46,15 @@ export const secretVersionPattern = /^[1-9][0-9]{0,9}$/;
 export const databaseEndpointPattern = /^[0-9a-f]{64}$/;
 export const imageTagPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 export const digestPattern = /^sha256:[0-9a-f]{64}$/;
-export const etagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
-export const accessTokenPattern = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
+export const iamPolicyEtagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
 
-/** Reads at most `limit` bytes of a body, or fails. */
+/** Report only the fixed domain reason, never a transport error or its body. */
 export const readBounded = async (response, limit, reason) => {
-  const declared = response.headers.get("content-length");
-  if (declared !== null && !(/^[0-9]+$/.test(declared) && Number(declared) <= limit)) {
-    await response.body?.cancel().catch(() => {});
-    fail(reason);
+  try {
+    return await readBoundedBody(response, limit);
+  } catch {
+    return fail(reason);
   }
-  if (!response.body) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
-      await reader.cancel().catch(() => {});
-      fail(reason);
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
 };
 
 export const parseJson = (bytes, reason) => {
