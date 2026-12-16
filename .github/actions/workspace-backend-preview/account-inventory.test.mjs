@@ -343,6 +343,7 @@ describe("readPreviewAccountIdentities", () => {
       project: (account) => (account.projectId = "other"),
       email: (account) => (account.email = `x@${project}.iam.gserviceaccount.com`),
       unowned: (account) => delete account.description,
+      otherStack: (account) => (account.description = account.description.replace(stack.toLowerCase(), "otherstack")),
       otherStage: (account) => (account.description = account.description.replace(/wp-[^ ]+/, "wp-000000-1")),
       otherId: (account) => (account.description = account.description.replace("accountapi", "accountworker")),
       userDescription: (account) => (account.description += "\nnote"),

@@ -1,64 +1,17 @@
 // Shared, generation-pinned reads of the per-PR Alchemy stage.
-import { fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { fail, isObject, isString } from "./inventory-evidence.mjs";
+import { readProviderJson } from "./provider-read.mjs";
 import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
-const maxBodyBytes = 1024 * 1024;
-const requestTimeoutMs = 15_000;
 
-const leaseKey = (environmentId) =>
-  `${previewEnvironmentState.stack}/${environmentId}/__lease__.json`;
+export const previewStateKey = (environmentId, logicalId) =>
+  `${previewEnvironmentState.stack}/${environmentId}/${logicalId}.json`;
 
 const generationPattern = /^[1-9][0-9]{0,19}$/;
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
 const settledStatuses = new Set(["created", "updated"]);
 const migratedLease = "migrated:dynamodb";
-
-const call = async (request, accessToken, url, { method = "GET", body, reason }) => {
-  let response;
-  try {
-    response = await request(url, {
-      method,
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
-        "User-Agent": "Deskohub-Workspace-Preview-Inventory",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      redirect: "error",
-      signal: AbortSignal.timeout(requestTimeoutMs),
-    });
-  } catch {
-    return fail(reason);
-  }
-  if (
-    !(response instanceof Response) ||
-    response.redirected ||
-    (response.status >= 300 && response.status < 400)
-  ) {
-    await response?.body?.cancel?.().catch(() => {});
-    return fail(reason);
-  }
-  try {
-    const bytes = await readBounded(response, maxBodyBytes, reason);
-    return { status: response.status, body: parseJson(bytes, reason) };
-  } catch {
-    return fail(reason);
-  }
-};
-
-/** A 200 JSON object, or `undefined` for Google's own NOT_FOUND only. */
-export const readResource = async (request, accessToken, url, options) => {
-  const { status, body } = await call(request, accessToken, url, options);
-  if (status === 404) {
-    return body?.error?.code === 404 && body?.error?.status === "NOT_FOUND"
-      ? undefined
-      : fail(options.reason);
-  }
-  if (status !== 200 || !isObject(body)) return fail(options.reason);
-  return body;
-};
 
 /**
  * The generation of the one object named `key`, or `undefined` when a
@@ -71,7 +24,7 @@ export const listGeneration = async (request, accessToken, bucket, key) => {
     maxResults: "10",
     fields: "items(name,generation),nextPageToken",
   });
-  const { status, body } = await call(
+  const { status, body } = await readProviderJson(
     request,
     accessToken,
     `${storageApi}/b/${encodeURIComponent(bucket)}/o?${query}`,
@@ -95,7 +48,7 @@ export const listGeneration = async (request, accessToken, bucket, key) => {
 
 export const readObject = async (request, accessToken, bucket, key, generation) => {
   const query = new URLSearchParams({ alt: "media", generation });
-  const { status, body } = await call(
+  const { status, body } = await readProviderJson(
     request,
     accessToken,
     `${storageApi}/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(key)}?${query}`,
@@ -109,7 +62,7 @@ export const readObject = async (request, accessToken, bucket, key, generation) 
 
 /** Fails while a deploy holds the stage's lease. */
 export const checkLease = async ({ request, accessToken, state, now }) => {
-  const key = leaseKey(state.stage);
+  const key = previewStateKey(state.stage, "__lease__");
   const generation = await listGeneration(request, accessToken, state.bucket, key);
   if (generation === undefined) return;
   const lease = await readObject(request, accessToken, state.bucket, key, generation);

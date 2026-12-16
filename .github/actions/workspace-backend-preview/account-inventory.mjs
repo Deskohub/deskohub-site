@@ -27,7 +27,8 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, fail, hasExactKeys, isObject, isString } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { checkLease, checkResourceRow, listGeneration, readObject, readResource } from "./preview-state.mjs";
+import { checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { readResource } from "./provider-read.mjs";
 
 const region = "europe-west1";
 const iamApi = "https://iam.googleapis.com/v1";
@@ -49,7 +50,7 @@ const attrKeys = new Set([
 
 /** The state object that holds one role's account row. */
 export const previewAccountStateKey = (environmentId, role) =>
-  `${previewEnvironmentState.stack}/${environmentId}/${previewAccountLogicalIds[role]}.json`;
+  previewStateKey(environmentId, previewAccountLogicalIds[role]);
 
 // Canonical stack, stage and logical IDs already fit the provider's label
 // alphabet and length limit. Only the case changes in the ownership marker.

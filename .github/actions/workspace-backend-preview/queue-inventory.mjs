@@ -46,7 +46,8 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { checkLease, checkResourceRow, listGeneration, readObject, readResource } from "./preview-state.mjs";
+import { checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { readResource } from "./provider-read.mjs";
 
 const project = "deskohub-workspace-sandbox";
 const region = "europe-west1";
@@ -55,7 +56,7 @@ const iamApi = "https://iam.googleapis.com/v1";
 
 /** The state object that holds one topic's queue row. */
 export const previewQueueStateKey = (environmentId, topic) =>
-  `${previewEnvironmentState.stack}/${environmentId}/${previewQueueLogicalIds[topic]}.json`;
+  previewStateKey(environmentId, previewQueueLogicalIds[topic]);
 
 const publicMembers = new Set(["allUsers", "allAuthenticatedUsers"]);
 
