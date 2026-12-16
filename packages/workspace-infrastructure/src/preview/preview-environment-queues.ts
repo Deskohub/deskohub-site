@@ -13,6 +13,7 @@ import * as IAM from "@alchemy.run/gcp/IAM";
 import {
   previewCloudTasksAgent,
   type previewEnvironmentQueueTopics,
+  previewQueueEnqueuerLogicalId,
   previewQueueEnqueuers,
   previewQueueLogicalIds,
   previewQueueRetryConfigs,
@@ -36,13 +37,11 @@ export type PreviewQueueTopic = keyof typeof previewEnvironmentQueueTopics;
  */
 export type PreviewQueueMode = "publishing" | "draining";
 
-const publisherIds = { api: "Api", worker: "Worker" } as const;
-
 /** The runtimes that publish to the queues and act as the tasks invoker. */
-export type PreviewQueuePublisher = keyof typeof publisherIds;
+export type PreviewQueuePublisher = "api" | "worker";
 
 const isPublisher = (account: string): account is PreviewQueuePublisher =>
-  Object.hasOwn(publisherIds, account);
+  account === "api" || account === "worker";
 
 /** Logical IDs of the grants on the environment's tasks invoker. */
 const previewQueueInvokerGrantLogicalIds = {
@@ -70,12 +69,6 @@ const topicContract = (topic: PreviewQueueTopic) => {
     retryConfig: previewQueueRetryConfigs[topic],
   });
 };
-
-/** Logical ID of one runtime's enqueue grant on the queue `logicalId`. */
-const previewQueueEnqueuerLogicalId = (
-  logicalId: string,
-  enqueuer: PreviewQueuePublisher
-) => `${logicalId}Enqueuer${publisherIds[enqueuer]}`;
 
 /**
  * Declares one PR's queues, at the top level of the per-PR stack. The stage

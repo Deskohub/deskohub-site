@@ -1,5 +1,5 @@
 import { previewImagePackage } from "./registry-policy.mjs";
-import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewQueueEnqueuerLogicalId, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { inspectClosedPreview, inspectPreviewDrain, planQueueGrantRemoval } from "./closure-controller.mjs";
 import assert from "node:assert/strict";
@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
 import { buildRecordKey, buildRecordSchema } from "./build-record.mjs";
 import { observePreviewClosure, verifiedDrainSample } from "./closure-inventory.mjs";
-import { previewStagePrefix } from "./preview-state.mjs";
+import { previewStagePrefix, previewStateKey } from "./preview-state.mjs";
 import { previewQueueStateKey } from "./queue-inventory.mjs";
-import { accessToken, bucket, desiredFor, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
+import { accessToken, bucket, desiredFor, member, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
 import { ownerId, teamId, projectId } from "./target.mjs";
 
 const project = "stub-project";
@@ -927,6 +927,67 @@ test("an open preview without queues needs agreement from state and Cloud Tasks"
   });
 });
 
+const recordGrants = (world, { desired }, topics = previewQueueTopics) => {
+  const keys = {};
+  for (const topic of topics) {
+    keys[topic] = {};
+    for (const role of previewQueueEnqueuers[topic]) {
+      const logicalId = previewQueueEnqueuerLogicalId(previewQueueLogicalIds[topic], role);
+      const key = previewStateKey(desired.environment_id, logicalId);
+      const props = {
+        kind: "cloudtasks.queue", name: queueName(desired, topic),
+        role: "roles/cloudtasks.enqueuer", member: member(desired, role),
+      };
+      world.putObject(key, {
+        kind: "resource", resourceType: "GCP.IAM.Member", logicalId, fqn: logicalId,
+        status: "created", bindings: [], props, attr: { ...props },
+      });
+      keys[topic][role] = key;
+    }
+  }
+  return keys;
+};
+
+test("drain and closed inspections never request grant rows", async () => {
+  const suite = fixture();
+  const open = openPreview(suite, 17);
+  const closed = suite.add(170, true);
+  suite.branches.delete(closed.branch.id);
+  recordGrants(suite.world, open);
+  recordGrants(suite.world, closed);
+  assert.equal((await open.drain()).reason, "enqueue-grants-remain");
+  assert.equal((await controller(suite, closed).inspect()).reason, "sandbox-resources-remain");
+  assert.equal(suite.world.calls.some(({ url }) => decodeURIComponent(url).includes("Enqueuer")), false);
+});
+
+test("a rewritten grant invalidates only its own plan even when the policy stays identical", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = openPreview(suite, 170);
+  const [topic] = previewQueueTopics;
+  const key = recordGrants(suite.world, a)[topic].worker;
+  const other = recordGrants(suite.world, b)[topic];
+  suite.world.duringNeon = () => suite.world.putObject(key, suite.world.objects.get(key).body);
+  const [first, second] = await Promise.all([a.plan(), b.plan()]);
+  assert.deepEqual(first, { state: "unknown", reason: "grant-state-changed" });
+  assert.equal(second.state, "planned");
+  assert.deepEqual(second.remove[0].grant_generations, {
+    api: suite.world.objects.get(other.api).generation,
+    worker: suite.world.objects.get(other.worker).generation,
+  });
+});
+
+test("grant plans refuse both unrecorded live grants and stale rows after removal", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  const unverified = { state: "unknown", reason: "grant-state-unverified" };
+  assert.deepEqual(await pr.plan(), unverified);
+  recordGrants(suite.world, pr);
+  removeEnqueuers(suite.world, pr);
+  assert.deepEqual(await pr.plan(), unverified);
+  assert.equal((await pr.drain()).state, "observed");
+});
+
 test("grant removal plans pin only remaining direct grants for the approved open PR", async () => {
   const suite = fixture();
   const a = openPreview(suite, 17);
@@ -936,6 +997,7 @@ test("grant removal plans pin only remaining direct grants for the approved open
   const key = previewQueueStateKey(a.desired.environment_id, topic);
   removeEnqueuers(suite.world, a, previewQueueTopics.slice(0, -1));
   removeEnqueuers(suite.world, b);
+  const grant = recordGrants(suite.world, a, [topic])[topic].api;
   suite.world.queuePolicies.get(queue).etag = "AQID";
   let scanned = false;
   suite.world.duringScan = () => { scanned = true; };
@@ -947,7 +1009,8 @@ test("grant removal plans pin only remaining direct grants for the approved open
     state: "planned", environment_id: a.desired.environment_id, head_sha: a.row.head_sha,
     approval_generation: "444", build_generation: "123",
     remove: [{ topic, queue: a.desired.resources.queues[topic], policy_etag: "AQID",
-      state_generation: suite.world.objects.get(key).generation }],
+      state_generation: suite.world.objects.get(key).generation,
+      grant_generations: { api: suite.world.objects.get(grant).generation } }],
   });
   assert.equal(second.state, "planned");
   assert.equal(second.environment_id, b.desired.environment_id);
@@ -986,6 +1049,14 @@ for (const [label, reason, change] of [
   });
 }
 
+test("unverified grant records cannot suppress new work after branch retirement", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  suite.branches.clear();
+  suite.world.duringNeon = () => suite.world.tasks.set(pr.queue, { tasks: [{}] });
+  assert.deepEqual(await pr.plan(), { state: "alert", reason: "database-retired-with-work" });
+});
+
 test("grant planning waits for dependent work and cannot run after closure", async () => {
   const suite = fixture();
   const pr = openPreview(suite, 17);
@@ -997,6 +1068,7 @@ test("grant planning waits for dependent work and cannot run after closure", asy
   suite.world.tasks.clear();
   pr.build.body.owner = { run_id: "9001", run_attempt: "1", workflow_sha: sha("b"), head_sha: sha("c") };
   assert.equal((await pr.plan()).reason, "build-owned");
+  assert.equal(suite.world.calls.some(({ url }) => decodeURIComponent(url).includes("Enqueuer")), false);
   pr.pull.state = "closed";
   assert.equal((await pr.plan()).reason, "open-pr-unverified");
 });
@@ -1008,6 +1080,7 @@ test("grant plans skip missing queues and refuse an unpinned policy even on a qu
   suite.world.queues.delete(pr.queue);
   suite.world.objects.delete(previewQueueStateKey(pr.desired.environment_id, missing));
   removeEnqueuers(suite.world, pr, [empty]);
+  recordGrants(suite.world, pr, remaining);
   const plan = await pr.plan();
   assert.equal(plan.state, "planned");
   assert.deepEqual(plan.remove.map(({ topic }) => topic), remaining);

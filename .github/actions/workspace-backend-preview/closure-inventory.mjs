@@ -16,6 +16,7 @@ import { canonicalDesired } from "./inventory-scope.mjs";
 import { observePreviewStage } from "./preview-state.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
+import { readQueueGrantState } from "./queue-grant-state.mjs";
 import { observeDrainQueues, observeQueueGrantTargets } from "./queue-inventory.mjs";
 import { canonicalRef, projectIdPattern } from "./target.mjs";
 
@@ -41,7 +42,7 @@ const closed = {
 const grantRemoval = {
   ...open,
   queues: observeQueueGrantTargets,
-  quiet: ({ desired, record, before, last }) => ({
+  quiet: ({ desired, record, before, last, grants }) => ({
     state: "planned",
     environment_id: desired.environment_id,
     head_sha: desired.version.head_sha,
@@ -51,7 +52,8 @@ const grantRemoval = {
       const entry = last[topic];
       if (entry.state === "absent" || entry.value.enqueuers === "absent") return [];
       const { policy_etag, state_generation } = entry.value;
-      return [{ topic, queue: desired.resources.queues[topic], policy_etag, state_generation }];
+      return [{ topic, queue: desired.resources.queues[topic], policy_etag, state_generation,
+        grant_generations: grants[topic] }];
     }),
   }),
 };
@@ -109,12 +111,22 @@ const inspect = async ({
   const before = await build();
   const queues = () => phase.queues({ ...sandbox, desired });
   const first = await queues();
+  // Check recorded members only for grant planning. A failed read must
+  // still allow the second task sample and any stranded-work alert.
+  const grantState = (queues) => readQueueGrantState({ ...sandbox, desired, queues });
+  const initialGrants = phase === grantRemoval && before && !before.claim &&
+    verifiedDrainSample(first) && !previewQueueTopics.some((topic) => first[topic].value?.pending)
+    ? await grantState(first)
+    : undefined;
   const branch = () => observeApprovedPreviewBranch({
     desired, projectId: neonProjectId, branchId: approval.neon_branch_id,
     accessToken: neonAccessToken, request,
   });
   const database = await branch();
   const last = await queues();
+  const grants = initialGrants && database === "present" && isDeepStrictEqual(first, last)
+    ? await grantState(last)
+    : undefined;
   const after = await build();
   // Drift invalidates a plan or quiet result, but cannot undo evidence
   // of pending work already observed after the approved branch disappeared.
@@ -139,9 +151,13 @@ const inspect = async ({
   if (!observation) return unknown("database-missing");
   if (before.claim) return { ...observation, state: "wait", reason: "build-owned" };
   if (pending) return { ...observation, state: "wait", reason: "queue-draining" };
+  if (phase === grantRemoval) {
+    if (!initialGrants || !grants) return unknown("grant-state-unverified");
+    if (!isDeepStrictEqual(initialGrants, grants)) return unknown("grant-state-changed");
+  }
   const queueGrants = previewQueueTopics.some((topic) => last[topic].value?.enqueuers === "present")
     ? "present" : "absent";
-  const result = phase.quiet({ observation, queueGrants, desired, record, before, last });
+  const result = phase.quiet({ observation, queueGrants, desired, record, before, last, grants });
   if (result) return result;
   if (phase !== closed) return unknown("drain-unverified");
 
