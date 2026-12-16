@@ -6,7 +6,7 @@ import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { claimPreviewBuild, planPreviewBuildRollout, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
-import { inspectInitialProvision } from "./initial-provision.mjs";
+import { observeInitialProvision } from "./initial-provision.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
 
 // Bind one dispatch. Keep the receipt on trusted main across jobs. Each gate
@@ -59,7 +59,7 @@ export function createPreviewBuildController({
     async inspectInitialProvision(plan) {
       const current = await recheck(plan);
       if (current.state !== "planned") return current;
-      const result = await inspectInitialProvision(current.rollout, context)
+      const result = await observeInitialProvision(current.rollout, context)
         .catch(() => refuse("preview-not-verified-empty"));
       if (result.state !== "empty") return result;
       // The scans can outlive a lease, head, approval or build generation.

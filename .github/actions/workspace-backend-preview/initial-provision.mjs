@@ -20,7 +20,7 @@ const initialPlan = (plan, desired) => {
 
 // Only the protected controller supplies the plan and the sandbox reader.
 // The normal rollout observations on either side check all canonical queues.
-export const inspectInitialProvision = async (plan, context) => {
+export const observeInitialProvision = async (plan, context) => {
   const desired = canonicalPreviewStage(context.requested.environment);
   if (!desired || !initialPlan(plan, desired)) return refuse("initial-provision-required");
   const scope = { desired, accessToken: context.sandboxAccessToken, request: context.request };
