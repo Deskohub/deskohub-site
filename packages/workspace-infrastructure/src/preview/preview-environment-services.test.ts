@@ -41,9 +41,9 @@ const { observePreviewQueues, observeDrainQueues } =
   await action("queue-inventory");
 const { readPreviewDatabaseAccess } = await action("database-version");
 const { observePreviewServices } = await action("cloud-run-inventory");
-const { desiredFor, sandbox, digest, accessToken } = await action(
-  "cloud-run.test-utils"
-);
+const { readPreviewServiceIdentities } = await action("service-state");
+const { desiredFor, sandbox, digest, accessToken, putServiceRow } =
+  await action("cloud-run.test-utils");
 
 import { evaluate } from "../stack-evaluation.test-utils";
 import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
@@ -173,6 +173,7 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
           value: input.database.endpoint,
         });
         Object.assign(revision, props.template);
+        putServiceRow(tasks, desired, id, { service, revision }, props);
         Object.assign(policy, {
           bindings: [{ role: grant.role, members: [grant.member] }],
         });
@@ -182,7 +183,15 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
         accessToken,
         request: world.request,
       });
+      const identities = await readPreviewServiceIdentities({
+        desired,
+        accessToken,
+        request: tasks.request,
+        now,
+        services: result,
+      });
       for (const role of Object.keys(ids)) {
+        expect(identities?.[role]?.uid).toBe(result[role].value.service_uid);
         expect(result[role]).toMatchObject({
           state: "present",
           value: {
