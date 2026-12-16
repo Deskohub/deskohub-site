@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readBoundedBody } from "./preview-provider.mjs";
+import { isIamPolicyEtag, readBoundedBody } from "./preview-provider.mjs";
 
 const signal = new AbortController().signal;
 
@@ -84,4 +84,23 @@ test("a failed length check never waits for the sender to acknowledge cancellati
   await expect(readBoundedBody(response, 4)).rejects.toThrow(
     "Body exceeds limit"
   );
+});
+
+test("accept only a bounded canonical standard base64 IAM policy etag", () => {
+  for (const value of ["AQ==", "AQI=", "AgME", "+/8=", "AQID".repeat(64)])
+    expect(isIamPolicyEtag(value)).toBe(true);
+  for (const value of [
+    undefined,
+    0,
+    null,
+    "",
+    "AgME\n",
+    "AQ",
+    "AB==",
+    "AAX=",
+    "_/8=",
+    "AQID".repeat(65),
+  ]) {
+    expect(isIamPolicyEtag(value)).toBe(false);
+  }
 });

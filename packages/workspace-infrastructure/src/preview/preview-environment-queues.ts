@@ -1,5 +1,5 @@
 // The Cloud Tasks queues of one PR's on-demand preview environment, as an
-// Alchemy declaration for the per-PR stack. Nothing deploys it yet.
+// Alchemy declaration for the per-PR stack. Only offline tests apply it.
 //
 // Cloud Tasks queues carry no labels, so the queue inventory proves ownership
 // from the PR's own state rows: each queue sits at the top level of the
@@ -15,11 +15,13 @@ import {
   type previewEnvironmentQueueTopics,
   previewQueueEnqueuerLogicalId,
   previewQueueEnqueuers,
+  previewQueueInvokerGrantLogicalIds,
   previewQueueLogicalIds,
   previewQueueRetryConfigs,
   previewQueueTopics,
   previewSandboxProject,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
 
@@ -43,18 +45,6 @@ export type PreviewQueuePublisher = "api" | "worker";
 const isPublisher = (account: string): account is PreviewQueuePublisher =>
   account === "api" || account === "worker";
 
-/** Logical IDs of the grants on the environment's tasks invoker. */
-const previewQueueInvokerGrantLogicalIds = {
-  tokenCreator: "PreviewEnvironmentTasksInvokerTokenCreator",
-  actAs: {
-    api: "PreviewEnvironmentTasksInvokerActAsApi",
-    worker: "PreviewEnvironmentTasksInvokerActAsWorker",
-  },
-} as const satisfies {
-  tokenCreator: string;
-  actAs: Record<PreviewQueuePublisher, string>;
-};
-
 /** One topic's queue logical ID and enqueuers, checked against the contract. */
 const topicContract = (topic: PreviewQueueTopic) => {
   const logicalId = previewQueueLogicalIds[topic];
@@ -73,7 +63,8 @@ const topicContract = (topic: PreviewQueueTopic) => {
 /**
  * Declares one PR's queues, at the top level of the per-PR stack. The stage
  * must be exactly that PR's environment ID, so one PR's state never records
- * another's queues.
+ * another's queues. No queue or grant is ever adopted, even under an
+ * ambient adopt policy such as `--adopt`.
  */
 export const declarePreviewEnvironmentQueues = Effect.fn(
   "PreviewEnvironmentQueues.declare"
@@ -157,4 +148,4 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
       queues.map(({ topic, queue }) => [topic, queue])
     ),
   };
-});
+}, adopt(false));

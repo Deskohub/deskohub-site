@@ -17,7 +17,14 @@
 // `roles/secretmanager.secretAccessor`, unconditionally, to exactly the PR's
 // own API and worker service accounts and grants nothing else. It shares the
 // guarded request, input checks and failure rules of the version reader.
-import { accessTokenPattern, hasExactKeys, isObject, isString, isUtcTimestamp, parseJson, readBounded, secretVersionPattern } from "./inventory-evidence.mjs";
+//
+// `isEmptyPreviewDatabase` lists the same secret's versions with one GET of
+// `/versions`, asking only for one version name and the next page token, and
+// no filter. It is `true` only for a complete empty listing: `{}` or an empty
+// `versions` array alone. Any listed version in any state, a next page, an
+// unexpected key, a missing secret or any other doubt is `false`. It reads
+// metadata only and does not check the secret's ownership or access policy.
+import { accessTokenPattern, hasExactKeys, isEmptyRecord, isObject, isString, isUtcTimestamp, parseJson, readBounded, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentSecretId,
@@ -142,5 +149,29 @@ export const readPreviewDatabaseAccess = async (options) => {
     return read.body.etag;
   } catch {
     return undefined;
+  }
+};
+
+const emptyListingQuery = new URLSearchParams({ pageSize: "1", fields: "versions(name),nextPageToken" });
+
+const isEmptyListing = (body) =>
+  isEmptyRecord(body) ||
+  (isObject(body) && hasExactKeys(body, ["versions"]) && Array.isArray(body.versions) && body.versions.length === 0);
+
+/**
+ * Whether the PR's database secret has no version at all, in any state.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<boolean>}
+ */
+export const isEmptyPreviewDatabase = async (options) => {
+  try {
+    const read = await readDatabaseSecret(options, `/versions?${emptyListingQuery}`);
+    return read !== undefined && isEmptyListing(read.body);
+  } catch {
+    return false;
   }
 };

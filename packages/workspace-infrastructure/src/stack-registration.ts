@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
  * The providers a declaration names. Registration only looks them up on
  * deploy, so the collection is empty.
  */
-const unboundProviders = Layer.succeed(Providers, {
+export const unboundProviders = Layer.succeed(Providers, {
   kind: "ProviderCollection",
   get: () => undefined,
   providers: {},

@@ -1,4 +1,4 @@
-// Diagnostic for the first rollout only. Empty listings cannot reserve a
+// Preflight for the first rollout only. Empty listings cannot reserve a
 // name or prevent adoption by a later provider call.
 import { isDeepStrictEqual } from "node:util";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";

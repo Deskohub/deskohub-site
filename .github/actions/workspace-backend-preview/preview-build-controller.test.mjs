@@ -1,3 +1,4 @@
+import { foundationGrantLogicalIds as grants } from "./foundation-grants.test-utils.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { queueName } from "./queue.test-utils.mjs";
@@ -267,6 +268,13 @@ describe("provision drift", () => {
       live.uniqueId = row.attr.uniqueId = "109999999999999999999";
     }],
     ["frontend grant etag", "rollout-changed", (own) => { own.frontend.policy.etag = "AgME"; }],
+    ["rewritten database accessor", "rollout-changed", (own, queues) => {
+      const { key, row } = own.foundation.get(grants.accessorWorker);
+      queues.putObject(key, row);
+    }],
+    ["missing tasks invoker act-as", "foundation-grants-unverified", (own, queues) => {
+      queues.objects.delete(own.foundation.get(grants.actAsApi).key);
+    }],
     ["rewritten frontend grant", "rollout-changed", (own, queues) => { queues.putObject(own.frontend.key, own.frontend.row); }],
     ["database policy etag", "rollout-changed", (own) => { own.accessPolicy.etag = "changed"; }],
     ["database version etag", "rollout-changed", (own) => { own.metadata.etag = '"changed"'; }],
@@ -340,4 +348,17 @@ describe("provision proofs", () => {
       }
     });
   }
+});
+
+test("a missing grant prevents only its own PR from being reused", async () => {
+  const { queues, runs, plans } = concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+  const [first, second] = runs;
+  const [a, b] = await plans();
+  assert.equal(a.action, "reuse");
+  assert.equal(b.action, "reuse");
+  queues.objects.delete(first.foundation.get(grants.tokenCreator).key);
+  assert.deepEqual(await first.controller.recheckRollout(a), {
+    state: "refused", reason: "foundation-grants-unverified",
+  });
+  assert.deepEqual(await second.controller.recheckRollout(b), b);
 });

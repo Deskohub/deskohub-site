@@ -109,6 +109,25 @@ export const previewQueueLogicalIds = Object.freeze(
   )
 );
 
+/** Logical IDs of the grants on the environment's tasks invoker. */
+export const previewQueueInvokerGrantLogicalIds = Object.freeze({
+  tokenCreator: "PreviewEnvironmentTasksInvokerTokenCreator",
+  actAs: Object.freeze({
+    api: "PreviewEnvironmentTasksInvokerActAsApi",
+    worker: "PreviewEnvironmentTasksInvokerActAsWorker",
+  }),
+});
+
+/** The entire first (draining) declaration, before service or enqueue grants. */
+export const previewFoundationLogicalIds = Object.freeze([
+  ...Object.values(previewAccountLogicalIds),
+  ...Object.values(previewQueueLogicalIds),
+  previewDatabaseSecretLogicalIds.secret,
+  ...Object.values(previewDatabaseSecretLogicalIds.accessors),
+  previewQueueInvokerGrantLogicalIds.tokenCreator,
+  ...Object.values(previewQueueInvokerGrantLogicalIds.actAs),
+]);
+
 /**
  * Top-level Alchemy ID for one runtime's enqueue grant on a preview queue.
  * @param {string} logicalId

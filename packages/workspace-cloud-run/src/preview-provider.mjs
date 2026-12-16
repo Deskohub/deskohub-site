@@ -3,6 +3,20 @@
 export const accessTokenPattern = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
 export const generationPattern = /^[1-9][0-9]{0,19}$/;
 
+const base64Pattern = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * An IAM policy's etag must encode at least one byte using canonical
+ * standard base64. Secret version etags have a different contract.
+ * @param {unknown} etag
+ * @returns {etag is string}
+ */
+export const isIamPolicyEtag = (etag) => {
+  if (typeof etag !== "string" || etag.length > 256 || !base64Pattern.test(etag)) return false;
+  const bytes = Buffer.from(etag, "base64");
+  return bytes.length > 0 && bytes.toString("base64") === etag;
+};
+
 /**
  * Read at most limit bytes and cancel the stream on overflow or interruption.
  * @param {Request | Response} message

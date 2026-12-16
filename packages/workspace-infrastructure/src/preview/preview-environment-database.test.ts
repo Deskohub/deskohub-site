@@ -3,12 +3,19 @@ import {
   previewAccountLogicalIds,
   previewDatabaseSecretLogicalIds,
   previewEnvironmentState,
+  previewFoundationLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
+import { adopt } from "alchemy/AdoptPolicy";
 import { isOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { evaluate } from "../stack-evaluation.test-utils";
-import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
+import {
+  outputsFor,
+  previewAction,
+  resolve,
+  scope,
+} from "./preview-environment.test-utils";
 import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import {
   declarePreviewEnvironmentQueues,
@@ -95,6 +102,62 @@ describe("per-PR preview environment database secret", () => {
       }
     });
   }
+
+  for (const mode of ["publishing", "draining"] as const) {
+    test(`never adopts the ${mode} secret, its grants or its foundation, even under an ambient adopt policy`, async () => {
+      const { stage, stack } = ownStack(1878);
+      const { exit, resources } = await evaluate(
+        declarePreviewEnvironmentDatabase({ prNumber: 1878, mode }).pipe(
+          adopt(true),
+          Effect.provideService(Alchemy.Stage, stage)
+        ),
+        stack
+      );
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources).sort()).toEqual(
+        Object.keys((await declare(1878, mode)).resources).sort()
+      );
+      expect(new Set(Object.values(resources).map((r) => r.Type))).toEqual(
+        new Set([
+          "GCP.IAM.ServiceAccount",
+          "GCP.CloudTasks.Queue",
+          "GCP.IAM.Member",
+          "GCP.SecretManager.Secret",
+        ])
+      );
+      for (const entry of Object.values(resources)) {
+        expect(entry.Adopt).toBe(false);
+      }
+    });
+  }
+
+  test("the draining foundation matches every state key and expected resolved grant", async () => {
+    const { foundationGrantRows } = await previewAction(
+      "foundation-grants.test-utils"
+    );
+    const { desiredFor } = await previewAction("queue.test-utils");
+    for (const pr of [1878, 18780]) {
+      const { resources } = await declare(pr, "draining");
+      const desired = desiredFor(pr);
+      expect(Object.keys(resources).sort()).toEqual(
+        [...previewFoundationLogicalIds].sort()
+      );
+      const rows = foundationGrantRows(desired, {
+        secretParent: desired.resources.project,
+      });
+      const grantIds = Object.keys(resources).filter(
+        (id) => resources[id]?.Type === "GCP.IAM.Member"
+      );
+      expect(rows).toHaveLength(grantIds.length);
+      for (const [id, row] of rows) {
+        expect(grantIds).toContain(id);
+        expect(await resolve(resources[id]?.Props, outputsFor(pr))).toEqual(
+          row.props
+        );
+        expect(row.attr).toEqual(row.props);
+      }
+    }
+  });
 
   test("declares the secret container alone, replicated only in the region", async () => {
     const { resources } = await declare(1878, "publishing");

@@ -19,6 +19,7 @@ import { fail, isString } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 import {
+  previewEnvironmentSecretId,
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -44,22 +45,33 @@ const secretIdOf = (item) => {
   return { key: id, id };
 };
 
-const residueOf = async ({ collection, identify, prefix, accessToken, request }) => {
+const identities = async ({ collection, identify, prefix, accessToken, request }) => {
   try {
     const seen = new Set();
-    let found = false;
+    const found = new Set();
     for await (const item of sandboxMetadata({ request, accessToken, collection })) {
       const { key, id } = identify(item);
-      if (seen.has(key)) return "unknown";
+      if (seen.has(key)) return undefined;
       seen.add(key);
       // Keep reading after a match: a malformed later page still means doubt.
-      if (id?.startsWith(prefix)) found = true;
+      if (id?.startsWith(prefix)) found.add(key);
     }
-    return found ? "present" : "absent";
+    return found;
   } catch {
-    return "unknown";
+    return undefined;
   }
 };
+
+const listed = ({ desired, accessToken, request }) => {
+  const prefix = desired.resources.secret_prefix;
+  const scope = { prefix, accessToken, request };
+  return Promise.all([
+    identities({ ...scope, collection: "accounts", identify: accountIdOf }),
+    identities({ ...scope, collection: "secrets", identify: secretIdOf }),
+  ]);
+};
+
+const residue = (items) => items ? (items.size ? "present" : "absent") : "unknown";
 
 /**
  * Whether the PR's service accounts and secrets are still in the sandbox.
@@ -82,9 +94,17 @@ export const observeIdentityResidue = async ({ desired, accessToken, request }) 
   ) {
     return { accounts: "unknown", secrets: "unknown" };
   }
-  const [accounts, secrets] = await Promise.all([
-    residueOf({ collection: "accounts", identify: accountIdOf, prefix, accessToken, request }),
-    residueOf({ collection: "secrets", identify: secretIdOf, prefix, accessToken, request }),
-  ]);
-  return { accounts, secrets };
+  const [accounts, secrets] = await listed({ desired: canonical, accessToken, request });
+  return { accounts: residue(accounts), secrets: residue(secrets) };
+};
+
+// A point read can show each expected resource but cannot exclude a leftover
+// one. Match the entire set of PR-owned names, including unexpected suffixes.
+export const verifyFoundationIdentities = async ({ desired, accessToken, request }) => {
+  const canonical = canonicalDesired(desired);
+  if (!canonical || typeof request !== "function") return false;
+  const [accounts, secrets] = await listed({ desired: canonical, accessToken, request });
+  const expected = Object.values(canonical.resources.service_accounts);
+  return accounts?.size === expected.length && expected.every((email) => accounts.has(email)) &&
+    secrets?.size === 1 && secrets.has(previewEnvironmentSecretId(canonical.environment_id, "database"));
 };

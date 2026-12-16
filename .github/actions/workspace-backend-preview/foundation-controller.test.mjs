@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  previewAccountLogicalIds, previewDatabaseSecretLogicalIds,
+  previewFoundationLogicalIds, previewQueueLogicalIds,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { firstRollout, setup, concurrentPreviews } from "./provider-inventory.test-utils.mjs";
+import { registryKey, registryStateRead } from "./registry.test-utils.mjs";
+import { createPreviewBuildController } from "./preview-build-controller.mjs";
+import { setupResponse } from "./sandbox-setup.test-utils.mjs";
+import { foundationSandbox } from "./foundation.test-utils.mjs";
+import { queueName } from "./queue.test-utils.mjs";
+
+const first = previewAccountLogicalIds.api;
+const second = previewAccountLogicalIds.worker;
+
+const fixture = async (suite = setup(), number = 1, onSetup = () => {}) => {
+  const run = firstRollout(suite, number);
+  const { desired, options } = run;
+  const sandbox = foundationSandbox();
+  const original = options.request;
+  let applied = false;
+  let missingImage = false;
+  options.request = (input, init) => {
+    const url = new URL(input);
+    const project = setupResponse(url, init.method);
+    if (project) return onSetup(url, project) ?? project;
+    if (missingImage && url.hostname.endsWith("-docker.pkg.dev")) return Response.json({}, { status: 404 });
+    if (applied && !registryStateRead(url) && !url.pathname.includes("workloadIdentityPools")) {
+      if ((url.hostname === "storage.googleapis.com" &&
+          (url.searchParams.has("prefix") || url.searchParams.has("generation"))) ||
+          ["cloudtasks", "secretmanager", "iam", "run"].some((host) => url.hostname === host + ".googleapis.com")) {
+        return sandbox.request(input, init);
+      }
+    }
+    return original(input, init);
+  };
+  const controller = createPreviewBuildController(options);
+  const provision = await controller.prepareProvision(await controller.planRollout());
+  assert.equal(provision.action, "create", provision.reason);
+  const deploy = () => {
+    applied = true;
+    const { accounts, secret, receipt, accessPolicy } = sandbox.deploy(desired);
+    const identities = { [previewDatabaseSecretLogicalIds.secret]: secret.live.createTime };
+    for (const [role, logicalId] of Object.entries(previewAccountLogicalIds)) {
+      const account = desired.resources.service_accounts[role];
+      const name = "projects/" + desired.resources.project + "/serviceAccounts/" + account;
+      identities[logicalId] = accounts.get(name).live.uniqueId;
+    }
+    for (const [topic, logicalId] of Object.entries(previewQueueLogicalIds)) {
+      identities[logicalId] = queueName(desired, topic);
+    }
+    return { generations: receipt, identities, access: accessPolicy.etag, invoker: "AgME" };
+  };
+  return {
+    ...run, controller, provision, deploy, sandbox, suite, loseImage() { missingImage = true; },
+    begin: () => controller.beginFoundation(provision),
+  };
+};
+
+const authorizeAll = async (checkpoint) => {
+  for (const id of previewFoundationLogicalIds) assert.equal(await checkpoint.beforeWrite(id), true, id);
+};
+
+describe("fresh foundation authority", () => {
+  test("writes already waiting together share one fresh check, later grants recheck", async () => {
+    let checks = 0;
+    const run = await fixture(setup(), 1, (url) => {
+      if (url.pathname.endsWith("/iam")) checks++;
+    });
+    const checkpoint = await run.begin();
+    const both = await Promise.all([checkpoint.beforeWrite(first), checkpoint.beforeWrite(second)]);
+    assert.deepEqual(both, [true, true]);
+    assert.equal(checks, 1);
+    assert.equal(await checkpoint.beforeWrite(previewDatabaseSecretLogicalIds.secret), true);
+    assert.equal(checks, 2);
+  });
+
+  test("a grant that arrives during an authority check must start its own check", async () => {
+    let later;
+    let checkpoint;
+    let checks = 0;
+    const run = await fixture(setup(), 1, (url) => {
+      if (!url.pathname.endsWith("/iam")) return;
+      if (++checks === 1) later = checkpoint.beforeWrite(second);
+      else return new Response(null, { status: 403 });
+    });
+    checkpoint = await run.begin();
+    await checkpoint.beforeWrite(first);
+    assert.equal(await later, false);
+    assert.equal(checks, 2);
+    assert.equal(await checkpoint.beforeWrite(previewDatabaseSecretLogicalIds.secret), false);
+  });
+
+  test("accepts only the original proof and takes it once, before the first await", async () => {
+    const { controller, provision, begin } = await fixture();
+    assert.equal((await controller.beginFoundation(structuredClone(provision))).state, "refused");
+    const [a, b] = await Promise.all([begin(), begin()]);
+    assert.equal(a.state, "prepared", a.reason);
+    assert.equal(b.state, "refused");
+    assert.equal((await controller.recheckProvision(provision)).state, "refused");
+    assert.equal(JSON.stringify(a), '{"state":"prepared"}');
+  });
+
+  test("a probe, update or altered proof cannot create a foundation", async () => {
+    const { runs: [update] } = concurrentPreviews(undefined, true);
+    const { controller } = update;
+    const plan = await controller.prepareProvision(await controller.planRollout());
+    assert.equal(plan.action, "update");
+    assert.equal((await controller.beginFoundation(plan)).state, "refused");
+    const { runs: [reuse] } = concurrentPreviews();
+    const probe = await reuse.controller.prepareProbe(await reuse.controller.planRollout());
+    assert.equal((await reuse.controller.beginFoundation(probe)).state, "refused");
+    const own = await fixture();
+    own.provision.rollout.image_digest = "changed";
+    assert.equal((await own.begin()).state, "refused");
+  });
+
+  test("rejects foreign, repeated and parallel calls for the same resource", async () => {
+    for (const wrong of ["Other", "PreviewImageRepository", null]) {
+      const checkpoint = await (await fixture()).begin();
+      assert.equal(await checkpoint.beforeWrite(wrong), false);
+      assert.equal(await checkpoint.beforeWrite(first), false);
+    }
+    const checkpoint = await (await fixture()).begin();
+    const attempt = checkpoint.beforeWrite(first);
+    assert.equal(await checkpoint.beforeWrite(first), false);
+    assert.equal(await attempt, false);
+    assert.equal(await checkpoint.beforeWrite(second), false);
+  });
+
+  for (const [label, change] of [
+    ["branch lease", (run) => { run.lease.acquired = false; }],
+    ["approval", (run) => { run.suite.approvals.length = 0; }],
+    ["demand", (run) => { run.suite.world.prs.get(1).body = "## E2E flows\n- payments\n"; }],
+    ["provider binding", (run) => { run.suite.world.deployments.clear(); }],
+    ["build generation", (run) => { run.candidate.entry.generation = "454"; }],
+    ["repository", (run) => { run.suite.registryState.objects.delete(registryKey(run.desired)); }],
+    ["image", (run) => run.loseImage()],
+    ["private proof", (run) => { run.provision.rollout.image_digest = "different"; }],
+    ["project", (run) => { run.suite.projectPolicy.bindings = [{
+      role: "roles/viewer", members: ["serviceAccount:" + run.desired.resources.service_accounts.api],
+    }]; }],
+  ]) {
+    test("losing the " + label + " stops later writes", async () => {
+      const run = await fixture();
+      const checkpoint = await run.begin();
+      assert.equal(await checkpoint.beforeWrite(first), true);
+      change(run);
+      assert.equal(await checkpoint.beforeWrite(second), false);
+      assert.equal(await checkpoint.beforeWrite(previewDatabaseSecretLogicalIds.secret), false);
+      assert.deepEqual(run.suite.writes, []);
+    });
+  }
+
+  test("requires all writes, compares the private receipt twice, then consumes it", async () => {
+    const run = await fixture();
+    const checkpoint = await run.begin();
+    await authorizeAll(checkpoint);
+    const receipt = run.deploy();
+    assert.equal(await checkpoint.confirm(receipt), true);
+    assert.equal(await checkpoint.confirm(receipt), false);
+    assert.equal(await checkpoint.beforeWrite(first), false);
+    const missing = await fixture();
+    const early = await missing.begin();
+    assert.equal(await early.confirm(missing.deploy()), false);
+    assert.equal(await early.beforeWrite(first), false);
+  });
+
+  for (const [label, change] of [
+    ["account", (_, receipt) => { receipt.identities[first] = "109999999999999999999"; }],
+    ["secret", (_, receipt) => { receipt.identities[previewDatabaseSecretLogicalIds.secret] = "2026-01-08T00:00:00Z"; }],
+    ["queue", (_, receipt) => { delete receipt.identities[Object.values(previewQueueLogicalIds)[0]]; }],
+    ["grant", (_, receipt) => { receipt.invoker = "AQI="; }],
+    ["access", (_, receipt) => { receipt.access = "changed"; }],
+    ["row", (_, receipt) => { receipt.generations[first] = "123456"; }],
+    ["lease", (run) => { run.lease.acquired = false; }],
+    ["an account policy between reads", (run) => {
+      const email = run.desired.resources.service_accounts.api;
+      run.sandbox.hooks.push((url) => {
+        if (decodeURIComponent(url.pathname).endsWith("/" + email + ":getIamPolicy")) {
+          // The first GET policy result has already been snapshotted.
+          run.sandbox.queues.invokerPolicies.get(email).etag = "AQI=";
+        }
+      });
+    }],
+  ]) {
+    test("refuses drift in " + label + " after the writes", async () => {
+      const run = await fixture();
+      const checkpoint = await run.begin();
+      await authorizeAll(checkpoint);
+      const receipt = run.deploy();
+      change(run, receipt);
+      assert.equal(await checkpoint.confirm(receipt), false);
+    });
+  }
+});

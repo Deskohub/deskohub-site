@@ -1,9 +1,7 @@
+import { deployFoundationResources } from "./foundation.test-utils.mjs";
 import { previewRegistryRow } from "./registry-state.test-utils.mjs";
 import { deployFrontendGrant, frontendFederation } from "./frontend-access.test-utils.mjs";
 import { putServiceRow, sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
-import { accountFor, rowFor as accountRowFor } from "./account.test-utils.mjs";
-import { previewStateKey } from "./preview-state.mjs";
-import { previewAccountStateKey } from "./account-inventory.mjs";
 import { sandbox as queueSandbox } from "./queue.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
@@ -11,7 +9,7 @@ import { digestOf, image, immutableRepository, labelsFor, registry, registryKey,
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import {
-  desiredPreviewEnvironment, previewAccountLogicalIds, previewSandboxProjectNumber, previewServiceLogicalIds,
+  desiredPreviewEnvironment, previewSandboxProjectNumber, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { describePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
@@ -493,32 +491,6 @@ export const beforeRepository = (suite, pr, metadata = {}, onRead = () => {}) =>
   return { ...initial, controller: createPreviewBuildController(options), requests: reads };
 };
 
-const deployDatabaseSecret = (sandbox, desired) => {
-  const { state, project, region } = desired.resources;
-  const logicalId = "PreviewEnvironmentDatabaseSecret";
-  const key = previewStateKey(state.stage, logicalId);
-  const secretId = `${desired.environment_id}-database`;
-  const name = `projects/${project}/secrets/${secretId}`;
-  const replication = { userManaged: { replicas: [{ location: region }] } };
-  const live = {
-    name, replication, createTime: "2026-11-30T00:00:00Z", etag: '"container-etag"',
-    labels: {
-      "alchemy-stack": state.stack.toLowerCase(), "alchemy-stage": state.stage,
-      "alchemy-id": logicalId.toLowerCase(),
-    },
-  };
-  const row = {
-    kind: "resource", resourceType: "GCP.SecretManager.Secret",
-    logicalId, fqn: logicalId, status: "created", bindings: [],
-    props: { secretId, replication: structuredClone(replication) },
-    attr: {
-      ...structuredClone(live), project, secretId, labels: {}, annotations: {}, topics: [], versionAliases: {},
-    },
-  };
-  sandbox.putObject(key, row);
-  return { key, live, row, reads: [] };
-};
-
 export const concurrentPreviews = (onVersion = () => {}, updating = false, heads = [sha("a"), sha("b")]) => {
   const suite = setup();
   const services = cloudRunSandbox();
@@ -550,29 +522,12 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       digest: prior ? suite.publish({ requested: { environment: serving } }) : digest,
       deployment: prior ? "dpl_previous" : suite.approvals[pr - 1].vercel_deployment_id,
     });
-    queues.deploy(desired);
-    const accounts = new Map();
-    for (const role of Object.keys(previewAccountLogicalIds)) {
-      const index = pr * 10 + accounts.size;
-      const live = accountFor(desired, role, index);
-      const row = accountRowFor(desired, role, index);
-      const key = previewAccountStateKey(desired.environment_id, role);
-      queues.putObject(key, row);
-      accounts.set(live.name, { key, row, live });
-    }
+    const { accounts, secret, foundation, accessPolicy } = deployFoundationResources(queues, desired);
     const accountReads = [];
-    const secret = deployDatabaseSecret(queues, desired);
     const { options, lease } = rollout(suite, candidate);
     const metadata = {
       createTime: "2026-12-01T04:05:06.123456Z", state: "ENABLED", etag: '"synthetic-etag"',
       replicationStatus: { userManaged: { replicas: [{ location: desired.resources.region }] } },
-    };
-    const accessPolicy = {
-      etag: "private-policy-etag",
-      bindings: [{
-        role: "roles/secretmanager.secretAccessor",
-        members: ["api", "worker"].map(role => "serviceAccount:" + desired.resources.service_accounts[role]),
-      }],
     };
     const policyReads = [];
     const versionReads = [];
@@ -607,7 +562,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       }
       return original(input, init);
     };
-    return { desired, deployed, serviceRows, frontend, digest, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
+    return { desired, deployed, serviceRows, frontend, digest, foundation, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
   });
   const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
   return { suite, services, queues, runs, plans, serve };

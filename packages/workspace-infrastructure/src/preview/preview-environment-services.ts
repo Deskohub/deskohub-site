@@ -11,6 +11,7 @@ import {
   sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
@@ -22,6 +23,11 @@ import {
   previewEnvironmentTarget,
 } from "./preview-environment-target";
 
+/**
+ * Declares one PR's services and their grants on top of its database,
+ * queues and accounts. No resource is ever adopted, even under an ambient
+ * adopt policy such as `--adopt`.
+ */
 export const declarePreviewEnvironmentServices = Effect.fn(
   "PreviewEnvironmentServices.declare"
 )(function* (input: PreviewServiceBindings, mode: PreviewQueueMode) {
@@ -110,4 +116,4 @@ export const declarePreviewEnvironmentServices = Effect.fn(
     member: frontendPrincipal,
   });
   return { ...foundation, services: declared };
-});
+}, adopt(false));
