@@ -7,6 +7,7 @@ import {
 import {
   type PreviewProofTarget,
   previewProofIdentity,
+  snapshotProofTarget,
 } from "./preview-proof-target";
 
 export interface PreviewEnvironmentProofInput {
@@ -31,9 +32,13 @@ export interface PreviewEnvironmentProof {
  */
 export const verifyPreviewEnvironmentProof = (
   input: PreviewEnvironmentProofInput
-): PreviewEnvironmentProof | undefined => {
+): PreviewEnvironmentProof | undefined => verifyPreviewRuntime(input)?.proof;
+
+/** Keep routing data local. Only the proof may be returned over HTTP. */
+export const verifyPreviewRuntime = (input: PreviewEnvironmentProofInput) => {
   try {
-    const { expected, role, env, databaseUrl } = input;
+    const { role, env, databaseUrl } = input;
+    const expected = snapshotProofTarget(input.expected);
     if (
       !Object.hasOwn(previewServiceAccounts, role) ||
       !Redacted.isRedacted(databaseUrl)
@@ -71,12 +76,13 @@ export const verifyPreviewEnvironmentProof = (
     ) {
       return undefined;
     }
-    return {
+    const proof = {
       commitSha: desired.version.head_sha,
       cloudRunRevision,
       generation,
       workerTag,
     };
+    return { proof, resources: desired.resources, workerOrigin };
   } catch {
     return undefined;
   }

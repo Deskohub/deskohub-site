@@ -6,10 +6,9 @@ import {
 } from "./preview-environment.mjs";
 import {
   type PreviewEnvironmentProofInput,
-  verifyPreviewEnvironmentProof,
+  verifyPreviewRuntime,
 } from "./preview-environment-proof";
 import type { PreviewRole } from "./preview-generation";
-import { previewProofIdentity } from "./preview-proof-target";
 
 /** Where one PR runtime sends a topic's Cloud Tasks, and as whom. */
 export interface PreviewTaskDestination {
@@ -32,51 +31,22 @@ const isRole = Schema.is(
   ] satisfies readonly PreviewRole[])
 );
 
-/**
- * A plain copy of the input, reading each caller-supplied field exactly once,
- * so a getter or a later change cannot make verification and derivation see
- * different values.
- */
-const snapshot = (
-  input: PreviewEnvironmentProofInput
-): PreviewEnvironmentProofInput => {
-  const { expected, role, env, databaseUrl } = input;
-  const target = Object.freeze({
-    prNumber: expected.prNumber,
-    headRef: expected.headRef,
-    commitSha: expected.commitSha,
-    deploymentId: expected.deploymentId,
-    neonBranchId: expected.neonBranchId,
-    databaseEndpoint: expected.databaseEndpoint,
-  });
-  return Object.freeze({
-    expected: target,
-    role,
-    env: Object.freeze(Object.fromEntries(Object.entries(env))),
-    databaseUrl,
-  });
-};
-
 /** Verify once at startup. Only the PR's permitted topics can resolve a destination. */
 export const previewTaskRouting = (
   input: PreviewEnvironmentProofInput
 ): ((topic: string) => PreviewTaskDestination | undefined) | undefined => {
   try {
-    const proofInput = snapshot(input);
-    const { expected, role } = proofInput;
+    const { role, expected, env, databaseUrl } = input;
     if (!isRole(role)) return undefined;
     const runtime = previewServiceAccounts[role].runtime;
-    const verified = verifyPreviewEnvironmentProof(proofInput);
+    const verified = verifyPreviewRuntime({
+      role,
+      expected,
+      env: { ...env },
+      databaseUrl,
+    });
     if (!verified) return undefined;
-    const identity = previewProofIdentity(expected);
-    if (
-      !identity ||
-      identity.generation !== verified.generation ||
-      identity.desired.version.head_sha !== verified.commitSha
-    ) {
-      return undefined;
-    }
-    const { resources } = identity.desired;
+    const { resources, workerOrigin } = verified;
     return (topic) => {
       if (
         !isQueueTopic(topic) ||
@@ -86,7 +56,7 @@ export const previewTaskRouting = (
       return Object.freeze({
         projectId: resources.project,
         location: resources.region,
-        workerUrl: identity.workerOrigin,
+        workerUrl: workerOrigin,
         invokerServiceAccountEmail: resources.service_accounts["tasks-invoker"],
         audience: resources.service_origins["tasks-worker"],
         queueId: resources.queues[topic],
