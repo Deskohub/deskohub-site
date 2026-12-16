@@ -376,28 +376,38 @@ export const readWorkspaceDeployment = (id, token, request) => {
   return lookupDeployment(id, token, request);
 };
 
-export async function verifyVercel(target, env, request = fetch) {
+const vercelCredentialsPresent = (env) =>
+  env.VERCEL_CLIENT_ID?.trim() &&
+  env.VERCEL_CLIENT_SECRET?.trim() &&
+  env.VERCEL_INSTALLATION_ID?.trim();
+
+// Reads one READY Git preview of the protected Workspace project by ID or
+// immutable origin and confirms its metadata, protection and alias.
+// `sourceMatches` binds the caller's own Git source requirements.
+async function readProtectedDeployment(
+  { sha, deploymentId, expectedOrigin },
+  env,
+  request,
+  sourceMatches,
+) {
   requireCondition(
-    env.GH_TOKEN?.trim() &&
-      env.VERCEL_CLIENT_ID?.trim() &&
-      env.VERCEL_CLIENT_SECRET?.trim() &&
-      env.VERCEL_INSTALLATION_ID?.trim(),
+    vercelCredentialsPresent(env),
     "Preview metadata credentials are missing.",
   );
-  const expectedOrigin = URL.canParse(target.expectedOrigin ?? "")
-    ? new URL(target.expectedOrigin)
+  const origin = URL.canParse(expectedOrigin ?? "")
+    ? new URL(expectedOrigin)
     : undefined;
   requireCondition(
-    target.deploymentId !== undefined
-      ? deploymentPattern.test(target.deploymentId)
-      : expectedOrigin !== undefined &&
-          expectedOrigin.origin === target.expectedOrigin &&
-          expectedOrigin.protocol === "https:" &&
-          /^[a-z0-9-]+\.vercel\.app$/.test(expectedOrigin.hostname) &&
-          !expectedOrigin.hostname.includes("-git-"),
+    deploymentId !== undefined
+      ? deploymentPattern.test(deploymentId)
+      : origin !== undefined &&
+          origin.origin === expectedOrigin &&
+          origin.protocol === "https:" &&
+          /^[a-z0-9-]+\.vercel\.app$/.test(origin.hostname) &&
+          !origin.hostname.includes("-git-"),
     "Expected an immutable Vercel deployment ID or origin.",
   );
-  const deploymentLookup = target.deploymentId ?? expectedOrigin.hostname;
+  const deploymentLookup = deploymentId ?? origin.hostname;
   const token = await mintVercelToken(env, request);
   const [deployment, project] = await Promise.all([
     lookupDeployment(deploymentLookup, token, request).then((response) => readJson(response, "Vercel")),
@@ -407,7 +417,7 @@ export async function verifyVercel(target, env, request = fetch) {
   ]);
   requireCondition(
     deploymentPattern.test(deployment.id) &&
-      (!target.deploymentId || deployment.id === target.deploymentId) &&
+      (!deploymentId || deployment.id === deploymentId) &&
       deployment.projectId === projectId &&
       deployment.ownerId === teamId &&
       deployment.target === null &&
@@ -416,9 +426,8 @@ export async function verifyVercel(target, env, request = fetch) {
       deployment.readyState === "READY" &&
       deployment.gitSource?.type === "github" &&
       String(deployment.gitSource.repoId) === String(repositoryId) &&
-      (deployment.gitSource.prId ?? target.number) === target.number &&
-      deployment.gitSource.ref === env.GIT_REF &&
-      deployment.gitSource.sha === target.sha &&
+      sourceMatches(deployment.gitSource) &&
+      deployment.gitSource.sha === sha &&
       typeof deployment.url === "string" &&
       /^[a-z0-9-]+\.vercel\.app$/.test(deployment.url) &&
       !deployment.url.includes("-git-"),
@@ -429,9 +438,9 @@ export async function verifyVercel(target, env, request = fetch) {
     "Vercel Authentication must protect Workspace previews.",
   );
 
-  const origin = `https://${deployment.url}`;
+  const deploymentOrigin = `https://${deployment.url}`;
   requireCondition(
-    !target.expectedOrigin || origin === target.expectedOrigin,
+    !expectedOrigin || deploymentOrigin === expectedOrigin,
     "Vercel returned an origin other than the exact E2E target.",
   );
   const aliasResponse = await vercel(
@@ -450,6 +459,60 @@ export async function verifyVercel(target, env, request = fetch) {
       "Vercel reports a protection exception or a different target for the preview URL.",
     );
   }
+  return { deployment, origin: deploymentOrigin };
+}
+
+export const isPositiveGitHubId = (value) =>
+  Number.isSafeInteger(value) && value > 0;
+
+// Returns the Git source of the protected Workspace preview at an immutable
+// origin. The caller brackets this read with its own GitHub validation.
+export async function readProtectedPreviewSource(
+  { sha, expectedOrigin },
+  env,
+  request,
+) {
+  requireCondition(
+    typeof request === "function",
+    "An explicit Vercel request function is required.",
+  );
+  requireCondition(
+    typeof sha === "string" && shaPattern.test(sha),
+    "Expected a full lowercase head SHA.",
+  );
+  requireCondition(
+    typeof expectedOrigin === "string" && expectedOrigin !== "",
+    "Expected an immutable Vercel deployment ID or origin.",
+  );
+  const { deployment, origin } = await readProtectedDeployment(
+    { sha, expectedOrigin },
+    env,
+    request,
+    (source) =>
+      canonicalRef(source.ref) &&
+      (source.prId == null || isPositiveGitHubId(source.prId)),
+  );
+  return {
+    deploymentId: deployment.id,
+    origin,
+    ref: deployment.gitSource.ref,
+    prId: deployment.gitSource.prId ?? undefined,
+  };
+}
+
+export async function verifyVercel(target, env, request = fetch) {
+  requireCondition(
+    env.GH_TOKEN?.trim() && vercelCredentialsPresent(env),
+    "Preview metadata credentials are missing.",
+  );
+  const { deployment, origin } = await readProtectedDeployment(
+    target,
+    env,
+    request,
+    (source) =>
+      (source.prId ?? target.number) === target.number &&
+      source.ref === env.GIT_REF,
+  );
   const query = new URLSearchParams({
     sha: target.sha,
     environment: deploymentEnvironment,

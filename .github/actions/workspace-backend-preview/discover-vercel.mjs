@@ -4,14 +4,16 @@
 // Vercel itself confirms the record's immutable origin is the READY, protected
 // Git preview of this repository, PR, ref and SHA. Every doubt, from a stale
 // or pending status to an unreadable page, yields no ID; nothing falls back to
-// an older record or status.
+// an older success for the same branch. Only a verified sibling can be skipped.
+import { isDeepStrictEqual } from "node:util";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { accessTokenPattern, fail, isString } from "./inventory-evidence.mjs";
 import {
   deploymentEnvironment,
   deploymentPattern,
   githubPages,
-  verifyVercel,
+  isPositiveGitHubId,
+  readProtectedPreviewSource,
 } from "./target.mjs";
 
 const bot = "vercel[bot]";
@@ -22,29 +24,22 @@ const credentialKeys = [
   "VERCEL_INSTALLATION_ID",
 ];
 
-const isId = (value) => Number.isSafeInteger(value) && value > 0;
-
-/** The newest entry by creation time, with the higher ID breaking a tie. */
-const newer = (entry, current) => {
-  const time = Date.parse(entry.created_at);
-  const currentTime = current && Date.parse(current.created_at);
-  return !current || time > currentTime || (time === currentTime && entry.id > current.id);
-};
-
 /** Fails on any Vercel entry it cannot order, instead of skipping it. */
-async function latestByBot(entries, valid) {
+async function newestFirst(entries, valid, limit) {
   const seen = new Set();
-  let latest;
+  const records = [];
   for await (const entry of entries) {
     if (!isString(entry?.creator?.login)) fail("creator-missing");
     if (entry.creator.login !== bot) continue;
     if (seen.has(entry.id)) fail("repeated-entry");
     seen.add(entry.id);
-    if (!isId(entry.id) || typeof entry.created_at !== "string" ||
+    if (!isPositiveGitHubId(entry.id) || typeof entry.created_at !== "string" ||
         !Number.isFinite(Date.parse(entry.created_at)) || !valid(entry)) fail("invalid-entry");
-    if (newer(entry, latest)) latest = entry;
+    records.push(entry);
+    records.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
+    if (records.length > limit) records.pop();
   }
-  return latest;
+  return records;
 }
 
 // One canonical lowercase DNS label under vercel.app: 1-63 letters or digits,
@@ -65,8 +60,43 @@ const immutableOrigin = (environmentUrl) => {
   return origin;
 };
 
+// Bound the number of per-deployment provider lookups on a busy commit.
+// Exhaustion is inconclusive, never permission to accept an older success.
+const maxCandidates = 10;
+
+async function* candidates(sha, token, request) {
+  const query = new URLSearchParams({ sha, environment: deploymentEnvironment });
+  const records = await newestFirst(
+    githubPages(`deployments?${query}`, token, request),
+    (entry) => entry.sha === sha && entry.environment === deploymentEnvironment,
+    maxCandidates,
+  );
+  for (const record of records) {
+    const [status] = await newestFirst(
+      githubPages(`deployments/${record.id}/statuses`, token, request),
+      () => true,
+      1,
+    );
+    if (status?.state !== "success") fail("deployment-unverified");
+    yield {
+      deployment: record.id, ref: record.ref, status: status.id,
+      origin: immutableOrigin(status.environment_url),
+    };
+  }
+}
+
+// Re-read the entire selected prefix, including all skipped siblings.
+const unchanged = async (before, entries) => {
+  let index = 0;
+  for await (const entry of entries) {
+    if (!isDeepStrictEqual(entry, before[index++])) return false;
+    if (index === before.length) return true;
+  }
+  return false;
+};
+
 /**
- * The verified deployment ID and its immutable origin, from one lookup.
+ * The verified deployment ID and its immutable origin, for the newest matching Git preview.
  *
  * @param {{
  *   desired: unknown,
@@ -89,38 +119,29 @@ export async function discoverPreviewDeploymentBinding({ desired, credentials, r
     const number = Number(canonical.resources.pr_number);
     const sha = canonical.version.head_sha;
     const ref = canonical.branch.vercel_git_branch;
-    const query = new URLSearchParams({ sha, environment: deploymentEnvironment });
+    const current = () => candidates(sha, picked.GH_TOKEN, request);
+    const before = [];
+    const seen = new Set();
+    for await (const entry of current()) {
+      before.push(entry);
+      const source = await readProtectedPreviewSource({ sha, expectedOrigin: entry.origin }, picked, request);
+      const { deploymentId, origin, prId } = source;
+      if (origin !== entry.origin || typeof deploymentId !== "string" ||
+          !deploymentPattern.test(deploymentId) || seen.has(deploymentId)) return undefined;
+      seen.add(deploymentId);
 
-    const current = async () => {
-      const record = await latestByBot(
-        githubPages(`deployments?${query}`, picked.GH_TOKEN, request),
-        (entry) => entry.sha === sha && entry.environment === deploymentEnvironment,
-      );
-      if (!record) return undefined;
-      const status = await latestByBot(
-        githubPages(`deployments/${record.id}/statuses`, picked.GH_TOKEN, request),
-        () => true,
-      );
-      if (status?.state !== "success") return undefined;
-      return { deployment: record.id, status: status.id, origin: immutableOrigin(status.environment_url) };
-    };
-    const before = await current();
-    if (!before) return undefined;
-    const { origin } = before;
-    const verified = await verifyVercel(
-      { number, sha, expectedOrigin: origin },
-      { ...picked, GIT_REF: ref },
-      request,
-    );
-    // The pilot verifier accepts any still-successful deployment for the
-    // exact origin. A newer deployment may have appeared during its reads.
-    const after = await current();
-    if (!after || before.deployment !== after.deployment || before.status !== after.status ||
-        before.origin !== after.origin) return undefined;
-    return verified?.origin === origin && typeof verified.deploymentId === "string" &&
-      deploymentPattern.test(verified.deploymentId)
-      ? { deploymentId: verified.deploymentId, origin }
-      : undefined;
+      // GitHub commonly uses the commit itself as the deployment ref.
+      // An explicit branch must agree with Vercel's immutable Git source.
+      if (entry.ref !== undefined && entry.ref !== sha && entry.ref !== source.ref &&
+          entry.ref !== `refs/heads/${source.ref}`) return undefined;
+      if (source.ref === ref) {
+        if (prId !== undefined && prId !== number) return undefined;
+        return await unchanged(before, current()) ? { deploymentId, origin } : undefined;
+      }
+      // Never skip an ambiguous record or a different ref of this PR.
+      if (entry.ref === undefined || !isPositiveGitHubId(prId) || prId === number) return undefined;
+    }
+    return undefined;
   } catch {
     return undefined;
   }
