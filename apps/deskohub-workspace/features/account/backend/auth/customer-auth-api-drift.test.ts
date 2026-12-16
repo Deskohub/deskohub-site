@@ -4,6 +4,7 @@ import {
   disabledCustomerAgentClientPaths,
   makeCustomerAgentAuthorizationPlugins,
 } from "@deskohub/workspace-backend/features/account/auth/customer-agent-authorization-server";
+import { googleSignIn } from "@deskohub/workspace-backend/features/account/auth/google-sign-in";
 import {
   CustomerAuthApi,
   type CustomerAuthEndpoints,
@@ -43,6 +44,8 @@ type CustomerAuthEndpointName = HttpApiEndpoint.Identifier<
 /** Every contract endpoint and the Better Auth endpoint that serves it. */
 const servingEndpoints: Record<string, AuthEndpoint> = {
   getSession: getSession(),
+  googleSignInStatus: googleSignIn({ enabled: true }).endpoints
+    .googleSignInStatus,
   signOut,
   updatePasskey: passkeyPlugin.endpoints.updatePasskey,
   deletePasskey: passkeyPlugin.endpoints.deletePasskey,

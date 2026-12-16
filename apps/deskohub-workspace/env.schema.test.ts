@@ -409,6 +409,38 @@ describe("workspace environment schemas", () => {
     }
   });
 
+  test("requires the Google sign-in client ID and secret together, without echoing them", () => {
+    const clientId = `leaked-google-client-${crypto.randomUUID()}`;
+    const clientSecret = `leaked-google-secret-${crypto.randomUUID()}`;
+
+    expect(
+      invalidVariables({
+        GOOGLE_CLIENT_ID: undefined,
+        GOOGLE_CLIENT_SECRET: undefined,
+      })
+    ).toEqual([]);
+    expect(
+      invalidVariables({
+        GOOGLE_CLIENT_ID: clientId,
+        GOOGLE_CLIENT_SECRET: clientSecret,
+      })
+    ).toEqual([]);
+
+    for (const [overrides, missing] of [
+      [
+        { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: undefined },
+        "GOOGLE_CLIENT_SECRET",
+      ],
+      [
+        { GOOGLE_CLIENT_ID: undefined, GOOGLE_CLIENT_SECRET: clientSecret },
+        "GOOGLE_CLIENT_ID",
+      ],
+    ] as const) {
+      expect(invalidVariables(overrides)).toEqual([missing]);
+      expect(environmentError(overrides)).not.toContain("leaked");
+    }
+  });
+
   test("reports invalid review logins without echoing configured values", () => {
     const password = `leaked-review-password-${crypto.randomUUID()}`;
     const email = offTestDomain("leaked-reviewer");

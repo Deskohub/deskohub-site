@@ -137,6 +137,50 @@ describe("Button", () => {
     expect(find(button({ icon: Mail }), "Svg")).toBeDefined();
   });
 
+  describe("with a mark", () => {
+    const mark = { uri: "https://example.test/mark.png" };
+    const markImage = (tree: ReturnType<typeof button>) => find(tree, "Image");
+
+    test("draws the mark in its own colours before the label", () => {
+      const tree = button({ variant: "secondary", mark });
+      const image = markImage(tree);
+      expect(image?.props.source).toEqual(mark);
+      expect(
+        StyleSheet.flatten(image?.props.style as never).tintColor
+      ).toBeUndefined();
+      const json = JSON.stringify(tree);
+      expect(json.indexOf('"Image"')).toBeLessThan(json.indexOf('"label"'));
+    });
+
+    test("turns the disabled grey with the label", () => {
+      const image = markImage(
+        button({ variant: "secondary", mark, disabled: true })
+      );
+      expect(StyleSheet.flatten(image?.props.style as never).tintColor).toBe(
+        color.disabledInk
+      );
+    });
+
+    test("gives way to the loading indicator while busy, keeping the size", () => {
+      const tree = button({ variant: "secondary", mark, busy: true });
+      expect(markImage(tree)).toBeUndefined();
+      expect(
+        find(
+          elementTree(Button, {
+            label: "label",
+            onPress: () => undefined,
+            mark,
+            busy: true,
+          }),
+          LoadingIndicator
+        )
+      ).toBeDefined();
+      expect(restingStyle(tree).paddingHorizontal).toBe(
+        restingStyle(button({ variant: "secondary", mark })).paddingHorizontal
+      );
+    });
+  });
+
   test("iconPlacement end draws the icon after the label", () => {
     const iconFirst = (placement: "start" | "end") => {
       const json = JSON.stringify(

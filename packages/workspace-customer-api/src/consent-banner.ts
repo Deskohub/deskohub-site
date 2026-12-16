@@ -6,7 +6,7 @@
  * or cookie policy changes in any locale; the Workspace's test of
  * `getConsentBannerRevision` pins it to this value, so the two never differ.
  */
-export const consentBannerRevision = 153850541463746;
+export const consentBannerRevision = 83810565548440;
 
 /**
  * The cookie that holds the device's consent choice on the site's origin.

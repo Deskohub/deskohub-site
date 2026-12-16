@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { Effect, Exit } from "effect";
 import { act, type ReactNode } from "react";
 import { AppLocaleProvider } from "../i18n/locale-context";
@@ -46,11 +46,27 @@ mock.module("expo-router", () => ({
 }));
 
 const { SignInScreen } = await import("./sign-in-screen.native");
+const { GoogleSignInButton } = await import("./google/google-sign-in-button");
+
+/** Whether the Workspace's status endpoint offers Google; each test sets it. */
+let googleOffered = false;
+const realFetch = globalThis.fetch;
+beforeEach(() => {
+  globalThis.fetch = (async (input: string) =>
+    new Response(
+      JSON.stringify({
+        enabled: input.endsWith("/api/auth/google/status") && googleOffered,
+      }),
+      { headers: { "content-type": "application/json" } }
+    )) as typeof fetch;
+});
 
 const { render } = clientRoot();
 
 afterEach(async () => {
   await render(null);
+  globalThis.fetch = realFetch;
+  googleOffered = false;
   attempt = () => new Promise(() => undefined);
   attempts = 0;
   params = {};
@@ -82,6 +98,7 @@ const drawScreen = async () => {
   return {
     notice: () => find(tree, Notice)?.props,
     email: () => find(tree, Button)?.props,
+    google: () => find(tree, GoogleSignInButton)?.props,
     passkey: () => {
       if (passkey === undefined) throw new Error("No passkey option.");
       return passkey;
@@ -148,5 +165,71 @@ describe("SignInScreen", () => {
     expect(attempts).toBe(1);
     expect(paramChanges).toEqual([{ start: undefined }]);
     expect(screen.email()?.busy).toBe(true);
+  });
+
+  test("offers Google only once the Workspace says it signs in with Google", async () => {
+    const hidden = await drawScreen();
+    await hidden.settle(() => true);
+    expect(hidden.google()).toBeUndefined();
+
+    googleOffered = true;
+    const shown = await drawScreen();
+    await shown.settle(() => shown.google() !== undefined);
+    expect(shown.google()?.busy).toBe(false);
+  });
+
+  test("holds the other methods while the Google tab is open", async () => {
+    googleOffered = true;
+    const screen = await drawScreen();
+    await screen.settle(() => screen.google() !== undefined);
+
+    await act(async () => screen.google()?.onPress());
+
+    expect(attempts).toBe(1);
+    expect(screen.google()?.busy).toBe(true);
+    expect(screen.email()?.disabled).toBe(true);
+    expect(screen.passkey().disabled).toBe(true);
+  });
+
+  test("notes calmly that a closed Google tab cancelled the sign-in", async () => {
+    googleOffered = true;
+    attempt = async () => Exit.fail(new SignInCancelled());
+    const screen = await drawScreen();
+    await screen.settle(() => screen.google() !== undefined);
+
+    await act(async () => screen.google()?.onPress());
+    await screen.settle(() => screen.notice()?.message !== undefined);
+
+    expect(screen.notice()?.tone).toBe("info");
+  });
+
+  test("resumes a Google sign-in whose way back reached the app", async () => {
+    params = { google: "return" };
+    const screen = await drawScreen();
+
+    await screen.settle(() => attempts > 0);
+
+    expect(attempts).toBe(1);
+    expect(paramChanges).toEqual([{ google: undefined, error: undefined }]);
+  });
+
+  test("says Google was cancelled when its way back reached the app with a refusal", async () => {
+    params = { google: "return", error: "access_denied" };
+    const screen = await drawScreen();
+
+    await screen.settle(() => screen.notice()?.message !== undefined);
+
+    expect(screen.notice()?.tone).toBe("info");
+    expect(attempts).toBe(0);
+  });
+
+  test("says Google failed when its way back reached the app with an error", async () => {
+    params = { google: "return", error: "internal_server_error" };
+    const screen = await drawScreen();
+
+    await screen.settle(() => screen.notice()?.message !== undefined);
+
+    expect(screen.notice()?.tone).toBe("error");
+    expect(attempts).toBe(0);
   });
 });

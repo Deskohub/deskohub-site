@@ -29,7 +29,8 @@ shows something none of them draws.
 - Content: `ListGroup`, `ListRow`, `SectionHeader`, `Card`, `Notice`,
   `Badge`, `EmptyState`, `GateCard`, `Skeleton`, `SkeletonGroup`,
   `ErrorState`, `RefreshingIndicator` for a screen's async states.
-- Controls: `Button` and `ButtonRow`, `IconButton` (its `label` is required:
+- Controls: `Button` (a Lucide `icon`, or a provider's full-colour `mark`
+  from `provider-marks.ts`, such as Google's "G") and `ButtonRow`, `IconButton` (its `label` is required:
   every icon-only control has a screen-reader name), `TextField` and the field
   pieces in `field.tsx`, `SelectField`, `SearchField` (a list's filter; its
   placeholder is its name), `CountryField` (the searchable country sheet),

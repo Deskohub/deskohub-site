@@ -349,7 +349,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: "7 December 2026",
+    updatedAt: "16 December 2026",
     sections: [
       {
         heading: "1. Controller",
@@ -413,6 +413,11 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             If you create a customer account, we process your verified email
             address, your profile details, and the sign-in data needed to keep
             the account secure. We never ask for a password.
+          </>,
+          <>
+            If you choose to sign in with Google, Google learns that you are
+            signing in to Deskohub Workspace. We use the email address and
+            account ID that Google shares with us to verify your identity.
           </>,
           <>
             If you connect an AI assistant, such as ChatGPT or Claude, to your

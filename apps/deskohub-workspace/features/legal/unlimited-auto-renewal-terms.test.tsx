@@ -58,7 +58,7 @@ describe.each([
     "16. Automatické obnovování neomezeného členství",
     {
       [documentKey]: "7. prosince 2026",
-      "privacy-policy": "7. prosince 2026",
+      "privacy-policy": "16. prosince 2026",
       "operating-rules": "7. prosince 2026",
     },
   ],
@@ -67,7 +67,7 @@ describe.each([
     "16. Automatic renewal of Unlimited memberships",
     {
       [documentKey]: "7 December 2026",
-      "privacy-policy": "7 December 2026",
+      "privacy-policy": "16 December 2026",
       "operating-rules": "7 December 2026",
     },
   ],

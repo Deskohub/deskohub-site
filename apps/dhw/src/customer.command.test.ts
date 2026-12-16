@@ -2,6 +2,25 @@ import { expect, test } from "bun:test";
 import { dhwRunTimeout, runDhw } from "./testing/dhw-process";
 
 test(
+  "customer sign-in hands off to the website and returns to the profile",
+  async () => {
+    const workspace = "https://workspace.example.test";
+    const run = await runDhw(["customer", "session", "sign-in", "--json"], {
+      workspace,
+    });
+    expect(run.exitCode).toBe(0);
+    const result = JSON.parse(run.stdout);
+    expect(result.status).toBe("customer_action_required");
+    const destination = new URL(result.url);
+    expect(destination.origin).toBe(workspace);
+    expect(destination.pathname).toBe("/auth/sign-in");
+    expect(destination.searchParams.get("returnTo")).toBe("/account/profile");
+    expect(run.egress).toEqual([]);
+  },
+  dhwRunTimeout
+);
+
+test(
   "customer billing directs the customer to the site without contacting a provider",
   async () => {
     const workspace = "https://workspace.example.test";

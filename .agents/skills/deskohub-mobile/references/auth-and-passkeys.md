@@ -84,6 +84,34 @@ opens the web bundle's `/app/sign-in?native=1` in an in-app auth session:
   before verification finishes, it falls back to a Custom Tab with a visible
   toolbar.
 
+## Google sign-in
+
+The Workspace says whether it offers Google at `GET /api/auth/google/status`
+(`{ enabled }`); anything but a clear yes, including an older server, hides
+the option (`google/google-sign-in.ts`). The button is the standard
+secondary `Button` with Google's "G" as its `mark`, after the passkey option.
+Reauthentications and locked addresses stay email only.
+
+- Web (`/app/sign-in`): `google/web-google-sign-in.ts` asks Better Auth's
+  `POST /api/auth/sign-in/social` (`disableRedirect`, callback and error
+  callback both `/<locale>/auth/app-google-return`) for the authorization URL and
+  leaves only for HTTPS `accounts.google.com`. BotID screens that request
+  (`bot-protection-policy.ts`); `BOT_DETECTED` reads as `automated`. Before
+  leaving, the page records the attempt in `localStorage`
+  (`google-sign-in-attempt.ts`: return path, the app request's state, 10
+  minutes). `prepareAuthLocation` strips Google's return and takes it only
+  with that record, once, so a crafted link does nothing. A `pageshow` from
+  the back-forward cache clears the busy state.
+- Native: the app opens the usual handoff page with `start=google`
+  (`signInWithGoogle`); the page leaves for Google at once and, on return,
+  mints the handoff with `method=google`. The pending sign-in stores
+  `start: "google"` in SecureStore.
+- The localized return page is outside Android's verified `/app/` links.
+  It replaces the current browser history entry with the fixed app sign-in
+  path and reloads in place. Only a fixed failure or cancellation code
+  survives. The native fallback can still resume a direct app link for
+  an unexpired attempt through `resumeGoogleSignIn`.
+
 ## Passkeys
 
 Native ceremonies use `react-native-passkeys` (no config plugin); the web

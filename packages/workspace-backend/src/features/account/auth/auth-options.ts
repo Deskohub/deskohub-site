@@ -112,6 +112,15 @@ const betterAuthSignInAttemptRateLimit = {
 } as const;
 
 /**
+ * Per-IP limits on Google sign-in, in line with code sign-in: starting one
+ * stores an OAuth state row, and each callback exchanges a code with Google.
+ */
+const betterAuthGoogleSignInRateLimits = {
+  "/sign-in/social": { window: 600, max: 10 },
+  "/callback/google": { window: 600, max: 10 },
+} as const;
+
+/**
  * Connectionless Better Auth options shared between schema generation and the
  * runtime instance. The runtime singleton adds the database adapter, dynamic
  * `baseURL`, secrets, plugins, and lifecycle hooks on top of this object.
@@ -160,6 +169,7 @@ export const authOptions = {
       ...betterAuthPasskeyRateLimits,
       ...betterAuthNativeHandoffRateLimits,
       ...betterAuthSignInAttemptRateLimit,
+      ...betterAuthGoogleSignInRateLimits,
     },
   },
   advanced: {

@@ -1,6 +1,6 @@
 import { Duration, Effect, Exit, Fiber, Option } from "effect";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SignInResources } from "../account/workspace-resources";
 import { trackSignInStarted } from "../analytics/events";
 import type { AppLocale } from "../i18n/app-locale";
@@ -18,7 +18,12 @@ import { AppSignInContinueStep } from "./app-sign-in-continue-step";
 import { appSignInEmailHeading } from "./app-sign-in-email-heading";
 import { AppSignInEmailStep } from "./app-sign-in-email-step";
 import { AppSignInFinishedInAppStep } from "./app-sign-in-finished-in-app-step";
+import { AppSignInGoogleStep } from "./app-sign-in-google-step";
 import { AppSignInLinkStep } from "./app-sign-in-link-step";
+import {
+  capturedGoogleSignInReturn,
+  capturedNativeSignInStart,
+} from "./auth-location.web";
 import {
   type AuthUser,
   isFreshSignIn,
@@ -28,6 +33,12 @@ import {
   closeTabWhenAppTakesOver,
   currentHandoffTabPage,
 } from "./close-tab-on-handoff";
+import {
+  GoogleSignInButton,
+  useGoogleSignInEnabled,
+} from "./google/google-sign-in-button";
+import { startWebGoogleSignIn } from "./google/web-google-sign-in";
+import type { NativeHandoffRequest } from "./native-handoff-request";
 import { ReauthenticationShield } from "./reauthentication-shield";
 import {
   signInEmailLinkLifetime,
@@ -64,7 +75,10 @@ import {
   signInEmailField,
   type WebAccountExpectation,
 } from "./web-sign-in";
-import { WebSignInFailure } from "./web-sign-in-failure";
+import {
+  WebSignInFailure,
+  type WebSignInFailureReason,
+} from "./web-sign-in-failure";
 
 const signInStatus = ({
   restoring,
@@ -94,6 +108,9 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const unexpected = () =>
   new WebSignInFailure({ operation: "send-email", reason: "failed" });
 
+const finishGoogleSignIn = (request: Option.Option<NativeHandoffRequest>) =>
+  finishSignIn(request, "google");
+
 /**
  * `/app/sign-in` on the web: email, then the sign-in code (or the link in the
  * email), or only the link when the email carries no code. Opened by the native app with `?native=1`, it hands the finished
@@ -110,6 +127,29 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
   const [nativeRequest] = useState(() => loadNativeHandoffRequest(Date.now()));
   // Opened from the app: every step takes the app's sign-in layout.
   const openedByApp = Option.isSome(nativeRequest);
+  // The app asked this page to start Google at once, or Google brought the
+  // browser back here from an attempt this browser started.
+  const [googleStart] = useState(capturedNativeSignInStart);
+  const [googleReturn] = useState(capturedGoogleSignInReturn);
+  // What Google's return said when it didn't sign in; until the next try.
+  const [googleReturnFailure, setGoogleReturnFailure] = useState<
+    WebSignInFailureReason | undefined
+  >(() =>
+    Option.match(googleReturn, {
+      onNone: () => undefined,
+      onSome: ({ kind }) => {
+        if (kind === "cancelled") return "google-cancelled";
+        return kind === "failed" ? "google-failed" : undefined;
+      },
+    })
+  );
+  // Google signed in and this page hasn't finished that sign-in or let it go.
+  const [googleReturnOpen, setGoogleReturnOpen] = useState(() =>
+    Option.exists(googleReturn, ({ kind }) => kind === "signed-in")
+  );
+  // The customer chose email over Google on a page the app opened for Google.
+  const [chosenEmail, setChosenEmail] = useState(false);
+  const googleEnabled = useGoogleSignInEnabled();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState<SentSignInEmail>();
@@ -128,7 +168,13 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
   const [attempts, setAttempts] = useState<readonly string[]>([]);
   // One of them signed in elsewhere, in the app through the email's link.
   const [signedInInApp, setSignedInInApp] = useState(false);
-  const returnPath = safeReturnPath(params.return_to);
+  // Google's return goes on to where the page that left for Google would have.
+  const returnPath = safeReturnPath(
+    Option.match(googleReturn, {
+      onNone: () => params.return_to,
+      onSome: (found) => found.returnPath,
+    })
+  );
 
   const send = useAuthTask(
     standaloneTaskRuntime,
@@ -190,10 +236,29 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     unexpected
   );
 
+  // Leaving for Google; it succeeds once the browser is on its way.
+  const leaveForGoogle = useAuthTask(
+    standaloneTaskRuntime,
+    startWebGoogleSignIn,
+    unexpected
+  );
+  // Google signed the browser in; this page finishes the sign-in as for a
+  // code. Google is offered only for a sign-in without an account to keep.
+  const google = useAuthTask(
+    standaloneTaskRuntime,
+    finishGoogleSignIn,
+    unexpected
+  );
+
   const reauthenticate =
     params.prompt === "login" ||
     Option.exists(nativeRequest, (request) => request.reauthenticate);
-  const finished = firstSuccess(verify.state, handoff.state, passkey.state);
+  const finished = firstSuccess(
+    verify.state,
+    handoff.state,
+    passkey.state,
+    google.state
+  );
 
   useEffect(() => {
     if (finished === undefined) return;
@@ -209,6 +274,62 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
   // A passkey sign-in being finished routes on once it is done, so the
   // session it created doesn't redirect before then.
   const finishingPasskey = passkey.state.status === "running";
+  // So does Google's: from its return until the sign-in is finished.
+  const finishingGoogle = googleReturnOpen && google.state.status !== "failed";
+
+  // Google's return finishes the sign-in once the page has read the session
+  // Google left; without one, Google didn't sign in.
+  const googleFinishStarted = useRef(false);
+  useEffect(() => {
+    if (!finishingGoogle || session.status === "restoring") return;
+    if (googleFinishStarted.current) return;
+    googleFinishStarted.current = true;
+    if (session.status === "signed-in") {
+      void google.start(nativeRequest);
+      return;
+    }
+    setGoogleReturnOpen(false);
+    setGoogleReturnFailure("google-failed");
+  }, [finishingGoogle, session.status, google.start, nativeRequest]);
+
+  // The app asked this page to start Google: it leaves at once, unless the
+  // app's request is a reauthentication, which keeps to its email. The app
+  // recorded the start.
+  const startsGoogleAtOnce =
+    Option.isSome(googleStart) &&
+    !reauthenticate &&
+    Option.isNone(googleReturn);
+  const autoStartedGoogle = useRef(false);
+  const leaveForGoogleNow = leaveForGoogle.start;
+  useEffect(() => {
+    if (autoStartedGoogle.current) return;
+    autoStartedGoogle.current = true;
+    if (!startsGoogleAtOnce) return;
+    void leaveForGoogleNow({
+      locale,
+      returnPath,
+      nativeState: Option.getOrUndefined(
+        Option.map(nativeRequest, (request) => request.state)
+      ),
+    });
+  }, [
+    startsGoogleAtOnce,
+    leaveForGoogleNow,
+    returnPath,
+    nativeRequest,
+    locale,
+  ]);
+
+  // The browser can show this page again from its history after it left for
+  // Google; it then stops waiting on the way out.
+  const resetLeaveForGoogle = leaveForGoogle.reset;
+  useEffect(() => {
+    const restored = (event: { readonly persisted?: boolean }) => {
+      if (event.persisted === true) resetLeaveForGoogle();
+    };
+    globalThis.addEventListener?.("pageshow", restored);
+    return () => globalThis.removeEventListener?.("pageshow", restored);
+  }, [resetLeaveForGoogle]);
 
   const continueAs =
     session.status === "signed-in" &&
@@ -216,6 +337,7 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     !reauthenticate &&
     !useAnotherAccount &&
     !finishingPasskey &&
+    !finishingGoogle &&
     isFreshSignIn(session.signedInAt, Date.now()) &&
     handoff.state.status !== "failed"
       ? session.user.email
@@ -266,6 +388,7 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     Option.isNone(nativeRequest) &&
     !reauthenticate &&
     !finishingPasskey &&
+    !finishingGoogle &&
     finished === undefined
   ) {
     return <Redirect href={returnPath} />;
@@ -274,19 +397,54 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
   const failure = firstFailure(
     handoff.state,
     passkey.state,
+    google.state,
+    leaveForGoogle.state,
     verify.state,
     send.state
   );
+  const failureReason = failure?.reason ?? googleReturnFailure;
   const alert = invalidEmail
     ? m.signin_error_invalid_email({}, { locale })
-    : failure && webSignInFailureMessage(failure.reason, locale);
+    : failureReason && webSignInFailureMessage(failureReason, locale);
+  // Leaving for Google holds the page until the browser is gone.
+  const leavingForGoogle =
+    leaveForGoogle.state.status !== "idle" &&
+    leaveForGoogle.state.status !== "failed";
   // One sign-in method at a time: a passkey ceremony holds the others from
   // its prompt until its sign-in is checked, and they hold it.
   const busy =
     passkeyPending ||
+    leavingForGoogle ||
+    finishingGoogle ||
     [send.state, verify.state, handoff.state, passkey.state].some(
       (state) => state.status === "running"
     );
+  // Google, for a sign-in without an account to keep: never a
+  // reauthentication, whose address is locked to its account.
+  const googleOffered =
+    googleEnabled && !reauthenticate && emailField.kind === "free";
+
+  const startGoogle = () => {
+    if (busy) return;
+    setGoogleReturnOpen(false);
+    setGoogleReturnFailure(undefined);
+    setInvalidEmail(false);
+    send.reset();
+    verify.reset();
+    handoff.reset();
+    passkey.reset();
+    google.reset();
+    // A page the app opened records nothing: the app recorded the start.
+    if (!openedByApp) trackSignInStarted("google");
+    void leaveForGoogle.start({
+      locale,
+      returnPath,
+      nativeState: Option.getOrUndefined(
+        Option.map(nativeRequest, (request) => request.state)
+      ),
+    });
+  };
+
   const status = signInStatus({
     restoring: session.status === "restoring",
     returningToApp: finished?.kind === "app",
@@ -391,6 +549,10 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
   };
 
   const startOver = () => {
+    setGoogleReturnOpen(false);
+    setGoogleReturnFailure(undefined);
+    google.reset();
+    leaveForGoogle.reset();
     setSent(undefined);
     setAttempts([]);
     setResendGate(undefined);
@@ -432,6 +594,34 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     const resending = send.state.status === "running";
 
     if (signedInInApp) return <AppSignInFinishedInAppStep />;
+    const googleStep =
+      !chosenEmail &&
+      !reauthenticate &&
+      (Option.isSome(googleStart) || Option.isSome(googleReturn));
+    if (googleStep) {
+      const googleFailure = failureReason;
+      let googlePhase: "leaving" | "returning" | "waiting" = "waiting";
+      if (finishingGoogle || finished !== undefined) googlePhase = "returning";
+      else if (leavingForGoogle) googlePhase = "leaving";
+      return (
+        <AppSignInGoogleStep
+          phase={googlePhase}
+          notice={
+            googleFailure === undefined
+              ? undefined
+              : {
+                  tone: googleFailure === "google-cancelled" ? "info" : "error",
+                  message: webSignInFailureMessage(googleFailure, locale),
+                }
+          }
+          onRetry={startGoogle}
+          onUseEmail={() => {
+            startOver();
+            setChosenEmail(true);
+          }}
+        />
+      );
+    }
     if (step === "continue") {
       return (
         <AppSignInContinueStep
@@ -608,6 +798,13 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
           disabled: busy,
           onPendingChange: setPasskeyPending,
         })}
+      {step === "email" && googleOffered && (
+        <GoogleSignInButton
+          onPress={startGoogle}
+          busy={leavingForGoogle}
+          disabled={busy && !leavingForGoogle}
+        />
+      )}
       {step === "email" && !reauthenticate && <SignInResources />}
       <LiveMessage role="status" message={status} />
       <LiveMessage role="alert" message={alert} />

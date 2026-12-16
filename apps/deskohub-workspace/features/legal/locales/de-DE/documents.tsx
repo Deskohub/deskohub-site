@@ -338,7 +338,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "7. Dezember 2026",
+    updatedAt: "16. Dezember 2026",
     sections: [
       {
         heading: "1. Verantwortlicher",
@@ -405,6 +405,12 @@ const legalDocuments = {
             verifizierte E-Mail-Adresse, Ihre Profildaten und die zur Sicherung
             des Kontos erforderlichen Anmeldedaten. Nach einem Passwort fragen
             wir Sie nie.
+          </>,
+          <>
+            Wenn Sie sich mit Google anmelden, erfährt Google, dass Sie sich bei
+            Deskohub Workspace anmelden. Wir verwenden die von Google
+            übermittelte E-Mail-Adresse und Konto-ID, um Ihre Identität zu
+            bestätigen.
           </>,
           <>
             Wenn Sie mit Ihrem Kundenkonto einen KI-Assistenten verbinden, zum

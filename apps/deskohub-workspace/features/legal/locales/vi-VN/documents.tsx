@@ -334,7 +334,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "7 tháng 12, 2026",
+    updatedAt: "16 tháng 12, 2026",
     sections: [
       {
         heading: "1. Bên Kiểm soát dữ liệu cá nhân",
@@ -400,6 +400,12 @@ const legalDocuments = {
             email đã được xác minh, thông tin hồ sơ và thông tin đăng nhập cần
             thiết để bảo mật tài khoản của Quý khách. Chúng tôi không bao giờ
             yêu cầu Quý khách cung cấp mật khẩu.
+          </>,
+          <>
+            Nếu Quý khách chọn đăng nhập bằng Google, Google sẽ biết Quý khách
+            đang đăng nhập vào Deskohub Workspace. Chúng tôi dùng địa chỉ email
+            và mã định danh tài khoản do Google cung cấp để xác minh danh tính
+            của Quý khách.
           </>,
           <>
             Nếu Quý khách kết nối một trợ lý AI, chẳng hạn ChatGPT hoặc Claude,

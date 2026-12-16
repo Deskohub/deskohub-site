@@ -139,7 +139,6 @@ export type DuplicateOperation = RequireEmpty<
  * from the shared action definitions cannot silently retire a customer journey.
  */
 type LocalOrShared =
-  | "customer.session.signIn"
   | "customer.billing.update"
   | "customer.security.addPasskey"
   | "customer.invoices.export"

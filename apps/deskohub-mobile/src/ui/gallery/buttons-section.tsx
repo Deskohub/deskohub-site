@@ -1,10 +1,10 @@
 import Key from "lucide-react-native/icons/key";
 import Mail from "lucide-react-native/icons/mail";
 import { Button, ButtonRow } from "../controls";
+import { googleMark } from "../provider-marks";
 import { GalleryCase, GallerySection, useSample } from "./gallery-kit";
 
 const ignore = () => undefined;
-
 /** Board 00b part 4: every button variant and state. */
 export function ButtonsSection() {
   const sample = useSample();
@@ -22,6 +22,21 @@ export function ButtonsSection() {
           label={sample("Sign in with a passkey")}
           icon={Key}
           variant="secondary"
+          onPress={ignore}
+        />
+      </GalleryCase>
+      <GalleryCase label="Secondary, with a provider's mark: idle, disabled">
+        <Button
+          label={sample("Continue with Google")}
+          mark={googleMark}
+          variant="secondary"
+          onPress={ignore}
+        />
+        <Button
+          label={sample("Continue with Google")}
+          mark={googleMark}
+          variant="secondary"
+          disabled
           onPress={ignore}
         />
       </GalleryCase>

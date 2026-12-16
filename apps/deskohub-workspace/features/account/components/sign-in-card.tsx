@@ -21,6 +21,12 @@ import {
   signsInWithPassword,
   useEmailSignInRequest,
 } from "@/features/account/email-sign-in-request";
+import {
+  clearGoogleSignInCallbackParams,
+  type GoogleSignInFailure,
+  loadGoogleSignInStatus,
+  readGoogleSignInCallbackOutcome,
+} from "@/features/account/google-sign-in";
 import type { SignInNotice, SignInPurpose } from "@/features/account/routes";
 import type { Locale } from "@/features/i18n";
 import {
@@ -56,15 +62,61 @@ type GiftSignIn = NonNullable<
 >;
 
 export function SignInCard({ resolveGiftSignIn, ...props }: SignInCardProps) {
+  const clientReady = useClientReady();
   const gift = useGiftSignIn(resolveGiftSignIn);
+  const googleEnabled = useGoogleSignInEnabled();
+  const [googleCallbackFailure, clearGoogleCallbackFailure] =
+    useGoogleSignInCallbackFailure(clientReady);
   return (
     <SignInCardForm
       key={gift ? "gift" : "sign-in"}
       {...props}
+      clientReady={clientReady}
       gift={gift ?? undefined}
       giftLoading={Boolean(resolveGiftSignIn && gift === undefined)}
+      googleCallbackFailure={googleCallbackFailure}
+      googleEnabled={googleEnabled}
+      onClearGoogleCallbackFailure={clearGoogleCallbackFailure}
     />
   );
+}
+
+function useGoogleSignInEnabled() {
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadGoogleSignInStatus({ signal: controller.signal }).then(
+      (available) => {
+        if (!controller.signal.aborted) setEnabled(available);
+      }
+    );
+    return () => controller.abort();
+  }, []);
+
+  return enabled;
+}
+
+function useGoogleSignInCallbackFailure(clientReady: boolean) {
+  const [captured, setCaptured] = useState(false);
+  const [failure, setFailure] = useState<GoogleSignInFailure | null>(null);
+
+  if (clientReady && !captured) {
+    setCaptured(true);
+    const outcome = readGoogleSignInCallbackOutcome(
+      globalThis.window?.location.search ?? ""
+    );
+    if (outcome !== undefined && outcome !== "cancelled") {
+      setFailure(outcome);
+    }
+  }
+
+  useEffect(() => {
+    if (!clientReady) return;
+    clearGoogleSignInCallbackParams();
+  }, [clientReady]);
+
+  return [failure, () => setFailure(null)] as const;
 }
 
 function useGiftSignIn(resolve: SignInCardProps["resolveGiftSignIn"]) {
@@ -125,15 +177,24 @@ function SignInCardForm({
   passkeysEnabled = false,
   purpose,
   notice,
+  clientReady,
   gift,
   giftLoading,
+  googleEnabled,
+  googleCallbackFailure,
+  onClearGoogleCallbackFailure,
 }: Omit<SignInCardProps, "resolveGiftSignIn"> & {
+  readonly clientReady: boolean;
   readonly gift?: GiftSignIn;
   readonly giftLoading: boolean;
+  readonly googleEnabled: boolean;
+  readonly googleCallbackFailure: GoogleSignInFailure | null;
+  readonly onClearGoogleCallbackFailure: () => void;
 }) {
   const [failure, setFailure] = useState<SignInEmailFailure | null>(null);
+  const [emailSubmitCount, setEmailSubmitCount] = useState(0);
+  const [alternativePending, setAlternativePending] = useState(false);
   const [shownNotice, setShownNotice] = useState(notice);
-  const clientReady = useClientReady();
   // A server-rendered page shows the notice from the start. A client
   // navigation, such as the verify modal handing over, paints the notice's
   // live region empty for a frame first, since screen readers often skip a
@@ -196,11 +257,13 @@ function SignInCardForm({
   };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    if (giftLoading || submissionInProgress.current) {
+    if (giftLoading || alternativePending || submissionInProgress.current) {
       event.preventDefault();
       return;
     }
     submissionInProgress.current = true;
+    setEmailSubmitCount((count) => count + 1);
+    onClearGoogleCallbackFailure();
     setFailure(null);
     void form
       .handleSubmit(requestLink)(event)
@@ -257,11 +320,17 @@ function SignInCardForm({
 
   return (
     <SignInEmailStep
+      alternativePending={alternativePending}
       emailRef={focusOnMount("email")}
+      emailSubmitCount={emailSubmitCount}
       failure={failure}
       form={form}
+      googleCallbackFailure={googleCallbackFailure}
+      googleEnabled={googleEnabled}
       locale={locale}
       noticeRegionMounted={noticeRegionMounted}
+      onAlternativePendingChange={setAlternativePending}
+      onClearGoogleCallbackFailure={onClearGoogleCallbackFailure}
       onSubmit={handleSubmit}
       passkeysEnabled={passkeysEnabled}
       privateEmail={gift !== undefined}

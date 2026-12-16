@@ -96,6 +96,7 @@ export type TestAuthOptions = AuthHookServiceOverrides & {
   readonly passkeyRelyingParty?: WorkspaceAuthConfig["passkeyRelyingParty"];
   readonly clientMetadataTransport?: WorkspaceAuthConfig["clientMetadataTransport"];
   readonly reviewAccountCredentials?: WorkspaceAuthConfig["reviewAccountCredentials"];
+  readonly googleSignIn?: WorkspaceAuthConfig["googleSignIn"] | undefined;
 };
 
 /**
@@ -145,6 +146,7 @@ export const makeTestAuth = (options: TestAuthOptions = {}) => {
     clientMetadataTransport: options.clientMetadataTransport,
     httpsOnly: true,
     reviewAccountCredentials: options.reviewAccountCredentials ?? [],
+    googleSignIn: options.googleSignIn,
     sendMagicLink,
     // The real capabilities need the migrated disposable Postgres behind the
     // default store; any other store gets capabilities that keep no

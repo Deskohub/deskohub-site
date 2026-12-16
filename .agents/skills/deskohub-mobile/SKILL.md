@@ -1,6 +1,6 @@
 ---
 name: deskohub-mobile
-description: Mobile app, apps/deskohub-mobile, Expo, React Native, Hermes, mobile import ban, dev client, Android emulator, T3 device panel, adb reverse, Metro, EXPO_PUBLIC_API_ORIGIN, Gradle, --private-key-path, Effect smoke screen, preview bypass proxy, /app/ PWA, web export, /android page, Obtainium, native sign-in, Trusted Web Activity, native passkeys, apk-key-hash, assetlinks, app analytics, posthog-react-native, app design system, src/ui tokens, color tokens, shared components, BookingTicket, BookingBar, toast, useToastObstruction, LoadingIndicator, IconButton, 200% font, 360 dp.
+description: Mobile app, apps/deskohub-mobile, Expo, React Native, Hermes, mobile import ban, dev client, Android emulator, T3 device panel, adb reverse, Metro, EXPO_PUBLIC_API_ORIGIN, Gradle, --private-key-path, Effect smoke screen, preview bypass proxy, /app/ PWA, web export, /android page, Obtainium, native sign-in, Google sign-in, social sign-in, Trusted Web Activity, native passkeys, apk-key-hash, assetlinks, app analytics, posthog-react-native, app design system, src/ui tokens, color tokens, shared components, BookingTicket, BookingBar, toast, useToastObstruction, LoadingIndicator, IconButton, 200% font, 360 dp.
 ---
 
 # Deskohub mobile app
@@ -60,7 +60,8 @@ Read the reference that matches the change before editing:
   a physical device can show.
 - [Auth and passkeys](references/auth-and-passkeys.md): the app's Better Auth
   client, native email sign-in through the web bundle, the session handoff,
-  passkey origins per environment, and the association files.
+  Google sign-in and its App Link return, passkey origins per environment,
+  and the association files.
 - [Web app and Android download](references/web-app-and-android-page.md): the
   `/app/` export and its hosting, the PWA shell, the `/android` page,
   Obtainium, open-in-app detection, and which site pages the app claims as

@@ -15,6 +15,32 @@
 | Expired-row cleanup | `features/account/backend/auth/auth-cleanup.service.ts`, `apps/deskohub-workspace-api/src/auth-cleanup-route.ts` |
 | OAuth server for customers' AI agents | [customer agent OAuth](customer-agent-oauth.md) |
 
+## Google sign-in
+
+Configure a Google web OAuth client for the exact public origin. Register
+`https://workspace.deskohub.cz/api/auth/callback/google` for production.
+Supply `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` together to the runtime
+serving Better Auth. On Vercel, use the Workspace project's server environment.
+For Cloud Run auth, bind `workspace-google-client-secret` in Secret Manager
+and set the production deployment variables `GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION`
+and `GOOGLE_CLIENT_ID` together. Omit both to disable Google. Keep production credentials
+out of preview and local builds. Use a separate client and synthetic accounts
+when testing outside production.
+
+The website and app discover availability through `GET /api/auth/google/status`.
+Only show the ordinary secondary Button when enabled. The browser starts
+`POST /api/auth/sign-in/social` with Google and same-origin return destinations.
+Both the website and the app web bundle include that POST in BotID protection.
+The native app uses the browser handoff. MCP consent and CLI website handoffs
+keep their existing authorization steps.
+
+A verified address alone does not establish that Google still controls an
+external mailbox. For new logins and automatic linking, require a Google-issued
+address or a matching hosted domain. See [Google's guidance on authoritative
+addresses](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token).
+Keep the provider subject for subsequent sign-in. Never retain Google tokens
+or use the Google profile to overwrite the customer's Workspace profile.
+
 ## Hook capabilities
 
 - `makeWorkspaceAuth` stays synchronous, so `auth.server.ts` builds the
