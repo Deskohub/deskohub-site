@@ -242,6 +242,11 @@ test("refuses a malformed delivery before reading its body", async () => {
     { headers: { "x-cloudtasks-queuename": paid } },
     {
       headers: {
+        "x-cloudtasks-queuename": queues["workspace-late-payment-recovery"],
+      },
+    },
+    {
+      headers: {
         "x-cloudtasks-queuename": `projects/${project}/locations/${region}/queues/${queues[paid]}`,
       },
     },
