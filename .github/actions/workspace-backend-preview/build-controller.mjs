@@ -8,6 +8,7 @@ import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
+import { readPreviewDatabaseSecret } from "./database-secret.mjs";
 import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
@@ -252,11 +253,13 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   if (plan.action === "reuse") {
     accountIdentities = await readPreviewAccountIdentities(sandbox);
     if (!accountIdentities) return refuse("accounts-unverified");
+    const secret = await readPreviewDatabaseSecret(sandbox);
+    if (!secret) return refuse("database-secret-unverified");
     const policyEtag = await readPreviewDatabaseAccess(sandbox);
     if (!policyEtag) return refuse("database-access-unverified");
     const version = await readPreviewDatabaseVersion({ ...sandbox, version: observation.servingDatabase.version });
     if (!version) return refuse("database-version-unverified");
-    databaseSecretIdentity = { ...version, policyEtag };
+    databaseSecretIdentity = { secret, policyEtag, version };
   }
   if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
   const record = await readBuildRecord({ ...sandbox, workflowId });

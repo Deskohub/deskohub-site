@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   previewAccountLogicalIds,
+  previewDatabaseSecretLogicalIds,
   previewEnvironmentState,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
@@ -8,10 +9,7 @@ import { isOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { evaluate } from "../stack-evaluation.test-utils";
 import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
-import {
-  declarePreviewEnvironmentDatabase,
-  previewDatabaseSecretLogicalIds,
-} from "./preview-environment-database";
+import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
@@ -49,16 +47,21 @@ const declare = (
   );
 
 const secretId = previewDatabaseSecretLogicalIds.secret;
-const accessorIds = {
-  api: previewDatabaseSecretLogicalIds.accessors.api,
-  worker: previewDatabaseSecretLogicalIds.accessors.worker,
-} as const;
+const accessorIds = previewDatabaseSecretLogicalIds.accessors;
 const databaseIds = [secretId, accessorIds.api, accessorIds.worker];
 
 const expectedSecretId = (prNumber: number) =>
   `${scope(prNumber).environment_id}-database`;
 
 describe("per-PR preview environment database secret", () => {
+  test("keeps the deployed state keys stable", () => {
+    expect(databaseIds).toEqual([
+      "PreviewEnvironmentDatabaseSecret",
+      "PreviewEnvironmentDatabaseSecretAccessorApi",
+      "PreviewEnvironmentDatabaseSecretAccessorWorker",
+    ]);
+  });
+
   for (const mode of ["publishing", "draining"] as const) {
     test(`adds only the secret and its two accessors to the ${mode} queues`, async () => {
       const foundation = await declareQueues(1878, mode);

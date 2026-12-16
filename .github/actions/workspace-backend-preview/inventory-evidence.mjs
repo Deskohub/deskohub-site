@@ -1,5 +1,6 @@
 export const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+export const isEmptyRecord = (value) => isObject(value) && Object.keys(value).length === 0;
 export const isString = (value) => typeof value === "string" && value.length > 0;
 
 // GitHub reports whole seconds. Google timestamps may include nanoseconds.

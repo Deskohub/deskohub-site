@@ -11,6 +11,7 @@
 import * as IAM from "@alchemy.run/gcp/IAM";
 import { Secret } from "@alchemy.run/gcp/SecretManager";
 import {
+  previewDatabaseSecretLogicalIds,
   previewEnvironmentSecretId,
   sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
@@ -23,15 +24,6 @@ import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
 } from "./preview-environment-queues";
-
-/** Logical IDs of the database secret and its accessor grants. */
-export const previewDatabaseSecretLogicalIds = {
-  secret: "PreviewEnvironmentDatabaseSecret",
-  accessors: {
-    api: "PreviewEnvironmentDatabaseSecretAccessorApi",
-    worker: "PreviewEnvironmentDatabaseSecretAccessorWorker",
-  },
-} as const;
 
 /**
  * Declares one PR's queues, accounts and database secret, at the top level

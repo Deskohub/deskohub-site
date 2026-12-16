@@ -26,13 +26,15 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const responseLimit = 64 * 1024;
-const etagPattern = /^[!-~]{1,256}$/;
+export const isSecretCreateTime = (value) =>
+  isUtcTimestamp(value, { fractionalSeconds: true }) && value >= "1970";
+export const etagPattern = /^[!-~]{1,256}$/;
 // Output fields of a SecretVersion this reader understands. `payload`,
 // `destroyTime`, `scheduledDestroyTime` and anything new are doubt.
 const required = ["name", "createTime", "state", "replicationStatus", "etag"];
 const optional = ["clientSpecifiedPayloadChecksum"];
 
-const isOnlyReplica = (status, region) => {
+export const isOnlyReplica = (status, region) => {
   if (!isObject(status) || !hasExactKeys(status, ["userManaged"])) return false;
   const managed = status.userManaged;
   if (!isObject(managed) || !hasExactKeys(managed, ["replicas"])) return false;
@@ -51,7 +53,7 @@ const verified = (body, { secretId, version, region }) => {
   }
   const names = [project, projectNumber].map((parent) => `projects/${parent}/secrets/${secretId}/versions/${version}`);
   if (!names.includes(body.name) || body.state !== "ENABLED" ||
-      !isUtcTimestamp(body.createTime, { fractionalSeconds: true }) || body.createTime < "1970" ||
+      !isSecretCreateTime(body.createTime) ||
       !isString(body.etag) || !etagPattern.test(body.etag) || !isOnlyReplica(body.replicationStatus, region)) {
     return undefined;
   }
