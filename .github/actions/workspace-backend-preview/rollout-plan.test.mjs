@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { observeInitialProvision } from "./initial-provision.mjs";
 import { planPreviewRollout } from "./rollout-plan.mjs";
 import {
   absent, branchFor, deploymentFor, digest, input, inventoryOf, liveRequest, observation, present, sha,
@@ -29,6 +30,26 @@ describe("planPreviewRollout", () => {
       queues: [],
     });
     assert.deepEqual(inventory.calls, [desired.environment_id]);
+  });
+
+  test("one existing queue rules out first provision even when every service needs creation", async () => {
+    const observed = observation(pr, head);
+    for (const role of Object.keys(observed.services)) observed.services[role] = absent;
+    for (const topic of topics.slice(1)) observed.queues[topic] = absent;
+    const context = input(pr, head, inventoryOf(observed));
+    const plan = await planPreviewRollout(context);
+    assert.equal(plan.action, "provision");
+    assert.deepEqual(plan.services, Object.entries(desired.resources.services).map(([role, name]) =>
+      ({ role, name, change: "create" })));
+    assert.deepEqual(plan.queues, topics.slice(1).map((topic) =>
+      ({ topic, name: desired.resources.queues[topic], change: "create" })));
+    let reads = 0;
+    const result = await observeInitialProvision(plan, {
+      requested: context.requested, sandboxAccessToken: "sandbox-stub",
+      request: async () => { reads++; return Response.json({}); },
+    });
+    assert.deepEqual(result, { state: "refused", reason: "initial-provision-required" });
+    assert.equal(reads, 0);
   });
 
   test("reuse requires one canonical database pin across all serving roles", async () => {

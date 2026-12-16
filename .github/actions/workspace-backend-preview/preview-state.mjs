@@ -1,6 +1,6 @@
 // Shared, generation-pinned reads of the per-PR Alchemy stage.
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { accessTokenPattern, fail, isObject, isString } from "./inventory-evidence.mjs";
+import { accessTokenPattern, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
 import { readProviderJson } from "./provider-read.mjs";
 import { previewEnvironmentState, previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
@@ -34,8 +34,43 @@ export const previewStageReader = ({ desired, accessToken, request, now = Date.n
   return { desired: canonical, accessToken, request, now };
 };
 
+/** The stage's own folder: every key the stage writes, and nothing a sibling stage writes. */
+export const previewStagePrefix = (environmentId) => `${previewEnvironmentState.stack}/${environmentId}/`;
+
 export const previewStateKey = (environmentId, logicalId) =>
-  `${previewEnvironmentState.stack}/${environmentId}/${logicalId}.json`;
+  `${previewStagePrefix(environmentId)}${logicalId}.json`;
+
+/**
+ * Whether the stage holds no object at all, for a first-provision
+ * diagnostic. Any object (a lease, a row or a nested key), any failed or
+ * uncertain read, and any input the stage reader refuses reads as `false`.
+ */
+export const isEmptyPreviewStage = async (options) => {
+  try {
+    const reader = previewStageReader(options);
+    if (!reader) return false;
+    const { state } = reader.desired.resources;
+    const query = new URLSearchParams({
+      prefix: previewStagePrefix(state.stage),
+      maxResults: "1",
+      fields: "items(name),nextPageToken",
+    });
+    const { status, body } = await readProviderJson(
+      reader.request,
+      reader.accessToken,
+      `${storageApi}/b/${encodeURIComponent(state.bucket)}/o?${query}`,
+      { reason: "state-unreadable" }
+    );
+    if (status !== 200 || !isObject(body)) return false;
+    // Google omits an empty `items`; accept that or an explicit empty list only.
+    return (
+      isEmptyRecord(body) ||
+      (hasExactKeys(body, ["items"]) && Array.isArray(body.items) && body.items.length === 0)
+    );
+  } catch {
+    return false;
+  }
+};
 
 const generationPattern = /^[1-9][0-9]{0,19}$/;
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
