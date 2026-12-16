@@ -9,6 +9,7 @@ import {
   previewFrontendPool,
   previewFrontendPrincipal,
   previewFrontendProvider,
+  previewImageRegistry,
   sandboxSecretIdFromName,
 } from "./preview-environment.mjs";
 import {
@@ -37,6 +38,7 @@ const ownedNames = (prNumber: number) => {
     ...Object.values(resources.services),
     ...Object.values(resources.service_accounts),
     ...Object.values(resources.queues),
+    resources.image_repository,
     previewEnvironmentSecretId(resources.environment_id, "database"),
     `${resources.state.stack}/${resources.state.stage}/`,
   ];
@@ -151,6 +153,33 @@ describe("preview environment version and branch", () => {
     const two = desiredPreviewEnvironment(request(2, sha("a")));
     expect(one.version.head_sha).toBe(two.version.head_sha);
     expect(one.version.image_tag).not.toBe(two.version.image_tag);
+    expect(one.resources.image_repository).not.toBe(
+      two.resources.image_repository
+    );
+  });
+
+  test("owns the entire Docker repository across a PR's updates", () => {
+    const resources = desiredPreviewEnvironment(request(1878)).resources;
+    const name =
+      "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/wp-a272a6-1878-images";
+    const registryUri =
+      "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/wp-a272a6-1878-images";
+    expect(previewImageRegistry(resources.environment_id)).toEqual({
+      id: "wp-a272a6-1878-images",
+      name,
+      registryUri,
+      image: `${registryUri}/backend`,
+      packageName: `${name}/packages/backend`,
+    });
+    expect(resources.image_repository).toBe(`${registryUri}/backend`);
+    for (const id of [
+      "wp-a272a6-0",
+      "workspace-api-preview",
+      "wp-a272a6-1/other",
+      "wp-a272a6-1\n",
+    ]) {
+      expect(() => previewImageRegistry(id)).toThrow();
+    }
   });
 
   test("binds the lease, Vercel and the integration's Neon branch to the live head ref", () => {

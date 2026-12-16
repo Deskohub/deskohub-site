@@ -18,7 +18,7 @@ const project = "deskohub-workspace-sandbox";
 const projectNumber = "759037106024";
 const region = "europe-west1";
 
-export { project as previewSandboxProject, projectNumber as previewSandboxProjectNumber };
+export { project as previewSandboxProject, projectNumber as previewSandboxProjectNumber, region as previewSandboxRegion };
 
 /**
  * Every per-PR name starts with this prefix. No pilot, nightly, production or
@@ -34,9 +34,6 @@ export const previewEnvironmentState = {
   bucket: `${project}-preview-environments-state`,
   stack: "DeskohubWorkspacePreviewEnvironment",
 };
-
-/** Separate from the pilot's `workspace-backend-preview` repository. */
-export const previewEnvironmentImageRepository = `${region}-docker.pkg.dev/${project}/workspace-preview-environments/backend`;
 
 /** GCP label keys that tie a resource to one PR's environment. */
 export const previewEnvironmentLabels = {
@@ -188,6 +185,25 @@ const requireMatch = (pattern, value, what) => {
 };
 
 /**
+ * Artifact Registry cannot remove a tagged image under immutable tags.
+ * Give each PR its own repository so its whole history can be retired
+ * together once all references and ownership have been checked.
+ * @param {string} environmentId
+ */
+export const previewImageRegistry = (environmentId) => {
+  const id = `${requireMatch(environmentIdPattern, environmentId, "environment ID")}-images`;
+  const name = `projects/${project}/locations/${region}/repositories/${id}`;
+  const registryUri = `${region}-docker.pkg.dev/${project}/${id}`;
+  return {
+    id,
+    name,
+    registryUri,
+    image: `${registryUri}/backend`,
+    packageName: `${name}/packages/backend`,
+  };
+};
+
+/**
  * The sandbox Workload Identity Pool that holds only Vercel deployment
  * subjects: its single provider maps `google.subject` to the signed
  * `deployment_id` of a Vercel OIDC token. The shared pilot pool maps
@@ -297,7 +313,7 @@ export const previewEnvironmentResources = (scope) => {
     queues,
     secret_prefix: `${id}-`,
     state: { ...previewEnvironmentState, stage: id },
-    image_repository: previewEnvironmentImageRepository,
+    image_repository: previewImageRegistry(id).image,
     labels: {
       [previewEnvironmentLabels.environment]: id,
       [previewEnvironmentLabels.repository]: String(scope.repositoryId),
