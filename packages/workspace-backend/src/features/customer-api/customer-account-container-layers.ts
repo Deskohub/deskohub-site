@@ -1,4 +1,4 @@
-import { Data, Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { WorkspaceDatabase } from "../../db/database.service";
 import type { WorkspaceDatabaseAdvisoryLock } from "../../db/postgres-advisory-lock";
 import { WorkspaceNexiLayer } from "../../shared/backend/config/nexi.config";
@@ -15,7 +15,6 @@ import {
   SavedPaymentMethodsReleaseGateForRun,
 } from "../account/backend/account-release-gates-run";
 import { AnalyticsPersonAnonymisation } from "../account/backend/analytics-person-anonymisation";
-import { CustomerAgentClientDirectory } from "../account/backend/auth/customer-agent-client-directory.service";
 import { CustomerAgentConnections } from "../account/backend/auth/customer-agent-connections.service";
 import { CustomerPasskeys } from "../account/backend/auth/customer-passkeys.service";
 import { CompanyLookupService } from "../account/backend/company-lookup.service";
@@ -45,18 +44,6 @@ import { ReferralReleaseGateForRun } from "../referrals/referral-release-gate-ru
 import { ReferralSignupIntentRepository } from "../referrals/signup-intent.repository";
 import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
 import { CustomerAccountLayers } from "./customer-account-layers";
-
-/**
- * The API container has no Better Auth passkey or OAuth consent reader, so
- * its passkeys and agent connections are unavailable.
- */
-class ContainerBetterAuthReaderMissing extends Data.TaggedError(
-  "ContainerBetterAuthReaderMissing"
-) {}
-
-const containerRequestHeadersUnavailable = Effect.fail(
-  new ContainerBetterAuthReaderMissing()
-);
 
 /**
  * The authentication the request's session middleware read, as the
@@ -123,20 +110,10 @@ export const CustomerAccountContainerLayers = Layer.effect(
           Layer.provide(requestAuthentication),
           Layer.provide(container)
         ),
-        passkeys: CustomerPasskeys.fromRequestHeaders(
-          containerRequestHeadersUnavailable,
-          () => Promise.resolve([])
-        ),
-        assistants: CustomerAgentConnections.fromRequestHeaders(
-          containerRequestHeadersUnavailable,
-          () => Promise.resolve([])
-        ).pipe(
-          Layer.provide(
-            CustomerAgentClientDirectory.fromRequestHeaders(
-              containerRequestHeadersUnavailable,
-              () => ({ findPublicClient: () => Promise.resolve(null) })
-            )
-          )
+        passkeys: Layer.succeed(CustomerPasskeys, yield* CustomerPasskeys),
+        assistants: Layer.succeed(
+          CustomerAgentConnections,
+          yield* CustomerAgentConnections
         ),
         reviewAccounts: container,
         referrals: ReferralService.Default.pipe(
