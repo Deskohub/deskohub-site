@@ -6,7 +6,10 @@ import { withWorkspaceRequestContext } from "../../shared/backend/workspace-requ
 import { continueMutationsAfterDisconnect } from "../../shared/http-api-requests";
 import { routerRequestContext } from "../../shared/router-request-context";
 import { toWebHandler } from "../../shared/web-handler";
-import { ContainerAuthGateway } from "../account/auth/container-auth";
+import {
+  ContainerAccountReaders,
+  ContainerAuthGateway,
+} from "../account/auth/container-auth";
 import { containerCustomerAuthentication } from "../account/auth/container-customer-authentication";
 import { CustomerRequestOrigins } from "../account/auth/customer-request-origins.service";
 import type { ReviewAccounts } from "../review-accounts/backend/review-accounts.repository";
@@ -34,7 +37,9 @@ export const CustomerApiGatewayContainer = Layer.effect(
   Effect.gen(function* () {
     const auth = yield* ContainerAuthGateway;
     const authentication = yield* containerCustomerAuthentication;
-    if (auth === null || Option.isNone(authentication)) return null;
+    const readers = yield* ContainerAccountReaders;
+    if (auth === null || readers === null || Option.isNone(authentication))
+      return null;
     const shared = Layer.succeedContext(
       yield* Effect.context<
         | WorkspaceDatabase
@@ -44,7 +49,7 @@ export const CustomerApiGatewayContainer = Layer.effect(
       >()
     );
     const services = Layer.mergeAll(
-      CustomerAccountContainerLayers,
+      CustomerAccountContainerLayers.pipe(Layer.provide(readers)),
       CustomerReservationContainerLayers,
       CustomerBookingContainerLayers,
       CustomerPassContainerLayers,
