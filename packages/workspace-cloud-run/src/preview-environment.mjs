@@ -66,6 +66,13 @@ const pascal = (suffix) =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join("");
 
+/** Top-level Alchemy service IDs by preview role. */
+export const previewServiceLogicalIds = Object.freeze({
+  api: "PreviewEnvironmentApi",
+  "tasks-worker": "PreviewEnvironmentTasksWorker",
+  "scheduler-worker": "PreviewEnvironmentSchedulerWorker",
+});
+
 /** Top-level Alchemy IDs for the database secret and its direct grants. */
 export const previewDatabaseSecretLogicalIds = Object.freeze({
   secret: "PreviewEnvironmentDatabaseSecret",

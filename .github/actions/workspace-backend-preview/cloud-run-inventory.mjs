@@ -13,8 +13,10 @@
 // - `present` when the service serves one revision of this environment, with
 //   the actual commit, image digest, Vercel deployment, Neon branch, branch
 //   tag, database secret version and database endpoint fingerprint that
-//   revision is bound to, and `ready` only when that revision is
-//   routed, tagged, ready and privately invokable at its commit;
+//   revision is bound to, the service's own uid, generation and create time
+//   exactly as Cloud Run reports them (unchecked here: only a reuse gate
+//   relies on them, and validates them itself), and `ready` only when that
+//   revision is routed, tagged, ready and privately invokable at its commit;
 // - `unknown` with a fixed reason for anything unreadable, foreign,
 //   conflicting, ambiguous, public or malformed. Provider messages, origins
 //   and extra labels never leave this module.
@@ -396,6 +398,9 @@ const observeService = async ({ role, desired, accessToken, request }) => {
     name: id,
     ready,
     labels,
+    service_uid: service.uid,
+    service_generation: service.generation,
+    service_create_time: service.createTime,
     commit_sha: bindings.commit,
     image_digest: digest,
     deployment_id: bindings.deployment,

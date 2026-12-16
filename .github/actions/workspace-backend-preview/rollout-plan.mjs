@@ -157,7 +157,7 @@ export async function observePreviewRollout(input = {}) {
     if (rollout.action !== "reuse") return snapshot;
     const pin = servingDatabase(desired, observed);
     return pin?.endpoint === writerEndpoint
-      ? { ...snapshot, servingDatabase: pin }
+      ? { ...snapshot, servingDatabase: pin, services: observed.services }
       : refuse("database-pin-unverified");
   } catch {
     return unverified;

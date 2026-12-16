@@ -7,6 +7,7 @@ import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
+import { readPreviewServiceIdentities } from "./service-state.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { readPreviewDatabaseSecret } from "./database-secret.mjs";
 import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
@@ -234,7 +235,7 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const inventory = previewProviderInventory({
     approvals, credentials, sandboxAccessToken: accessToken, buildWorkflowId: workflowId, request,
   });
-  const observation = await observePreviewRollout({ requested, live: initial, inventory });
+  const { services, ...observation } = await observePreviewRollout({ requested, live: initial, inventory });
   if (observation.state !== "planned") return observation;
   const { rollout: plan } = observation;
 
@@ -248,9 +249,12 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
       plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
   // The same account email can name a different principal after recreation.
   // Pin all runtime and invoker identities before trusting direct grants.
+  let serviceIdentities;
   let accountIdentities;
   let databaseSecretIdentity;
   if (plan.action === "reuse") {
+    serviceIdentities = await readPreviewServiceIdentities({ ...sandbox, services });
+    if (!serviceIdentities) return refuse("services-unverified");
     accountIdentities = await readPreviewAccountIdentities(sandbox);
     if (!accountIdentities) return refuse("accounts-unverified");
     const secret = await readPreviewDatabaseSecret(sandbox);
@@ -265,5 +269,5 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return { ...observation, accountIdentities, databaseSecretIdentity, approval, deploymentOrigin: current.deployment_origin };
+  return { ...observation, serviceIdentities, accountIdentities, databaseSecretIdentity, approval, deploymentOrigin: current.deployment_origin };
 }

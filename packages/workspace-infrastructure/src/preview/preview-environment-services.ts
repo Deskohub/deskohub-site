@@ -5,6 +5,7 @@ import { Service } from "@alchemy.run/gcp/Run/Service";
 import {
   previewEnvironmentSecretId,
   previewServiceAccounts,
+  previewServiceLogicalIds,
   sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generation";
@@ -18,12 +19,6 @@ import {
   type PreviewServiceBindings,
   previewEnvironmentTarget,
 } from "./preview-environment-target";
-
-const serviceIds = {
-  api: "PreviewEnvironmentApi",
-  "tasks-worker": "PreviewEnvironmentTasksWorker",
-  "scheduler-worker": "PreviewEnvironmentSchedulerWorker",
-} satisfies Record<PreviewRole, string>;
 
 export const declarePreviewEnvironmentServices = Effect.fn(
   "PreviewEnvironmentServices.declare"
@@ -40,7 +35,7 @@ export const declarePreviewEnvironmentServices = Effect.fn(
   );
   const declared = yield* Effect.all(
     Record.map(
-      serviceIds,
+      previewServiceLogicalIds,
       Effect.fn("PreviewEnvironmentServices.service")(function* (
         id: string,
         role: PreviewRole

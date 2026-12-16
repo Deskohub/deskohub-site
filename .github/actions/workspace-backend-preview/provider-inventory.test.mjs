@@ -1,5 +1,5 @@
 import { discoverPreviewBranch } from "./discover-neon.mjs";
-import { sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
+import { putServiceRow, sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
 import { accountFor, rowFor as accountRowFor } from "./account.test-utils.mjs";
 import { previewStateKey } from "./preview-state.mjs";
 import { previewAccountStateKey } from "./account-inventory.mjs";
@@ -17,7 +17,7 @@ import { digestOf, image, labelsFor, registry } from "./registry.test-utils.mjs"
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { desiredPreviewEnvironment, previewAccountLogicalIds, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { desiredPreviewEnvironment, previewAccountLogicalIds, previewServiceLogicalIds, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import {
   describePreviewRequest,
@@ -1781,6 +1781,11 @@ describe("per-PR build ownership across sandbox reads", () => {
         accounts.set(live.name, { key, row, live });
       }
       const accountReads = [];
+      const serviceRows = Object.fromEntries(Object.entries(deployed).map(([role, deployment]) => [
+        role, putServiceRow(queues, desired, previewServiceLogicalIds[role], deployment, {
+          serviceId: desired.resources.services[role], location: desired.resources.region, invokerIamDisabled: false,
+        }),
+      ]));
       const secret = deployDatabaseSecret(queues, desired);
       const { options, lease } = rollout(suite, candidate);
       const metadata = {
@@ -1826,11 +1831,50 @@ describe("per-PR build ownership across sandbox reads", () => {
         }
         return original(input, init);
       };
-      return { desired, deployed, digest, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, controller: createPreviewBuildController(options) };
+      return { desired, deployed, serviceRows, digest, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, controller: createPreviewBuildController(options) };
     });
     const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
     return { suite, services, queues, runs, plans };
   };
+
+  test("a replaced service or rewritten row invalidates only its own preview", async () => {
+    for (const change of ["recreated", "updated", "rewritten", "reconciled"]) {
+      const { runs, plans, queues, suite } = concurrentPreviews();
+      const [own, sibling] = runs;
+      const [first, second] = await plans();
+      assert.equal(first.action, "reuse", first.reason);
+      const { service } = own.deployed["tasks-worker"];
+      const { key, row } = own.serviceRows["tasks-worker"];
+      assert.equal(JSON.stringify(first).includes(service.uid), false);
+      if (change === "updated") service.generation = service.observedGeneration = "4";
+      if (change === "rewritten") queues.putObject(key, row);
+      if (change === "recreated" || change === "reconciled") {
+        service.uid = "37968f89-3bff-4df3-8247-4e8d766970f0";
+        if (change === "reconciled") row.attr.uid = service.uid;
+      }
+      first.serviceIdentities = {};
+      const [failed, prepared] = await Promise.all([
+        own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
+      ]);
+      const inconsistent = change === "recreated" || change === "updated";
+      assert.deepEqual(failed, {
+        state: "refused", reason: inconsistent ? "services-unverified" : "rollout-changed",
+      });
+      assert.equal(own.secret.reads.length, inconsistent ? 1 : 2);
+      assert.equal(prepared.state, "prepared");
+      assert.equal(Object.hasOwn(prepared, "serviceIdentities"), false);
+      for (const { service } of Object.values(sibling.deployed)) {
+        assert.equal(JSON.stringify(prepared).includes(service.uid), false);
+      }
+      own.deployed.api.policy.bindings = [];
+      queues.calls.length = 0;
+      assert.equal((await own.controller.planRollout()).action, "provision");
+      for (const { key } of Object.values(own.serviceRows)) {
+        assert.equal(queues.calls.some(({ url }) => decodeURIComponent(url).includes(key)), false);
+      }
+      assert.deepEqual(suite.writes, []);
+    }
+  });
 
   test("reuse privately pins principal IDs and state generations across concurrent previews", async () => {
     for (const change of ["recreated", "rewritten", "reconciled"]) {

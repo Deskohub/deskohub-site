@@ -123,3 +123,27 @@ export const checkResourceRow = (row, { logicalId, resourceType }) => {
   }
   if (!isObject(row.props) || !isObject(row.attr)) return fail("state-foreign");
 };
+
+export const noGrants = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
+
+// Read all roles under the same lease checks. Keep bucket keys local to
+// this comparison and return only the identities used for revalidation.
+export const readStableRoleIdentities = async (reader, roles, readRole, uniqueIdOf) => {
+  const { desired, request, accessToken, now } = reader;
+  const { state } = desired.resources;
+  await checkLease({ request, accessToken, state, now });
+  // Settle every read before judging, so no request outlives the call.
+  const settled = await Promise.allSettled(roles.map((role) => readRole({ ...reader, role })));
+  if (!settled.every(({ status }) => status === "fulfilled")) return undefined;
+  const rows = settled.map(({ value }) => value);
+  if (new Set(rows.map(({ identity }) => uniqueIdOf(identity))).size !== roles.length) return undefined;
+
+  const after = await Promise.allSettled(
+    rows.map(({ key }) => listGeneration(request, accessToken, state.bucket, key))
+  );
+  if (!after.every(({ status, value }, index) =>
+    status === "fulfilled" && value === rows[index].identity.generation
+  )) return undefined;
+  await checkLease({ request, accessToken, state, now });
+  return Object.fromEntries(roles.map((role, index) => [role, rows[index].identity]));
+};

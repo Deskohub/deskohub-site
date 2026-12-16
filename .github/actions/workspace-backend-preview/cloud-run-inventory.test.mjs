@@ -9,7 +9,8 @@ import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/sr
 import { observePreviewServices } from "./cloud-run-inventory.mjs";
 
 import {
-  accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceName, sha,
+  accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName,
+  serviceUid, sha,
 } from "./cloud-run.test-utils.mjs";
 
 const observe = (world, desired, extra = {}) =>
@@ -35,6 +36,9 @@ describe("observePreviewServices", () => {
             ...desired.resources.labels,
             [previewEnvironmentLabels.commit]: sha("a"),
           },
+          service_uid: serviceUid(desired, role),
+          service_generation: "3",
+          service_create_time: serviceCreateTime(desired, role),
           commit_sha: sha("a"),
           image_digest: digest("d"),
           deployment_id: "dpl_pr17",
@@ -45,6 +49,83 @@ describe("observePreviewServices", () => {
         },
       });
     }
+  });
+
+  test("reports each service's own identity exactly as Cloud Run returns it", async () => {
+    const world = sandbox();
+    const first = desiredFor(17, sha("a"));
+    const second = desiredFor(18, sha("a"), "feat/other");
+    world.putAll(first);
+    world.putAll(second);
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const time = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
+    const uids = new Set();
+    const times = new Set();
+    for (const desired of [first, second]) {
+      const observed = await observe(world, desired);
+      for (const role of roles) {
+        const { value } = observed[role];
+        const { service } = deployed(desired, role);
+        assert.equal(value.service_uid, service.uid);
+        assert.equal(value.service_generation, service.generation);
+        assert.equal(value.service_create_time, service.createTime);
+        assert.match(value.service_uid, uuid);
+        assert.match(value.service_create_time, time);
+        uids.add(value.service_uid);
+        times.add(value.service_create_time);
+      }
+    }
+    assert.equal(uids.size, roles.length * 2);
+    assert.equal(times.size, roles.length * 2);
+  });
+
+  test("passes service identity through uncoerced and leaves readiness to the revision", async () => {
+    const desired = desiredFor(17, sha("a"));
+    const cases = [
+      { label: "missing", patch: { uid: undefined, createTime: undefined } },
+      { label: "numeric generation", patch: { generation: 3, observedGeneration: 3 } },
+      { label: "uppercase uid", patch: { uid: serviceUid(desired, "api").toUpperCase() } },
+      { label: "offset time", patch: { createTime: "2026-11-18T09:11:42+01:00" } },
+      { label: "wrong types", patch: { uid: 42, createTime: { seconds: 1 } } },
+    ];
+    for (const { label, patch } of cases) {
+      const world = sandbox();
+      world.putAll(desired);
+      const { service } = world.put(desired, "api");
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined) delete service[key];
+        else service[key] = value;
+      }
+      const observed = await observe(world, desired);
+      assert.equal(observed.api.state, "present", label);
+      assert.equal(observed.api.value.ready, true, label);
+      assert.deepEqual(observed.api.value.service_uid, service.uid, label);
+      assert.deepEqual(observed.api.value.service_generation, service.generation, label);
+      assert.deepEqual(observed.api.value.service_create_time, service.createTime, label);
+    }
+  });
+
+  test("a missing service generation still blocks readiness", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    const { service } = world.put(desired, "api");
+    delete service.generation;
+    const observed = await observe(world, desired);
+    assert.equal(observed.api.state, "present");
+    assert.equal(observed.api.value.ready, false);
+    assert.equal(observed.api.value.service_generation, undefined);
+  });
+
+  test("identity never stands in for the checks that refuse a service", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    world.put(desired, "api").service.invokerIamDisabled = true;
+    world.put(desired, "tasks-worker").service.labels[previewEnvironmentLabels.pr] = "18";
+    const observed = await observe(world, desired);
+    assert.deepEqual(observed.api, { state: "unknown", reason: "service-public" });
+    assert.deepEqual(observed["tasks-worker"], { state: "unknown", reason: "service-foreign" });
   });
 
   const databaseEnv = (revision) =>

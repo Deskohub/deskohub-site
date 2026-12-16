@@ -1,3 +1,5 @@
+import { previewStateKey } from "./preview-state.mjs";
+import { createHash } from "node:crypto";
 import {
   desiredPreviewEnvironment,
   previewEnvironmentImageRepository,
@@ -21,6 +23,22 @@ const desiredFor = (pr, headSha, headRef = `feat/pr-${pr}`) =>
     head_ref: headRef,
   });
 
+/** A lowercase version 4 UUID, fixed per PR and role. */
+const serviceUid = (desired, role) => {
+  const hex = createHash("sha256")
+    .update(`${desired.environment_id}:${role}`)
+    .digest("hex");
+  const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+/** A UTC RFC 3339 create time with Google's nanoseconds, fixed per PR and role. */
+const serviceCreateTime = (desired, role) => {
+  const day = String((desired.resources.pr_number % 28) + 1).padStart(2, "0");
+  const minute = String(roles.indexOf(role) * 7 + 11).padStart(2, "0");
+  return `2026-11-${day}T08:${minute}:42.518392741Z`;
+};
+
 const serviceName = (desired, role) =>
   `${parent}/services/${desired.resources.services[role]}`;
 
@@ -40,6 +58,8 @@ const deployed = (desired, role, overrides = {}) => {
   const accounts = desired.resources.service_accounts;
   const service = {
     name,
+    uid: serviceUid(desired, role),
+    createTime: serviceCreateTime(desired, role),
     uri: origin,
     urls: [origin],
     labels,
@@ -164,4 +184,26 @@ const sandbox = () => {
   return { resources, calls, put, putAll, request };
 };
 
-export { accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceName, sha };
+// Save a separate copy of the provider outputs so later service changes
+// do not silently update the settled state too.
+export const putServiceRow = (store, desired, logicalId, { service, revision }, props) => {
+  const key = previewStateKey(desired.resources.state.stage, logicalId);
+  const { name, uri, uid, generation, createTime, latestCreatedRevision, latestReadyRevision } = service;
+  const row = {
+    kind: "resource", resourceType: "GCP.Run.Service", logicalId, fqn: logicalId,
+    status: "created", bindings: [], props: structuredClone(props),
+    attr: {
+      name, serviceId: props.serviceId, project: desired.resources.project, location: props.location,
+      uid, generation, createTime, uri, latestCreatedRevision, latestReadyRevision,
+      serviceAccount: revision.serviceAccount, invokerIamDisabled: service.invokerIamDisabled,
+      managedServiceAccount: false, reconciling: service.reconciling,
+      terminalConditionState: service.terminalCondition.state,
+    },
+  };
+  store.putObject(key, row);
+  return { key, row };
+};
+
+export {
+  accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName, serviceUid, sha,
+};
