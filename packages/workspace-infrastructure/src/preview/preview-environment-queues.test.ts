@@ -14,9 +14,11 @@ import * as Effect from "effect/Effect";
 import { workspaceQueueContracts } from "../contracts/queue-contracts";
 import { evaluate } from "../stack-evaluation.test-utils";
 import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
+import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,
+  type PreviewQueueTopic,
 } from "./preview-environment-queues";
 
 const declare = (
@@ -60,6 +62,39 @@ const enqueuerIds = [
   "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerWorker",
   "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerApi",
 ];
+
+/** Each topic's direct enqueuer grants, by the runtime they grant. */
+const enqueuerIdsByTopic = {
+  "workspace-cache-invalidation": [
+    "PreviewEnvironmentQueueCacheInvalidationEnqueuerApi",
+    "PreviewEnvironmentQueueCacheInvalidationEnqueuerWorker",
+  ],
+  "workspace-email-automation-unit": [
+    "PreviewEnvironmentQueueEmailAutomationUnitEnqueuerWorker",
+  ],
+  "workspace-paid-fulfillment": [
+    "PreviewEnvironmentQueuePaidFulfillmentEnqueuerApi",
+    "PreviewEnvironmentQueuePaidFulfillmentEnqueuerWorker",
+  ],
+  "workspace-late-payment-recovery": [
+    "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerApi",
+    "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerWorker",
+  ],
+  "workspace-reservation-hold-cleanup": [
+    "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerApi",
+  ],
+} as const satisfies Record<PreviewQueueTopic, ReadonlyArray<string>>;
+
+/** Every subset of the topics, each in canonical order. */
+const topicSubsets = Array.from(
+  { length: 2 ** previewQueueTopics.length },
+  (_, mask) => previewQueueTopics.filter((_, bit) => (mask >> bit) & 1)
+);
+
+/** Passes a value the mode type rejects, as an untyped caller could. */
+const untyped = <T>(value: T): PreviewQueueMode =>
+  // A computed key makes `Reflect.get` return an untyped value.
+  Reflect.get({ value }, String("value"));
 
 const cloudTasksAgent = [
   "serviceAccount:service-759037106024",
@@ -255,8 +290,17 @@ describe("per-PR preview environment queues", () => {
     }
   });
 
-  for (const mode of ["publishing", "draining"] as const) {
-    test(`never adopts a ${mode} queue, grant or account, even under an ambient adopt policy`, async () => {
+  for (const mode of [
+    "publishing",
+    "draining",
+    {
+      publishing: [
+        "workspace-email-automation-unit",
+        "workspace-reservation-hold-cleanup",
+      ],
+    },
+  ] satisfies ReadonlyArray<PreviewQueueMode>) {
+    test(`never adopts a ${JSON.stringify(mode)} queue, grant or account, even under an ambient adopt policy`, async () => {
       const stage = scope(1878).environment_id;
       const { exit, resources } = await evaluate(
         declarePreviewEnvironmentQueues({ prNumber: 1878, mode }).pipe(
@@ -378,5 +422,251 @@ describe("per-PR preview environment queues", () => {
         expect(resources).toEqual({});
       }
     }
+  });
+  test("keeps the direct enqueue grants of exactly each selected topic set", async () => {
+    expect(topicSubsets).toHaveLength(2 ** previewQueueTopics.length);
+    expect<ReadonlyArray<string>>(
+      Object.values(enqueuerIdsByTopic).flat().sort()
+    ).toEqual([...enqueuerIds].sort());
+    const publishing = await declare(1878, "publishing");
+    const published = await resolve(
+      Object.values(publishing.resources).map((entry) => entry.Props)
+    );
+    const propsOf = new Map(
+      Object.keys(publishing.resources).map((id, index) => [
+        id,
+        published[index],
+      ])
+    );
+    for (const selected of topicSubsets) {
+      const { exit, resources } = await declare(1878, {
+        publishing: selected,
+      });
+      expect(exit._tag).toBe("Success");
+      const kept = selected.flatMap((topic) => enqueuerIdsByTopic[topic]);
+      expect(Object.keys(resources).sort()).toEqual(
+        [...accountIds, ...queueIds, ...invokerGrantIds, ...kept].sort()
+      );
+      // Every declared resource, kept grants included, matches publishing.
+      for (const [id, entry] of Object.entries(resources)) {
+        expect(entry.Type).toBe(publishing.resources[id]?.Type ?? "missing");
+        expect(entry.Adopt).toBe(false);
+        expect(await resolve(entry.Props)).toEqual(propsOf.get(id));
+      }
+    }
+  });
+
+  test("an empty selection matches draining and a full one matches publishing", async () => {
+    for (const [selection, mode] of [
+      [[], "draining"],
+      [previewQueueTopics, "publishing"],
+    ] as const) {
+      const selected = await declare(1878, { publishing: selection });
+      const named = await declare(1878, mode);
+      expect(Object.keys(selected.resources)).toEqual(
+        Object.keys(named.resources)
+      );
+      for (const [id, entry] of Object.entries(selected.resources)) {
+        expect(entry.Type).toBe(named.resources[id]?.Type ?? "missing");
+        expect(await resolve(entry.Props)).toEqual(
+          await resolve(named.resources[id]?.Props)
+        );
+      }
+    }
+  });
+
+  test("keeps hold cleanup's API grant and automation's worker grant alone", async () => {
+    const env = scope(1878);
+    for (const [topic, id, account] of [
+      [
+        "workspace-reservation-hold-cleanup",
+        "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerApi",
+        "api",
+      ],
+      [
+        "workspace-email-automation-unit",
+        "PreviewEnvironmentQueueEmailAutomationUnitEnqueuerWorker",
+        "worker",
+      ],
+    ] as const) {
+      const { resources } = await declare(1878, { publishing: [topic] });
+      const grants = Object.entries(resources).filter(
+        ([, entry]) => entry.Props.role === "roles/cloudtasks.enqueuer"
+      );
+      expect(grants.map(([grant]) => grant)).toEqual([id]);
+      const grant = resources[id];
+      expect(grant?.Type).toBe("GCP.IAM.Member");
+      expect(Object.keys(upstream(grant?.Props.name))).toEqual([
+        queueIdsByTopic[topic],
+      ]);
+      expect(Object.keys(upstream(grant?.Props.member))).toEqual([
+        previewAccountLogicalIds[account],
+      ]);
+      expect(await resolve(grant?.Props)).toEqual({
+        kind: "cloudtasks.queue",
+        name: `projects/${env.project}/locations/${env.region}/queues/${env.queues[topic]}`,
+        role: "roles/cloudtasks.enqueuer",
+        member: `serviceAccount:${env.service_accounts[account]}`,
+      });
+    }
+  });
+
+  test("a selection on the database stack drops only the omitted direct enqueuer grants", async () => {
+    const stage = scope(1878).environment_id;
+    const declareDatabase = (mode: PreviewQueueMode) =>
+      evaluate(
+        declarePreviewEnvironmentDatabase({ prNumber: 1878, mode }).pipe(
+          Effect.provideService(Alchemy.Stage, stage)
+        ),
+        { name: previewEnvironmentState.stack, stage }
+      );
+    const selected = [
+      "workspace-email-automation-unit",
+      "workspace-late-payment-recovery",
+    ] as const;
+    const publishing = await declareDatabase("publishing");
+    const partial = await declareDatabase({ publishing: selected });
+    expect(partial.exit._tag).toBe("Success");
+    const omitted = previewQueueTopics
+      .filter((topic) => !selected.some((kept) => kept === topic))
+      .flatMap((topic) => enqueuerIdsByTopic[topic]);
+    expect(
+      Object.keys(publishing.resources)
+        .filter((id) => !(id in partial.resources))
+        .sort()
+    ).toEqual([...omitted].sort());
+    for (const [id, entry] of Object.entries(partial.resources)) {
+      expect(entry.Type).toBe(publishing.resources[id]?.Type ?? "missing");
+      expect(await resolve(entry.Props)).toEqual(
+        await resolve(publishing.resources[id]?.Props)
+      );
+    }
+  });
+
+  test("keeps two PRs' selected grants to their own queues and runtimes", async () => {
+    const selection = {
+      publishing: ["workspace-cache-invalidation"],
+    } satisfies PreviewQueueMode;
+    for (const pr of [1878, 1879]) {
+      const env = scope(pr);
+      const { exit, resources } = await declare(pr, selection);
+      expect(exit._tag).toBe("Success");
+      for (const id of enqueuerIdsByTopic["workspace-cache-invalidation"]) {
+        const props = await resolve(resources[id]?.Props, outputsFor(pr));
+        expect(props.name).toBe(
+          `projects/${env.project}/locations/${env.region}/queues/${env.queues["workspace-cache-invalidation"]}`
+        );
+        expect(props.member).toStartWith("serviceAccount:");
+        expect(Object.values(env.service_accounts)).toContain(
+          props.member.slice("serviceAccount:".length)
+        );
+      }
+      // A sibling PR's queue output is refused before any grant.
+      const sibling = pr === 1878 ? 1879 : 1878;
+      const queueId = queueIdsByTopic["workspace-cache-invalidation"];
+      await expect(
+        resolve(
+          resources.PreviewEnvironmentQueueCacheInvalidationEnqueuerApi?.Props,
+          { ...outputsFor(pr), [queueId]: outputsFor(sibling)[queueId] }
+        )
+      ).rejects.toThrow("Unexpected preview queue");
+    }
+    for (const stage of [scope(1879).environment_id, "preview"]) {
+      const { exit, resources } = await declare(1878, selection, stage);
+      expect(exit._tag).toBe("Failure");
+      expect(resources).toEqual({});
+    }
+  });
+
+  test("accepts a frozen selection and leaves the caller's value untouched", async () => {
+    const topics = Object.freeze([
+      "workspace-paid-fulfillment",
+      "workspace-reservation-hold-cleanup",
+    ] as const);
+    const selection = Object.freeze({ publishing: topics });
+    const { exit, resources } = await declare(1878, selection);
+    expect(exit._tag).toBe("Success");
+    expect(
+      Object.keys(resources)
+        .filter((id) => enqueuerIds.includes(id))
+        .sort()
+    ).toEqual(
+      [
+        ...enqueuerIdsByTopic["workspace-paid-fulfillment"],
+        ...enqueuerIdsByTopic["workspace-reservation-hold-cleanup"],
+      ].sort()
+    );
+    expect(selection).toEqual({
+      publishing: [
+        "workspace-paid-fulfillment",
+        "workspace-reservation-hold-cleanup",
+      ],
+    });
+  });
+
+  test("refuses any other mode before declaring a resource", async () => {
+    const [cache, automation, fulfillment] = previewQueueTopics;
+    let reads = 0;
+    const invalid: ReadonlyArray<readonly [string, PreviewQueueMode]> = [
+      ["unknown string", untyped("publish")],
+      ["capitalised", untyped("Publishing")],
+      ["string object", untyped(new String("publishing"))],
+      ["undefined", untyped(undefined)],
+      ["null", untyped(null)],
+      ["number", untyped(1)],
+      ["bare topic list", untyped([cache])],
+      ["no key", untyped({})],
+      ["draining key", untyped({ draining: [] })],
+      ["extra key", untyped({ publishing: [cache], draining: [] })],
+      ["undefined extra key", untyped({ publishing: [cache], x: undefined })],
+      ["symbol key", untyped({ publishing: [cache], [Symbol("x")]: true })],
+      [
+        "hidden extra key",
+        untyped(
+          Object.defineProperty({ publishing: [cache] }, "x", { value: 1 })
+        ),
+      ],
+      ["inherited key", untyped(Object.create({ publishing: [cache] }))],
+      [
+        "accessor key",
+        untyped({
+          get publishing() {
+            reads++;
+            return [cache];
+          },
+        }),
+      ],
+      ["single topic", untyped({ publishing: cache })],
+      ["array-like", untyped({ publishing: { 0: cache, length: 1 } })],
+      ["set", untyped({ publishing: new Set([cache]) })],
+      ["unknown topic", untyped({ publishing: ["workspace-other"] })],
+      ["producer name", untyped({ publishing: ["api"] })],
+      ["queue suffix", untyped({ publishing: ["cache-invalidation"] })],
+      ["queue logical ID", untyped({ publishing: [queueIds[0]] })],
+      ["undefined topic", untyped({ publishing: [undefined] })],
+      ["nested list", untyped({ publishing: [[cache]] })],
+      ["duplicate", untyped({ publishing: [cache, cache] })],
+      ["reversed", untyped({ publishing: [automation, cache] })],
+      [
+        "out of order",
+        untyped({ publishing: [cache, fulfillment, automation] }),
+      ],
+      // biome-ignore lint/suspicious/noSparseArray: a hole must be refused.
+      ["hole", untyped({ publishing: [cache, , fulfillment] })],
+      [
+        "list property",
+        untyped({ publishing: Object.assign([cache], { draining: true }) }),
+      ],
+      [
+        "trailing undefined",
+        untyped({ publishing: [cache, automation, undefined] }),
+      ],
+    ];
+    for (const [label, mode] of invalid) {
+      const { exit, resources } = await declare(1878, mode);
+      expect({ label, exit: exit._tag }).toEqual({ label, exit: "Failure" });
+      expect({ label, resources }).toEqual({ label, resources: {} });
+    }
+    expect(reads).toBe(0);
   });
 });

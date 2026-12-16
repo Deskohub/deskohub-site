@@ -66,6 +66,10 @@ const grantRemoval = {
   }),
 };
 
+// Closing the API must be possible with a backlog. This observation
+// authorizes no queue change. Require all workers and publishers to stay.
+const admission = { ...grantRemoval };
+
 export const verifiedDrainSample = (sample) => previewQueueTopics.every((topic) => {
   const entry = sample?.[topic];
   return entry?.state === "absent" || (entry?.state === "present" &&
@@ -128,8 +132,9 @@ const inspect = async ({
   // Check recorded members only for grant planning. A failed read must
   // still allow the second task sample and any stranded-work alert.
   const grantState = (queues) => readQueueGrantState({ ...sandbox, desired, queues });
-  const initialGrants = phase === grantRemoval && before && !before.claim &&
-    verifiedDrainSample(first) && !previewQueueTopics.some((topic) => first[topic].value?.pending)
+  const planning = phase === grantRemoval || phase === admission;
+  const initialGrants = planning && before && !before.claim &&
+    verifiedDrainSample(first) && (phase === admission || !previewQueueTopics.some((topic) => first[topic].value?.pending))
     ? await grantState(first)
     : undefined;
   const branch = () => observeApprovedPreviewBranch({
@@ -164,8 +169,10 @@ const inspect = async ({
   const observation = phase.observation(initial, database);
   if (!observation) return unknown("database-missing");
   if (before.claim) return { ...observation, state: "wait", reason: "build-owned" };
-  if (pending) return { ...observation, state: "wait", reason: "queue-draining" };
-  if (phase === grantRemoval) {
+  if (pending && phase !== admission) return { ...observation, state: "wait", reason: "queue-draining" };
+  if (phase === admission && !previewQueueTopics.every((topic) =>
+    last[topic].value?.enqueuers === "present")) return unknown("publishers-unverified");
+  if (planning) {
     if (!initialGrants || !grants) return unknown("grant-state-unverified");
     if (!isDeepStrictEqual(initialGrants, grants)) return unknown("grant-state-changed");
   }
@@ -235,6 +242,14 @@ export async function observePreviewDrain(options) {
     return await inspect(options, open);
   } catch {
     return unknown("drain-unverified");
+  }
+}
+
+export async function observeAdmissionSnapshot(options) {
+  try {
+    return await inspect(options, admission);
+  } catch {
+    return unknown("admission-unverified");
   }
 }
 

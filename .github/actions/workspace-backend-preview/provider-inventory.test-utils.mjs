@@ -60,6 +60,9 @@ export const openPr = (world, number, headSha, headRef = `feat/pr-${number}`) =>
   world.prs.set(number, {
     number,
     state: "open",
+    closed_at: null,
+    merged_at: null,
+    merged: false,
     draft: false,
     user: { login: "developer" },
     head: { ref: headRef, sha: headSha, repo },
@@ -168,6 +171,17 @@ export const providers = (world, calls = []) => async (input, options = {}) => {
   }
   if (url.origin === "https://api.github.com") {
     assert.equal(options.headers.Authorization, `Bearer ${credentials.GH_TOKEN}`);
+    const pulls = `/repos/${repository}/pulls`;
+    if (url.pathname === pulls) {
+      const open = Array.from(world.prs.values()).filter((pr) =>
+        pr.state === url.searchParams.get("state") && "Deskohub:" + pr.head.ref === url.searchParams.get("head")
+      );
+      return Response.json(open);
+    }
+    if (url.pathname.startsWith(pulls + "/")) {
+      const pr = world.prs.get(Number(segments.at(-1)));
+      return pr ? Response.json(pr) : new Response(null, { status: 404 });
+    }
     const base = `/repos/${repository}/deployments`;
     if (url.pathname === base) {
       return Response.json(

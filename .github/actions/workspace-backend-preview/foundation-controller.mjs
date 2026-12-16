@@ -18,7 +18,7 @@ import { observeManagedRegistry } from "./managed-registry.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { inspectPreviewSandbox } from "./sandbox-setup.mjs";
 
-const unchanged = async ({ context, workflowId, sandbox, discover }, expected) => {
+export const verifyRolloutSources = async ({ context, workflowId, sandbox, discover }, expected) => {
   const { desired, approval } = context;
   const { rollout } = expected;
   if (!isDeepStrictEqual(approval, expected.approval)) return false;
@@ -59,7 +59,7 @@ const matches = (desired, receipt, evidence) => {
 };
 
 export function foundationCheckpoint(input, expected, intact) {
-  const current = async () => intact() && await unchanged(input, expected) && intact();
+  const current = async () => intact() && await verifyRolloutSources(input, expected) && intact();
   const permissions = firstWritePermissions(previewFoundationLogicalIds, current);
   // Finishing with an empty secret and initializing it are mutually
   // exclusive. Never reconstruct this capability from a serialized pin.

@@ -264,6 +264,25 @@ export const previewInitialServiceLogicalIds = Object.freeze([
   previewFrontendGrantLogicalId,
 ]);
 
+// The frontend grant depends on all three invocation grants. Retire that
+// trust first, then the API permission. Workers can still finish deliveries.
+export const previewAdmissionGrants = Object.freeze({
+  frontend: Object.freeze({
+    logicalId: previewFrontendGrantLogicalId,
+    parents: Object.freeze([
+      previewAccountLogicalIds["frontend-invoker"], ...Object.values(previewServiceInvokerLogicalIds),
+    ]),
+  }),
+  api: Object.freeze({
+    logicalId: previewServiceInvokerLogicalIds.api,
+    parents: Object.freeze([previewAccountLogicalIds["frontend-invoker"], previewServiceLogicalIds.api]),
+  }),
+});
+
+export const previewClosedServiceLogicalIds = Object.freeze(previewInitialServiceLogicalIds.filter(
+  (id) => id !== previewFrontendGrantLogicalId && id !== previewServiceInvokerLogicalIds.api,
+));
+
 /**
  * The only dependencies Alchemy adds to the foundation during the first
  * service deployment. An empty list means the row must stay at the same
@@ -283,6 +302,44 @@ export const previewInitialServiceDependents = (() => {
     [...edges].map(([id, dependents]) => [id, Object.freeze(dependents)]),
   ));
 })();
+
+/**
+ * @param {ReturnType<typeof previewEnvironmentResources>} resources
+ * @param {keyof typeof previewServiceAccounts} role
+ * @returns {{kind: "run.service", name: string, role: "roles/run.invoker", member: string}}
+ */
+export const previewServiceGrantProps = (resources, role) => ({
+  kind: "run.service",
+  name: `projects/${project}/locations/${resources.region}/services/${resources.services[role]}`,
+  role: "roles/run.invoker",
+  member: `serviceAccount:${resources.service_accounts[previewServiceAccounts[role].invoker]}`,
+});
+
+/**
+ * @param {ReturnType<typeof previewEnvironmentResources>} resources
+ * @param {string} deploymentId
+ * @returns {{kind: "iam.serviceAccount", name: string, role: "roles/iam.workloadIdentityUser", member: string}}
+ */
+export const previewFrontendGrantProps = (resources, deploymentId) => ({
+  kind: "iam.serviceAccount",
+  name: `projects/${project}/serviceAccounts/${resources.service_accounts["frontend-invoker"]}`,
+  role: "roles/iam.workloadIdentityUser",
+  member: previewFrontendPrincipal(deploymentId),
+});
+
+/**
+ * Exact IAM.Member inputs and recorded attributes for one queue producer.
+ * @param {ReturnType<typeof previewEnvironmentResources>} resources
+ * @param {keyof typeof previewEnvironmentQueueTopics} topic
+ * @param {"api" | "worker"} account
+ * @returns {{kind: "cloudtasks.queue", name: string, role: "roles/cloudtasks.enqueuer", member: string}}
+ */
+export const previewQueueGrantProps = (resources, topic, account) => ({
+  kind: "cloudtasks.queue",
+  name: `projects/${project}/locations/${resources.region}/queues/${resources.queues[topic]}`,
+  role: "roles/cloudtasks.enqueuer",
+  member: `serviceAccount:${resources.service_accounts[account]}`,
+});
 
 /** The only additions when enabling publishers on a confirmed draining stage. */
 export const previewPublishingGrants = Object.freeze(previewQueueTopics.flatMap((topic) =>

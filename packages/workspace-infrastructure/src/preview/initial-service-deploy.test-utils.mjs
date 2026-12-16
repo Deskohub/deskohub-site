@@ -73,7 +73,7 @@ export const initialServiceSandbox = () => {
     if (name === key + ":setIamPolicy") {
       const next = JSON.parse(body).policy;
       if (next.etag !== policy.etag) return conflict();
-      Object.assign(policy, next, { etag: "AwQ=" });
+      Object.assign(policy, next, { etag: next.bindings.length ? "AwQ=" : "BQY=" });
       return Response.json(policy);
     }
     assert.equal(method, "GET");

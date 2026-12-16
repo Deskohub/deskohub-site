@@ -28,14 +28,17 @@ import type { PreviewServiceBindings } from "./preview-environment-target";
 import { onlyNewResources, previewGcpRuntime } from "./preview-first-deploy";
 import { externalImagesOnly } from "./preview-image-runtime";
 
-const providersFor = (accessToken: Redacted.Redacted<string>) =>
+export const serviceProviders = (
+  accessToken: Redacted.Redacted<string>,
+  foundation = foundationProviders
+) =>
   Layer.effect(
     Providers,
     Provider.collection([...foundationResources, Service])
   ).pipe(
     Layer.provideMerge(
       Layer.mergeAll(
-        foundationProviders,
+        foundation,
         ServiceProvider().pipe(Layer.provide(externalImagesOnly))
       )
     ),
@@ -48,7 +51,7 @@ const services = {
 };
 
 const publishers = resourcesOfType(previewPublishingLogicalIds, Member.Type);
-const draining = { ...foundationTypes, ...services };
+export const drainingResources = { ...foundationTypes, ...services };
 
 // These two deploys both plan the complete stack. The first can only add
 // services and their invokers. The second can only add queue publishers.
@@ -73,7 +76,13 @@ export const applyPreviewServices = Effect.fn("ApplyPreviewServices")(
       mode === "draining"
         ? onlyNewResources(plan, stack, services, foundationTypes)
         : input.planned() &&
-          onlyNewResources(plan, stack, publishers, draining, "checked");
+          onlyNewResources(
+            plan,
+            stack,
+            publishers,
+            drainingResources,
+            "checked"
+          );
     if (!valid) return false;
     yield* apply(plan);
     return true;
@@ -81,7 +90,7 @@ export const applyPreviewServices = Effect.fn("ApplyPreviewServices")(
   (program, { stack, state, accessToken, fetch }) =>
     program.pipe(
       Effect.provideService(State, Effect.succeed(state)),
-      Effect.provide(providersFor(accessToken)),
+      Effect.provide(serviceProviders(accessToken)),
       GcpRetry.none,
       Effect.provideService(FetchHttpClient.Fetch, fetch),
       Effect.provideService(Stage, stack.stage),

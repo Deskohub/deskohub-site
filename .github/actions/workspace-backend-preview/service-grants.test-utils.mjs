@@ -77,3 +77,12 @@ export const serviceGrantSandbox = () => {
   };
   return { ...world, policies, deploy, request };
 };
+
+/** The live direct policy of a service no one may invoke: Google omits `bindings`. */
+export const closedServicePolicy = () => ({ version: 1, etag: "BwYh3Q5rM9E=" });
+
+/** Closes one PR's API: its invoker row is gone and its direct policy holds no binding. */
+export const closeApi = (world, desired) => {
+  world.objects.delete(serviceGrantKey(desired, serviceGrantRoles.api.logicalId));
+  world.policies.set(serviceGrant(desired, "api").name, closedServicePolicy());
+};
