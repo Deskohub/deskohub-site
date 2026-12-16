@@ -4,6 +4,7 @@ import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext, RequireCustomer } from "./caller";
 import { CheckoutQueuePublication, PaymentAnalytics } from "./checkout";
+import { RetiringArray } from "./retiring-array";
 
 const orderId = Schema.String.check(Schema.isUUID());
 const plainDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
@@ -383,7 +384,7 @@ const PassPurchaseStatus = Schema.Union([
  */
 const PassPaymentEffects = {
   analytics: Schema.Array(PaymentAnalytics),
-  publications: Schema.Array(CheckoutQueuePublication),
+  publications: RetiringArray(CheckoutQueuePublication),
   fulfillments: Schema.Array(orderId),
 };
 
