@@ -114,8 +114,9 @@ shows something none of them draws.
   never truncate a label. Every screen holds at 360 dp, with text 30% longer
   and at 200% font size.
 - Names and formats: product names are the catalog's (the website's) names,
-  never the boards'; times follow the device's 12- or 24-hour setting; booking
-  dates are Prague dates.
+  with short seat labels for the entry pack picker and its summary. Use
+  the same label in both places, including `Pracovní stanice` in Czech.
+  Times follow the device's 12- or 24-hour setting. Booking dates are Prague dates.
 
 ## What not to build
 

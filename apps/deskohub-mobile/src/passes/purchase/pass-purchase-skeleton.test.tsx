@@ -41,7 +41,7 @@ const root = clientRoot();
 
 type ReactNodeProps = { readonly children?: ReactNode };
 
-test("entry-pack loading keeps the selected tier in its pack-size heading", async () => {
+test("entry-pack loading asks for the pack size before the seat", async () => {
   await act(async () =>
     root.render(
       <PassPurchaseSkeleton
@@ -53,14 +53,14 @@ test("entry-pack loading keeps the selected tier in its pack-size heading", asyn
   );
 
   expect(root.container().querySelector('[role="progressbar"]')).not.toBeNull();
-  expect(root.container().textContent).toContain(
-    m.pass_choose_pack_size(
-      {
-        tier: m.booking_checkout_line_open_space({}, { locale: "en-US" }),
-      },
-      { locale: "en-US" }
-    )
+  const headings = Array.from(
+    root.container().querySelectorAll("h2"),
+    (heading) => heading.textContent
   );
+  expect(headings).toEqual([
+    m.pass_choose_pack_heading({}, { locale: "en-US" }),
+    m.booking_cowork_tier_heading({}, { locale: "en-US" }),
+  ]);
 });
 
 test("unlimited loading names the start date section", async () => {

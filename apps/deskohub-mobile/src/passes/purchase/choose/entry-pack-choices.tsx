@@ -1,142 +1,181 @@
 import type {
-  CustomerBookingOfferings,
   CustomerPassCatalog,
   CustomerPassTier,
-  Money,
 } from "@deskohub/workspace-customer-api";
-import { useAtomValue } from "@effect/atom-react";
-import { Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { StyleSheet, View } from "react-native";
-import { bookingOfferingsAtom } from "../../../booking/data/booking-queries";
-import {
-  addDays,
-  addMonths,
-  pragueToday,
-} from "../../../booking/selection/prague-date";
+import { tierArtwork } from "../../../booking/family/cowork-tier-cards";
+import type { CoworkDayHours } from "../../../booking/selection/cowork-selection";
 import { BookingSectionHeading } from "../../../booking/ui/booking-section-heading";
-import { formatPragueDate } from "../../../booking/ui/prague-date-format";
+import { formatPragueTime } from "../../../booking/ui/prague-date-format";
+import type { AppLocale } from "../../../i18n/app-locale";
 import { m } from "../../../i18n/messages";
 import { formatMoney } from "../../../i18n/money-format";
-import { Badge } from "../../../ui/badge";
+import { Disclosure } from "../../../ui/disclosure";
 import { Text } from "../../../ui/text";
 import { space } from "../../../ui/tokens";
-import { ChooseCards, ChooseNote } from "./choose-cards";
+import { useViewport, wideGutter } from "../../../ui/viewport";
+import {
+  entryPackOffer,
+  entryPackSizes,
+  entryPricePerDay,
+  type PassPurchaseSelection,
+} from "../pass-purchase-selection";
+import { ChooseCards } from "./choose-cards";
 import type { PassOptionProps } from "./pass-choose";
 
-export const entryPricePerDay = ({
-  price,
-  product,
-}: CustomerPassCatalog["entryPacks"][number]) => ({
-  ...price,
-  value: Math.round(price.value / product.size),
-});
+const seats: readonly CustomerPassTier[] = [
+  "open-space",
+  "reserved-desk",
+  "reserved-desk-workstation",
+];
 
-function regularDayPrice(
-  bookingOfferings: CustomerBookingOfferings | undefined,
-  tier: CustomerPassTier
-): Money | undefined {
-  const offer = bookingOfferings?.offerings.find(
-    (offering) =>
-      offering.family === "cowork" &&
-      offering.tier === (tier === "open-space" ? tier : "reserved-desk")
+const seatNames = {
+  "open-space": m.pass_choose_open_space,
+  "reserved-desk": m.pass_choose_reserved_desk,
+  "reserved-desk-workstation": m.pass_choose_entry_workstation,
+} satisfies Record<CustomerPassTier, unknown>;
+
+/** The seat's name as the entry pack's choice and summary show it. */
+export const entryPackSeatName = (tier: CustomerPassTier, locale: AppLocale) =>
+  seatNames[tier]({}, { locale });
+
+const seatSummary = (
+  tier: CustomerPassTier,
+  dayHours: CoworkDayHours | undefined,
+  locale: AppLocale
+) => {
+  switch (tier) {
+    case "open-space":
+      return dayHours?.endsAt === undefined
+        ? m.pass_choose_entry_open_space_summary({}, { locale })
+        : m.pass_choose_entry_open_space_summary_until(
+            { until: formatPragueTime(dayHours.endsAt, locale) },
+            { locale }
+          );
+    case "reserved-desk":
+      return m.pass_choose_entry_reserved_desk_summary({}, { locale });
+    case "reserved-desk-workstation":
+      return m.pass_choose_entry_workstation_summary({}, { locale });
+  }
+};
+
+/**
+ * The patch for choosing a pack size: the seat stays when it comes in that
+ * size, otherwise the first seat that does takes its place.
+ */
+export const entryPackSizeChange = (
+  catalog: CustomerPassCatalog,
+  tier: CustomerPassTier,
+  size: PassPurchaseSelection["size"]
+): Partial<PassPurchaseSelection> => {
+  if (entryPackOffer(catalog, { tier, size })) return { size };
+  const seat = seats.find((next) =>
+    entryPackOffer(catalog, { tier: next, size })
   );
-  if (offer?.family !== "cowork") return undefined;
-  if (tier !== "reserved-desk-workstation") return offer.price;
+  return seat === undefined ? { size } : { size, tier: seat };
+};
 
-  const workstation = offer.addOns.find(({ id }) => id === "workstation");
-  if (
-    !workstation ||
-    workstation.price.currency !== offer.price.currency ||
-    workstation.price.exponent !== offer.price.exponent
-  )
-    return undefined;
+// A size card needs this much width, in dp at 100% text, to keep its label
+// and radio on one line; narrower, the cards stack.
+const sizeCardMinWidth = 140;
 
-  return { ...offer.price, value: offer.price.value + workstation.price.value };
-}
-
+/**
+ * The entry pack's choice: the pack size first, then the seat with the
+ * chosen size's rate per day, and the Open Space rules folded under them.
+ */
 export function EntryPackChoices({
   catalog,
   selection,
   onChange,
   locale,
-  tierName,
-}: PassOptionProps & { readonly tierName: string }) {
-  const bookingOfferings = Option.getOrUndefined(
-    AsyncResult.value(useAtomValue(bookingOfferingsAtom(locale)))
-  );
-  const today = pragueToday(new Date());
+  openSpaceDayHours,
+}: PassOptionProps & { readonly openSpaceDayHours?: CoworkDayHours }) {
+  const { availableWidth, fontScale, isWide } = useViewport();
   const { tier, size } = selection;
-  const regularPrice = regularDayPrice(bookingOfferings, tier);
-  const label = m.pass_choose_pack_size({ tier: tierName }, { locale });
-  const options = catalog.entryPacks
-    .filter((offer) => offer.product.tier === tier)
-    .sort((first, second) => first.product.size - second.product.size)
-    .map((offer) => {
-      const dayPrice = entryPricePerDay(offer);
-      const saving =
-        regularPrice?.currency === dayPrice.currency &&
-        regularPrice.exponent === dayPrice.exponent
-          ? regularPrice.value - dayPrice.value
-          : 0;
-      const date = addDays(addMonths(today, offer.validityMonths), -1);
-      return {
-        value: offer.product.size,
-        label: m.pass_choose_entries({ count: offer.product.size }, { locale }),
+  const sizes = entryPackSizes(catalog);
+  if (sizes.length === 0) return null;
+
+  const gutter = isWide ? wideGutter : space.gutter;
+  const sizeCardWidth =
+    (availableWidth - 2 * gutter - space.sm * (sizes.length - 1)) /
+    sizes.length;
+  const sizeLabel = m.pass_choose_pack_heading({}, { locale });
+  const sizeOptions = sizes.map((packSize) => {
+    const offer =
+      entryPackOffer(catalog, { tier, size: packSize }) ??
+      catalog.entryPacks.find(({ product }) => product.size === packSize);
+    return {
+      value: packSize,
+      label: m.pass_choose_entries({ count: packSize }, { locale }),
+      content: offer && (
+        <Text variant="bodySmall" tone="muted">
+          {m.pass_choose_validity_months(
+            { count: offer.validityMonths },
+            { locale }
+          )}
+        </Text>
+      ),
+    };
+  });
+
+  const seatLabel = m.booking_cowork_tier_heading({}, { locale });
+  const seatOptions = seats.flatMap((seat) => {
+    if (!catalog.entryPacks.some(({ product }) => product.tier === seat))
+      return [];
+    const offer = entryPackOffer(catalog, { tier: seat, size });
+    return [
+      {
+        value: seat,
+        label: entryPackSeatName(seat, locale),
+        disabled: offer === undefined,
+        thumbnail: tierArtwork(
+          seat === "open-space" ? "open-space" : "reserved-desk",
+          seat === "reserved-desk-workstation"
+        ),
         content: (
           <>
-            <Text variant="title" numeric>
-              {formatMoney(offer.price, locale)}
-            </Text>
             <Text variant="bodySmall" tone="muted">
-              {m.pass_choose_validity(
-                {
-                  months: offer.validityMonths,
-                  date: formatPragueDate(date, locale, { dateStyle: "medium" }),
-                },
-                { locale }
-              )}
+              {seatSummary(seat, openSpaceDayHours, locale)}
             </Text>
-            <Text variant="subhead">
-              {m.pass_choose_per_day(
-                { price: formatMoney(dayPrice, locale) },
-                { locale }
-              )}
-            </Text>
-            {saving > 0 && (
-              <View style={styles.saving}>
-                <Badge
-                  tone="positive"
-                  label={m.pass_choose_saving(
-                    {
-                      price: formatMoney(
-                        { ...dayPrice, value: saving },
-                        locale
-                      ),
-                    },
-                    { locale }
-                  )}
-                />
-              </View>
+            {offer && (
+              <Text variant="subhead" tone="positive" numeric>
+                {m.pass_choose_per_day(
+                  { price: formatMoney(entryPricePerDay(offer), locale) },
+                  { locale }
+                )}
+              </Text>
             )}
           </>
         ),
-      };
-    });
+      },
+    ];
+  });
 
-  if (options.length === 0) return null;
   return (
     <>
-      <BookingSectionHeading title={label} />
+      <BookingSectionHeading title={sizeLabel} first />
       <ChooseCards
-        label={label}
-        options={options}
+        label={sizeLabel}
+        options={sizeOptions}
         selected={size}
-        onSelect={(size) => onChange({ size })}
+        direction={
+          sizeCardWidth / fontScale >= sizeCardMinWidth ? "row" : "column"
+        }
+        onSelect={(next) => onChange(entryPackSizeChange(catalog, tier, next))}
       />
-      <ChooseNote>{m.pass_choose_entry_note({}, { locale })}</ChooseNote>
+      <BookingSectionHeading title={seatLabel} />
+      <ChooseCards
+        label={seatLabel}
+        options={seatOptions}
+        selected={tier}
+        onSelect={(next) => onChange({ tier: next })}
+      />
+      {tier === "open-space" && (
+        <Disclosure
+          label={m.pass_choose_open_space_rules_toggle({}, { locale })}
+        >
+          {m.pass_choose_open_space_rules({}, { locale })}
+        </Disclosure>
+      )}
     </>
   );
 }
-
-const styles = StyleSheet.create({ saving: { marginTop: space.sm } });

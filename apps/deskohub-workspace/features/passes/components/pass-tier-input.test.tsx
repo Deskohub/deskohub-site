@@ -5,7 +5,7 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
-import type { PassProduct, PassTier } from "../pass-offer";
+import type { PassTier } from "../pass-offer";
 
 mock.module("next/image", () => ({ default: () => null }));
 const { PassTierInput } = await import("./pass-tier-input");
@@ -13,10 +13,9 @@ const { PassTierInput } = await import("./pass-tier-input");
 beforeAll(registerWorkspaceComponentTestEnv);
 afterAll(unregisterWorkspaceComponentTestEnv);
 
-function tierCards(kind: PassProduct["kind"]) {
+function tierCards() {
   const html = renderToStaticMarkup(
     <PassTierInput
-      kind={kind}
       locale="en-US"
       onChange={() => {}}
       priceForTier={() => "CZK 1"}
@@ -30,7 +29,7 @@ function tierCards(kind: PassProduct["kind"]) {
 }
 
 test("describes the membership period and included coffee on Reserved Desk tiers", () => {
-  const card = tierCards("unlimited");
+  const card = tierCards();
 
   expect(card("open-space")).toContain(
     m.unlimitedPassDiscoveryOpenSpaceDescription({}, { locale: "en-US" })
@@ -44,14 +43,4 @@ test("describes the membership period and included coffee on Reserved Desk tiers
     "The same desk with two monitors on all 30 days, around the clock."
   );
   expect(card("reserved-desk-workstation")).toContain("Coffee included");
-});
-
-test("keeps the daily description and perks for Entry packs", () => {
-  const card = tierCards("entry-pack");
-
-  expect(card("open-space")).toContain(
-    m.entryPackCheckoutFreeDesk({}, { locale: "en-US" })
-  );
-  expect(card("reserved-desk")).toContain("Your own desk all day");
-  expect(card("reserved-desk-workstation")).toContain("Your own desk all day");
 });

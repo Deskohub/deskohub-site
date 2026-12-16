@@ -752,13 +752,33 @@
   "pass_choose_open_space_description_all_day": "Sitz, wo du willst, rund um die Uhr verfügbar. Lass anderen genug Platz. Wenn eine Gruppe den Tisch gebucht hat, bitten wir dich gegebenenfalls, dich umzusetzen.",
   "pass_choose_reserved_desk_description": "Dein eigener Schreibtisch für ungestörten Flow.",
   "pass_choose_workstation_description": "Ein reservierter Schreibtisch mit zwei eingerichteten Monitoren.",
-  "pass_choose_from_per_day": "ab {price} pro Tag",
   "pass_choose_price_period": "/ {days} Tage",
-  "pass_choose_pack_size": "Paketgröße, {tier}",
   "pass_choose_entries": "{count} Eintritte",
-  "pass_choose_validity": "{months} Monate gültig, bis {date}",
   "pass_choose_per_day": "{price} pro Tag",
-  "pass_choose_saving": "{price} günstiger als ein Einzeltag",
+  "pass_choose_pack_heading": "Paketgröße",
+  "pass_choose_validity_months": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "{formattedCount} Monat gültig",
+        "countPlural=other": "{formattedCount} Monate gültig"
+      }
+    }
+  ],
+  "pass_choose_entry_open_space_summary": "Freie Platzwahl rund um die Uhr",
+  "pass_choose_entry_open_space_summary_until": "Freie Platzwahl bis {until}",
+  "pass_choose_entry_reserved_desk_summary": "Ein Schreibtisch nur für dich",
+  "pass_choose_entry_workstation": "Workstation",
+  "pass_choose_entry_workstation_summary": "Schreibtisch mit 2 Monitoren",
+  "pass_choose_open_space_rules_toggle": "Wie funktioniert das Sitzen im Open Space?",
+  "pass_choose_open_space_rules": "Lass anderen genug Platz. Wenn eine Gruppe den Tisch gebucht hat, bitten wir dich gegebenenfalls, dich umzusetzen.",
+  "pass_purchase_entry_pack_summary": "{seat} · {entries}",
+  "pass_purchase_valid_until_date": "Gültig bis {date}",
   "pass_choose_start_date": "Startdatum",
   "pass_choose_calendar_covered": "in der Mitgliedschaft enthalten",
   "pass_choose_calendar_unavailable": "als Startdatum nicht verfügbar",
@@ -771,7 +791,6 @@
   "pass_choose_monitor_32_qhd": "Zwei 32-Zoll-QHD-Monitore für mehr Arbeitsfläche.",
   "pass_choose_monitor_27_4k": "Zwei 27-Zoll-4K-Monitore für schärfere visuelle Arbeit.",
   "pass_choose_monitor_32_4k": "Zwei 32-Zoll-4K-Monitore für die größte scharfe Arbeitsfläche.",
-  "pass_choose_entry_note": "Ein Eintritt gilt für einen Tag. Buche jeden Tag wie gewohnt, mit einem Eintritt pro Datum, bis dein Paket abläuft.",
   "booking_family_cowork_title": "Platz im Coworking",
   "booking_family_meeting_room_title": "Meetingraum",
   "booking_family_office_title": "Privatbüro",

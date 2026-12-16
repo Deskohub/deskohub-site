@@ -38,12 +38,13 @@ import {
 import { bookingOfferingsAtom } from "../../booking/data/booking-queries";
 import { usePaymentBrowserWarmUp } from "../../booking/payment-browser";
 import { coworkDayHours } from "../../booking/selection/cowork-selection";
-import { addDays } from "../../booking/selection/prague-date";
+import { addDays, pragueToday } from "../../booking/selection/prague-date";
 import {
   BookingBar,
   type BookingBarSummary,
 } from "../../booking/ui/booking-bar";
 import { type BookingStep, BookingSteps } from "../../booking/ui/booking-steps";
+import { formatPragueDate } from "../../booking/ui/prague-date-format";
 import {
   accountAtom,
   customerDataRuntime,
@@ -58,9 +59,12 @@ import { ErrorState } from "../../ui/async-states";
 import { FocusedStatusBar } from "../../ui/focused-status-bar";
 import { Notice } from "../../ui/notice";
 import { ScrollScreen } from "../../ui/scroll-screen";
+import { Text } from "../../ui/text";
 import { color, space } from "../../ui/tokens";
+import { useViewport } from "../../ui/viewport";
 import { QuietUpdateOffer } from "../../updates/update-offer-card";
 import { passCatalogAtom } from "../pass-reads";
+import { entryPackSeatName } from "./choose/entry-pack-choices";
 import { PassChoose } from "./choose/pass-choose";
 import { hasPassLegalDocuments } from "./pass-purchase-agreement";
 import {
@@ -87,6 +91,8 @@ import {
 } from "./pass-purchase-review";
 import {
   advertisedPassPrice,
+  entryPackLastDate,
+  entryPackOffer,
   initializePassSelection,
   type PassPurchaseSelection,
   type PurchaseKind,
@@ -157,8 +163,53 @@ const passPriceWidth = (locale: AppLocale) =>
     ? 97
     : 117;
 
+/** The entry pack's summary: the seat and how many entries. */
+const entryPackSummaryTitle = (
+  { tier, size }: Pick<PassPurchaseSelection, "tier" | "size">,
+  locale: AppLocale
+) =>
+  m.pass_purchase_entry_pack_summary(
+    {
+      seat: entryPackSeatName(tier, locale),
+      entries: passEntryLabel(size, locale),
+    },
+    { locale }
+  );
+
+// At large text sizes, leave the action fixed and let the summary scroll
+// with the choices. A four-digit total can otherwise crowd out the entire form.
+function useScrollingSummary(kind: PurchaseKind) {
+  const { availableWidth, fontScale } = useViewport();
+  return kind === "entry-pack" && availableWidth / fontScale < 280;
+}
+
+function PackSummary({
+  summary,
+  locale,
+}: {
+  readonly summary: BookingBarSummary;
+  readonly locale: AppLocale;
+}) {
+  return (
+    <View style={styles.body}>
+      <Text variant="subhead">{summary.title}</Text>
+      {summary.detail && (
+        <Text variant="hint" tone="muted">
+          {summary.detail}
+        </Text>
+      )}
+      {summary.price.kind === "from" && (
+        <Text variant="title" numeric>
+          {formatMoney(summary.price.amount, locale)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
   const locale = useAppLocale();
+  const scrollSummary = useScrollingSummary(kind);
   const router = useRouter();
   const params = useLocalSearchParams();
   const prefill = readPassPurchasePrefill(kind, params);
@@ -199,22 +250,23 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
       );
     }
 
-    const tier = passTierTitle(prefill.tier, locale);
-    const summary: BookingBarSummary = {
-      title:
-        kind === "entry-pack"
-          ? m.pass_purchase_product_summary(
-              { title, units: passEntryLabel(prefill.size, locale) },
+    const summary: BookingBarSummary =
+      kind === "entry-pack"
+        ? {
+            title: entryPackSummaryTitle(prefill, locale),
+            detailLoading: true,
+            priceMinWidth: passPriceWidth(locale),
+            price: { kind: "loading-rate" },
+          }
+        : {
+            title,
+            detail: m.pass_purchase_product_summary(
+              { title, units: passTierTitle(prefill.tier, locale) },
               { locale }
-            )
-          : title,
-      detail:
-        kind === "entry-pack"
-          ? tier
-          : m.pass_purchase_product_summary({ title, units: tier }, { locale }),
-      priceMinWidth: passPriceWidth(locale),
-      price: { kind: "loading-rate" },
-    };
+            ),
+            priceMinWidth: passPriceWidth(locale),
+            price: { kind: "loading-rate" },
+          };
 
     return (
       <KeyboardAvoidingView
@@ -230,10 +282,11 @@ export function PassPurchaseScreen({ kind }: { readonly kind: PurchaseKind }) {
             locale={locale}
             selection={prefill}
           />
+          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
         </ScrollScreen>
         <BookingBar
           locale={locale}
-          summary={summary}
+          summary={scrollSummary ? undefined : summary}
           action={{
             label: m.booking_continue({}, { locale }),
             onPress: () => undefined,
@@ -291,6 +344,7 @@ function PassPurchaseFlow({
   readonly locale: AppLocale;
 }) {
   const country = useDeviceCountry();
+  const scrollSummary = useScrollingSummary(kind);
   const priorDetails = useAtomValue(detailsDraftAtom);
   const [details, setDetails] = useState<PurchaseDetails>(() => {
     const invoice = initialDetailsDraft(profile.saved, country);
@@ -652,17 +706,28 @@ function PassPurchaseFlow({
     selectedStart !== undefined && lastDate !== undefined
       ? passPeriodLabel(selectedStart, lastDate, locale)
       : title;
+  const packMonths = entryPackOffer(catalog, choice)?.validityMonths;
+  const packLastDate =
+    currentQuote?.lastUsableDate ??
+    (packMonths === undefined
+      ? undefined
+      : entryPackLastDate(packMonths, pragueToday(new Date())));
   const summary: BookingBarSummary = {
     title:
       kind === "entry-pack"
-        ? m.pass_purchase_product_summary(
-            { title, units: passEntryLabel(choice.size, locale) },
-            { locale }
-          )
+        ? entryPackSummaryTitle(choice, locale)
         : periodTitle,
     detail:
       kind === "entry-pack"
-        ? tier
+        ? packLastDate &&
+          m.pass_purchase_valid_until_date(
+            {
+              date: formatPragueDate(packLastDate, locale, {
+                dateStyle: "medium",
+              }),
+            },
+            { locale }
+          )
         : m.pass_purchase_product_summary({ title, units: tier }, { locale }),
     priceMinWidth: passPriceWidth(locale),
     price:
@@ -784,11 +849,12 @@ function PassPurchaseFlow({
               locale={locale}
             />
           )}
+          {scrollSummary && <PackSummary summary={summary} locale={locale} />}
         </View>
       </ScrollScreen>
       <BookingBar
         locale={locale}
-        summary={summary}
+        summary={scrollSummary ? undefined : summary}
         action={action}
         reason={
           step === "pay" && !accepted

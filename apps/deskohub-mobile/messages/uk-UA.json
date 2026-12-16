@@ -764,13 +764,35 @@
   "pass_choose_open_space_description_all_day": "Сідайте, де хочете; доступно цілодобово. Залишайте достатньо місця для інших. Якщо стіл забронювала група, ми можемо попросити вас пересісти.",
   "pass_choose_reserved_desk_description": "Ваш власний стіл для безперервної роботи.",
   "pass_choose_workstation_description": "Зарезервований стіл із двома налаштованими моніторами.",
-  "pass_choose_from_per_day": "від {price} за день",
   "pass_choose_price_period": "/ {days} днів",
-  "pass_choose_pack_size": "Розмір пакета, {tier}",
   "pass_choose_entries": "Відвідувань: {count}",
-  "pass_choose_validity": "Діє {months} місяці, до {date}",
   "pass_choose_per_day": "{price} за день",
-  "pass_choose_saving": "На {price} дешевше за разовий день",
+  "pass_choose_pack_heading": "Розмір пакета",
+  "pass_choose_validity_months": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Діє {formattedCount} місяць",
+        "countPlural=few": "Діє {formattedCount} місяці",
+        "countPlural=many": "Діє {formattedCount} місяців",
+        "countPlural=other": "Діє {formattedCount} місяця"
+      }
+    }
+  ],
+  "pass_choose_entry_open_space_summary": "Вільне розміщення цілодобово",
+  "pass_choose_entry_open_space_summary_until": "Вільне розміщення до {until}",
+  "pass_choose_entry_reserved_desk_summary": "Стіл лише для вас",
+  "pass_choose_entry_workstation": "Робоча станція",
+  "pass_choose_entry_workstation_summary": "Стіл із 2 моніторами",
+  "pass_choose_open_space_rules_toggle": "Як працює розміщення в Open Space?",
+  "pass_choose_open_space_rules": "Залишайте достатньо місця для інших. Якщо стіл забронювала група, ми можемо попросити вас пересісти.",
+  "pass_purchase_entry_pack_summary": "{seat} · {entries}",
+  "pass_purchase_valid_until_date": "Діє до {date}",
   "pass_choose_start_date": "Дата початку",
   "pass_choose_calendar_covered": "день дії членства",
   "pass_choose_calendar_unavailable": "недоступна як дата початку",
@@ -783,7 +805,6 @@
   "pass_choose_monitor_32_qhd": "Два 32-дюймові монітори QHD для ширшої робочої поверхні.",
   "pass_choose_monitor_27_4k": "Два 27-дюймові монітори 4K для чіткішої візуальної роботи.",
   "pass_choose_monitor_32_4k": "Два 32-дюймові монітори 4K для найбільшої чіткої робочої поверхні.",
-  "pass_choose_entry_note": "Один вхід діє один день. Бронюйте кожен день як звичайно, по одному входу на дату, доки діє пакет.",
   "booking_family_cowork_title": "Місце в коворкінгу",
   "booking_family_meeting_room_title": "Переговорна кімната",
   "booking_family_office_title": "Приватний офіс",

@@ -8,7 +8,7 @@ import {
   type Money,
 } from "@deskohub/workspace-customer-api";
 import { Schema } from "effect";
-import { addDays } from "../../booking/selection/prague-date";
+import { addDays, addMonths } from "../../booking/selection/prague-date";
 
 export type PurchaseKind = CustomerPassPurchaseProduct["kind"];
 
@@ -95,9 +95,7 @@ export const selectedPassProduct = (
 ): CustomerPassPurchaseProduct | undefined => {
   const { tier, size, startDate, coffee, monitorOption } = choice;
   if (kind === "entry-pack") {
-    return catalog.entryPacks.find(
-      ({ product }) => product.tier === tier && product.size === size
-    )?.product;
+    return entryPackOffer(catalog, { tier, size })?.product;
   }
   if (
     dates === undefined ||
@@ -126,9 +124,7 @@ export const advertisedPassPrice = (
   catalog: CustomerPassCatalog
 ): Money | undefined => {
   if (kind === "entry-pack") {
-    return catalog.entryPacks.find(
-      ({ product }) => product.tier === tier && product.size === size
-    )?.price;
+    return entryPackOffer(catalog, { tier, size })?.price;
   }
   const price = catalog.unlimited.find(
     ({ product }) => product.tier === tier
@@ -137,3 +133,34 @@ export const advertisedPassPrice = (
     ? { ...price, value: price.value + catalog.unlimitedCoffeePrice.value }
     : price;
 };
+
+type EntryPackOffer = CustomerPassCatalog["entryPacks"][number];
+
+/** The pack sizes on sale for any seat, smallest first. */
+export const entryPackSizes = (
+  catalog: CustomerPassCatalog
+): ReadonlyArray<EntryPackOffer["product"]["size"]> =>
+  Array.from(
+    new Set(catalog.entryPacks.map(({ product }) => product.size))
+  ).sort((first, second) => first - second);
+
+export const entryPackOffer = (
+  catalog: CustomerPassCatalog,
+  { tier, size }: Pick<PassPurchaseSelection, "tier" | "size">
+): EntryPackOffer | undefined =>
+  catalog.entryPacks.find(
+    ({ product }) => product.tier === tier && product.size === size
+  );
+
+/** One entry's share of the pack's price. */
+export const entryPricePerDay = ({
+  price,
+  product,
+}: EntryPackOffer): Money => ({
+  ...price,
+  value: Math.round(price.value / product.size),
+});
+
+/** The last day a pack bought on `today` can be used. */
+export const entryPackLastDate = (validityMonths: number, today: string) =>
+  addDays(addMonths(today, validityMonths), -1);
