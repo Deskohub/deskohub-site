@@ -2,9 +2,9 @@ import { previewStateKey } from "./preview-state.mjs";
 import { createHash } from "node:crypto";
 import {
   desiredPreviewEnvironment,
-  previewEnvironmentImageRepository,
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
+  previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 // A synthetic Cloud Run. Every value is a stub; nothing here reaches Google.
@@ -94,7 +94,7 @@ const deployed = (desired, role, overrides = {}) => {
     serviceAccount: role === "api" ? accounts.api : accounts.worker,
     containers: [
       {
-        image: `${previewEnvironmentImageRepository}@${overrides.digest ?? digest("d")}`,
+        image: `${previewImageRegistry(desired.environment_id).image}@${overrides.digest ?? digest("d")}`,
         env: [
           { name: "WORKSPACE_SERVICE_ROLE", value: role },
           { name: "WORKSPACE_DEPLOYMENT_STAGE", value: "preview" },
