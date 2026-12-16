@@ -27,6 +27,7 @@ import { HttpRouter } from "effect/http";
 import * as Redacted from "effect/Redacted";
 import {
   previewAction as action,
+  serviceOutputsFor as outputs,
   outputsFor,
   resolve,
   scope,
@@ -124,30 +125,6 @@ const ids = {
   "tasks-worker": "PreviewEnvironmentTasksWorker",
   "scheduler-worker": "PreviewEnvironmentSchedulerWorker",
 };
-const outputs = (pr: number) => {
-  const env = scope(pr);
-  const name = `projects/${env.project}/secrets/${env.environment_id}-database`;
-  return {
-    ...outputsFor(pr),
-    PreviewEnvironmentDatabaseSecretAccessorApi: {
-      name,
-      member: `serviceAccount:${env.service_accounts.api}`,
-    },
-    PreviewEnvironmentDatabaseSecretAccessorWorker: {
-      name,
-      member: `serviceAccount:${env.service_accounts.worker}`,
-    },
-    ...Object.fromEntries(
-      Object.entries(ids).map(([role, id]) => [
-        id,
-        {
-          name: `projects/${env.project}/locations/${env.region}/services/${env.services[role]}`,
-        },
-      ])
-    ),
-  };
-};
-
 test("the inventory accepts the resolved bindings of concurrent publishing and draining stacks", async () => {
   const world = sandbox();
   const tasks = queueSandbox();
