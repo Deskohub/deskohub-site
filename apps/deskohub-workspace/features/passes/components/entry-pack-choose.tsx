@@ -84,7 +84,7 @@ function EntryPackSizeFieldset({
               key={count}
               data-entry-pack-size={count}
               className={cn(
-                "flex cursor-pointer flex-col gap-1 rounded-tile border p-2.5 @sm:p-4 transition duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-burned-orange",
+                "relative flex cursor-pointer flex-col gap-1 rounded-tile border p-2.5 @sm:p-4 transition duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-burned-orange",
                 isSelected
                   ? "border-burned-orange bg-burned-orange/8 ring-2 ring-burned-orange/15"
                   : "border-navy-blue/15 bg-white hover:border-burned-orange/45"
@@ -96,7 +96,7 @@ function EntryPackSizeFieldset({
                 value={String(count)}
                 checked={isSelected}
                 onChange={() => onChange({ ...product, size: count })}
-                className="sr-only"
+                className="absolute inset-0 size-full cursor-pointer scroll-mt-[calc(var(--site-header-height)+1rem)] scroll-mb-[calc(14rem+var(--install-bar-space,0px))] opacity-0"
               />
               <span className="flex items-center justify-between gap-2">
                 <span className="min-w-0 wrap-anywhere text-base font-semibold text-navy-blue @sm:text-lg">
@@ -165,7 +165,7 @@ function EntryPackSeatFieldset({
               key={option}
               data-entry-pack-tier={option}
               className={cn(
-                "flex cursor-pointer items-center gap-3 rounded-tile border py-3 ps-2 pe-4 transition duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-burned-orange sm:gap-4 sm:py-3.5 sm:ps-3 sm:pe-5",
+                "relative flex cursor-pointer items-center gap-3 rounded-tile border py-3 ps-2 pe-4 transition duration-200 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-burned-orange sm:gap-4 sm:py-3.5 sm:ps-3 sm:pe-5",
                 isSelected
                   ? "border-burned-orange bg-burned-orange/8 ring-2 ring-burned-orange/15"
                   : "border-navy-blue/15 bg-white hover:border-burned-orange/45"
@@ -177,7 +177,7 @@ function EntryPackSeatFieldset({
                 value={option}
                 checked={isSelected}
                 onChange={() => onChange({ ...product, tier: option })}
-                className="sr-only"
+                className="absolute inset-0 size-full cursor-pointer scroll-mt-[calc(var(--site-header-height)+1rem)] scroll-mb-[calc(14rem+var(--install-bar-space,0px))] opacity-0"
               />
               <span
                 aria-hidden="true"
@@ -215,7 +215,7 @@ function EntryPackSeatFieldset({
 function OpenSpaceRules({ locale }: { readonly locale: Locale }) {
   return (
     <details className="group rounded-2xl border border-navy-blue/12 bg-page-sand/70 px-4 py-3 text-sm text-navy-blue/80">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-sm font-semibold text-navy-blue focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-burned-orange">
+      <summary className="scroll-mt-[calc(var(--site-header-height)+1rem)] scroll-mb-[calc(14rem+var(--install-bar-space,0px))] flex cursor-pointer list-none items-center justify-between gap-3 rounded-sm font-semibold text-navy-blue focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-burned-orange">
         <span>{m.entryPackCheckoutOpenSpaceRulesToggle({}, { locale })}</span>
         <ChevronDown
           aria-hidden="true"
@@ -310,7 +310,9 @@ export function EntryPackChoose({
           onChange={onChange}
         />
         {product.tier === "open-space" && <OpenSpaceRules locale={locale} />}
-        <footer className="sticky bottom-[var(--install-bar-space,0px)] z-10 -mx-6 space-y-4 border-t border-navy-blue/12 bg-white/95 px-6 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
+        {/* Leave room for the header and a full seat above the summary.
+            In a short or zoomed viewport the footer scrolls with the form. */}
+        <footer className="[@media(min-height:36rem)_and_(min-width:18rem)]:sticky bottom-[var(--install-bar-space,0px)] z-10 -mx-6 space-y-4 border-t border-navy-blue/12 bg-white/95 px-6 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
           <EntryPackSummary
             locale={locale}
             product={product}

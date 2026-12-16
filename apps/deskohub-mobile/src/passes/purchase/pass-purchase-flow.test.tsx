@@ -49,6 +49,7 @@ import {
 } from "../../customer-api/testing/fake-workspace";
 import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
+import { formatMoney } from "../../i18n/money-format";
 import { clientRoot } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestWindowDimensions } from "../../testing/window-dimensions";
@@ -552,6 +553,9 @@ for (const { language, kind } of [
       expect(summaries.at(-1)).toBeUndefined();
       expect(container().textContent).toContain(summary.title);
       expect(container().textContent).toContain(summary.detail);
+      expect(container().textContent).toContain(
+        formatMoney(money(309000), language)
+      );
       await renderCheckout();
     }
     await press("continue");

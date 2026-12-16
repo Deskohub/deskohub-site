@@ -66,10 +66,16 @@ test("renders pack size before desk type and updates per-day rates and summary f
   const groups = view.getAllByRole("radiogroup");
   expect(groups).toHaveLength(2);
   expect(groups[0]?.getAttribute("aria-labelledby")).toBeTruthy();
-  expect(view.getByRole("radiogroup", { name: "Velikost balíčku" })).toBe(
-    groups[0]
-  );
-  expect(view.getByRole("radiogroup", { name: "Typ místa" })).toBe(groups[1]);
+  expect(
+    view.getByRole("radiogroup", {
+      name: m.entryPackCheckoutSizeHeading({}, { locale }),
+    })
+  ).toBe(groups[0]);
+  expect(
+    view.getByRole("radiogroup", {
+      name: m.entryPackCheckoutSeatHeading({}, { locale }),
+    })
+  ).toBe(groups[1]);
   expect(view.container.querySelectorAll("[data-seat-thumbnail]")).toHaveLength(
     3
   );
@@ -88,7 +94,7 @@ test("renders pack size before desk type and updates per-day rates and summary f
   expect(
     view.container.querySelector('[data-entry-pack-tier="reserved-desk"]')
       ?.textContent
-  ).toContain("Rezervovaný stůl");
+  ).toContain(m.entryPackCheckoutReservedDesk({}, { locale }));
   expect(
     view.container.querySelector('[data-entry-pack-tier="reserved-desk"]')
       ?.textContent
@@ -97,14 +103,24 @@ test("renders pack size before desk type and updates per-day rates and summary f
     view.container.querySelector(
       '[data-entry-pack-tier="reserved-desk-workstation"]'
     )?.textContent
-  ).toContain("Pracovní stanice");
+  ).toContain(m.entryPackCheckoutWorkstation({}, { locale }));
   expect(
     view.container.querySelector(
       '[data-entry-pack-tier="reserved-desk-workstation"]'
     )?.textContent
   ).toContain(rateText(410));
 
-  expect(view.getByText("Open Space · 5 vstupů")).toBeDefined();
+  expect(
+    view.getByText(
+      m.entryPackCheckoutSummarySelection(
+        {
+          seat: m.passTierOpenSpace({}, { locale }),
+          entries: m.passEntryCount({ count: 5 }, { locale }),
+        },
+        { locale }
+      )
+    )
+  ).toBeDefined();
   expect(
     view.getByText(
       m.entryPackCheckoutValidUntilDate(
@@ -118,7 +134,12 @@ test("renders pack size before desk type and updates per-day rates and summary f
   );
 
   // Switching to 10 entries updates every seat daily rate, expiry, and total
-  fireEvent.click(view.getByRole("radio", { name: /10 vstupů/ }));
+  fireEvent.click(
+    view.getByRole("radio", {
+      name: (name) =>
+        name.includes(m.passEntryCount({ count: 10 }, { locale })),
+    })
+  );
   expect(
     view.container.querySelector('[data-entry-pack-tier="open-space"]')
       ?.textContent
@@ -133,7 +154,17 @@ test("renders pack size before desk type and updates per-day rates and summary f
     )?.textContent
   ).toContain(rateText(399));
 
-  expect(view.getByText("Open Space · 10 vstupů")).toBeDefined();
+  expect(
+    view.getByText(
+      m.entryPackCheckoutSummarySelection(
+        {
+          seat: m.passTierOpenSpace({}, { locale }),
+          entries: m.passEntryCount({ count: 10 }, { locale }),
+        },
+        { locale }
+      )
+    )
+  ).toBeDefined();
   expect(
     view.getByText(
       m.entryPackCheckoutValidUntilDate(
@@ -162,15 +193,30 @@ test("collapses Open Space rules by default and hides them for other seats", () 
   );
   expect(details.open).toBe(false);
   expect(details.querySelector("summary")?.textContent).toBe(
-    "Jak funguje sezení v Open Space?"
+    m.entryPackCheckoutOpenSpaceRulesToggle({}, { locale })
   );
   expect(details.textContent).toContain(
     m.reservationOpenSpaceEtiquette({}, { locale })
   );
 
-  fireEvent.click(view.getByRole("radio", { name: /Pracovní stanice/ }));
+  fireEvent.click(
+    view.getByRole("radio", {
+      name: (name) =>
+        name.includes(m.entryPackCheckoutWorkstation({}, { locale })),
+    })
+  );
   expect(view.container.querySelector("details")).toBeNull();
-  expect(view.getByText("Pracovní stanice · 5 vstupů")).toBeDefined();
+  expect(
+    view.getByText(
+      m.entryPackCheckoutSummarySelection(
+        {
+          seat: m.entryPackCheckoutWorkstation({}, { locale }),
+          entries: m.passEntryCount({ count: 5 }, { locale }),
+        },
+        { locale }
+      )
+    )
+  ).toBeDefined();
   expect(view.getByRole("status").textContent).toBe(
     formatMoney(currencyCZK(205_000), locale)
   );
@@ -194,11 +240,23 @@ test("falls back to validity months when expiry date is missing and submits on C
     />
   );
 
-  expect(view.getByText("Workstation · 10 entries")).toBeDefined();
+  expect(
+    view.getByText(
+      m.entryPackCheckoutSummarySelection(
+        {
+          seat: m.entryPackCheckoutWorkstation({}, { locale }),
+          entries: m.passEntryCount({ count: 10 }, { locale }),
+        },
+        { locale }
+      )
+    )
+  ).toBeDefined();
   expect(view.getByRole("status").textContent).toBe(
     formatMoney(currencyCZK(399_000), locale)
   );
-  const summaryValidityMatches = view.getAllByText("Valid for 3 months");
+  const summaryValidityMatches = view.getAllByText(
+    m.entryPackCheckoutValidityMonths({ months: 3 }, { locale })
+  );
   expect(summaryValidityMatches.length).toBeGreaterThanOrEqual(2);
 
   const submit = view.getByRole("button", {
