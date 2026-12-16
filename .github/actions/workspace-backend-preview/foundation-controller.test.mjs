@@ -156,6 +156,19 @@ describe("fresh foundation authority", () => {
     });
   }
 
+  test("cannot confirm while the last write still awaits authorization", async () => {
+    const run = await fixture();
+    const checkpoint = await run.begin();
+    for (const id of previewFoundationLogicalIds.slice(0, -1)) {
+      assert.equal(await checkpoint.beforeWrite(id), true);
+    }
+    const last = checkpoint.beforeWrite(previewFoundationLogicalIds.at(-1));
+    const receipt = run.deploy();
+    assert.equal(await checkpoint.confirm(receipt), false);
+    assert.equal(await last, false);
+    assert.equal(await checkpoint.confirm(receipt), false);
+  });
+
   test("requires all writes, compares the private receipt twice, then consumes it", async () => {
     const run = await fixture();
     const checkpoint = await run.begin();

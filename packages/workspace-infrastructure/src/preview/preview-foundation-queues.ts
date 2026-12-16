@@ -99,14 +99,6 @@ const answeredQueue = (
 
 const exactly = { onExcessProperty: "error" } as const;
 
-const parse = (text: string): unknown => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-};
-
 const foundationQueue = (
   resources: ReturnType<typeof previewEnvironmentResources>,
   topic: (typeof previewQueueTopics)[number]
@@ -122,7 +114,9 @@ const foundationQueue = (
     maxDoublings: retry.maxDoublings,
   };
   const decode = Schema.decodeUnknownOption(
-    answeredQueue(name, retryConfig.maxAttempts, retryConfig.maxDoublings)
+    Schema.fromJsonString(
+      answeredQueue(name, retryConfig.maxAttempts, retryConfig.maxDoublings)
+    )
   );
   return Object.freeze({
     logicalId: previewQueueLogicalIds[topic],
@@ -130,7 +124,7 @@ const foundationQueue = (
     createUrl: `${cloudTasksOrigin}/v2/${parent}/queues`,
     body: Object.freeze({ name, retryConfig: Object.freeze(retryConfig) }),
     identity: (text: string) => {
-      const queue = Option.getOrUndefined(decode(parse(text), exactly));
+      const queue = Option.getOrUndefined(decode(text, exactly));
       if (
         queue === undefined ||
         !sameDuration(

@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
+import * as TestClock from "effect/testing/TestClock";
 import type { FirstCreateChecks } from "./preview-first-create-state";
 import {
   previewFoundationStateFailures as failures,
@@ -306,6 +307,23 @@ describe("ownsPending", () => {
       expect(failureOf(exit).message).toBe(failures.scope);
       expect(storage.calls).toHaveLength(0);
     }
+  });
+
+  test("the same lease generation no longer suffices when its deadline passes", async () => {
+    const storage = syntheticStorage(bucket);
+    const exit = await run(storage, (state) =>
+      Effect.gen(function* () {
+        yield* setRow(state, first, "creating");
+        expect(yield* state.ownsPending(first)).toBe(true);
+        // Advance only this check, leaving the renewal fiber on its own
+        // clock. The lease generation and pending row remain identical.
+        return yield* Effect.gen(function* () {
+          yield* TestClock.setTime(Date.now() + 120_000);
+          return yield* state.ownsPending(first);
+        }).pipe(Effect.provide(TestClock.layer()));
+      })
+    );
+    expect(finished(exit)).toBe(false);
   });
 
   test("is false for a row this store has not written", async () => {

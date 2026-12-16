@@ -9,6 +9,7 @@ import {
   previewSandboxRegion as region,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import type * as Plan from "alchemy/Plan";
+import type { ResourceLike } from "alchemy/Resource";
 import type { StackSpec } from "alchemy/Stack";
 import { layerWebCrypto } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -32,6 +33,38 @@ export const previewGcpRuntime = (accessToken: Redacted.Redacted<string>) =>
     FetchHttpClient.layer
   );
 
+// Grant targets depend on the newly created parents. Alchemy defers
+// the ownership check for these members until their names resolve.
+export const freshCreation = (
+  resource: Pick<ResourceLike, "Adopt" | "Type">,
+  item: Pick<
+    Plan.Create,
+    "state" | "renamedFrom" | "deferredAdoption" | "adoptionBlocked"
+  >
+) =>
+  resource.Adopt === false &&
+  item.state === undefined &&
+  item.renamedFrom === undefined &&
+  item.adoptionBlocked === undefined &&
+  (resource.Type === Member.Type
+    ? item.deferredAdoption?.adopt === false
+    : item.deferredAdoption === undefined);
+
+export const fullDeployment = (
+  plan: Plan.Plan<undefined>,
+  stack: StackSpec<undefined>,
+  count: number
+) =>
+  count > 0 &&
+  plan.selectedFqns === undefined &&
+  Object.keys(stack.resources).length === count &&
+  Object.keys(plan.resources).length === count &&
+  Object.keys(plan.actions).length === 0 &&
+  Object.keys(plan.actionDeletions).length === 0 &&
+  Object.keys(plan.deletions).length === 0 &&
+  !plan.destroy &&
+  plan.output === undefined;
+
 export const onlyNewResources = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
@@ -39,31 +72,16 @@ export const onlyNewResources = (
 ) => {
   const expected = Object.entries(types);
   return (
-    expected.length > 0 &&
-    Object.keys(stack.resources).length === expected.length &&
-    Object.keys(plan.resources).length === expected.length &&
-    Object.keys(plan.actions).length === 0 &&
-    Object.keys(plan.actionDeletions).length === 0 &&
-    Object.keys(plan.deletions).length === 0 &&
-    !plan.destroy &&
-    plan.output === undefined &&
+    fullDeployment(plan, stack, expected.length) &&
     expected.every(([logicalId, type]) => {
       const item = plan.resources[logicalId];
       const resource = stack.resources[logicalId];
       return (
         !!resource &&
-        resource.Adopt === false &&
         resource.Type === type &&
         item?.action === "create" &&
         item.resource === resource &&
-        item.state === undefined &&
-        item.renamedFrom === undefined &&
-        // IAM member names depend on the newly created parents. Alchemy
-        // defers that ownership check until it has resolved their outputs.
-        (type === Member.Type
-          ? item.deferredAdoption?.adopt === false
-          : item.deferredAdoption === undefined) &&
-        item.adoptionBlocked === undefined
+        freshCreation(resource, item)
       );
     })
   );

@@ -244,6 +244,29 @@ for (const [kind, matches] of [
   }
 }
 
+test("checks live demand again between the authority decision and the next grant", async () => {
+  const mock = foundationProvider();
+  const suite = setup();
+  const run = mock.forPr(suite, 1);
+  let demandReads = 0;
+  const result = await createRequestedFoundation({
+    ...run.options,
+    readPr: (number: string) => {
+      const current = structuredClone(run.options.readPr(number));
+      if (mock.writes.some(grant) && ++demandReads === 2) {
+        // readStable has both matching PR observations for the controller.
+        // Withdraw demand before the operator authorizes the next grant.
+        suite.world.prs.get(1).labels = [];
+        suite.world.prs.get(1).body = "## E2E flows\n- none\n";
+      }
+      return current;
+    },
+  });
+  expect(demandReads).toBeGreaterThan(2);
+  expect(result).toEqual(refused);
+  expect(mock.writes.filter(grant)).toHaveLength(1);
+});
+
 for (const fault of [
   "lease",
   "approval",

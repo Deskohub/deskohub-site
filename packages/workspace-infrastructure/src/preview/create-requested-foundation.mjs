@@ -8,13 +8,10 @@ import { createPreviewFoundation } from "./preview-foundation-creation.ts";
 import { registerInitialPreviewServices, registerPreviewProvision } from "./preview-provision.ts";
 import { requestedPreview } from "./requested-preview.mjs";
 
-async function create(input, initializeDatabase) {
-  const current = await requestedPreview(input);
-  if (current.state !== "requested") return current;
-  const { requested, controller, scope, stillRequested } = current;
-  const { accessToken, request } = scope;
-  const ready = async () => (await inspectPreviewSandbox({ accessToken, request })).state === "verified";
-  if (!await ready()) return refuse("sandbox-unverified");
+const sandboxReady = async ({ accessToken, request }) =>
+  (await inspectPreviewSandbox({ accessToken, request })).state === "verified";
+
+async function prepare(controller) {
   const plan = await controller.planRollout();
   if (plan.state !== "planned") return plan;
   const prepared = await controller.prepareProvision(plan);
@@ -24,6 +21,13 @@ async function create(input, initializeDatabase) {
   if (registration?.action !== "create") return refuse("rollout-unverified");
   const checkpoint = await controller.beginFoundation(prepared);
   if (checkpoint.state !== "prepared") return checkpoint;
+  return { state: "ready", prepared, checkpoint };
+}
+
+async function apply(current, stage) {
+  const { requested, scope, stillRequested } = current;
+  const { accessToken, request } = scope;
+  const { checkpoint } = stage;
   if (!stillRequested()) return refuse("request-stale");
   const receipt = await createPreviewFoundation({
     prNumber: Number(requested.pr_number),
@@ -32,14 +36,19 @@ async function create(input, initializeDatabase) {
     authorize: async (logicalId) =>
       await checkpoint.beforeWrite(logicalId) && stillRequested(),
   });
-  if (!receipt || !await ready()) return refuse("foundation-unconfirmed");
+  if (!receipt || !await sandboxReady(scope)) return refuse("foundation-unconfirmed");
   const target = { pr_number: requested.pr_number, head_sha: requested.head_sha };
-  if (!initializeDatabase) {
-    const confirmed = await checkpoint.confirm(receipt);
-    if (!stillRequested()) return refuse("request-stale-after-create");
-    if (!confirmed) return refuse("foundation-unconfirmed");
-    return { state: "foundation-created", ...target };
-  }
+  return { state: "applied", receipt, target };
+}
+
+async function confirmFoundation({ stillRequested }, { checkpoint }, { receipt, target }) {
+  const confirmed = await checkpoint.confirm(receipt);
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  if (!confirmed) return refuse("foundation-unconfirmed");
+  return { state: "foundation-created", ...target };
+}
+
+async function confirmDatabase({ stillRequested }, { prepared, checkpoint }, { receipt, target }) {
   if (!stillRequested()) return refuse("request-stale-after-create");
   const pin = await checkpoint.prepareDatabase(receipt);
   if (!stillRequested()) return refuse("request-stale-after-create");
@@ -50,8 +59,18 @@ async function create(input, initializeDatabase) {
   return { state: "database-initialized", ...target };
 }
 
+async function create(input, finish) {
+  const current = await requestedPreview(input);
+  if (current.state !== "requested") return current;
+  if (!await sandboxReady(current.scope)) return refuse("sandbox-unverified");
+  const stage = await prepare(current.controller);
+  if (stage.state !== "ready") return stage;
+  const result = await apply(current, stage);
+  return result.state === "applied" ? finish(current, stage, result) : result;
+}
+
 export const createRequestedFoundation = (input) =>
-  create(input, false).catch(() => refuse("foundation-unconfirmed"));
+  create(input, confirmFoundation).catch(() => refuse("foundation-unconfirmed"));
 
 export const createRequestedFoundationAndDatabase = (input) =>
-  create(input, true).catch(() => refuse("database-unconfirmed"));
+  create(input, confirmDatabase).catch(() => refuse("database-unconfirmed"));

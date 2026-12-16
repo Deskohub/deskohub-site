@@ -194,6 +194,63 @@ describe("preview foundation provider", () => {
     expect(changed.calls).toHaveLength(4);
   });
 
+  test("requires both absence reads and an exact POST after them", async () => {
+    const once = controller();
+    expect((await once.send(readApi())).status).toBe(404);
+    await denied(once.send(createApi()));
+    expect(once.asked).toBeEmpty();
+    expect(once.calls).toHaveLength(1);
+    for (const method of ["PUT", "PATCH"]) {
+      const mock = controller();
+      await mock.ready();
+      await denied(mock.send(requestFor(api.createUrl, api.body, method)));
+      expect(mock.asked).toBeEmpty();
+      expect(mock.calls).toHaveLength(2);
+    }
+  });
+
+  test("even an exact policy request needs its verified parent", async () => {
+    const invoker = previewFoundationIdentities(prNumber).find(
+      (entry) => entry.logicalId === previewAccountLogicalIds["tasks-invoker"]
+    );
+    if (!invoker) throw new Error("Missing invoker");
+    const policy = () =>
+      requestFor(
+        `${invoker.readUrl}:getIamPolicy?options.requestedPolicyVersion=3`,
+        undefined,
+        "POST"
+      );
+    for (const pendingReadback of [false, true]) {
+      const mock = controller({
+        reply: (n) =>
+          n <= 2
+            ? absent()
+            : Response.json({
+                ...account,
+                name: invoker.readUrl.split("/v1/")[1],
+                email: invoker.readUrl.split("/").at(-1),
+                description: account.description.replace(
+                  "accountapi",
+                  "accounttasksinvoker"
+                ),
+              }),
+      });
+      if (pendingReadback) {
+        for (const n of [1, 2]) {
+          expect((await mock.send(requestFor(invoker.readUrl))).status).toBe(
+            404
+          );
+          expect(mock.calls).toHaveLength(n);
+        }
+        expect(
+          (await mock.send(requestFor(invoker.createUrl, invoker.body))).status
+        ).toBe(200);
+      }
+      await denied(mock.send(policy()));
+      expect(mock.calls).toHaveLength(pendingReadback ? 3 : 0);
+    }
+  });
+
   test("only the prescribed reads and creates are permitted", async () => {
     for (const call of [
       createApi(),

@@ -344,6 +344,13 @@ const objectBackend = (
       })
     );
 
+  const validContents = (key: string, text: string) => {
+    const row = rows.get(key);
+    return row
+      ? Option.isSome(row.decode(text))
+      : Option.isSome(decodeLease(text));
+  };
+
   const read = Effect.fn("PreviewFirstCreateState.read")(function* (
     key: string
   ) {
@@ -361,11 +368,7 @@ const objectBackend = (
     if (answer.status !== 200) return yield* failure("unreadable");
     if (answer.generation !== generation) return yield* failure("changing");
     const { text } = answer;
-    const row = rows.get(key);
-    const wellFormed = row
-      ? Option.isSome(row.decode(text))
-      : Option.isSome(decodeLease(text));
-    if (text === undefined || !wellFormed) {
+    if (text === undefined || !validContents(key, text)) {
       return yield* failure("malformed");
     }
     return { text, version: generation };
@@ -466,6 +469,15 @@ const objectBackend = (
       );
     });
 
+  const generationsMatch = (current: ReadonlyMap<string, string>) => {
+    for (const [rowKey, row] of rows) {
+      const expected =
+        row.cursor === "unwritten" ? undefined : row.cursor.generation;
+      if (current.get(rowKey) !== expected) return false;
+    }
+    return true;
+  };
+
   // Check all generations together after the controller reauthorizes the
   // write. A valid controller lease cannot vouch for a GCS lease.
   const ownsPending = (logicalId: string) =>
@@ -495,12 +507,7 @@ const objectBackend = (
           lease.expiresAt <= now
         )
           return false;
-        for (const [rowKey, row] of rows) {
-          const expected =
-            row.cursor === "unwritten" ? undefined : row.cursor.generation;
-          if (current.get(rowKey) !== expected) return false;
-        }
-        return true;
+        return generationsMatch(current);
       }).pipe(rowAccess.withPermits(rows.size));
     });
 

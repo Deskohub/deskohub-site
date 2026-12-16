@@ -378,39 +378,44 @@ export const previewFoundationPolicy = (
     input: PreviewFoundationPolicyRequest
   ): PreviewFoundationPolicyStep | undefined => {
     const request = Option.getOrUndefined(decodeRequest(input));
-    if (refused || inflight !== undefined || request === undefined) {
+    if (refused || inflight !== undefined || request === undefined)
       return refuse();
-    }
-    for (const [target, state] of states) {
-      if (request.url === target.getUrl) {
-        return request.method === target.getMethod && request.body === ""
-          ? read(target, state)
-          : refuse();
-      }
-      if (request.url === target.setUrl) {
-        return (
-          (request.method === "POST" && write(target, state, request.body)) ||
-          refuse()
-        );
-      }
-    }
-    return refuse();
+    const target = targets.find(
+      (entry) => request.url === entry.getUrl || request.url === entry.setUrl
+    );
+    const state = target && states.get(target);
+    if (!target || !state) return refuse();
+    return dispatch(request, target, state) ?? refuse();
   };
+
+  const dispatch = (
+    request: PreviewFoundationPolicyRequest,
+    target: Target,
+    state: TargetState
+  ) => {
+    if (request.url === target.getUrl) {
+      return request.method === target.getMethod && request.body === ""
+        ? read(target, state)
+        : undefined;
+    }
+    return request.method === "POST"
+      ? write(target, state, request.body)
+      : undefined;
+  };
+
+  const settled = (target: Target, state: TargetState) =>
+    state.policy !== undefined &&
+    state.readBack &&
+    state.written.size === target.grants.length &&
+    sameBindings(state.policy.bindings, bindingsOf(target.grants))
+      ? state.policy.etag
+      : undefined;
 
   const confirmed = (): PreviewFoundationPolicyConfirmation | undefined => {
     if (refused || inflight !== undefined) return undefined;
-    const etags: string[] = [];
-    for (const [target, state] of states) {
-      if (
-        state.policy === undefined ||
-        !state.readBack ||
-        state.written.size !== target.grants.length ||
-        !sameBindings(state.policy.bindings, bindingsOf(target.grants))
-      ) {
-        return undefined;
-      }
-      etags.push(state.policy.etag);
-    }
+    const etags = Array.from(states, ([target, state]) =>
+      settled(target, state)
+    );
     const [access, invoker] = etags;
     return access === undefined || invoker === undefined
       ? undefined

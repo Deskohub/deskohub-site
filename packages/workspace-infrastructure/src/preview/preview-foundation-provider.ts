@@ -39,6 +39,13 @@ interface Resource {
   verified: boolean;
 }
 
+const mayRead = (row: Resource) =>
+  !row.verified && (row.identity !== undefined || row.missing < 2);
+
+const policyEndpoint = (url: URL) =>
+  url.pathname.endsWith(":getIamPolicy") ||
+  url.pathname.endsWith(":setIamPolicy");
+
 const providerFor = (input: FoundationRequest) => {
   const { prNumber, authorize } = input;
   const http = previewProviderHttp(input, refused);
@@ -92,34 +99,42 @@ const providerFor = (input: FoundationRequest) => {
     if (!active()) return yield* refuse;
   });
 
-  const resourceExchange = Effect.fn("PreviewFoundation.resource")(function* (
-    row: Resource,
-    create: boolean
+  const createResource = Effect.fn("PreviewFoundation.create")(function* (
+    row: Resource
   ) {
+    // Refuse the conflict before the provider's adoption logic can see it.
+    if (row.identity !== undefined || row.missing !== 2) return yield* refuse;
     const { descriptor } = row;
-    if (create) {
-      // Both the plan and the provider's own pre-create read must see
-      // genuine absence. Never expose a 409 to Alchemy's adoption logic.
-      if (row.identity !== undefined || row.missing !== 2) return yield* refuse;
-      yield* permit(descriptor.logicalId);
-    } else if (row.verified || (row.identity === undefined && row.missing >= 2))
-      return yield* refuse;
-    const answer = create
-      ? yield* exchange("POST", descriptor.createUrl, row.body)
-      : yield* exchange("GET", descriptor.readUrl);
+    yield* permit(descriptor.logicalId);
+    const answer = yield* exchange("POST", descriptor.createUrl, row.body);
+    if (!active() || answer.status !== 200) return yield* refuse;
+    const identity = descriptor.identity(answer.text);
+    if (!identity) return yield* refuse;
+    row.identity = identity;
+    row.verified = !descriptor.readAfterCreate;
+    return jsonResponse(200, answer.text);
+  });
+
+  // The plan and the pre-create read must both return genuine absence.
+  // After creation only an identical readback may verify the resource.
+  const readResource = Effect.fn("PreviewFoundation.read")(function* (
+    row: Resource
+  ) {
+    if (!mayRead(row)) return yield* refuse;
+    const answer = yield* exchange("GET", row.descriptor.readUrl);
     if (!active()) return yield* refuse;
-    if (!create && row.identity === undefined) {
+    if (!row.identity) {
       if (answer.status !== 404 || Option.isNone(decodeNotFound(answer.text)))
         return yield* refuse;
       row.missing++;
       return notFoundResponse();
     }
-    const identity =
-      answer.status === 200 ? descriptor.identity(answer.text) : undefined;
-    if (!identity || (row.identity !== undefined && row.identity !== identity))
+    if (
+      answer.status !== 200 ||
+      row.descriptor.identity(answer.text) !== row.identity
+    )
       return yield* refuse;
-    row.identity = identity;
-    row.verified = !create || !descriptor.readAfterCreate;
+    row.verified = true;
     return jsonResponse(200, answer.text);
   });
 
@@ -150,10 +165,7 @@ const providerFor = (input: FoundationRequest) => {
   ) {
     const { url, method, body } = yield* incoming(input, init);
     if (closed) return yield* refuse;
-    if (
-      url.pathname.endsWith(":getIamPolicy") ||
-      url.pathname.endsWith(":setIamPolicy")
-    ) {
+    if (policyEndpoint(url)) {
       return yield* exclusive("policy", grantExchange(url.href, method, body));
     }
     const reading = method === "GET" && body === "";
@@ -170,7 +182,7 @@ const providerFor = (input: FoundationRequest) => {
     if (!row) return yield* refuse;
     return yield* exclusive(
       row.descriptor.logicalId,
-      resourceExchange(row, !reading)
+      reading ? readResource(row) : createResource(row)
     );
   });
 
