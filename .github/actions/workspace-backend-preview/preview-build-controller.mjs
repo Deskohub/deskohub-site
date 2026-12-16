@@ -6,6 +6,7 @@ import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { claimPreviewBuild, planPreviewBuildRollout, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
+import { inspectInitialProvision } from "./initial-provision.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
 
 // Bind one dispatch. Keep the receipt on trusted main across jobs. Each gate
@@ -30,15 +31,18 @@ export function createPreviewBuildController({
   const snapshots = new WeakMap();
   const observeRollout = () => planPreviewBuildRollout(context, neonProjectId)
     .catch(() => refuse("rollout-unverified"));
-  // Both uses consume the same one-shot comparison. Keep the approved branch
+  const compareRollout = async (expected) => {
+    const current = await observeRollout();
+    if (current.state !== "planned") return current;
+    return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
+  };
+  // All uses consume the same one-shot comparison. Keep the approved branch
   // and deployment origin private until a fresh reuse check agrees.
   const recheck = async (plan) => {
     const expected = snapshots.get(plan);
     if (!expected) return refuse("rollout-unverified");
     snapshots.delete(plan);
-    const current = await observeRollout();
-    if (current.state !== "planned") return current;
-    return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
+    return compareRollout(expected);
   };
   return {
     async planRollout() {
@@ -51,6 +55,16 @@ export function createPreviewBuildController({
     async recheckRollout(plan) {
       const current = await recheck(plan);
       return current.state === "planned" ? current.rollout : current;
+    },
+    async inspectInitialProvision(plan) {
+      const current = await recheck(plan);
+      if (current.state !== "planned") return current;
+      const result = await inspectInitialProvision(current.rollout, context)
+        .catch(() => refuse("preview-not-verified-empty"));
+      if (result.state !== "empty") return result;
+      // The scans can outlive a lease, head, approval or build generation.
+      const final = await compareRollout(current);
+      return final.state === "planned" ? result : final;
     },
     async prepareProbe(plan) {
       const current = await recheck(plan);

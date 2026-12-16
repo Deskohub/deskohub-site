@@ -1589,6 +1589,120 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(suite.writes, []);
   });
 
+  const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
+    const candidate = suite.add(pr, sha(pr === 1 ? "a" : "b"), null);
+    suite.publish(candidate);
+    const { options, lease, reads } = rollout(suite, candidate);
+    const desired = candidate.requested.environment;
+    const calls = [];
+    let stages = 0;
+    const request = options.request;
+    options.request = (input, init) => {
+      const url = new URL(input);
+      const prefix = url.searchParams.get("prefix");
+      const collection = url.searchParams.get("fields")?.split("(")[0];
+      if (url.host === "storage.googleapis.com" && prefix?.endsWith("/")) {
+        assert.equal(prefix, desired.resources.state.stack + "/" + desired.environment_id + "/");
+        calls.push("stage");
+        return Response.json(onStage(++stages, { lease, candidate }) ?? {});
+      }
+      if (url.host === "cloudresourcemanager.googleapis.com") {
+        assert.equal(init.method, "POST");
+        assert.ok(url.pathname.endsWith(":getIamPolicy"));
+        calls.push("grants");
+        return Response.json(metadata.grants ?? { etag: "test" });
+      }
+      if (["accounts", "secrets", "services", "revisions"].includes(collection)) {
+        assert.equal(init.method, "GET");
+        calls.push(collection);
+        return Response.json(metadata[collection] ?? {});
+      }
+      return request(input, init);
+    };
+    return { controller: createPreviewBuildController(options), desired, calls, reads };
+  };
+
+  test("initial inspection uses a fresh one-shot comparison and isolates sibling resources", async () => {
+    const suite = setup();
+    const metadata = {};
+    const own = firstRollout(suite, 1, metadata);
+    const sibling = firstRollout(suite, 2, metadata);
+    const { project, service_accounts } = own.desired.resources;
+    const email = service_accounts.api;
+    metadata.accounts = { accounts: [{ name: `projects/${project}/serviceAccounts/${email}`, projectId: project, email }] };
+    const [first, second] = await Promise.all([own.controller.planRollout(), sibling.controller.planRollout()]);
+    for (const plan of [first, second]) assert.equal(plan.action, "provision", plan.reason);
+    assert.deepEqual(own.calls, []);
+    const invalid = { state: "refused", reason: "rollout-unverified" };
+    assert.deepEqual(await own.controller.inspectInitialProvision(structuredClone(first)), invalid);
+    assert.deepEqual(await own.controller.inspectInitialProvision(second), invalid);
+    second.services.length = 0;
+    second.action = "reuse";
+    const results = await Promise.all([
+      own.controller.inspectInitialProvision(first), sibling.controller.inspectInitialProvision(second),
+      sibling.controller.recheckRollout(second),
+    ]);
+    assert.deepEqual(results, [
+      { state: "refused", reason: "preview-not-verified-empty" }, { state: "empty" }, invalid,
+    ]);
+    assert.deepEqual(await own.controller.prepareProbe(first), invalid);
+    assert.equal(sibling.calls[0], "stage");
+    assert.equal(sibling.calls.at(-1), "stage");
+    assert.deepEqual(sibling.calls.slice(1, -1).sort(), ["accounts", "grants", "revisions", "secrets", "services"]);
+    assert.deepEqual(sibling.reads, { leases: 6, approvals: 6 });
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("initial inspection refuses leftovers or incomplete metadata without exposing them", async () => {
+    for (const kind of ["secrets", "services", "revisions", "grants", "incomplete"]) {
+      const suite = setup();
+      const metadata = {};
+      const { controller, desired } = firstRollout(suite, 1, metadata);
+      const { project, region, labels, service_accounts, services } = desired.resources;
+      const name = `projects/${project}/locations/${region}/services/${services.api}`;
+      if (kind === "secrets") metadata.secrets = { secrets: [{ name: `projects/${project}/secrets/${desired.environment_id}-old` }] };
+      if (kind === "services") metadata.services = { services: [{ name, labels }] };
+      if (kind === "revisions") metadata.revisions = { revisions: [{ name: name + "/revisions/" + services.api + "-old", labels }] };
+      if (kind === "grants") metadata.grants = { etag: "test", bindings: [
+        { role: "roles/viewer", members: ["serviceAccount:" + service_accounts.worker] },
+      ] };
+      if (kind === "incomplete") metadata.accounts = { nextPageToken: "repeated" };
+      const plan = await controller.planRollout();
+      assert.deepEqual(await controller.inspectInitialProvision(plan),
+        { state: "refused", reason: "preview-not-verified-empty" }, kind);
+      assert.deepEqual(suite.writes, []);
+    }
+  });
+
+  test("a stage object before or after the scans blocks first provision", async () => {
+    for (const when of [1, 2]) {
+      const { controller, calls } = firstRollout(setup(), 1, {}, (index) =>
+        index === when ? { items: [{ name: "unexpected" }] } : undefined);
+      assert.deepEqual(await controller.inspectInitialProvision(await controller.planRollout()),
+        { state: "refused", reason: "stage-not-verified-empty" });
+      assert.equal(calls.length, when === 1 ? 1 : 7);
+    }
+  });
+
+  test("initial inspection rechecks authority and the exact build after scanning", async () => {
+    for (const change of ["lease", "approval", "head", "demand", "build"]) {
+      const suite = setup();
+      const { controller, calls } = firstRollout(suite, 1, {}, (index, { lease, candidate }) => {
+        if (index !== 2) return;
+        if (change === "lease") lease.acquired = false;
+        if (change === "approval") suite.approvals.length = 0;
+        if (change === "head") suite.world.prs.get(1).head.sha = sha("b");
+        if (change === "demand") suite.world.prs.get(1).body = "## E2E flows\n- none\n";
+        if (change === "build") candidate.entry.generation = "1234";
+      });
+      const result = await controller.inspectInitialProvision(await controller.planRollout());
+      assert.equal(calls.length, 7);
+      assert.equal(result.state, "refused", change);
+      if (change === "build") assert.equal(result.reason, "rollout-changed");
+      assert.deepEqual(suite.writes, []);
+    }
+  });
+
   test("rollout rechecks are local to one controller, one use and a fresh observation", async () => {
     const suite = setup();
     const candidate = suite.add(1, sha("a"), null);
@@ -1873,6 +1987,20 @@ describe("per-PR build ownership across sandbox reads", () => {
         assert.equal(queues.calls.some(({ url }) => decodeURIComponent(url).includes(key)), false);
       }
       assert.deepEqual(suite.writes, []);
+    }
+  });
+
+  test("reuse and partial updates cannot be presented as first provision", async () => {
+    const { runs, plans } = concurrentPreviews();
+    const [own, sibling] = runs;
+    own.deployed.api.policy.bindings = [];
+    const initial = await plans();
+    assert.equal(initial[0].services[0].change, "update");
+    assert.equal(initial[1].action, "reuse");
+    for (const [index, run] of [own, sibling].entries()) {
+      initial[index].action = "provision";
+      assert.deepEqual(await run.controller.inspectInitialProvision(initial[index]),
+        { state: "refused", reason: "initial-provision-required" });
     }
   });
 

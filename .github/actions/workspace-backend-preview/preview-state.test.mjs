@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { isEmptyPreviewStage, previewStagePrefix, previewStateKey } from "./preview-state.mjs";
+
+// A synthetic sandbox. Every value is a stub; nothing here reaches Google.
+const repositoryId = 1015951989;
+const accessToken = "stub-access-token";
+const bucket = "deskohub-workspace-sandbox-preview-environments-state";
+const stack = "DeskohubWorkspacePreviewEnvironment";
+
+const desiredFor = (pr) =>
+  desiredPreviewEnvironment({
+    repository_id: repositoryId,
+    pr_number: pr,
+    head_sha: "a".repeat(40),
+    head_ref: `feat/pr-${pr}`,
+  });
+
+const json = (status, body) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+/** A request stub that records every call and answers with `respond`. */
+const recorder = (respond) => {
+  const calls = [];
+  const request = async (url, init) => {
+    calls.push({ url: new URL(url), init });
+    return respond(new URL(url), init);
+  };
+  return { calls, request };
+};
+
+/** A fake bucket listing that filters names by prefix the way Cloud Storage does. */
+const bucketOf = (names) =>
+  recorder((url) => {
+    const prefix = url.searchParams.get("prefix") ?? "";
+    const maxResults = Number(url.searchParams.get("maxResults"));
+    const matching = names.filter((name) => name.startsWith(prefix)).sort();
+    const page = matching.slice(0, maxResults);
+    const body = {};
+    if (page.length > 0) body.items = page.map((name) => ({ name }));
+    if (matching.length > page.length) body.nextPageToken = "stub-page-token";
+    return json(200, body);
+  });
+
+const listingOf = (status, body) => recorder(() => json(status, body));
+
+describe("isEmptyPreviewStage", () => {
+  const desired = desiredFor(12);
+  const stage = desired.environment_id;
+
+  test("lists only the exact stage folder, once, with one result and no delimiter", async () => {
+    const { calls, request } = listingOf(200, {});
+    assert.equal(await isEmptyPreviewStage({ desired, accessToken, request }), true);
+    assert.equal(calls.length, 1);
+    const [{ url, init }] = calls;
+    assert.equal(url.origin, "https://storage.googleapis.com");
+    assert.equal(url.pathname, `/storage/v1/b/${bucket}/o`);
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      prefix: `${stack}/${stage}/`,
+      maxResults: "1",
+      fields: "items(name),nextPageToken",
+    });
+    assert.equal(init.method, "GET");
+    assert.equal(init.body, undefined);
+    assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
+  });
+
+  test("shares the stage key layout", () => {
+    assert.equal(previewStagePrefix(stage), `${stack}/${stage}/`);
+    assert.ok(previewStateKey(stage, "__lease__").startsWith(previewStagePrefix(stage)));
+  });
+
+  test("reads Google's omitted and explicit empty listings as empty", async () => {
+    for (const body of [{}, { items: [] }]) {
+      const { request } = listingOf(200, body);
+      assert.equal(await isEmptyPreviewStage({ desired, accessToken, request }), true, JSON.stringify(body));
+    }
+  });
+
+  test("ignores sibling stages whose names extend this stage's id", async () => {
+    const sibling = desiredFor(123).environment_id;
+    assert.ok(sibling.startsWith(stage));
+    const names = [
+      previewStateKey(sibling, "__lease__"),
+      previewStateKey(sibling, "api"),
+      `${stack}/${sibling}/nested/row.json`,
+      `${stack}/${stage}`,
+      `${stack}-other/${stage}/api.json`,
+    ];
+    const { request } = bucketOf(names);
+    assert.equal(await isEmptyPreviewStage({ desired, accessToken, request }), true);
+    // The sibling itself is not empty.
+    assert.equal(
+      await isEmptyPreviewStage({ desired: desiredFor(123), accessToken, request: bucketOf(names).request }),
+      false
+    );
+  });
+
+  test("reads any object in the stage as not empty", async () => {
+    for (const name of [
+      previewStateKey(stage, "__lease__"),
+      previewStateKey(stage, "api"),
+      `${stack}/${stage}/nested/deeper/row.json`,
+      `${stack}/${stage}/`,
+    ]) {
+      const { request } = bucketOf([name]);
+      assert.equal(await isEmptyPreviewStage({ desired, accessToken, request }), false, name);
+    }
+  });
+
+  test("reads continuations, stray fields and malformed listings as not empty", async () => {
+    for (const body of [
+      { nextPageToken: "stub-page-token" },
+      { items: [], nextPageToken: "stub-page-token" },
+      { items: [{ name: "stub" }] },
+      { items: [{}] },
+      { items: null },
+      { items: {} },
+      { items: "" },
+      { kind: "storage#objects" },
+      { items: [], kind: "storage#objects" },
+      { prefixes: [] },
+      { nextPageToken: "" },
+      [],
+      null,
+      "",
+      0,
+    ]) {
+      const { request } = listingOf(200, body);
+      assert.equal(await isEmptyPreviewStage({ desired, accessToken, request }), false, JSON.stringify(body));
+    }
+  });
+
+  test("reads any non-200 answer as not empty", async () => {
+    for (const status of [201, 204, 400, 401, 403, 404, 429, 500, 503]) {
+      const { request } = recorder(() =>
+        status === 204 ? new Response(null, { status }) : json(status, {})
+      );
+      assert.equal(await isEmptyPreviewStage({ desired, accessToken, request }), false, String(status));
+    }
+  });
+
+  test("reads unreadable transport as not empty and never throws", async () => {
+    const answers = [
+      () => {
+        throw new Error("stub network failure");
+      },
+      () => Promise.reject(new Error("stub rejection")),
+      () => undefined,
+      () => ({ status: 200, json: async () => ({}) }),
+      () => new Response("not json", { status: 200 }),
+      () => new Response("", { status: 200 }),
+      () => new Response(null, { status: 302, headers: { Location: "https://example.invalid/" } }),
+      () => {
+        const response = json(200, {});
+        Object.defineProperty(response, "redirected", { value: true });
+        return response;
+      },
+      () => new Response(`{"items":[],"pad":"${"x".repeat(1024 * 1024)}"}`, { status: 200 }),
+    ];
+    for (const answer of answers) {
+      const { request } = recorder(answer);
+      assert.equal(await isEmptyPreviewStage({ desired, accessToken, request }), false);
+    }
+  });
+
+  test("refuses non-canonical inputs without any read", async () => {
+    const tampered = (change) => {
+      const copy = structuredClone(desired);
+      change(copy);
+      return copy;
+    };
+    const inputs = [
+      undefined,
+      {},
+      { desired: undefined, accessToken },
+      { desired: null, accessToken },
+      { desired: {}, accessToken },
+      { desired, accessToken: undefined },
+      { desired, accessToken: "" },
+      { desired, accessToken: "has space" },
+      { desired, accessToken: 42 },
+      { desired, accessToken, request: "not a function" },
+      { desired, accessToken, request: undefined },
+      { desired: tampered((d) => (d.resources.state.stage = desiredFor(123).environment_id)), accessToken },
+      { desired: tampered((d) => (d.resources.state.bucket = "stub-other-bucket")), accessToken },
+      { desired: tampered((d) => (d.resources.state.stack = "StubOtherStack")), accessToken },
+      { desired: tampered((d) => (d.resources.project = "stub-other-project")), accessToken },
+      { desired: tampered((d) => (d.environment_id = desiredFor(123).environment_id)), accessToken },
+    ];
+    for (const input of inputs) {
+      const { calls, request } = listingOf(200, {});
+      const withRequest =
+        input === undefined || "request" in input ? input : { ...input, request };
+      assert.equal(await isEmptyPreviewStage(withRequest), false);
+      assert.equal(calls.length, 0);
+    }
+  });
+
+  test("never throws on hostile desired values", async () => {
+    const hostile = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("stub hostile getter");
+        },
+      }
+    );
+    const { calls, request } = listingOf(200, {});
+    assert.equal(await isEmptyPreviewStage(null), false);
+    assert.equal(await isEmptyPreviewStage(hostile), false);
+    assert.equal(await isEmptyPreviewStage({ desired: hostile, accessToken, request }), false);
+    assert.equal(calls.length, 0);
+  });
+});
