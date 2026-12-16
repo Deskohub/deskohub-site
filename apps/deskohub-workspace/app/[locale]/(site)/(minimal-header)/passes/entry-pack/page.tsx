@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache, Suspense } from "react";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { CurrentCustomerAccount } from "@/features/account/backend/current-customer-account";
@@ -52,8 +53,9 @@ type Query = {
   readonly handoff?: string | string[];
 };
 
-const readOrderLocale = cache((orderId: OrderId) =>
-  readOwnedPassPurchaseOrderLocale(orderId, "entry-pack").pipe(
+const readOrderLocale = cache(async (orderId: OrderId) => {
+  await connection();
+  return readOwnedPassPurchaseOrderLocale(orderId, "entry-pack").pipe(
     Effect.provide(
       Layer.mergeAll(WorkspaceDatabase.Default, CurrentCustomerAccount.Live)
     ),
@@ -61,8 +63,8 @@ const readOrderLocale = cache((orderId: OrderId) =>
       failureCode: "entry_pack_page_unavailable",
       orElse: () => undefined,
     })
-  )
-);
+  );
+});
 
 const requireEntryPackPageOpen = async (searchParams: Promise<Query>) => {
   if (await isCoworkPassesPageOpenAfterConnection()) return;
@@ -142,6 +144,7 @@ async function EntryPackPageContent({
   readonly locale: Locale;
   readonly searchParams: Promise<Query>;
 }) {
+  await connection();
   const query = await searchParams;
   const handoffToken = Schema.is(passCheckoutHandoffTokenSchema)(query.handoff)
     ? query.handoff

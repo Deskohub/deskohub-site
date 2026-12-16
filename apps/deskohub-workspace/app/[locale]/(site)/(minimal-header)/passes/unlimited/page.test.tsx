@@ -1,8 +1,11 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect } from "effect";
+import { Suspense } from "react";
 import type { Locale } from "@/features/i18n";
 import type { OrderId } from "@/features/order";
+
+import { rejectionOf } from "@/shared/testing/promise-outcome.test-utils";
 
 let enabled = false;
 let buyerSignedIn = true;
@@ -14,6 +17,11 @@ let pendingRenewal = false;
 let autoRenewPreviewEnabled = false;
 let storedAutoRenew = false;
 let locale: Locale = "cs-CZ";
+// Resolves once the render reaches request time; a prerender never does.
+let requestStarts: Promise<void> = Promise.resolve();
+const connection = mock(() => requestStarts);
+const nextServer = await import("next/server");
+mock.module("next/server", () => ({ ...nextServer, connection }));
 const ownedOrder = "5413f44e-80ef-430e-9663-ddd7242a2ed0";
 const submittedOrder = "5413f44e-80ef-430e-9663-ddd7242a2ed1";
 const renewalSource = "5413f44e-80ef-430e-9663-ddd7242a2ed2";
@@ -23,6 +31,54 @@ const renewalSelection = {
   startDate: "2026-12-15",
 };
 const holderEmail = testEmailAddress("unlimited-route-holder");
+
+const isCoworkUnlimitedAutoRenewalOpenAfterConnection = mock(
+  async () => autoRenewPreviewEnabled
+);
+const readPassPurchaseBuyer = mock(() =>
+  Effect.succeed(
+    buyerSignedIn
+      ? {
+          kind: "linked",
+          name: "Fixture Buyer",
+          email: testEmailAddress("unlimited-route-buyer"),
+        }
+      : { kind: "signed-out" }
+  )
+);
+const loadUnlimitedCheckoutContinuation = mock((orderId: OrderId) =>
+  Effect.sync(() => {
+    const owned =
+      buyerSignedIn &&
+      (orderId === ownedOrder ||
+        (orderId === submittedOrder && submittedOrderCommitted));
+    if (orderId === submittedOrder && commitAfterContinuationRead)
+      submittedOrderCommitted = true;
+    if (!owned) return undefined;
+    if (orderId === submittedOrder && submittedStatusOnly)
+      return { kind: "status", locale: "en-US" };
+    return {
+      kind: "details",
+      locale: "cs-CZ",
+      selection: { tier: "reserved-desk", startDate: "2026-12-01" },
+      renewsPassId: pendingRenewal ? renewalSource : null,
+      ...(storedAutoRenew && { autoRenew: true }),
+      holderEmail:
+        orderId === submittedOrder && !submittedGift ? undefined : holderEmail,
+    };
+  })
+);
+const readOwnedPassPurchaseOrderLocale = mock(
+  (orderId: OrderId, product: string) =>
+    Effect.succeed(
+      buyerSignedIn &&
+        (orderId === ownedOrder ||
+          (orderId === submittedOrder && submittedOrderCommitted)) &&
+        product === "unlimited"
+        ? "en-US"
+        : undefined
+    )
+);
 
 beforeEach(() => {
   enabled = false;
@@ -35,6 +91,12 @@ beforeEach(() => {
   autoRenewPreviewEnabled = false;
   storedAutoRenew = false;
   locale = "cs-CZ";
+  requestStarts = Promise.resolve();
+  connection.mockClear();
+  isCoworkUnlimitedAutoRenewalOpenAfterConnection.mockClear();
+  readPassPurchaseBuyer.mockClear();
+  loadUnlimitedCheckoutContinuation.mockClear();
+  readOwnedPassPurchaseOrderLocale.mockClear();
 });
 
 mock.module(
@@ -46,24 +108,14 @@ mock.module(
 mock.module(
   "@/features/passes/backend/cowork-unlimited-auto-renewal-release-gate.server",
   () => ({
-    isCoworkUnlimitedAutoRenewalOpenAfterConnection: async () =>
-      autoRenewPreviewEnabled,
+    isCoworkUnlimitedAutoRenewalOpenAfterConnection,
   })
 );
 mock.module("@/features/i18n/server/request-locale", () => ({
   runWithRequestLocale: (run: (locale: Locale) => unknown) => run(locale),
 }));
 mock.module("@/features/passes/backend/pass-purchase-buyer", () => ({
-  readPassPurchaseBuyer: () =>
-    Effect.succeed(
-      buyerSignedIn
-        ? {
-            kind: "linked",
-            name: "Fixture Buyer",
-            email: testEmailAddress("unlimited-route-buyer"),
-          }
-        : { kind: "signed-out" }
-    ),
+  readPassPurchaseBuyer,
 }));
 mock.module("@/features/discounts/discount-code-entry.server", () => ({
   getDiscountCodeEntryEnabled: Effect.succeed(false),
@@ -79,29 +131,7 @@ mock.module("@/features/passes/backend/unlimited-pass-purchase", () => ({
           }
         : undefined
     ),
-  loadUnlimitedCheckoutContinuation: (orderId: OrderId) =>
-    Effect.sync(() => {
-      const owned =
-        buyerSignedIn &&
-        (orderId === ownedOrder ||
-          (orderId === submittedOrder && submittedOrderCommitted));
-      if (orderId === submittedOrder && commitAfterContinuationRead)
-        submittedOrderCommitted = true;
-      if (!owned) return undefined;
-      if (orderId === submittedOrder && submittedStatusOnly)
-        return { kind: "status", locale: "en-US" };
-      return {
-        kind: "details",
-        locale: "cs-CZ",
-        selection: { tier: "reserved-desk", startDate: "2026-12-01" },
-        renewsPassId: pendingRenewal ? renewalSource : null,
-        ...(storedAutoRenew && { autoRenew: true }),
-        holderEmail:
-          orderId === submittedOrder && !submittedGift
-            ? undefined
-            : holderEmail,
-      };
-    }),
+  loadUnlimitedCheckoutContinuation,
 }));
 mock.module("@/features/passes/unlimited-checkout-actions", () => ({
   beginUnlimitedCheckout: mock(),
@@ -110,15 +140,7 @@ mock.module("@/features/passes/unlimited-checkout-actions", () => ({
   repriceUnlimitedCheckout: mock(),
 }));
 mock.module("@/features/passes/backend/entry-pack-order", () => ({
-  readOwnedPassPurchaseOrderLocale: (orderId: OrderId, product: string) =>
-    Effect.succeed(
-      buyerSignedIn &&
-        (orderId === ownedOrder ||
-          (orderId === submittedOrder && submittedOrderCommitted)) &&
-        product === "unlimited"
-        ? "en-US"
-        : undefined
-    ),
+  readOwnedPassPurchaseOrderLocale,
 }));
 mock.module("@/features/passes/backend/pass-checkout-handoff", () => ({
   readPassCheckoutHandoffForPage: (token: string) =>
@@ -139,14 +161,24 @@ const { default: UnlimitedPassPage, generateMetadata } = await import("./page");
 test.each([UnlimitedPassPage, generateMetadata])(
   "a closed release keeps an owned Unlimited order reachable in its issued locale (%p)",
   async (render) => {
-    await expect(
+    const request = Promise.withResolvers<void>();
+    requestStarts = request.promise;
+    const pending = rejectionOf(
       render({
         searchParams: Promise.resolve({ order: ownedOrder, step: "pay" }),
       })
-    ).rejects.toHaveProperty(
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(Bun.peek.status(pending)).toBe("pending");
+    expect(connection).toHaveBeenCalledTimes(1);
+    expect(readOwnedPassPurchaseOrderLocale).not.toHaveBeenCalled();
+
+    request.resolve();
+    expect(await pending).toHaveProperty(
       "digest",
       `NEXT_REDIRECT;replace;/en-US/reservation/status/${ownedOrder};307;`
     );
+    expect(readOwnedPassPurchaseOrderLocale).toHaveBeenCalledTimes(1);
   }
 );
 
@@ -174,16 +206,16 @@ test.each([UnlimitedPassPage, generateMetadata])(
 test.each([UnlimitedPassPage, generateMetadata])(
   "a closed release returns one not-found response for all other visitors (%p)",
   async (render) => {
-    for (const order of [
-      undefined,
-      crypto.randomUUID(),
-      "malformed",
-      [ownedOrder, ownedOrder],
-    ]) {
+    for (const order of [undefined, "malformed", [ownedOrder, ownedOrder]]) {
       await expect(
         render({ searchParams: Promise.resolve({ order }) })
       ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
     }
+    expect(connection).not.toHaveBeenCalled();
+    expect(readOwnedPassPurchaseOrderLocale).not.toHaveBeenCalled();
+    await expect(
+      render({ searchParams: Promise.resolve({ order: crypto.randomUUID() }) })
+    ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
   }
 );
 
@@ -568,4 +600,48 @@ test("sign-in continues to the same edited selection and checks predecessor owne
       supersedeOrder: crypto.randomUUID(),
     })
   ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK;404");
+});
+
+test("an open checkout waits for a real request inside Suspense without gating metadata or the shell", async () => {
+  enabled = true;
+  const { promise: requestTime, resolve: startRequest } =
+    Promise.withResolvers<void>();
+  requestStarts = requestTime;
+  const searchParams = Promise.resolve({
+    tier: "reserved-desk",
+    startDate: "2026-12-01",
+    order: ownedOrder,
+  });
+
+  const metadata = await generateMetadata({ searchParams });
+  expect(metadata.robots).toEqual({ index: false, follow: false });
+  expect(connection).not.toHaveBeenCalled();
+
+  const page = await UnlimitedPassPage({ searchParams });
+  expect(page.type).toBe(Suspense);
+  expect(connection).not.toHaveBeenCalled();
+
+  const content = page.props.children;
+  const pending = content.type(content.props);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(Bun.peek.status(pending)).toBe("pending");
+  expect(connection).toHaveBeenCalledTimes(1);
+  expect(readPassPurchaseBuyer).not.toHaveBeenCalled();
+  expect(loadUnlimitedCheckoutContinuation).not.toHaveBeenCalled();
+  expect(
+    isCoworkUnlimitedAutoRenewalOpenAfterConnection
+  ).not.toHaveBeenCalled();
+
+  startRequest();
+  const checkout = await pending;
+  expect(checkout.props.children.props).toMatchObject({
+    locale: "cs-CZ",
+    initialStartDate: "2026-12-01",
+    draft: { kind: "resume", orderId: ownedOrder, holderEmail },
+  });
+  expect(isCoworkUnlimitedAutoRenewalOpenAfterConnection).toHaveBeenCalledTimes(
+    1
+  );
+  expect(readPassPurchaseBuyer).toHaveBeenCalledTimes(1);
+  expect(loadUnlimitedCheckoutContinuation).toHaveBeenCalledTimes(1);
 });
