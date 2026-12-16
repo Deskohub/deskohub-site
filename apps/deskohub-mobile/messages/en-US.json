@@ -752,13 +752,33 @@
   "pass_choose_open_space_description_all_day": "Sit wherever you like, available 24/7. Leave room for others. If a group has booked the table, we may ask you to move to another seat.",
   "pass_choose_reserved_desk_description": "Your own desk for uninterrupted flow.",
   "pass_choose_workstation_description": "A Reserved Desk with two monitors set up for you.",
-  "pass_choose_from_per_day": "from {price} / day",
   "pass_choose_price_period": "/ {days} days",
-  "pass_choose_pack_size": "Pack size, {tier}",
   "pass_choose_entries": "{count} entries",
-  "pass_choose_validity": "Valid for {months} months, until {date}",
   "pass_choose_per_day": "{price} a day",
-  "pass_choose_saving": "{price} less than a single day",
+  "pass_choose_pack_heading": "Pack size",
+  "pass_choose_validity_months": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Valid for {formattedCount} month",
+        "countPlural=other": "Valid for {formattedCount} months"
+      }
+    }
+  ],
+  "pass_choose_entry_open_space_summary": "Free seating 24/7",
+  "pass_choose_entry_open_space_summary_until": "Free seating until {until}",
+  "pass_choose_entry_reserved_desk_summary": "A desk just for you",
+  "pass_choose_entry_workstation": "Workstation",
+  "pass_choose_entry_workstation_summary": "Desk with 2 monitors",
+  "pass_choose_open_space_rules_toggle": "How does seating in Open Space work?",
+  "pass_choose_open_space_rules": "Leave room for others. If a group has booked the table, we may ask you to move to another seat.",
+  "pass_purchase_entry_pack_summary": "{seat} · {entries}",
+  "pass_purchase_valid_until_date": "Valid until {date}",
   "pass_choose_start_date": "Start date",
   "pass_choose_calendar_covered": "covered by this membership",
   "pass_choose_calendar_unavailable": "unavailable as a start date",
@@ -771,7 +791,6 @@
   "pass_choose_monitor_32_qhd": "Dual 32-inch QHD monitors for extra canvas.",
   "pass_choose_monitor_27_4k": "Dual 27-inch 4K monitors for sharper visual work.",
   "pass_choose_monitor_32_4k": "Dual 32-inch 4K monitors for the largest sharp workspace.",
-  "pass_choose_entry_note": "One entry is one day. Book each day in the usual reservation flow, one entry per date, any time before the pack expires.",
   "booking_family_cowork_title": "Cowork desk",
   "booking_family_meeting_room_title": "Meeting Room",
   "booking_family_office_title": "Private office",

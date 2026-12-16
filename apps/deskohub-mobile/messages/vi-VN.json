@@ -746,13 +746,32 @@
   "pass_choose_open_space_description_all_day": "Ngồi bất cứ đâu bạn muốn, sử dụng 24/7. Hãy chừa đủ chỗ cho người khác. Nếu một nhóm đã đặt bàn, chúng tôi có thể đề nghị bạn chuyển sang chỗ khác.",
   "pass_choose_reserved_desk_description": "Bàn riêng của bạn để làm việc liền mạch.",
   "pass_choose_workstation_description": "Bàn riêng với hai màn hình đã được lắp sẵn.",
-  "pass_choose_from_per_day": "từ {price} mỗi ngày",
   "pass_choose_price_period": "/ {days} ngày",
-  "pass_choose_pack_size": "Số lượt, {tier}",
   "pass_choose_entries": "{count} lượt vào",
-  "pass_choose_validity": "Có hiệu lực {months} tháng, đến {date}",
   "pass_choose_per_day": "{price} mỗi ngày",
-  "pass_choose_saving": "Tiết kiệm {price} so với mua lẻ mỗi ngày",
+  "pass_choose_pack_heading": "Số lượt",
+  "pass_choose_validity_months": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=other": "Có hiệu lực {formattedCount} tháng"
+      }
+    }
+  ],
+  "pass_choose_entry_open_space_summary": "Ngồi tự do 24/7",
+  "pass_choose_entry_open_space_summary_until": "Ngồi tự do đến {until}",
+  "pass_choose_entry_reserved_desk_summary": "Bàn chỉ dành cho bạn",
+  "pass_choose_entry_workstation": "Trạm làm việc",
+  "pass_choose_entry_workstation_summary": "Bàn có 2 màn hình",
+  "pass_choose_open_space_rules_toggle": "Ngồi ở Open Space như thế nào?",
+  "pass_choose_open_space_rules": "Hãy chừa đủ chỗ cho người khác. Nếu một nhóm đã đặt bàn, chúng tôi có thể đề nghị bạn chuyển sang chỗ khác.",
+  "pass_purchase_entry_pack_summary": "{seat} · {entries}",
+  "pass_purchase_valid_until_date": "Có hiệu lực đến {date}",
   "pass_choose_start_date": "Ngày bắt đầu",
   "pass_choose_calendar_covered": "trong thời hạn của gói thành viên",
   "pass_choose_calendar_unavailable": "không thể chọn làm ngày bắt đầu",
@@ -765,7 +784,6 @@
   "pass_choose_monitor_32_qhd": "Hai màn hình QHD 32 inch cho không gian hiển thị rộng hơn.",
   "pass_choose_monitor_27_4k": "Hai màn hình 4K 27 inch cho công việc hình ảnh sắc nét hơn.",
   "pass_choose_monitor_32_4k": "Hai màn hình 4K 32 inch cho không gian hiển thị sắc nét lớn nhất.",
-  "pass_choose_entry_note": "Mỗi lượt vào dùng cho một ngày. Bạn đặt từng ngày như bình thường, mỗi ngày một lượt, trước khi gói hết hạn.",
   "booking_family_cowork_title": "Chỗ ngồi coworking",
   "booking_family_meeting_room_title": "Phòng họp",
   "booking_family_office_title": "Văn phòng riêng",

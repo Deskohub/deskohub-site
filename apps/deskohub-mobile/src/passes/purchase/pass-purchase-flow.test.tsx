@@ -1,4 +1,5 @@
 import { expect, mock, test } from "bun:test";
+import assert from "node:assert/strict";
 import { testEmailAddress } from "@deskohub/test-email";
 import {
   BeginCustomerPassPurchase,
@@ -19,10 +20,16 @@ import {
   useEffect,
 } from "react";
 import { PaymentBrowser } from "../../booking/payment-browser.service";
+import {
+  addDays,
+  addMonths,
+  pragueToday,
+} from "../../booking/selection/prague-date";
 import type {
   BookingBarAction,
   BookingBarSummary,
 } from "../../booking/ui/booking-bar";
+import { formatPragueDate } from "../../booking/ui/prague-date-format";
 import { CustomerApi } from "../../customer-api/customer-api.service";
 import { accountAtom } from "../../customer-api/customer-data-runtime";
 import { nativeCustomerApiTransport } from "../../customer-api/platform-transports";
@@ -41,8 +48,10 @@ import {
   fakeWorkspaceOrigin,
 } from "../../customer-api/testing/fake-workspace";
 import type { AppLocale } from "../../i18n/app-locale";
+import { m } from "../../i18n/messages";
 import { clientRoot } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
 
 let locale: AppLocale = "en-US";
 let routeFocused = true;
@@ -80,6 +89,7 @@ mock.module("../../booking/payment-browser", () => ({
   usePaymentBrowserWarmUp: () => undefined,
 }));
 const pendingRate = mock((_width: number | undefined) => undefined);
+const summaries: (BookingBarSummary | undefined)[] = [];
 mock.module("../../booking/ui/booking-bar", () => ({
   BookingBar: ({
     action,
@@ -88,6 +98,7 @@ mock.module("../../booking/ui/booking-bar", () => ({
     action: BookingBarAction;
     summary?: BookingBarSummary;
   }) => {
+    summaries.push(summary);
     if (summary?.price.kind === "loading-rate")
       pendingRate(summary.priceMinWidth);
     return (
@@ -498,11 +509,15 @@ for (const { language, kind } of [
     expect(await settle(registry, passCatalogAtom)).toMatchObject({
       _tag: "Success",
     });
-    const renderCheckout = () =>
+    const renderCheckout = (fontScale = 1) =>
       render(
         <RegistryContext.Provider value={registry}>
           <RouteFocus.Provider value={routeFocused}>
-            <PassPurchaseScreen key={language} kind={kind} />
+            <TestWindowDimensions
+              value={{ width: 360, height: 780, scale: 3, fontScale }}
+            >
+              <PassPurchaseScreen key={language} kind={kind} />
+            </TestWindowDimensions>
           </RouteFocus.Provider>
         </RegistryContext.Provider>
       );
@@ -511,6 +526,34 @@ for (const { language, kind } of [
     expect(container().querySelector("#choice")?.textContent).toBe(
       "reserved-desk/10"
     );
+    if (kind === "entry-pack") {
+      const lastDate = addDays(addMonths(pragueToday(new Date()), 6), -1);
+      expect(summaries.at(-1)).toMatchObject({
+        title: m.pass_purchase_entry_pack_summary(
+          {
+            seat: m.pass_choose_reserved_desk({}, { locale: language }),
+            entries: m.pass_purchase_entry_label(
+              { count: "10" },
+              { locale: language }
+            ),
+          },
+          { locale: language }
+        ),
+        detail: m.pass_purchase_valid_until_date(
+          {
+            date: formatPragueDate(lastDate, language, { dateStyle: "medium" }),
+          },
+          { locale: language }
+        ),
+      });
+      const summary = summaries.at(-1);
+      assert(summary?.detail);
+      await renderCheckout(2);
+      expect(summaries.at(-1)).toBeUndefined();
+      expect(container().textContent).toContain(summary.title);
+      expect(container().textContent).toContain(summary.detail);
+      await renderCheckout();
+    }
     await press("continue");
     await press("gift");
     await press("continue");

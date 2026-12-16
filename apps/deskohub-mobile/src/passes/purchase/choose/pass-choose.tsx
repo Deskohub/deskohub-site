@@ -3,9 +3,7 @@ import type {
   CustomerPassCatalog,
   CustomerPassTier,
   CustomerUnlimitedStartDates,
-  Money,
 } from "@deskohub/workspace-customer-api";
-import Interpolate from "@doist/react-interpolate";
 import { StyleSheet, View } from "react-native";
 import { tierArtwork } from "../../../booking/family/cowork-tier-cards";
 import type { CoworkDayHours } from "../../../booking/selection/cowork-selection";
@@ -17,7 +15,7 @@ import { formatMoney } from "../../../i18n/money-format";
 import { Text } from "../../../ui/text";
 import { color, radius, space } from "../../../ui/tokens";
 import { ChooseCards } from "./choose-cards";
-import { EntryPackChoices, entryPricePerDay } from "./entry-pack-choices";
+import { EntryPackChoices } from "./entry-pack-choices";
 import { availableStarts, UnlimitedChoices } from "./unlimited-choices";
 
 export type PassChooseSelection = {
@@ -78,23 +76,24 @@ export function PassChoose({
   onChange,
   locale,
 }: PassChooseProps) {
+  if (kind === "entry-pack") {
+    return (
+      <EntryPackChoices
+        catalog={catalog}
+        selection={selection}
+        onChange={onChange}
+        locale={locale}
+        {...(openSpaceDayHours && { openSpaceDayHours })}
+      />
+    );
+  }
+
   const label = m.booking_cowork_tier_heading({}, { locale });
-  const entryPack = kind === "entry-pack";
   const tierOptions = tiers.flatMap((tier) => {
     const unlimited = catalog.unlimited.find(
       (offer) => offer.product.tier === tier
     );
-    const perDay = catalog.entryPacks
-      .filter((offer) => offer.product.tier === tier)
-      .map(entryPricePerDay);
-    const price = entryPack
-      ? perDay.reduce<Money | undefined>(
-          (lowest, next) =>
-            lowest === undefined || next.value < lowest.value ? next : lowest,
-          undefined
-        )
-      : unlimited?.price;
-    if (price === undefined) return [];
+    if (unlimited === undefined) return [];
 
     const description = {
       "open-space": openSpacePassDescription(openSpaceDayHours, locale),
@@ -104,11 +103,6 @@ export function PassChoose({
         { locale }
       ),
     }[tier];
-    const amount = (
-      <Text key={tier} variant="dialogTitle" tone="positive" numeric>
-        {formatMoney(price, locale)}
-      </Text>
-    );
     return [
       {
         value: tier,
@@ -121,21 +115,10 @@ export function PassChoose({
           <>
             <View style={styles.pricePanel}>
               <Text variant="hint" tone="muted">
-                {entryPack ? (
-                  <Interpolate
-                    string={m.pass_choose_from_per_day(
-                      { price: "<price/>" },
-                      { locale }
-                    )}
-                    mapping={{ price: amount }}
-                  />
-                ) : (
-                  <>
-                    {amount}
-                    {unlimited &&
-                      ` ${m.pass_choose_price_period({ days: unlimited.validityDays }, { locale })}`}
-                  </>
-                )}
+                <Text variant="dialogTitle" tone="positive" numeric>
+                  {formatMoney(unlimited.price, locale)}
+                </Text>
+                {` ${m.pass_choose_price_period({ days: unlimited.validityDays }, { locale })}`}
               </Text>
             </View>
             <Text
@@ -152,16 +135,6 @@ export function PassChoose({
   });
 
   const selectTier = (tier: CustomerPassTier) => {
-    if (entryPack) {
-      const offers = catalog.entryPacks.filter(
-        (offer) => offer.product.tier === tier
-      );
-      const size =
-        offers.find((offer) => offer.product.size === selection.size)?.product
-          .size ?? offers[0]?.product.size;
-      onChange({ tier, size: size ?? selection.size });
-      return;
-    }
     const startDate = selection.startDate;
     const unavailable =
       dates &&
@@ -186,24 +159,14 @@ export function PassChoose({
         selected={selection.tier}
         onSelect={selectTier}
       />
-      {entryPack ? (
-        <EntryPackChoices
-          tierName={passTierName(selection.tier, locale)}
-          catalog={catalog}
-          selection={selection}
-          onChange={onChange}
-          locale={locale}
-        />
-      ) : (
-        <UnlimitedChoices
-          catalog={catalog}
-          dates={dates}
-          datesFailed={datesFailed}
-          selection={selection}
-          onChange={onChange}
-          locale={locale}
-        />
-      )}
+      <UnlimitedChoices
+        catalog={catalog}
+        dates={dates}
+        datesFailed={datesFailed}
+        selection={selection}
+        onChange={onChange}
+        locale={locale}
+      />
     </>
   );
 }

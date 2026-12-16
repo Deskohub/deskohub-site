@@ -89,6 +89,8 @@ export interface BookingBarSummary {
   readonly title: string;
   /** The grey line under it, such as the add-ons; one line, truncated. */
   readonly detail?: string;
+  /** Keeps the detail's line while the read it comes from resolves. */
+  readonly detailLoading?: boolean;
   readonly price: BookingBarPrice;
   /** Keep the same column while the catalog amount resolves. */
   readonly priceMinWidth?: number;
@@ -252,8 +254,15 @@ export function BookingBar({
   const summaryText = summary !== undefined && (
     <View style={styles.what}>
       <Text style={styles.title}>{summary.title}</Text>
-      {summary.detail !== undefined && summary.detail !== "" && (
-        <Text style={styles.detail}>{summary.detail}</Text>
+      {summary.detailLoading ? (
+        <View style={styles.detailPending}>
+          <Skeleton width={120} height={styles.detail.lineHeight - 4} />
+        </View>
+      ) : (
+        summary.detail !== undefined &&
+        summary.detail !== "" && (
+          <Text style={styles.detail}>{summary.detail}</Text>
+        )
       )}
     </View>
   );
@@ -579,6 +588,10 @@ const styles = StyleSheet.create({
   what: { flex: 1, minWidth: 0 },
   title: { ...typeScale.subhead, color: color.navy },
   detail: { ...typeScale.hint, color: color.ink2 },
+  detailPending: {
+    height: typeScale.hint.lineHeight,
+    justifyContent: "center",
+  },
   price: { alignItems: "flex-end", flexShrink: 0 },
   was: {
     ...typeScale.hint,

@@ -804,6 +804,23 @@ describe("cowork passes through agent transports", () => {
     expect(new URL(result.customer_url).pathname).toBe("/app/reservations");
   });
 
+  test("hands pack selection to the localized picker without starting an order", async () => {
+    const response = await postRpc(
+      "tools/call",
+      {
+        name: "open_pass_action",
+        arguments: { operation: "passes.buyPack", locale: "cs-CZ" },
+      },
+      { authorization: "Bearer pass-grant" }
+    );
+    const result = (await readJsonRpc(response)).result.structuredContent;
+    expect(result.status).toBe("customer_action_required");
+    expect(new URL(result.customer_url).pathname).toBe(
+      "/cs-CZ/passes/entry-pack"
+    );
+    expect(passOperations).toEqual([]);
+  });
+
   test("gates the gift handoff and never sends an invitation on the customer's behalf", async () => {
     const call = (grant: string) =>
       postRpc(

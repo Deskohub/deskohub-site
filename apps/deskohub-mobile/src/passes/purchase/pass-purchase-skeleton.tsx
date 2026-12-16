@@ -5,9 +5,8 @@ import type { AppLocale } from "../../i18n/app-locale";
 import { m } from "../../i18n/messages";
 import { radioCardStyle } from "../../ui/radio-card";
 import { Skeleton, SkeletonGroup } from "../../ui/skeleton";
-import { color, radius, space, typeScale } from "../../ui/tokens";
+import { color, radius, space, touchTarget, typeScale } from "../../ui/tokens";
 import { contentColumnWidth, useViewport, wideGutter } from "../../ui/viewport";
-import { passTierTitle } from "./pass-purchase-review";
 import type {
   PassPurchaseSelection,
   PurchaseKind,
@@ -24,6 +23,11 @@ export function PassPurchaseSkeleton({
 }) {
   const label = m.pass_purchase_loading({}, { locale });
   const { availableWidth, fontScale, isWide } = useViewport();
+  if (kind === "entry-pack") {
+    return (
+      <EntryPackSkeleton label={label} locale={locale} selection={selection} />
+    );
+  }
   const gutter = isWide ? wideGutter : space.gutter;
   const columnWidth = Math.min(
     availableWidth,
@@ -83,89 +87,138 @@ export function PassPurchaseSkeleton({
             />
           ))}
         </View>
-        {kind === "entry-pack" ? (
-          <View style={styles.group}>
-            <BookingSectionHeading
-              title={m.pass_choose_pack_size(
-                { tier: passTierTitle(selection.tier, locale) },
-                { locale }
-              )}
-            />
-            <View style={styles.choices}>
-              {[5, 10].map((size) => (
+        <View style={styles.group}>
+          <BookingSectionHeading
+            title={m.pass_choose_start_date({}, { locale })}
+          />
+          <MonthCalendarSkeleton
+            label={label}
+            locale={locale}
+            date={selection.startDate}
+          />
+          {selection.tier === "open-space" && (
+            <View
+              style={[
+                radioCardStyle({
+                  checked: false,
+                  disabled: false,
+                  pressed: false,
+                }),
+                styles.choiceCard,
+              ]}
+            >
+              <View style={styles.between}>
+                <Skeleton width="58%" height={18} />
+                <Skeleton width={46} height={28} radius={14} />
+              </View>
+            </View>
+          )}
+          {selection.tier === "reserved-desk-workstation" && (
+            <View style={styles.group}>
+              {[0, 1].map((monitor) => (
                 <View
-                  key={size}
+                  key={monitor}
                   style={[
                     radioCardStyle({
-                      checked: size === selection.size,
+                      checked: false,
                       disabled: false,
                       pressed: false,
                     }),
-                    styles.pack,
+                    styles.choiceCard,
                   ]}
                 >
-                  <View style={styles.between}>
-                    <Skeleton width="42%" height={18} />
-                    <Skeleton width={20} height={20} radius={10} />
-                  </View>
-                  <Skeleton width="38%" height={20} />
-                  <Skeleton width="58%" height={13} />
-                  <Skeleton width="44%" height={16} />
-                  <Skeleton width="52%" height={22} radius={11} />
+                  <Skeleton width="48%" height={18} />
+                  <Skeleton width="70%" height={13} />
                 </View>
               ))}
             </View>
-          </View>
-        ) : (
-          <View style={styles.group}>
-            <BookingSectionHeading
-              title={m.pass_choose_start_date({}, { locale })}
-            />
-            <MonthCalendarSkeleton
-              label={label}
-              locale={locale}
-              date={selection.startDate}
-            />
-            {selection.tier === "open-space" && (
-              <View
-                style={[
-                  radioCardStyle({
-                    checked: false,
-                    disabled: false,
-                    pressed: false,
-                  }),
-                  styles.choiceCard,
-                ]}
-              >
-                <View style={styles.between}>
-                  <Skeleton width="58%" height={18} />
-                  <Skeleton width={46} height={28} radius={14} />
-                </View>
-              </View>
-            )}
-            {selection.tier === "reserved-desk-workstation" && (
-              <View style={styles.group}>
-                {[0, 1].map((monitor) => (
-                  <View
-                    key={monitor}
-                    style={[
-                      radioCardStyle({
-                        checked: false,
-                        disabled: false,
-                        pressed: false,
-                      }),
-                      styles.choiceCard,
-                    ]}
-                  >
-                    <Skeleton width="48%" height={18} />
-                    <Skeleton width="70%" height={13} />
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-        )}
+          )}
+        </View>
       </View>
+    </SkeletonGroup>
+  );
+}
+
+/**
+ * The entry pack's choice while the catalog loads: the two size cards side
+ * by side, the seat cards with their thumbnails, and the Open Space rules.
+ */
+function EntryPackSkeleton({
+  label,
+  locale,
+  selection,
+}: {
+  readonly label: string;
+  readonly locale: AppLocale;
+  readonly selection: PassPurchaseSelection;
+}) {
+  const { availableWidth, fontScale, isWide } = useViewport();
+  const gutter = isWide ? wideGutter : space.gutter;
+  const sizeCardWidth = (availableWidth - 2 * gutter - space.sm) / 2;
+  const row = sizeCardWidth / fontScale >= 140;
+  const line = (variant: "headline" | "bodySmall" | "subhead") =>
+    Math.round(typeScale[variant].lineHeight * fontScale * 0.8);
+  return (
+    <SkeletonGroup label={label}>
+      <BookingSectionHeading
+        first
+        title={m.pass_choose_pack_heading({}, { locale })}
+      />
+      <View style={[styles.choices, row && styles.row]}>
+        {[5, 10].map((size) => (
+          <View
+            key={size}
+            style={[
+              radioCardStyle({
+                checked: size === selection.size,
+                disabled: false,
+                pressed: false,
+              }),
+              styles.sizeCard,
+              row && styles.rowCard,
+            ]}
+          >
+            <View style={styles.between}>
+              <Skeleton width="62%" height={line("headline")} />
+              <Skeleton width={20} height={20} radius={10} />
+            </View>
+            <Skeleton width="70%" height={line("bodySmall")} />
+          </View>
+        ))}
+      </View>
+      <BookingSectionHeading
+        title={m.booking_cowork_tier_heading({}, { locale })}
+      />
+      <View style={styles.choices}>
+        {(
+          ["open-space", "reserved-desk", "reserved-desk-workstation"] as const
+        ).map((tier) => {
+          const checked = tier === selection.tier;
+          return (
+            <View
+              key={tier}
+              style={[
+                radioCardStyle({ checked, disabled: false, pressed: false }),
+                styles.seatCard,
+                { paddingLeft: space.sm - (checked ? 2 : 1) },
+              ]}
+            >
+              <Skeleton width={86} height={70} radius={space.sm} />
+              <View style={styles.seatText}>
+                <Skeleton width="64%" height={line("headline")} />
+                <Skeleton width="56%" height={line("bodySmall")} />
+                <Skeleton width="44%" height={line("subhead")} />
+              </View>
+              <Skeleton width={20} height={20} radius={10} />
+            </View>
+          );
+        })}
+      </View>
+      {selection.tier === "open-space" && (
+        <View style={styles.rules}>
+          <Skeleton width="72%" height={line("bodySmall")} />
+        </View>
+      )}
     </SkeletonGroup>
   );
 }
@@ -265,12 +318,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  pack: {
-    alignItems: "stretch",
-    flexDirection: "column",
-    gap: space.sm,
-    minHeight: 158,
-    overflow: "hidden",
-  },
   choiceCard: { gap: space.sm },
+  row: { flexDirection: "row" },
+  rowCard: { flex: 1, minWidth: 0 },
+  sizeCard: {
+    alignItems: "stretch",
+    borderRadius: radius.group,
+    flexDirection: "column",
+    gap: space.xxs,
+  },
+  seatCard: {
+    alignItems: "center",
+    borderRadius: radius.group,
+    flexDirection: "row",
+    gap: space.md,
+  },
+  seatText: { flex: 1, gap: space.xs },
+  rules: { justifyContent: "center", minHeight: touchTarget },
 });

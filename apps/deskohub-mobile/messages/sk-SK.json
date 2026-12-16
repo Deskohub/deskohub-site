@@ -764,13 +764,35 @@
   "pass_choose_open_space_description_all_day": "Seď, kde chceš, k dispozícii nonstop 24/7. Nechaj ostatným dosť miesta. Keď má stôl rezervovaný skupina, môžeme ťa požiadať, aby si si presadol na iné miesto.",
   "pass_choose_reserved_desk_description": "Tvoj vlastný stôl pre nepretržitý flow.",
   "pass_choose_workstation_description": "Vyhradený stôl s dvoma pripravenými monitormi.",
-  "pass_choose_from_per_day": "od {price} za deň",
   "pass_choose_price_period": "/ {days} dní",
-  "pass_choose_pack_size": "Veľkosť balíka, {tier}",
   "pass_choose_entries": "{count} vstupov",
-  "pass_choose_validity": "Platí {months} mesiace, do {date}",
   "pass_choose_per_day": "{price} za deň",
-  "pass_choose_saving": "O {price} menej ako za jeden deň",
+  "pass_choose_pack_heading": "Veľkosť balíka",
+  "pass_choose_validity_months": [
+    {
+      "declarations": [
+        "input count",
+        "local countPlural = count: plural",
+        "local formattedCount = count: number"
+      ],
+      "selectors": ["countPlural"],
+      "match": {
+        "countPlural=one": "Platí {formattedCount} mesiac",
+        "countPlural=few": "Platí {formattedCount} mesiace",
+        "countPlural=many": "Platí {formattedCount} mesiaca",
+        "countPlural=other": "Platí {formattedCount} mesiacov"
+      }
+    }
+  ],
+  "pass_choose_entry_open_space_summary": "Voľné sedenie 24/7",
+  "pass_choose_entry_open_space_summary_until": "Voľné sedenie do {until}",
+  "pass_choose_entry_reserved_desk_summary": "Stôl len pre teba",
+  "pass_choose_entry_workstation": "Pracovná stanica",
+  "pass_choose_entry_workstation_summary": "Stôl s 2 monitormi",
+  "pass_choose_open_space_rules_toggle": "Ako funguje sedenie v Open Space?",
+  "pass_choose_open_space_rules": "Nechaj ostatným dosť miesta. Keď má stôl rezervovaný skupina, môžeme ťa požiadať, aby si si presadol na iné miesto.",
+  "pass_purchase_entry_pack_summary": "{seat} · {entries}",
+  "pass_purchase_valid_until_date": "Platí do {date}",
   "pass_choose_start_date": "Dátum začiatku",
   "pass_choose_calendar_covered": "deň v rámci členstva",
   "pass_choose_calendar_unavailable": "nedá sa zvoliť ako dátum začiatku",
@@ -783,7 +805,6 @@
   "pass_choose_monitor_32_qhd": "Dva 32-palcové QHD monitory na širšiu pracovnú plochu.",
   "pass_choose_monitor_27_4k": "Dva 27-palcové 4K monitory na ostrejšiu vizuálnu prácu.",
   "pass_choose_monitor_32_4k": "Dva 32-palcové 4K monitory na najväčšiu ostrú pracovnú plochu.",
-  "pass_choose_entry_note": "Jeden vstup platí na jeden deň. Každý deň si rezervuj ako zvyčajne, jeden vstup na dátum, kedykoľvek pred vypršaním balíka.",
   "booking_family_cowork_title": "Miesto v coworkingu",
   "booking_family_meeting_room_title": "Zasadacia miestnosť",
   "booking_family_office_title": "Súkromná kancelária",
