@@ -155,6 +155,10 @@ jobs:
 
       - name: Smoke test the Workspace API proof image under Node 24
         timeout-minutes: 5
+        # These builds pull only public images. A failed Docker Hub login
+        # on the runner would otherwise block even the Dockerfile frontend.
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/workspace-api-smoke-docker
         run: bash apps/deskohub-workspace-api/test-image.sh
 
   # A shard task's cache key covers its own inputs, its dependencies' and the
