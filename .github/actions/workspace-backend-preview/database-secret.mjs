@@ -30,9 +30,8 @@ import {
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./database-version.mjs";
-import { accessTokenPattern, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
+import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
 import { readResource } from "./provider-read.mjs";
 
 const region = "europe-west1";
@@ -118,25 +117,6 @@ const checkLiveSecret = (secret, recorded, labels) => {
   }
 };
 
-const validInputs = ({ desired, accessToken, request, now }) => {
-  const canonical = canonicalDesired(desired);
-  if (
-    !canonical ||
-    canonical.resources.project !== project ||
-    canonical.resources.region !== region ||
-    canonical.resources.state.bucket !== previewEnvironmentState.bucket ||
-    canonical.resources.state.stack !== previewEnvironmentState.stack ||
-    canonical.resources.state.stage !== canonical.environment_id ||
-    typeof accessToken !== "string" ||
-    !accessTokenPattern.test(accessToken) ||
-    typeof request !== "function" ||
-    typeof now !== "function"
-  ) {
-    return undefined;
-  }
-  return canonical;
-};
-
 const readSecret = async ({ desired, accessToken, request, now }) => {
   const { state } = desired.resources;
   const secretId = previewEnvironmentSecretId(desired.environment_id, "database");
@@ -182,10 +162,9 @@ const readSecret = async ({ desired, accessToken, request, now }) => {
  */
 export const readPreviewDatabaseSecret = async (options) => {
   try {
-    const { desired, accessToken, request, now = Date.now } = options ?? {};
-    const canonical = validInputs({ desired, accessToken, request, now });
-    if (!canonical) return undefined;
-    return await readSecret({ desired: canonical, accessToken, request, now });
+    const reader = previewStageReader(options);
+    if (!reader) return undefined;
+    return await readSecret(reader);
   } catch {
     return undefined;
   }

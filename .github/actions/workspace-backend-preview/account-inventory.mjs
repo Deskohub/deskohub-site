@@ -25,12 +25,10 @@ import {
   previewEnvironmentState,
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, fail, hasExactKeys, isObject, isString } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { fail, hasExactKeys, isObject, isString } from "./inventory-evidence.mjs";
+import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
 import { readResource } from "./provider-read.mjs";
 
-const region = "europe-west1";
 const iamApi = "https://iam.googleapis.com/v1";
 const resourceType = "GCP.IAM.ServiceAccount";
 const roles = Object.freeze(Object.keys(previewAccountLogicalIds));
@@ -122,26 +120,6 @@ const readAccount = async ({ role, desired, accessToken, request }) => {
   return { key, generation, uniqueId };
 };
 
-const validInputs = ({ desired, accessToken, request, now }) => {
-  const canonical = canonicalDesired(desired);
-  if (
-    !canonical ||
-    canonical.resources.project !== project ||
-    canonical.resources.region !== region ||
-    canonical.resources.state.bucket !== previewEnvironmentState.bucket ||
-    canonical.resources.state.stack !== previewEnvironmentState.stack ||
-    canonical.resources.state.stage !== canonical.environment_id ||
-    Object.keys(canonical.resources.service_accounts).sort().join() !== [...roles].sort().join() ||
-    typeof accessToken !== "string" ||
-    !accessTokenPattern.test(accessToken) ||
-    typeof request !== "function" ||
-    typeof now !== "function"
-  ) {
-    return undefined;
-  }
-  return canonical;
-};
-
 const readIdentities = async ({ desired, accessToken, request, now }) => {
   const { state } = desired.resources;
   await checkLease({ request, accessToken, state, now });
@@ -184,10 +162,11 @@ const readIdentities = async ({ desired, accessToken, request, now }) => {
  */
 export const readPreviewAccountIdentities = async (options) => {
   try {
-    const { desired, accessToken, request, now = Date.now } = options ?? {};
-    const canonical = validInputs({ desired, accessToken, request, now });
-    if (!canonical) return undefined;
-    return await readIdentities({ desired: canonical, accessToken, request, now });
+    const reader = previewStageReader(options);
+    if (!reader) return undefined;
+    const accounts = reader.desired.resources.service_accounts;
+    if (Object.keys(accounts).sort().join() !== [...roles].sort().join()) return undefined;
+    return await readIdentities(reader);
   } catch {
     return undefined;
   }

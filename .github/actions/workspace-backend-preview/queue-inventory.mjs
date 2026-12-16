@@ -42,14 +42,12 @@ import {
   previewQueueLogicalIds,
   previewQueueEnqueuers,
   previewQueueRetryConfigs,
-  previewEnvironmentState,
+  previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
 import { readResource } from "./provider-read.mjs";
 
-const project = "deskohub-workspace-sandbox";
 const region = "europe-west1";
 const tasksApi = "https://cloudtasks.googleapis.com/v2";
 const iamApi = "https://iam.googleapis.com/v1";
@@ -326,16 +324,8 @@ const reasonOf = (error, fallback) => (error instanceof Unknown ? error.reason :
 const observeQueues = async ({ desired, accessToken, request, now, mode }) => {
   const all = (reason) =>
     Object.fromEntries(previewQueueTopics.map((topic) => [topic, unknown(reason)]));
-  const canonical = canonicalDesired(desired);
-  if (
-    !canonical ||
-    canonical.resources.project !== project ||
-    canonical.resources.region !== region ||
-    canonical.resources.state.bucket !== previewEnvironmentState.bucket ||
-    canonical.resources.state.stack !== previewEnvironmentState.stack ||
-    canonical.resources.state.stage !== canonical.environment_id ||
-    Object.keys(canonical.resources.queues).join() !== previewQueueTopics.join()
-  ) {
+  const canonical = canonicalPreviewStage(desired);
+  if (!canonical || Object.keys(canonical.resources.queues).join() !== previewQueueTopics.join()) {
     return all("desired-invalid");
   }
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
