@@ -15,6 +15,7 @@ import {
   absent,
   accessTokenPattern,
   hasStringFields,
+  imageTagPattern,
   present,
   Unknown,
   unknown,
@@ -27,7 +28,6 @@ const versionPrefix = `${previewImagePackage}/versions/`;
 
 // A Docker tag never needs URL encoding, so an encoded or otherwise unusual
 // tag ID is refused rather than decoded.
-const tagPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 // Docker versions are manifest digests: `sha256:<hex>`. The installed API
 // schema allows the colon in a name, but tolerate its percent-encoded form.
 const versionPattern = /^sha256(?::|%3[Aa])([0-9a-f]{64})$/;
@@ -37,7 +37,7 @@ const readTag = (item) => {
   if (!hasStringFields(item, ["name", "version"])) throw new Unknown("tag-malformed");
   const { name, version } = item;
   const tag = name.startsWith(tagPrefix) ? name.slice(tagPrefix.length) : undefined;
-  if (tag === undefined || !tagPattern.test(tag)) throw new Unknown("tag-malformed");
+  if (tag === undefined || !imageTagPattern.test(tag)) throw new Unknown("tag-malformed");
   const match = version.startsWith(versionPrefix)
     ? versionPattern.exec(version.slice(versionPrefix.length))
     : null;
@@ -48,8 +48,9 @@ const readTag = (item) => {
 /**
  * Observes the tags of one PR's images across all of its heads. Resolves to
  * Evidence and never throws:
- * - `present` with `{ tags: [{ tag, digest }] }`, sorted by tag, when the
- *   complete listing holds at least one tag starting `<environment ID>-`;
+ * - `present` with `{ tags: [{ tag, digest }], sharedDigest }`, sorted by tag, when the
+ *   complete listing holds at least one tag starting `<environment ID>-`.
+ *   sharedDigest means a tag outside that prefix points at one of the same digests;
  * - `absent` when the complete listing holds none;
  * - `unknown` with a fixed reason otherwise.
  * Has no default transport: the caller passes `request`.
@@ -67,15 +68,17 @@ export const observeImageTags = async (input) => {
     const prefix = `${environmentId}-`;
     const seen = new Set();
     const owned = [];
+    const otherDigests = new Set();
     for await (const item of sandboxMetadata({ collection: "tags", accessToken, request })) {
       const tag = readTag(item);
       if (seen.has(tag.tag)) return unknown("tag-duplicate");
       seen.add(tag.tag);
       if (tag.tag.startsWith(prefix)) owned.push(tag);
+      else otherDigests.add(tag.digest);
     }
     if (owned.length === 0) return absent();
     owned.sort((a, b) => (a.tag < b.tag ? -1 : 1));
-    return present({ tags: owned });
+    return present({ tags: owned, sharedDigest: owned.some(({ digest }) => otherDigests.has(digest)) });
   } catch (error) {
     return unknown(error instanceof Unknown ? error.reason : "tags-unreadable");
   }

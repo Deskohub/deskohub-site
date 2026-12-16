@@ -9,6 +9,7 @@ import { observeClosedDeployments } from "./closed-vercel.mjs";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
 import { observeIdentityResidue } from "./identity-residue.mjs";
 import { observeApprovedPreviewBranch } from "./discover-neon.mjs";
+import { observeRunImageReferences } from "./run-image-references.mjs";
 import { observeImageTags } from "./image-tags.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
@@ -60,6 +61,22 @@ export const verifiedDrainSample = (sample) => previewQueueTopics.every((topic) 
   return entry?.state === "absent" || (entry?.state === "present" &&
     typeof entry.value?.pending === "boolean" && ["absent", "present"].includes(entry.value.enqueuers));
 });
+
+// A digest can remain in another branch's template or in a revision
+// receiving no traffic. Inspect all regional services and revisions, but
+// only report references to the digests and tags sampled for this PR.
+const observeTaggedImages = async (scope) => {
+  const before = await observeImageTags(scope);
+  if (before.state !== "present") return { imageTags: before.state };
+  const references = await observeRunImageReferences({ ...scope, tags: before.value.tags });
+  const after = await observeImageTags(scope);
+  if (!isDeepStrictEqual(before, after)) return { imageTags: "unknown" };
+  return {
+    imageTags: "present",
+    sharedImageDigests: before.value.sharedDigest ? "present" : "absent",
+    cloudRunImageReferences: references,
+  };
+};
 
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
@@ -132,11 +149,11 @@ const inspect = async ({
   // Never infer queue removal from the lack of pending tasks.
   const scope = { ...sandbox, desired };
   const stageBefore = await observePreviewStage(scope);
-  const [run, identity, projectGrants, tags, deployments] = await Promise.all([
+  const [run, identity, projectGrants, images, deployments] = await Promise.all([
     observeCloudRunResidue(scope),
     observeIdentityResidue(scope),
     observeProjectGrants(scope),
-    observeImageTags(scope),
+    observeTaggedImages(scope),
     observeClosedDeployments({ desired, approval, credentials: vercelCredentials, request }),
   ]);
   const stageAfter = await observePreviewStage(scope);
@@ -160,7 +177,7 @@ const inspect = async ({
     ...identity,
     projectGrants,
     // Keep tag names and digests inside the reader boundary.
-    imageTags: tags.state,
+    ...images,
     deployments,
   };
   if (!["present", "absent"].includes(deployments)) return { ...unknown("deployments-unverified"), residue };

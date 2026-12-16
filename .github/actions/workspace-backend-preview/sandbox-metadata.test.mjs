@@ -15,6 +15,7 @@ const list = async (request, overrides = {}) => {
 test("only fixed sandbox collections and metadata fields can be requested", async () => {
   let calls = 0;
   for (const change of [
+    { images: true }, { collection: "tags", images: true }, { collection: "services", images: "false" },
     { collection: "versions" }, { collection: "__proto__" }, { collection: ["accounts"] },
     { collection: "secrets(name),payload(data)" }, { accessToken: "bad token" }, { request: undefined },
   ]) await assert.rejects(list(() => { calls++; }, change));

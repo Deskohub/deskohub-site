@@ -24,18 +24,10 @@
 import {
   previewEnvironmentLabels,
   previewSandboxProject,
-  previewSandboxProjectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { sandboxMetadata } from "./sandbox-metadata.mjs";
-
-const region = "europe-west1";
-// Cloud Run resource IDs: lowercase DNS labels of at most 63 characters.
-const resourceId = "[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?";
-const scope = `projects/(?:${previewSandboxProject}|${previewSandboxProjectNumber})/locations/${region}`;
-const servicePattern = new RegExp(`^${scope}/services/(${resourceId})$`);
-const revisionPattern = new RegExp(`^${scope}/services/(${resourceId})/revisions/(${resourceId})$`);
+import { regionalRunResources, sandboxRunRegion } from "./cloud-run-resources.mjs";
 
 /** Labels are absent or a map of strings; anything else is malformed. */
 const validLabels = (labels) =>
@@ -63,29 +55,11 @@ const classify = (ids, labels, desired) => {
   return named || claims ? "conflicting" : "unrelated";
 };
 
-/** The item's IDs, or undefined when it is not a resource of the region. */
-const idsOf = {
-  services: (name) => {
-    const match = typeof name === "string" ? servicePattern.exec(name) : null;
-    return match ? [match[1]] : undefined;
-  },
-  revisions: (name) => {
-    const match = typeof name === "string" ? revisionPattern.exec(name) : null;
-    return match ? [match[1], match[2]] : undefined;
-  },
-};
-
 const observeCollection = async ({ collection, desired, accessToken, request }) => {
   try {
-    const seen = new Set();
     let state = "absent";
-    for await (const item of sandboxMetadata({ request, accessToken, collection })) {
-      if (!isObject(item)) return "unknown";
-      const ids = idsOf[collection](item.name);
-      // A project number and ID spell the same resource: compare by IDs.
-      const key = ids?.join("/");
-      if (!ids || seen.has(key) || !validLabels(item.labels)) return "unknown";
-      seen.add(key);
+    for await (const { item, ids } of regionalRunResources({ request, accessToken, collection })) {
+      if (!validLabels(item.labels)) return "unknown";
       const relation = classify(ids, item.labels, desired);
       if (relation === "conflicting") return "unknown";
       if (relation === "owned") state = "present";
@@ -111,7 +85,7 @@ export const observeCloudRunResidue = async ({ desired, accessToken, request }) 
   if (
     !canonical ||
     canonical.resources.project !== previewSandboxProject ||
-    canonical.resources.region !== region ||
+    canonical.resources.region !== sandboxRunRegion ||
     typeof accessToken !== "string" ||
     !accessTokenPattern.test(accessToken) ||
     typeof request !== "function"

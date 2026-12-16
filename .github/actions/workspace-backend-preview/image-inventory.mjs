@@ -18,7 +18,7 @@
 // an origin or a credential, so none is ever returned. `absent` needs the
 // registry's definitive `MANIFEST_UNKNOWN` answer for the tag.
 import { createHash } from "node:crypto";
-import { parseJson, readBounded, accessTokenPattern, digestPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
+import { parseJson, readBounded, accessTokenPattern, digestPattern, imageTagPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentImageRepository,
@@ -49,8 +49,6 @@ const maxConfigBytes = 4 * 1024 * 1024;
 const maxErrorBytes = 64 * 1024;
 const requestTimeoutMs = 30_000;
 
-const tagPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-
 const ownershipKeys = [
   previewEnvironmentLabels.environment,
   previewEnvironmentLabels.repository,
@@ -68,7 +66,7 @@ const readDesired = (desired) => {
     !canonical ||
     canonical.resources.image_repository !== previewEnvironmentImageRepository ||
     previewEnvironmentImageRepository !== `${registryHost}/${repositoryPath}` ||
-    !tagPattern.test(canonical.version.image_tag)
+    !imageTagPattern.test(canonical.version.image_tag)
   ) {
     return undefined;
   }

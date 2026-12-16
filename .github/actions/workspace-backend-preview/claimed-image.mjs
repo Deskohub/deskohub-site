@@ -22,7 +22,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { previewEnvironmentImageRepository } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern } from "./inventory-evidence.mjs";
+import { accessTokenPattern, imageTagPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
 /** The only registry host and repository this adapter writes. */
@@ -34,8 +34,6 @@ const maxOutputBytes = 4 * 1024;
 const loginTimeoutMs = 60_000;
 const pushTimeoutMs = 4 * 60_000;
 
-const tagPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
-
 /** The exact `<repository>:<tag>` destination, or undefined. */
 const destinationFor = (desired) => {
   const canonical = canonicalDesired(desired);
@@ -44,7 +42,7 @@ const destinationFor = (desired) => {
     previewEnvironmentImageRepository !== repository ||
     canonical.resources.image_repository !== repository ||
     typeof canonical.version.image_tag !== "string" ||
-    !tagPattern.test(canonical.version.image_tag)
+    !imageTagPattern.test(canonical.version.image_tag)
   ) {
     return undefined;
   }

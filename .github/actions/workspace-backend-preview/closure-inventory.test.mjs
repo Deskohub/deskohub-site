@@ -1,3 +1,4 @@
+import { previewImagePackage } from "./registry-policy.mjs";
 import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { inspectClosedPreview, inspectPreviewDrain, planQueueGrantRemoval } from "./closure-controller.mjs";
@@ -99,6 +100,10 @@ const fixture = () => {
     }
     if (url.searchParams.has("fields") && ["artifactregistry.googleapis.com", "run.googleapis.com", "iam.googleapis.com", "secretmanager.googleapis.com"].includes(url.hostname)) {
       const collection = url.searchParams.get("fields").split("(")[0];
+      if (url.searchParams.get("fields").includes("containers(image)")) {
+        world.duringImageScan?.(collection);
+        return Response.json({ [collection]: metadata.images?.[collection] ?? [] });
+      }
       world.duringScan?.(collection);
       return Response.json({ [collection]: metadata[collection] });
     }
@@ -346,6 +351,9 @@ test("old tags and project grants block only the matching closed preview", async
   assert.equal(a.residue.imageTags, "absent");
   assert.equal(b.residue.projectGrants, "absent");
   assert.equal(b.residue.imageTags, "present");
+  assert.equal(b.residue.sharedImageDigests, "absent");
+  assert.equal(b.residue.cloudRunImageReferences, "absent");
+  assert.ok(!Object.hasOwn(a.residue, "cloudRunImageReferences"));
   metadata.policy.bindings.length = 0;
   assert.equal((await observe(first)).state, "observed");
   assert.equal((await observe(second)).reason, "sandbox-resources-remain");
@@ -395,6 +403,83 @@ const closedSite = () => {
   };
   return { ...suite, pr, site };
 };
+
+const taggedSite = () => {
+  const suite = closedSite();
+  const tag = suite.pr.desired.version.image_tag;
+  const digest = "sha256:" + "d".repeat(64);
+  const item = { name: previewImagePackage + "/tags/" + tag, version: previewImagePackage + "/versions/" + digest };
+  suite.metadata.tags.push(item);
+  return { ...suite, item, digest, tag };
+};
+
+test("a sibling revision and a separate alias can reference the closed PR's image independently", async () => {
+  const { pr, metadata, item, digest, tag, observe } = taggedSite();
+  const { services, project, region, image_repository } = desiredFor(170).resources;
+  const name = `projects/${project}/locations/${region}/services/${services.api}/revisions/${services.api}-old`;
+  metadata.images = { revisions: [{ name, containers: [{ image: image_repository + "@" + digest }] }] };
+  for (const shared of [false, true]) {
+    if (shared) metadata.tags.push({ ...item, name: previewImagePackage + "/tags/another-owner" });
+    for (const referenced of [true, false]) {
+      metadata.images.revisions[0].containers[0].image = image_repository + "@" +
+        (referenced ? digest : "sha256:" + "b".repeat(64));
+      const result = await observe(pr);
+      assert.equal(result.reason, "sandbox-resources-remain");
+      assert.equal(result.residue.sharedImageDigests, shared ? "present" : "absent");
+      assert.equal(result.residue.cloudRunImageReferences, referenced ? "present" : "absent");
+      for (const value of [name, digest, tag, "another-owner", image_repository]) {
+        assert.ok(!JSON.stringify(result).includes(value));
+      }
+    }
+  }
+});
+
+test("incomplete Cloud Run image evidence blocks closure but preserves stable tag evidence", async () => {
+  const { pr, metadata, observe } = taggedSite();
+  metadata.images = { services: [{ name: "unusable" }] };
+  const result = await observe(pr);
+  assert.equal(result.reason, "sandbox-unverified");
+  assert.equal(result.residue.imageTags, "present");
+  assert.equal(result.residue.cloudRunImageReferences, "unknown");
+});
+
+for (const drift of ["removed", "digest", "shared", "unreadable"]) {
+  test("discard image references on tag drift during the regional scan — " + drift, async () => {
+    const { pr, world, metadata, item, observe } = taggedSite();
+    world.duringImageScan = () => {
+      delete world.duringImageScan;
+      if (drift === "removed") metadata.tags.length = 0;
+      if (drift === "digest") item.version = previewImagePackage + "/versions/sha256:" + "e".repeat(64);
+      if (drift === "shared") metadata.tags.push({ ...item, name: previewImagePackage + "/tags/another-owner" });
+      if (drift === "unreadable") metadata.tags = null;
+    };
+    const result = await observe(pr);
+    assert.equal(result.reason, "sandbox-unverified");
+    assert.equal(result.residue.imageTags, "unknown");
+    assert.ok(!Object.hasOwn(result.residue, "cloudRunImageReferences"));
+    assert.ok(!Object.hasOwn(result.residue, "sharedImageDigests"));
+  });
+}
+
+test("incomplete image references cannot suppress tasks arriving after database retirement", async () => {
+  const { pr, metadata, world, observe } = taggedSite();
+  world.deploy(pr.desired);
+  world.duringImageScan = () => {
+    metadata.images = { services: [{ name: "unusable" }] };
+    world.tasks.set(pr.queue, { tasks: [{}] });
+  };
+  assert.deepEqual(await observe(pr), { state: "alert", reason: "database-retired-with-work" });
+});
+
+test("no regional image reads for absent or unreadable tags", async () => {
+  const { pr, world, metadata, observe } = closedSite();
+  let reads = 0;
+  world.duringImageScan = () => reads++;
+  assert.equal((await observe(pr)).state, "observed");
+  metadata.tags = null;
+  assert.equal((await observe(pr)).state, "unknown");
+  assert.equal(reads, 0);
+});
 
 test("closed preview needs installation credentials but missing credentials never suppress a drain alert", async () => {
   const { calls, observe, pr, world } = closedSite();

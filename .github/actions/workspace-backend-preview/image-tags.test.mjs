@@ -58,6 +58,7 @@ test("reads every page of the fixed tags collection with a strict read-only requ
   assert.deepEqual(await observe(desired, request), {
     state: "present",
     value: {
+      sharedDigest: true,
       tags: [
         { tag: desired.version.image_tag, digest: `sha256:${digest("1")}` },
         { tag: `${id}-${sha("b")}`, digest: `sha256:${digest("2")}` },
@@ -109,8 +110,20 @@ test("sibling PRs observed concurrently through one transport stay independent",
   ]);
   assert.deepEqual(first.value.tags.map(({ tag }) => tag), [`${idOf(12)}-${sha("a")}`]);
   assert.deepEqual(second.value.tags.map(({ tag }) => tag), [`${idOf(123)}-${sha("b")}`]);
+  assert.equal(first.value.sharedDigest, false);
+  assert.equal(second.value.sharedDigest, false);
   assert.deepEqual(third, { state: "absent" });
   assert.equal(served.length, 6);
+});
+
+test("distinguishes a shared digest on a later page from two tags in the same preview", async () => {
+  const own = tagItem(desiredFor().version.image_tag);
+  const old = tagItem(desiredFor(12, sha("b")).version.image_tag);
+  for (const [other, shared] of [[old, false], [tagItem("stable"), true], [tagItem(desiredFor(123).version.image_tag), true]]) {
+    const { request } = listing([{ tags: [own] }, { tags: [other] }]);
+    const evidence = await observe(desiredFor(), request);
+    assert.equal(evidence.value.sharedDigest, shared);
+  }
 });
 
 test("duplicate, malformed or foreign tags make the whole answer unknown", async () => {
