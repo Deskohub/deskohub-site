@@ -123,9 +123,10 @@ const notify = (body: string, signal?: AbortSignal) =>
     })
   );
 
+// Queue messages a backend may still return; the backend publishes them.
+const returnedPublications = { publications: [latePaymentRecovery] };
 const refused = (
-  failure: ConstructorParameters<typeof NexiWebhookRefused>[0]["failure"],
-  publications: readonly (typeof paidFulfillment | typeof latePaymentRecovery)[]
+  failure: ConstructorParameters<typeof NexiWebhookRefused>[0]["failure"]
 ) =>
   Effect.fail(
     new NexiWebhookRefused({
@@ -133,7 +134,7 @@ const refused = (
       eventId,
       orderId,
       analytics: [],
-      publications,
+      ...returnedPublications,
     })
   );
 
@@ -146,7 +147,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/preview-payments/nexi on the Workspace backend", () => {
-  test("publishes the backend's queue messages, analytics, and cache tags", async () => {
+  test("captures the backend's analytics and cache tags without publishing its queue messages", async () => {
     reply = Effect.succeed({
       result: {
         result: { status: "accepted", eventId, orderId },
@@ -168,7 +169,7 @@ describe("POST /api/preview-payments/nexi on the Workspace backend", () => {
     });
     expect(remoteNotifications).toEqual([{ eventId: "synthetic" }]);
     expect(localNotifications).toHaveLength(0);
-    expect(queue.published()).toEqual([paidFulfillment]);
+    expect(queue.published()).toEqual([]);
     expect(revalidateTag.mock.calls).toEqual([
       [workspaceCacheTags.reservationRecords, { expire: 0 }],
     ]);
@@ -184,7 +185,7 @@ describe("POST /api/preview-payments/nexi on the Workspace backend", () => {
   ] as const)(
     "maps a backend %s refusal to HTTP %i",
     async (failure, status) => {
-      reply = refused(failure, [latePaymentRecovery]);
+      reply = refused(failure);
 
       const response = await notify("{}");
 
@@ -193,14 +194,14 @@ describe("POST /api/preview-payments/nexi on the Workspace backend", () => {
         error: "Webhook processing failed",
         code: `nexi_webhook_${failure}`,
       });
-      expect(queue.published()).toEqual([latePaymentRecovery]);
+      expect(queue.published()).toEqual([]);
       expect(revalidateTag).not.toHaveBeenCalled();
       expect(localNotifications).toHaveLength(0);
     }
   );
 
   test("processes an order kind the backend has no handler for locally", async () => {
-    reply = refused("unsupported_order_kind", []);
+    reply = refused("unsupported_order_kind");
 
     const response = await notify('{"eventId":"pass"}');
 
@@ -233,9 +234,8 @@ describe("POST /api/preview-payments/nexi on the Workspace backend", () => {
         result: {
           result: { status: "accepted", eventId, orderId },
           analytics: [],
-          publications: [paidFulfillment],
         },
-        invalidated: [],
+        invalidated: [workspaceCacheTags.reservationRecords],
       };
     });
 
@@ -244,6 +244,8 @@ describe("POST /api/preview-payments/nexi on the Workspace backend", () => {
     controller.abort();
 
     expect((await response).status).toBe(200);
-    expect(queue.published()).toEqual([paidFulfillment]);
+    expect(revalidateTag.mock.calls).toEqual([
+      [workspaceCacheTags.reservationRecords, { expire: 0 }],
+    ]);
   });
 });

@@ -28,6 +28,8 @@ type CheckoutClient = Pick<
 
 const orderId = orderIdSchema.make("72823c14-d2de-4a19-94ec-8b70ad590242");
 const paidOrderId = orderIdSchema.make("1f0c5d0e-3f0b-4c39-9a51-0b8a8a4b7e10");
+// Spread rather than written inline, so the fixtures still compile once the
+// backend stops returning queue messages.
 const noEffects = { analytics: [], publications: [], fulfillments: [] };
 
 const beginEntryPack = mock<CheckoutClient["beginEntryPackCheckout"]>(() =>
@@ -100,15 +102,9 @@ mock.module("@/features/referrals/remembered-referral.service", () => ({
   },
 }));
 
-const queueOutage = new Error("queue unavailable");
-const replayQueue = mock((_publications: readonly unknown[]) =>
-  Effect.succeed(undefined)
-);
-mock.module("@/shared/backend/queue/replay-queue-publications", () => ({
-  replayQueuePublications: replayQueue,
-}));
-const captureAnalytics = mock((_events: readonly unknown[]) =>
-  Effect.succeed(undefined)
+const analyticsOutage = new Error("analytics unavailable");
+const captureAnalytics = mock(
+  (_events: readonly unknown[]): Effect.Effect<void, Error> => Effect.void
 );
 mock.module(
   "@/features/checkout/backend/analytics/captured-payment-analytics.server",
@@ -195,7 +191,7 @@ const refuseEveryStep = (
 };
 
 beforeEach(() => {
-  for (const spy of [replayQueue, captureAnalytics, fulfill, refresh]) {
+  for (const spy of [captureAnalytics, fulfill, refresh]) {
     spy.mockClear();
   }
 });
@@ -233,7 +229,7 @@ test("answers a review account as this deployment's purchase does", async () => 
   });
 });
 
-test("delivers paid passes when the queue replay fails", async () => {
+test("delivers paid passes when analytics capture fails", async () => {
   pay.mockImplementationOnce(() =>
     Effect.succeed({
       result: {
@@ -244,9 +240,9 @@ test("delivers paid passes when the queue replay fails", async () => {
       invalidated: [],
     })
   );
-  replayQueue.mockImplementationOnce(() => Effect.fail(queueOutage));
+  captureAnalytics.mockImplementationOnce(() => Effect.fail(analyticsOutage));
   const outcome = await run(Effect.flip(steps.pay()));
-  expect(outcome).toBe(queueOutage);
+  expect(outcome).toBe(analyticsOutage);
   expect(captureAnalytics).toHaveBeenCalledTimes(1);
   expect(fulfill).toHaveBeenCalledWith([paidOrderId]);
 });

@@ -44,7 +44,6 @@ import { ReferralService } from "@/features/referrals";
 import { ReferralReleaseGateRequest } from "@/features/referrals/referral-release-gate.server";
 import { RememberedReferral } from "@/features/referrals/remembered-referral.service";
 import { WorkspaceDotyposLayer } from "@/shared/backend/config/dotypos.config";
-import { replayQueuePublications } from "@/shared/backend/queue/replay-queue-publications";
 import { VercelQueuePublisher } from "@/shared/backend/queue/vercel-queue-publisher";
 import { currentRequestHeaders } from "@/shared/backend/workspace-request-context";
 import { passesBackend } from "@/shared/rpc/workspace-backend-preview.server";
@@ -63,8 +62,8 @@ import { passCheckoutTerms } from "./pass-payment-terms.server";
  * Pass checkout through `WORKSPACE_PASSES_TRANSPORT`: on this deployment
  * with its own services, or through `PassesCheckout` on the Workspace
  * backend. Each step answers the same result either way. A backend call
- * leaves its cache invalidations, queue messages, payment analytics and paid
- * pass deliveries here, and this deployment replays them.
+ * leaves its cache invalidations, payment analytics and paid pass deliveries
+ * here, and this deployment replays them.
  */
 
 type BeginEntryPackResult = typeof PassCheckoutResults.beginEntryPack.Type;
@@ -204,14 +203,12 @@ const refusedCaller =
 /** Replays what a backend payment step left for this deployment. */
 const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
   readonly analytics: Parameters<typeof capturePaymentAnalytics>[0];
-  readonly publications: Parameters<typeof replayQueuePublications>[0];
   readonly fulfillments: readonly string[];
 }) {
-  // Each runs even when another fails: a queue outage must not hold back a
-  // paid pass's delivery, and the caller still sees the first failure.
+  // Each runs even when the other fails: an analytics outage must not hold
+  // back a paid pass's delivery, and the caller still sees the first failure.
   const outcomes = yield* Effect.all(
     [
-      replayQueuePublications(effects.publications),
       capturePaymentAnalytics(effects.analytics),
       fulfillPassPurchases(
         effects.fulfillments.map((id) => orderIdSchema.make(id))
@@ -219,8 +216,7 @@ const replayPaymentEffects = Effect.fnUntraced(function* (effects: {
     ],
     { concurrency: "unbounded", mode: "result" }
   );
-  const [queued, captured, delivered] = outcomes;
-  if (Result.isFailure(queued)) return yield* Effect.fail(queued.failure);
+  const [captured, delivered] = outcomes;
   if (Result.isFailure(captured)) return yield* Effect.fail(captured.failure);
   if (Result.isFailure(delivered)) return yield* Effect.fail(delivered.failure);
 });

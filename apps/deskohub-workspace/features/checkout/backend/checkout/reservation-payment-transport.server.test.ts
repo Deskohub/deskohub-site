@@ -35,7 +35,6 @@ const paidFulfillment = {
 const updateTag = mock((_tag: string) => {});
 const setCookie = mock(() => {});
 const recordedAnalytics: string[] = [];
-const cleanupPublished: unknown[] = [];
 let queue = makeMemoryQueue();
 let reply: object = {};
 
@@ -70,12 +69,6 @@ mock.module(
   () => ({
     ...preparation,
     checkoutRelease: () => Effect.succeed(release),
-    publishCleanupSchedules: (
-      cleanup: Parameters<typeof preparation.publishCleanupSchedules>[0]
-    ) =>
-      Effect.sync(() => {
-        cleanupPublished.push(cleanup);
-      }),
   })
 );
 const analytics = await import("@/features/checkout/backend/analytics");
@@ -140,10 +133,9 @@ beforeEach(() => {
   updateTag.mockClear();
   setCookie.mockClear();
   recordedAnalytics.length = 0;
-  cleanupPublished.length = 0;
 });
 
-test("publishes the backend's queue messages and applies every invalidated tag", async () => {
+test("applies every invalidated tag and captures the backend's analytics", async () => {
   reply = {
     result: {
       checkout: {
@@ -162,7 +154,6 @@ test("publishes the backend's queue messages and applies every invalidated tag",
         { kind: "completed", attempt, timestamp },
       ],
       forgetReferral: true,
-      publications: [paidFulfillment],
     },
     invalidated: [
       workspaceCacheTags.reservations,
@@ -171,7 +162,6 @@ test("publishes the backend's queue messages and applies every invalidated tag",
   };
   const exit = await submit();
   expect(Exit.isSuccess(exit)).toBe(true);
-  expect(queue.published()).toEqual([paidFulfillment]);
   expect(updateTag.mock.calls.flat()).toEqual([
     workspaceCacheTags.reservations,
     workspaceCacheTags.reservationRecords,
@@ -186,7 +176,6 @@ test("keeps the referral cookie when the backend did not consume it", async () =
       checkout: { status: "in_progress" },
       analytics: [],
       forgetReferral: false,
-      publications: [],
     },
     invalidated: [],
   };
@@ -225,7 +214,6 @@ test.each([
         checkout,
         analytics: [],
         forgetReferral: false,
-        publications: [],
       },
       invalidated: [],
     };
@@ -235,7 +223,9 @@ test.each([
   }
 );
 
-test("fails the submission when a queue message cannot be published", async () => {
+// The backend publishes its own queue messages; one it still returns is not
+// published again here.
+test("leaves queue messages a backend still returns unpublished", async () => {
   reply = {
     result: {
       checkout: { status: "in_progress" },
@@ -245,24 +235,15 @@ test("fails the submission when a queue message cannot be published", async () =
     },
     invalidated: [],
   };
-  const { unavailableQueue } = await import(
-    "@/shared/backend/queue/memory-queue.test-utils"
-  );
-  queue = { ...makeMemoryQueue(), layer: unavailableQueue() };
-  expect(Exit.isFailure(await submit())).toBe(true);
+  expect(Exit.isSuccess(await submit())).toBe(true);
+  expect(queue.published()).toEqual([]);
 });
 
-test("publishes a resumed payment's Fio poll wake", async () => {
-  const wake = {
-    topic: "workspace-fio-account-poll" as const,
-    message: { accountKey: "synthetic-account", deliveryId: "delivery-1" },
-    options: { idempotencyKey: "delivery-1" },
-  };
+test("applies a resumed payment's tags and analytics", async () => {
   reply = {
     result: {
       checkout: { status: "qr_pending" },
       analytics: [{ kind: "started", attempt, timestamp }],
-      publications: [wake],
     },
     invalidated: [workspaceCacheTags.reservationRecords],
   };
@@ -275,19 +256,19 @@ test("publishes a resumed payment's Fio poll wake", async () => {
     )
   );
   expect(result).toEqual({ status: "qr_pending" });
-  expect(queue.published()).toEqual([wake]);
   expect(updateTag.mock.calls.flat()).toEqual([
     workspaceCacheTags.reservationRecords,
   ]);
   expect(recordedAnalytics).toEqual(["started"]);
 });
 
-test("a remote payment retry applies its tags and schedules hold cleanup", async () => {
-  const cleanup = [{ orderId, reservationHoldExpiresAt: timestamp }];
+// The backend schedules the retried hold's cleanup itself; a schedule it
+// still returns is not published again here.
+test("a remote payment retry applies its tags without scheduling hold cleanup", async () => {
   reply = {
     result: {
       retry: { state: "ready", payUrl: "/cs-CZ/checkout/pay" },
-      cleanup,
+      cleanup: [{ orderId, reservationHoldExpiresAt: timestamp }],
     },
     invalidated: [workspaceCacheTags.reservations],
   };
@@ -301,5 +282,5 @@ test("a remote payment retry applies its tags and schedules hold cleanup", async
   expect(updateTag.mock.calls.flat()).toEqual([
     workspaceCacheTags.reservations,
   ]);
-  expect(cleanupPublished).toEqual([cleanup]);
+  expect(queue.published()).toEqual([]);
 });
