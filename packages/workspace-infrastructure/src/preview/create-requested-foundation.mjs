@@ -1,13 +1,14 @@
 // Explicit, protected-main operation only. No default provider, deployment
-// entry point, secret payload, service creation or automatic retry.
+// entry point, service creation or automatic retry. Only the explicit
+// database operation can ask Neon for a connection after a fresh create.
 import * as Redacted from "effect/Redacted";
 import { refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { inspectPreviewSandbox } from "../../../../.github/actions/workspace-backend-preview/sandbox-setup.mjs";
 import { createPreviewFoundation } from "./preview-foundation-creation.ts";
-import { registerPreviewProvision } from "./preview-provision.ts";
+import { registerInitialPreviewServices, registerPreviewProvision } from "./preview-provision.ts";
 import { requestedPreview } from "./requested-preview.mjs";
 
-async function create(input) {
+async function create(input, initializeDatabase) {
   const current = await requestedPreview(input);
   if (current.state !== "requested") return current;
   const { requested, controller, scope, stillRequested } = current;
@@ -32,11 +33,25 @@ async function create(input) {
       await checkpoint.beforeWrite(logicalId) && stillRequested(),
   });
   if (!receipt || !await ready()) return refuse("foundation-unconfirmed");
-  const confirmed = await checkpoint.confirm(receipt);
+  const target = { pr_number: requested.pr_number, head_sha: requested.head_sha };
+  if (!initializeDatabase) {
+    const confirmed = await checkpoint.confirm(receipt);
+    if (!stillRequested()) return refuse("request-stale-after-create");
+    if (!confirmed) return refuse("foundation-unconfirmed");
+    return { state: "foundation-created", ...target };
+  }
   if (!stillRequested()) return refuse("request-stale-after-create");
-  if (!confirmed) return refuse("foundation-unconfirmed");
-  return { state: "foundation-created", pr_number: requested.pr_number, head_sha: requested.head_sha };
+  const pin = await checkpoint.prepareDatabase(receipt);
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  if (pin.state !== "pinned") return pin;
+  const services = await registerInitialPreviewServices(prepared, pin.database);
+  if (!services || !await pin.recheck()) return refuse("database-unconfirmed");
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  return { state: "database-initialized", ...target };
 }
 
 export const createRequestedFoundation = (input) =>
-  create(input).catch(() => refuse("foundation-unconfirmed"));
+  create(input, false).catch(() => refuse("foundation-unconfirmed"));
+
+export const createRequestedFoundationAndDatabase = (input) =>
+  create(input, true).catch(() => refuse("database-unconfirmed"));

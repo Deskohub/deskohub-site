@@ -5,12 +5,14 @@ import { setImmediate } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import {
   previewAccountLogicalIds, previewDatabaseSecretLogicalIds,
-  previewFoundationLogicalIds, previewQueueLogicalIds,
+  previewEnvironmentSecretId, previewFoundationLogicalIds, previewQueueLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readBuildRecord } from "./build-record.mjs";
-import { readPreviewFoundation } from "./foundation-inventory.mjs";
+import { withPreviewDatabaseConnection } from "./discover-neon.mjs";
+import { writeInitialDatabaseVersion } from "./initial-database-version.mjs";
+import { readPinnedPreviewFoundation, readPreviewFoundation } from "./foundation-inventory.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
-import { hasExactKeys, isObject } from "./inventory-evidence.mjs";
+import { hasExactKeys, isObject, refuse } from "./inventory-evidence.mjs";
 import { observeManagedRegistry } from "./managed-registry.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { inspectPreviewSandbox } from "./sandbox-setup.mjs";
@@ -71,6 +73,25 @@ export function foundationCheckpoint(input, expected, intact) {
     });
     return waiting;
   };
+  // Finishing with an empty secret and initializing it are mutually
+  // exclusive. Never reconstruct this capability from a serialized pin.
+  const finish = async (result) => {
+    if (closed) return;
+    closed = true;
+    try {
+      if (remaining.size !== 0 || inFlight !== 0) return;
+      const receipt = structuredClone(result);
+      if (!isObject(receipt) || !hasExactKeys(receipt, ["generations", "identities", "access", "invoker"])) return;
+      const reader = { ...input.sandbox, receipt: receipt.generations };
+      const unchanged = async () => await current() && isDeepStrictEqual(result, receipt);
+      const foundation = await readPreviewFoundation(reader);
+      if (!matches(input.sandbox.desired, receipt, foundation) || !await unchanged()) return;
+      if (!isDeepStrictEqual(foundation, await readPreviewFoundation(reader)) || !await unchanged()) return;
+      return { reader, foundation, unchanged };
+    } catch {
+      return;
+    }
+  };
   return Object.freeze({
     state: "prepared",
     async beforeWrite(logicalId) {
@@ -91,19 +112,55 @@ export function foundationCheckpoint(input, expected, intact) {
       return !closed;
     },
     async confirm(result) {
-      if (closed) return false;
-      closed = true;
-      try {
-        if (remaining.size !== 0 || inFlight !== 0) return false;
-        const receipt = structuredClone(result);
-        if (!isObject(receipt) || !hasExactKeys(receipt, ["generations", "identities", "access", "invoker"])) return false;
-        const inspect = () => readPreviewFoundation({ ...input.sandbox, receipt: receipt.generations });
-        const before = await inspect();
-        if (!matches(input.sandbox.desired, receipt, before) || !await current()) return false;
-        return isDeepStrictEqual(before, await inspect()) && await current() && isDeepStrictEqual(result, receipt);
-      } catch {
-        return false;
-      }
+      return !!await finish(result);
+    },
+    async prepareDatabase(result) {
+      const completed = await finish(result);
+      if (!completed) return refuse("foundation-unconfirmed");
+      return pinDatabase(input.context, expected.writerEndpoint, completed)
+        .catch(() => refuse("database-unconfirmed"));
+    },
+  });
+}
+
+// Only this protected, in-process continuation can take the PR from an empty
+// secret to its first version. Neither the connection nor its encoding goes
+// to Alchemy. A lost operation must be inspected, never retried here.
+async function pinDatabase(context, databaseEndpoint, completed) {
+  const { reader, foundation, unchanged } = completed;
+  const { desired, accessToken, request } = reader;
+  const { approval, credentials } = context;
+  const { neon_project_id: projectId, neon_branch_id: branchId } = approval;
+  let created;
+  const accepted = await withPreviewDatabaseConnection({
+    desired, projectId, branchId, databaseEndpoint, accessToken: credentials.NEON_API_KEY, request,
+  }, async (bytes) => {
+    const result = await writeInitialDatabaseVersion({
+      desired, accessToken, request, databaseEndpoint, bytes,
+      authorize: async () => isDeepStrictEqual(foundation, await readPreviewFoundation(reader)) && await unchanged(),
+    });
+    if (result.state !== "created") return false;
+    created = result.value;
+    return true;
+  });
+  if (!accepted || !created) return refuse("database-unconfirmed");
+  const current = async () =>
+    isDeepStrictEqual(foundation, await readPinnedPreviewFoundation(reader, created)) && await unchanged();
+  if (!await current()) return refuse("database-unconfirmed");
+  let spent = false;
+  return Object.freeze({
+    state: "pinned",
+    database: Object.freeze({
+      secretId: previewEnvironmentSecretId(desired.environment_id, "database"),
+      endpoint: databaseEndpoint,
+      version: created.version,
+      neonProjectId: projectId,
+      neonBranchId: branchId,
+    }),
+    async recheck() {
+      if (spent) return false;
+      spent = true;
+      return current().catch(() => false);
     },
   });
 }

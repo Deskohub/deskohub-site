@@ -264,6 +264,27 @@ export const previewProbeBinding = Effect.fn(
   Effect.mapError(() => "Invalid preview probe bindings")
 );
 
+type FirstRolloutPreparation = Extract<
+  typeof provisionPreparation.Type,
+  { action: "create" }
+>;
+
+// A first rollout must create every canonical service and queue.
+const firstRolloutTarget = Effect.fnUntraced(function* ({
+  approval,
+  rollout,
+}: FirstRolloutPreparation) {
+  const target = yield* approvedRollout({ approval, rollout });
+  const { services, queues } = canonicalChanges(target.desired, "create");
+  if (
+    !isDeepStrictEqual(rollout.services, services) ||
+    !isDeepStrictEqual(rollout.queues, queues)
+  ) {
+    return yield* Effect.fail("Incomplete first rollout");
+  }
+  return target;
+});
+
 /**
  * The complete target a protected controller prepared for provisioning, or
  * a failure. `create` requires the whole environment to be created and no
@@ -288,14 +309,7 @@ export const previewProvisionTarget = Effect.fn(
       if (database !== undefined) {
         return yield* Effect.fail("A first rollout has no database pin");
       }
-      const target = yield* approvedRollout({ approval, rollout });
-      const { services, queues } = canonicalChanges(target.desired, "create");
-      if (
-        !isDeepStrictEqual(rollout.services, services) ||
-        !isDeepStrictEqual(rollout.queues, queues)
-      ) {
-        return yield* Effect.fail("Incomplete first rollout");
-      }
+      const target = yield* firstRolloutTarget(decoded);
       return { action: decoded.action, desired: target.desired } as const;
     }
     if (database === undefined) {
@@ -327,4 +341,50 @@ export const previewProvisionTarget = Effect.fn(
     } as const;
   },
   Effect.mapError(() => "Invalid preview provision bindings")
+);
+
+// The first secret version a new environment's database receives.
+const initialDatabaseVersion = "1";
+
+/**
+ * The service bindings of a controller's prepared first rollout combined
+ * with the independently supplied pin of its first database secret version,
+ * or a failure. Only a complete `create` preparation qualifies, and the pin
+ * must be exactly version `1` of the PR's database secret at the
+ * rediscovered writer for the approved Neon project and branch. Structural
+ * agreement only; it grants no authority.
+ */
+export const previewInitialServicesTarget = Effect.fn(
+  "PreviewEnvironmentServices.initialServices"
+)(
+  function* (
+    prepared: PreviewProvisionPreparation,
+    database: PreviewDatabasePin
+  ) {
+    const decoded = yield* Schema.decodeEffect(provisionPreparation)(
+      prepared,
+      exactly
+    );
+    if (decoded.action !== "create") {
+      return yield* Effect.fail("Not a first rollout");
+    }
+    yield* firstRolloutTarget(decoded);
+    const input = {
+      approval: decoded.approval,
+      rollout: decoded.rollout,
+      database: yield* Schema.decodeEffect(bindings.fields.database)(
+        database,
+        exactly
+      ),
+    };
+    const target = yield* checkedTarget(input);
+    if (
+      target.databaseVersion !== initialDatabaseVersion ||
+      decoded.writerEndpoint !== target.databaseEndpoint
+    ) {
+      return yield* Effect.fail("Not the initial database pin");
+    }
+    return { desired: target.desired, bindings: input } as const;
+  },
+  Effect.mapError(() => "Invalid initial preview service bindings")
 );

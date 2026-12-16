@@ -10,7 +10,7 @@ import {
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
 import { readPreviewDatabaseSecret } from "./database-secret.mjs";
-import { isEmptyPreviewDatabase, readPreviewDatabaseAccess } from "./database-version.mjs";
+import { confirmInitialDatabaseVersion, isEmptyPreviewDatabase, readPreviewDatabaseAccess } from "./database-version.mjs";
 import { readFoundationAccountPolicies } from "./foundation-account-policies.mjs";
 import { readFoundationGrantState } from "./foundation-grants.mjs";
 import { verifyFoundationIdentities } from "./identity-residue.mjs";
@@ -32,11 +32,11 @@ const matchesStage = async ({ desired, request, accessToken }, receipt) => {
     expected.get(item.name) === item.generation && expected.delete(item.name));
 };
 
-const observe = async (reader, receipt) => {
+const observe = async (reader, receipt, verifyDatabase) => {
   if (!await matchesStage(reader, receipt)) return undefined;
   const { desired, accessToken, request } = reader;
   const [
-    identities, accounts, accountPolicies, grants, database, access, empty, queues, run, project, enqueuers,
+    identities, accounts, accountPolicies, grants, database, access, versionMatches, queues, run, project, enqueuers,
   ] = await Promise.all([
     verifyFoundationIdentities(reader),
     readPreviewAccountIdentities(reader),
@@ -44,13 +44,13 @@ const observe = async (reader, receipt) => {
     readFoundationGrantState(reader),
     readPreviewDatabaseSecret(reader),
     readPreviewDatabaseAccess(reader),
-    isEmptyPreviewDatabase(reader),
+    verifyDatabase(reader),
     observeQueueGrantTargets(reader),
     observeCloudRunResidue(reader),
     observeProjectGrants(reader),
     observeProjectQueueEnqueuers(reader),
   ]);
-  if (!identities || !accounts || !accountPolicies || !grants || !database || !access || !empty ||
+  if (!identities || !accounts || !accountPolicies || !grants || !database || !access || !versionMatches ||
       [run.services, run.revisions, project, enqueuers].some((value) => value !== "absent")) return undefined;
 
   // Also compare the independently pinned generation of every individual
@@ -70,15 +70,23 @@ const observe = async (reader, receipt) => {
 };
 
 /** Private recheck evidence only. No secret payload, provider reply or credential is returned. */
-export const readPreviewFoundation = async (options) => {
+const readFoundation = async (options, verifyDatabase) => {
   try {
     const reader = previewStageReader(options);
     if (!reader) return undefined;
     const receipt = structuredClone(options.receipt);
     if (!hasStringFields(receipt, previewFoundationLogicalIds) ||
         !Object.values(receipt).every((value) => generationPattern.test(value))) return undefined;
-    return await observe(reader, receipt);
+    return await observe(reader, receipt, verifyDatabase);
   } catch {
     return undefined;
   }
 };
+
+export const readPreviewFoundation = (options) => readFoundation(options, isEmptyPreviewDatabase);
+
+// Keep the empty-stage reader separate: a serialized version can never
+// substitute for proof that an initial secret has no versions. Require both
+// the full version listing and the exact numbered version during handoff.
+export const readPinnedPreviewFoundation = (options, created) =>
+  readFoundation(options, (reader) => confirmInitialDatabaseVersion(reader, created));

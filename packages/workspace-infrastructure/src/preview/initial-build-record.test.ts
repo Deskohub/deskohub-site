@@ -188,7 +188,7 @@ test("two simultaneous requests can establish only one idle generation", async (
   expect(suite.writes).toEqual([]);
 });
 
-test("accept a fresh review after a concurrent approval, then publish both same-head PR images and create both draining foundations", async () => {
+test("a fresh review lets both same-head PRs publish images, provision and pin their own first database version", async () => {
   const { prepareDiscoveredApproval, recordPreparedApproval } =
     await previewAction("approval-controller");
   const suite = setup();
@@ -250,7 +250,10 @@ test("accept a fresh review after a concurrent approval, then publish both same-
   const { foundationProvider } = await import(
     new URL("./foundation-deploy.test-utils.mjs", import.meta.url).href
   );
-  const { createRequestedFoundation } = await import(
+  const { initialDatabaseFixture } = await previewAction(
+    "initial-database.test-utils"
+  );
+  const { createRequestedFoundationAndDatabase } = await import(
     new URL("./create-requested-foundation.mjs", import.meta.url).href
   );
   const sandbox = foundationProvider();
@@ -294,8 +297,14 @@ test("accept a fresh review after a concurrent approval, then publish both same-
         action: "create",
       });
       const { options: approved } = sandbox.forBuild(run);
-      expect(await createRequestedFoundation(approved)).toEqual({
-        state: "foundation-created",
+      const database = initialDatabaseFixture(desired, approved.request);
+      expect(
+        await createRequestedFoundationAndDatabase({
+          ...approved,
+          request: database.request,
+        })
+      ).toEqual({
+        state: "database-initialized",
         pr_number: Number(desired.resources.pr_number),
         head_sha: desired.version.head_sha,
       });

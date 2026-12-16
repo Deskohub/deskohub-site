@@ -49,9 +49,9 @@ export const digestPattern = /^sha256:[0-9a-f]{64}$/;
 export const iamPolicyEtagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
 
 /** Report only the fixed domain reason, never a transport error or its body. */
-export const readBounded = async (response, limit, reason) => {
+export const readBounded = async (response, limit, reason, signal) => {
   try {
-    return await readBoundedBody(response, limit);
+    return await readBoundedBody(response, limit, signal);
   } catch {
     return fail(reason);
   }

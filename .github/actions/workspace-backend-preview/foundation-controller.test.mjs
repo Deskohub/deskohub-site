@@ -9,12 +9,13 @@ import { registryKey, registryStateRead } from "./registry.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { setupResponse } from "./sandbox-setup.test-utils.mjs";
 import { foundationSandbox } from "./foundation.test-utils.mjs";
+import { initialDatabaseFixture } from "./initial-database.test-utils.mjs";
 import { queueName } from "./queue.test-utils.mjs";
 
 const first = previewAccountLogicalIds.api;
 const second = previewAccountLogicalIds.worker;
 
-const fixture = async (suite = setup(), number = 1, onSetup = () => {}) => {
+const fixture = async (suite = setup(), number = 1, onSetup = () => {}, onDatabase) => {
   const run = firstRollout(suite, number);
   const { desired, options } = run;
   const sandbox = foundationSandbox();
@@ -35,6 +36,8 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}) => {
     }
     return original(input, init);
   };
+  const database = initialDatabaseFixture(desired, options.request, onDatabase);
+  if (onDatabase) options.request = database.request;
   const controller = createPreviewBuildController(options);
   const provision = await controller.prepareProvision(await controller.planRollout());
   assert.equal(provision.action, "create", provision.reason);
@@ -53,7 +56,7 @@ const fixture = async (suite = setup(), number = 1, onSetup = () => {}) => {
     return { generations: receipt, identities, access: accessPolicy.etag, invoker: "AgME" };
   };
   return {
-    ...run, controller, provision, deploy, sandbox, suite, loseImage() { missingImage = true; },
+    ...run, controller, provision, deploy, sandbox, suite, database, loseImage() { missingImage = true; },
     begin: () => controller.beginFoundation(provision),
   };
 };
@@ -194,4 +197,79 @@ describe("fresh foundation authority", () => {
       assert.equal(await checkpoint.confirm(receipt), false);
     });
   }
+});
+
+describe("the first database pin is a continuation of one confirmed foundation", () => {
+  const ready = async (onDatabase = () => {}) => {
+    const run = await fixture(setup(), 1, undefined, onDatabase);
+    const checkpoint = await run.begin();
+    await authorizeAll(checkpoint);
+    return { run, checkpoint, receipt: run.deploy() };
+  };
+
+  test("keeps the pin private, consumes the receipt once and rechecks the verified version once", async () => {
+    const { run, checkpoint, receipt } = await ready();
+    const [first, other] = await Promise.all([
+      checkpoint.prepareDatabase(receipt), checkpoint.prepareDatabase(receipt),
+    ]);
+    assert.equal(first.state, "pinned", first.reason);
+    assert.deepEqual(Object.keys(first).sort(), ["database", "recheck", "state"]);
+    assert.deepEqual(first.database, {
+      secretId: run.desired.environment_id + "-database",
+      endpoint: run.provision.writerEndpoint, version: "1",
+      neonProjectId: run.provision.approval.neon_project_id,
+      neonBranchId: run.provision.approval.neon_branch_id,
+    });
+    assert.ok(Object.isFrozen(first.database));
+    assert.equal(other.state, "refused");
+    assert.equal(await checkpoint.confirm(receipt), false);
+    assert.deepEqual(await Promise.all([first.recheck(), first.recheck()]), [true, false]);
+    const events = run.database.events;
+    assert.ok(events.indexOf("connection") >= 2);
+    assert.deepEqual(events.filter((event) => ["connection", "write"].includes(event)), ["connection", "write"]);
+    assert.deepEqual(events.slice(-4), ["listed", "metadata", "listed", "metadata"]);
+  });
+
+  test("finishing an empty foundation leaves no authority to read a connection", async () => {
+    const { run, checkpoint, receipt } = await ready();
+    assert.equal(await checkpoint.confirm(receipt), true);
+    assert.equal((await checkpoint.prepareDatabase(receipt)).state, "refused");
+    assert.deepEqual(run.database.events, ["empty", "empty"]);
+  });
+
+  for (const [label, change] of [
+    ["the receipt", ({ receipt }) => { receipt.access = "other"; }],
+    ["the original preparation", ({ run }) => { run.provision.writerEndpoint = "b".repeat(64); }],
+    ["a grant generation", ({ receipt }) => { receipt.generations[first] = "99"; }],
+    ["the build", ({ run }) => { run.loseImage(); }],
+    ["the lease", ({ run }) => { run.lease.acquired = false; }],
+    ["the approval", ({ run }) => { run.suite.approvals.length = 0; }],
+    ["an account", ({ run }) => {
+      const account = run.desired.resources.service_accounts.api;
+      run.sandbox.queues.invokerPolicies.get(account).etag = "AQI=";
+    }],
+  ]) {
+    test("rechecks " + label + " after reading the connection and before the secret write", async () => {
+      const attempt = await ready((event) => {
+        if (event === "connection") change(attempt);
+      });
+      const { run, checkpoint, receipt } = attempt;
+      assert.equal((await checkpoint.prepareDatabase(receipt)).state, "refused");
+      assert.ok(run.database.events.includes("connection"));
+      assert.ok(!run.database.events.includes("write"));
+    });
+  }
+
+  test("an actual version that changes during service registration invalidates the pin", async () => {
+    let drift = false;
+    const { checkpoint, receipt } = await ready((kind, entry) => {
+      if (drift && kind === "metadata") entry.etag = '"another-version-etag"';
+    });
+    const pinned = await checkpoint.prepareDatabase(receipt);
+    assert.equal(pinned.state, "pinned");
+    drift = true;
+    assert.equal(await pinned.recheck(), false);
+    drift = false;
+    assert.equal(await pinned.recheck(), false);
+  });
 });

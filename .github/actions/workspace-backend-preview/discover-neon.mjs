@@ -14,8 +14,9 @@
 // fingerprint of the branch's database endpoint (`verifiedDatabaseEndpoint`),
 // never the host or endpoint ID itself.
 //
-// Every read goes through a guard that allows only those fixed URLs, refuses
-// redirects and bounds each body, so nothing can reach `connection_uri`.
+// Every discovery read goes through a guard that allows only those fixed URLs,
+// refuses redirects and bounds each body, so discovery never reaches
+// `connection_uri`. Only `withPreviewDatabaseConnection` reads it, once.
 // Any doubt (malformed, ambiguous, missing, stale or ineligible evidence)
 // returns `undefined`, never a guess and never a provider message.
 //
@@ -25,11 +26,14 @@
 // the approved branch ID. It never reads endpoints.
 import {
   accessTokenPattern,
+  databaseEndpointPattern,
   fail,
+  hasExactKeys,
   isObject,
   parseJson,
   readBounded,
 } from "./inventory-evidence.mjs";
+import { isWriterConnection } from "./database-connection.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import {
@@ -44,6 +48,7 @@ const pageSize = 100;
 const maxPages = 20;
 const maxPageBytes = 1024 * 1024;
 const maxRecordBytes = 256 * 1024;
+const maxConnectionBytes = 16 * 1024;
 const requestTimeoutMs = 15_000;
 const cursorPattern = /^[A-Za-z0-9+/=_.:-]{1,1024}$/;
 // `init` and `resetting` branches cannot serve queries yet.
@@ -61,6 +66,17 @@ const listUrl = (projectId, search, cursor) => {
   return `${apiBase}projects/${projectId}/branches?${query}`;
 };
 const branchUrl = (projectId, branchId) => `${apiBase}projects/${projectId}/branches/${branchId}`;
+// The same pooled owner connection `pooledNeonUrl` requests.
+const connectionUrl = (projectId, branchId, endpointId) => {
+  const query = new URLSearchParams({
+    branch_id: branchId,
+    endpoint_id: endpointId,
+    database_name: "neondb",
+    role_name: "neondb_owner",
+    pooled: "true",
+  });
+  return `${apiBase}projects/${projectId}/connection_uri?${query}`;
+};
 
 /**
  * One metadata GET with the access token, refusing redirects and bounding the
@@ -68,17 +84,18 @@ const branchUrl = (projectId, branchId) => `${apiBase}projects/${projectId}/bran
  * any other status fails. Returns the status and the buffered body.
  */
 const guardedGet = async (request, accessToken, url, limit, statuses = [200]) => {
+  const signal = AbortSignal.timeout(requestTimeoutMs);
   const response = await request(url, {
     method: "GET",
     headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
     redirect: "error",
-    signal: AbortSignal.timeout(requestTimeoutMs),
+    signal,
   });
   if (!(response instanceof Response) || !statuses.includes(response.status) || response.redirected === true) {
     await response?.body?.cancel().catch(() => {});
     fail("neon-response-refused");
   }
-  return { status: response.status, bytes: await readBounded(response, limit, "neon-response-too-large") };
+  return { status: response.status, bytes: await readBounded(response, limit, "neon-response-too-large", signal) };
 };
 
 /**
@@ -381,5 +398,107 @@ export async function observeApprovedPreviewBranch({ desired, projectId, branchI
       : "unknown";
   } catch {
     return "unknown";
+  }
+}
+
+/**
+ * Whether a JSON text that parsed as an object has a single top-level member.
+ * Counted on the raw text: `JSON.parse` silently keeps only the last of
+ * duplicate keys.
+ */
+const hasSingleMember = (text) => {
+  let depth = 0;
+  let inString = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (char === "\\") index += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") depth -= 1;
+    else if (char === "," && depth === 1) return false;
+  }
+  return true;
+};
+
+/** Whether a discovery is the confirmed branch on the confirmed writer. */
+const isConfirmedWriter = (verified, branchId, databaseEndpoint) =>
+  verified?.branchId === branchId && verifiedDatabaseEndpoint(verified) === databaseEndpoint;
+
+/**
+ * Lends the pooled connection of a PR's confirmed Neon writer to `consume`
+ * and resolves whether it accepted it. Never throws, retries or writes.
+ *
+ * `desired`, `projectId`, `branchId` and `databaseEndpoint` must come from
+ * trusted approval state: the exact confirmed branch ID and its writer
+ * fingerprint, never values from PR text or PR code. `request` is the
+ * mandatory fetch-compatible transport.
+ *
+ * Discovery must find that branch and writer both before and after a single
+ * GET of Neon's `connection_uri` for its pooled `neondb_owner` connection on
+ * `neondb`. The URI must be the canonical pooled form on that writer. Only
+ * then is `consume` called once, with one temporary `Uint8Array` of the
+ * URI's UTF-8 bytes, which is zeroed when the call settles. The result is
+ * `true` only when `consume` resolves the literal `true`; any doubt,
+ * failure or rejection is `false`, carrying no provider value.
+ *
+ * @param {{ desired: unknown, projectId: string, branchId: string, databaseEndpoint: string, accessToken: string, request: typeof fetch }} input
+ * @param {(connection: Uint8Array) => Promise<boolean> | boolean} consume
+ * @returns {Promise<boolean>}
+ */
+export async function withPreviewDatabaseConnection(input, consume) {
+  let connection;
+  try {
+    const { desired, projectId, branchId, databaseEndpoint, accessToken, request } = input ?? {};
+    const canonical = trustedInput({ desired, projectId, accessToken, request });
+    if (
+      !canonical ||
+      typeof consume !== "function" ||
+      typeof branchId !== "string" ||
+      !branchIdPattern.test(branchId) ||
+      typeof databaseEndpoint !== "string" ||
+      !databaseEndpointPattern.test(databaseEndpoint)
+    ) {
+      return false;
+    }
+    const trusted = { desired: canonical, projectId, accessToken, request };
+
+    const before = await discoverVerifiedBranch(trusted);
+    if (!isConfirmedWriter(before, branchId, databaseEndpoint)) return false;
+
+    const { bytes } = await guardedGet(
+      request,
+      accessToken,
+      connectionUrl(projectId, before.branchId, before.endpointId),
+      maxConnectionBytes,
+    );
+    let body;
+    let single;
+    try {
+      body = parseJson(bytes, "neon-connection-malformed");
+      single = isObject(body) && hasSingleMember(new TextDecoder().decode(bytes));
+    } finally {
+      bytes.fill(0);
+    }
+    if (!single || !hasExactKeys(body, ["uri"])) return false;
+    const { uri } = body;
+    if (!isWriterConnection(uri, databaseEndpoint, before.pooledHost)) return false;
+
+    const after = await discoverVerifiedBranch(trusted);
+    if (
+      !isConfirmedWriter(after, branchId, databaseEndpoint) ||
+      after.endpointId !== before.endpointId ||
+      after.pooledHost !== before.pooledHost
+    ) {
+      return false;
+    }
+
+    connection = new TextEncoder().encode(uri);
+    return (await consume(connection)) === true;
+  } catch {
+    return false;
+  } finally {
+    connection?.fill(0);
   }
 }

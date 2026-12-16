@@ -321,6 +321,18 @@ Use `createRequestedFoundation` in `packages/workspace-infrastructure/src/previe
 
 Before any approved live trial, compare provider response shapes, quotas and latency with the offline contract, including lease renewal and authorization timeouts. Verify effective access separately from the direct policies. Database handoff, service deployment, publishing, authenticated routing and cleanup still need their own checks and approval.
 
+#### Hand off the first database version offline
+
+Use `createRequestedFoundationAndDatabase` only with synthetic providers. It starts with the same fresh, protected request as `createRequestedFoundation`. The two operations are alternatives. Finishing with an empty secret consumes the receipt, so it cannot later authorize a connection read. Supplying an option, saved receipt or an existing stage cannot resume this operation.
+
+1. Complete all foundation checks. Discover the integration-owned Neon branch and its single writer again. Read the [pooled connection](https://neon.com/docs/reference/api/projects/get-connection-uri) once for that branch and endpoint, then repeat discovery. Both observations must match the approval, endpoint fingerprint and pooled host. Validate the role, database and TLS options before accepting the bytes and again before encoding them.
+2. Check for an empty secret and repeat the foundation, authority and demand checks. Send one [addVersion request](https://docs.cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets/addVersion) with a CRC-32C checksum. Require an enabled, regional version `1` with the checksum acknowledgement. Compare its creation time and etag with both the complete unfiltered listing and the exact numbered version’s metadata. Never read a payload back.
+3. Recheck the foundation and original authority with this version pinned. Pass only its number, secret ID, approved project and branch IDs and endpoint fingerprint to `registerInitialPreviewServices`. This evaluates the real draining service declarations in memory. It applies no services or grants. Consume the pin once to repeat the checks after registration and recheck demand. Only `database-initialized` confirms the handoff. The result identifies the PR and head only.
+
+Keep the connection out of Alchemy, state, logs, artifacts and results. Wipe temporary byte buffers when the operation settles. JavaScript strings cannot be wiped, so isolate the trusted process and disable request and response logging. Treat a lost reply, `database-unconfirmed` or `request-stale-after-create` as a possible write. Stop for inspection without retrying, rotating, deleting or adopting anything.
+
+Before any live use, get separate approval and verify the actual Neon URI format, provider responses, branch ownership and **exclusive** version writer. The add operation has no empty-secret precondition and [metadata reads can lag](https://docs.cloud.google.com/secret-manager/docs/reference/consistency). The lease, checksum and repeated reads cannot exclude another writer. Require live service identity, routing, isolation, revocation and cleanup evidence separately. No workflow or operator command invokes this operation.
+
 #### Check a request through both preview services
 
 Use Bun with the infrastructure dependencies installed to exercise `inspectRequestedPreview` in `packages/workspace-infrastructure/src/preview/inspect-requested-preview.mjs` on protected main. No workflow invokes it. The integration test in `packages/workspace-infrastructure/src/preview/preview-readiness.test.ts` runs the real controller and handlers against synthetic providers.

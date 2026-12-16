@@ -7,6 +7,7 @@ import {
   discoverPreviewBranchBinding,
   observeApprovedPreviewBranch,
   verifiedDatabaseEndpoint,
+  withPreviewDatabaseConnection,
 } from "./discover-neon.mjs";
 import { repositoryId } from "./target.mjs";
 
@@ -542,5 +543,375 @@ describe("observeApprovedPreviewBranch", () => {
     }
     assert.equal(fake.calls.length, 0);
     assert.equal(await observeApprovedPreviewBranch(), "unknown");
+  });
+});
+
+describe("withPreviewDatabaseConnection", () => {
+  // Synthetic connection values only; the password is a stub.
+  const pooledHost = (id) => `ep-${id.slice(3)}-pooler.eu-central-1.aws.neon.tech`;
+  const fingerprint = (id) =>
+    previewDatabaseEndpoint(`postgresql://stub-user:stub-pass@ep-${id.slice(3)}.eu-central-1.aws.neon.tech/neondb?sslmode=require`);
+  const password = "npg_stubPassword0";
+  const pooledUri = (id, rest = "?sslmode=require&channel_binding=require") =>
+    `postgresql://neondb_owner:${password}@${pooledHost(id)}/neondb${rest}`;
+  const connectionPath = `/api/v2/projects/${projectId}/connection_uri`;
+
+  /**
+   * A verified fake Neon that also answers `connection_uri` with `body` (or
+   * `reply(url)`), then applies `drift` to its records and endpoints.
+   */
+  const connected = ({ list = [[exact]], body, reply, drift, records, endpoints } = {}) => {
+    const state = {
+      records: records ?? { [exact.id]: exact },
+      endpoints: endpoints ?? { [exact.id]: [writer(exact.id), writer(exact.id, { id: "ep-reader", type: "read_only" })] },
+    };
+    const fake = verified(list, {
+      records: state.records,
+      endpoints: state.endpoints,
+      respond: (url) => {
+        if (url.pathname !== connectionPath) return undefined;
+        const response = reply ? reply(url) : json(body ?? { uri: pooledUri(exact.id) });
+        drift?.(state);
+        return response;
+      },
+    });
+    return fake;
+  };
+  const consumer = (result = true) => {
+    const seen = [];
+    const consume = async (...args) => {
+      seen.push({ args, text: new TextDecoder().decode(args[0]), copy: Uint8Array.from(args[0]) });
+      return typeof result === "function" ? result(...args) : result;
+    };
+    return { consume, seen };
+  };
+  const lend = (fake, consume, change = {}) =>
+    withPreviewDatabaseConnection(
+      {
+        desired,
+        projectId,
+        branchId: exact.id,
+        databaseEndpoint: fingerprint(exact.id),
+        accessToken,
+        request: fake.request,
+        ...change,
+      },
+      consume,
+    );
+  const paths = (fake) => fake.calls.map(({ url }) => new URL(url).pathname);
+  const discovery = [
+    `/api/v2/projects/${projectId}/branches`,
+    `/api/v2/projects/${projectId}/branches/${exact.id}`,
+    `/api/v2/projects/${projectId}/branches/${exact.id}/endpoints`,
+  ];
+
+  test("lends the confirmed writer's pooled URI once, between two matching discoveries, then wipes it", async () => {
+    const fake = connected();
+    const { consume, seen } = consumer();
+    assert.equal(await lend(fake, consume), true);
+    assert.deepEqual(paths(fake), [...discovery, connectionPath, ...discovery]);
+    const connection = new URL(fake.calls[3].url);
+    assert.equal(
+      connection.search,
+      `?branch_id=${exact.id}&endpoint_id=ep-exact-1&database_name=neondb&role_name=neondb_owner&pooled=true`,
+    );
+    assert.equal(fake.calls[3].init.method, "GET");
+    assert.equal(fake.calls[3].init.body, undefined);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].args.length, 1);
+    assert.ok(seen[0].args[0] instanceof Uint8Array);
+    assert.equal(seen[0].text, pooledUri(exact.id));
+    assert.deepEqual(seen[0].copy, new TextEncoder().encode(pooledUri(exact.id)));
+    assert.ok(seen[0].args[0].every((byte) => byte === 0), "wiped after the callback settles");
+  });
+
+  test("wipes the bytes only after the callback settles", async () => {
+    let lent;
+    let release;
+    const settled = new Promise((resolve) => { release = resolve; });
+    const pending = lend(connected(), (bytes) => {
+      lent = bytes;
+      return settled;
+    });
+    while (!lent) await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(new TextDecoder().decode(lent), pooledUri(exact.id));
+    release(true);
+    assert.equal(await pending, true);
+    assert.ok(lent.every((byte) => byte === 0));
+  });
+
+  test("accepts Neon's JSON escapes of a canonical URI", async () => {
+    const escaped = `{ "uri" : "${pooledUri(exact.id).replaceAll("&", "\\u0026").replaceAll("/", "\\/")}" }\n`;
+    const { consume, seen } = consumer();
+    assert.equal(await lend(connected({ body: escaped }), consume), true);
+    assert.equal(seen[0].text, pooledUri(exact.id));
+  });
+
+  test("accepts each canonical pooled URI shape", async () => {
+    for (const rest of [
+      "?sslmode=require",
+      "?sslmode=require&channel_binding=require",
+      "?channel_binding=require&sslmode=require",
+    ]) {
+      for (const port of ["", ":5432"]) {
+        const uri = pooledUri(exact.id, rest).replace(".neon.tech/", `.neon.tech${port}/`);
+        const { consume, seen } = consumer();
+        assert.equal(await lend(connected({ body: { uri } }), consume), true, uri);
+        assert.equal(seen[0].text, uri);
+      }
+    }
+  });
+
+  test("resolves true only for a callback's literal true, wiping in every case", async () => {
+    for (const result of [false, "true", 1, undefined, null, {}, Promise.resolve(false)]) {
+      const { consume, seen } = consumer(() => result);
+      assert.equal(await lend(connected(), consume), false, String(result));
+      assert.equal(seen.length, 1);
+      assert.ok(seen[0].args[0].every((byte) => byte === 0));
+    }
+    let lent;
+    for (const consume of [
+      (bytes) => { lent = bytes; throw new Error(`leak ${pooledUri(exact.id)}`); },
+      async (bytes) => { lent = bytes; throw new Error("rejected"); },
+    ]) {
+      lent = undefined;
+      assert.equal(await lend(connected(), consume), false);
+      assert.ok(lent.length > 0 && lent.every((byte) => byte === 0));
+    }
+    let syncBytes;
+    assert.equal(await lend(connected(), (bytes) => { syncBytes = bytes; return true; }), true);
+    assert.ok(syncBytes.every((byte) => byte === 0));
+  });
+
+  test("keeps PRs at the same SHA isolated to their own branch and writer", async () => {
+    const otherRef = "feature/neon-other";
+    const otherDesired = desiredPreviewEnvironment({
+      repository_id: repositoryId,
+      pr_number: 42,
+      head_sha: "a".repeat(40),
+      head_ref: otherRef,
+    });
+    const other = branch("br-other-9", `preview/${otherRef}`);
+    const shared = () =>
+      neon({
+        pages: [[exact, other]],
+        records: { [exact.id]: exact, [other.id]: other },
+        endpoints: { [exact.id]: [writer(exact.id)], [other.id]: [writer(other.id)] },
+        search: null,
+        respond: (url) => {
+          if (url.pathname === `/api/v2/projects/${projectId}/branches`) {
+            const search = url.searchParams.get("search");
+            return json({ branches: [exact, other].filter(({ name }) => name === search), pagination: {} });
+          }
+          if (url.pathname !== connectionPath) return undefined;
+          return json({ uri: pooledUri(url.searchParams.get("branch_id")) });
+        },
+      });
+
+    for (const change of [
+      { branchId: other.id },
+      { databaseEndpoint: fingerprint(other.id) },
+      { branchId: other.id, databaseEndpoint: fingerprint(other.id) },
+    ]) {
+      const fake = shared();
+      const { consume, seen } = consumer();
+      assert.equal(await lend(fake, consume, change), false, JSON.stringify(change));
+      assert.equal(seen.length, 0);
+      assert.ok(!paths(fake).includes(connectionPath));
+    }
+
+    const fake = shared();
+    const { consume, seen } = consumer();
+    assert.equal(
+      await lend(fake, consume, { desired: otherDesired, branchId: other.id, databaseEndpoint: fingerprint(other.id) }),
+      true,
+    );
+    assert.equal(seen[0].text, pooledUri(other.id));
+    assert.ok(!fake.calls.some(({ url }) => url.includes(exact.id)));
+  });
+
+  test("refuses when the writer or branch drifts across the connection read", async () => {
+    const drifts = [
+      (state) => { state.endpoints[exact.id] = [writer(exact.id, { id: "ep-moved-2", host: "ep-moved-2.eu-central-1.aws.neon.tech" })]; },
+      (state) => { state.endpoints[exact.id] = [writer(exact.id, { host: "ep-exact-1.us-east-2.aws.neon.tech" })]; },
+      (state) => { state.endpoints[exact.id] = [writer(exact.id), writer(exact.id, { id: "ep-second-2" })]; },
+      (state) => { state.endpoints[exact.id] = []; },
+      (state) => { state.records[exact.id] = { ...exact, name: "preview/someone-else" }; },
+      (state) => { state.records[exact.id] = { ...exact, default: true }; },
+      (state) => { delete state.records[exact.id]; },
+    ];
+    for (const drift of drifts) {
+      const fake = connected({ drift });
+      const { consume, seen } = consumer();
+      assert.equal(await lend(fake, consume), false, String(drift));
+      assert.equal(seen.length, 0);
+      assert.equal(paths(fake).filter((path) => path === connectionPath).length, 1);
+    }
+  });
+
+  test("refuses a branch or writer that no longer matches the confirmation before reading the connection", async () => {
+    const cases = [
+      { change: { branchId: "br-stale-1" } },
+      { change: { databaseEndpoint: "0".repeat(64) } },
+      { fake: connected({ endpoints: { [exact.id]: [writer(exact.id, { id: "ep-new-3", host: "ep-new-3.eu-central-1.aws.neon.tech" })] } }) },
+      { fake: connected({ list: [[]] }) },
+      { fake: connected({ list: [[exact, branch("br-twin-1", exact.name)]] }) },
+    ];
+    for (const { change = {}, fake = connected() } of cases) {
+      const { consume, seen } = consumer();
+      assert.equal(await lend(fake, consume, change), false, JSON.stringify(change));
+      assert.equal(seen.length, 0);
+      assert.ok(!paths(fake).includes(connectionPath));
+    }
+  });
+
+  test("refuses every non-canonical URI or response shape", async () => {
+    const host = pooledHost(exact.id);
+    const uris = [
+      `postgres://neondb_owner:${password}@${host}/neondb?sslmode=require`,
+      `POSTGRESQL://neondb_owner:${password}@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@ep-exact-1.eu-central-1.aws.neon.tech/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@ep-other-9-pooler.eu-central-1.aws.neon.tech/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host.toUpperCase()}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}./neondb?sslmode=require`,
+      `postgresql://other_role:${password}@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:npg%5Fstub@${host}/neondb?sslmode=require`,
+      `postgresql://neondb%5Fowner:${password}@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@evil.example@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${"a".repeat(1100)}@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}:5433/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}:05432/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}:/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}/otherdb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}/neondb/?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}/%6Eeondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}/neondb`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=prefer`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?channel_binding=require`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require&channel_binding=prefer`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require&sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require&channel_binding=require&channel_binding=require`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require&options=x`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require&host=evil.example`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require&`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode%3Drequire`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require#x`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require\n`,
+      ` postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require`,
+      `postgresql://neondb_owner:${password}@${host}/neondb?sslmode=require;`,
+      `postgresql:\\\\neondb_owner:${password}@${host}/neondb?sslmode=require`,
+    ];
+    const bodies = [
+      ...uris.map((uri) => ({ uri })),
+      { uri: pooledUri(exact.id), password },
+      { uri: pooledUri(exact.id), extra: null },
+      { uri: 7 },
+      { uri: [pooledUri(exact.id)] },
+      {},
+      [pooledUri(exact.id)],
+      `{"uri":"postgresql://x","uri":"${pooledUri(exact.id)}"}`,
+      `{"uri":"${pooledUri(exact.id)}","uri":"${pooledUri(exact.id)}"}`,
+      `{"\\u0075ri":"postgresql://x","uri":"${pooledUri(exact.id)}"}`,
+      "not json",
+      "null",
+    ];
+    for (const body of bodies) {
+      const fake = connected({ body });
+      const { consume, seen } = consumer();
+      assert.equal(await lend(fake, consume), false, JSON.stringify(body).slice(0, 120));
+      assert.equal(seen.length, 0);
+      assert.deepEqual(paths(fake), [...discovery, connectionPath], "no rediscovery after a refused URI");
+    }
+  });
+
+  test("refuses failed, redirected, oversized or unavailable connection reads without retrying", async () => {
+    const replies = [
+      () => json({}, { status: 302, headers: { location: "https://example.invalid/" } }),
+      () => json({ message: "unauthorized" }, { status: 401 }),
+      () => json({ message: "not found" }, { status: 404 }),
+      () => json({}, { status: 500 }),
+      () => Object.defineProperty(json({ uri: pooledUri(exact.id) }), "redirected", { value: true }),
+      () => json({ uri: pooledUri(exact.id), filler: "x".repeat(32 * 1024) }),
+      () => json({ uri: pooledUri(exact.id) }, { headers: { "content-length": String(64 * 1024) } }),
+      () => new Response(new Uint8Array([0x7b, 0xff, 0x7d]), { status: 200 }),
+      () => { throw new Error(`network ${accessToken}`); },
+      () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+      () => ({ status: 200, json: async () => ({ uri: pooledUri(exact.id) }) }),
+    ];
+    for (const reply of replies) {
+      const fake = connected({ reply });
+      const { consume, seen } = consumer();
+      const result = await lend(fake, consume);
+      assert.equal(result, false, String(reply));
+      assert.equal(seen.length, 0);
+      assert.equal(paths(fake).filter((path) => path === connectionPath).length, 1);
+    }
+    const discoveryDown = connected();
+    const failing = { request: async (input, init) => {
+      if (new URL(String(input)).pathname.endsWith("/endpoints")) throw new Error("down");
+      return discoveryDown.request(input, init);
+    } };
+    assert.equal(await lend(failing, consumer().consume), false);
+    assert.ok(!paths(discoveryDown).includes(connectionPath));
+  });
+
+  test("rejects untrusted inputs before any request and never throws", async () => {
+    const fake = connected();
+    const { consume, seen } = consumer();
+    const altered = structuredClone(desired);
+    altered.branch.neon_branch_name = "preview/someone-else";
+    for (const change of [
+      { desired: altered },
+      { desired: undefined },
+      { projectId: "Bad/Project" },
+      { accessToken: "bad token" },
+      { request: undefined },
+      { branchId: undefined },
+      { branchId: "not-a-branch" },
+      { databaseEndpoint: undefined },
+      { databaseEndpoint: "A".repeat(64) },
+      { databaseEndpoint: fingerprint(exact.id).slice(1) },
+    ]) {
+      assert.equal(await lend(fake, consume, change), false, Object.keys(change)[0]);
+    }
+    for (const bad of [undefined, null, "consume", { consume }]) {
+      assert.equal(await lend(fake, bad), false);
+    }
+    assert.equal(await withPreviewDatabaseConnection(), false);
+    assert.equal(await withPreviewDatabaseConnection(null, consume), false);
+    const throwing = { get desired() { throw new Error(`boom ${accessToken}`); } };
+    assert.equal(await withPreviewDatabaseConnection(throwing, consume), false);
+    assert.equal(fake.calls.length, 0);
+    assert.equal(seen.length, 0);
+  });
+
+  test("reads each input once, so a changing getter cannot swap the branch mid-flight", async () => {
+    const fake = connected();
+    const { consume } = consumer();
+    let reads = 0;
+    const input = {
+      desired,
+      projectId,
+      databaseEndpoint: fingerprint(exact.id),
+      accessToken,
+      request: fake.request,
+      get branchId() {
+        reads += 1;
+        return reads === 1 ? exact.id : "br-other-9";
+      },
+    };
+    assert.equal(await withPreviewDatabaseConnection(input, consume), true);
+    assert.equal(reads, 1);
+  });
+
+  test("discovery and binding never reach connection_uri", async () => {
+    const fake = connected();
+    await discover(fake);
+    await discoverPreviewBranchBinding({ desired, projectId, accessToken, request: fake.request });
+    assert.ok(!paths(fake).includes(connectionPath));
   });
 });
