@@ -195,6 +195,13 @@ export function createBrowserAnalyticsSession(): BrowserAnalyticsSession {
   let lastReadyIdentity: SettledAnalyticsAccountIdentity | undefined;
   let lastSettledIdentity: SettledAnalyticsAccountIdentity | undefined;
   let hasReadyConsent = false;
+  let deliveryActive = false;
+  let remoteFeatureFlagsActive = false;
+  const featureFlagSubscribers = new Set<() => void>();
+
+  const notifyFeatureFlagSubscribers = () => {
+    for (const subscriber of [...featureFlagSubscribers]) subscriber();
+  };
 
   const currentConsent = () =>
     consentSignal && visitorConsent.accepts("analytics");
@@ -281,6 +288,8 @@ export function createBrowserAnalyticsSession(): BrowserAnalyticsSession {
   };
 
   const handlePause = () => {
+    deliveryActive = false;
+    remoteFeatureFlagsActive = false;
     detachAnalyticsEvents?.();
     detachAnalyticsEvents = undefined;
     detachBrowserLogs?.();
@@ -315,7 +324,8 @@ export function createBrowserAnalyticsSession(): BrowserAnalyticsSession {
 
   // Previews, E2E runs and local development share production's PostHog
   // project and its flag-request quota, so, as on the server, only production
-  // evaluates flags remotely. Elsewhere the SDK keeps flags disabled and makes
+  // evaluates flags remotely — and only while a browser consumer is subscribed
+  // to `featureFlagClient`. Otherwise the SDK keeps flags disabled and makes
   // no `/flags` request; overrides still apply locally.
   const evaluatesFlagsRemotely = () =>
     settings !== undefined &&
@@ -324,11 +334,34 @@ export function createBrowserAnalyticsSession(): BrowserAnalyticsSession {
       production: true,
     });
 
+  const shouldEvaluateFlagsRemotely = () =>
+    deliveryActive &&
+    posthog !== undefined &&
+    featureFlagSubscribers.size > 0 &&
+    evaluatesFlagsRemotely() &&
+    isReady();
+
+  const syncRemoteFeatureFlags = () => {
+    const client = posthog;
+    if (!client) return;
+
+    const remoteFlags = shouldEvaluateFlagsRemotely();
+    if (remoteFlags === remoteFeatureFlagsActive) return;
+
+    remoteFeatureFlagsActive = remoteFlags;
+    client.set_config({
+      advanced_disable_feature_flags: !remoteFlags,
+    });
+    if (remoteFlags) client.reloadFeatureFlags();
+  };
+
   const resumeDelivery = (
     client: PostHog,
     identity: SettledAnalyticsAccountIdentity
   ) => {
-    const remoteFlags = evaluatesFlagsRemotely();
+    deliveryActive = true;
+    const remoteFlags = shouldEvaluateFlagsRemotely();
+    remoteFeatureFlagsActive = remoteFlags;
     client.set_config({
       advanced_disable_feature_flags: !remoteFlags,
       tracing_headers: [window.location.hostname],
@@ -418,6 +451,7 @@ export function createBrowserAnalyticsSession(): BrowserAnalyticsSession {
       onReady: handleReady,
       readDotyposCustomerId: getAnalyticsDotyposCustomerId,
     });
+    notifyFeatureFlagSubscribers();
     return sdk;
   };
 
@@ -453,6 +487,7 @@ export function createBrowserAnalyticsSession(): BrowserAnalyticsSession {
       });
       applyFeatureFlagOverrides(client, current.featureFlagOverrides);
       reconcile();
+      syncRemoteFeatureFlags();
     };
 
     if (posthog) {
@@ -567,11 +602,22 @@ export function createBrowserAnalyticsSession(): BrowserAnalyticsSession {
     }
   };
 
+  const subscribeFeatureFlagClient = (listener: () => void) => {
+    const subscriber = () => listener();
+    featureFlagSubscribers.add(subscriber);
+    syncRemoteFeatureFlags();
+
+    return () => {
+      if (!featureFlagSubscribers.delete(subscriber)) return;
+      syncRemoteFeatureFlags();
+    };
+  };
+
   return {
     connect,
     featureFlagClient: {
-      getClient: () => sdkModule.getLoaded()?.default,
-      subscribe: sdkModule.subscribe,
+      getClient: () => posthog,
+      subscribe: subscribeFeatureFlagClient,
     },
     sync,
   };

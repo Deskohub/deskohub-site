@@ -18,7 +18,7 @@ const sourcesWith = (
     Promise.resolve<WorkspaceFeatureFlagConstancy>({ kind: "per-request" }),
   liveConstantValue: () => Effect.succeed(Option.none()),
   makeRequestFlags: () => ({
-    evaluate: Effect.succeed({ getFlag: () => undefined }),
+    evaluate: () => Effect.succeed({ getFlag: () => undefined }),
     isEnabled: () => Effect.succeed(requestValue),
   }),
   ...overrides,
@@ -64,6 +64,40 @@ describe("WorkspaceFeatureFlagService", () => {
     expect(exit).toEqual(Exit.succeed(true));
   });
 
+  test("forwards the requested keys only when a global answer is unavailable", async () => {
+    const requested: (readonly string[] | undefined)[] = [];
+    const read = WorkspaceFeatureFlagService.pipe(
+      Effect.flatMap((flags) =>
+        flags.evaluateFlags({ flagKeys: ["saved_payment_methods"] })
+      ),
+      Effect.map((flags) => flags.getFlag("saved_payment_methods"))
+    );
+    const evaluate = (constant: boolean | undefined) =>
+      runWith(
+        sourcesWith({
+          globalValues: () =>
+            Promise.resolve(
+              constant === undefined
+                ? undefined
+                : { saved_payment_methods: constant }
+            ),
+          makeRequestFlags: () => ({
+            evaluate: (keys) => {
+              requested.push(keys);
+              // A quota-limited remote answer has no flag values.
+              return Effect.succeed({ getFlag: () => undefined });
+            },
+            isEnabled: () => Effect.die("unexpected individual evaluation"),
+          }),
+        }),
+        read
+      );
+    expect(await evaluate(false)).toEqual(Exit.succeed(false));
+    expect(requested).toEqual([]);
+    expect(await evaluate(undefined)).toEqual(Exit.succeed(undefined));
+    expect(requested).toEqual([["saved_payment_methods"]]);
+  });
+
   test("falls back to the request's evaluation", async () => {
     expect(await runWith(sourcesWith({}, true), isEnabled)).toEqual(
       Exit.succeed(true)
@@ -92,7 +126,7 @@ describe("WorkspaceFeatureFlagService", () => {
       sourcesWith({
         constancy: () => Promise.resolve({ kind: "unclassified" }),
         makeRequestFlags: () => ({
-          evaluate: Effect.die("must not read the request"),
+          evaluate: () => Effect.die("must not read the request"),
           isEnabled: () => Effect.die("must not read the request"),
         }),
       }),

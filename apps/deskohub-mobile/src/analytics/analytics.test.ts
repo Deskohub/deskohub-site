@@ -16,6 +16,7 @@ const settings: AnalyticsSettings = {
 const setup = ({
   consent = "granted",
   runtimeSettings = settings,
+  clientFeatureFlags,
   otherSdk = false,
   restoredDistinctId = null,
   holdLoading = false,
@@ -24,6 +25,7 @@ const setup = ({
 }: {
   readonly consent?: AnalyticsConsentStatus;
   readonly runtimeSettings?: AnalyticsSettings | null;
+  readonly clientFeatureFlags?: readonly string[];
   readonly otherSdk?: boolean;
   /** The identity the SDK's stored state already holds. */
   readonly restoredDistinctId?: string | null;
@@ -34,7 +36,9 @@ const setup = ({
   /** How many attempts to clear the stored state fail before one succeeds. */
   readonly failedStoredStateClears?: number;
 } = {}) => {
-  const analytics = createAnalytics();
+  const analytics = createAnalytics(
+    clientFeatureFlags === undefined ? undefined : { clientFeatureFlags }
+  );
   const clients: FakeAnalyticsClient[] = [];
   const warnings: string[] = [];
   let status = consent;
@@ -166,8 +170,27 @@ describe("client construction", () => {
     });
   });
 
-  test("loads flags for an anonymous identity", async () => {
+  test("requests no remote flags by default in production", async () => {
     const app = setup();
+    app.connect();
+    app.analytics.setIdentity({ kind: "anonymous" });
+    await settle();
+    expect(app.clients[0]?.options.remoteFeatureFlags).toBe(false);
+    expect(app.clients[0]?.calls).toEqual([]);
+    expect(app.clients[0]?.flagListenerCount()).toBe(0);
+  });
+
+  test("ignores blank entries in clientFeatureFlags", async () => {
+    const app = setup({ clientFeatureFlags: ["", "   "] });
+    app.connect();
+    app.analytics.setIdentity({ kind: "anonymous" });
+    await settle();
+    expect(app.clients[0]?.options.remoteFeatureFlags).toBe(false);
+    expect(app.clients[0]?.calls).toEqual([]);
+  });
+
+  test("loads flags for an anonymous identity when client flags are opted in", async () => {
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
@@ -176,10 +199,11 @@ describe("client construction", () => {
   });
 
   test.each(["preview", "development"] as const)(
-    "requests no remote flags in %s",
+    "requests no remote flags in %s even with explicit client-flag opt-in",
     async (environment) => {
       const app = setup({
         runtimeSettings: { ...settings, environment },
+        clientFeatureFlags: ["seating_map"],
         restoredDistinctId: "workspace-account:account-a",
       });
       app.connect();
@@ -193,6 +217,8 @@ describe("client construction", () => {
       expect(client?.calls.map(([name]) => name)).not.toContain(
         "reloadFeatureFlags"
       );
+      expect(app.analytics.featureFlag("seating_map")).toBeUndefined();
+      expect(app.warnings).toEqual([]);
     }
   );
 
@@ -274,7 +300,6 @@ describe("client construction", () => {
     await settle();
     expect(app.clients[0]?.calls).toEqual([["shutDown"]]);
     expect(app.clients[1]?.calls).toEqual([
-      ["reloadFeatureFlags"],
       ["capture", "booking started", undefined],
     ]);
   });
@@ -295,7 +320,6 @@ describe("outbox", () => {
     await settle();
 
     expect(app.clients[0]?.calls).toEqual([
-      ["reloadFeatureFlags"],
       ["screen", "/"],
       ["capture", "booking started", undefined],
       ["capture", "booking submitted", { reservation_kind: "cowork" }],
@@ -309,7 +333,7 @@ describe("outbox", () => {
     app.analytics.capture({ name: "booking started" });
     app.setConsent("granted");
     await settle();
-    expect(app.clients[0]?.calls).toEqual([["reloadFeatureFlags"]]);
+    expect(app.clients[0]?.calls).toEqual([]);
   });
 
   test("discards held events when the answer is a refusal", async () => {
@@ -320,7 +344,7 @@ describe("outbox", () => {
     app.setConsent("granted");
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
-    expect(app.clients[0]?.calls).toEqual([["reloadFeatureFlags"]]);
+    expect(app.clients[0]?.calls).toEqual([]);
   });
 
   test("holds at most 50 events", async () => {
@@ -345,12 +369,11 @@ describe("outbox", () => {
     await settle();
     app.analytics.setIdentity({ kind: "pending" });
     app.analytics.capture({ name: "booking started" });
-    expect(app.clients[0]?.calls).toEqual([["reloadFeatureFlags"]]);
+    expect(app.clients[0]?.calls).toEqual([]);
 
     app.analytics.setIdentity(account("acc_1"));
-    expect(app.clients[0]?.calls.slice(1)).toEqual([
+    expect(app.clients[0]?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
       ["capture", "booking started", undefined],
     ]);
   });
@@ -366,14 +389,13 @@ describe("outbox", () => {
       awaitsAccount: true,
     });
     app.analytics.capture({ name: "booking started" });
-    expect(app.clients[0]?.calls.slice(1)).toEqual([
+    expect(app.clients[0]?.calls).toEqual([
       ["capture", "booking started", undefined],
     ]);
 
     app.analytics.setIdentity(account("acc_1"));
-    expect(app.clients[0]?.calls.slice(2)).toEqual([
+    expect(app.clients[0]?.calls.slice(1)).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
       ["capture", "sign-in completed", { method: "code" }],
     ]);
   });
@@ -387,7 +409,6 @@ describe("identity", () => {
     await settle();
     expect(app.clients[0]?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
     ]);
   });
 
@@ -399,7 +420,6 @@ describe("identity", () => {
     expect(app.clients[0]?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
       ["setPersonProperties", { $internal_or_test_user: true }],
-      ["reloadFeatureFlags"],
     ]);
   });
 
@@ -425,12 +445,9 @@ describe("identity", () => {
     app.analytics.setIdentity({ kind: "anonymous" });
     expect(app.clients[0]?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
       ["reset"],
       ["identify", "workspace-account:acc_2"],
-      ["reloadFeatureFlags"],
       ["reset"],
-      ["reloadFeatureFlags"],
     ]);
   });
 
@@ -442,7 +459,6 @@ describe("identity", () => {
     await settle();
     expect(app.clients[0]?.calls).toEqual([
       ["reset"],
-      ["reloadFeatureFlags"],
       ["capture", "booking started", undefined],
     ]);
   });
@@ -455,7 +471,6 @@ describe("identity", () => {
     expect(app.clients[0]?.calls).toEqual([
       ["reset"],
       ["identify", "workspace-account:acc_2"],
-      ["reloadFeatureFlags"],
     ]);
   });
 
@@ -472,18 +487,38 @@ describe("identity", () => {
     ]);
   });
 
-  test("loads flags for a stored identity that already matches", async () => {
+  test("skips flag reloads for a stored matching identity when no client flags are opted in", async () => {
     const app = setup({ restoredDistinctId: "workspace-account:acc_1" });
     app.connect();
     app.analytics.setIdentity(account("acc_1"));
     await settle();
-    expect(app.clients[0]?.calls).toEqual([["reloadFeatureFlags"]]);
+    expect(app.clients[0]?.calls).toEqual([]);
+  });
+
+  test("loads flags for a stored matching identity and transitions when opted in", async () => {
+    const app = setup({
+      restoredDistinctId: "workspace-account:acc_1",
+      clientFeatureFlags: ["seating_map"],
+    });
+    app.connect();
+    app.analytics.setIdentity(account("acc_1"));
+    await settle();
+    app.analytics.setIdentity(account("acc_2"));
+    app.analytics.setIdentity({ kind: "anonymous" });
+    expect(app.clients[0]?.calls).toEqual([
+      ["reloadFeatureFlags"],
+      ["reset"],
+      ["identify", "workspace-account:acc_2"],
+      ["reloadFeatureFlags"],
+      ["reset"],
+      ["reloadFeatureFlags"],
+    ]);
   });
 });
 
 describe("withdrawal", () => {
   test("shuts the client down, drops it and discards held events", async () => {
-    const app = setup();
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
@@ -517,7 +552,6 @@ describe("withdrawal", () => {
     expect(app.clients).toHaveLength(2);
     expect(app.clients[1]?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
     ]);
   });
 
@@ -532,15 +566,49 @@ describe("withdrawal", () => {
 });
 
 describe("feature flags", () => {
+  test("reads nothing and warns once without customer data when a flag is not registered", async () => {
+    const app = setup();
+    app.connect();
+    app.analytics.setIdentity(account("acc_secret"));
+    await settle();
+    expect(app.analytics.featureFlag("seating_map")).toBeUndefined();
+    expect(app.analytics.featureFlag("seating_map")).toBeUndefined();
+    expect(app.clients[0]?.calls).toEqual([
+      ["identify", "workspace-account:acc_secret"],
+    ]);
+    expect(app.warnings).toHaveLength(1);
+    expect(app.warnings[0]).not.toContain("seating_map");
+    expect(app.warnings[0]).not.toContain("acc_secret");
+  });
+
+  test("reads nothing for an unregistered flag even when another flag is opted in", async () => {
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
+    app.connect();
+    app.analytics.setIdentity({ kind: "anonymous" });
+    await settle();
+    app.clients[0]?.finishFlagReload(0, {
+      seating_map: true,
+      unregistered_flag: true,
+    });
+    await settle();
+    expect(app.analytics.featureFlag("seating_map")).toBe(true);
+    expect(app.analytics.featureFlag("unregistered_flag")).toBeUndefined();
+    expect(app.warnings).toHaveLength(1);
+    expect(app.warnings[0]).not.toContain("unregistered_flag");
+  });
+
   test("reads nothing without a client", () => {
-    const app = setup({ consent: "denied" });
+    const app = setup({
+      consent: "denied",
+      clientFeatureFlags: ["seating_map"],
+    });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     expect(app.analytics.featureFlag("seating_map")).toBeUndefined();
   });
 
   test("notifies when flags load and when the client goes away", async () => {
-    const app = setup();
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
     let notifications = 0;
     app.analytics.subscribeFeatureFlags(() => notifications++);
     app.connect();
@@ -564,6 +632,7 @@ describe("feature flags", () => {
     const app = setup({
       restoredDistinctId: "workspace-account:acc_1",
       holdLoading: true,
+      clientFeatureFlags: ["seating_map"],
     });
     app.connect();
     app.analytics.setIdentity(account("acc_1"));
@@ -578,7 +647,7 @@ describe("feature flags", () => {
   });
 
   test("reads the fallback after sign-in until the account's flags load", async () => {
-    const app = setup();
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
@@ -604,7 +673,10 @@ describe("feature flags", () => {
   });
 
   test("reads the fallback after sign-out until the anonymous flags load", async () => {
-    const app = setup({ restoredDistinctId: "workspace-account:acc_1" });
+    const app = setup({
+      restoredDistinctId: "workspace-account:acc_1",
+      clientFeatureFlags: ["seating_map"],
+    });
     app.connect();
     app.analytics.setIdentity(account("acc_1"));
     await settle();
@@ -620,7 +692,7 @@ describe("feature flags", () => {
   });
 
   test("ignores a reload for an identity that changed again", async () => {
-    const app = setup();
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
@@ -637,7 +709,7 @@ describe("feature flags", () => {
   });
 
   test("keeps the fallback when the new identity's flags fail to load", async () => {
-    const app = setup();
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
@@ -650,7 +722,7 @@ describe("feature flags", () => {
   });
 
   test("reads nothing while the identity is pending", async () => {
-    const app = setup();
+    const app = setup({ clientFeatureFlags: ["seating_map"] });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
@@ -669,13 +741,11 @@ describe("account consent hold", () => {
     app.analytics.capture({ name: "access PIN viewed" });
     await settle();
     expect(app.clients).toHaveLength(0);
-    expect(app.analytics.featureFlag("flag")).toBeUndefined();
 
     app.settleCheck("acc_1");
     await settle();
     expect(app.clients[0]?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
       ["screen", "/reservations"],
       ["capture", "access PIN viewed", undefined],
     ]);
@@ -698,12 +768,11 @@ describe("account consent hold", () => {
     await settle();
     expect(app.clients[0]?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
     ]);
   });
 
   test("pauses an identified client on a recheck and resumes on settle", async () => {
-    const app = setup({ accountCheck: true });
+    const app = setup({ accountCheck: true, clientFeatureFlags: ["flag"] });
     app.connect();
     app.analytics.setIdentity(account("acc_1"));
     app.settleCheck("acc_1");
@@ -746,7 +815,6 @@ describe("account consent hold", () => {
 
     expect(client?.calls).toEqual([
       ["identify", "workspace-account:acc_1"],
-      ["reloadFeatureFlags"],
       ["holdNetwork", true],
       ["shutDown"],
     ]);
@@ -754,7 +822,7 @@ describe("account consent hold", () => {
   });
 
   test("holds an anonymous client's identify on sign-in until the check settles", async () => {
-    const app = setup({ accountCheck: true });
+    const app = setup({ accountCheck: true, clientFeatureFlags: ["flag"] });
     app.connect();
     app.analytics.setIdentity({ kind: "anonymous" });
     await settle();
@@ -784,7 +852,6 @@ describe("account consent hold", () => {
     app.analytics.capture({ name: "booking started" });
     await settle();
     expect(app.clients[0]?.calls).toEqual([
-      ["reloadFeatureFlags"],
       ["capture", "booking started", undefined],
     ]);
   });
@@ -849,7 +916,6 @@ describe("stored state", () => {
     // remains to be reset or reused.
     expect(app.clients).toHaveLength(1);
     expect(app.clients[0]?.calls).toEqual([
-      ["reloadFeatureFlags"],
       ["capture", "booking started", undefined],
     ]);
   });
@@ -877,7 +943,7 @@ describe("stored state", () => {
     app.setConsent("granted");
     await settle();
     expect(app.storedStateClears()).toBe(3);
-    expect(app.clients[0]?.calls).toEqual([["reloadFeatureFlags"]]);
+    expect(app.clients[0]?.calls).toEqual([]);
   });
 
   test("clears it before a grant when the withdrawn client's shutdown fails", async () => {

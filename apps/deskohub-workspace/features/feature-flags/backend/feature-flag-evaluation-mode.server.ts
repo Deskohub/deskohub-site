@@ -40,19 +40,17 @@ const nextClassificationCache: WorkspaceFeatureFlagClassificationCache = {
     cacheLife("publicContent");
     return classification;
   },
-  configured: async (classify) => {
-    const { source, values } = await readSharedSnapshot(
+  configured: (classify) =>
+    readSharedSnapshot(
       "feature-flags.classify",
       classify,
       // Every source refreshes on the same cadence: a failed refresh serves
       // the last complete classification or the snapshot until the next one.
       { prerender: true, complete: { lifetime: "publicContent" } }
-    );
-    return { classified: source !== "none", values };
-  },
+    ),
 };
 
-async function classifyNextWorkspaceFeatureFlags(): Promise<WorkspaceFeatureFlagClassification> {
+export async function classifyNextWorkspaceFeatureFlags(): Promise<WorkspaceFeatureFlagClassification> {
   "use cache";
 
   return await classifyWorkspaceFeatureFlags(

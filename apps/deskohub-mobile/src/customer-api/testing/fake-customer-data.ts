@@ -23,7 +23,10 @@ import {
   ShareSheet,
   TemporaryFiles,
 } from "../device-capabilities";
-import { nativeCustomerApiTransport } from "../platform-transports";
+import {
+  nativeCustomerApiTransport,
+  webCustomerApiTransport,
+} from "../platform-transports";
 import {
   type FakeWorkspace,
   fakeWorkspaceHttpClient,
@@ -148,14 +151,28 @@ export const fakeDeviceCapabilities = (
  * really sends.
  */
 export const fakeCustomerApiLayer = (
-  workspace: FakeWorkspace
+  workspace: FakeWorkspace,
+  options?: {
+    readonly readAnalyticsConsent?: Effect.Effect<boolean>;
+    readonly transport?: "native" | "web";
+  }
 ): Layer.Layer<CustomerApi | CustomerAuthApi> =>
   Layer.mergeAll(CustomerApi.Default, CustomerAuthApi.Default).pipe(
     Layer.provide(
-      nativeCustomerApiTransport({
-        apiOrigin: fakeWorkspaceOrigin,
-        readSessionCookie: Effect.succeed("deskohub.session_token=sample"),
-      })
+      options?.transport === "web"
+        ? webCustomerApiTransport({
+            apiOrigin: fakeWorkspaceOrigin,
+            ...(options.readAnalyticsConsent === undefined
+              ? {}
+              : { readAnalyticsConsent: options.readAnalyticsConsent }),
+          })
+        : nativeCustomerApiTransport({
+            apiOrigin: fakeWorkspaceOrigin,
+            readSessionCookie: Effect.succeed("deskohub.session_token=sample"),
+            ...(options?.readAnalyticsConsent === undefined
+              ? {}
+              : { readAnalyticsConsent: options.readAnalyticsConsent }),
+          })
     ),
     Layer.provide(fakeWorkspaceHttpClient(workspace))
   );
@@ -173,6 +190,8 @@ export const fakeCustomerDataLayer = ({
   onboardingSession,
   confirmOnboardingSession,
   capabilities = fakeDeviceCapabilities(device),
+  readAnalyticsConsent,
+  transport,
 }: {
   readonly workspace: FakeWorkspace;
   readonly device: FakeDevice;
@@ -183,9 +202,14 @@ export const fakeCustomerDataLayer = ({
   readonly onboardingSession?: CustomerAccountScope["Service"]["onboardingSession"];
   readonly confirmOnboardingSession?: CustomerAccountScope["Service"]["confirmOnboardingSession"];
   readonly capabilities?: Layer.Layer<DeviceCapabilities>;
+  readonly readAnalyticsConsent?: Effect.Effect<boolean>;
+  readonly transport?: "native" | "web";
 }): Layer.Layer<CustomerDataServices> =>
   Layer.mergeAll(
-    fakeCustomerApiLayer(workspace),
+    fakeCustomerApiLayer(workspace, {
+      ...(readAnalyticsConsent === undefined ? {} : { readAnalyticsConsent }),
+      ...(transport === undefined ? {} : { transport }),
+    }),
     AccountReadBudget.Default,
     Layer.succeed(CustomerSessionCheck, {
       recheck: Effect.sync(() => {

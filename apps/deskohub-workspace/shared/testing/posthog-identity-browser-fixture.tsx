@@ -21,6 +21,7 @@ import {
   bindVisitorConsentRevision,
   useVisitorConsent,
 } from "@/features/cookie-consent/visitor-consent";
+import { useFeatureFlagEnabled } from "@/features/feature-flags/react";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import {
@@ -296,15 +297,31 @@ const removeConsentCookie = () => {
 // button's UI click behavior or page leave.
 const signOut = async () => (await signOutOfAccount()) === "signed-out";
 
+function FixtureFeatureFlagConsumer() {
+  const discountCodesEnabled = useFeatureFlagEnabled("discount_codes", false);
+  return (
+    <span
+      data-fixture-discount-codes={
+        discountCodesEnabled ? "enabled" : "disabled"
+      }
+      hidden
+    />
+  );
+}
+
 export function PostHogIdentityBrowserFixture() {
   const analyticsAccepted = useVisitorConsent("analytics");
   const [pathname, setPathname] = useState(window.location.pathname);
-  // Scenarios that assert remote flag behavior use the production flag gate.
-  const [posthogEnvironment] = useState<"development" | "production">(() =>
-    new URLSearchParams(window.location.search).get("remoteFlags") === "true"
-      ? "production"
-      : "development"
+  // Scenarios that assert remote flag behavior use the production flag gate
+  // and mount an explicit feature-flag consumer.
+  const [remoteFlags] = useState(() =>
+    new URLSearchParams(window.location.search).get("remoteFlags")
   );
+  const remoteFlagsEnabled = remoteFlags === "true";
+  const posthogEnvironment =
+    remoteFlagsEnabled || remoteFlags === "unsubscribed"
+      ? "production"
+      : "development";
 
   const navigate = () => {
     const destination =
@@ -357,6 +374,7 @@ export function PostHogIdentityBrowserFixture() {
         featureFlagOverrides={{ discount_codes: true }}
         posthogEnvironment={posthogEnvironment}
       >
+        {remoteFlagsEnabled && <FixtureFeatureFlagConsumer />}
         <main
           data-fixture-consent={analyticsAccepted ? "accepted" : "denied"}
           data-fixture-pathname={pathname}

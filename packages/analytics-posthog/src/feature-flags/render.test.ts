@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, type Schema } from "effect";
+import { PostHogDistinctId } from "../identifiers";
 import {
   decodePostHogFeatureFlagPayload,
   type PostHogFeatureFlagContract,
@@ -183,6 +184,28 @@ describe("renderPostHogFeatureFlagContract", () => {
     expect(contract).not.toContain("&lt;");
     expect(contract).not.toContain("&amp;");
   });
+
+  test("never emits exactDistinctIds into generated contract source", async () => {
+    const syntheticDistinctId = PostHogDistinctId.make(
+      "workspace-account:synthetic-contract-secret"
+    );
+    const contract = await Effect.runPromise(
+      renderPostHogFeatureFlagContract([
+        {
+          exactDistinctIds: [syntheticDistinctId],
+          key: "account_targeted_gate",
+          payloads: {},
+          variants: [],
+        },
+      ])
+    );
+
+    expect(contract).toContain('  "account_targeted_gate": {');
+    expect(contract).toContain("value: Schema.Boolean,");
+    expect(contract).toContain("readonly value: boolean;");
+    expect(contract).not.toContain(syntheticDistinctId);
+    expect(contract).not.toContain("exactDistinctIds");
+  });
 });
 
 describe("renderPostHogFeatureFlagSnapshot", () => {
@@ -225,6 +248,36 @@ describe("renderPostHogFeatureFlagSnapshot", () => {
         released: true,
         targeted: null,
         withheld: false,
+      },
+    });
+  });
+
+  test("records exactDistinctIds flags as request-dependent null without emitting identifiers", async () => {
+    const generatedAt = new Date("2026-11-09T12:34:56.789Z");
+    const syntheticDistinctId = PostHogDistinctId.make(
+      "workspace-account:synthetic-snapshot-secret"
+    );
+    const source = await Effect.runPromise(
+      renderPostHogFeatureFlagSnapshot({
+        definitions: [
+          {
+            exactDistinctIds: [syntheticDistinctId],
+            key: "account_targeted_gate",
+            payloads: {},
+            variants: [],
+          },
+        ],
+        generatedAt,
+        keys: ["account_targeted_gate"],
+      })
+    );
+
+    expect(source).not.toContain(syntheticDistinctId);
+    expect(source).not.toContain("exactDistinctIds");
+    expect(await importSnapshot(source)).toEqual({
+      generatedAt: generatedAt.toISOString(),
+      constantValues: {
+        account_targeted_gate: null,
       },
     });
   });

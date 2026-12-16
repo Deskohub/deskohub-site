@@ -50,10 +50,7 @@ const standaloneFeatureFlagSettings: Effect.Effect<WorkspaceFeatureFlagSettings>
 /** The process shares one classification; the classifier keeps the last complete one. */
 const processClassificationCache: WorkspaceFeatureFlagClassificationCache = {
   unconfigured: async (classification) => classification,
-  configured: async (classify) => {
-    const { source, values } = await Effect.runPromise(classify);
-    return { classified: source !== "none", values };
-  },
+  configured: (classify) => Effect.runPromise(classify),
 };
 
 /**
@@ -119,8 +116,8 @@ export const makeStandaloneFeatureFlagSources = (
   );
 
   const requestEvaluation = makeRequestFlagEvaluation({
-    audience: Effect.suspend(() => getCurrentFeatureFlagAudience()),
-    globalValue: evaluationMode.globalValue,
+    audience: Effect.suspend(() => getCurrentFeatureFlagAudience(undefined)),
+    classification: () => Effect.runPromise(readClassification),
     featureFlags: readNodeFeatureFlags,
     remoteEvaluationPolicy: configured(remoteEvaluationPolicy),
   });
@@ -134,13 +131,13 @@ export const makeStandaloneFeatureFlagSources = (
         readLiveWorkspaceFeatureFlagConstantValue(key, current)
       ).pipe(Effect.mapError(unclassifiedFlag)),
     makeRequestFlags: () => {
-      const evaluate = requestEvaluation.evaluateRequestFlags(
-        makeRunEvaluations()
-      );
+      const run = makeRunEvaluations();
       return {
-        evaluate,
+        evaluate: (keys) => requestEvaluation.evaluateRequestFlags(run, keys),
         isEnabled: (key) =>
-          evaluate.pipe(Effect.flatMap((flags) => isFlagEnabled(flags, key))),
+          requestEvaluation
+            .evaluateRequestFlags(run, [key])
+            .pipe(Effect.flatMap((flags) => isFlagEnabled(flags, key))),
       };
     },
   };

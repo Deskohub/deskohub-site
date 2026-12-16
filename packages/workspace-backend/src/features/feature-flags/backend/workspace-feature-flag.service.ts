@@ -67,7 +67,9 @@ export type WorkspaceFeatureFlagConstancy =
 
 /** One build's evaluation of the request's (or run's) flags. */
 interface WorkspaceRequestFlags {
-  readonly evaluate: Effect.Effect<
+  readonly evaluate: (
+    keys?: readonly PostHogFeatureFlagKey[]
+  ) => Effect.Effect<
     WorkspaceFeatureFlagSnapshot,
     PostHogFeatureFlagEvaluationError
   >;
@@ -164,7 +166,7 @@ export class WorkspaceFeatureFlagService extends Context.Service<
                 globalValues
               ): ReturnType<IWorkspaceFeatureFlagService["evaluateFlags"]> =>
                 globalValues === undefined
-                  ? requestFlags.evaluate
+                  ? requestFlags.evaluate(options?.flagKeys)
                   : Effect.succeed({ getFlag: (key) => globalValues[key] })
             )
           )

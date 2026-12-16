@@ -1173,7 +1173,7 @@ type FixturePageOptions = {
   readonly fixtureMode?: FixtureMode;
   readonly marketingConsent?: boolean;
   readonly referrer?: string | null;
-  readonly remoteFlags?: boolean;
+  readonly remoteFlags?: boolean | "unsubscribed";
   readonly searchParams?: URLSearchParams;
 };
 
@@ -2377,9 +2377,11 @@ const runSameIdentityRefreshScenario = async (
   server: LocalPostHogServer
 ) => {
   server.clearIngest();
+  const mark = server.allPostHogRequests().length;
   const fixture = await openFixture(browser, server, {
     consent: "on",
     referrer: null,
+    remoteFlags: "unsubscribed",
     session: "A",
   });
   try {
@@ -2413,6 +2415,10 @@ const runSameIdentityRefreshScenario = async (
     check(
       eventDistinctId(capture) === accountDistinctIds.A,
       "same-identity-capture-identity"
+    );
+    check(
+      !server.allPostHogRequests().slice(mark).some(isFeatureFlagsRequest),
+      "unused-production-flags-request"
     );
   } finally {
     await closeFixture(fixture);

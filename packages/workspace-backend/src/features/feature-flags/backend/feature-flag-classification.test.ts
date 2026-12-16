@@ -4,6 +4,7 @@ import {
   type PostHogFeatureFlagDefinition,
   PostHogFeatureFlagError,
 } from "@deskohub/analytics-posthog/feature-flags/management";
+import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
 import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Duration, Effect } from "effect";
 import { TestClock } from "effect/testing";
@@ -85,6 +86,34 @@ const pastSnapshotLimit = (millis: number) =>
   Duration.millis(Duration.toMillis(featureFlagSnapshotMaxAge) + millis);
 
 describe("makeFeatureFlagClassifier", () => {
+  test("never retains an account target as a global or last-known decision", async () => {
+    const classify = makeFeatureFlagClassifier({ snapshot });
+    const card = "saved_payment_methods";
+    const exactDistinctIds = [
+      PostHogDistinctId.make("workspace-account:test-account"),
+    ];
+    const current = await Effect.runPromise(
+      classify({
+        definitions: Effect.succeed([
+          { key: card, payloads: {}, variants: [], exactDistinctIds },
+        ]),
+        overrides: noOverrides,
+      })
+    );
+    expect(current.values[card]).toBeUndefined();
+    expect(current.accountTargets?.[card]).toHaveLength(1);
+    expect(JSON.stringify(current)).not.toContain(exactDistinctIds[0]);
+
+    expect(
+      await Effect.runPromise(
+        classify({
+          definitions: listFailure,
+          overrides: noOverrides,
+        })
+      )
+    ).toEqual({ source: "last-known", values: {} });
+  });
+
   test("classifies the contract flags PostHog reports as constant", async () => {
     const classify = makeFeatureFlagClassifier({ snapshot });
 

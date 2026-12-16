@@ -7,6 +7,7 @@ import {
   restoreCompletionEdits,
 } from "../account/onboarding/onboarding-edits";
 import { withSessionWriteLock } from "../auth/session-write-lock";
+import { refreshOnAccountConsentChange } from "../consent/account-consent-release";
 import type { AccountReadBudget } from "./account-read-budget";
 import {
   type AccountExitFence,
@@ -98,25 +99,27 @@ export const accountAtom = customerDataRuntime
       );
       // Keep the confirmed owner and the cookie used by this account read
       // together while native sign-in and sign-out can replace the cookie.
-      return scope.confirmOnboardingSession === undefined
-        ? reconcile
-        : withSessionWriteLock(
-            scope
-              .confirmOnboardingSession(sessionId)
-              .pipe(
-                Effect.flatMap((verified) =>
-                  verified
-                    ? reconcile
-                    : read.pipe(
-                        Effect.tap((account) =>
-                          account.kind === "completion-required"
-                            ? deferCompletionEdits(get, sessionId)
-                            : Effect.void
+      return (
+        scope.confirmOnboardingSession === undefined
+          ? reconcile
+          : withSessionWriteLock(
+              scope
+                .confirmOnboardingSession(sessionId)
+                .pipe(
+                  Effect.flatMap((verified) =>
+                    verified
+                      ? reconcile
+                      : read.pipe(
+                          Effect.tap((account) =>
+                            account.kind === "completion-required"
+                              ? deferCompletionEdits(get, sessionId)
+                              : Effect.void
+                          )
                         )
-                      )
+                  )
                 )
-              )
-          );
+            )
+      ).pipe(refreshOnAccountConsentChange(get));
     });
   })
   .pipe(Atom.keepAlive);

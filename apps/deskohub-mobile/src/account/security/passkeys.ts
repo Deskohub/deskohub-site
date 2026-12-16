@@ -2,6 +2,7 @@ import type { AccountPasskey } from "@deskohub/workspace-customer-api";
 import { type DateTime, Effect, Exit, Match, Option, Predicate } from "effect";
 import type { AsyncResult, Atom } from "effect/reactivity";
 import { isReauthenticationRequired } from "../../auth/auth-session-state";
+import { refreshOnAccountConsentChange } from "../../consent/account-consent-release";
 import {
   CustomerApi,
   CustomerAuthApi,
@@ -27,10 +28,13 @@ export const passkeyNameMaximumLength = 64;
  * spends no read budget. Fails with `CustomerFeatureUnavailable` while the
  * release withholds passkeys.
  */
-export const passkeysAtom = customerDataRuntime.atom(
+export const passkeysAtom = customerDataRuntime.atom((get) =>
   Effect.flatMap(Effect.service(CustomerApi), (api) =>
     api.account.listPasskeys()
-  ).pipe(customerRead({ accountRead: false }))
+  ).pipe(
+    customerRead({ accountRead: false }),
+    refreshOnAccountConsentChange(get)
+  )
 );
 
 /**
