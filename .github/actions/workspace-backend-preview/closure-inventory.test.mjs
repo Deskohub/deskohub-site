@@ -763,6 +763,27 @@ for (const [reason, change] of [
   });
 }
 
+for (const phase of ["drain", "plan", "closed", "scan"]) {
+  for (const drift of ["approval", "PR state"]) {
+    test(phase + " preserves a stranded task alert across " + drift + " changes", async () => {
+      const suite = fixture();
+      const open = phase === "drain" || phase === "plan";
+      const pr = open ? openPreview(suite, 17) : suite.add(17);
+      const inspect = open ? pr[phase] : controller(suite, pr).inspect;
+      suite.branches.delete(pr.branch.id);
+      if (phase === "plan") removeEnqueuers(suite.world, pr);
+      const interrupt = () => {
+        suite.world.tasks.set(pr.queue, { tasks: [{}] });
+        if (drift === "approval") suite.records.get(approvalRecordKey).generation = "445";
+        else pr.pull.state = open ? "closed" : "open";
+      };
+      if (phase === "scan") suite.world.duringScan = interrupt;
+      else suite.world.duringNeon = interrupt;
+      assert.deepEqual(await inspect(), { state: "alert", reason: "database-retired-with-work" });
+    });
+  }
+}
+
 test("a merge during the open check cannot hide stranded tasks", async () => {
   const suite = fixture();
   const pr = openPreview(suite, 17);

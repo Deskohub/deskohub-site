@@ -20,7 +20,6 @@ import { canonicalRef, projectIdPattern } from "./target.mjs";
 
 const open = {
   readPr: readOpenPreviewPr, unverified: "open-pr-unverified", changed: "open-pr-changed",
-  keepMergeAlert: true,
   observation: (_, database) => database === "present" ? { database } : undefined,
   queues: observeDrainQueues,
   quiet: ({ queueGrants }) => queueGrants === "present"
@@ -30,7 +29,6 @@ const open = {
 
 const closed = {
   readPr: readClosedPreviewPr, unverified: "closure-unverified", changed: "closure-changed",
-  keepMergeAlert: false,
   observation: ({ merged }, database) => ({ merged, database }),
   queues: observeDrainQueues,
   quiet: ({ observation }) => observation.database === "present"
@@ -101,17 +99,19 @@ const inspect = async ({
   const database = await branch();
   const last = await queues();
   const after = await build();
-  if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
-  const samePr = isDeepStrictEqual(initial, await readIdentity());
-  if (!samePr && !phase.keepMergeAlert) return unknown(phase.changed);
-
+  // Drift invalidates a plan or quiet result, but cannot undo evidence
+  // of pending work already observed after the approved branch disappeared.
+  const recheckTarget = async () => {
+    if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
+    if (!isDeepStrictEqual(initial, await readIdentity())) return unknown(phase.changed);
+    return undefined;
+  };
+  const drift = await recheckTarget();
   // Earlier work may already have drained by the time Neon retired the
   // branch. A before-only observation falls through to queues-changed.
   const pending = previewQueueTopics.some((topic) => last[topic]?.value?.pending === true);
   if (pending && database === "absent") return { state: "alert", reason: "database-retired-with-work" };
-  // A concurrent merge can itself cause retirement. Keep the incident
-  // above, but never report a quiet sample for a PR no longer verified open.
-  if (!samePr) return unknown(phase.changed);
+  if (drift) return drift;
   if (database !== "present" && database !== "absent") return unknown("database-unverified");
   if (!before || !after) return unknown("build-unverified");
   if (!isDeepStrictEqual(before, after)) return unknown("build-changed");
@@ -142,12 +142,12 @@ const inspect = async ({
   const stageAfter = await observePreviewStage(scope);
   const databaseAfter = await branch();
   const finalQueues = await queues();
-  if (!isDeepStrictEqual(record, await approvals())) return unknown("approval-changed");
-  if (!isDeepStrictEqual(initial, await readIdentity())) return unknown("closure-changed");
+  const finalDrift = await recheckTarget();
   // An unreadable second sample cannot clear the earlier evidence of absence.
   if (databaseAfter !== "present" && previewQueueTopics.some((topic) => finalQueues[topic]?.value?.pending === true)) {
     return { state: "alert", reason: "database-retired-with-work" };
   }
+  if (finalDrift) return finalDrift;
   if (databaseAfter !== database) return unknown("database-changed");
   if (!isDeepStrictEqual(last, finalQueues)) return unknown("queues-changed");
   if (!isDeepStrictEqual(before, await build())) return unknown("build-changed");
