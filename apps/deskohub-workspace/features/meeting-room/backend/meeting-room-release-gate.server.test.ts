@@ -1,8 +1,7 @@
 import "@/shared/testing/workspace-test-env";
 
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { PostHogFeatureFlagKey } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
-import { classifiedConstancy } from "@/features/feature-flags/backend/feature-flag-constancy.test-utils";
+import { makeWorkspaceFeatureFlagEvaluationMode } from "@deskohub/workspace-backend/features/feature-flags/backend/feature-flag-evaluation-mode";
 import { ReleaseGateUnavailableError } from "@/features/feature-flags/backend/release-gate";
 import { recordNextCache } from "@/shared/testing/next-cache-recorder.test-utils";
 
@@ -25,20 +24,20 @@ mock.module("next/server", () => ({
 // No classification could be read while `unclassified`; otherwise the
 // meeting-room page is constant on.
 let unclassified = true;
+const classifyNextWorkspaceFeatureFlags = async () => ({
+  classified: !unclassified,
+  values: unclassified ? {} : { meeting_room_page: true },
+});
+const mode = makeWorkspaceFeatureFlagEvaluationMode(
+  classifyNextWorkspaceFeatureFlags
+);
 mock.module(
   "@/features/feature-flags/backend/feature-flag-evaluation-mode.server",
   () => ({
-    getGlobalWorkspaceFeatureFlagValues: () => Promise.resolve(undefined),
-    getGlobalWorkspaceFeatureFlagValue: (key: PostHogFeatureFlagKey) =>
-      Promise.resolve(
-        unclassified || key !== "meeting_room_page" ? undefined : true
-      ),
-    getWorkspaceFeatureFlagConstancy: (key: PostHogFeatureFlagKey) =>
-      Promise.resolve(
-        unclassified
-          ? { kind: "unclassified" }
-          : classifiedConstancy(key === "meeting_room_page" ? true : undefined)
-      ),
+    classifyNextWorkspaceFeatureFlags,
+    getGlobalWorkspaceFeatureFlagValues: mode.globalValues,
+    getGlobalWorkspaceFeatureFlagValue: mode.globalValue,
+    getWorkspaceFeatureFlagConstancy: mode.constancy,
   })
 );
 
