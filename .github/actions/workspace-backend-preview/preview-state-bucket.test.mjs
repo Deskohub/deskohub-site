@@ -6,21 +6,39 @@ import { observePreviewStateBucket, previewStateBucketCreation } from "./preview
 const accessToken = "stub-access-token";
 const bucket = "deskohub-workspace-sandbox-preview-environments-state";
 const bucketUrl = `https://storage.googleapis.com/storage/v1/b/${bucket}`;
+const iamUrl = `${bucketUrl}/iam?optionsRequestedPolicyVersion=3`;
+const project = "deskohub-workspace-sandbox";
 
 const json = (status, body, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
 
-const recorder = (respond) => {
+/** The bucket's own IAM policy as Google returns it, with every default binding. */
+const bucketPolicy = (changes = {}) => ({
+  kind: "storage#policy",
+  resourceId: `projects/_/buckets/${bucket}`,
+  version: 1,
+  etag: "CAE=",
+  bindings: [
+    { role: "roles/storage.legacyBucketOwner", members: [`projectEditor:${project}`, `projectOwner:${project}`] },
+    { role: "roles/storage.legacyBucketReader", members: [`projectViewer:${project}`] },
+    { role: "roles/storage.legacyObjectOwner", members: [`projectEditor:${project}`, `projectOwner:${project}`] },
+    { role: "roles/storage.legacyObjectReader", members: [`projectViewer:${project}`] },
+  ],
+  ...changes,
+});
+
+// Metadata reads get `respond`, policy reads get `policy`.
+const recorder = (respond, policy = () => json(200, bucketPolicy())) => {
   const calls = [];
   const request = async (url, init) => {
     calls.push({ url, init });
-    return respond();
+    return url === iamUrl ? policy() : respond();
   };
   return { calls, request };
 };
 
-const observe = async (respond) => {
-  const { calls, request } = recorder(respond);
+const observe = async (respond, policy) => {
+  const { calls, request } = recorder(respond, policy);
   return { state: await observePreviewStateBucket({ accessToken, request }), calls };
 };
 
@@ -112,17 +130,111 @@ describe("previewStateBucketCreation", () => {
 });
 
 describe("observePreviewStateBucket", () => {
-  test("sends one credential-bearing metadata GET and nothing else", async () => {
+  test("sends one credential-bearing metadata GET, then one policy GET, and nothing else", async () => {
     const { state, calls } = await observe(() => json(200, stateBucket()));
     assert.equal(state, "present");
-    assert.equal(calls.length, 1);
-    const [{ url, init }] = calls;
-    assert.equal(url, `${bucketUrl}?projection=noAcl`);
-    assert.equal(init.method, "GET");
-    assert.equal(init.body, undefined);
-    assert.equal(init.redirect, "error");
-    assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
-    assert.ok(init.signal instanceof AbortSignal);
+    assert.deepEqual(calls.map(({ url }) => url), [`${bucketUrl}?projection=noAcl`, iamUrl]);
+    for (const { init } of calls) {
+      assert.equal(init.method, "GET");
+      assert.equal(init.body, undefined);
+      assert.equal(init.redirect, "error");
+      assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
+      assert.ok(init.signal instanceof AbortSignal);
+    }
+  });
+
+  test("reads no policy unless the metadata shows the matching bucket", async () => {
+    for (const respond of [
+      () => json(404, missingBucket()),
+      () => json(200, stateBucket({ projectNumber: "1" })),
+      () => json(500, {}),
+    ]) {
+      const { calls } = await observe(respond);
+      assert.equal(calls.length, 1);
+      assert.ok(!calls.some(({ url }) => url === iamUrl));
+    }
+  });
+
+  test("accepts no bindings or only a subset of the default convenience bindings", async () => {
+    const owners = (role) => ({ role, members: [`projectOwner:${project}`] });
+    const policies = [
+      bucketPolicy(),
+      bucketPolicy({ bindings: [] }),
+      (({ bindings: _, ...rest }) => rest)(bucketPolicy()),
+      { version: 1, etag: "CAE=" },
+      bucketPolicy({ version: 3 }),
+      bucketPolicy({ bindings: [owners("roles/storage.legacyBucketOwner")] }),
+      bucketPolicy({ bindings: [{ role: "roles/storage.legacyObjectReader", members: [`projectViewer:${project}`] }] }),
+      bucketPolicy({ bindings: [owners("roles/storage.legacyObjectOwner"), owners("roles/storage.legacyObjectOwner")] }),
+    ];
+    for (const body of policies) {
+      assert.equal((await observe(() => json(200, stateBucket()), () => json(200, body))).state, "present", JSON.stringify(body));
+    }
+  });
+
+  test("reads any binding beyond the defaults or a doubtful policy as unknown", async () => {
+    const binding = (role, member, extra = {}) => bucketPolicy({ bindings: [{ role, members: [member], ...extra }] });
+    const policies = [
+      binding("roles/storage.objectAdmin", `projectOwner:${project}`),
+      binding("roles/storage.objectAdmin", `serviceAccount:ci@${project}.iam.gserviceaccount.com`),
+      binding("roles/storage.legacyBucketOwner", `serviceAccount:ci@${project}.iam.gserviceaccount.com`),
+      binding("roles/storage.legacyBucketOwner", "user:someone@example.com"),
+      binding("roles/storage.legacyObjectReader", "allUsers"),
+      binding("roles/storage.legacyBucketReader", "allAuthenticatedUsers"),
+      binding("roles/storage.legacyBucketOwner", "projectOwner:another-project"),
+      binding("roles/storage.legacyBucketOwner", `projectViewer:${project}`),
+      binding("roles/storage.legacyBucketReader", `projectEditor:${project}`),
+      binding("roles/storage.legacyBucketOwner", `projectOwner:${project}`, {
+        condition: { title: "t", expression: "request.time < timestamp('2030-01-01T00:00:00Z')" },
+      }),
+      binding("roles/storage.legacyBucketOwner", `projectOwner:${project}`, { extra: true }),
+      bucketPolicy({ bindings: [{ role: "roles/storage.legacyBucketOwner", members: [] }] }),
+      bucketPolicy({ bindings: [{ role: "roles/storage.legacyBucketOwner" }] }),
+      bucketPolicy({ bindings: [{ members: [`projectOwner:${project}`] }] }),
+      bucketPolicy({ bindings: [{ role: "roles/storage.legacyBucketOwner", members: `projectOwner:${project}` }] }),
+      bucketPolicy({ bindings: [{ role: "roles/storage.legacyBucketOwner", members: [42] }] }),
+      bucketPolicy({ bindings: [null] }),
+      bucketPolicy({ bindings: {} }),
+      bucketPolicy({ bindings: null }),
+      bucketPolicy({ etag: undefined }),
+      bucketPolicy({ etag: "" }),
+      bucketPolicy({ etag: "not an etag" }),
+      bucketPolicy({ version: 2 }),
+      bucketPolicy({ version: "1" }),
+      bucketPolicy({ version: undefined }),
+      bucketPolicy({ kind: "storage#bucket" }),
+      bucketPolicy({ resourceId: "projects/_/buckets/other" }),
+      bucketPolicy({ resourceId: `projects/${project}/buckets/${bucket}` }),
+      bucketPolicy({ auditConfigs: [] }),
+      bucketPolicy({ nextPageToken: "partial" }),
+      [],
+      null,
+      {},
+    ];
+    for (const body of policies) {
+      assert.equal((await observe(() => json(200, stateBucket()), () => json(200, body))).state, "unknown", JSON.stringify(body));
+    }
+  });
+
+  test("reads an unavailable policy as unknown without throwing", async () => {
+    const answers = [
+      () => json(403, { error: { code: 403, message: "denied" } }),
+      () => json(404, missingBucket()),
+      () => json(500, bucketPolicy()),
+      () => json(302, bucketPolicy()),
+      () => new Response("{", { status: 200 }),
+      () => json(200, bucketPolicy(), { "Content-Length": String(2 * 1024 * 1024) }),
+      () => undefined,
+      () => {
+        throw new Error(`connection reset for ${accessToken}`);
+      },
+      () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+    ];
+    for (const policy of answers) {
+      const { state, calls } = await observe(() => json(200, stateBucket()), policy);
+      assert.equal(state, "unknown");
+      assert.equal(calls.length, 2);
+    }
   });
 
   test("accepts Google's normal metadata variations", async () => {

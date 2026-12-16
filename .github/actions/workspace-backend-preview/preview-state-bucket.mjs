@@ -1,5 +1,11 @@
 // The fixed sandbox bucket that holds every per-PR Alchemy stage and the
 // controller's build records: how to create it, and whether it exists as such.
+//
+// Creation adds no grants, but Cloud Storage can give a new bucket default
+// convenience bindings for the project's owners, editors and viewers. A
+// present bucket must also show a direct IAM policy holding nothing more. This
+// is a bootstrap check of the bucket's own policy, not effective access:
+// project, folder and organization grants and deny policies are out of scope.
 import { accessTokenPattern, hasExactKeys, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { readProviderJson } from "./provider-read.mjs";
 import {
@@ -13,6 +19,7 @@ const storageApi = "https://storage.googleapis.com/storage/v1";
 const { bucket } = previewEnvironmentState;
 const location = previewSandboxRegion.toUpperCase();
 const bucketUrl = `${storageApi}/b/${encodeURIComponent(bucket)}`;
+const iamUrl = `${bucketUrl}/iam?${new URLSearchParams({ optionsRequestedPolicyVersion: "3" })}`;
 const isDecimal = (value) => typeof value === "string" && /^[0-9]{1,20}$/.test(value);
 
 /**
@@ -112,12 +119,51 @@ const isMissingBucket = (body) => {
   );
 };
 
+// The only direct bindings a clean bucket may carry: Cloud Storage's default
+// convenience grants for the sandbox project's own basic roles.
+const projectOwners = [`projectOwner:${previewSandboxProject}`, `projectEditor:${previewSandboxProject}`];
+const projectViewers = [`projectViewer:${previewSandboxProject}`];
+const defaultMembers = {
+  "roles/storage.legacyBucketOwner": projectOwners,
+  "roles/storage.legacyObjectOwner": projectOwners,
+  "roles/storage.legacyBucketReader": projectViewers,
+  "roles/storage.legacyObjectReader": projectViewers,
+};
+const policyFields = ["kind", "resourceId", "version", "etag", "bindings"];
+const etagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
+
+// A binding is clean only as an unconditional default role whose members are
+// all among that role's default convenience principals.
+const isDefaultBinding = (binding) =>
+  isObject(binding) &&
+  hasExactKeys(binding, ["role", "members"]) &&
+  Object.hasOwn(defaultMembers, binding.role) &&
+  Array.isArray(binding.members) &&
+  binding.members.length > 0 &&
+  binding.members.every((member) => defaultMembers[binding.role].includes(member));
+
 /**
- * What one metadata read of the state bucket shows. Never lists, creates or
- * writes anything:
+ * Whether Google's answer is the bucket's whole IAM policy and holds no
+ * binding beyond the defaults. Google omits `bindings` when there are none.
+ */
+const isCleanPolicy = (policy) =>
+  isObject(policy) &&
+  Object.keys(policy).every((key) => policyFields.includes(key)) &&
+  (policy.kind === undefined || policy.kind === "storage#policy") &&
+  (policy.resourceId === undefined || policy.resourceId === `projects/_/buckets/${bucket}`) &&
+  (policy.version === 1 || policy.version === 3) &&
+  isString(policy.etag) &&
+  etagPattern.test(policy.etag) &&
+  (policy.bindings === undefined || (Array.isArray(policy.bindings) && policy.bindings.every(isDefaultBinding)));
+
+/**
+ * What a metadata read of the state bucket and, only for a matching bucket,
+ * one read of its IAM policy show. Never lists, creates, writes or changes
+ * IAM:
  * - `"present"`: the bucket in the sandbox project, matching every setting
- *   of {@link previewStateBucketCreation} and holding no policy that could
- *   block stage cleanup or expire controller state.
+ *   of {@link previewStateBucketCreation}, holding no policy that could
+ *   block stage cleanup or expire controller state, and with a direct IAM
+ *   policy of at most the default convenience bindings.
  * - `"absent"`: Cloud Storage's own not-found answer for the bucket.
  * - `"unknown"`: any other answer, any failed read and any refused input.
  *   Never throws.
@@ -134,7 +180,11 @@ export const observePreviewStateBucket = async (options) => {
       `${bucketUrl}?${new URLSearchParams({ projection: "noAcl" })}`,
       { reason: "state-bucket-unreadable" }
     );
-    if (status === 200) return isStateBucket(body) ? "present" : "unknown";
+    if (status === 200) {
+      if (!isStateBucket(body)) return "unknown";
+      const policy = await readProviderJson(request, accessToken, iamUrl, { reason: "state-bucket-unreadable" });
+      return policy.status === 200 && isCleanPolicy(policy.body) ? "present" : "unknown";
+    }
     if (status === 404) return isMissingBucket(body) ? "absent" : "unknown";
     return "unknown";
   } catch {

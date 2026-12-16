@@ -32,6 +32,15 @@ const sandbox = () => {
     project: { name: project, projectId, state: "ACTIVE" },
     policy: { etag: "CAESAA==", version: 1 },
     bucket: undefined,
+    // Cloud Storage's default convenience bindings for a new bucket.
+    bucketPolicy: {
+      kind: "storage#policy", resourceId: "projects/_/buckets/" + bucket, version: 1, etag: "CAE=",
+      bindings: [
+        { role: "roles/storage.legacyBucketOwner", members: [`projectEditor:${projectId}`, `projectOwner:${projectId}`] },
+        { role: "roles/storage.legacyObjectReader", members: [`projectViewer:${projectId}`] },
+      ],
+    },
+    bucketPolicyStatus: 200,
     pool: undefined,
     providers: {},
     tokenReads: 0,
@@ -67,6 +76,11 @@ const sandbox = () => {
         return Response.json({ error: {
           code: 404, message: "missing", errors: [{ message: "missing", domain: "global", reason: "notFound" }],
         } }, { status: 404 });
+      }
+      if (input === "https://storage.googleapis.com/storage/v1/b/" + bucket + "/iam?optionsRequestedPolicyVersion=3") {
+        // Only a present bucket has a policy to read.
+        if (!world.bucket) return Response.json({}, { status: 500 });
+        return Response.json(world.bucketPolicy, { status: world.bucketPolicyStatus });
       }
       if (path === "https://iam.googleapis.com/v1/" + pool) return world.pool ? Response.json(world.pool) : googleNotFound();
       if (path === "https://iam.googleapis.com/v1/" + pool + "/providers") return Response.json(world.providers);
@@ -119,6 +133,7 @@ describe("the operator's dedicated preview sandbox resources", () => {
     const world = sandbox();
     assert.deepEqual(await world.run(["--check"]), { state: "missing", resources: empty });
     assert.deepEqual(world.writes, []);
+    assert.ok(!world.calls.some(({ input }) => input.includes(bucket + "/iam")), "an absent bucket has no policy read");
     assert.deepEqual(await world.run(create("provider")), { state: "refused", reason: "not-missing" });
     assert.deepEqual(world.writes, []);
     for (const target of ["bucket", "pool", "provider"]) {
@@ -146,6 +161,11 @@ describe("the operator's dedicated preview sandbox resources", () => {
       (w) => { w.policy.bindings = [{ role: "roles/cloudtasks.enqueuer", members: ["allUsers"] }]; },
       (w) => { delete w.policy.etag; },
       (w) => { w.bucket.projectNumber = "1"; },
+      (w) => { w.bucketPolicy.bindings.push({ role: "roles/storage.objectAdmin", members: [`projectOwner:${projectId}`] }); },
+      (w) => { w.bucketPolicy.bindings.push({ role: "roles/storage.legacyObjectReader", members: ["allUsers"] }); },
+      (w) => { w.bucketPolicy.bindings[0].condition = { expression: "true" }; },
+      (w) => { delete w.bucketPolicy.etag; },
+      (w) => { w.bucketPolicyStatus = 403; },
       (w) => { w.pool.disabled = true; },
       (w) => { w.providers.nextPageToken = "partial"; },
     ]) {
@@ -154,7 +174,7 @@ describe("the operator's dedicated preview sandbox resources", () => {
       corrupt(world);
       const result = await world.run(["--check"]);
       assert.equal(result.state, "blocked");
-      assert.ok(!JSON.stringify(result).includes(code));
+      for (const secret of [code, "projectOwner", "allUsers", "roles/"]) assert.ok(!JSON.stringify(result).includes(secret));
       if (result.resources.bucket === "unknown") world.pool = undefined;
       else world.bucket = undefined;
       assert.equal((await world.run(create(world.bucket ? "pool" : "bucket"))).state, "blocked");
@@ -207,6 +227,9 @@ describe("the operator's dedicated preview sandbox resources", () => {
       (w) => { w.policy.bindings = [{ role: "roles/cloudtasks.enqueuer", members: ["allUsers"] }]; },
       (w) => { w.bucket = undefined; },
       (w) => { w.bucket.iamConfiguration.publicAccessPrevention = "inherited"; },
+      (w) => { w.bucketPolicy.bindings.push({ role: "roles/storage.objectAdmin", members: [`projectOwner:${projectId}`] }); },
+      (w) => { w.bucketPolicy.bindings.push({ role: "roles/storage.legacyBucketOwner", members: ["projectOwner:another-project"] }); },
+      (w) => { w.bucketPolicyStatus = 500; },
       (w) => { w.pool = frontendFederation().pool; },
     ]) {
       const world = sandbox();
