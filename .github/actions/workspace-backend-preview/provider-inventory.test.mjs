@@ -1872,7 +1872,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     return { key, live, row, reads: [] };
   };
 
-  const concurrentPreviews = (onVersion = () => {}) => {
+  const concurrentPreviews = (onVersion = () => {}, updating = false) => {
     const suite = setup();
     const services = cloudRunSandbox();
     const queues = queueSandbox();
@@ -1880,8 +1880,13 @@ describe("per-PR build ownership across sandbox reads", () => {
       const candidate = suite.add(pr, sha(pr === 1 ? "a" : "b"), null);
       const desired = candidate.requested.environment;
       const digest = suite.publish(candidate);
-      const deployed = services.putAll(desired, {
-        digest, deployment: suite.approvals[pr - 1].vercel_deployment_id,
+      const prior = updating && pr === 1;
+      const serving = prior ? desiredPreviewEnvironment({
+        repository_id: repositoryId, pr_number: pr, head_ref: desired.branch.head_ref, head_sha: sha("c"),
+      }) : desired;
+      const deployed = services.putAll(serving, {
+        digest: prior ? suite.publish({ requested: { environment: serving } }) : digest,
+        deployment: prior ? "dpl_previous" : suite.approvals[pr - 1].vercel_deployment_id,
       });
       for (const { revision } of Object.values(deployed)) {
         const env = revision.containers[0].env;
@@ -1993,7 +1998,92 @@ describe("per-PR build ownership across sandbox reads", () => {
     }
   });
 
-  test("reuse and partial updates cannot be presented as first provision", async () => {
+  test("inspect an update from one serving head while a sibling reuses its own head", async () => {
+    const { runs: [own, sibling], plans, suite } = concurrentPreviews(undefined, true);
+    const [plan, other] = await plans();
+    assert.equal(plan.action, "provision");
+    assert.equal(other.action, "reuse");
+    assert.doesNotMatch(JSON.stringify(plan), /dpl_previous|service_uid|database_version|private-policy/);
+    const invalid = { state: "refused", reason: "rollout-unverified" };
+    assert.deepEqual(await own.controller.inspectUpdate(structuredClone(plan)), invalid);
+    assert.deepEqual(await sibling.controller.inspectUpdate(plan), invalid);
+    plan.services.length = 0;
+    const [result, duplicate, probe] = await Promise.all([
+      own.controller.inspectUpdate(plan), own.controller.recheckRollout(plan), sibling.controller.prepareProbe(other),
+    ]);
+    assert.deepEqual(result, { state: "consistent" });
+    assert.deepEqual(duplicate, invalid);
+    assert.equal(probe.state, "prepared");
+    assert.equal(own.versionReads.length, 2);
+    assert.deepEqual(suite.writes, []);
+  });
+
+  test("a changed serving generation invalidates even the same public update plan", async () => {
+    const { runs: [own] } = concurrentPreviews(undefined, true);
+    const plan = await own.controller.planRollout();
+    const api = own.deployed.api.service;
+    api.generation = api.observedGeneration = "4";
+    own.serviceRows.api.row.attr.generation = "4";
+    assert.deepEqual(await own.controller.planRollout(), plan);
+    assert.deepEqual(await own.controller.inspectUpdate(plan), { state: "refused", reason: "rollout-changed" });
+    assert.equal(own.versionReads.length, 0);
+  });
+
+  for (const [name, reason, change] of [
+    ["wrong previous digest", "previous-image-unverified", ({ deployed, desired }) => {
+      for (const { revision } of Object.values(deployed)) {
+        revision.containers[0].image = desired.resources.image_repository + "@sha256:" + "f".repeat(64);
+      }
+    }],
+    ["unsettled previous revision", "services-unverified", (own) => { own.serviceRows.api.row.attr.latestReadyRevision = "other"; }],
+    ["recreated runtime account", "accounts-unverified", (own) => { own.accounts.values().next().value.live.uniqueId = "987654321"; }],
+    ["changed database policy", "database-access-unverified", (own) => { own.accessPolicy.bindings = []; }],
+    ["disabled database version", "database-version-unverified", (own) => { own.metadata.state = "DISABLED"; }],
+  ]) {
+    test("update inspection refuses " + name, async () => {
+      const { runs: [own], suite } = concurrentPreviews(undefined, true);
+      change(own);
+      const plan = await own.controller.planRollout();
+      assert.equal(plan.action, "provision", plan.reason);
+      assert.deepEqual(await own.controller.inspectUpdate(plan), { state: "refused", reason });
+      assert.deepEqual(suite.writes, []);
+    });
+  }
+
+  for (const [name, reason, change] of [
+    ["service row", "rollout-changed", ({ serviceRows }, queues) => {
+      const { key, row } = serviceRows.api;
+      queues.putObject(key, row);
+    }],
+    ["policy etag", "rollout-changed", (own) => { own.accessPolicy.etag = "changed"; }],
+    ["new tasks", "queue-draining", (own, queues) => {
+      queues.tasks.set(queueName(own.desired, "workspace-cache-invalidation"), { tasks: [{}] });
+    }],
+    ["lost lease", "controller-unverified", (_, __, lease) => { lease.acquired = false; }],
+  ]) {
+    test("update inspection rechecks " + name + " without affecting a sibling", async () => {
+      const { runs: [own, sibling], queues, plans } = concurrentPreviews((pr, count, lease) => {
+        if (pr === 1 && count === (name === "lost lease" ? 2 : 1)) change(own, queues, lease);
+      }, true);
+      const [plan, other] = await plans();
+      assert.deepEqual(await own.controller.inspectUpdate(plan), { state: "refused", reason });
+      assert.equal((await sibling.controller.prepareProbe(other)).state, "prepared");
+    });
+  }
+
+  test("a task pending only between serving identity reads stops the update before the second read", async () => {
+    const { runs: [own], queues } = concurrentPreviews((pr, count) => {
+      if (pr !== 1) return;
+      const name = queueName(own.desired, "workspace-cache-invalidation");
+      if (count === 1) queues.tasks.set(name, { tasks: [{}] });
+      else queues.tasks.delete(name);
+    }, true);
+    const plan = await own.controller.planRollout();
+    assert.deepEqual(await own.controller.inspectUpdate(plan), { state: "refused", reason: "queue-draining" });
+    assert.equal(own.versionReads.length, 1);
+  });
+
+  test("reuse and partial updates cannot be presented as first provision or a full head update", async () => {
     const { runs, plans } = concurrentPreviews();
     const [own, sibling] = runs;
     own.deployed.api.policy.bindings = [];
@@ -2001,6 +2091,10 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.equal(initial[0].services[0].change, "update");
     assert.equal(initial[1].action, "reuse");
     for (const [index, run] of [own, sibling].entries()) {
+      const update = await run.controller.planRollout();
+      update.action = "provision";
+      assert.deepEqual(await run.controller.inspectUpdate(update),
+        { state: "refused", reason: "previous-rollout-unverified" });
       initial[index].action = "provision";
       assert.deepEqual(await run.controller.inspectInitialProvision(initial[index]),
         { state: "refused", reason: "initial-provision-required" });
