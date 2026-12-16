@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
+import { isEmptyPreviewDatabase, readInitialDatabaseVersion, readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -400,4 +400,283 @@ test("the access reader leaks neither the token, accounts nor provider text", as
   }
   const failed = await readAccess(() => Response.json({ error: { message: `denied ${accessToken}` } }, { status: 403 }));
   assert.equal(failed.value, undefined);
+});
+
+const listingUrlFor = (environment) =>
+  `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${secretOf(environment)}/versions` +
+  "?pageSize=1&fields=versions%28name%29%2CnextPageToken";
+const listedVersion = (environment = desired, version = "1") => ({
+  name: `projects/${projectNumber}/secrets/${secretOf(environment)}/versions/${version}`,
+});
+
+const checkEmpty = (reply, overrides = {}) => {
+  const reads = [];
+  const result = isEmptyPreviewDatabase({
+    desired,
+    accessToken,
+    request: async (input, init) => {
+      reads.push([input, init]);
+      return typeof reply === "function" ? reply(input, init) : reply;
+    },
+    ...overrides,
+  });
+  return result.then((value) => ({ value, reads }));
+};
+
+test("lists the database secret's versions once by metadata and finds an empty listing", async () => {
+  for (const body of [{}, { versions: [] }]) {
+    const { value, reads } = await checkEmpty(() => Response.json(body));
+    assert.equal(value, true, JSON.stringify(body));
+    assert.equal(reads.length, 1);
+    const [input, init] = reads[0];
+    assert.equal(input, listingUrlFor(desired));
+    const url = new URL(input);
+    assert.equal(url.pathname, `/v1/projects/${project}/secrets/${secretOf(desired)}/versions`);
+    assert.deepEqual([...url.searchParams], [["pageSize", "1"], ["fields", "versions(name),nextPageToken"]]);
+    assert.ok(!input.includes(":access") && !url.searchParams.has("filter"));
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.body, undefined);
+    assert.deepEqual(init.headers, { Accept: "application/json", Authorization: `Bearer ${accessToken}` });
+    assert.ok(init.signal instanceof AbortSignal);
+  }
+});
+
+test("lists each PR's own secret, even for concurrent PRs at the same head", async () => {
+  const [first, second] = [desiredFor(42), desiredFor(43)];
+  assert.equal(first.head_sha, second.head_sha);
+  const checks = await Promise.all([first, second].map((environment) =>
+    checkEmpty(() => Response.json({}), { desired: environment })));
+  assert.deepEqual(checks.map(({ reads }) => reads.map(([input]) => input)), [[listingUrlFor(first)], [listingUrlFor(second)]]);
+  assert.notEqual(listingUrlFor(first), listingUrlFor(second));
+  assert.deepEqual(checks.map(({ value }) => value), [true, true]);
+});
+
+test("emptiness inputs are checked before any request", async () => {
+  const changed = structuredClone(desired);
+  changed.resources.project = "deskohub-workspace-production";
+  for (const overrides of [
+    { desired: undefined },
+    { desired: null },
+    { desired: changed },
+    { desired: { ...desired, environment_id: desiredFor(43).environment_id } },
+    { accessToken: undefined },
+    { accessToken: "" },
+    { accessToken: "bad token" },
+    { accessToken: 1 },
+    { request: undefined },
+    { request: "fetch" },
+  ]) {
+    const { value, reads } = await checkEmpty(() => Response.json({}), overrides);
+    assert.equal(value, false);
+    assert.equal(reads.length, 0);
+  }
+  assert.equal(await isEmptyPreviewDatabase(), false);
+  assert.equal(await isEmptyPreviewDatabase(null), false);
+  assert.equal(await isEmptyPreviewDatabase({ get desired() { throw new Error(); } }), false);
+});
+
+test("any listed version, a next page or an unexpected envelope is not empty", async () => {
+  for (const body of [
+    { versions: [listedVersion()] },
+    { versions: [{ ...listedVersion(), state: "DISABLED" }] },
+    { versions: [{ ...listedVersion(), state: "DESTROYED" }] },
+    { versions: [listedVersion(desiredFor(4))] },
+    { versions: [{}] },
+    { versions: [null] },
+    { versions: [listedVersion()], nextPageToken: "next" },
+    { versions: [], nextPageToken: "next" },
+    { versions: [], nextPageToken: "" },
+    { nextPageToken: "next" },
+    { nextPageToken: "" },
+    { versions: [], totalSize: 0 },
+    { totalSize: 0 },
+    { versions: null },
+    { versions: {} },
+    { versions: "" },
+    { versions: undefined, extra: true },
+    { error: { code: 404 } },
+  ]) {
+    const { value } = await checkEmpty(() => Response.json(body));
+    assert.equal(value, false, JSON.stringify(body));
+  }
+});
+
+test("a missing secret, provider error, redirect or malformed listing is not empty", async () => {
+  const redirected = Response.json({});
+  Object.defineProperty(redirected, "redirected", { value: true });
+  for (const reply of [
+    redirected,
+    null,
+    undefined,
+    {},
+    new Response("{}", { status: 201 }),
+    new Response(null, { status: 204 }),
+    new Response(null, { status: 403 }),
+    new Response(null, { status: 404 }),
+    Response.json({ error: { code: 404, status: "NOT_FOUND" } }, { status: 404 }),
+    Response.json({ error: { code: 500, message: "synthetic" } }, { status: 500 }),
+    new Response(""),
+    new Response(new Uint8Array([255])),
+    new Response("not json"),
+    Response.json([]),
+    Response.json(null),
+    Response.json(0),
+    new Response(" ".repeat(64 * 1024) + "{}"),
+    new Response("{}", { headers: { "content-length": String(1024 * 1024) } }),
+  ]) {
+    const { value } = await checkEmpty(() => reply);
+    assert.equal(value, false);
+  }
+  for (const failure of [
+    () => { throw new Error(`synthetic failure ${accessToken}`); },
+    () => Promise.reject(new DOMException("synthetic timeout", "TimeoutError")),
+  ]) {
+    const { value } = await checkEmpty(failure);
+    assert.equal(value, false);
+  }
+});
+
+test("the emptiness check returns only a boolean and leaks no access or response detail", async () => {
+  const outcomes = await Promise.all([
+    checkEmpty(() => Response.json({})),
+    checkEmpty(() => Response.json({ versions: [listedVersion()] })),
+    checkEmpty(() => Response.json({ error: { message: `denied ${accessToken}` } }, { status: 403 })),
+    checkEmpty(() => { throw new Error(`synthetic failure ${accessToken}`); }),
+  ]);
+  assert.deepEqual(outcomes.map(({ value }) => value), [true, false, false, false]);
+  for (const { value } of outcomes) {
+    assert.equal(typeof value, "boolean");
+    const serialized = JSON.stringify(value);
+    for (const fragment of [accessToken, secretOf(desired), projectNumber, project, "denied", "synthetic"]) {
+      assert.ok(!serialized.includes(fragment), fragment);
+    }
+  }
+});
+
+const initialListingUrlFor = (environment) =>
+  `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${secretOf(environment)}/versions?pageSize=2`;
+const initialBody = (overrides = {}, environment = desired, version = "1", parent = projectNumber) =>
+  versionBody({ clientSpecifiedPayloadChecksum: true, ...overrides }, environment, version, parent);
+
+const readInitial = (reply, overrides = {}) => {
+  const reads = [];
+  const result = readInitialDatabaseVersion({
+    desired,
+    accessToken,
+    request: async (input, init) => {
+      reads.push([input, init]);
+      return typeof reply === "function" ? reply(input, init) : reply;
+    },
+    ...overrides,
+  });
+  return result.then((value) => ({ value, reads }));
+};
+
+test("lists the database secret once and returns its sole initial version", async () => {
+  for (const body of [
+    { versions: [initialBody()] },
+    { versions: [initialBody({}, desired, "1", project)] },
+    { versions: [initialBody()], totalSize: 1 },
+  ]) {
+    const { value, reads } = await readInitial(() => Response.json(body));
+    assert.deepEqual(value, { version: "1", createTime, etag }, JSON.stringify(body));
+    assert.deepEqual(Object.keys(value), ["version", "createTime", "etag"]);
+    assert.equal(reads.length, 1);
+    const [input, init] = reads[0];
+    assert.equal(input, initialListingUrlFor(desired));
+    const url = new URL(input);
+    assert.deepEqual([...url.searchParams], [["pageSize", "2"]]);
+    assert.ok(!input.includes(":access"));
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.body, undefined);
+    assert.deepEqual(init.headers, { Accept: "application/json", Authorization: `Bearer ${accessToken}` });
+    assert.ok(init.signal instanceof AbortSignal);
+  }
+});
+
+test("initial version inputs are checked before any request", async () => {
+  const changed = structuredClone(desired);
+  changed.resources.project = "deskohub-workspace-production";
+  for (const overrides of [
+    { desired: undefined },
+    { desired: changed },
+    { desired: { ...desired, environment_id: desiredFor(43).environment_id } },
+    { accessToken: "" },
+    { accessToken: "bad token" },
+    { request: undefined },
+  ]) {
+    const { value, reads } = await readInitial(() => Response.json({ versions: [initialBody()] }), overrides);
+    assert.equal(value, undefined);
+    assert.equal(reads.length, 0);
+  }
+  assert.equal(await readInitialDatabaseVersion(), undefined);
+  assert.equal(await readInitialDatabaseVersion({ get desired() { throw new Error(); } }), undefined);
+});
+
+test("any other history, a sibling secret or a later generation is not the initial version", async () => {
+  for (const body of [
+    {},
+    { versions: [] },
+    { versions: [initialBody({}, desired, "2")] },
+    { versions: [initialBody({}, desired, "2"), initialBody()] },
+    { versions: [initialBody(), initialBody({ state: "DISABLED" }, desired, "2")] },
+    { versions: [initialBody()], nextPageToken: "next" },
+    { versions: [initialBody()], nextPageToken: "" },
+    { versions: [initialBody()], totalSize: 2 },
+    { versions: [initialBody()], totalSize: "1" },
+    { versions: [initialBody({}, desiredFor(4))] },
+    { versions: [initialBody({}, desiredFor(420))] },
+    { versions: [initialBody({ name: `projects/${projectNumber}/secrets/${desired.environment_id}-signing/versions/1` })] },
+    { versions: [initialBody({}, desired, "1", "deskohub-workspace-production")] },
+    { versions: [initialBody()], extra: true },
+    { versions: initialBody() },
+    { versions: [null] },
+  ]) {
+    const { value } = await readInitial(() => Response.json(body));
+    assert.equal(value, undefined, JSON.stringify(body));
+  }
+});
+
+test("the initial version must be enabled, regional and written with a client checksum", async () => {
+  for (const overrides of [
+    { clientSpecifiedPayloadChecksum: false },
+    { clientSpecifiedPayloadChecksum: undefined },
+    { clientSpecifiedPayloadChecksum: "true" },
+    { state: "DISABLED" },
+    { state: "DESTROYED" },
+    { scheduledDestroyTime: "2026-12-16T11:00:00Z" },
+    { payload: { data: "c2VjcmV0" } },
+    { replicationStatus: { userManaged: { replicas: [{ location: "us-central1" }] } } },
+    { replicationStatus: { automatic: {} } },
+    { createTime: "2026-02-30T10:31:02Z" },
+    { etag: "with space" },
+    { unexpected: 1 },
+  ]) {
+    const { value } = await readInitial(() => Response.json({ versions: [initialBody(overrides)] }));
+    assert.equal(value, undefined, JSON.stringify(overrides));
+  }
+});
+
+test("a provider error, redirect or malformed listing is no initial version", async () => {
+  const redirected = Response.json({ versions: [initialBody()] });
+  Object.defineProperty(redirected, "redirected", { value: true });
+  for (const reply of [
+    redirected,
+    null,
+    { versions: [initialBody()] },
+    new Response(JSON.stringify({ versions: [initialBody()] }), { status: 201 }),
+    new Response(null, { status: 404 }),
+    Response.json({ error: { code: 500, message: "synthetic" } }, { status: 500 }),
+    new Response(new Uint8Array([255])),
+    new Response(" ".repeat(64 * 1024) + JSON.stringify({ versions: [initialBody()] })),
+  ]) {
+    const { value } = await readInitial(() => reply);
+    assert.equal(value, undefined);
+  }
+  const { value } = await readInitial(() => {
+    throw new Error(`synthetic failure ${accessToken}`);
+  });
+  assert.equal(value, undefined);
 });

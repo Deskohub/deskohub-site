@@ -46,7 +46,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
-import { policyEtag, readServiceAccountPolicy } from "./iam-policy.mjs";
+import { checkPolicyEnvelope, checkPolicyGrants, policyEtag, readServiceAccountPolicy } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
 
 const region = "europe-west1";
@@ -55,8 +55,6 @@ const tasksApi = "https://cloudtasks.googleapis.com/v2";
 /** The state object that holds one topic's queue row. */
 export const previewQueueStateKey = (environmentId, topic) =>
   previewStateKey(environmentId, previewQueueLogicalIds[topic]);
-
-const publicMembers = new Set(["allUsers", "allAuthenticatedUsers"]);
 
 /** Checks one Alchemy row is this topic's settled, unadopted queue. */
 const checkRow = (row, { logicalId, queueId, fullName }) => {
@@ -74,42 +72,6 @@ const checkRow = (row, { logicalId, queueId, fullName }) => {
   }
 };
 
-/**
- * Checks every binding of a policy: unconditional, no public member, no
- * other environment's account, and only roles in `allowed`, each naming
- * exactly or at least the members it requires.
- */
-const checkPolicy = (policy, allowed, prefix) => {
-  if (!isObject(policy)) return fail(`${prefix}-unreadable`);
-  const bindings = policy.bindings ?? [];
-  if (!Array.isArray(bindings)) return fail(`${prefix}-unreadable`);
-  const granted = new Map();
-  for (const binding of bindings) {
-    if (!isObject(binding) || !isString(binding.role) || !Array.isArray(binding.members)) {
-      return fail(`${prefix}-unreadable`);
-    }
-    for (const member of binding.members) {
-      if (!isString(member)) return fail(`${prefix}-unreadable`);
-      if (publicMembers.has(member)) return fail(`${prefix}-public`);
-    }
-    if (binding.condition !== undefined || !Object.hasOwn(allowed, binding.role)) {
-      return fail(`${prefix}-grants-foreign`);
-    }
-    const members = granted.get(binding.role) ?? new Set();
-    for (const member of binding.members) members.add(member);
-    granted.set(binding.role, members);
-  }
-  for (const [role, { required, permitted }] of Object.entries(allowed)) {
-    const members = granted.get(role) ?? new Set();
-    if ([...members].some((member) => !permitted.has(member))) {
-      return fail(`${prefix}-grants-foreign`);
-    }
-    if ([...required].some((member) => !members.has(member))) {
-      return fail(`${prefix}-grants-missing`);
-    }
-  }
-};
-
 const accountMember = (desired, account) =>
   `serviceAccount:${desired.resources.service_accounts[account]}`;
 
@@ -118,7 +80,7 @@ const checkQueuePolicy = (policy, topic, desired) => {
   const enqueuers = new Set(
     previewQueueEnqueuers[topic].map((account) => accountMember(desired, account))
   );
-  checkPolicy(
+  checkPolicyGrants(
     policy,
     { "roles/cloudtasks.enqueuer": { required: enqueuers, permitted: enqueuers } },
     "queue"
@@ -135,7 +97,7 @@ const checkInvokerPolicy = (policy, topic, desired) => {
     previewQueueEnqueuers[topic].map((account) => accountMember(desired, account))
   );
   const agent = new Set([previewCloudTasksAgent]);
-  checkPolicy(
+  checkPolicyGrants(
     policy,
     {
       "roles/iam.serviceAccountUser": { required, permitted: runtimes },
@@ -145,9 +107,6 @@ const checkInvokerPolicy = (policy, topic, desired) => {
   );
 };
 
-const drainPolicyKeys = new Set(["version", "etag", "bindings"]);
-const policyVersions = new Set([0, 1, 3]);
-
 /**
  * During a drain the queue policy is either the normal one, read strictly, or
  * an explicitly empty one: no bindings (an empty list or none at all), a
@@ -155,14 +114,7 @@ const policyVersions = new Set([0, 1, 3]);
  * grants.
  */
 const checkDrainQueuePolicy = (policy, topic, desired) => {
-  if (!isObject(policy)) return fail("queue-unreadable");
-  if (
-    !Object.keys(policy).every((key) => drainPolicyKeys.has(key)) ||
-    (Object.hasOwn(policy, "version") && !policyVersions.has(policy.version)) ||
-    (Object.hasOwn(policy, "bindings") && !Array.isArray(policy.bindings))
-  ) {
-    return fail("queue-unreadable");
-  }
+  checkPolicyEnvelope(policy, "queue-unreadable");
   const bindings = policy.bindings ?? [];
   if (bindings.length === 0) {
     if (!isString(policy.etag)) return fail("queue-unreadable");

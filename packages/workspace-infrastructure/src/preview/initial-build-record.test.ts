@@ -188,7 +188,7 @@ test("two simultaneous requests can establish only one idle generation", async (
   expect(suite.writes).toEqual([]);
 });
 
-test("accept a fresh review after a concurrent approval, then publish both same-head PR images and register each foundation", async () => {
+test("a fresh review lets both same-head PRs publish images, provision and pin their own first database version", async () => {
   const { prepareDiscoveredApproval, recordPreparedApproval } =
     await previewAction("approval-controller");
   const suite = setup();
@@ -247,8 +247,19 @@ test("accept a fresh review after a concurrent approval, then publish both same-
   const { inspectRequestedPreview } = await import(
     new URL("./inspect-requested-preview.mjs", import.meta.url).href
   );
+  const { foundationProvider } = await import(
+    new URL("./foundation-deploy.test-utils.mjs", import.meta.url).href
+  );
+  const { initialDatabaseFixture } = await previewAction(
+    "initial-database.test-utils"
+  );
+  const { createRequestedFoundationAndDatabase } = await import(
+    new URL("./create-requested-foundation.mjs", import.meta.url).href
+  );
+  const sandbox = foundationProvider();
   await Promise.all(
-    [first, second].map(async ({ options, candidate, desired }) => {
+    [first, second].map(async (run) => {
+      const { options, candidate, desired } = run;
       const controller = createPreviewBuildController(options);
       expect((await controller.initializeBuild()).state).toBe("initialized");
       expect((await createRequestedRegistry(options)).state).toBe(
@@ -285,6 +296,19 @@ test("accept a fresh review after a concurrent approval, then publish both same-
         state: "provision-required",
         action: "create",
       });
+      const { options: approved } = sandbox.forBuild(run);
+      const database = initialDatabaseFixture(desired, approved.request);
+      expect(
+        await createRequestedFoundationAndDatabase({
+          ...approved,
+          request: database.request,
+        })
+      ).toEqual({
+        state: "database-initialized",
+        pr_number: Number(desired.resources.pr_number),
+        head_sha: desired.version.head_sha,
+      });
+      expect((await inspectRequestedPreview(approved)).state).toBe("refused");
     })
   );
   expect(record.versions).toHaveLength(3);

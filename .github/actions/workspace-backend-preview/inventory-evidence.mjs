@@ -18,6 +18,29 @@ export const isUtcTimestamp = (value, { fractionalSeconds = false } = {}) => {
   return Number.isFinite(date.getTime()) && date.toISOString() === seconds;
 };
 
+/**
+ * Whether a JSON text that parsed as an object has a single top-level member.
+ * Counted on the raw text: `JSON.parse` silently keeps only the last of
+ * duplicate keys.
+ */
+export const hasSingleJsonMember = (text) => {
+  let member = false;
+  let depth = 0;
+  let inString = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (char === "\\") index += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") depth -= 1;
+    else if (char === ":" && depth === 1) member = true;
+    else if (char === "," && depth === 1) return false;
+  }
+  return member;
+};
+
 export const hasExactKeys = (value, keys) => {
   const own = Object.keys(value);
   return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
@@ -49,9 +72,9 @@ export const digestPattern = /^sha256:[0-9a-f]{64}$/;
 export const iamPolicyEtagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
 
 /** Report only the fixed domain reason, never a transport error or its body. */
-export const readBounded = async (response, limit, reason) => {
+export const readBounded = async (response, limit, reason, signal) => {
   try {
-    return await readBoundedBody(response, limit);
+    return await readBoundedBody(response, limit, signal);
   } catch {
     return fail(reason);
   }

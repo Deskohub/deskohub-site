@@ -1,5 +1,5 @@
 // The database secret of one PR's on-demand preview environment, as an
-// Alchemy declaration for the per-PR stack. Nothing deploys it yet.
+// Alchemy declaration for the per-PR stack. Only offline tests apply it.
 //
 // The stack declares the secret container alone: no version, payload or
 // connection URL passes through it, and it reads nothing from the provider.
@@ -15,6 +15,7 @@ import {
   previewEnvironmentSecretId,
   sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
@@ -28,7 +29,8 @@ import {
 /**
  * Declares one PR's queues, accounts and database secret, at the top level
  * of the per-PR stack. The accessor grants stay while draining: queued work
- * still needs the database.
+ * still needs the database. The secret and its grants are never adopted,
+ * even under an ambient adopt policy such as `--adopt`.
  */
 export const declarePreviewEnvironmentDatabase = Effect.fn(
   "PreviewEnvironmentDatabase.declare"
@@ -75,4 +77,4 @@ export const declarePreviewEnvironmentDatabase = Effect.fn(
   );
 
   return { ...foundation, databaseSecret, databaseAccessors };
-});
+}, adopt(false));

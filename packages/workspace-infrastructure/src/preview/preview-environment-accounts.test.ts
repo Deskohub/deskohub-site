@@ -5,6 +5,7 @@ import {
   previewEnvironmentState,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { evaluate } from "../stack-evaluation.test-utils";
@@ -102,6 +103,22 @@ describe("per-PR preview environment service accounts", () => {
       expect(entry.LogicalId).toBe(id);
       expect(entry.FQN).toBe(id);
       expect(entry.Namespace).toBeUndefined();
+    }
+  });
+
+  test("never adopts an account, even under an ambient adopt policy", async () => {
+    const stage = scope(1878).environment_id;
+    const { exit, resources } = await evaluate(
+      declarePreviewEnvironmentAccounts(1878).pipe(
+        adopt(true),
+        Effect.provideService(Alchemy.Stage, stage)
+      ),
+      { name: previewEnvironmentState.stack, stage }
+    );
+    expect(exit._tag).toBe("Success");
+    expect(Object.keys(resources).sort()).toEqual([...logicalIds].sort());
+    for (const entry of Object.values(resources)) {
+      expect(entry.Adopt).toBe(false);
     }
   });
 

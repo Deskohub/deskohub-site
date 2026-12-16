@@ -125,6 +125,16 @@ test("checks the shard inputs outside Turbo's cache on every pull request", () =
   expect(check?.run).toBe("bun test scripts/test-shard.test.ts");
 });
 
+test("the API image smoke test pulls public images with its own temporary Docker configuration", () => {
+  const smoke = workflowSteps(doc, "validate-workspace").find(
+    (step) => step.run === "bash apps/deskohub-workspace-api/test-image.sh"
+  );
+  expect(smoke?.env?.DOCKER_CONFIG).toMatch(
+    /^\$\{\{\s*runner\.temp\s*\}\}\/[a-zA-Z0-9_-]+$/
+  );
+  expect(doc.jobs["validate-workspace"]?.env?.DOCKER_CONFIG).toBeUndefined();
+});
+
 test("runs Mobile's tests and the repository-wide tests in Workspace validation, which the gate always needs", () => {
   // The shards depend on neither, so a skipped shard matrix must not skip them.
   const steps = workflowSteps(doc, "validate-workspace");

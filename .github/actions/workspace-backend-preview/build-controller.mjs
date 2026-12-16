@@ -9,6 +9,8 @@ import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
 import { readPreviewServiceIdentities } from "./service-state.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
+import { readFoundationGrantState } from "./foundation-grants.mjs";
+import { foundationCheckpoint } from "./foundation-controller.mjs";
 import { readPreviewDatabaseSecret } from "./database-secret.mjs";
 import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
 import { readPreviewFrontendAccess, verifyPreviewFrontendFederation } from "./frontend-access.mjs";
@@ -254,6 +256,17 @@ async function rolloutContext(options, neonProjectId) {
   return { state: "verified", sandbox, context, workflowId, discover, repository };
 }
 
+// The controller already compared the entire fresh rollout. Keep that
+// immutable evidence through apply, even as the empty stage fills.
+export async function beginFoundation(options, neonProjectId, expected, intact) {
+  const input = await rolloutContext(options, neonProjectId);
+  if (input.state !== "verified") return input;
+  if (input.repository.state !== "present" ||
+      !isDeepStrictEqual(input.repository.value, expected.repository) ||
+      !isDeepStrictEqual(input.context.approval, expected.approval) || !intact()) return refuse("rollout-changed");
+  return foundationCheckpoint(input, expected, intact);
+}
+
 const beforeRegistry = async (options, neonProjectId, action) => {
   const inspected = await rolloutContext(options, neonProjectId);
   if (inspected.state !== "verified") return inspected;
@@ -318,6 +331,8 @@ async function readServingIdentities(sandbox, services, pin, deploymentId) {
   if (!serviceIdentities) return refuse("services-unverified");
   const accountIdentities = await readPreviewAccountIdentities(sandbox);
   if (!accountIdentities) return refuse("accounts-unverified");
+  const foundationGrants = await readFoundationGrantState(sandbox);
+  if (!foundationGrants) return refuse("foundation-grants-unverified");
   const frontendAccess = await readPreviewFrontendAccess({ ...sandbox, deploymentId });
   if (!frontendAccess) return refuse("frontend-access-unverified");
   const secret = await readPreviewDatabaseSecret(sandbox);
@@ -326,7 +341,7 @@ async function readServingIdentities(sandbox, services, pin, deploymentId) {
   if (!policyEtag) return refuse("database-access-unverified");
   const version = await readPreviewDatabaseVersion({ ...sandbox, version: pin.version });
   if (!version) return refuse("database-version-unverified");
-  return { serviceIdentities, accountIdentities, frontendAccess, databaseSecretIdentity: { secret, policyEtag, version } };
+  return { serviceIdentities, accountIdentities, foundationGrants, frontendAccess, databaseSecretIdentity: { secret, policyEtag, version } };
 }
 
 // Called only between fresh controller observations. The prior image must

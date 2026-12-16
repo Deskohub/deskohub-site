@@ -17,7 +17,22 @@
 // `roles/secretmanager.secretAccessor`, unconditionally, to exactly the PR's
 // own API and worker service accounts and grants nothing else. It shares the
 // guarded request, input checks and failure rules of the version reader.
-import { accessTokenPattern, hasExactKeys, isObject, isString, isUtcTimestamp, parseJson, readBounded, secretVersionPattern } from "./inventory-evidence.mjs";
+//
+// `isEmptyPreviewDatabase` lists the same secret's versions with one GET of
+// `/versions`, asking only for one version name and the next page token, and
+// no filter. It is `true` only for a complete empty listing: `{}` or an empty
+// `versions` array alone. Any listed version in any state, a next page, an
+// unexpected key, a missing secret or any other doubt is `false`. It reads
+// metadata only and does not check the secret's ownership or access policy.
+//
+// `readInitialDatabaseVersion` lists the same secret's versions with one GET
+// of `/versions`, with no filter and no continuation. It returns
+// `{ version: "1", createTime, etag }` only when the listing is one complete
+// page holding exactly version 1, and that version passes the version
+// reader's checks and reports a client-specified payload checksum. Anything
+// else, including a second version in any state, returns `undefined`.
+import { isDeepStrictEqual } from "node:util";
+import { accessTokenPattern, hasExactKeys, isEmptyRecord, isObject, isString, isUtcTimestamp, parseJson, readBounded, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewEnvironmentSecretId,
@@ -60,26 +75,43 @@ const verified = (body, { secretId, version, region }) => {
   return { createTime: body.createTime, etag: body.etag };
 };
 
+/**
+ * The PR's own database secret in the fixed sandbox project, rebuilt from the
+ * canonical desired environment, or `undefined`. Synchronous, so a caller can
+ * take it before its first await.
+ * @param {unknown} desired
+ */
+export const databaseSecretScope = (desired) => {
+  const canonical = canonicalDesired(desired);
+  if (!canonical || canonical.resources.project !== project) return undefined;
+  const secretId = previewEnvironmentSecretId(canonical.environment_id, "database");
+  return {
+    canonical,
+    secretId,
+    url: `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${secretId}`,
+  };
+};
+
 // One bounded, read-only GET of a resource under the PR's own database secret.
 // `path` is appended to the secret name. Returns the canonical desired
 // environment, the secret ID and the parsed body, or `undefined`.
 const readDatabaseSecret = async ({ desired, accessToken, request }, path) => {
-  const canonical = canonicalDesired(desired);
-  if (!canonical || canonical.resources.project !== project || typeof request !== "function" ||
+  const scope = databaseSecretScope(desired);
+  if (!scope || typeof request !== "function" ||
       !isString(accessToken) || !accessTokenPattern.test(accessToken)) return undefined;
-  const secretId = previewEnvironmentSecretId(canonical.environment_id, "database");
-  const url = `https://secretmanager.googleapis.com/v1/projects/${project}/secrets/${secretId}${path}`;
-  const response = await request(url, {
+  const { canonical, secretId } = scope;
+  const signal = AbortSignal.timeout(15_000);
+  const response = await request(`${scope.url}${path}`, {
     method: "GET",
     redirect: "error",
     headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
-    signal: AbortSignal.timeout(15_000),
+    signal,
   });
   if (!(response instanceof Response) || response.redirected || response.status !== 200) {
     await response?.body?.cancel?.().catch(() => {});
     return undefined;
   }
-  const body = parseJson(await readBounded(response, responseLimit, "secret-unavailable"), "secret-invalid");
+  const body = parseJson(await readBounded(response, responseLimit, "secret-unavailable", signal), "secret-invalid");
   return { canonical, secretId, body };
 };
 
@@ -142,5 +174,93 @@ export const readPreviewDatabaseAccess = async (options) => {
     return read.body.etag;
   } catch {
     return undefined;
+  }
+};
+
+const emptyListingQuery = new URLSearchParams({ pageSize: "1", fields: "versions(name),nextPageToken" });
+
+const isEmptyListing = (body) =>
+  isEmptyRecord(body) ||
+  (isObject(body) && hasExactKeys(body, ["versions"]) && Array.isArray(body.versions) && body.versions.length === 0);
+
+/**
+ * Whether the PR's database secret has no version at all, in any state.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<boolean>}
+ */
+export const isEmptyPreviewDatabase = async (options) => {
+  try {
+    const read = await readDatabaseSecret(options, `/versions?${emptyListingQuery}`);
+    return read !== undefined && isEmptyListing(read.body);
+  } catch {
+    return false;
+  }
+};
+
+export const initialVersion = "1";
+
+/**
+ * `{ version: "1", createTime, etag }` when `body` is version 1 of the
+ * scope's secret, enabled, in the scope's region alone and written with a
+ * client-specified payload checksum; otherwise `undefined`.
+ * @param {unknown} body
+ * @param {{ canonical: { resources: { region: string } }, secretId: string }} scope
+ */
+export const verifiedInitialVersion = (body, { canonical, secretId }) => {
+  if (!isObject(body) || body.clientSpecifiedPayloadChecksum !== true) return undefined;
+  const value = verified(body, { secretId, version: initialVersion, region: canonical.resources.region });
+  return value && { version: initialVersion, createTime: value.createTime, etag: value.etag };
+};
+
+// Room for a second version in the same page: a lone version 1 must be the
+// whole history, not the first entry of a longer one.
+const initialListingQuery = new URLSearchParams({ pageSize: "2" });
+
+const soleListedVersion = (body) => {
+  if (!isObject(body) || !Object.hasOwn(body, "versions") ||
+      !Object.keys(body).every((key) => key === "versions" || key === "totalSize")) return undefined;
+  if (body.totalSize !== undefined && body.totalSize !== 1) return undefined;
+  const { versions } = body;
+  return Array.isArray(versions) && versions.length === 1 ? versions[0] : undefined;
+};
+
+/**
+ * Version 1 when it is the only version in a complete listing, or `undefined`.
+ * Listing is eventually consistent. An exclusive writer is still required.
+ * @param {{
+ *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
+ *   accessToken: string,
+ *   request: typeof fetch,
+ * }} options
+ * @returns {Promise<{ version: "1", createTime: string, etag: string } | undefined>}
+ */
+export const readInitialDatabaseVersion = async (options) => {
+  try {
+    const read = await readDatabaseSecret(options, `/versions?${initialListingQuery}`);
+    if (!read) return undefined;
+    return verifiedInitialVersion(soleListedVersion(read.body), read);
+  } catch {
+    return undefined;
+  }
+};
+
+// The listing checks the history. Also read the numbered resource itself,
+// including the checksum acknowledgement. Never fetch the payload.
+export const confirmInitialDatabaseVersion = async (options, expected) => {
+  try {
+    const { desired, request, accessToken } = options;
+    const canonical = canonicalDesired(desired);
+    if (!canonical) return false;
+    const source = { desired: canonical, request, accessToken };
+    const listed = await readInitialDatabaseVersion(source);
+    if (!listed || !isDeepStrictEqual(listed, expected)) return false;
+    const read = await readDatabaseSecret(source, `/versions/${initialVersion}`);
+    return !!read && isDeepStrictEqual(verifiedInitialVersion(read.body, read), listed);
+  } catch {
+    return false;
   }
 };

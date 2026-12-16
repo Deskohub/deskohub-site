@@ -6,17 +6,11 @@ import { immutableRepository, registryKey } from "../../../../.github/actions/wo
 import { approvalStorage } from "../../../../.github/actions/workspace-backend-preview/approval-storage.test-utils.mjs";
 import { initializePreviewApprovals } from "../../../../.github/actions/workspace-backend-preview/initial-approval-record.mjs";
 import { previewRegistryLeaseKey } from "../../../../.github/actions/workspace-backend-preview/registry-state.mjs";
-import { previewStateBucketCreation } from "../../../../.github/actions/workspace-backend-preview/preview-state-bucket.mjs";
+import {
+  base, bucket, projectId, projectNumber, setupResponse,
+} from "../../../../.github/actions/workspace-backend-preview/sandbox-setup.test-utils.mjs";
 
-const projectId = "deskohub-workspace-sandbox";
-const projectNumber = "759037106024";
 const parent = "projects/" + projectId + "/locations/europe-west1";
-const project = { name: "projects/" + projectNumber, projectId, state: "ACTIVE" };
-const bucket = {
-  kind: "storage#bucket", projectNumber, id: "deskohub-workspace-sandbox-preview-environments-state",
-  locationType: "region", ...previewStateBucketCreation().body,
-};
-const base = "/storage/v1/b/" + bucket.name;
 const absent = () => Response.json({ error: {
   code: 404, status: "NOT_FOUND", message: "Synthetic resource not found.",
   errors: [{ reason: "notFound", domain: "global" }],
@@ -35,19 +29,9 @@ export const deployment = (suite, pr, fault = () => {}) => {
     calls.push(call);
     const result = fault(call, run, writes);
     if (result) return result;
-    if (host === "cloudresourcemanager.googleapis.com" && pathname === "/v3/" + project.name) {
-      assert.equal(method, "GET");
-      return Response.json(project);
-    }
+    const setup = setupResponse(url, method);
+    if (setup) return setup;
     if (host === "storage.googleapis.com") {
-      if (pathname === base && url.searchParams.get("projection") === "noAcl") {
-        assert.equal(method, "GET");
-        return Response.json(bucket);
-      }
-      if (pathname === base + "/iam") {
-        assert.equal(method, "GET");
-        return Response.json({ etag: "CAESAA==", version: 1 });
-      }
       return storage(url, method, init);
     }
     if (host === "artifactregistry.googleapis.com") {

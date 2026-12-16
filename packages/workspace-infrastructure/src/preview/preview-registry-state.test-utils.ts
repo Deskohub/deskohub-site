@@ -69,7 +69,14 @@ export const syntheticStorage = (bucket: string) => {
       const prefix = url.searchParams.get("prefix") ?? "";
       const items = [...objects]
         .filter(([name]) => name.startsWith(prefix))
+        // Cloud Storage lists in lexicographic order.
+        .sort(([a], [b]) => (a < b ? -1 : 1))
         .map(([name, { generation }]) => ({ name, generation }));
+      // Cloud Storage continues a listing past `maxResults`.
+      const max = Number(url.searchParams.get("maxResults") ?? "1000");
+      if (items.length > max) {
+        return json(200, { items: items.slice(0, max), nextPageToken: "more" });
+      }
       return json(200, items.length === 0 ? {} : { items });
     }
     if (method === "POST" && `${url.origin}${url.pathname}` === uploadPath) {

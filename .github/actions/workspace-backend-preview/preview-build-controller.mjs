@@ -5,7 +5,7 @@ import { readPreviewApprovals } from "./approval-record.mjs";
 import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { previousRollout } from "./previous-rollout.mjs";
-import { claimPreviewBuild, initializePreviewBuild, inspectServingRollout, planPreviewBuildRollout, prepareRegistryCreation, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
+import { beginFoundation, claimPreviewBuild, initializePreviewBuild, inspectServingRollout, planPreviewBuildRollout, prepareRegistryCreation, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
 import { observeInitialProvision } from "./initial-provision.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
@@ -95,6 +95,15 @@ export function createPreviewBuildController({
       return false;
     }
   };
+  const verifyProvision = async (prepared, expected) => {
+    if (!expected || !unchangedProof(prepared, expected.copy)) return refuse("rollout-unverified");
+    const current = await compareRollout(expected.current);
+    if (current.state !== "planned") return current;
+    const result = await expected.verify(current);
+    if (result.state !== "verified") return result;
+    if (!isDeepStrictEqual(result.evidence, expected.evidence)) return refuse("rollout-changed");
+    return unchangedProof(prepared, expected.copy) ? { state: "unchanged" } : refuse("rollout-unverified");
+  };
   return {
     initializeBuild: () => initializePreviewBuild(context, neonProjectId)
       .catch(() => refuse("initial-build-unconfirmed")),
@@ -146,15 +155,18 @@ export function createPreviewBuildController({
     },
     // Repeats the whole declaration pass. Any changed observation, or any
     // change to the returned object, even while the reads run, refuses.
-    async recheckProvision(prepared) {
+    recheckProvision(prepared) {
+      return verifyProvision(prepared, take(prepared, provisions));
+    },
+    // The creation path consumes the same protected proof as a dry recheck.
+    // The two branches cannot each act on one preparation.
+    async beginFoundation(prepared) {
       const expected = take(prepared, provisions);
-      if (!expected || !unchangedProof(prepared, expected.copy)) return refuse("rollout-unverified");
-      const current = await compareRollout(expected.current);
-      if (current.state !== "planned") return current;
-      const result = await expected.verify(current);
-      if (result.state !== "verified") return result;
-      if (!isDeepStrictEqual(result.evidence, expected.evidence)) return refuse("rollout-changed");
-      return unchangedProof(prepared, expected.copy) ? { state: "unchanged" } : refuse("rollout-unverified");
+      if (expected?.copy.action !== "create") return refuse("initial-provision-required");
+      const verified = await verifyProvision(prepared, expected);
+      if (verified.state !== "unchanged") return verified;
+      return beginFoundation(context, neonProjectId, expected.current, () => unchangedProof(prepared, expected.copy))
+        .catch(() => refuse("rollout-unverified"));
     },
     async prepareProbe(plan) {
       const current = await recheck(plan);

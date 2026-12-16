@@ -17,7 +17,10 @@ import {
 } from "./preview-environment.test-utils";
 import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
-import { registerPreviewProvision } from "./preview-provision";
+import {
+  registerInitialPreviewServices,
+  registerPreviewProvision,
+} from "./preview-provision";
 
 const { observePreviewRollout } = await action("rollout-plan");
 const { previousRollout } = await action("previous-rollout");
@@ -444,5 +447,257 @@ describe("isolation between PRs", () => {
       expect(text).toContain(scope(pr).environment_id);
       expect(text).not.toContain(scope(other).environment_id);
     }
+  });
+});
+
+describe("initial service registration", () => {
+  // The first secret version, at the writer the first rollout rediscovered.
+  const initialPin = (pr: number, writerEndpoint: string) => ({
+    ...databaseFor(pr),
+    version: "1",
+    endpoint: writerEndpoint,
+  });
+
+  const asJson = <Value>(value: Value) =>
+    value === undefined ? value : JSON.parse(JSON.stringify(value));
+
+  const registerInitial = <Candidate, Pin>(candidate: Candidate, pin: Pin) =>
+    registerInitialPreviewServices(asJson(candidate), asJson(pin));
+
+  const resolvedOf = async (
+    resources: Record<string, { Type: string; Props: unknown }>,
+    pr: number
+  ) =>
+    Promise.all(
+      Object.entries(resources).map(async ([id, entry]) => ({
+        id,
+        type: entry.Type,
+        props: await resolve(entry.Props, serviceOutputsFor(pr)),
+      }))
+    );
+
+  test("registers the PR's own draining services at the image and first secret version", async () => {
+    const prepared = await prepareCreate(1878);
+    const database = initialPin(1878, prepared.writerEndpoint);
+    const resources = await registerInitial(prepared, database);
+    if (!resources) throw new Error("Expected a registration");
+
+    const { stage, stack } = ownStack(1878);
+    const reference = await evaluate(
+      declarePreviewEnvironmentServices(
+        { approval: prepared.approval, rollout: prepared.rollout, database },
+        "draining"
+      ).pipe(Effect.provideService(Alchemy.Stage, stage)),
+      stack
+    );
+    expect(reference.exit._tag).toBe("Success");
+    const resolved = await resolvedOf(resources, 1878);
+    expect(resolved).toEqual(await resolvedOf(reference.resources, 1878));
+
+    const desired = desiredPreviewEnvironment(liveRequest(1878, head));
+    for (const [role, id] of Object.entries(previewServiceLogicalIds)) {
+      const service = resolved.find((entry) => entry.id === id);
+      expect(service?.type).toBe("GCP.Run.Service");
+      expect(service?.props).toMatchObject({
+        serviceId: desired.resources.services[role],
+        template: {
+          containers: [
+            {
+              image: prepared.rollout.image,
+              env: expect.arrayContaining([
+                {
+                  name: "DATABASE_URL",
+                  valueSource: {
+                    secretKeyRef: { secret: database.secretId, version: "1" },
+                  },
+                },
+              ]),
+            },
+          ],
+        },
+      });
+    }
+    // Draining: invocation and database access remain, nothing can enqueue.
+    const roles = grants(resolved);
+    expect(roles).not.toContain("cloudtasks.queue roles/cloudtasks.enqueuer");
+    expect(
+      roles.filter((role) => role === "run.service roles/run.invoker")
+    ).toHaveLength(Object.keys(previewServiceLogicalIds).length);
+    expect(
+      resolved.find(({ id }) => id === previewFrontendGrantLogicalId)?.props
+    ).toMatchObject({
+      role: "roles/iam.workloadIdentityUser",
+      member: previewFrontendPrincipal(deploymentFor(1878)),
+    });
+    for (const entry of Object.values(resources)) {
+      expect(entry.Adopt).toBe(false);
+      expect(entry.Type).not.toBe("GCP.SecretManager.SecretVersion");
+      expect(entry.Type).not.toBe("GCP.IAM.ServiceAccountKey");
+    }
+    const secret = resolved.find(
+      ({ id }) => id === previewDatabaseSecretLogicalIds.secret
+    );
+    expect(Object.keys(secret?.props ?? {}).sort()).toEqual([
+      "replication",
+      "secretId",
+    ]);
+    expect(JSON.stringify(resolved)).not.toContain("postgres");
+  });
+
+  test("registers independent PRs at the same head and image into their own stacks", async () => {
+    // Both PRs build the same head into the same digest, each in its own
+    // repository.
+    const { image_digest } = (await prepareCreate(1878)).rollout;
+    const [own, sibling] = await Promise.all(
+      [1878, 1879].map(async (pr) => {
+        const created = await prepareCreate(pr);
+        const { image_repository } = scope(pr);
+        const prepared = {
+          ...created,
+          rollout: {
+            ...created.rollout,
+            image_digest,
+            image: `${image_repository}@${image_digest}`,
+          },
+        };
+        const resources = await registerInitial(
+          prepared,
+          initialPin(pr, prepared.writerEndpoint)
+        );
+        if (!resources) throw new Error("Expected a registration");
+        return {
+          prepared,
+          resources,
+          resolved: await resolvedOf(resources, pr),
+        };
+      })
+    );
+    expect(own?.prepared.rollout.image_digest).toBe(
+      sibling?.prepared.rollout.image_digest
+    );
+    // Neither may run the other's repository image.
+    for (const [entry, other] of [
+      [own, sibling],
+      [sibling, own],
+    ] as const) {
+      const prepared = entry?.prepared;
+      if (!prepared) throw new Error("Expected a preparation");
+      expect(
+        await registerInitial(
+          {
+            ...prepared,
+            rollout: {
+              ...prepared.rollout,
+              image: other?.prepared.rollout.image,
+            },
+          },
+          initialPin(
+            Number(prepared.approval.pr_number),
+            prepared.writerEndpoint
+          )
+        )
+      ).toBeUndefined();
+    }
+    expect(own?.prepared.rollout.head_sha).toBe(
+      sibling?.prepared.rollout.head_sha
+    );
+    expect(Object.keys(own?.resources ?? {})).toEqual(
+      Object.keys(sibling?.resources ?? {})
+    );
+    for (const [pr, other, entry] of [
+      [1878, 1879, own],
+      [1879, 1878, sibling],
+    ] as const) {
+      for (const resource of Object.values(entry?.resources ?? {})) {
+        expect(resource.FQN).toBe(resource.LogicalId);
+      }
+      const text = JSON.stringify(entry?.resolved);
+      expect(text).toContain(scope(pr).environment_id);
+      expect(text).not.toContain(scope(other).environment_id);
+    }
+  });
+
+  test("refuses anything but a complete first rollout", async () => {
+    const prepared = await prepareCreate(1878);
+    const database = initialPin(1878, prepared.writerEndpoint);
+    const observed = emptyObservation(1878);
+    const partial = await prepareCreate(1878, {
+      ...observed,
+      services: {
+        ...observed.services,
+        api: observation(1878, head).services.api,
+      },
+    });
+    const queuesExist = await prepareCreate(1878, {
+      ...observed,
+      queues: observation(1878, head).queues,
+    });
+    const update = await prepareUpdate(1878);
+    const { servingDatabase: _, ...updateWithoutPin } = update;
+    const { rollout, approval } = prepared;
+
+    for (const candidate of [
+      partial,
+      queuesExist,
+      update,
+      { ...updateWithoutPin, action: "create" },
+      { ...prepared, action: "update", servingDatabase: database },
+      { ...prepared, state: "planned" },
+      { ...prepared, servingDatabase: update.servingDatabase },
+      { ...prepared, extra: true },
+      { ...prepared, approval: { ...approval, extra: "x" } },
+      { ...prepared, rollout: { ...rollout, extra: "x" } },
+      { ...prepared, rollout: { ...rollout, action: "reuse" } },
+      {
+        ...prepared,
+        rollout: { ...rollout, queues: rollout.queues.toReversed() },
+      },
+      {
+        ...prepared,
+        rollout: { ...rollout, services: rollout.services.slice(1) },
+      },
+      // A stale or foreign rollout.
+      { ...prepared, rollout: { ...rollout, head_sha: earlier } },
+      { ...prepared, rollout: { ...rollout, deployment_id: "dpl_earlier" } },
+      { ...prepared, rollout: { ...rollout, image_digest: digest("f") } },
+      { ...prepared, rollout: { ...rollout, image: `${rollout.image}0` } },
+      { ...prepared, approval: { ...approval, head_sha: earlier } },
+      { ...prepared, writerEndpoint: "d".repeat(64) },
+      { ...prepared, writerEndpoint: "B".repeat(64) },
+      undefined,
+      null,
+    ]) {
+      expect(await registerInitial(candidate, database)).toBeUndefined();
+    }
+    expect(await registerInitial(prepared, database)).toBeDefined();
+  });
+
+  test("refuses a malformed, stale or foreign database pin", async () => {
+    const prepared = await prepareCreate(1878);
+    const database = initialPin(1878, prepared.writerEndpoint);
+    const { version: _, ...withoutVersion } = database;
+
+    for (const pin of [
+      undefined,
+      null,
+      {},
+      withoutVersion,
+      { ...database, version: "4" },
+      { ...database, version: "2" },
+      { ...database, version: "01" },
+      { ...database, version: "0" },
+      { ...database, version: 1 },
+      { ...database, endpoint: "d".repeat(64) },
+      { ...database, endpoint: "B".repeat(64) },
+      { ...database, neonProjectId: "other-sandbox" },
+      { ...database, neonBranchId: branchFor(1879) },
+      { ...database, secretId: `${scope(1878).environment_id}-other` },
+      initialPin(1879, prepared.writerEndpoint),
+      { ...database, payload: "postgresql://synthetic" },
+      { ...database, extra: true },
+    ]) {
+      expect(await registerInitial(prepared, pin)).toBeUndefined();
+    }
+    expect(await registerInitial(prepared, database)).toBeDefined();
   });
 });

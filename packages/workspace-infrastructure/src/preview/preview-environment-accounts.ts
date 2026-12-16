@@ -1,5 +1,5 @@
 // The service accounts of one PR's on-demand preview environment, as an
-// Alchemy declaration for the per-PR stack. Nothing deploys it yet.
+// Alchemy declaration for the per-PR stack. Only offline tests apply it.
 //
 // Each account sits at the top level of the stack under its exact logical
 // ID, in the sandbox project, with the canonical account ID of its role.
@@ -13,6 +13,7 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import { Stack } from "alchemy/Stack";
 import * as Effect from "effect/Effect";
@@ -78,7 +79,8 @@ export const previewAccountIds = Effect.fn("PreviewEnvironmentAccounts.ids")(
  * Declares one PR's service accounts, at the top level of the per-PR stack.
  * The stage must be exactly that PR's environment ID and the stack its
  * environment stack, so one PR's state never records another's accounts. An
- * invalid PR number declares nothing.
+ * invalid PR number declares nothing. No account is ever adopted, even under
+ * an ambient adopt policy such as `--adopt`.
  */
 export const declarePreviewEnvironmentAccounts = Effect.fn(
   "PreviewEnvironmentAccounts.declare"
@@ -111,4 +113,4 @@ export const declarePreviewEnvironmentAccounts = Effect.fn(
     )
   );
   return { resources, accounts };
-});
+}, adopt(false));

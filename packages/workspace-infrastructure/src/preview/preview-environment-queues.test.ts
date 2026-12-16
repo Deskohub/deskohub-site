@@ -8,6 +8,7 @@ import {
   previewServiceAccounts,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
+import { adopt } from "alchemy/AdoptPolicy";
 import { isOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { workspaceQueueContracts } from "../contracts/queue-contracts";
@@ -218,6 +219,33 @@ describe("per-PR preview environment queues", () => {
       ).rejects.toThrow("Unexpected preview");
     }
   });
+
+  for (const mode of ["publishing", "draining"] as const) {
+    test(`never adopts a ${mode} queue, grant or account, even under an ambient adopt policy`, async () => {
+      const stage = scope(1878).environment_id;
+      const { exit, resources } = await evaluate(
+        declarePreviewEnvironmentQueues({ prNumber: 1878, mode }).pipe(
+          adopt(true),
+          Effect.provideService(Alchemy.Stage, stage)
+        ),
+        { name: previewEnvironmentState.stack, stage }
+      );
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources).sort()).toEqual(
+        Object.keys((await declare(1878, mode)).resources).sort()
+      );
+      expect(new Set(Object.values(resources).map((r) => r.Type))).toEqual(
+        new Set([
+          "GCP.IAM.ServiceAccount",
+          "GCP.CloudTasks.Queue",
+          "GCP.IAM.Member",
+        ])
+      );
+      for (const entry of Object.values(resources)) {
+        expect(entry.Adopt).toBe(false);
+      }
+    });
+  }
 
   test("draining omits only the enqueue grants", async () => {
     const publishing = await declare(1878, "publishing");

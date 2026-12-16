@@ -102,19 +102,14 @@ const settledStatuses = new Set(["created", "updated"]);
 const migratedLease = "migrated:dynamodb";
 
 /**
- * The generation of the one object named `key`, or `undefined` when a
- * successful listing of the bucket shows none. A missing or unreadable
- * bucket never reads as an absent object.
- */
-/**
  * Every object whose name starts with `prefix`, from one complete listing of
- * at most ten objects, with the generation Cloud Storage reports. A partial
+ * at most `limit` objects, with the generation Cloud Storage reports. A partial
  * (continued) or malformed listing fails; generations are left to the caller.
  */
-export const listObjects = async (request, accessToken, bucket, prefix) => {
+export const listObjects = async (request, accessToken, bucket, prefix, limit = 10) => {
   const query = new URLSearchParams({
     prefix,
-    maxResults: "10",
+    maxResults: String(limit),
     fields: "items(name,generation),nextPageToken",
   });
   const { status, body } = await readProviderJson(
@@ -127,12 +122,17 @@ export const listObjects = async (request, accessToken, bucket, prefix) => {
     return fail("state-unreadable");
   }
   const { items = [] } = body;
-  if (!Array.isArray(items) || !items.every((item) => isObject(item) && isString(item.name))) {
+  if (!Array.isArray(items) || items.length > limit || !items.every((item) => isObject(item) && isString(item.name))) {
     return fail("state-unreadable");
   }
   return items;
 };
 
+/**
+ * The generation of the one object named `key`, or `undefined` when a
+ * successful listing of the bucket shows none. A missing or unreadable
+ * bucket never reads as an absent object.
+ */
 export const listGeneration = async (request, accessToken, bucket, key) => {
   const items = await listObjects(request, accessToken, bucket, key);
   const matches = items.filter((item) => item.name === key);

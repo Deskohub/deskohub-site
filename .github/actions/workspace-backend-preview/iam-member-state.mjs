@@ -12,15 +12,15 @@ const matchesGrant = (value, grant) =>
   hasExactKeys(value, memberKeys) &&
   memberKeys.every((key) => value[key] === grant[key]);
 
-/** Pin the exact generation or the absence of this grant. */
-export const readMemberRow = async ({ desired, accessToken, request }, { key, logicalId, grant }) => {
+// Match both props and attributes against one grant in the same generation.
+// Secret Manager can spell the project in its name as an ID or a number.
+export const readMemberRow = async ({ desired, accessToken, request }, { key, logicalId, grant, grants = [grant] }) => {
   const { bucket } = desired.resources.state;
   const generation = await listGeneration(request, accessToken, bucket, key);
   if (generation === undefined) return { key, identity: undefined };
   const row = await readObject(request, accessToken, bucket, key, generation);
   checkResourceRow(row, { logicalId, resourceType });
-  if (!noGrants(row.bindings) || !matchesGrant(row.props, grant) || !matchesGrant(row.attr, grant)) {
-    return fail("state-foreign");
-  }
-  return { key, identity: { generation } };
+  const match = grants.find((choice) => matchesGrant(row.props, choice) && matchesGrant(row.attr, choice));
+  if (!noGrants(row.bindings) || !match) return fail("state-foreign");
+  return { key, identity: { generation, name: match.name } };
 };

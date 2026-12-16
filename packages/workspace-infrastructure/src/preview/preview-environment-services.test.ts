@@ -21,6 +21,7 @@ import {
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { previewTaskRouting } from "@deskohub/workspace-cloud-run/preview-task-destination";
 import * as Alchemy from "alchemy";
+import { adopt } from "alchemy/AdoptPolicy";
 import { upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
@@ -125,6 +126,36 @@ const ids = {
   "tasks-worker": "PreviewEnvironmentTasksWorker",
   "scheduler-worker": "PreviewEnvironmentSchedulerWorker",
 };
+test("never adopts any publishing or draining resource, even under an ambient adopt policy", async () => {
+  const input = await inputFor(1878);
+  const { stack, stage } = scope(1878).state;
+  for (const mode of ["publishing", "draining"] as const) {
+    const { exit, resources } = await evaluate(
+      declarePreviewEnvironmentServices(input, mode).pipe(
+        adopt(true),
+        Effect.provideService(Alchemy.Stage, stage)
+      ),
+      { name: stack, stage }
+    );
+    expect(exit._tag).toBe("Success");
+    expect(Object.keys(resources).sort()).toEqual(
+      Object.keys((await declare(input, 1878, mode)).resources).sort()
+    );
+    expect(new Set(Object.values(resources).map((r) => r.Type))).toEqual(
+      new Set([
+        "GCP.IAM.ServiceAccount",
+        "GCP.CloudTasks.Queue",
+        "GCP.IAM.Member",
+        "GCP.SecretManager.Secret",
+        "GCP.Run.Service",
+      ])
+    );
+    for (const entry of Object.values(resources)) {
+      expect(entry.Adopt).toBe(false);
+    }
+  }
+});
+
 test("the inventory accepts the resolved bindings of concurrent publishing and draining stacks", async () => {
   const world = sandbox();
   const tasks = queueSandbox();

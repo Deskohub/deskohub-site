@@ -195,6 +195,7 @@ describe("transitionBuildRecord", () => {
     const result = await transition({ operation: "release", desired, claim, request: store.request });
     assert.deepEqual(result, { state: "released", generation: "1700000000000002" });
     assert.deepEqual(store.recordAt(key).record, recordFor(desired));
+    assert.deepEqual(Buffer.from(store.objects.get(key).bytes), Buffer.from(JSON.stringify(recordFor(desired))));
   });
 
   test("refuses invalid input before any request", async () => {

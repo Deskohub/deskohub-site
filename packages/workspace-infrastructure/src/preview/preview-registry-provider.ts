@@ -27,23 +27,21 @@ import {
   previewSandboxRegion,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
-import {
-  accessTokenPattern,
-  readBoundedBody,
-} from "@deskohub/workspace-cloud-run/preview-provider";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import {
+  decodeNotFound,
+  jsonResponse,
+  notFoundResponse,
+  type PreviewProviderInput,
+  previewProviderHttp,
+} from "./preview-provider-http";
 
 /** Artifact Registry's global host, as the installed provider calls it. */
 export const artifactRegistryOrigin = "https://artifactregistry.googleapis.com";
 
-const requestTimeout = "30 seconds";
-const authorizationTimeout = "30 seconds";
-const maxRequestBytes = 16 * 1024;
-const maxResponseBytes = 64 * 1024;
 /** The provider polls every 5 seconds for at most 10 minutes. */
 const maxOperationPolls = 150;
 
@@ -54,13 +52,7 @@ const operationName = new RegExp(
   `^projects/(?:${previewSandboxProject}|${previewSandboxProjectNumber})/locations/${previewSandboxRegion}/operations/[A-Za-z0-9_-]{1,128}$`
 );
 
-export interface PreviewRegistryProviderInput {
-  /** The PR whose image repository may be created. */
-  readonly prNumber: number;
-  /** The identity every provider request must carry and Google receives. */
-  readonly accessToken: Redacted.Redacted<string>;
-  /** The only way out to Google; no global fetch fallback. */
-  readonly request: (url: string, init: RequestInit) => Promise<Response>;
+export interface PreviewRegistryProviderInput extends PreviewProviderInput {
   /** Asked once, just before the single create is sent. */
   readonly authorize: () => Promise<boolean>;
 }
@@ -187,13 +179,6 @@ const operationSchema = Schema.Struct({
   response: Schema.optionalKey(Schema.Unknown),
 });
 
-const notFoundSchema = Schema.Struct({
-  error: Schema.Struct({
-    code: Schema.Literal(404),
-    status: Schema.Literal("NOT_FOUND"),
-  }),
-});
-
 const decodeCreateBody = Schema.decodeUnknownOption(
   Schema.fromJsonString(createBodySchema),
   exact
@@ -202,38 +187,6 @@ const decodeOperation = Schema.decodeUnknownOption(
   Schema.fromJsonString(operationSchema),
   exact
 );
-const decodeNotFound = Schema.decodeUnknownOption(
-  Schema.fromJsonString(notFoundSchema)
-);
-const decodeToken = Schema.decodeUnknownOption(
-  Schema.String.check(Schema.isPattern(accessTokenPattern))
-);
-
-/** Reads at most `limit` bytes of UTF-8; more, or invalid text, refuses. */
-const readBounded = (message: Request | Response, limit: number) =>
-  Effect.tryPromise({
-    try: async (signal) =>
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        await readBoundedBody(message, limit, signal)
-      ),
-    catch: refused,
-  });
-
-const jsonResponse = (status: number, text: string) =>
-  new Response(text, {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-
-/** Google's NOT_FOUND, without anything from Google's own answer. */
-const notFoundResponse = () =>
-  jsonResponse(
-    404,
-    JSON.stringify({
-      error: { code: 404, message: "Not found", status: "NOT_FOUND" },
-    })
-  );
-
 type Phase =
   | { readonly _tag: "Unverified"; readonly absent: boolean }
   | { readonly _tag: "Creating" }
@@ -253,20 +206,13 @@ type Phase =
 export const previewRegistryProvider = (
   input: PreviewRegistryProviderInput
 ): PreviewRegistryProvider | undefined => {
-  if (
-    !(input.request instanceof Function) ||
-    !(input.authorize instanceof Function) ||
-    !Redacted.isRedacted(input.accessToken)
-  ) {
-    return undefined;
-  }
-  const token = decodeToken(Redacted.value(input.accessToken));
-  if (Option.isNone(token)) return undefined;
+  const http = previewProviderHttp(input, refused);
+  if (!http || !(input.authorize instanceof Function)) return undefined;
+  const { authorize } = input;
+  const { incoming, exchange, permission } = http;
   const target = previewRegistryTarget(input.prNumber);
   if (target === undefined) return undefined;
 
-  const { request: send, authorize } = input;
-  const bearer = `Bearer ${token.value}`;
   const repositoryUrl = `${artifactRegistryOrigin}/v1/${target.name}`;
   const createUrl = `${artifactRegistryOrigin}/v1/${target.parent}/repositories?repositoryId=${target.repositoryId}`;
   const decodeRepository = Schema.decodeUnknownOption(
@@ -294,49 +240,6 @@ export const previewRegistryProvider = (
       phase = next;
       return Effect.void;
     });
-
-  /** Sends one request to Google and reads its bounded answer. */
-  const exchange = (
-    method: "GET" | "POST",
-    url: string,
-    body?: string
-  ): Effect.Effect<
-    { readonly status: number; readonly text: string },
-    PreviewRegistryRefused
-  > =>
-    Effect.tryPromise({
-      try: (signal) =>
-        send(url, {
-          method,
-          headers:
-            body === undefined
-              ? { authorization: bearer, accept: "application/json" }
-              : {
-                  authorization: bearer,
-                  accept: "application/json",
-                  "content-type": "application/json",
-                },
-          body,
-          redirect: "error",
-          signal,
-        }),
-      catch: refused,
-    }).pipe(
-      Effect.flatMap((response) =>
-        !(response instanceof Response) ||
-        response.redirected ||
-        response.type === "opaqueredirect" ||
-        (response.status >= 300 && response.status < 400)
-          ? refuse
-          : readBounded(response, maxResponseBytes).pipe(
-              Effect.map((text) => ({ status: response.status, text }))
-            )
-      ),
-      Effect.timeoutOrElse({
-        duration: requestTimeout,
-        orElse: () => refuse,
-      })
-    );
 
   /** The repository an operation or readback reports, if it is ours. */
   const createdTime = (value: {
@@ -413,16 +316,8 @@ export const previewRegistryProvider = (
       Option.match({ onNone: () => refuse, onSome: Effect.succeed })
     );
     if (!sameLabels(requested.labels, target.labels)) return yield* refuse;
-    const allowed = yield* Effect.tryPromise({
-      try: () => authorize(),
-      catch: refused,
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: authorizationTimeout,
-        orElse: () => refuse,
-      })
-    );
-    if (allowed !== true) return yield* refuse;
+    yield* permission(authorize);
+    if (refusedSoFar()) return yield* refuse;
     const answer = yield* exchange(
       "POST",
       createUrl,
@@ -451,28 +346,10 @@ export const previewRegistryProvider = (
     resource: RequestInfo | URL,
     init?: RequestInit
   ) {
-    const request = yield* Effect.try({
-      try: () => new Request(resource, init),
-      catch: refused,
-    });
-    const url = yield* Effect.try({
-      try: () => new URL(request.url),
-      catch: refused,
-    });
-    const quotaProject = request.headers.get("x-goog-user-project");
-    if (
-      url.origin !== artifactRegistryOrigin ||
-      url.username !== "" ||
-      url.password !== "" ||
-      url.hash !== "" ||
-      request.headers.get("authorization") !== bearer ||
-      (quotaProject !== null && quotaProject !== previewSandboxProject)
-    ) {
-      return yield* refuse;
-    }
-    const body = yield* readBounded(request, maxRequestBytes);
+    const { url, method, body } = yield* incoming(resource, init);
+    if (url.origin !== artifactRegistryOrigin) return yield* refuse;
     const query = [...url.searchParams];
-    if (request.method === "GET" && body === "" && url.search === "") {
+    if (method === "GET" && body === "" && url.search === "") {
       if (url.pathname === `/v1/${target.name}`) return yield* readRepository;
       if (
         phase._tag === "Operating" &&
@@ -483,7 +360,7 @@ export const previewRegistryProvider = (
       return yield* refuse;
     }
     if (
-      request.method === "POST" &&
+      method === "POST" &&
       url.pathname === `/v1/${target.parent}/repositories` &&
       query.length === 1 &&
       query[0]?.[0] === "repositoryId" &&
