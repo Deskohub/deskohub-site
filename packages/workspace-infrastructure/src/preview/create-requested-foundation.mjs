@@ -54,8 +54,9 @@ async function confirmDatabase({ stillRequested }, { prepared, checkpoint }, { r
   if (!stillRequested()) return refuse("request-stale-after-create");
   if (pin.state !== "pinned") return pin;
   const services = await registerInitialPreviewServices(prepared, pin.database);
-  if (!services || !await pin.recheck()) return refuse("database-unconfirmed");
+  const confirmed = services && await pin.recheck();
   if (!stillRequested()) return refuse("request-stale-after-create");
+  if (!confirmed) return refuse("database-unconfirmed");
   return { state: "database-initialized", ...target };
 }
 

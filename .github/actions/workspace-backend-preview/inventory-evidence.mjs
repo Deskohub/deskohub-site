@@ -18,6 +18,29 @@ export const isUtcTimestamp = (value, { fractionalSeconds = false } = {}) => {
   return Number.isFinite(date.getTime()) && date.toISOString() === seconds;
 };
 
+/**
+ * Whether a JSON text that parsed as an object has a single top-level member.
+ * Counted on the raw text: `JSON.parse` silently keeps only the last of
+ * duplicate keys.
+ */
+export const hasSingleJsonMember = (text) => {
+  let member = false;
+  let depth = 0;
+  let inString = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (char === "\\") index += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') inString = true;
+    else if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") depth -= 1;
+    else if (char === ":" && depth === 1) member = true;
+    else if (char === "," && depth === 1) return false;
+  }
+  return member;
+};
+
 export const hasExactKeys = (value, keys) => {
   const own = Object.keys(value);
   return own.length === keys.length && keys.every((key) => Object.hasOwn(value, key));

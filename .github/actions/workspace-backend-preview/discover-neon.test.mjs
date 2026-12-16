@@ -731,6 +731,23 @@ describe("withPreviewDatabaseConnection", () => {
     assert.ok(!fake.calls.some(({ url }) => url.includes(exact.id)));
   });
 
+  test("refuses a replacement branch even if it now has the original writer", async () => {
+    const replacement = branch("br-replacement-2", exact.name);
+    const list = [[exact]];
+    const fake = connected({
+      list,
+      drift: ({ records, endpoints }) => {
+        list[0] = [replacement];
+        records[replacement.id] = replacement;
+        endpoints[replacement.id] = [writer(exact.id, { branch_id: replacement.id })];
+      },
+    });
+    const { consume, seen } = consumer();
+    assert.equal(await lend(fake, consume), false);
+    assert.equal(seen.length, 0);
+    assert.ok(paths(fake).at(-1).endsWith("/" + replacement.id + "/endpoints"));
+  });
+
   test("refuses when the writer or branch drifts across the connection read", async () => {
     const drifts = [
       (state) => { state.endpoints[exact.id] = [writer(exact.id, { id: "ep-moved-2", host: "ep-moved-2.eu-central-1.aws.neon.tech" })]; },

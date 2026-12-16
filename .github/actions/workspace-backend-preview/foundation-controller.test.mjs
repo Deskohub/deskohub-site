@@ -273,6 +273,20 @@ describe("the first database pin is a continuation of one confirmed foundation",
     });
   }
 
+  test("withholds the pin when only the pre-registration version check drifts", async () => {
+    let reads = 0;
+    const { checkpoint, receipt } = await ready((kind, entry) => {
+      if (kind === "metadata" && ++reads === 2) {
+        return Response.json({ ...entry, etag: '"different-version"' });
+      }
+    });
+    assert.deepEqual(await checkpoint.prepareDatabase(receipt), {
+      state: "refused",
+      reason: "database-unconfirmed",
+    });
+    assert.equal(reads, 2);
+  });
+
   test("an actual version that changes during service registration invalidates the pin", async () => {
     let drift = false;
     const { checkpoint, receipt } = await ready((kind, entry) => {

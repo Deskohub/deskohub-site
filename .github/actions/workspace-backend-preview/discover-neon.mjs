@@ -29,6 +29,7 @@ import {
   databaseEndpointPattern,
   fail,
   hasExactKeys,
+  hasSingleJsonMember,
   isObject,
   parseJson,
   readBounded,
@@ -401,27 +402,6 @@ export async function observeApprovedPreviewBranch({ desired, projectId, branchI
   }
 }
 
-/**
- * Whether a JSON text that parsed as an object has a single top-level member.
- * Counted on the raw text: `JSON.parse` silently keeps only the last of
- * duplicate keys.
- */
-const hasSingleMember = (text) => {
-  let depth = 0;
-  let inString = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (inString) {
-      if (char === "\\") index += 1;
-      else if (char === '"') inString = false;
-    } else if (char === '"') inString = true;
-    else if (char === "{" || char === "[") depth += 1;
-    else if (char === "}" || char === "]") depth -= 1;
-    else if (char === "," && depth === 1) return false;
-  }
-  return true;
-};
-
 /** Whether a discovery is the confirmed branch on the confirmed writer. */
 const isConfirmedWriter = (verified, branchId, databaseEndpoint) =>
   verified?.branchId === branchId && verifiedDatabaseEndpoint(verified) === databaseEndpoint;
@@ -477,7 +457,7 @@ export async function withPreviewDatabaseConnection(input, consume) {
     let single;
     try {
       body = parseJson(bytes, "neon-connection-malformed");
-      single = isObject(body) && hasSingleMember(new TextDecoder().decode(bytes));
+      single = isObject(body) && hasSingleJsonMember(new TextDecoder().decode(bytes));
     } finally {
       bytes.fill(0);
     }

@@ -52,6 +52,26 @@ test("the ordinary foundation operation never asks for a connection, even with e
   expect(events).not.toContain("write");
 });
 
+test("withdrawn demand takes precedence over a failed final database recheck", async () => {
+  let listings = 0;
+  const run = scenario((event) => {
+    if (event === "listed" && ++listings === 3) {
+      const pr = run.suite.world.prs.get(1);
+      pr.body = "## E2E flows\n- none\n";
+      pr.labels = [];
+    }
+    return undefined;
+  });
+  expect(await run.deploy()).toEqual({
+    state: "refused",
+    reason: "request-stale-after-create",
+  });
+  expect(listings).toBe(3);
+  expect(run.events.filter((event: string) => event === "write")).toHaveLength(
+    1
+  );
+});
+
 test("a protected first deployment uses the connection only after all creates and never puts it in Alchemy state", async () => {
   const run = scenario((event) => {
     if (event === "connection") {
