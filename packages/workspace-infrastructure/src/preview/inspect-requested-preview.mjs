@@ -1,6 +1,7 @@
 // Protected main, Bun with the infrastructure dependencies installed. No CLI,
 // provider defaults, status writes, E2E dispatch or provisioning authority.
 import { isDeepStrictEqual } from "node:util";
+import { registerPreviewRegistry } from "./preview-registry.ts";
 import { registerPreviewProvision } from "./preview-provision.ts";
 import { probePreparedPreview } from "./preview-readiness.ts";
 import {
@@ -43,6 +44,8 @@ async function inspect(input) {
   if (!controller) return refuse("controller-unconfigured");
   const plan = await controller.planRollout();
   if (plan.state === "repository-required") {
+    // Registration checks the isolated Alchemy stack without applying it.
+    if (!await registerPreviewRegistry(Number(requested.pr_number))) return refuse("registry-unverified");
     return isDeepStrictEqual(resolve(env, readPr), demand) ? plan : refuse("request-stale");
   }
   if (plan.state !== "planned") return plan;

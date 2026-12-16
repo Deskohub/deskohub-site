@@ -1,7 +1,8 @@
+import { immutableRepository } from "./registry.test-utils.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { beforeRepository, firstRollout, immutableRepository, setup, sha } from "./provider-inventory.test-utils.mjs";
+import { beforeRepository, firstRollout, setup, sha } from "./provider-inventory.test-utils.mjs";
 
 const sharedGrant = { role: "roles/cloudtasks.enqueuer", members: [`serviceAccount:workspace-api@${previewSandboxProject}.iam.gserviceaccount.com`] };
 const required = { state: "repository-required" };

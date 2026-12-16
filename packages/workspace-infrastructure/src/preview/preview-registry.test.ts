@@ -18,6 +18,7 @@ import { adopt } from "alchemy/AdoptPolicy";
 import { Stack } from "alchemy/Stack";
 import * as Effect from "effect/Effect";
 import { evaluate } from "../stack-evaluation.test-utils";
+import { previewAction } from "./preview-environment.test-utils";
 import {
   declarePreviewRegistry,
   registerPreviewRegistry,
@@ -63,6 +64,12 @@ const ownershipLabels = (
   );
 
 describe("per-PR preview image repository", () => {
+  test("leaves no stack output beside the repository state row", async () => {
+    const { exit } = await declare(1878);
+    if (exit._tag === "Failure") throw new Error("declaration failed");
+    expect(exit.value).toBeUndefined();
+  });
+
   test("registers exactly the PR's repository at the top level", async () => {
     const resources = await registered(1878);
     expect(Object.keys(resources)).toEqual([previewRegistryLogicalId]);
@@ -130,6 +137,45 @@ describe("per-PR preview image repository", () => {
     expect(b?.repositoryId).toBe(`${environmentId(1879)}-images`);
     expect(a?.repositoryId).not.toBe(b?.repositoryId);
     expect(a?.labels).not.toEqual(b?.labels);
+  });
+
+  test("accepts the registered props and provider labels only with their own state row", async () => {
+    const { setup, sha } = await previewAction("provider-inventory.test-utils");
+    const { registryKey } = await previewAction("registry.test-utils");
+    const { observeManagedRegistry } = await previewAction("managed-registry");
+    const suite = setup();
+    const candidate = suite.add(1878, sha("a"), null);
+    const desired = candidate.requested.environment;
+    const { request, sandboxAccessToken } = suite.controller(candidate);
+    const observe = () =>
+      observeManagedRegistry({
+        desired,
+        request,
+        accessToken: sandboxAccessToken,
+      });
+    const props = (await registered(1878))[previewRegistryLogicalId]?.Props;
+    const row = suite.registryState.objects.get(registryKey(desired));
+    const [policy] = suite.repositories.values();
+    row.body.props = props;
+    const labels = await ownershipLabels(previewRegistryLogicalId, {
+      name: previewRegistryStack,
+      stage: desired.environment_id,
+    });
+    policy.labels = { ...props?.labels, ...labels };
+    expect(await observe()).toEqual({
+      state: "present",
+      value: { created: policy.createTime, generation: row.generation },
+    });
+    row.body.attr.createTime = "2026-12-01T10:00:01Z";
+    expect((await observe()).state).toBe("unknown");
+    row.body.attr.createTime = policy.createTime;
+    policy.labels = {
+      ...props?.labels,
+      ...labels,
+      "alchemy-stage": environmentId(1879),
+    };
+    expect((await observe()).state).toBe("unknown");
+    expect(suite.writes).toEqual([]);
   });
 
   test("lives in its own stack, apart from the service stack", async () => {

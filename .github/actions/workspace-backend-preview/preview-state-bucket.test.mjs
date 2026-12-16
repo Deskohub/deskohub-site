@@ -175,6 +175,7 @@ describe("observePreviewStateBucket", () => {
   test("reads any binding beyond the defaults or a doubtful policy as unknown", async () => {
     const binding = (role, member, extra = {}) => bucketPolicy({ bindings: [{ role, members: [member], ...extra }] });
     const policies = [
+      binding(["roles/storage.legacyBucketOwner"], `projectOwner:${project}`),
       binding("roles/storage.objectAdmin", `projectOwner:${project}`),
       binding("roles/storage.objectAdmin", `serviceAccount:ci@${project}.iam.gserviceaccount.com`),
       binding("roles/storage.legacyBucketOwner", `serviceAccount:ci@${project}.iam.gserviceaccount.com`),

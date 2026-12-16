@@ -11,7 +11,7 @@ import { observeIdentityResidue } from "./identity-residue.mjs";
 import { observeApprovedPreviewBranch } from "./discover-neon.mjs";
 import { observeRunImageReferences } from "./run-image-references.mjs";
 import { observeRepositoryImages } from "./image-tags.mjs";
-import { observePreviewImageRepository } from "./registry-policy.mjs";
+import { observeManagedRegistry } from "./managed-registry.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { observePreviewStage } from "./preview-state.mjs";
@@ -73,7 +73,7 @@ export const verifiedDrainSample = (sample) => previewQueueTopics.every((topic) 
 });
 
 const imageSample = async (scope) => {
-  const repository = await observePreviewImageRepository(scope);
+  const repository = await observeManagedRegistry(scope);
   if (repository.state !== "present") return { repository, images: { state: repository.state } };
   return { repository, images: await observeRepositoryImages(scope) };
 };

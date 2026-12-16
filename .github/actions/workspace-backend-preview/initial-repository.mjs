@@ -8,7 +8,7 @@ import { observeEmptyPreview } from "./initial-provision.mjs";
 import { refuse } from "./inventory-evidence.mjs";
 import { checkProjectQueueAccess } from "./project-grants.mjs";
 import { observePreviewQueues } from "./queue-inventory.mjs";
-import { observePreviewImageRepository } from "./registry-policy.mjs";
+import { observeManagedRegistry } from "./managed-registry.mjs";
 import { observeRunImageReferences } from "./run-image-references.mjs";
 
 export async function inspectInitialRepository({ sandbox, context, workflowId, discover }) {
@@ -38,7 +38,7 @@ export async function inspectInitialRepository({ sandbox, context, workflowId, d
   const changed = await checkProjectQueueAccess(sandbox);
   if (changed) return changed;
   if (!isDeepStrictEqual(binding, await discover(desired))) return refuse("binding-changed");
-  if ((await observePreviewImageRepository(sandbox)).state !== "absent") return refuse("registry-unverified");
+  if ((await observeManagedRegistry(sandbox)).state !== "absent") return refuse("registry-unverified");
   if (!isDeepStrictEqual(idle, await build())) return refuse("build-changed");
   if (!await stillCurrent()) return refuse("checkpoint-stale");
   return { state: "repository-required" };

@@ -137,6 +137,7 @@ const etagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
 const isDefaultBinding = (binding) =>
   isObject(binding) &&
   hasExactKeys(binding, ["role", "members"]) &&
+  isString(binding.role) &&
   Object.hasOwn(defaultMembers, binding.role) &&
   Array.isArray(binding.members) &&
   binding.members.length > 0 &&

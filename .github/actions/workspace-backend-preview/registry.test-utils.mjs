@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { previewEnvironmentLabels } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewEnvironmentLabels, previewRegistryStack } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewRegistryStateKey } from "./registry-state.mjs";
 
 // Each PR has its own repository, `<environment ID>-images`, holding one
 // `backend` package. The fake derives it from the tag the way a real push to
@@ -22,6 +23,25 @@ const digestOf = (text) =>
 const labelsFor = (desired, commit = desired.version.head_sha) => ({
   ...desired.resources.labels,
   [previewEnvironmentLabels.commit]: commit,
+});
+
+export const registryKey = (desired) => previewRegistryStateKey(desired.environment_id);
+
+export const registryStateRead = (url) =>
+  url.hostname === "storage.googleapis.com" &&
+  (url.searchParams.get("prefix") ?? decodeURIComponent(url.pathname.split("/o/")[1] ?? "")).startsWith(previewRegistryStack + "/");
+
+// Keep the expected labels independent of both the declaration and reader.
+export const immutableRepository = (desired) => ({
+  name: "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/" + desired.environment_id + "-images",
+  format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true },
+  labels: {
+    ...desired.resources.labels,
+    "alchemy-stack": "deskohubworkspacepreviewregistry",
+    "alchemy-stage": desired.environment_id,
+    "alchemy-id": "previewimagerepository",
+  },
+  createTime: "2026-12-01T10:00:00Z",
 });
 
 /** An image config and the manifest that names it. */

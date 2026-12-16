@@ -3,7 +3,6 @@ import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import {
   observePreviewImageRepository,
-  previewImageRepositoryCreation,
 } from "./registry-policy.mjs";
 
 // A synthetic Artifact Registry API. Every value is a stub; nothing here
@@ -22,13 +21,20 @@ const desiredFor = (prNumber = 42, headSha = sha("a")) =>
     head_ref: `feat/pr-${prNumber}`,
   });
 
+const labelsFor = (desired) => ({
+  ...desired.resources.labels,
+  "alchemy-stack": "deskohubworkspacepreviewregistry",
+  "alchemy-stage": desired.environment_id,
+  "alchemy-id": "previewimagerepository",
+});
+
 const policy = (overrides = {}) => ({
   name,
   format: "DOCKER",
   mode: "STANDARD_REPOSITORY",
   registryUri: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/wp-a272a6-42-images",
   dockerConfig: { immutableTags: true },
-  labels: desiredFor().resources.labels,
+  labels: labelsFor(desiredFor()),
   createTime: "2026-12-01T00:00:00Z",
   updateTime: "2026-12-01T00:00:00Z",
   sizeBytes: "1024",
@@ -222,7 +228,7 @@ describe("repositoryIsPresent", () => {
     const siblingPolicy = policy({
       name: name.replace("42-images", "420-images"),
       registryUri: sibling.resources.image_repository.replace("/backend", ""),
-      labels: sibling.resources.labels,
+      labels: labelsFor(sibling),
     });
     const read = async (target) => {
       targets.push(target);
@@ -241,6 +247,10 @@ describe("repositoryIsPresent", () => {
 
   test("requires all owner labels, a stable creation time, and no competing lifecycle", async () => {
     for (const overrides of [
+      { labels: desiredFor().resources.labels },
+      { labels: { ...policy().labels, "alchemy-stack": "deskohubworkspacepreviewenvironment" } },
+      { labels: { ...policy().labels, "alchemy-stage": "wp-a272a6-420" } },
+      { labels: { ...policy().labels, "alchemy-id": "other" } },
       { labels: undefined }, { labels: {} }, { labels: { ...policy().labels, extra: "foreign" } },
       { createTime: undefined }, { createTime: "2026-02-31T12:00:00Z" },
       { cleanupPolicies: { changes: {} } }, { cleanupPolicies: null }, { cleanupPolicyDryRun: true },
@@ -356,50 +366,5 @@ describe("observePreviewImageRepository", () => {
     };
     assert.equal((await observePreviewImageRepository(hostile)).state, "unknown");
     assert.equal(calls.length, 0);
-  });
-});
-
-describe("previewImageRepositoryCreation", () => {
-  test("refuses a missing or foreign scope, even under the same head", () => {
-    const tampered = desiredFor();
-    tampered.resources.image_repository = desiredFor(420).resources.image_repository;
-    for (const input of [undefined, null, {}, tampered]) {
-      assert.equal(previewImageRepositoryCreation(input), undefined);
-    }
-    assert.notEqual(previewImageRepositoryCreation(desiredFor()).url, previewImageRepositoryCreation(desiredFor(420)).url);
-  });
-
-  test("describes the dedicated immutable Docker repository create request", () => {
-    assert.deepEqual(previewImageRepositoryCreation(desiredFor()), {
-      url:
-        "https://artifactregistry.googleapis.com/v1/projects/deskohub-workspace-sandbox/locations/europe-west1/repositories?repositoryId=wp-a272a6-42-images",
-      body: { format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true }, labels: desiredFor().resources.labels },
-    });
-  });
-
-  test("returns a fresh value that a caller's mutation cannot change", () => {
-    const first = previewImageRepositoryCreation(desiredFor());
-    first.url = "https://attacker.example/";
-    first.body.mode = "REMOTE_REPOSITORY";
-    first.body.dockerConfig.immutableTags = false;
-    first.body.labels = { extra: "grant" };
-    const second = previewImageRepositoryCreation(desiredFor());
-    assert.notEqual(second, first);
-    assert.equal(second.url.startsWith("https://artifactregistry.googleapis.com/v1/"), true);
-    assert.deepEqual(second.body, {
-      labels: desiredFor().resources.labels,
-      format: "DOCKER",
-      mode: "STANDARD_REPOSITORY",
-      dockerConfig: { immutableTags: true },
-    });
-  });
-
-  test("describes the repository the observation accepts as present", async () => {
-    const { url: createUrl, body } = previewImageRepositoryCreation(desiredFor());
-    const created = new URL(createUrl);
-    const createdName = `${created.pathname.slice("/v1/".length)}/${created.searchParams.get("repositoryId")}`;
-    assert.equal(createdName, name);
-    const { request } = api(() => json(200, { ...body, name, createTime: policy().createTime }));
-    assert.equal((await observePreviewImageRepository({ desired: desiredFor(), accessToken, request })).state, "present");
   });
 });

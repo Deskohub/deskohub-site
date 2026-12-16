@@ -1,3 +1,4 @@
+import { immutableRepository, registryKey } from "./registry.test-utils.mjs";
 import { discoverPreviewBranch } from "./discover-neon.mjs";
 import { queueName } from "./queue.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
@@ -16,7 +17,7 @@ import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/sr
 import { revalidatePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
 import {
-  accept, concurrentPreviews, credentials, emptyWorld, firstRollout, host, immutableRepository,
+  accept, concurrentPreviews, credentials, emptyWorld, firstRollout, host,
   integrationReady, liveEnv, missingResources, mintedToken, neonProject, openPr, projectId,
   protectedRun, providers, read, repository, repositoryId, roles, rollout, setup, sha, writerFingerprint,
 } from "./provider-inventory.test-utils.mjs";
@@ -1999,14 +2000,19 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   test("an absent, mutable or replaced repository cannot acquire the build slot", async () => {
-    for (const change of ["missing", "mutable", "replaced"]) {
+    for (const change of ["missing", "mutable", "replaced", "unowned", "state-rewritten"]) {
       const suite = setup();
       const candidate = suite.add(1, sha("a"), null);
       const [policy] = suite.repositories.values();
       if (change === "missing") suite.repositories.clear();
       if (change === "mutable") policy.dockerConfig.immutableTags = false;
+      if (change === "unowned") suite.registryState.objects.clear();
       const options = suite.controller(candidate, () => {
         if (change === "replaced") policy.createTime = "2026-12-16T00:00:00Z";
+        if (change === "state-rewritten") {
+          const key = registryKey(candidate.requested.environment);
+          suite.registryState.putObject(key, suite.registryState.objects.get(key).body);
+        }
       });
       const result = await claimPreviewBuild(options);
       assert.equal(result.state, "refused");
@@ -2020,7 +2026,7 @@ describe("per-PR build ownership across sandbox reads", () => {
     const options = suite.controller(candidate);
     const { receipt } = await claimPreviewBuild(options);
     const [policy] = suite.repositories.values();
-    assert.equal(receipt.repositoryCreated, policy.createTime);
+    assert.equal(receipt.repositoryIdentity.created, policy.createTime);
     policy.createTime = "2026-12-16T00:00:00Z";
     const refusal = { state: "refused", reason: "registry-unverified" };
     for (const phase of ["build", "publish"]) {
@@ -2030,6 +2036,26 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(await releasePreviewBuild({ ...options, receipt, publishedDigest }), refusal);
     assert.equal(suite.writes.length, 1);
     assert.equal(candidate.entry.generation, receipt.generation);
+  });
+
+  test("rewriting only the registry row invalidates a claim without disturbing a sibling", async () => {
+    const suite = setup();
+    const [first, second] = [1, 2].map((n) => suite.add(n, sha("a"), null));
+    const a = suite.controller(first);
+    const b = suite.controller(second);
+    const [one, two] = await Promise.all([claimPreviewBuild(a), claimPreviewBuild(b)]);
+    assert.equal(one.state, "claimed");
+    assert.equal(two.state, "claimed");
+    const key = registryKey(first.requested.environment);
+    const state = suite.registryState;
+    state.putObject(key, state.objects.get(key).body);
+    assert.deepEqual(await verifyPreviewBuildCheckpoint({ ...a, receipt: one.receipt, phase: "publish" }),
+      { state: "refused", reason: "registry-unverified" });
+    assert.equal((await verifyPreviewBuildCheckpoint({ ...b, receipt: two.receipt, phase: "build" })).state, "verified");
+    const publishedDigest = suite.publish(first);
+    assert.deepEqual(await releasePreviewBuild({ ...a, receipt: one.receipt, publishedDigest }),
+      { state: "refused", reason: "registry-unverified" });
+    assert.equal(suite.writes.length, 2);
   });
 
   test("concurrent claims serialize per PR and release only the verified publication", async () => {
@@ -2564,7 +2590,7 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   test("a run never verifies a claim another run of the same PR holds", async () => {
-    const { add, controller, approvals } = setup();
+    const { add, controller, approvals, registryState } = setup();
     const candidate = add(1, sha("a"), sha("a"));
     const options = controller(candidate);
     const receipt = {
@@ -2575,7 +2601,10 @@ describe("per-PR build ownership across sandbox reads", () => {
       },
       generation: candidate.entry.generation,
       approval: currentBuildApproval(approvals, candidate.requested.environment),
-      repositoryCreated: immutableRepository(candidate.requested.environment).createTime,
+      repositoryIdentity: {
+        created: immutableRepository(candidate.requested.environment).createTime,
+        generation: registryState.objects.get(registryKey(candidate.requested.environment)).generation,
+      },
     };
     assert.equal((await checkpoint({ ...options, receipt }, "build")).state, "verified");
     candidate.entry.record.owner.run_id = "777";

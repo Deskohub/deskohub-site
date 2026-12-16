@@ -65,10 +65,11 @@ export const declarePreviewRegistry = Effect.fn("PreviewRegistry.declare")(
         "The preview registry requires its PR's own registry stage"
       );
     }
-    return yield* ArtifactRegistry.Repository(
-      previewRegistryLogicalId,
-      props
-    ).pipe(Effect.provideService(AdoptPolicy, false));
+    // Returning the resource would persist __stack_output__.json alongside
+    // the row. The registry stage has no cross-stack outputs or dependants.
+    yield* ArtifactRegistry.Repository(previewRegistryLogicalId, props).pipe(
+      Effect.provideService(AdoptPolicy, false)
+    );
   }
 );
 

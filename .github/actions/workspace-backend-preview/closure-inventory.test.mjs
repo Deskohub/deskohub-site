@@ -1,3 +1,5 @@
+import { previewRegistryRow } from "./registry-state.test-utils.mjs";
+import { immutableRepository, registryKey } from "./registry.test-utils.mjs";
 import { previewImageRegistry } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { previewQueueEnqueuerLogicalId, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
@@ -22,7 +24,7 @@ const fixture = () => {
   const branches = new Map();
   const calls = [];
   const metadata = {
-    accounts: [], secrets: [], services: [], revisions: [], repositories: new Map(),
+    accounts: [], secrets: [], services: [], revisions: [], repositories: new Map(), registryState: world,
     policy: { version: 1, etag: "AQID", bindings: [] },
   };
   const approvals = { schema: approvalRecordSchema, repository_id: String(repositoryId), approvals: [] };
@@ -343,14 +345,12 @@ const addRegistry = (metadata, desired, shaChar = "a") => {
   const digest = "sha256:" + "d".repeat(64);
   const item = { name: packageName + "/tags/" + tag, version: packageName + "/versions/" + digest };
   const registry = {
-    policy: {
-      name, labels: desired.resources.labels, format: "DOCKER", mode: "STANDARD_REPOSITORY",
-      dockerConfig: { immutableTags: true }, createTime: "2026-12-01T10:00:00Z",
-    },
+    policy: immutableRepository(desired),
     tags: [item],
     images: [{ name: name + "/dockerImages/backend@" + digest, uri: image + "@" + digest, tags: [tag] }],
   };
   metadata.repositories.set(name, registry);
+  metadata.registryState.putObject(registryKey(desired), previewRegistryRow(desired, registry.policy.createTime));
   return { registry, packageName, item, digest, tag };
 };
 
@@ -390,6 +390,8 @@ test("old tags and project grants block only the matching closed preview", async
   assert.equal(empty.residue.imageRepository, "present");
   assert.equal(empty.residue.imageTags, "absent");
   metadata.repositories.clear();
+  assert.equal((await observe(second)).reason, "sandbox-unverified");
+  world.objects.delete(registryKey(second.desired));
   assert.equal((await observe(second)).state, "observed");
 });
 
@@ -485,8 +487,8 @@ test("incomplete Cloud Run image evidence blocks closure but preserves stable ta
   assert.equal(result.residue.cloudRunImageReferences, "unknown");
 });
 
-for (const drift of ["removed", "digest", "shared", "unreadable", "replaced", "gone"]) {
-  test("discard image references on tag drift during the regional scan — " + drift, async () => {
+for (const drift of ["removed", "digest", "shared", "unreadable", "replaced", "rewritten", "gone"]) {
+  test("discard image references on registry drift during the regional scan — " + drift, async () => {
     const { pr, world, metadata, item, registry, packageName, observe } = taggedSite();
     world.duringImageScan = () => {
       delete world.duringImageScan;
@@ -495,6 +497,10 @@ for (const drift of ["removed", "digest", "shared", "unreadable", "replaced", "g
       if (drift === "shared") registry.tags.push({ ...item, name: packageName + "/tags/another-owner" });
       if (drift === "unreadable") registry.tags = null;
       if (drift === "replaced") registry.policy.createTime = "2026-12-01T10:00:01Z";
+      if (drift === "rewritten") {
+        const key = registryKey(pr.desired);
+        world.putObject(key, world.objects.get(key).body);
+      }
       if (drift === "gone") metadata.repositories.clear();
     };
     const result = await observe(pr);
@@ -523,6 +529,7 @@ test("an absent or empty repository still needs a regional reference scan", asyn
   metadata.images = { services: [{ name, template: { containers: [{ image: image_repository + "@" + digest }] } }] };
   assert.equal((await observe(pr)).reason, "sandbox-unverified");
   metadata.repositories.clear();
+  metadata.registryState.objects.delete(registryKey(pr.desired));
   assert.equal((await observe(pr)).reason, "sandbox-unverified");
   metadata.images.services.length = 0;
   assert.equal((await observe(pr)).state, "observed");

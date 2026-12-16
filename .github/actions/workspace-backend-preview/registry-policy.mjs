@@ -2,7 +2,10 @@
 // manifest and its config, and the trusted publication destination. No
 // provider URL or build output can select the repository.
 import { isDeepStrictEqual } from "node:util";
-import { previewImageRegistry, previewSandboxProject, previewSandboxRegion } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import {
+  previewImageRegistry, previewRegistryLogicalId, previewRegistryProps, previewRegistryStack,
+  previewSandboxProject, previewSandboxRegion,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { absent, accessTokenPattern, imageTagPattern, isEmptyRecord, isObject, isUtcTimestamp, present, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { readResource } from "./provider-read.mjs";
@@ -28,37 +31,34 @@ export const previewImageScope = (input) => {
   };
 };
 
-// Bind the repository to the PR across all heads. The commit label stays
-// on each image. A cleanup policy could prune versions behind the controller.
-const creationBody = ({ labels }) => ({
-  format: "DOCKER",
-  mode: "STANDARD_REPOSITORY",
-  labels,
-  dockerConfig: { immutableTags: true },
-});
-
-// Description only. An absent repository is never authorization to create.
-export const previewImageRepositoryCreation = (desired) => {
-  const scope = previewImageScope(desired);
-  if (!scope) return undefined;
-  const parent = `projects/${previewSandboxProject}/locations/${previewSandboxRegion}`;
-  return {
-    url: `${artifactRegistry}/${parent}/repositories?repositoryId=${scope.registry.id}`,
-    body: creationBody(scope),
+// Alchemy adds lowercased ownership labels when reconciling the exact
+// registered props. No other owner, mutable tag or competing cleanup policy
+// can select which images survive until the PR is closed.
+const hasRequiredPolicy = (repository, scope) => {
+  const { desired, environmentId, registry } = scope;
+  const props = previewRegistryProps({
+    repositoryId: desired.resources.repository_id, prNumber: desired.resources.pr_number,
+  });
+  const labels = {
+    ...props.labels,
+    "alchemy-stack": previewRegistryStack.toLowerCase(),
+    "alchemy-stage": environmentId,
+    "alchemy-id": previewRegistryLogicalId.toLowerCase(),
   };
+  return isObject(repository) &&
+    repository.name === registry.name &&
+    repository.format === props.format &&
+    repository.mode === props.mode &&
+    isDeepStrictEqual(repository.labels, labels) &&
+    isDeepStrictEqual(repository.dockerConfig, props.dockerConfig) &&
+    repository.remoteRepositoryConfig === undefined &&
+    repository.virtualRepositoryConfig === undefined &&
+    repository.kmsKeyName === undefined &&
+    (repository.cleanupPolicies === undefined || isEmptyRecord(repository.cleanupPolicies)) &&
+    (repository.cleanupPolicyDryRun === undefined || repository.cleanupPolicyDryRun === false) &&
+    (repository.registryUri === undefined || repository.registryUri === registry.registryUri) &&
+    isUtcTimestamp(repository.createTime, { fractionalSeconds: true });
 };
-
-const hasRequiredPolicy = (repository, scope) =>
-  isObject(repository) &&
-  repository.name === scope.registry.name &&
-  Object.entries(creationBody(scope)).every(([key, value]) => isDeepStrictEqual(repository[key], value)) &&
-  repository.remoteRepositoryConfig === undefined &&
-  repository.virtualRepositoryConfig === undefined &&
-  repository.kmsKeyName === undefined &&
-  (repository.cleanupPolicies === undefined || isEmptyRecord(repository.cleanupPolicies)) &&
-  (repository.cleanupPolicyDryRun === undefined || repository.cleanupPolicyDryRun === false) &&
-  (repository.registryUri === undefined || repository.registryUri === scope.registry.registryUri) &&
-  isUtcTimestamp(repository.createTime, { fractionalSeconds: true });
 
 // Keep the creation timestamp as private evidence. Recreating a repository
 // under the same name must invalidate a plan, even if its labels still match.
