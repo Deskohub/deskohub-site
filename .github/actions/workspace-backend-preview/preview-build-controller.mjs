@@ -31,6 +31,7 @@ export function createPreviewBuildController({
   // private so changing the caller's copy cannot change the comparison.
   const snapshots = new WeakMap();
   const probes = new WeakMap();
+  const provisions = new WeakMap();
   const observeRollout = () => planPreviewBuildRollout(context, neonProjectId)
     .catch(() => refuse("rollout-unverified"));
   const compareRollout = async (expected) => {
@@ -38,13 +39,60 @@ export function createPreviewBuildController({
     if (current.state !== "planned") return current;
     return isDeepStrictEqual(current, expected) ? current : refuse("rollout-changed");
   };
+  // Every proof is used once. Take it before any await so a concurrent or
+  // later call with the same object finds nothing.
+  const take = (key, store) => {
+    const expected = store.get(key);
+    store.delete(key);
+    return expected;
+  };
   // All uses consume the same one-shot comparison. Keep the approved branch
   // and deployment origin private until a fresh reuse check agrees.
   const recheck = async (key, store = snapshots) => {
-    const expected = store.get(key);
+    const expected = take(key, store);
     if (!expected) return refuse("rollout-unverified");
-    store.delete(key);
     return compareRollout(expected);
+  };
+  // First rollout: the whole stage is empty between two agreeing rollout
+  // observations. The scans can outlive a lease, head, approval or build.
+  const verifyEmpty = async (current) => {
+    const result = await observeInitialProvision(current.rollout, context)
+      .catch(() => refuse("preview-not-verified-empty"));
+    if (result.state !== "empty") return result;
+    const final = await compareRollout(current);
+    return final.state === "planned" ? { state: "verified", evidence: result } : final;
+  };
+  // Update: the previous head's image and settled identities read twice,
+  // with a full rollout comparison between and after the reads.
+  const verifyServing = async (current) => {
+    const prior = previousRollout({ ...current, desired: context.requested.environment });
+    if (!prior) return refuse("previous-rollout-unverified");
+    const inspect = () => inspectServingRollout(context, current.services, prior)
+      .catch(() => refuse("previous-rollout-unverified"));
+    const before = await inspect();
+    if (before.state === "refused") return before;
+    const middle = await compareRollout(current);
+    if (middle.state !== "planned") return middle;
+    const after = await inspect();
+    if (after.state === "refused") return after;
+    if (!isDeepStrictEqual(before, after)) return refuse("rollout-changed");
+    const final = await compareRollout(current);
+    return final.state === "planned" ? { state: "verified", evidence: { prior, serving: before } } : final;
+  };
+  // Branch only on the controller's own rollout. A partial plan reaches the
+  // check that refuses it; a refusal never falls back to the other check.
+  const provisionCheck = (rollout) => {
+    if (rollout.action !== "provision") return undefined;
+    return rollout.services.every(({ change }) => change === "create")
+      ? { action: "create", verify: verifyEmpty }
+      : { action: "update", verify: verifyServing };
+  };
+  const unchangedProof = (prepared, copy) => {
+    try {
+      return isDeepStrictEqual(prepared, copy);
+    } catch {
+      return false;
+    }
   };
   return {
     async planRollout() {
@@ -61,29 +109,47 @@ export function createPreviewBuildController({
     async inspectInitialProvision(plan) {
       const current = await recheck(plan);
       if (current.state !== "planned") return current;
-      const result = await observeInitialProvision(current.rollout, context)
-        .catch(() => refuse("preview-not-verified-empty"));
-      if (result.state !== "empty") return result;
-      // The scans can outlive a lease, head, approval or build generation.
-      const final = await compareRollout(current);
-      return final.state === "planned" ? result : final;
+      const result = await verifyEmpty(current);
+      return result.state === "verified" ? { state: "empty" } : result;
     },
     async inspectUpdate(plan) {
       const current = await recheck(plan);
       if (current.state !== "planned") return current;
-      const prior = previousRollout({ ...current, desired: context.requested.environment });
-      if (!prior) return refuse("previous-rollout-unverified");
-      const inspect = () => inspectServingRollout(context, current.services, prior)
-        .catch(() => refuse("previous-rollout-unverified"));
-      const before = await inspect();
-      if (before.state === "refused") return before;
-      const middle = await compareRollout(current);
-      if (middle.state !== "planned") return middle;
-      const after = await inspect();
-      if (after.state === "refused") return after;
-      if (!isDeepStrictEqual(before, after)) return refuse("rollout-changed");
-      const final = await compareRollout(current);
-      return final.state === "planned" ? { state: "consistent" } : final;
+      const result = await verifyServing(current);
+      return result.state === "verified" ? { state: "consistent" } : result;
+    },
+    // Read-only declaration pass before a provider apply. The result copies
+    // protected data only; every observation it rests on stays private.
+    async prepareProvision(plan) {
+      const expected = take(plan, snapshots);
+      if (!expected) return refuse("rollout-unverified");
+      const check = provisionCheck(expected.rollout);
+      if (!check) return refuse("provision-not-required");
+      const current = await compareRollout(expected);
+      if (current.state !== "planned") return current;
+      const result = await check.verify(current);
+      if (result.state !== "verified") return result;
+      const { rollout, approval, writerEndpoint } = current;
+      const prepared = structuredClone({
+        state: "prepared", action: check.action, approval, rollout, writerEndpoint,
+        ...(check.action === "update" && { servingDatabase: result.evidence.prior.servingDatabase }),
+      });
+      provisions.set(prepared, {
+        current, verify: check.verify, evidence: result.evidence, copy: structuredClone(prepared),
+      });
+      return prepared;
+    },
+    // Repeats the whole declaration pass. Any changed observation, or any
+    // change to the returned object, even while the reads run, refuses.
+    async recheckProvision(prepared) {
+      const expected = take(prepared, provisions);
+      if (!expected || !unchangedProof(prepared, expected.copy)) return refuse("rollout-unverified");
+      const current = await compareRollout(expected.current);
+      if (current.state !== "planned") return current;
+      const result = await expected.verify(current);
+      if (result.state !== "verified") return result;
+      if (!isDeepStrictEqual(result.evidence, expected.evidence)) return refuse("rollout-changed");
+      return unchangedProof(prepared, expected.copy) ? { state: "unchanged" } : refuse("rollout-unverified");
     },
     async prepareProbe(plan) {
       const current = await recheck(plan);

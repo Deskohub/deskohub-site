@@ -1,8 +1,10 @@
 import {
   previewAccountLogicalIds,
+  previewDatabaseSecretLogicalIds,
   previewEnvironmentResources,
   previewQueueLogicalIds,
   previewQueueTopics,
+  previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
 import { evaluate as resolveOutput } from "alchemy/Output";
@@ -43,6 +45,32 @@ export const outputsFor = (prNumber: number): SimulatedOutputs => {
     PreviewEnvironmentDatabaseSecret: {
       name: `projects/${env.project}/secrets/${env.environment_id}-database`,
     },
+  };
+};
+
+// The foundation's outputs plus the database grants and the services.
+export const serviceOutputsFor = (prNumber: number) => {
+  const env = scope(prNumber);
+  const name = `projects/${env.project}/secrets/${env.environment_id}-database`;
+  const { accessors } = previewDatabaseSecretLogicalIds;
+  return {
+    ...outputsFor(prNumber),
+    [accessors.api]: {
+      name,
+      member: `serviceAccount:${env.service_accounts.api}`,
+    },
+    [accessors.worker]: {
+      name,
+      member: `serviceAccount:${env.service_accounts.worker}`,
+    },
+    ...Object.fromEntries(
+      Object.entries(previewServiceLogicalIds).map(([role, id]) => [
+        id,
+        {
+          name: `projects/${env.project}/locations/${env.region}/services/${env.services[role]}`,
+        },
+      ])
+    ),
   };
 };
 
