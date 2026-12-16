@@ -462,7 +462,7 @@ async function readProtectedDeployment(
   return { deployment, origin: deploymentOrigin };
 }
 
-const positivePullRequestId = (value) =>
+export const isPositiveGitHubId = (value) =>
   Number.isSafeInteger(value) && value > 0;
 
 // Returns the Git source of the protected Workspace preview at an immutable
@@ -490,7 +490,7 @@ export async function readProtectedPreviewSource(
     request,
     (source) =>
       canonicalRef(source.ref) &&
-      (source.prId == null || positivePullRequestId(source.prId)),
+      (source.prId == null || isPositiveGitHubId(source.prId)),
   );
   return {
     deploymentId: deployment.id,

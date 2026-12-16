@@ -12,6 +12,7 @@ import {
   deploymentEnvironment,
   deploymentPattern,
   githubPages,
+  isPositiveGitHubId,
   readProtectedPreviewSource,
 } from "./target.mjs";
 
@@ -23,8 +24,6 @@ const credentialKeys = [
   "VERCEL_INSTALLATION_ID",
 ];
 
-const isId = (value) => Number.isSafeInteger(value) && value > 0;
-
 /** Fails on any Vercel entry it cannot order, instead of skipping it. */
 async function newestFirst(entries, valid, limit) {
   const seen = new Set();
@@ -34,7 +33,7 @@ async function newestFirst(entries, valid, limit) {
     if (entry.creator.login !== bot) continue;
     if (seen.has(entry.id)) fail("repeated-entry");
     seen.add(entry.id);
-    if (!isId(entry.id) || typeof entry.created_at !== "string" ||
+    if (!isPositiveGitHubId(entry.id) || typeof entry.created_at !== "string" ||
         !Number.isFinite(Date.parse(entry.created_at)) || !valid(entry)) fail("invalid-entry");
     records.push(entry);
     records.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
@@ -140,7 +139,7 @@ export async function discoverPreviewDeploymentBinding({ desired, credentials, r
         return await unchanged(before, current()) ? { deploymentId, origin } : undefined;
       }
       // Never skip an ambiguous record or a different ref of this PR.
-      if (entry.ref === undefined || !isId(prId) || prId === number) return undefined;
+      if (entry.ref === undefined || !isPositiveGitHubId(prId) || prId === number) return undefined;
     }
     return undefined;
   } catch {
