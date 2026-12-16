@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Redacted } from "effect";
-import { HttpRouter } from "effect/http";
+import { Effect, Redacted } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import { desiredPreviewEnvironment } from "./preview-environment.mjs";
 import type { PreviewEnvironmentProofInput } from "./preview-environment-proof";
 import {
@@ -11,9 +11,10 @@ import {
   previewDatabaseEndpoint,
   previewGenerationHeader,
   previewProbePath,
+  previewRpcPath,
   taggedCloudRunOrigin,
 } from "./preview-generation";
-import { previewProbeRoute } from "./preview-probe-route";
+import { previewApiRoutes, previewProbeRoute } from "./preview-probe-route";
 import {
   deskohubRepositoryId,
   type PreviewProofTarget,
@@ -300,5 +301,201 @@ describe("previewProbeRoute", () => {
     const first = await (await probe(handler)).json();
     first.commitSha = "c".repeat(40);
     await expectProof(await probe(handler));
+  });
+});
+
+/** A synthetic RPC handler that records each build and each dispatch. */
+const syntheticRpc = (
+  method: Parameters<typeof HttpRouter.add>[0] = "POST"
+) => {
+  const builds: string[] = [];
+  const dispatches: string[] = [];
+  const apiRoutes = (path: typeof previewRpcPath) => {
+    builds.push(path);
+    return HttpRouter.add(method, path, (request) =>
+      Effect.sync(() => {
+        dispatches.push(request.method);
+        return HttpServerResponse.text("synthetic rpc reply", {
+          headers: {
+            "cache-control": "public, max-age=600",
+            [backendRevisionHeader]: "b".repeat(40),
+            [cloudRunRevisionHeader]: "synthetic-other-revision",
+            [previewGenerationHeader]: "synthetic-other-generation",
+          },
+        });
+      })
+    );
+  };
+  return { apiRoutes, builds, dispatches };
+};
+
+const serveApi = <Input>(
+  input: Input,
+  rpc: ReturnType<typeof syntheticRpc> = syntheticRpc()
+) => {
+  const route: ReturnType<typeof previewApiRoutes<never, never>> =
+    Reflect.apply(previewApiRoutes, undefined, [input, rpc.apiRoutes]);
+  const { handler, dispose } = HttpRouter.toWebHandler(route, {
+    disableLogger: true,
+  });
+  disposers.push(dispose);
+  return handler;
+};
+
+const call = (
+  handler: (request: Request) => Promise<Response>,
+  headers: HeadersInit = { [previewGenerationHeader]: generationOf() },
+  init: RequestInit = {}
+) =>
+  handler(
+    new Request(`http://localhost${previewRpcPath}`, {
+      method: "POST",
+      body: "{}",
+      headers,
+      ...init,
+    })
+  );
+
+const expectRpcReply = async (response: Response, expected = target()) => {
+  const body = declaredBody(expected);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(response.headers.get(backendRevisionHeader)).toBe(body.commitSha);
+  expect(response.headers.get(cloudRunRevisionHeader)).toBe(
+    body.cloudRunRevision
+  );
+  expect(response.headers.get(previewGenerationHeader)).toBe(body.generation);
+  expect(await response.text()).toBe("synthetic rpc reply");
+};
+
+describe("previewApiRoutes", () => {
+  test("dispatches a POST that names the generation and stamps the proof over the reply's headers", async () => {
+    const rpc = syntheticRpc();
+    const handler = serveApi(routeInput(), rpc);
+    await expectRpcReply(await call(handler));
+    await expectRpcReply(await call(handler));
+    expect(rpc.builds).toEqual([previewRpcPath]);
+    expect(rpc.dispatches).toEqual(["POST", "POST"]);
+  });
+
+  test("answers the probe from the same proof", async () => {
+    const handler = serveApi(routeInput());
+    await expectProof(await probe(handler));
+    await expectUnavailable(
+      await probe(handler, undefined, { method: "HEAD" })
+    );
+  });
+
+  test("refuses an absent, wrong, padded or repeated generation without dispatch", async () => {
+    const rpc = syntheticRpc();
+    const handler = serveApi(routeInput(), rpc);
+    const generation = generationOf();
+    const cases: HeadersInit[] = [
+      {},
+      { [previewGenerationHeader]: "" },
+      { [previewGenerationHeader]: generationOf(target({ prNumber: 1879 })) },
+      { [previewGenerationHeader]: generation.toUpperCase() },
+      { [previewGenerationHeader]: `${generation}0` },
+      [
+        [previewGenerationHeader, generation],
+        [previewGenerationHeader, generation],
+      ],
+    ];
+    for (const headers of cases) {
+      await expectUnavailable(await call(handler, headers));
+    }
+    expect(rpc.dispatches).toEqual([]);
+  });
+
+  test.each([
+    ["tasks-worker", () => routeInput({ env: declaredEnv("tasks-worker") })],
+    [
+      "another commit",
+      () =>
+        routeInput({
+          env: declaredEnv("api", target({ commitSha: "c".repeat(40) })),
+        }),
+    ],
+    [
+      "a malformed target",
+      () => routeInput({ expected: target({ prNumber: 0 }) }),
+    ],
+    ["an unredacted database URL", () => ({ ...routeInput(), databaseUrl })],
+  ] as const)(
+    "never builds the RPC routes for %s and refuses both endpoints",
+    async (_, input) => {
+      const rpc = syntheticRpc();
+      const handler = serveApi(input(), rpc);
+      await expectUnavailable(await call(handler));
+      await expectUnavailable(await probe(handler));
+      expect(rpc.builds).toEqual([]);
+      expect(rpc.dispatches).toEqual([]);
+    }
+  );
+
+  test("keeps an invalid build refused when the input is corrected", async () => {
+    const rpc = syntheticRpc();
+    const input = routeInput({ env: declaredEnv("tasks-worker") });
+    const handler = serveApi(input, rpc);
+    Object.assign(input.env, declaredEnv());
+    await expectUnavailable(await call(handler));
+    await expectUnavailable(await probe(handler));
+    expect(rpc.builds).toEqual([]);
+  });
+
+  test("keeps its proof when the input changes after it builds", async () => {
+    const input = routeInput();
+    const handler = serveApi(input);
+    Object.assign(input.env, { WORKSPACE_PREVIEW_COMMIT_SHA: "c".repeat(40) });
+    Object.assign(input.expected, { commitSha: "c".repeat(40) });
+    await expectRpcReply(await call(handler), target());
+    await expectProof(await probe(handler), target());
+  });
+
+  test.each(["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"])(
+    "refuses %s on the RPC path without dispatch",
+    async (method) => {
+      const rpc = syntheticRpc("*");
+      const handler = serveApi(routeInput(), rpc);
+      const response = await handler(
+        new Request(`http://localhost${previewRpcPath}`, {
+          method,
+          headers: { [previewGenerationHeader]: generationOf() },
+        })
+      );
+      await expectUnavailable(response);
+      expect(rpc.dispatches).toEqual([]);
+    }
+  );
+
+  test("does not dispatch a matching generation on a different RPC URL", async () => {
+    const rpc = syntheticRpc();
+    const handler = serveApi(routeInput(), rpc);
+    await expectUnavailable(
+      await handler(
+        new Request(`http://localhost${previewRpcPath}?other`, {
+          method: "POST",
+          headers: { [previewGenerationHeader]: generationOf() },
+        })
+      )
+    );
+    expect(rpc.dispatches).toEqual([]);
+  });
+
+  test("serves the RPC path for POST only and nothing elsewhere", async () => {
+    const handler = serveApi(routeInput());
+    for (const response of [
+      await probe(handler, undefined, { method: "POST" }),
+      await call(handler, undefined, { method: "GET", body: null }),
+      await handler(
+        new Request("http://localhost/rpc", {
+          method: "POST",
+          headers: { [previewGenerationHeader]: generationOf() },
+        })
+      ),
+    ]) {
+      expect(response.status).toBe(404);
+      expect(response.headers.get(previewGenerationHeader)).toBeNull();
+    }
   });
 });

@@ -1,5 +1,11 @@
 import { Context, Data, Effect, Option, Schema, Stream } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import {
+  backendRevisionHeader,
+  cloudRunRevisionHeader,
+  previewGenerationHeader,
+  previewRpcPath,
+} from "./preview-generation";
 import { verifyPreviewProbeResponse } from "./preview-probe-response";
 import { previewProbeTarget } from "./preview-probe-target";
 import type { PreviewProofTarget } from "./preview-proof-target";
@@ -45,9 +51,7 @@ const protocol = new PreviewProbeFailure({ reason: "protocol" });
 type Target = NonNullable<ReturnType<typeof previewProbeTarget>>;
 
 /** One scoped request and body read against the same approved target. */
-export const exchangePreviewProbe = (
-  input: Parameters<typeof previewProbeTarget>[0]
-) =>
+const verifiedExchange = (input: Parameters<typeof previewProbeTarget>[0]) =>
   prepare(input).pipe(
     Effect.bind("send", () => PreviewProbeTransportService),
     Effect.bind("reply", ({ target, send }) =>
@@ -61,13 +65,45 @@ export const exchangePreviewProbe = (
           )
         )
     ),
-    Effect.flatMap(verifyReply),
+    Effect.flatMap((exchange) =>
+      verifyReply(exchange).pipe(
+        Effect.map((proof) => ({ proof, target: exchange.target }))
+      )
+    ),
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.scoped,
     Effect.timeoutOrElse({
       duration: previewProbeTimeoutMs,
       orElse: () => Effect.fail(new PreviewProbeFailure({ reason: "timeout" })),
     })
+  );
+
+export const exchangePreviewProbe = (
+  input: Parameters<typeof previewProbeTarget>[0]
+) => verifiedExchange(input).pipe(Effect.map(({ proof }) => proof));
+
+/** Derive RPC options only from the same exchange that verified the tagged API.
+ * The caller still needs independent authorization for this invoker and audience.
+ */
+export const preparePreviewRpcTarget = (
+  input: Parameters<typeof previewProbeTarget>[0]
+) =>
+  verifiedExchange(input).pipe(
+    Effect.map(
+      ({ target, proof }) =>
+        ({
+          invoker: target.invoker,
+          audience: target.audience,
+          url: new URL(target.url).origin,
+          path: previewRpcPath,
+          requestHeaders: target.requestHeaders,
+          expectedResponseHeaders: {
+            [previewGenerationHeader]: proof.generation,
+            [backendRevisionHeader]: proof.commitSha,
+            [cloudRunRevisionHeader]: proof.cloudRunRevision,
+          },
+        }) as const
+    )
   );
 
 // Only an explicitly provided transport can send a request. It owns authentication.

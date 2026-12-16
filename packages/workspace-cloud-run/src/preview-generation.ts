@@ -11,6 +11,7 @@ export {
 } from "./preview-identity.mjs";
 
 export const previewProbePath = "/api/internal/backend-preview";
+export const previewRpcPath = "/rpc/preview";
 
 /** The manual preview and its callers share the sandbox service identities. */
 export const previewProject = "deskohub-workspace-sandbox";

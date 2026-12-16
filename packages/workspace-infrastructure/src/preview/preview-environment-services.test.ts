@@ -22,6 +22,8 @@ import {
   previewProbeBinding,
 } from "./preview-environment-target";
 
+import { checkPreviewRpcIsolation } from "./preview-rpc.test-utils";
+
 const action = (file: string) =>
   import(
     new URL(
@@ -578,6 +580,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
         outputs(pr)
       );
       let apiResponse: Response | undefined;
+      let apiRuntime: Parameters<typeof previewProbeRoute>[0] | undefined;
       for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
         const props = await resolve(resources[ids[role]]?.Props, outputs(pr));
         const env = {
@@ -676,6 +679,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
           );
           expect(head.status).toBe(503);
           expect(head.headers.get(previewGenerationHeader)).toBeNull();
+          apiRuntime = runtime;
           apiResponse = await server.handler(
             new Request(url, {
               headers: { [previewGenerationHeader]: identity.generation },
@@ -686,14 +690,18 @@ test("all resolved roles prove one approved generation per PR even at the same h
           await server.dispose();
         }
       }
-      if (!apiResponse) throw new Error("Missing API proof");
+      if (!apiResponse || !apiRuntime) throw new Error("Missing API proof");
       return {
         frontend,
         apiResponse,
+        runtime: apiRuntime,
         generation: identity.generation,
       };
     })
   );
+  const [first, second] = exchanges;
+  if (!first || !second) throw new Error("Missing PR pair");
+  await checkPreviewRpcIsolation(first, second);
   for (const own of exchanges) {
     const sibling = exchanges.find((other) => other !== own);
     if (!sibling) throw new Error("Missing sibling exchange");
