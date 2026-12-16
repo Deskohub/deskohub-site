@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { previewAction } from "./preview-environment.test-utils";
+import { databaseFor } from "./preview-frontend.test-utils";
 
 const { firstBuild, reviewedBuilds } = await import(
   new URL("./registry-deploy.test-utils.mjs", import.meta.url).href
@@ -188,7 +189,7 @@ test("two simultaneous requests can establish only one idle generation", async (
   expect(suite.writes).toEqual([]);
 });
 
-test("a fresh review lets both same-head PRs publish images, provision and pin their own first database version", async () => {
+test("a fresh review lets both same-head PRs publish images, configure their own queues and prove readiness", async () => {
   const { prepareDiscoveredApproval, recordPreparedApproval } =
     await previewAction("approval-controller");
   const suite = setup();
@@ -250,7 +251,7 @@ test("a fresh review lets both same-head PRs publish images, provision and pin t
   const { initialServiceSandbox } = await import(
     new URL("./initial-service-deploy.test-utils.mjs", import.meta.url).href
   );
-  const { createRequestedInitialServices } = await import(
+  const { createRequestedPublishingPreview } = await import(
     new URL("./create-requested-foundation.mjs", import.meta.url).href
   );
   const sandbox = initialServiceSandbox();
@@ -293,12 +294,23 @@ test("a fresh review lets both same-head PRs publish images, provision and pin t
         state: "provision-required",
         action: "create",
       });
-      const { options: approved } = sandbox.forBuild(run);
-      expect(await createRequestedInitialServices(approved)).toEqual({
-        state: "services-created",
+      const { options: approved, probes } = sandbox.forBuild(run);
+      expect(await createRequestedPublishingPreview(approved)).toEqual({
+        state: "publishing-configured",
         pr_number: Number(desired.resources.pr_number),
         head_sha: desired.version.head_sha,
       });
+      expect(probes).toHaveLength(2);
+      const database = {
+        ...databaseFor(
+          Number(desired.resources.pr_number),
+          desired.environment_id
+        ),
+        version: "1",
+      };
+      const verified = await inspectRequestedPreview({ ...approved, database });
+      expect(verified.state).toBe("observed");
+      expect(verified.run_e2e).toBe(run === second);
       expect((await inspectRequestedPreview(approved)).state).toBe("refused");
     })
   );

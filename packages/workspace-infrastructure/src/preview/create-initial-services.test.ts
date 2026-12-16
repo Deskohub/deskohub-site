@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import {
   previewFoundationLogicalIds,
   previewInitialServiceLogicalIds,
+  previewPublishingGrants,
+  previewQueueTopics,
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewProbePath } from "@deskohub/workspace-cloud-run/preview-generation";
@@ -9,6 +11,7 @@ import * as Redacted from "effect/Redacted";
 import { previewAction } from "./preview-environment.test-utils";
 import { createPreviewFoundation } from "./preview-foundation-creation";
 import { createInitialPreviewServices } from "./preview-initial-service-creation";
+import { createInitialPublishers } from "./preview-publishing-creation";
 
 const { createRequestedInitialServices, createRequestedFoundationAndDatabase } =
   await import(
@@ -600,7 +603,12 @@ async function appliedServices() {
     authorize: stage.beforeWrite,
   });
   if (!deployed) throw new Error("Missing service receipt");
-  return { stage, result: structuredClone(deployed), mock };
+  return {
+    stage,
+    result: structuredClone(deployed),
+    mock,
+    deploy: { ...transport, prepared, database: pin.database },
+  };
 }
 
 test("the service receipt and its final probe comparison are each consumed before awaiting", async () => {
@@ -610,6 +618,7 @@ test("the service receipt and its final probe comparison are each consumed befor
   const probe = await preparing;
   expect(probe.deploymentOrigin).toBe(`https://${host(1, sha("a"))}`);
   const checking = probe.recheck();
+  expect(await probe.beginPublishing()).toBeUndefined();
   expect(await probe.recheck()).toBe(false);
   expect(await checking).toBe(true);
   expect(await probe.recheck()).toBe(false);
@@ -629,5 +638,115 @@ for (const phase of ["preparation", "recheck"]) {
       expect(await probe.recheck()).toBe(false);
     }
     expect(await stage.prepareProbe(result)).toBeUndefined();
+  });
+}
+
+async function publishersReady() {
+  const { stage, result, mock, deploy } = await appliedServices();
+  const probe = await stage.prepareProbe(result);
+  const beginning = probe.beginPublishing();
+  expect(await probe.beginPublishing()).toBeUndefined();
+  expect(await probe.recheck()).toBe(false);
+  const publishers = await beginning;
+  expect(publishers.generations).toEqual(result.generations);
+  expect(Object.isFrozen(publishers.generations)).toBe(true);
+  expect(Object.isFrozen(publishers.queuePolicies)).toBe(true);
+  const progress = Object.fromEntries(
+    previewQueueTopics.map((topic) => [
+      topic,
+      { etag: publishers.queuePolicies[topic], enqueuers: [] },
+    ])
+  );
+  return { publishers, result, mock, deploy, progress };
+}
+
+for (const why of [
+  "concurrent checks",
+  "incomplete deploy",
+  "early confirmation",
+  "wrong ID",
+  "foreign policy",
+  "moved receipt",
+  "changed observation",
+  "repeat",
+]) {
+  test(`one authorization sequence closes on ${why}`, async () => {
+    const { publishers, result, mock, progress } = await publishersReady();
+    const [first, second] = previewPublishingGrants;
+    if (!first || !second) throw new Error("Missing canonical grants");
+    const approve = () => publishers.beforeWrite(first.logicalId, progress);
+    if (why === "wrong ID")
+      expect(
+        await publishers.beforeWrite(previewServiceLogicalIds.api, progress)
+      ).toBe(false);
+    if (why === "incomplete deploy")
+      expect(await publishers.prepareProbe({})).toBeUndefined();
+    if (why === "foreign policy") {
+      const other = structuredClone(progress);
+      Reflect.set(other, first.topic, {
+        ...other[first.topic],
+        enqueuers: [first.account],
+      });
+      expect(await publishers.beforeWrite(first.logicalId, other)).toBe(false);
+    }
+    if (why === "moved receipt")
+      Reflect.set(result.generations, previewServiceLogicalIds.api, "1");
+    if (why === "repeat") expect(await approve()).toBe(true);
+    if (
+      [
+        "concurrent checks",
+        "early confirmation",
+        "changed observation",
+      ].includes(why)
+    ) {
+      const pending = approve();
+      if (why === "concurrent checks")
+        expect(await publishers.beforeWrite(second.logicalId, progress)).toBe(
+          false
+        );
+      if (why === "early confirmation")
+        expect(await publishers.prepareProbe({})).toBeUndefined();
+      if (why === "changed observation")
+        Reflect.set(progress, first.topic, {
+          ...progress[first.topic],
+          etag: "BgY=",
+        });
+      expect(await pending).toBe(false);
+    }
+    expect(await approve()).toBe(false);
+    expect(await publishers.prepareProbe({})).toBeUndefined();
+    expect(mock.writes).toHaveLength(ids.length);
+  });
+}
+
+for (const when of ["none", "preparing", "verifying", "after services"]) {
+  test(`consume the publication receipt through the second probe with drift at ${when}`, async () => {
+    const { publishers, result, deploy } = await publishersReady();
+    const receipt = await createInitialPublishers({
+      ...deploy,
+      generations: publishers.generations,
+      queuePolicies: publishers.queuePolicies,
+      authorize: publishers.beforeWrite,
+    });
+    if (!receipt) throw new Error("Expected the queue publishing receipt");
+    const copy = structuredClone(receipt);
+    const preparing = publishers.prepareProbe(copy);
+    if (when === "preparing")
+      Reflect.set(copy.generations, previewServiceLogicalIds.api, "9");
+    expect(await publishers.prepareProbe(receipt)).toBeUndefined();
+    const probe = await preparing;
+    if (when === "preparing") {
+      expect(probe).toBeUndefined();
+      return;
+    }
+    expect(probe.deploymentOrigin).toBe(`https://${host(1, sha("a"))}`);
+    const checking = probe.recheck();
+    if (when === "verifying")
+      Reflect.set(copy.queuePolicies, "workspace-paid-fulfillment", "AgY=");
+    if (when === "after services")
+      Reflect.set(result.generations, previewServiceLogicalIds.api, "17");
+    expect(await probe.recheck()).toBe(false);
+    expect(await checking).toBe(when === "none");
+    expect(await probe.recheck()).toBe(false);
   });
 }

@@ -37,6 +37,7 @@ export const foundationProvider = () => {
     );
   const policyFor = (name) =>
     sandbox.secrets.get(numbered(name))?.accessPolicy ??
+    sandbox.queues.queuePolicies.get(name) ??
     sandbox.queues.invokerPolicies.get(name.split("/serviceAccounts/")[1]);
   const respond = (url, method, body, desired) => {
     const { hostname, pathname } = url;

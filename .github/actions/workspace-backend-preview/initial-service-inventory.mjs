@@ -5,11 +5,11 @@ import { isDeepStrictEqual } from "node:util";
 import {
   previewAccountLogicalIds, previewFoundationLogicalIds, previewFrontendGrantLogicalId,
   previewInitialServiceGrantLogicalIds, previewInitialServiceLogicalIds, previewServiceInvokerLogicalIds,
-  previewServiceLogicalIds,
+  previewServiceLogicalIds, previewPublishingLogicalIds, previewQueueLogicalIds, previewQueueTopics,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { observePreviewServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { verifyFirstRunResources } from "./cloud-run-residue.mjs";
-import { matchesSettledStage, verifySettledFoundation } from "./foundation-inventory.mjs";
+import { matchesSettledStage, verifyPublishingFoundation, verifySettledFoundation } from "./foundation-inventory.mjs";
 import { readPreviewFrontendAccess } from "./frontend-access.mjs";
 import { hasExactKeys, hasStringFields, isObject } from "./inventory-evidence.mjs";
 import { readPreviewServiceGrants, verifyLiveServiceGrants } from "./service-grants.mjs";
@@ -17,32 +17,41 @@ import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-
 import { verifyLiveAccount } from "./account-inventory.mjs";
 import { verifyLiveDatabaseSecret } from "./database-secret.mjs";
 import { confirmInitialDatabaseVersion, readPreviewDatabaseAccess } from "./database-version.mjs";
-import { readFoundationAccountPolicies } from "./foundation-account-policies.mjs";
+import { readFoundationAccountPolicies, readInitialServiceAccountPolicies } from "./foundation-account-policies.mjs";
 import { verifyFoundationIdentities } from "./identity-residue.mjs";
 import { previewStageReader } from "./preview-state.mjs";
-import { verifyLiveDrainQueues } from "./queue-inventory.mjs";
+import { verifyLiveDrainQueues, verifyLivePublishingQueues } from "./queue-inventory.mjs";
+import { readNewlyPublishedQueues } from "./published-queues.mjs";
 
-export async function verifyServicePrerequisites(options, foundation, created) {
+async function verifyLiveFoundation(options, foundation, created, publishing) {
   try {
     const reader = previewStageReader(options);
     if (!reader) return false;
     const { desired, request, accessToken } = reader;
+    const accounts = { desired, request, accessToken };
+    const expectedPolicies = { ...foundation.accountPolicies };
+    if (publishing) expectedPolicies["frontend-invoker"] = publishing.frontend;
     const [identities, policies, access, version, queues] = await Promise.all([
       verifyFoundationIdentities(reader),
-      readFoundationAccountPolicies({ desired, request, accessToken }),
+      publishing ? readInitialServiceAccountPolicies(accounts, publishing.deploymentId)
+        : readFoundationAccountPolicies(accounts),
       readPreviewDatabaseAccess(reader),
       confirmInitialDatabaseVersion(reader, created),
-      verifyLiveDrainQueues(reader, foundation.queuePolicies),
+      publishing ? verifyLivePublishingQueues(reader, publishing.progress)
+        : verifyLiveDrainQueues(reader, foundation.queuePolicies),
       verifyLiveDatabaseSecret(reader, foundation.database),
       ...Object.keys(previewAccountLogicalIds).map((role) =>
         verifyLiveAccount(reader, role, foundation.accounts[role].uniqueId)),
     ]);
-    return identities && !!policies && isDeepStrictEqual(policies, foundation.accountPolicies) &&
+    return identities && !!policies && isDeepStrictEqual(policies, expectedPolicies) &&
       !!access && access === foundation.access && version && queues;
   } catch {
     return false;
   }
 }
+
+export const verifyServicePrerequisites = (options, foundation, created) =>
+  verifyLiveFoundation(options, foundation, created);
 
 const allRows = Object.freeze([...previewFoundationLogicalIds, ...previewInitialServiceLogicalIds]);
 const serviceIds = Object.values(previewServiceLogicalIds);
@@ -131,6 +140,44 @@ export async function readInitialServices({ reader: options, foundation, created
     )) return;
     const identities = await confirmedServices(reader, expected, receipt);
     if (matchesServiceRuntimes(identities, foundation.accounts) && await matchesSettledStage(reader, receipt.generations, allRows)) return identities;
+  } catch {
+    return;
+  }
+}
+
+// The stage cannot be read through the settled reader while this process
+// holds its lease. Require the exact live services and every direct grant
+// before adding each publisher. The state adapter separately pins the rows.
+export async function verifyPublishingPrerequisites({ reader, foundation, created, expected }, services, progress) {
+  const { [previewFrontendGrantLogicalId]: frontend, ...grants } = services.grants;
+  const publishing = { frontend, deploymentId: expected.rollout.deployment_id, progress };
+  const [accounts, routes] = await Promise.all([
+    verifyLiveFoundation(reader, foundation, created, publishing),
+    verifyBeforeFrontend(reader, expected, { identities: services.identities, grants }),
+  ]);
+  return accounts && routes;
+}
+
+const publishedRows = Object.freeze([...allRows, ...previewPublishingLogicalIds]);
+const queueRows = Object.freeze([...Object.values(previewQueueLogicalIds), ...previewPublishingLogicalIds]);
+
+// Keep initial and publishing receipts separate. The latter is not allowed
+// to move any service, invoker, secret, version or established permission.
+export async function readPublishingServices(context, services, publishing) {
+  try {
+    const { expected, foundation } = context;
+    const reader = previewStageReader(context.reader);
+    if (!reader || !isObject(publishing) || !hasExactKeys(publishing, ["generations", "queuePolicies"]) ||
+        !hasStringFields(publishing.queuePolicies, previewQueueTopics) ||
+        !await matchesSettledStage(reader, publishing.generations, publishedRows)) return;
+    if (!await verifyPublishingFoundation({ ...context, reader }, services, publishing)) return;
+    const [identities, queues] = await Promise.all([
+      confirmedServices(reader, expected, services), readNewlyPublishedQueues(reader),
+    ]);
+    if (!matchesServiceRuntimes(identities, foundation.accounts) || !queues ||
+        !isDeepStrictEqual(queues.queuePolicies, publishing.queuePolicies) ||
+        !queueRows.every((id) => publishing.generations[id] === queues.generations[id])) return;
+    if (await matchesSettledStage(reader, publishing.generations, publishedRows)) return identities;
   } catch {
     return;
   }

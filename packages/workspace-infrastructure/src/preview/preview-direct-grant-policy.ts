@@ -7,9 +7,11 @@
 // only allows exact getIamPolicy and setIamPolicy requests on its own
 // targets, one request at a time. Each target starts from a fresh empty
 // policy, and every write adds one expected, as-yet-unwritten grant under
-// the current etag. The response, at a never-seen etag, and an exact
-// readback at that etag confirm each write. Any doubt refuses the request,
-// and the policy refuses everything after its first refusal.
+// the current etag. A target may pin the etag of that fresh empty policy and
+// name the exact body of a body-style read, such as Cloud Tasks'. The
+// response, at a never-seen etag, and an exact readback at that etag confirm
+// each write. Any doubt refuses the request, and the policy refuses
+// everything after its first refusal.
 
 import { isIamPolicyEtag } from "@deskohub/workspace-cloud-run/preview-provider";
 import * as Option from "effect/Option";
@@ -48,13 +50,35 @@ export interface PreviewDirectGrantTarget {
   readonly parentId: string;
   readonly getUrl: string;
   readonly getMethod: "GET" | "POST";
+  /** The exact body of a POST read; a read without one sends none. */
+  readonly getBody?: string;
   readonly setUrl: string;
+  /** The etag the first read must show; any never-seen etag without it. */
+  readonly freshEtag?: string;
   readonly grants: ReadonlyArray<PreviewDirectGrant>;
 }
 
+/** A parent's policy as last read back: its etag and grants, in order. */
+export interface PreviewDirectGrantReadBack {
+  readonly etag: string;
+  /** Logical IDs of the grants the policy holds, in target order. */
+  readonly grants: ReadonlyArray<string>;
+}
+
 export interface PreviewDirectGrantPolicy {
+  /** Every parent has actually been read as empty, before the first write. */
+  readonly allEmpty: () => boolean;
   /** A parent's last readback, once all of its expected grants settled. */
   readonly settledEtag: (parentId: string) => string | undefined;
+  /**
+   * A parent's last read-back policy. Before its first read, a parent with
+   * a pinned `freshEtag` is that empty policy. Undefined after a refusal,
+   * before an unpinned parent's first read and while a write awaits its
+   * readback.
+   */
+  readonly readBack: (
+    parentId: string
+  ) => PreviewDirectGrantReadBack | undefined;
   readonly prepare: (
     input: PreviewIamPolicyRequest
   ) => PreviewIamPolicyStep | undefined;
@@ -191,6 +215,15 @@ const addedGrant = (
   );
 };
 
+const validTarget = (target: PreviewDirectGrantTarget) =>
+  target.getUrl.length > 0 &&
+  target.setUrl.length > 0 &&
+  target.parentId.length > 0 &&
+  target.grants.length > 0 &&
+  (target.freshEtag === undefined || isIamPolicyEtag(target.freshEtag)) &&
+  (target.getBody === undefined ||
+    (target.getBody.length > 0 && target.getMethod === "POST"));
+
 /** Throws unless targets and grants are distinct and fully named. */
 const checkTargets = (targets: ReadonlyArray<PreviewDirectGrantTarget>) => {
   const urls = targets.flatMap((t) => [t.getUrl, t.setUrl]);
@@ -201,8 +234,7 @@ const checkTargets = (targets: ReadonlyArray<PreviewDirectGrantTarget>) => {
   );
   if (
     targets.length === 0 ||
-    targets.some((t) => t.grants.length === 0) ||
-    [...urls, ...parents].some((value) => value.length === 0) ||
+    !targets.every(validTarget) ||
     grants.some((g) => !g.logicalId || !g.role || !g.member) ||
     new Set(urls).size !== urls.length ||
     new Set(parents).size !== parents.length ||
@@ -241,7 +273,7 @@ export const previewDirectGrantPolicy = (
   const step = (
     target: PreviewDirectGrantTarget,
     validate: (text: string) => boolean,
-    write?: { readonly logicalId: string; readonly body: string }
+    send: { readonly logicalId?: string; readonly body?: string } = {}
   ): PreviewIamPolicyStep => {
     const ticket = {};
     inflight = ticket;
@@ -257,31 +289,33 @@ export const previewDirectGrantPolicy = (
       }
       return true;
     };
-    return write === undefined
-      ? { parentId: target.parentId, accept }
-      : {
-          parentId: target.parentId,
-          logicalId: write.logicalId,
-          body: write.body,
-          accept,
-        };
+    return { parentId: target.parentId, ...send, accept };
   };
 
   const read = (target: PreviewDirectGrantTarget, state: TargetState) =>
-    step(target, (text) => {
-      const policy = responsePolicy(text);
-      if (policy === undefined) return false;
-      if (state.policy === undefined) {
-        // The fresh resource's policy: empty, at a never-seen etag.
-        if (policy.bindings.size !== 0) return false;
-        state.etags.add(policy.etag);
-      } else if (!samePolicy(policy, state.policy)) {
-        return false;
-      }
-      state.policy = policy;
-      state.readBack = true;
-      return true;
-    });
+    step(
+      target,
+      (text) => {
+        const policy = responsePolicy(text);
+        if (policy === undefined) return false;
+        if (state.policy === undefined) {
+          // The fresh resource's policy: empty, at its pinned or a never-seen
+          // etag.
+          if (
+            policy.bindings.size !== 0 ||
+            (target.freshEtag !== undefined && policy.etag !== target.freshEtag)
+          )
+            return false;
+          state.etags.add(policy.etag);
+        } else if (!samePolicy(policy, state.policy)) {
+          return false;
+        }
+        state.policy = policy;
+        state.readBack = true;
+        return true;
+      },
+      target.getBody === undefined ? {} : { body: target.getBody }
+    );
 
   const write = (
     target: PreviewDirectGrantTarget,
@@ -343,7 +377,8 @@ export const previewDirectGrantPolicy = (
     state: TargetState
   ) => {
     if (request.url === target.getUrl) {
-      return request.method === target.getMethod && request.body === ""
+      return request.method === target.getMethod &&
+        request.body === (target.getBody ?? "")
         ? read(target, state)
         : undefined;
     }
@@ -378,5 +413,40 @@ export const previewDirectGrantPolicy = (
     }
     return undefined;
   };
-  return { prepare, confirmed, settledEtag };
+  const readBack = (
+    parentId: string
+  ): PreviewDirectGrantReadBack | undefined => {
+    if (refused) return;
+    for (const [target, state] of states) {
+      if (target.parentId !== parentId) continue;
+      if (state.policy === undefined) {
+        return target.freshEtag === undefined
+          ? undefined
+          : Object.freeze({
+              etag: target.freshEtag,
+              grants: Object.freeze([]),
+            });
+      }
+      if (!state.readBack) return;
+      return Object.freeze({
+        etag: state.policy.etag,
+        grants: Object.freeze(
+          target.grants
+            .filter((g) => state.written.has(g.logicalId))
+            .map((g) => g.logicalId)
+        ),
+      });
+    }
+    return undefined;
+  };
+  const allEmpty = () =>
+    !refused &&
+    inflight === undefined &&
+    [...states.values()].every(
+      (state) =>
+        state.policy?.bindings.size === 0 &&
+        state.readBack &&
+        state.written.size === 0
+    );
+  return { prepare, confirmed, settledEtag, readBack, allEmpty };
 };

@@ -7,6 +7,7 @@ import {
   previewFoundationLogicalIds,
   previewFrontendGrantLogicalId,
   previewInitialServiceDependents,
+  previewPublishingDependents,
   previewQueueLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
@@ -36,7 +37,7 @@ export const matchesSettledStage = async ({ desired, request, accessToken }, rec
     expected.get(item.name) === item.generation && expected.delete(item.name));
 };
 
-const observe = async (reader, verifyDatabase, deploymentId) => {
+const observe = async (reader, verifyDatabase, deploymentId, enqueuerState = "absent") => {
   const { desired, accessToken, request } = reader;
   const [
     identities, accounts, accountPolicies, grants, database, access, versionMatches, queues, project, enqueuers,
@@ -64,7 +65,7 @@ const observe = async (reader, verifyDatabase, deploymentId) => {
   const queuePolicies = {};
   for (const [topic, id] of Object.entries(previewQueueLogicalIds)) {
     const target = queues[topic];
-    if (target?.state !== "present" || target.value.enqueuers !== "absent" ||
+    if (target?.state !== "present" || target.value.enqueuers !== enqueuerState ||
         target.value.pending !== false) return undefined;
     generations[id] = target.value.state_generation;
     queuePolicies[topic] = target.value.policy_etag;
@@ -100,23 +101,34 @@ export const readPreviewFoundation = (options) => readFoundation(options, isEmpt
 export const readPinnedPreviewFoundation = (options, created) =>
   readFoundation(options, (reader) => confirmInitialDatabaseVersion(reader, created));
 
-// Used only inside the service inventory's complete stage checks. The
-// underlying resources must still be identical. Their downstream links
-// to the new services and grants advance the corresponding generations.
-export const verifySettledFoundation = async (reader, foundation, created, receipt, deploymentId) => {
-  if (typeof deploymentId !== "string") return false;
-  const actual = await observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId);
+// Each apply may change exactly those previous rows which gained downstream
+// dependencies. A matching latest receipt alone cannot establish that fact.
+export const matchesNewDependents = (before, after, dependencies) =>
+  Object.entries(dependencies).every(([id, added]) =>
+    typeof before[id] === "string" && typeof after[id] === "string" &&
+    (after[id] !== before[id]) === (added.length > 0));
+
+const verifyServingFoundation = async (reader, foundation, created, services, deploymentId, publishing) => {
+  if (typeof deploymentId !== "string" ||
+      !matchesNewDependents(foundation.generations, services.generations, previewInitialServiceDependents)) return false;
+  if (publishing && !matchesNewDependents(services.generations, publishing.generations, previewPublishingDependents)) return false;
+  const actual = await observe(
+    reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, publishing ? "present" : "absent"
+  );
   if (!actual) return false;
   const expected = structuredClone(foundation);
-  for (const [id, dependents] of Object.entries(previewInitialServiceDependents)) {
-    const generation = receipt.generations[id];
-    const changed = generation !== foundation.generations[id];
-    if (changed !== (dependents.length > 0)) return false;
-    expected.generations[id] = generation;
-  }
+  const latest = publishing ?? services;
+  for (const id of previewFoundationLogicalIds) expected.generations[id] = latest.generations[id];
   for (const [role, id] of Object.entries(previewAccountLogicalIds)) {
     expected.accounts[role].generation = expected.generations[id];
   }
-  expected.accountPolicies["frontend-invoker"] = receipt.grants[previewFrontendGrantLogicalId];
+  expected.accountPolicies["frontend-invoker"] = services.grants[previewFrontendGrantLogicalId];
+  if (publishing) expected.queuePolicies = publishing.queuePolicies;
   return isDeepStrictEqual(actual, expected);
 };
+
+export const verifySettledFoundation = (reader, foundation, created, services, deploymentId) =>
+  verifyServingFoundation(reader, foundation, created, services, deploymentId);
+
+export const verifyPublishingFoundation = ({ reader, foundation, created, expected }, services, publishing) =>
+  verifyServingFoundation(reader, foundation, created, services, expected.rollout.deployment_id, publishing);
