@@ -16,6 +16,7 @@ import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
+import { createInitialBuildRecord } from "./initial-build-record.mjs";
 import { inspectInitialRepository, prepareInitialRepository } from "./initial-repository.mjs";
 import { observeManagedRegistry } from "./managed-registry.mjs";
 import { observePreviewRollout } from "./rollout-plan.mjs";
@@ -253,14 +254,22 @@ async function rolloutContext(options, neonProjectId) {
   return { state: "verified", sandbox, context, workflowId, discover, repository };
 }
 
-// This is independent of planRollout. Never accept a caller's old read-only
-// "repository-required" report as authorization for an Alchemy deployment.
-export async function prepareRegistryCreation(options, neonProjectId) {
+const beforeRegistry = async (options, neonProjectId, action) => {
   const inspected = await rolloutContext(options, neonProjectId);
   if (inspected.state !== "verified") return inspected;
   if (inspected.repository.state !== "absent") return refuse("registry-unverified");
-  return prepareInitialRepository(inspected);
-}
+  return action(inspected);
+};
+
+// A deliberate, separate operation. An unreadable slot during planning or a
+// failed claim is never a reason to run this path.
+export const initializePreviewBuild = (options, neonProjectId) =>
+  beforeRegistry(options, neonProjectId, createInitialBuildRecord);
+
+// Never accept a caller's old "repository-required" report as authorization
+// for an Alchemy deployment.
+export const prepareRegistryCreation = (options, neonProjectId) =>
+  beforeRegistry(options, neonProjectId, prepareInitialRepository);
 
 // The same read-only path handles an existing image and a newly released
 // publication. Neither a publication receipt nor an earlier plan is evidence.

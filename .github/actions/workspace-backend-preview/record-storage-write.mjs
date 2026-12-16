@@ -1,17 +1,26 @@
-import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { decimalPattern, maxMetadataBytes, storageRequest } from "./build-record.mjs";
-import { fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+// Only the first-write path may use a zero precondition. A missing live
+// object is insufficient: noncurrent and soft-deleted versions count too.
+import {
+  previewEnvironmentId,
+  previewEnvironmentState,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
+import { buildRecordKey, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
+import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
+import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
 
-/** Uploads verified JSON bytes over the live `generation`; resolves to the new generation. */
-export const replaceStoredRecord = async (request, accessToken, scope, generation, bytes) => {
-  if (scope.bucket !== previewEnvironmentState.bucket ||
-      typeof generation !== "string" || !decimalPattern.test(generation)) fail("invalid-scope");
+/**
+ * One conditional media upload of JSON bytes to `scope`, only while the
+ * object's live generation is `precondition` (`"0"`: no live object).
+ * Resolves to the new generation the response names.
+ */
+const uploadRecord = async (request, accessToken, scope, precondition, bytes) => {
   const url = `${uploadApi}/b/${encodeURIComponent(scope.bucket)}/o?${new URLSearchParams({
     uploadType: "media",
     name: scope.key,
-    ifGenerationMatch: generation,
+    ifGenerationMatch: precondition,
     fields: "bucket,name,generation",
   })}`;
   const response = await storageRequest(request, accessToken, url, {
@@ -36,9 +45,167 @@ export const replaceStoredRecord = async (request, accessToken, scope, generatio
     metadata.name !== scope.key ||
     typeof metadata.generation !== "string" ||
     !decimalPattern.test(metadata.generation) ||
-    metadata.generation === generation
+    metadata.generation === precondition
   ) {
     fail("write-unconfirmed");
   }
   return metadata.generation;
 };
+
+/** Uploads verified JSON bytes over the live `generation`; resolves to the new generation. */
+export const replaceStoredRecord = async (request, accessToken, scope, generation, bytes) => {
+  if (scope.bucket !== previewEnvironmentState.bucket ||
+      typeof generation !== "string" || !decimalPattern.test(generation)) fail("invalid-scope");
+  return uploadRecord(request, accessToken, scope, generation, bytes);
+};
+
+const storageApi = "https://storage.googleapis.com/storage/v1";
+const bucket = previewEnvironmentState.bucket;
+// A complete history page is tiny; anything near this bound is not empty.
+const maxListResults = 10;
+const itemKeys = ["bucket", "name", "generation"];
+
+const recordTarget = (key) => {
+  if (key === approvalRecordKey) return { limit: maxApprovalRecordBytes };
+  const prNumber = typeof key === "string" && /-([1-9][0-9]{0,8})\.json$/.exec(key)?.[1];
+  if (!prNumber) return undefined;
+  const environmentId = previewEnvironmentId({ repositoryId, prNumber });
+  if (key !== buildRecordKey(environmentId)) return undefined;
+  return { limit: maxBuildRecordBytes, scope: { repositoryId: String(repositoryId), prNumber, environmentId } };
+};
+
+const validSource = ({ accessToken, request }) =>
+  typeof accessToken === "string" &&
+  accessTokenPattern.test(accessToken) &&
+  typeof request === "function";
+
+/**
+ * Every generation one exact-key listing reports, as decimal strings.
+ * Fails unless the answer is one complete page of well-formed items.
+ */
+const listHistory = async (request, accessToken, key, flag) => {
+  const url = `${storageApi}/b/${encodeURIComponent(bucket)}/o?${new URLSearchParams({
+    prefix: key,
+    [flag]: "true",
+    maxResults: String(maxListResults),
+    projection: "noAcl",
+    fields: "items(bucket,name,generation),nextPageToken",
+  })}`;
+  const response = await storageRequest(request, accessToken, url, { reason: "unverified" });
+  if (response.status !== 200) {
+    await response.body?.cancel().catch(() => {});
+    fail("unverified");
+  }
+  const body = parseJson(await readBounded(response, maxMetadataBytes, "unverified"), "unverified");
+  if (!isObject(body) || Object.keys(body).some((field) => field !== "items")) fail("unverified");
+  const items = body.items ?? [];
+  if (!Array.isArray(items) || items.length >= maxListResults) fail("unverified");
+  return items.map((item) => {
+    if (!isObject(item) || !hasExactKeys(item, itemKeys)) fail("unverified");
+    // A longer name under the same prefix is not this key, but it is not an
+    // empty history either.
+    if (item.bucket !== bucket || item.name !== key) fail("history-present");
+    if (typeof item.generation !== "string" || !decimalPattern.test(item.generation)) fail("unverified");
+    return item.generation;
+  });
+};
+
+/** Both histories of `key`: every stored generation, then every soft-deleted one. */
+const readHistories = async (request, accessToken, key) => ({
+  stored: await listHistory(request, accessToken, key, "versions"),
+  softDeleted: await listHistory(request, accessToken, key, "softDeleted"),
+});
+
+const isUnused = ({ stored, softDeleted }) => stored.length === 0 && softDeleted.length === 0;
+
+/**
+ * Whether Cloud Storage positively reports no live, noncurrent or
+ * soft-deleted generation of a qualifying `key`. Resolves to `false` on any
+ * doubt; never throws.
+ * @param {{ key: unknown, accessToken: unknown, request: unknown }} input
+ * @returns {Promise<boolean>}
+ */
+export const unusedRecordKey = async (input) => {
+  try {
+    const { key, accessToken, request } = input;
+    if (!recordTarget(key) || !validSource({ accessToken, request })) return false;
+    return isUnused(await readHistories(request, accessToken, key));
+  } catch {
+    return false;
+  }
+};
+
+// Even a direct call cannot seed an approval, claim a build or change the
+// binding. The two domain writers additionally verify their own authority.
+const snapshotBytes = (bytes, { limit, scope }) => {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > limit) return undefined;
+  const copy = new Uint8Array(bytes);
+  try {
+    const record = parseJson(copy, "malformed");
+    if (!isObject(record)) return undefined;
+    const canonical = scope ? JSON.stringify(record) : approvalRecordBytes([]);
+    if (new TextDecoder().decode(copy) !== canonical) return undefined;
+    if (scope && (typeof record.workflow_id !== "string" || !decimalPattern.test(record.workflow_id) ||
+        readClaim(record, scope, record.workflow_id) !== null)) return undefined;
+    return copy;
+  } catch {
+    return undefined;
+  }
+};
+
+const authorized = async (authorize) => {
+  try {
+    return (await authorize()) === true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Stores `bytes` as the first generation of a qualifying, unused `key`.
+ * Reasons: `invalid-input`, `unverified`, `history-present`, `unauthorized`,
+ * `write-conflict`, `write-unconfirmed`. Never throws.
+ * @param {{ key: unknown, accessToken: unknown, request: unknown,
+ *   authorize: unknown, bytes: unknown }} input
+ * @returns {Promise<{ state: "created", generation: string } |
+ *   { state: "refused", reason: string }>}
+ */
+const create = async (input) => {
+  const { key, accessToken, request, authorize, bytes } = isObject(input) ? input : {};
+  // Copy before the first await, so a caller cannot change what is written.
+  const target = recordTarget(key);
+  const snapshot = target && snapshotBytes(bytes, target);
+  if (!snapshot || !validSource({ accessToken, request }) || typeof authorize !== "function") {
+    return refuse("invalid-input");
+  }
+
+  try {
+    if (!isUnused(await readHistories(request, accessToken, key))) return refuse("history-present");
+  } catch (error) {
+    return refuse(error?.reason === "history-present" ? "history-present" : "unverified");
+  }
+
+  if (!(await authorized(authorize))) return refuse("unauthorized");
+
+  let generation;
+  try {
+    generation = await uploadRecord(request, accessToken, { bucket, key }, "0", snapshot);
+  } catch (error) {
+    return refuse(error?.reason === "write-conflict" ? "write-conflict" : "write-unconfirmed");
+  }
+
+  // The upload's answer alone does not prove a first write: the history must
+  // hold exactly that generation and nothing soft-deleted.
+  try {
+    const { stored, softDeleted } = await readHistories(request, accessToken, key);
+    if (stored.length !== 1 || stored[0] !== generation || softDeleted.length !== 0) {
+      return refuse("write-unconfirmed");
+    }
+  } catch {
+    return refuse("write-unconfirmed");
+  }
+  return { state: "created", generation };
+};
+
+export const createInitialRecord = (input) =>
+  create(input).catch(() => refuse("invalid-input"));

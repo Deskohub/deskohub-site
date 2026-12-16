@@ -13,14 +13,10 @@ import { observePreviewQueues } from "./queue-inventory.mjs";
 import { observePreviewImageRepository } from "./registry-policy.mjs";
 import { observeRunImageReferences } from "./run-image-references.mjs";
 
-// Both before and during the one creation, keep the same build generation,
-// provider binding and authority. The registry check differs once our own
-// Alchemy deploy holds the state lease and has written its creating row.
-async function inspect({ sandbox, context, workflowId, discover }, verifyRegistry) {
-  const { desired, approval, stillCurrent } = context;
-  const build = () => readBuildRecord({ ...sandbox, workflowId });
-  const idle = await build();
-  if (idle?.claim !== null) return refuse("build-unverified");
+// Both the first build record and its repository require an empty environment.
+// During the repository creation Alchemy holds a lease and a creating row.
+async function inspectEnvironment({ sandbox, context, discover }, verifyRegistry) {
+  const { desired, approval } = context;
   const binding = await discover(desired);
   if (!binding || binding.vercel_deployment_id !== approval.vercel_deployment_id ||
       binding.neon_branch_id !== approval.neon_branch_id || binding.neon_project_id !== approval.neon_project_id) {
@@ -44,12 +40,30 @@ async function inspect({ sandbox, context, workflowId, discover }, verifyRegistr
   if (changed) return changed;
   if (!isDeepStrictEqual(binding, await discover(desired))) return refuse("binding-changed");
   if (!await verifyRegistry(sandbox)) return refuse("registry-unverified");
-  if (!isDeepStrictEqual(idle, await build())) return refuse("build-changed");
-  if (!await stillCurrent()) return refuse("checkpoint-stale");
-  return { state: "empty", idle, binding };
+  return { state: "empty", binding };
 }
 
 const emptyStage = async (sandbox) => (await observeManagedRegistry(sandbox)).state === "absent";
+
+// Only the explicit first-build operation can inspect an environment without
+// a verified idle record. Every repository action still requires one.
+export async function inspectBeforeFirstBuild(input) {
+  const result = await inspectEnvironment(input, emptyStage);
+  if (result.state !== "empty") return result;
+  return await input.context.stillCurrent() ? result : refuse("checkpoint-stale");
+}
+
+async function inspect(input, verifyRegistry) {
+  const { sandbox, workflowId, context } = input;
+  const build = () => readBuildRecord({ ...sandbox, workflowId });
+  const idle = await build();
+  if (idle?.claim !== null) return refuse("build-unverified");
+  const result = await inspectEnvironment(input, verifyRegistry);
+  if (result.state !== "empty") return result;
+  if (!isDeepStrictEqual(idle, await build())) return refuse("build-changed");
+  if (!await context.stillCurrent()) return refuse("checkpoint-stale");
+  return { ...result, idle };
+}
 
 export async function inspectInitialRepository(input) {
   const inspected = await inspect(input, emptyStage);

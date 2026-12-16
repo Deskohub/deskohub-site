@@ -80,6 +80,12 @@ const exactClaim = (claim, scope, workflowId) => {
   return parsed;
 };
 
+/** An initial slot has the same owner-free encoding as a successful release. */
+export const initialBuildBytes = (claim, scope, workflowId) => {
+  const owner = exactClaim(claim, scope, workflowId);
+  return owner && JSON.stringify(recordFor(owner, false));
+};
+
 /**
  * Updates one PR's build record with a conditional write.
  * @param {{

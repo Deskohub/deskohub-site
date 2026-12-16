@@ -35,7 +35,7 @@ export const buildRecordSchema = "workspace-preview-build/v1";
 const storageApi = "https://storage.googleapis.com/storage/v1";
 const recordPrefix = "preview-builds/v1/";
 export const maxMetadataBytes = 64 * 1024;
-const maxRecordBytes = 4 * 1024;
+export const maxBuildRecordBytes = 4 * 1024;
 const requestTimeoutMs = 15_000;
 
 /** A GCS generation, a GitHub run ID or a run attempt. */
@@ -266,7 +266,7 @@ export const readBuildRecord = async ({ desired, accessToken, workflowId, reques
       accessToken,
       bucket: scope.bucket,
       key: scope.key,
-      limit: maxRecordBytes,
+      limit: maxBuildRecordBytes,
     });
     return { generation, claim: readClaim(body, scope, workflowId) };
   } catch {
