@@ -11,6 +11,7 @@
     "./preview-probe-response": "./src/preview-probe-response.ts",
     "./preview-api-routes": "./src/preview-api-routes.ts",
     "./preview-environment-proof": "./src/preview-environment-proof.ts",
+    "./preview-task-destination": "./src/preview-task-destination.ts",
     "./preview-environment-plan": "./src/preview-environment-plan.mjs",
     "./preview-generation": "./src/preview-generation.ts",
     "./sandbox-probe": "./src/sandbox-probe/probe.ts",
