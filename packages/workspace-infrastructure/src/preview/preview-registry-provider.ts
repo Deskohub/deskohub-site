@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { readBoundedBody } from "../bounded-body";
 
 /** Artifact Registry's global host, as the installed provider calls it. */
 export const artifactRegistryOrigin = "https://artifactregistry.googleapis.com";
@@ -207,43 +208,14 @@ const decodeToken = Schema.decodeUnknownOption(
 );
 
 /** Reads at most `limit` bytes of UTF-8; more, or invalid text, refuses. */
-const readBounded = (
-  body: ReadableStream<Uint8Array> | null,
-  limit: number
-): Effect.Effect<string, PreviewRegistryRefused> =>
-  body === null
-    ? Effect.succeed("")
-    : Effect.tryPromise({
-        try: async (signal) => {
-          const reader = body.getReader();
-          const stop = () => void reader.cancel().catch(() => undefined);
-          signal.addEventListener("abort", stop, { once: true });
-          const chunks: Uint8Array[] = [];
-          let size = 0;
-          try {
-            for (;;) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              size += value.byteLength;
-              if (size > limit) {
-                stop();
-                throw refused();
-              }
-              chunks.push(value);
-            }
-          } finally {
-            signal.removeEventListener("abort", stop);
-          }
-          const bytes = new Uint8Array(size);
-          let offset = 0;
-          for (const chunk of chunks) {
-            bytes.set(chunk, offset);
-            offset += chunk.byteLength;
-          }
-          return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-        },
-        catch: refused,
-      });
+const readBounded = (message: Request | Response, limit: number) =>
+  Effect.tryPromise({
+    try: async (signal) =>
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        await readBoundedBody(message, limit, signal)
+      ),
+    catch: refused,
+  });
 
 const jsonResponse = (status: number, text: string) =>
   new Response(text, {
@@ -354,7 +326,7 @@ export const previewRegistryProvider = (
         response.type === "opaqueredirect" ||
         (response.status >= 300 && response.status < 400)
           ? refuse
-          : readBounded(response.body, maxResponseBytes).pipe(
+          : readBounded(response, maxResponseBytes).pipe(
               Effect.map((text) => ({ status: response.status, text }))
             )
       ),
@@ -496,7 +468,7 @@ export const previewRegistryProvider = (
     ) {
       return yield* refuse;
     }
-    const body = yield* readBounded(request.body, maxRequestBytes);
+    const body = yield* readBounded(request, maxRequestBytes);
     const query = [...url.searchParams];
     if (request.method === "GET" && body === "" && url.search === "") {
       if (url.pathname === `/v1/${target.name}`) return yield* readRepository;

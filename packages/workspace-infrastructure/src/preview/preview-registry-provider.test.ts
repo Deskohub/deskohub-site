@@ -733,23 +733,25 @@ describe("previewRegistryProvider transport", () => {
   });
 
   test("refuses a request while another is in flight", async () => {
-    let release: (response: Response) => void = () => undefined;
+    const received = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<Response>();
     const fake = fakeGoogle({
       [`GET ${repositoryUrl}`]: [
         {
-          respond: () =>
-            new Promise<Response>((resolve) => {
-              release = resolve;
-            }),
+          respond: () => {
+            received.resolve();
+            return pending.promise;
+          },
         },
       ],
     });
     const provider = transport(fake);
     const first = call(provider, "GET", repositoryUrl);
+    await received.promise;
     await refusal(call(provider, "GET", repositoryUrl));
-
-    release(new Response(JSON.stringify(notFound.body), { status: 404 }));
-
+    pending.resolve(
+      new Response(JSON.stringify(notFound.body), { status: 404 })
+    );
     await refusal(first);
     expect(fake.log).toHaveLength(1);
   });

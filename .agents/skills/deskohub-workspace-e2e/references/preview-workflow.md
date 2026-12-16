@@ -195,6 +195,17 @@ Use `inspectClosedPreview` in `closure-controller.mjs` only for read-only diagno
 - Treat `sandbox-resources-remain` as a reason to wait. Inspect the `residue` fields to distinguish existing empty queues (`queues`) from remaining direct enqueue grants (`queueGrants`) and identify which resource groups remain. A prefix match alone never proves ownership. Treat `sandbox-unverified` as incomplete evidence even if other groups are absent. Check list permissions, provider response shapes and pagination before rollout. The scan stops after 50 pages per listing.
 - An `observed` result covers only the resources the reader could inspect. It never authorizes deletion or completes teardown. Check Vercel branch settings without reading variable values, remaining IAM policies, image references, retained or deleted resources and historical state versions separately. Before activation, prove that publishers can stop and workers can drain under the branch lease before the integration retires the database. Verify removal of per-PR resources separately and retain the evidence needed for retries. Never delete the integration-owned branch from repository automation.
 
+#### Exercise the first repository creation offline
+
+Use `createRequestedRegistry` in `packages/workspace-infrastructure/src/preview/create-requested-registry.mjs` only with synthetic requests, credentials and provider responses. It has no workflow or CLI. The tests run Alchemy’s real plan and apply with an injected transport. Before any live trial, obtain separate approval for provisioning and verify effective access to the project, registry, state and approval records. A successful sandbox setup check alone cannot establish that access.
+
+1. Resolve demand on protected main, verify the shared sandbox setup and repeat the empty-environment inspection for this PR. A previous `repository-required` result cannot authorize creation.
+2. Require an empty registry stage. The Alchemy state store uses only this PR's `PreviewImageRepository.json` and `__lease__.json` in the registry stack. It creates the row conditionally and advances only generations it wrote itself. It cannot change bucket access, write approvals, delete a row or resume another run.
+3. Accept a plan for a single new immutable repository. Immediately before its one create request, repeat the sandbox, branch lease, approval, demand and provider checks. Verify that Alchemy still holds its own lease and pending row. Never adopt another repository or retry an uncertain create.
+4. Require the completed operation and repository readback to agree. After Alchemy releases its lease, check that the repository remains empty and that its creation time and settled state generation match the receipt. Recheck demand before reporting `repository-created`. Start fresh discovery and claim the build separately.
+
+Treat `registry-unconfirmed` as a possible partial write. Stop and inspect the state and repository together. A lost response can leave the repository, an incomplete row or a lease. Do not retry, repair state or remove resources automatically.
+
 #### Check who owns a build
 
 The pilot builds an image archive on a GitHub runner before acquiring the branch lease. The on-demand request workflow currently only resolves demand. Neither the branch lease nor a list of request runs proves an environment is idle.

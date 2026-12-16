@@ -16,7 +16,7 @@ import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
-import { inspectInitialRepository } from "./initial-repository.mjs";
+import { inspectInitialRepository, prepareInitialRepository } from "./initial-repository.mjs";
 import { observeManagedRegistry } from "./managed-registry.mjs";
 import { observePreviewRollout } from "./rollout-plan.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
@@ -238,23 +238,39 @@ export const releasePreviewBuild = (options) =>
 export const verifyPreviewBuildCheckpoint = (options) =>
   verify(options ?? {}).catch(() => refuse("controller-unverified"));
 
-// The same read-only path handles an existing image and a newly released
-// publication. Neither a publication receipt nor an earlier plan is evidence.
-export async function planPreviewBuildRollout(options, neonProjectId) {
+async function rolloutContext(options, neonProjectId) {
   const { request, workflowId, sandboxAccessToken: accessToken } = options;
   const discover = previewDeploymentBindingReader({ credentials: options.credentials, neonProjectId, request });
   if (!discover) return refuse("discovery-unconfigured");
   const context = await preparePreviewBuild(options);
   if (context.refusal) return context.refusal;
-  const { desired, approval, approvals, credentials, requested, initial } = context;
+  const { desired, approval } = context;
   if (approval.neon_project_id !== neonProjectId) return refuse("approval-unverified");
 
   const sandbox = { desired, accessToken, request };
   const repository = await observeManagedRegistry(sandbox);
-  if (repository.state === "absent") {
-    return inspectInitialRepository({ sandbox, context, workflowId, discover });
-  }
-  if (repository.state !== "present") return refuse("registry-unverified");
+  if (repository.state === "unknown") return refuse("registry-unverified");
+  return { state: "verified", sandbox, context, workflowId, discover, repository };
+}
+
+// This is independent of planRollout. Never accept a caller's old read-only
+// "repository-required" report as authorization for an Alchemy deployment.
+export async function prepareRegistryCreation(options, neonProjectId) {
+  const inspected = await rolloutContext(options, neonProjectId);
+  if (inspected.state !== "verified") return inspected;
+  if (inspected.repository.state !== "absent") return refuse("registry-unverified");
+  return prepareInitialRepository(inspected);
+}
+
+// The same read-only path handles an existing image and a newly released
+// publication. Neither a publication receipt nor an earlier plan is evidence.
+export async function planPreviewBuildRollout(options, neonProjectId) {
+  const inspected = await rolloutContext(options, neonProjectId);
+  if (inspected.state !== "verified") return inspected;
+  const { repository, sandbox, context, workflowId, discover } = inspected;
+  if (repository.state === "absent") return inspectInitialRepository(inspected);
+  const { accessToken, request } = sandbox;
+  const { desired, approval, approvals, credentials, requested, initial } = context;
   const inventory = previewProviderInventory({
     approvals, credentials, sandboxAccessToken: accessToken, buildWorkflowId: workflowId, request,
   });

@@ -27,7 +27,7 @@ import {
 } from "../stack-registration";
 
 /** The registry stack's name and stage of one PR. */
-const registryState = (prNumber: number) => {
+export const previewRegistryStage = (prNumber: number) => {
   const { environment_id } = previewEnvironmentResources({
     repositoryId: deskohubRepositoryId,
     prNumber,
@@ -52,7 +52,7 @@ export const declarePreviewRegistry = Effect.fn("PreviewRegistry.declare")(
         repositoryId: deskohubRepositoryId,
         prNumber,
       }),
-      state: registryState(prNumber),
+      state: previewRegistryStage(prNumber),
     })).pipe(Effect.orDie);
     const stage = yield* Alchemy.Stage;
     const stack = yield* Stack;
@@ -84,9 +84,9 @@ export const registerPreviewRegistry = async (
   prNumber: number
 ): Promise<StackRegistration | undefined> => {
   if (!Number.isSafeInteger(prNumber)) return undefined;
-  let state: ReturnType<typeof registryState>;
+  let state: ReturnType<typeof previewRegistryStage>;
   try {
-    state = registryState(prNumber);
+    state = previewRegistryStage(prNumber);
   } catch {
     return undefined;
   }

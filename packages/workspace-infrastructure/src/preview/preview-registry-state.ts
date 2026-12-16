@@ -33,6 +33,7 @@ import {
   type WriteCondition,
 } from "alchemy/State/BucketState";
 import { type StateService, StateStoreError } from "alchemy/State/State";
+import * as Clock from "effect/Clock";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -41,6 +42,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import { readBoundedBody } from "../bounded-body";
 
 /** Sends one request; the store builds every URL and option. */
 export type PreviewRegistryStateRequest = (
@@ -135,6 +137,7 @@ const decodeLease = Schema.decodeUnknownOption(
 const decodeRow = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
+      status: Schema.String,
       fqn: Schema.Literal(previewRegistryLogicalId),
       logicalId: Schema.Literal(previewRegistryLogicalId),
     })
@@ -156,36 +159,6 @@ const decodeObjectMetadata = (bucket: string, name: string) =>
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
 
-/** The response body, or a rejection once it passes `maxBytes`. */
-const readBounded = async (response: Response, maxBytes: number) => {
-  const declared = response.headers.get("content-length");
-  if (declared !== null && !(Number(declared) <= maxBytes)) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new Error("oversized");
-  }
-  if (response.body === null) return new Uint8Array();
-  const reader = response.body.getReader();
-  const chunks: Array<Uint8Array> = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new Error("oversized");
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-};
-
 interface Answer {
   readonly status: number;
   readonly generation: string | null;
@@ -206,7 +179,7 @@ interface Exchange {
 const objectBackend = (
   scope: RegistryStateScope,
   { accessToken, request }: Omit<PreviewRegistryStateOptions, "prNumber">
-): BucketObjects => {
+) => {
   const bucketPath = `b/${encodeURIComponent(scope.bucket)}/o`;
   const objectUrl = (key: string, query: URLSearchParams) =>
     `${storageApi}/${bucketPath}/${encodeURIComponent(key)}?${query}`;
@@ -238,7 +211,7 @@ const objectBackend = (
           await response?.body?.cancel().catch(() => undefined);
           throw new Error("redirected");
         }
-        const bytes = await readBounded(response, maxBytes);
+        const bytes = await readBoundedBody(response, maxBytes, signal);
         let text: string | undefined;
         try {
           text = utf8.decode(bytes);
@@ -338,11 +311,13 @@ const objectBackend = (
     return { text, version: generation };
   });
 
+  let lease: { generation: string; expiresAt: number } | undefined;
   const writeLease = Effect.fn("PreviewRegistryState.writeLease")(function* (
     body: string,
     condition: WriteCondition | undefined
   ) {
     if (condition === undefined) return yield* failure("scope");
+    const decoded = decodeLease(body);
     const ifGenerationMatch =
       "ifAbsent" in condition ? "0" : condition.ifVersion;
     if (
@@ -350,12 +325,19 @@ const objectBackend = (
         ? condition.ifAbsent === true
         : generationPattern.test(ifGenerationMatch)) ||
       byteLength(body) > maxLeaseBytes ||
-      !isLease(body)
+      Option.isNone(decoded)
     ) {
       return yield* failure("scope");
     }
+    lease = undefined;
     const result = yield* upload(scope.leaseKey, body, ifGenerationMatch);
-    if ("written" in result) return result.written;
+    if ("written" in result) {
+      lease = {
+        generation: result.written,
+        expiresAt: decoded.value.expiresAt,
+      };
+      return result.written;
+    }
     // Another deploy holds or moved the lease: BucketState decides.
     if (result.status === 412) return undefined;
     return yield* failure("unwritable");
@@ -364,7 +346,10 @@ const objectBackend = (
   // The row's write cursor: unwritten until the first create succeeds, then
   // the generation of this store's last write, closed after any doubt.
   const row: {
-    cursor: "unwritten" | "closed" | { readonly generation: string };
+    cursor:
+      | "unwritten"
+      | "closed"
+      | { readonly generation: string; readonly status: string };
     writing: boolean;
   } = {
     cursor: "unwritten",
@@ -374,6 +359,7 @@ const objectBackend = (
   const writeRow = (body: string, condition: WriteCondition | undefined) =>
     Effect.suspend(() => {
       const { cursor } = row;
+      const decoded = decodeRow(body);
       if (cursor === "closed") return Effect.fail(failure("closed"));
       // Alchemy writes rows unconditionally; the store owns their
       // conditions. Two writes of the one row would race for one generation.
@@ -381,7 +367,7 @@ const objectBackend = (
         row.writing ||
         condition !== undefined ||
         byteLength(body) > maxRowBytes ||
-        !isRow(body)
+        Option.isNone(decoded)
       ) {
         row.cursor = "closed";
         return Effect.fail(failure(row.writing ? "closed" : "scope"));
@@ -405,14 +391,46 @@ const objectBackend = (
             // A failure, an interruption or a concurrent write closes the row.
             row.cursor =
               Exit.isSuccess(exit) && row.cursor !== "closed"
-                ? { generation: exit.value }
+                ? { generation: exit.value, status: decoded.value.status }
                 : "closed";
           })
         )
       );
     });
 
-  return {
+  // Check the two generations together after the controller's last remote
+  // checks. A previously valid controller lease cannot vouch for a GCS lease.
+  const ownsPending = Effect.gen(function* () {
+    const { cursor } = row;
+    if (
+      cursor === "unwritten" ||
+      cursor === "closed" ||
+      cursor.status !== "creating" ||
+      !lease ||
+      row.writing
+    )
+      return false;
+    const current = yield* listStage;
+    const now = yield* Clock.currentTimeMillis;
+    return (
+      !row.writing &&
+      row.cursor === cursor &&
+      current.get(scope.rowKey) === cursor.generation &&
+      lease !== undefined &&
+      current.get(scope.leaseKey) === lease.generation &&
+      lease.expiresAt > now
+    );
+  });
+  const confirmed = () => {
+    const { cursor } = row;
+    return !row.writing &&
+      cursor !== "closed" &&
+      cursor !== "unwritten" &&
+      cursor.status === "created"
+      ? cursor.generation
+      : undefined;
+  };
+  const objects: BucketObjects = {
     listKeys: (prefix) =>
       prefix === scope.prefix
         ? listStage.pipe(Effect.map((objects) => [...objects.keys()]))
@@ -436,6 +454,7 @@ const objectBackend = (
       ) {
         return yield* failure("scope");
       }
+      lease = undefined;
       const answer = yield* exchange({
         method: "DELETE",
         url: objectUrl(
@@ -452,6 +471,7 @@ const objectBackend = (
     }),
     deleteMany: () => Effect.fail(failure("scope")),
   };
+  return { objects, ownsPending, confirmed };
 };
 
 /**
@@ -463,7 +483,10 @@ const objectBackend = (
 export const makePreviewRegistryState = (
   options: PreviewRegistryStateOptions
 ): Effect.Effect<
-  StateService,
+  StateService & {
+    readonly ownsPending: Effect.Effect<boolean, StateStoreError>;
+    readonly confirmed: () => string | undefined;
+  },
   StateStoreError,
   Scope.Scope | SecureRandom.SecureRandom
 > =>
@@ -482,14 +505,18 @@ export const makePreviewRegistryState = (
       try: () => registryStateScope(prNumber),
       catch: () => failure("scope"),
     }).pipe(
-      Effect.flatMap((scope) =>
-        makeBucketState({
+      Effect.flatMap((scope) => {
+        const { objects, ownsPending, confirmed } = objectBackend(scope, {
+          accessToken,
+          request,
+        });
+        return makeBucketState({
           id: "gcs-preview-registry",
           label: "Cloud Storage",
-          objects: Effect.sync(() =>
-            objectBackend(scope, { accessToken, request })
-          ),
-        })
-      )
+          objects: Effect.succeed(objects),
+        }).pipe(
+          Effect.map((service) => ({ ...service, ownsPending, confirmed }))
+        );
+      })
     );
   });

@@ -131,15 +131,17 @@ describe("previewStateBucketCreation", () => {
 
 describe("observePreviewStateBucket", () => {
   test("sends one credential-bearing metadata GET, then one policy GET, and nothing else", async () => {
-    const { state, calls } = await observe(() => json(200, stateBucket()));
-    assert.equal(state, "present");
-    assert.deepEqual(calls.map(({ url }) => url), [`${bucketUrl}?projection=noAcl`, iamUrl]);
-    for (const { init } of calls) {
-      assert.equal(init.method, "GET");
-      assert.equal(init.body, undefined);
-      assert.equal(init.redirect, "error");
-      assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
-      assert.ok(init.signal instanceof AbortSignal);
+    for (const selfLink of [bucketUrl, `https://www.googleapis.com/storage/v1/b/${bucket}`]) {
+      const { state, calls } = await observe(() => json(200, stateBucket({ selfLink })));
+      assert.equal(state, "present");
+      assert.deepEqual(calls.map(({ url }) => url), [`${bucketUrl}?projection=noAcl`, iamUrl]);
+      for (const { init } of calls) {
+        assert.equal(init.method, "GET");
+        assert.equal(init.body, undefined);
+        assert.equal(init.redirect, "error");
+        assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
+        assert.ok(init.signal instanceof AbortSignal);
+      }
     }
   });
 

@@ -10,36 +10,20 @@ import {
   previewSandboxProject as projectId, previewSandboxProjectNumber as projectNumber,
 } from "../../workspace-cloud-run/src/preview-environment.mjs";
 import {
-  observePreviewFrontendFederation, previewFrontendPoolCreation, previewFrontendProviderCreation,
+  previewFrontendPoolCreation, previewFrontendProviderCreation,
 } from "../../../.github/actions/workspace-backend-preview/frontend-access.mjs";
 import { accessTokenPattern, isObject, isString, refuse } from "../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import {
-  observePreviewStateBucket, previewStateBucketCreation,
+  previewStateBucketCreation,
 } from "../../../.github/actions/workspace-backend-preview/preview-state-bucket.mjs";
-import { observeSandboxQueueEnqueuers } from "../../../.github/actions/workspace-backend-preview/project-grants.mjs";
-import { readProviderJson, readResource } from "../../../.github/actions/workspace-backend-preview/provider-read.mjs";
+import { inspectPreviewSandbox } from "../../../.github/actions/workspace-backend-preview/sandbox-setup.mjs";
+import { readProviderJson } from "../../../.github/actions/workspace-backend-preview/provider-read.mjs";
 import { runTool } from "../../../.github/actions/workspace-backend-preview/runner-tools.mjs";
 
-const project = { name: `projects/${projectNumber}`, projectId, state: "ACTIVE" };
-const projectUrl = `https://cloudresourcemanager.googleapis.com/v3/${project.name}?fields=name,projectId,state`;
 const creates = {
   bucket: { key: "bucket", from: "absent", to: "present", describe: previewStateBucketCreation },
   pool: { key: "federation", from: "absent", to: "empty", describe: previewFrontendPoolCreation },
   provider: { key: "federation", from: "empty", to: "present", describe: previewFrontendProviderCreation },
-};
-
-const inspect = async (operator) => {
-  const identity = await readResource(operator.request, operator.accessToken, projectUrl, { reason: "sandbox-project" });
-  if (!isDeepStrictEqual(identity, project)) return refuse("sandbox-project");
-  const [bucket, federation, projectEnqueuers] = await Promise.all([
-    observePreviewStateBucket(operator),
-    observePreviewFrontendFederation(operator),
-    observeSandboxQueueEnqueuers(operator),
-  ]);
-  const resources = { bucket, federation, projectEnqueuers };
-  if (Object.values(resources).includes("unknown") || projectEnqueuers !== "absent") return { state: "blocked", resources };
-  const ready = [bucket, federation].every((state) => state === "present");
-  return { state: ready ? "verified" : "missing", resources };
 };
 
 // Google returns the new bucket directly. The IAM API returns operations.
@@ -68,7 +52,7 @@ const create = async (operator, target, before) => {
     const result = receipt(target, response.body);
     if (result === "unknown") return refuse(reason);
     if (result === "pending") return { state: "pending", resource: target };
-    const after = await inspect(operator);
+    const after = await inspectPreviewSandbox(operator);
     if (!isDeepStrictEqual(after.resources, { ...before, [key]: to })) return refuse(reason);
     return { state: "verified", resource: target };
   } catch {
@@ -91,7 +75,7 @@ export const runPreviewSandbox = async (args, { auth, request }) => {
   }
   const operator = { accessToken, request };
   try {
-    const before = await inspect(operator);
+    const before = await inspectPreviewSandbox(operator);
     if (check || before.state === "refused" || before.state === "blocked") return before;
     return create(operator, target, before.resources);
   } catch {
