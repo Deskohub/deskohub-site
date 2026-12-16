@@ -21,6 +21,14 @@
 // names the PR's accounts; `present` when at least one does; `unknown` on any
 // doubt, including a member that mentions the prefix in a form it cannot
 // read. No identifier, role, provider message or count leaves this module.
+//
+// `observeProjectQueueEnqueuers` reads the same policy under the same evidence
+// rules and answers a narrower question: does any direct binding grant the
+// exact predefined role `roles/cloudtasks.enqueuer`, to any member at all,
+// conditional or not? A project binding reaches every queue in the project,
+// so one such binding is enough for `present`. It says nothing about custom
+// roles, broader roles that include the permission, ancestor grants,
+// effective access or deny policies.
 import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
@@ -57,8 +65,15 @@ const accountOf = (member) => {
   return emailPattern.test(email.toLowerCase()) ? email.toLowerCase() : fail("grants-malformed");
 };
 
-const isPrGrant = (member, prefix) => {
+const enqueuerRole = "roles/cloudtasks.enqueuer";
+
+/** Fails unless the member is an identifier this module can read. */
+const checkMember = (member) => {
   if (!isString(member) || !memberPattern.test(member)) return fail("grants-malformed");
+  accountOf(member);
+};
+
+const isPrGrant = (member, prefix) => {
   const email = accountOf(member);
   if (email?.endsWith(sandboxDomain) && email.startsWith(prefix)) return true;
   // A prefix this module cannot place in a known form is doubt, not absence.
@@ -79,8 +94,11 @@ const checkCondition = (condition) => {
   }
 };
 
-/** Whether a well-formed policy names any account with the prefix. */
-const grantsIn = (policy, prefix) => {
+/**
+ * The bindings of a policy whose every part, including every member, is well
+ * formed. Fails on any doubt, so a caller never judges a partial policy.
+ */
+const validBindings = (policy) => {
   if (!isObject(policy) || !hasOnlyKeys(policy, policyKeys)) return fail("grants-malformed");
   if (!isString(policy.etag) || !etagPattern.test(policy.etag)) return fail("grants-malformed");
   const { version = 0, bindings = [] } = policy;
@@ -89,7 +107,6 @@ const grantsIn = (policy, prefix) => {
     return fail("grants-malformed");
   }
   if (!Array.isArray(bindings)) return fail("grants-malformed");
-  let found = false;
   for (const binding of bindings) {
     if (
       !isObject(binding) ||
@@ -106,13 +123,25 @@ const grantsIn = (policy, prefix) => {
       if (version !== 3) return fail("grants-malformed");
       checkCondition(binding.condition);
     }
-    // Keep reading after a match: a malformed later binding still means doubt.
+    binding.members.forEach(checkMember);
+  }
+  return bindings;
+};
+
+/** Whether a well-formed policy names any account with the prefix. */
+const grantsIn = (policy, prefix) => {
+  let found = false;
+  // Judge every member after a match: an unplaceable prefix still means doubt.
+  for (const binding of validBindings(policy)) {
     for (const member of binding.members) {
       if (isPrGrant(member, prefix)) found = true;
     }
   }
   return found;
 };
+
+/** Whether a well-formed policy grants the exact enqueuer role to anyone. */
+const enqueuersIn = (policy) => validBindings(policy).some((binding) => binding.role === enqueuerRole);
 
 const readPolicy = async (request, accessToken) => {
   let response;
@@ -155,6 +184,24 @@ const prefixOf = (desired) => {
   return prefix;
 };
 
+/** Reads the policy once for a canonical environment and judges it, or doubts. */
+const observePolicy = async ({ desired, accessToken, request }, judge) => {
+  const prefix = prefixOf(desired);
+  if (
+    !prefix ||
+    typeof request !== "function" ||
+    !isString(accessToken) ||
+    !accessTokenPattern.test(accessToken)
+  ) {
+    return "unknown";
+  }
+  try {
+    return judge(await readPolicy(request, accessToken), prefix) ? "present" : "absent";
+  } catch {
+    return "unknown";
+  }
+};
+
 /**
  * Whether the sandbox project's direct allow policy still names any service
  * account of the PR's environment. Never throws and never returns an
@@ -166,19 +213,16 @@ const prefixOf = (desired) => {
  * }} options
  * @returns {Promise<"absent" | "present" | "unknown">}
  */
-export const observeProjectGrants = async ({ desired, accessToken, request } = {}) => {
-  const prefix = prefixOf(desired);
-  if (
-    !prefix ||
-    typeof request !== "function" ||
-    !isString(accessToken) ||
-    !accessTokenPattern.test(accessToken)
-  ) {
-    return "unknown";
-  }
-  try {
-    return grantsIn(await readPolicy(request, accessToken), prefix) ? "present" : "absent";
-  } catch {
-    return "unknown";
-  }
-};
+export const observeProjectGrants = async ({ desired, accessToken, request } = {}) =>
+  observePolicy({ desired, accessToken, request }, grantsIn);
+
+/**
+ * Whether the sandbox project's direct allow policy grants the exact
+ * predefined role `roles/cloudtasks.enqueuer` to any member, conditionally
+ * or not. Never throws and never returns an identifier. Not a statement about
+ * custom or broader roles, ancestor grants or effective access.
+ * @param {Parameters<typeof observeProjectGrants>[0]} options
+ * @returns {Promise<"absent" | "present" | "unknown">}
+ */
+export const observeProjectQueueEnqueuers = async ({ desired, accessToken, request } = {}) =>
+  observePolicy({ desired, accessToken, request }, enqueuersIn);
