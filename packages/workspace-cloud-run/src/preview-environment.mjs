@@ -284,6 +284,25 @@ export const previewInitialServiceDependents = (() => {
   ));
 })();
 
+/** The only additions when enabling publishers on a confirmed draining stage. */
+export const previewPublishingGrants = Object.freeze(previewQueueTopics.flatMap((topic) =>
+  previewQueueEnqueuers[topic].map((account) => Object.freeze({
+    topic, account, logicalId: previewQueueEnqueuerLogicalId(previewQueueLogicalIds[topic], account),
+  }))
+));
+export const previewPublishingLogicalIds = Object.freeze(previewPublishingGrants.map(({ logicalId }) => logicalId));
+export const previewPublishingDependents = (() => {
+  /** @type {Map<string, string[]>} */
+  const edges = new Map([...previewFoundationLogicalIds, ...previewInitialServiceLogicalIds].map((id) => [id, []]));
+  for (const { topic, account, logicalId } of previewPublishingGrants) {
+    edges.get(previewQueueLogicalIds[topic]).push(logicalId);
+    edges.get(previewAccountLogicalIds[account]).push(logicalId);
+  }
+  return Object.freeze(Object.fromEntries(
+    [...edges].map(([id, dependents]) => [id, Object.freeze(dependents)]),
+  ));
+})();
+
 /**
  * The principal of exactly one Vercel deployment in the frontend pool.
  * Fails for anything but a canonical deployment ID string.

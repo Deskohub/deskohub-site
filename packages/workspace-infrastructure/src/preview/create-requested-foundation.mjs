@@ -4,6 +4,7 @@ import * as Redacted from "effect/Redacted";
 import { refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { inspectPreviewSandbox } from "../../../../.github/actions/workspace-backend-preview/sandbox-setup.mjs";
 import { createPreviewFoundation } from "./preview-foundation-creation.ts";
+import { createInitialPublishers } from "./preview-publishing-creation.ts";
 import { createInitialPreviewServices } from "./preview-initial-service-creation.ts";
 import { registerInitialPreviewServices, registerPreviewProvision } from "./preview-provision.ts";
 import { probeInitialPreview } from "./preview-readiness.ts";
@@ -67,7 +68,7 @@ async function confirmDatabase(current, stage, applied) {
   return { state: "database-initialized", ...applied.target };
 }
 
-async function applyServices(current, stage, applied, sendFrontend) {
+async function applyServices(current, stage, applied, frontend) {
   const { scope, stillRequested } = current;
   const pin = await initializeDatabase(current, stage, applied);
   if (pin.state !== "pinned") return pin;
@@ -84,18 +85,45 @@ async function applyServices(current, stage, applied, sendFrontend) {
       await checkpoint.beforeWrite(id, evidence) && stillRequested(),
   });
   const probe = receipt && await checkpoint.prepareProbe(receipt);
-  return confirmServices({ stillRequested, probe, sendFrontend, prepared: stage.prepared,
+  return confirmServices({ current, probe, frontend, prepared: stage.prepared,
     database: pin.database, target: applied.target });
 }
 
-async function confirmServices({ stillRequested, probe, sendFrontend, prepared, database, target }) {
+// A caller cannot supply a previous proof or a continuation. Only the
+// protected first-publishing entry point selects the extra phase.
+async function confirmServices({ current, probe, frontend, prepared, database, target }) {
+  const { stillRequested } = current;
   if (!stillRequested()) return refuse("request-stale-after-create");
   if (!probe) return refuse("services-unconfirmed");
-  const generation = await probeInitialPreview(prepared, database, probe.deploymentOrigin, sendFrontend);
-  const verified = generation && await probe.recheck();
+  const generation = await probeInitialPreview(prepared, database, probe.deploymentOrigin, frontend.send);
   if (!stillRequested()) return refuse("request-stale-after-create");
-  if (!verified) return refuse("services-unconfirmed");
-  return { state: "services-created", ...target };
+  if (!generation) return refuse("services-unconfirmed");
+  if (frontend.publishing) {
+    return publish({ current, serviceProbe: probe, prepared, database, target, generation, send: frontend.send });
+  }
+  const verified = await probe.recheck();
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  return verified ? { state: "services-created", ...target } : refuse("services-unconfirmed");
+}
+
+async function publish({ current, serviceProbe, prepared, database, target, generation, send }) {
+  const { stillRequested, scope } = current;
+  const stage = await serviceProbe.beginPublishing();
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  if (!stage) return refuse("services-unconfirmed");
+  const result = await createInitialPublishers({
+    prepared, database, generations: stage.generations, queuePolicies: stage.queuePolicies,
+    accessToken: Redacted.make(scope.accessToken),
+    request: scope.request,
+    authorize: async (id, progress) => await stage.beforeWrite(id, progress) && stillRequested(),
+  });
+  const probe = result && await stage.prepareProbe(result);
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  if (!probe) return refuse("publishing-unconfirmed");
+  const after = await probeInitialPreview(prepared, database, probe.deploymentOrigin, send);
+  const confirmed = after === generation && await probe.recheck();
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  return confirmed ? { state: "publishing-configured", ...target } : refuse("publishing-unconfirmed");
 }
 
 async function create(input, finish, frontend) {
@@ -106,7 +134,7 @@ async function create(input, finish, frontend) {
   const stage = await prepare(current.controller);
   if (stage.state !== "ready") return stage;
   const result = await apply(current, stage);
-  return result.state === "applied" ? finish(current, stage, result, frontend?.send) : result;
+  return result.state === "applied" ? finish(current, stage, result, frontend) : result;
 }
 
 export const createRequestedFoundation = (input) =>
@@ -122,5 +150,15 @@ export async function createRequestedInitialServices(input) {
     return await create(input, applyServices, { send: input?.sendFrontend });
   } catch {
     return refuse("services-unconfirmed");
+  }
+}
+
+// Still offline. Configuring the direct grants never sends a task, enables
+// request routing, reports status or dispatches an E2E run.
+export async function createRequestedPublishingPreview(input) {
+  try {
+    return await create(input, applyServices, { send: input?.sendFrontend, publishing: true });
+  } catch {
+    return refuse("publishing-unconfirmed");
   }
 }

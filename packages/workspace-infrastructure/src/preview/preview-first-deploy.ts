@@ -47,15 +47,17 @@ const noAdoptionOrRepair = (
   item.adoptionBlocked === undefined &&
   item.drift === undefined;
 
-// Grant targets depend on the newly created parents. Alchemy defers
-// the ownership check for these members until their names resolve.
+// Alchemy defers ownership while creating a parent. The queue grant
+// plan has only settled parents, so it must have proved absence already.
+type MemberCheck = "deferred" | "checked";
 export const freshCreation = (
   resource: Pick<ResourceLike, "Adopt" | "Type">,
-  item: OwnershipChange & Pick<Plan.Create, "state" | "deferredAdoption">
+  item: OwnershipChange & Pick<Plan.Create, "state" | "deferredAdoption">,
+  ownership: MemberCheck = "deferred"
 ) =>
   noAdoptionOrRepair(resource, item) &&
   item.state === undefined &&
-  (resource.Type === Member.Type
+  (resource.Type === Member.Type && ownership === "deferred"
     ? item.deferredAdoption?.adopt === false
     : item.deferredAdoption === undefined);
 
@@ -88,7 +90,8 @@ const matchesPlan = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
   types: ResourceTypes,
-  action: "create" | "noop"
+  action: "create" | "noop",
+  ownership: MemberCheck = "deferred"
 ) =>
   Object.entries(types).every(([logicalId, type]) => {
     const item = plan.resources[logicalId];
@@ -96,7 +99,7 @@ const matchesPlan = (
     if (!resource || resource.Type !== type || item?.resource !== resource)
       return false;
     return action === "create"
-      ? item.action === "create" && freshCreation(resource, item)
+      ? item.action === "create" && freshCreation(resource, item, ownership)
       : item.action === "noop" && unchangedResource(resource, item);
   });
 
@@ -105,14 +108,15 @@ export const onlyNewResources = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
   additions: ResourceTypes,
-  settled: ResourceTypes = {}
+  settled: ResourceTypes = {},
+  ownership: MemberCheck = "deferred"
 ) => {
   const count = Object.keys(additions).length;
   return (
     count > 0 &&
     fullDeployment(plan, stack, count + Object.keys(settled).length) &&
     matchesPlan(plan, stack, settled, "noop") &&
-    matchesPlan(plan, stack, additions, "create")
+    matchesPlan(plan, stack, additions, "create", ownership)
   );
 };
 

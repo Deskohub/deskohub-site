@@ -61,3 +61,26 @@ test("an earlier resource must be an unmodified creation with adoption disabled"
     })
   ).toBe(false);
 });
+
+test("only prechecked members may skip the deferred ownership probe", () => {
+  const member = { Type: Member.Type, Adopt: false };
+  const creation = { state: undefined };
+  expect(freshCreation(member, creation, "checked")).toBe(true);
+  expect(freshCreation({ ...member, Adopt: true }, creation, "checked")).toBe(
+    false
+  );
+  expect(
+    freshCreation(
+      member,
+      { ...creation, deferredAdoption: { adopt: false } },
+      "checked"
+    )
+  ).toBe(false);
+  expect(
+    freshCreation(
+      member,
+      { ...creation, deferredAdoption: { adopt: true } },
+      "checked"
+    )
+  ).toBe(false);
+});
