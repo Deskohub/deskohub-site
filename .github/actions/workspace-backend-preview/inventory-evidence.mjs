@@ -42,6 +42,7 @@ export const secretVersionPattern = /^[1-9][0-9]{0,9}$/;
 export const databaseEndpointPattern = /^[0-9a-f]{64}$/;
 export const imageTagPattern = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/;
 export const digestPattern = /^sha256:[0-9a-f]{64}$/;
+export const etagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
 export const accessTokenPattern = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
 
 /** Reads at most `limit` bytes of a body, or fails. */

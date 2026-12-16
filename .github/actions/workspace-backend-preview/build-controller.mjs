@@ -16,7 +16,8 @@ import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
-import { verifyPreviewRegistry } from "./registry-policy.mjs";
+import { inspectInitialRepository } from "./initial-repository.mjs";
+import { observeManagedRegistry } from "./managed-registry.mjs";
 import { observePreviewRollout } from "./rollout-plan.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
 
@@ -98,14 +99,26 @@ const ownsReceipt = (receipt, claim, approval) =>
   typeof receipt.generation === "string" &&
   decimalPattern.test(receipt.generation);
 
+// A name and immutable tag policy can be recreated. The controller keeps
+// the creation time and Alchemy row generation in its trusted receipt.
+const sameRepository = async (sandbox, identity) => {
+  const repository = await observeManagedRegistry(sandbox);
+  return repository.state === "present" && isDeepStrictEqual(repository.value, identity);
+};
+
 async function transition(operation, options) {
   const { workflowId, request, sandboxAccessToken, publishedDigest } = options;
   const context = await preparePreviewBuild(options);
   if (context.refusal) return context.refusal;
   const { requested, credentials, receipt, desired, claim, initial, approvals, approval } = context;
 
+  const sandbox = { desired, accessToken: sandboxAccessToken, request };
   let generation;
+  let repositoryIdentity;
   if (operation === "claim") {
+    const repository = await observeManagedRegistry(sandbox);
+    if (repository.state !== "present") return refuse("registry-unverified");
+    repositoryIdentity = repository.value;
     // Never consume a plan or generation supplied by the dispatcher.
     const inventory = previewProviderInventory({
       approvals, credentials, sandboxAccessToken, buildWorkflowId: workflowId, request,
@@ -123,7 +136,9 @@ async function transition(operation, options) {
         typeof publishedDigest !== "string" || !digestPattern.test(publishedDigest)) {
       return refuse("release-unverified");
     }
-    const image = await observePreviewImage({ desired, accessToken: sandboxAccessToken, request });
+    repositoryIdentity = receipt.repositoryIdentity;
+    if (!await sameRepository(sandbox, repositoryIdentity)) return refuse("registry-unverified");
+    const image = await observePreviewImage(sandbox);
     if (image.state !== "present" || image.value.digest !== publishedDigest) {
       return refuse("publication-unverified");
     }
@@ -132,10 +147,10 @@ async function transition(operation, options) {
 
   const result = await transitionBuildRecord({
     operation, desired, accessToken: sandboxAccessToken, workflowId, request, claim, generation,
-    authorize: context.stillCurrent,
+    authorize: async () => await sameRepository(sandbox, repositoryIdentity) && await context.stillCurrent(),
   });
   if (result.state === "claimed") {
-    return { state: "claimed", receipt: { claim, generation: result.generation, approval } };
+    return { state: "claimed", receipt: { claim, generation: result.generation, approval, repositoryIdentity } };
   }
   return result;
 }
@@ -193,6 +208,9 @@ async function verify(options) {
     return refuse("evidence-unverified");
   }
 
+  if (!await sameRepository({ desired, accessToken: sandboxAccessToken, request }, receipt.repositoryIdentity)) {
+    return refuse("registry-unverified");
+  }
   if (!(await owned())) return refuse("ownership-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
   return phase === "build"
@@ -232,7 +250,11 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   if (approval.neon_project_id !== neonProjectId) return refuse("approval-unverified");
 
   const sandbox = { desired, accessToken, request };
-  if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
+  const repository = await observeManagedRegistry(sandbox);
+  if (repository.state === "absent") {
+    return inspectInitialRepository({ sandbox, context, workflowId, discover });
+  }
+  if (repository.state !== "present") return refuse("registry-unverified");
   const inventory = previewProviderInventory({
     approvals, credentials, sandboxAccessToken: accessToken, buildWorkflowId: workflowId, request,
   });
@@ -257,11 +279,11 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
     identities = await readServingIdentities(sandbox, services, observation.servingDatabase, plan.deployment_id);
     if (identities.state === "refused") return identities;
   }
-  if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
+  if (!isDeepStrictEqual(repository, await observeManagedRegistry(sandbox))) return refuse("registry-unverified");
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return { ...observation, ...identities, approval, deploymentOrigin: current.deployment_origin };
+  return { ...observation, ...identities, repository: repository.value, approval, deploymentOrigin: current.deployment_origin };
 }
 
 // The same account email can name a different principal after recreation.

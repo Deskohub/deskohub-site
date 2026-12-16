@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { base, dockerManifest, ociManifest, dockerConfig, ociConfig, digestOf, labelsFor, image, json, manifestResponse, registry } from "./registry.test-utils.mjs";
+import { repositoryBase, dockerManifest, ociManifest, dockerConfig, ociConfig, digestOf, labelsFor, image, json, manifestResponse, registry } from "./registry.test-utils.mjs";
 import { describe, test } from "node:test";
 import {
   desiredPreviewEnvironment,
@@ -23,12 +23,20 @@ const desiredFor = (prNumber = 42, headSha = sha("a")) =>
 const observe = (desired, request, token = accessToken) =>
   observePreviewImage({ desired, accessToken: token, request });
 
+// The PR's own repository, spelled out rather than taken from the code under
+// test: `<host>/v2/<sandbox project>/<environment ID>-images/backend`.
+const ownBase = (desired) =>
+  `https://europe-west1-docker.pkg.dev/v2/deskohub-workspace-sandbox/${desired.environment_id}-images/backend`;
+const sharedBase =
+  "https://europe-west1-docker.pkg.dev/v2/deskohub-workspace-sandbox/workspace-preview-environments/backend";
+
 const assertReadOnly = (calls, desired) => {
+  const base = ownBase(desired);
   for (const { url, init } of calls) {
     assert.equal(init.method, "GET");
     assert.equal(init.redirect, "error");
     assert.equal(init.headers.Authorization, `Bearer ${accessToken}`);
-    assert.ok(url.startsWith(`${base}/`), "only the dedicated repository is read");
+    assert.ok(url.startsWith(`${base}/`), "only the PR's own repository is read");
   }
   const blobUrls = calls.filter(({ url }) => url.includes("/blobs/"));
   assert.ok(blobUrls.length <= 1, "only the config blob is read, never a layer");
@@ -292,6 +300,30 @@ describe("observePreviewImage", () => {
       null,
       {},
       { ...desired, resources: { ...desired.resources, image_repository: "evil.example/backend" } },
+      {
+        ...desired,
+        resources: {
+          ...desired.resources,
+          image_repository: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments/backend",
+        },
+      },
+      { ...desired, resources: { ...desired.resources, image_repository: desiredFor(43).resources.image_repository } },
+      {
+        ...desired,
+        resources: {
+          ...desired.resources,
+          image_repository: desired.resources.image_repository.replace("deskohub-workspace-sandbox", "deskohub-workspace-production"),
+        },
+      },
+      {
+        ...desired,
+        resources: {
+          ...desired.resources,
+          image_repository: desired.resources.image_repository.replace("europe-west1", "us-central1"),
+        },
+      },
+      { ...desired, environment_id: "wp-zzzzzz-42" },
+      { ...desired, version: { ...desired.version, image_tag: `${desired.version.image_tag}/../x` } },
       { ...desired, version: { ...desired.version, image_tag: desiredFor(43).version.image_tag } },
       { ...desired, resources: { ...desired.resources, labels: desiredFor(43).resources.labels } },
       { ...desired, environment_id: desiredFor(43).environment_id },
@@ -335,5 +367,97 @@ describe("observePreviewImage", () => {
     assert.equal(first.state, "present");
     assert.equal(first.value.tag, one.version.image_tag);
     assert.deepEqual(second, { state: "unknown", reason: "image-foreign" });
+  });
+
+  test("reads each PR's image from its own repository only", async () => {
+    const desired = desiredFor(42);
+    const served = image({ labels: labelsFor(desired) });
+    const { request, calls } = registry({ [desired.version.image_tag]: served });
+    assert.equal((await observe(desired, request)).state, "present");
+    assert.deepEqual(
+      calls.map(({ url }) => url),
+      [
+        `${ownBase(desired)}/manifests/${desired.version.image_tag}`,
+        `${ownBase(desired)}/blobs/${digestOf(served.config)}`,
+        `${ownBase(desired)}/manifests/${desired.version.image_tag}`,
+      ]
+    );
+  });
+
+  test("never falls back to the shared repository or another PR's repository", async () => {
+    const desired = desiredFor(42);
+    const other = desiredFor(43);
+    const served = image({ labels: labelsFor(desired) });
+    const calls = [];
+    // The exact tag exists, but only outside the PR's own repository.
+    const elsewhere = [sharedBase, ownBase(other)];
+    const request = async (url, init) => {
+      calls.push({ url: String(url), init });
+      if (elsewhere.some((base) => String(url).startsWith(`${base}/manifests/`))) {
+        return manifestResponse(served);
+      }
+      return json(404, { errors: [{ code: "MANIFEST_UNKNOWN" }] });
+    };
+    assert.deepEqual(await observe(desired, request), { state: "absent" });
+    assert.equal(calls.length, 1);
+    assertReadOnly(calls, desired);
+  });
+
+  test("keeps an unknown repository unknown rather than absent", async () => {
+    const desired = desiredFor(42);
+    const request = async () => json(404, { errors: [{ code: "NAME_UNKNOWN" }] });
+    assert.deepEqual(await observe(desired, request), {
+      state: "unknown",
+      reason: "repository-unknown",
+    });
+  });
+
+  test("keeps two PRs at the same head apart when only one is updated", async () => {
+    const head = sha("a");
+    const next = sha("c");
+    const one = desiredFor(42, head);
+    const two = desiredFor(43, head);
+    const oneNext = desiredFor(42, next);
+    assert.notEqual(ownBase(one), ownBase(two));
+    assert.equal(ownBase(one), ownBase(oneNext));
+
+    const images = {
+      [one.version.image_tag]: image({ labels: labelsFor(one) }),
+      [two.version.image_tag]: image({ labels: labelsFor(two) }),
+    };
+    const before = registry(images);
+    const [first, second] = await Promise.all([observe(one, before.request), observe(two, before.request)]);
+    assert.equal(first.state, "present");
+    assert.equal(second.state, "present");
+    assert.notEqual(first.value.digest, second.value.digest);
+    assert.equal(first.value.labels[previewEnvironmentLabels.commit], head);
+    assert.equal(second.value.labels[previewEnvironmentLabels.commit], head);
+    assertReadOnly(before.calls.filter(({ url }) => url.startsWith(`${ownBase(one)}/`)), one);
+    assertReadOnly(before.calls.filter(({ url }) => !url.startsWith(`${ownBase(one)}/`)), two);
+    // The synthetic registry holds each tag in its own PR's repository only.
+    const crossed = await before.request(`${ownBase(one)}/manifests/${two.version.image_tag}`, {});
+    assert.equal(crossed.status, 404);
+    assert.equal((await crossed.json()).errors[0].code, "MANIFEST_UNKNOWN");
+
+    // PR 42 moves to a new head; PR 43 stays where it was.
+    const after = registry({ ...images, [oneNext.version.image_tag]: image({ labels: labelsFor(oneNext) }) });
+    const [updated, unchanged, absent] = await Promise.all([
+      observe(oneNext, after.request),
+      observe(two, after.request),
+      observe(desiredFor(43, next), after.request),
+    ]);
+    assert.equal(updated.state, "present");
+    assert.equal(updated.value.tag, oneNext.version.image_tag);
+    assert.equal(updated.value.labels[previewEnvironmentLabels.commit], next);
+    assert.deepEqual(unchanged, second);
+    assert.deepEqual(absent, { state: "absent" });
+  });
+
+  test("refuses another PR's image pushed into this PR's repository under this tag", async () => {
+    const one = desiredFor(42, sha("a"));
+    const two = desiredFor(43, sha("a"));
+    const { request, calls } = registry({ [one.version.image_tag]: image({ labels: labelsFor(two) }) });
+    assert.deepEqual(await observe(one, request), { state: "unknown", reason: "image-foreign" });
+    assertReadOnly(calls, one);
   });
 });

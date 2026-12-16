@@ -3,6 +3,9 @@ import { previewStateKey } from "./preview-state.mjs";
 
 const poolName = "projects/759037106024/locations/global/workloadIdentityPools/workspace-vercel-deployments";
 
+export const googleNotFound = () =>
+  Response.json({ error: { code: 404, message: "Requested entity was not found.", status: "NOT_FOUND" } }, { status: 404 });
+
 export const frontendFederation = () => {
   const pool = { name: poolName, state: "ACTIVE", mode: "FEDERATION_ONLY" };
   const provider = {
@@ -22,16 +25,19 @@ export const frontendFederation = () => {
   };
   const providers = { workloadIdentityPoolProviders: [provider] };
   const calls = [];
-  const request = async (input, init) => {
+  // Set `pool` or `providers` to `undefined` for Google's own NOT_FOUND.
+  const evidence = { pool, provider, providers, calls };
+  const respond = (body) => body === undefined ? googleNotFound() : Response.json(body);
+  evidence.request = async (input, init) => {
     const url = new URL(input);
     calls.push({ url, init });
     if (url.origin === "https://iam.googleapis.com" && init.method === "GET") {
-      if (url.pathname === "/v1/" + poolName) return Response.json(pool);
-      if (url.pathname === "/v1/" + poolName + "/providers") return Response.json(providers);
+      if (url.pathname === "/v1/" + poolName) return respond(evidence.pool);
+      if (url.pathname === "/v1/" + poolName + "/providers") return respond(evidence.providers);
     }
     return new Response(null, { status: 404 });
   };
-  return { pool, provider, providers, calls, request };
+  return evidence;
 };
 
 export const deployFrontendGrant = (sandbox, desired, deploymentId) => {

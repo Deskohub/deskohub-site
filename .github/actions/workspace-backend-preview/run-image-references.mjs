@@ -1,56 +1,45 @@
-// Read-only check for Cloud Run references to one PR's preview images.
+// Read-only check for Cloud Run references to one PR's image repository.
 //
 // `observeRunImageReferences` lists the image of every container, sidecars
 // included, of every Cloud Run service and revision in the fixed sandbox
 // region, reading all pages of both collections through `sandboxMetadata`.
-// It reports whether any of them names one of the PR's images in the preview
-// repository: `<repository>@sha256:<digest>` for a digest in `tags`, or
-// `<repository>:<tag>` for a tag in `tags`. Services and revisions of other
-// PRs count too: a sibling may run the same image.
+// Each PR owns a whole Artifact Registry repository, retired as one, so any
+// reference to any package, tag or digest in it matters. The only exact
+// forms are `<image>@sha256:<digest>` and `<image>:<tag>` for the PR's
+// backend image, spelled exactly as `previewImageRegistry` names it, with a
+// digest or tag in `tags`. Services and revisions of other PRs count too.
 //
 // The answer is one of:
-// - `present` when the complete listings hold such a reference;
-// - `absent` when they hold none;
+// - `present` when the complete listings hold an exact reference;
+// - `absent` when no image names the PR's repository at all;
 // - `unknown` when a listing cannot be read or validated, an item is
-//   malformed or listed twice, or any image names the preview repository in
-//   a form this module cannot match exactly. Doubt wins over `present`.
-// Tags of this repository that are not in `tags`, and images of any other
-// repository, are ignored: `absent` claims nothing about them. No name,
-// image or provider message leaves this module.
-import {
-  previewEnvironmentImageRepository,
-  previewSandboxProject,
-  previewSandboxProjectNumber,
-} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+//   malformed or listed twice, or any image names the PR's repository in any
+//   other way: another package, an unlisted tag or digest, a project number,
+//   another case or host spelling, a URL, or the repository ID in any other
+//   position. Doubt wins over `present`.
+// Images of other repositories, a sibling PR's included, are ignored even
+// when they share a digest. No name, image or provider message leaves this
+// module.
+import { previewImageScope } from "./registry-policy.mjs";
 import { regionalRunResources } from "./cloud-run-resources.mjs";
 import { accessTokenPattern, digestPattern, imageTagPattern, hasExactKeys, isObject } from "./inventory-evidence.mjs";
-import { registryEnvironment } from "./registry-policy.mjs";
-
-// Spellings that may resolve to the preview repository. Registry hosts are
-// case-insensitive, and a project number may stand in for the project ID.
-const repositoryAliases = [
-  previewEnvironmentImageRepository,
-  previewEnvironmentImageRepository.replace(`/${previewSandboxProject}/`, `/${previewSandboxProjectNumber}/`),
-].map((alias) => alias.toLowerCase());
 
 const unknownReference = Symbol("unknown");
 
 /**
- * How one container image relates to the preview repository: the
- * `{ digest }` or `{ tag }` it names there, undefined for another
- * repository, or `unknownReference` when it names the repository in any
- * other way (no tag, both tag and digest, another case or project spelling,
- * a malformed suffix).
+ * How one container image relates to the PR's repository: the `{ digest }`
+ * or `{ tag }` it names on the backend image, undefined when it never names
+ * the repository, or `unknownReference` when it may name it in any other
+ * way. A name may reach the repository only through a path component equal
+ * to its ID, whatever the host, project or case spelling around it, so any
+ * such component that is not the exact canonical form is doubt.
  */
-const referenceOf = (image) => {
+const referenceOf = (image, registry) => {
   if (typeof image !== "string" || image.length === 0 || /[^A-Za-z0-9._:@/-]|\/\//.test(image)) return unknownReference;
-  const lower = image.toLowerCase().replace(/^([^/]+):443\//, "$1/");
-  const alias = repositoryAliases.find(
-    (candidate) => lower === candidate || lower.startsWith(`${candidate}:`) || lower.startsWith(`${candidate}@`),
-  );
-  if (alias === undefined) return undefined;
-  if (!image.startsWith(previewEnvironmentImageRepository)) return unknownReference;
-  const suffix = image.slice(previewEnvironmentImageRepository.length);
+  const touches = image.toLowerCase().split(/[/:@]/).includes(registry.id);
+  if (!touches) return undefined;
+  if (!image.startsWith(registry.image)) return unknownReference;
+  const suffix = image.slice(registry.image.length);
   const value = suffix.slice(1);
   if (suffix.startsWith("@") && digestPattern.test(value)) return { digest: value };
   if (suffix.startsWith(":") && imageTagPattern.test(value)) return { tag: value };
@@ -73,9 +62,12 @@ const validContainers = (containers) =>
   containers.length > 0 &&
   containers.every((container) => isObject(container) && hasExactKeys(container, ["image"]));
 
-/** The PR's `{ tag, digest }` list as lookup sets, or undefined. */
+/**
+ * The PR's `{ tag, digest }` list as lookup sets, or undefined. An empty
+ * list is valid: any reference to the repository is then doubt.
+ */
 const readTags = (tags, environmentId) => {
-  if (!Array.isArray(tags) || tags.length === 0) return undefined;
+  if (!Array.isArray(tags)) return undefined;
   const prefix = `${environmentId}-`;
   const names = new Set();
   const digests = new Set();
@@ -98,21 +90,20 @@ const readTags = (tags, environmentId) => {
   return { names, digests };
 };
 
-const observeCollection = async ({ collection, accessToken, request, owned }) => {
+const observeCollection = async ({ collection, accessToken, request, registry, owned }) => {
   try {
     let state = "absent";
     for await (const { item } of regionalRunResources({ collection, images: true, request, accessToken })) {
       const containers = containersOf[collection](item);
       if (!validContainers(containers)) return "unknown";
       for (const { image } of containers) {
-        const reference = referenceOf(image);
-        if (reference === unknownReference) return "unknown";
-        if (
-          (reference?.digest !== undefined && owned.digests.has(reference.digest)) ||
-          (reference?.tag !== undefined && owned.names.has(reference.tag))
-        ) {
-          state = "present";
-        }
+        const reference = referenceOf(image, registry);
+        if (reference === undefined) continue;
+        const known =
+          reference !== unknownReference &&
+          (reference.digest !== undefined ? owned.digests.has(reference.digest) : owned.names.has(reference.tag));
+        if (!known) return "unknown";
+        state = "present";
       }
     }
     return state;
@@ -123,27 +114,27 @@ const observeCollection = async ({ collection, accessToken, request, owned }) =>
 
 /**
  * Reports whether any Cloud Run service or revision in the sandbox region
- * runs one of the PR's tagged images. Never throws. Has no default
+ * references the PR's image repository. Never throws. Has no default
  * transport: the caller passes `request`.
  * @param {{
  *   desired: unknown,
  *   accessToken: unknown,
  *   request: unknown,
  *   tags: unknown,
- * }} input `tags` is the nonempty `{ tag, digest }` list `observeImageTags`
- *   reported present for the same `desired`.
+ * }} input `tags` lists the `{ tag, digest }` pairs from `observeRepositoryImages`
+ *   for this preview. Pass an empty list to check a missing or empty repository.
  * @returns {Promise<"present" | "absent" | "unknown">}
  */
 export const observeRunImageReferences = async (input) => {
   try {
     const { desired, accessToken, request, tags } = input ?? {};
-    const environmentId = registryEnvironment(desired);
-    if (!environmentId) return "unknown";
+    const scope = previewImageScope(desired);
+    if (!scope) return "unknown";
     if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return "unknown";
     if (typeof request !== "function") return "unknown";
-    const owned = readTags(tags, environmentId);
+    const owned = readTags(tags, scope.environmentId);
     if (!owned) return "unknown";
-    const read = { accessToken, request, owned };
+    const read = { accessToken, request, registry: scope.registry, owned };
     const states = await Promise.all([
       observeCollection({ ...read, collection: "services" }),
       observeCollection({ ...read, collection: "revisions" }),

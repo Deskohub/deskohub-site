@@ -1,85 +1,132 @@
-// Read-only tag evidence for one PR's images in the sandbox preview repository.
+// Read-only image evidence for one PR's own sandbox image repository.
 //
-// `observeImageTags` lists every tag of the fixed `backend` package through
-// the Artifact Registry v1 `packages.tags.list` collection that
-// `sandboxMetadata` serves, reading all pages, and reports the tags that
-// belong to the PR: `<environment ID>-<anything>`, for any head. The trailing
-// `-` keeps sibling PRs apart: `wp-abcdef-12-` never prefixes a tag of PR 123.
+// Each requested preview has its own immutable repository, derived from the
+// canonical desired environment (`previewImageRegistry`), so every image and
+// tag in it must belong to that PR. A valid tag is a canonical head tag:
+// `<environment ID>-<40 lowercase hex head SHA>`. Anything else in the
+// repository, including another PR's tag at the same head, is unknown.
 //
-// It answers about tags only. `absent` means the complete listing held no tag
-// for the PR; it says nothing about untagged versions, image ownership or
-// whether anything may be deleted. Every failure, including a 404, a partial
-// listing, a duplicate tag or any malformed or foreign name, is `unknown` with
-// a fixed reason.
+// `readTags` lists every tag of the repository's `backend` package
+// through the Artifact Registry v1 `packages.tags.list` collection.
+// `observeRepositoryImages` lists every Docker image of the whole repository
+// through `dockerImages.list` and cross-checks it against that tags listing.
+//
+// Both read all pages. Every failure, including a 404, a partial listing, a
+// duplicate or any malformed or foreign name, is `unknown` with a fixed
+// reason; no provider text, URL or credential reaches the evidence.
 import {
   absent,
   accessTokenPattern,
+  fail,
+  hasExactKeys,
   hasStringFields,
-  imageTagPattern,
+  isObject,
   present,
   Unknown,
   unknown,
 } from "./inventory-evidence.mjs";
-import { previewImagePackage, registryEnvironment } from "./registry-policy.mjs";
+import { previewImageScope } from "./registry-policy.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 
-const tagPrefix = `${previewImagePackage}/tags/`;
-const versionPrefix = `${previewImagePackage}/versions/`;
-
-// A Docker tag never needs URL encoding, so an encoded or otherwise unusual
-// tag ID is refused rather than decoded.
+const headShaPattern = /^[0-9a-f]{40}$/;
 // Docker versions are manifest digests: `sha256:<hex>`. The installed API
 // schema allows the colon in a name, but tolerate its percent-encoded form.
-const versionPattern = /^sha256(?::|%3[Aa])([0-9a-f]{64})$/;
+const digestSuffixPattern = /^sha256(?::|%3[Aa])([0-9a-f]{64})$/;
 
-/** One listed tag as `{ tag, digest }`, or a fixed failure. */
-const readTag = (item) => {
-  if (!hasStringFields(item, ["name", "version"])) throw new Unknown("tag-malformed");
-  const { name, version } = item;
-  const tag = name.startsWith(tagPrefix) ? name.slice(tagPrefix.length) : undefined;
-  if (tag === undefined || !imageTagPattern.test(tag)) throw new Unknown("tag-malformed");
-  const match = version.startsWith(versionPrefix)
-    ? versionPattern.exec(version.slice(versionPrefix.length))
+/** Whether `tag` is this environment's tag for one exact head. */
+const isHeadTag = (environmentId, tag) =>
+  typeof tag === "string" &&
+  tag.startsWith(`${environmentId}-`) &&
+  headShaPattern.test(tag.slice(environmentId.length + 1));
+
+/** The registry and environment of a canonical input, or a fixed failure. */
+const readInput = (input) => {
+  const { desired, accessToken, request } = input ?? {};
+  const scope = previewImageScope(desired);
+  if (!scope) return { failure: unknown("desired-invalid") };
+  if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
+    return { failure: unknown("credentials-invalid") };
+  }
+  if (typeof request !== "function") return { failure: unknown("images-unreadable") };
+  return { ...scope, accessToken, request };
+};
+
+/** The `sha256:<hex>` digest after `prefix`, or a fixed failure. */
+const digestAfter = (value, prefix, reason) => {
+  const match = typeof value === "string" && value.startsWith(prefix)
+    ? digestSuffixPattern.exec(value.slice(prefix.length))
     : null;
-  if (!match) throw new Unknown("tag-malformed");
-  return { tag, digest: `sha256:${match[1]}` };
+  if (!match) fail(reason);
+  return `sha256:${match[1]}`;
 };
 
 /**
- * Observes the tags of one PR's images across all of its heads. Resolves to
- * Evidence and never throws:
- * - `present` with `{ tags: [{ tag, digest }], sharedDigest }`, sorted by tag, when the
- *   complete listing holds at least one tag starting `<environment ID>-`.
- *   sharedDigest means a tag outside that prefix points at one of the same digests;
- * - `absent` when the complete listing holds none;
- * - `unknown` with a fixed reason otherwise.
+ * Every tag of the PR's backend package as a Map of tag to digest. Fails
+ * unless each is a unique canonical head tag of this environment.
+ */
+const readTags = async ({ registry, environmentId, desired, accessToken, request }) => {
+  const tagPrefix = `${registry.packageName}/tags/`;
+  const versionPrefix = `${registry.packageName}/versions/`;
+  const tags = new Map();
+  for await (const item of sandboxMetadata({ collection: "tags", desired, accessToken, request })) {
+    if (!hasStringFields(item, ["name", "version"])) fail("tag-malformed");
+    const tag = item.name.startsWith(tagPrefix) ? item.name.slice(tagPrefix.length) : undefined;
+    if (!isHeadTag(environmentId, tag)) fail("tag-malformed");
+    const digest = digestAfter(item.version, versionPrefix, "tag-malformed");
+    if (tags.has(tag)) fail("tag-duplicate");
+    tags.set(tag, digest);
+  }
+  return tags;
+};
+
+const evidenceOf = (tags) => {
+  const sorted = [...tags].map(([tag, digest]) => ({ tag, digest }));
+  sorted.sort((a, b) => (a.tag < b.tag ? -1 : 1));
+  // The repository holds this PR's images alone, so no other owner's tag
+  // can point at one of its digests.
+  return present({ tags: sorted });
+};
+
+/**
+ * Observes every image in one PR's repository and never throws:
+ * - `present` when the complete `dockerImages` listing holds only `backend`
+ *   images, each with exactly one canonical head tag of this PR, and the
+ *   complete tags listing holds exactly those tags at those digests;
+ * - `absent` when the complete `dockerImages` listing is empty. The backend
+ *   package need not exist; the caller checks the repository itself;
+ * - `unknown` with a fixed reason otherwise, including untagged images,
+ *   other packages, duplicates and any disagreement between the listings.
  * Has no default transport: the caller passes `request`.
  * @param {{ desired: unknown, accessToken: unknown, request: unknown }} input
  */
-export const observeImageTags = async (input) => {
+export const observeRepositoryImages = async (input) => {
   try {
-    const { desired, accessToken, request } = input ?? {};
-    const environmentId = registryEnvironment(desired);
-    if (!environmentId) return unknown("desired-invalid");
-    if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
-      return unknown("credentials-invalid");
+    const scope = readInput(input);
+    if (scope.failure) return scope.failure;
+    const { registry, environmentId, desired, accessToken, request } = scope;
+    const namePrefix = `${registry.name}/dockerImages/backend@`;
+    const uriPrefix = `${registry.image}@`;
+    const images = new Map();
+    const digests = new Set();
+    for await (const item of sandboxMetadata({ collection: "dockerImages", desired, accessToken, request })) {
+      if (!isObject(item) || !hasExactKeys(item, ["name", "uri", "tags"])) fail("image-malformed");
+      const { name, uri, tags } = item;
+      const digest = digestAfter(name, namePrefix, "image-malformed");
+      if (uri !== `${uriPrefix}${digest}`) fail("image-malformed");
+      if (!Array.isArray(tags) || tags.length !== 1 || !isHeadTag(environmentId, tags[0])) {
+        fail("image-malformed");
+      }
+      if (digests.has(digest) || images.has(tags[0])) fail("image-duplicate");
+      digests.add(digest);
+      images.set(tags[0], digest);
     }
-    if (typeof request !== "function") return unknown("tags-unreadable");
-    const prefix = `${environmentId}-`;
-    const seen = new Set();
-    const owned = [];
-    const otherDigests = new Set();
-    for await (const item of sandboxMetadata({ collection: "tags", accessToken, request })) {
-      const tag = readTag(item);
-      if (seen.has(tag.tag)) return unknown("tag-duplicate");
-      seen.add(tag.tag);
-      if (tag.tag.startsWith(prefix)) owned.push(tag);
-      else otherDigests.add(tag.digest);
+    if (images.size === 0) return absent();
+    const tags = await readTags(scope);
+    if (tags.size !== images.size || [...images].some(([tag, digest]) => tags.get(tag) !== digest)) {
+      return unknown("images-mismatched");
     }
-    if (owned.length === 0) return absent();
-    owned.sort((a, b) => (a.tag < b.tag ? -1 : 1));
-    return present({ tags: owned, sharedDigest: owned.some(({ digest }) => otherDigests.has(digest)) });
+    return evidenceOf(images);
   } catch (error) {
-    return unknown(error instanceof Unknown ? error.reason : "tags-unreadable");
+    return unknown(error instanceof Unknown ? error.reason : "images-unreadable");
   }
 };

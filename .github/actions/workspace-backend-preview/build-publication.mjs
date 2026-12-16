@@ -5,7 +5,6 @@ import { releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-contr
 import { transitionBuildRecord } from "./build-record-write.mjs";
 import { digestPattern, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { verifyPreviewRegistry } from "./registry-policy.mjs";
 
 async function publish(options) {
   const { stageArtifact, pushImage, request, workflowId, sandboxAccessToken: accessToken } = options;
@@ -24,12 +23,9 @@ async function publish(options) {
     phase: "publish",
   };
   const desired = canonicalDesired(context.requested?.environment);
-  const registryReady = () => verifyPreviewRegistry({ desired, accessToken, request });
   const check = () => verifyPreviewBuildCheckpoint(context);
   const initial = await check();
   if (initial.state !== "verified") return initial;
-  if (!(await registryReady())) return refuse("registry-unverified");
-
   const { receipt } = context;
   const { claim, generation } = receipt;
   let staged;
@@ -48,13 +44,12 @@ async function publish(options) {
   // loses its response. Never expose the replacement generation on failure.
   const reservation = await transitionBuildRecord({
     operation: "publish", desired, accessToken, workflowId, request, claim, generation,
-    authorize: async () => (await check()).state === "verified" && await registryReady(),
+    authorize: async () => (await check()).state === "verified",
   });
   if (reservation.state !== "publishing") return reservation;
   context.receipt = { ...receipt, generation: reservation.generation };
   const final = await check();
   if (final.state !== "verified") return final;
-  if (!(await registryReady())) return refuse("registry-unverified");
 
   let publishedDigest;
   try {
@@ -65,7 +60,6 @@ async function publish(options) {
   if (typeof publishedDigest !== "string" || !digestPattern.test(publishedDigest)) {
     return refuse("publication-unconfirmed");
   }
-  if (!(await registryReady())) return refuse("registry-unverified");
   const release = await releasePreviewBuild({ ...context, publishedDigest });
   return release.state === "released" ? { state: "published", digest: publishedDigest } : release;
 }

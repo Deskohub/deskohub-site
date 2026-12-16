@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { isEmptyPreviewStage, observePreviewStage, previewStagePrefix, previewStateKey } from "./preview-state.mjs";
+import { isEmptyPreviewStage, observePreviewStage, previewStackPrefix, previewStagePrefix, previewStateKey } from "./preview-state.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -69,6 +69,13 @@ describe("isEmptyPreviewStage", () => {
   test("shares the stage key layout", () => {
     assert.equal(previewStagePrefix(stage), `${stack}/${stage}/`);
     assert.ok(previewStateKey(stage, "__lease__").startsWith(previewStagePrefix(stage)));
+  });
+
+  test("keeps each stack's folder for the same stage apart", () => {
+    assert.equal(previewStackPrefix(stack, stage), previewStagePrefix(stage));
+    const other = previewStackPrefix("StubOtherStack", stage);
+    assert.equal(other, `StubOtherStack/${stage}/`);
+    assert.ok(!other.startsWith(previewStagePrefix(stage)) && !previewStagePrefix(stage).startsWith(other));
   });
 
   test("reads Google's omitted and explicit empty listings as empty", async () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { observeProjectGrants, observeProjectQueueEnqueuers } from "./project-grants.mjs";
+import { observeProjectGrants, observeProjectQueueEnqueuers, observeSandboxQueueEnqueuers } from "./project-grants.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -220,6 +220,19 @@ const enqueuers = (desired, world, extra = {}) =>
 describe("observeProjectQueueEnqueuers", () => {
   const enqueuer = "roles/cloudtasks.enqueuer";
   const own = { role: enqueuer, members: accountsOf(pr).slice(0, 1) };
+
+  test("the operator can check enqueue scope before any PR exists", async () => {
+    for (const [bindings, expected] of [[unrelated, "absent"], [[own], "present"], [[{}], "unknown"]]) {
+      const world = sandbox(policyWith(bindings));
+      const options = { accessToken, request: world.request };
+      assert.equal(await observeSandboxQueueEnqueuers(options), expected);
+      assert.equal(await observeProjectQueueEnqueuers(options), "unknown");
+      assert.equal(await observeProjectGrants(options), "unknown");
+      assert.equal(world.calls.length, 1);
+    }
+    assert.equal(await observeSandboxQueueEnqueuers(null), "unknown");
+    assert.equal(await observeSandboxQueueEnqueuers({ get request() { throw new Error(); } }), "unknown");
+  });
 
   test("reads only the fixed project policy, once, read-only", async () => {
     const world = sandbox(policyWith(unrelated));
