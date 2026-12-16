@@ -12,6 +12,7 @@ import {
   type NexiOrder,
   type NexiOrderId,
   NexiOrderIdSchema,
+  type NexiService,
 } from "@deskohub/nexi";
 import { NexiServiceMock } from "@deskohub/nexi/backend/service.mock";
 import { testEmailAddress } from "@deskohub/test-email";
@@ -20,6 +21,7 @@ import {
   type CustomerAccountId,
   customerAccountIdSchema,
 } from "@deskohub/workspace-domain/features/account/customer-account";
+import { cloudLoggingRecord } from "@deskohub/workspace-telemetry/cloud-logging";
 import { Cause, ConfigProvider, Effect, Layer, Logger, Schema } from "effect";
 import { SqlError } from "effect/sql";
 import type {
@@ -484,7 +486,10 @@ type ServiceUse<A, E> = (
   service: SavedCardService["Service"]
 ) => Effect.Effect<A, E, HeldCustomerAccount>;
 
-export const makeHarness = (env: Record<string, string> = {}) => {
+export const makeHarness = (
+  env: Record<string, string> = {},
+  provider?: Layer.Layer<NexiService>
+) => {
   const repository = makeRepositoryState();
   const nexi = makeNexiState();
   const sections: SectionsState = {
@@ -493,13 +498,15 @@ export const makeHarness = (env: Record<string, string> = {}) => {
     deletionMarked: new Set(),
   };
   const logs: unknown[] = [];
-  const captureLogs = Logger.make(({ message, cause }) => {
-    logs.push(message, Cause.pretty(cause));
+  const records: ReturnType<typeof cloudLoggingRecord>[] = [];
+  const captureLogs = Logger.make((options) => {
+    logs.push(options.message, Cause.pretty(options.cause));
+    records.push(cloudLoggingRecord({ serviceRole: "api" }, options));
   });
   const serviceLayer = SavedCardService.Default.pipe(
     Layer.provide(
       Layer.mergeAll(
-        nexiLayer(nexi),
+        provider ?? nexiLayer(nexi),
         repositoryLayer(repository),
         sectionsLayer(sections)
       )
@@ -535,6 +542,7 @@ export const makeHarness = (env: Record<string, string> = {}) => {
     nexi,
     sections,
     logs,
+    records,
     provide,
     run: <A, E>(use: ServiceUse<A, E>) =>
       Effect.runPromise(provide(withService(use))),
