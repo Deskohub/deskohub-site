@@ -44,159 +44,27 @@ import {
   previewQueueRetryConfigs,
   previewEnvironmentState,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { parseJson, readBounded, absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
+import { checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { readResource } from "./provider-read.mjs";
 
 const project = "deskohub-workspace-sandbox";
 const region = "europe-west1";
-const storageApi = "https://storage.googleapis.com/storage/v1";
 const tasksApi = "https://cloudtasks.googleapis.com/v2";
 const iamApi = "https://iam.googleapis.com/v1";
-const maxBodyBytes = 1024 * 1024;
-const requestTimeoutMs = 15_000;
 
 /** The state object that holds one topic's queue row. */
 export const previewQueueStateKey = (environmentId, topic) =>
-  `${previewEnvironmentState.stack}/${environmentId}/${previewQueueLogicalIds[topic]}.json`;
-
-const leaseKey = (environmentId) =>
-  `${previewEnvironmentState.stack}/${environmentId}/__lease__.json`;
+  previewStateKey(environmentId, previewQueueLogicalIds[topic]);
 
 const publicMembers = new Set(["allUsers", "allAuthenticatedUsers"]);
-const generationPattern = /^[1-9][0-9]{0,19}$/;
-const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
-const settledStatuses = new Set(["created", "updated"]);
-const migratedLease = "migrated:dynamodb";
-
-const call = async (request, accessToken, url, { method = "GET", body, reason }) => {
-  let response;
-  try {
-    response = await request(url, {
-      method,
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
-        "User-Agent": "Deskohub-Workspace-Preview-Inventory",
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      redirect: "error",
-      signal: AbortSignal.timeout(requestTimeoutMs),
-    });
-  } catch {
-    return fail(reason);
-  }
-  if (
-    !(response instanceof Response) ||
-    response.redirected ||
-    (response.status >= 300 && response.status < 400)
-  ) {
-    await response?.body?.cancel?.().catch(() => {});
-    return fail(reason);
-  }
-  try {
-    const bytes = await readBounded(response, maxBodyBytes, reason);
-    return { status: response.status, body: parseJson(bytes, reason) };
-  } catch {
-    return fail(reason);
-  }
-};
-
-/** A 200 JSON object, or `undefined` for Google's own NOT_FOUND only. */
-const readResource = async (request, accessToken, url, options) => {
-  const { status, body } = await call(request, accessToken, url, options);
-  if (status === 404) {
-    return body?.error?.code === 404 && body?.error?.status === "NOT_FOUND"
-      ? undefined
-      : fail(options.reason);
-  }
-  if (status !== 200 || !isObject(body)) return fail(options.reason);
-  return body;
-};
-
-/**
- * The generation of the one object named `key`, or `undefined` when a
- * successful listing of the bucket shows none. A missing or unreadable
- * bucket never reads as an absent object.
- */
-const listGeneration = async (request, accessToken, bucket, key) => {
-  const query = new URLSearchParams({
-    prefix: key,
-    maxResults: "10",
-    fields: "items(name,generation),nextPageToken",
-  });
-  const { status, body } = await call(
-    request,
-    accessToken,
-    `${storageApi}/b/${encodeURIComponent(bucket)}/o?${query}`,
-    { reason: "state-unreadable" }
-  );
-  if (status !== 200 || !isObject(body) || body.nextPageToken !== undefined) {
-    return fail("state-unreadable");
-  }
-  const { items = [] } = body;
-  if (!Array.isArray(items) || !items.every((item) => isObject(item) && isString(item.name))) {
-    return fail("state-unreadable");
-  }
-  const matches = items.filter((item) => item.name === key);
-  if (matches.length === 0) return undefined;
-  const generation = String(matches[0].generation ?? "");
-  if (matches.length !== 1 || !generationPattern.test(generation)) {
-    return fail("state-unreadable");
-  }
-  return generation;
-};
-
-const readObject = async (request, accessToken, bucket, key, generation) => {
-  const query = new URLSearchParams({ alt: "media", generation });
-  const { status, body } = await call(
-    request,
-    accessToken,
-    `${storageApi}/b/${encodeURIComponent(bucket)}/o/${encodeURIComponent(key)}?${query}`,
-    { reason: "state-unreadable" }
-  );
-  // The listing named this generation; losing it means the state moved.
-  if (status === 404) return fail("state-changing");
-  if (status !== 200) return fail("state-unreadable");
-  return body;
-};
-
-/** Fails while a deploy holds the stage's lease. */
-const checkLease = async ({ request, accessToken, state, now }) => {
-  const key = leaseKey(state.stage);
-  const generation = await listGeneration(request, accessToken, state.bucket, key);
-  if (generation === undefined) return;
-  const lease = await readObject(request, accessToken, state.bucket, key, generation);
-  if (!isObject(lease) || !isString(lease.token) || !Number.isFinite(lease.expiresAt)) {
-    return fail("state-malformed");
-  }
-  // A migrated stage keeps its rows elsewhere; this bucket no longer rules.
-  if (lease.token === migratedLease) return fail("state-unreadable");
-  if (lease.expiresAt > now()) return fail("state-busy");
-};
 
 /** Checks one Alchemy row is this topic's settled, unadopted queue. */
 const checkRow = (row, { logicalId, queueId, fullName }) => {
-  if (!isObject(row) || (row.kind !== undefined && row.kind !== "resource")) {
-    return fail("state-malformed");
-  }
-  if (interruptedStatuses.has(row.status)) return fail("state-interrupted");
-  if (!settledStatuses.has(row.status)) return fail("state-malformed");
-  if ("adopting" in row || "adoptionBlocked" in row) return fail("state-adopted");
-  if (
-    row.resourceType !== "GCP.CloudTasks.Queue" ||
-    row.logicalId !== logicalId ||
-    row.fqn !== logicalId ||
-    (row.namespace !== undefined && row.namespace !== null) ||
-    (row.providerMode !== undefined && row.providerMode !== "live") ||
-    (row.removalPolicy !== undefined && row.removalPolicy !== "destroy")
-  ) {
-    return fail("state-foreign");
-  }
+  checkResourceRow(row, { logicalId, resourceType: "GCP.CloudTasks.Queue" });
   const { props, attr } = row;
   if (
-    !isObject(props) ||
-    !isObject(attr) ||
     props.queueId !== queueId ||
     props.location !== region ||
     attr.name !== fullName ||

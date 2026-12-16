@@ -1,5 +1,7 @@
 import { discoverPreviewBranch } from "./discover-neon.mjs";
 import { sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
+import { accountFor, rowFor as accountRowFor } from "./account.test-utils.mjs";
+import { previewAccountStateKey } from "./account-inventory.mjs";
 import { queueName, sandbox as queueSandbox } from "./queue.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
@@ -14,7 +16,7 @@ import { digestOf, image, labelsFor, registry } from "./registry.test-utils.mjs"
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { desiredPreviewEnvironment, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { desiredPreviewEnvironment, previewAccountLogicalIds, previewEnvironmentQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import {
   describePreviewRequest,
@@ -1742,6 +1744,16 @@ describe("per-PR build ownership across sandbox reads", () => {
         env.find(item => item.name === "WORKSPACE_PREVIEW_DATABASE_ENDPOINT").value = writerFingerprint(pr);
       }
       queues.deploy(desired);
+      const accounts = new Map();
+      for (const role of Object.keys(previewAccountLogicalIds)) {
+        const index = pr * 10 + accounts.size;
+        const live = accountFor(desired, role, index);
+        const row = accountRowFor(desired, role, index);
+        const key = previewAccountStateKey(desired.environment_id, role);
+        queues.putObject(key, row);
+        accounts.set(live.name, { key, row, live });
+      }
+      const accountReads = [];
       const { options, lease } = rollout(suite, candidate);
       const metadata = {
         createTime: "2026-12-01T04:05:06.123456Z", state: "ENABLED", etag: '"synthetic-etag"',
@@ -1759,6 +1771,11 @@ describe("per-PR build ownership across sandbox reads", () => {
       const original = options.request;
       options.request = (input, init) => {
         const url = new URL(input);
+        if (url.host === "iam.googleapis.com" && init.method === "GET") {
+          const name = decodeURIComponent(url.pathname.slice("/v1/".length));
+          accountReads.push(name);
+          return Response.json(accounts.get(name)?.live ?? {});
+        }
         if (url.host === "secretmanager.googleapis.com") {
           if (url.pathname.endsWith(":getIamPolicy")) {
             policyReads.push([init?.method ?? "GET", url.href]);
@@ -1777,11 +1794,44 @@ describe("per-PR build ownership across sandbox reads", () => {
         }
         return original(input, init);
       };
-      return { desired, deployed, digest, metadata, versionReads, accessPolicy, policyReads, controller: createPreviewBuildController(options) };
+      return { desired, deployed, digest, accounts, accountReads, metadata, versionReads, accessPolicy, policyReads, controller: createPreviewBuildController(options) };
     });
     const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
     return { suite, services, queues, runs, plans };
   };
+
+  test("reuse privately pins principal IDs and state generations across concurrent previews", async () => {
+    for (const change of ["recreated", "rewritten", "reconciled"]) {
+      const { runs, plans, queues, suite } = concurrentPreviews();
+      const [own, sibling] = runs;
+      const [first, second] = await plans();
+      assert.equal(first.action, "reuse", first.reason);
+      assert.deepEqual(own.accountReads.toSorted(), [...own.accounts.keys()].sort());
+      const { live, row, key } = own.accounts.values().next().value;
+      assert.equal(JSON.stringify(first).includes(live.uniqueId), false);
+      if (change !== "rewritten") live.uniqueId = "109999999999999999999";
+      if (change === "reconciled") row.attr.uniqueId = live.uniqueId;
+      if (change === "rewritten") queues.putObject(key, row);
+      first.accountIdentities = {};
+      const [failed, prepared] = await Promise.all([
+        own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
+      ]);
+      assert.deepEqual(failed, {
+        state: "refused", reason: change === "recreated" ? "accounts-unverified" : "rollout-changed",
+      });
+      assert.equal(own.policyReads.length, change === "recreated" ? 1 : 2);
+      assert.equal(prepared.state, "prepared");
+      assert.equal(Object.hasOwn(prepared, "accountIdentities"), false);
+      for (const { live } of sibling.accounts.values()) {
+        assert.equal(JSON.stringify(prepared).includes(live.uniqueId), false);
+      }
+      own.deployed.api.policy.bindings = [];
+      own.accountReads.length = 0;
+      assert.equal((await own.controller.planRollout()).action, "provision");
+      assert.deepEqual(own.accountReads, []);
+      assert.deepEqual(suite.writes, []);
+    }
+  });
 
   test("a changed or foreign database grant invalidates only its own preview", async () => {
     for (const change of ["etag", "foreign", "missing"]) {

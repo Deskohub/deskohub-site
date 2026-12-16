@@ -66,6 +66,15 @@ const pascal = (suffix) =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join("");
 
+/** Logical IDs of the environment's service accounts, by role. */
+export const previewAccountLogicalIds = Object.freeze({
+  api: "PreviewEnvironmentAccountApi",
+  worker: "PreviewEnvironmentAccountWorker",
+  "frontend-invoker": "PreviewEnvironmentAccountFrontendInvoker",
+  "tasks-invoker": "PreviewEnvironmentAccountTasksInvoker",
+  "scheduler-invoker": "PreviewEnvironmentAccountSchedulerInvoker",
+});
+
 /**
  * The logical ID each topic's queue must have in the per-PR stack
  * (`previewEnvironmentState.stack`, stage = environment ID), e.g.

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  previewAccountLogicalIds,
   previewEnvironmentResources,
   previewEnvironmentState,
 } from "@deskohub/workspace-cloud-run/preview-environment";
@@ -11,7 +12,6 @@ import {
   declarePreviewEnvironmentAccounts,
   type PreviewAccountRole,
   previewAccountIds,
-  previewAccountLogicalIds,
 } from "./preview-environment-accounts";
 
 const repositoryId = 1015951989;
