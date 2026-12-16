@@ -27,6 +27,7 @@ import {
 } from "better-auth";
 import {
   createAuthMiddleware,
+  getOAuthState,
   getSessionFromCtx,
   isAPIError,
 } from "better-auth/api";
@@ -59,6 +60,15 @@ import {
   disabledCustomerAgentClientPaths,
   makeCustomerAgentAuthorizationPlugins,
 } from "./customer-agent-authorization-server";
+import {
+  decideGoogleUserInfo,
+  googleSignIn,
+  googleSocialProviders,
+  isGoogleSignIn,
+  screenGoogleSignInRequest,
+  withoutProviderTokens,
+} from "./google-sign-in";
+import type { GoogleSignInCredentials } from "./google-sign-in-configuration";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 import {
   appSignInLocale,
@@ -136,6 +146,11 @@ export type WorkspaceAuthConfig = {
   readonly clientAddressHeaders?: readonly string[];
   /** The allowlisted review logins, from `REVIEW_ACCOUNT_CREDENTIALS`. */
   readonly reviewAccountCredentials: readonly ReviewAccountCredential[];
+  /**
+   * The Google OAuth client, from `GOOGLE_CLIENT_ID` and
+   * `GOOGLE_CLIENT_SECRET`. Without it Google sign-in is off.
+   */
+  readonly googleSignIn?: GoogleSignInCredentials | undefined;
   readonly sendMagicLink: MagicLinkSendFunction;
   /** Provided to every hook run that reads a capability. */
   readonly services: Layer.Layer<WorkspaceAuthHookServices>;
@@ -201,6 +216,19 @@ const disabledPasswordPaths = [
   "/change-email",
   "/list-accounts",
   "/unlink-account",
+];
+
+/**
+ * Google signs in only through `/sign-in/social` and its callback. Nobody can
+ * link a provider to a signed-in login by hand, since the login email is
+ * immutable and links follow the verified address; and no provider token is
+ * kept, so the token endpoints stay unreachable too.
+ */
+const disabledSocialAccountPaths = [
+  "/link-social",
+  "/get-access-token",
+  "/refresh-token",
+  "/account-info",
 ];
 
 /** The only body fields code sign-in accepts; none reach the user insert. */
@@ -357,6 +385,50 @@ const signInLocaleFromAuthContext = (
     Option.getOrElse(decodeAuthContext(ctx), () => ({}))
   ) ?? appSignInLocale(ctx);
 
+const oauthStateCallbackSchema = Schema.Struct({ callbackURL: Schema.String });
+
+/**
+ * The locale of the callback a Google sign-in started with. The callback
+ * request carries only the OAuth code and state, so the callback URL comes
+ * from the state Better Auth stored when the sign-in began.
+ */
+const oauthCallbackLocale = (ctx: { readonly path?: string } | null) =>
+  ctx?.path === oauthCallbackPath
+    ? Effect.tryPromise(() => getOAuthState()).pipe(
+        Effect.map((state) =>
+          Option.getOrUndefined(
+            Option.flatMap(
+              Schema.decodeUnknownOption(oauthStateCallbackSchema)(state),
+              ({ callbackURL }) =>
+                Option.fromNullishOr(
+                  callbackLocaleFromAuthContext({ body: { callbackURL } })
+                )
+            )
+          )
+        ),
+        Effect.orElseSucceed(() => undefined)
+      )
+    : Effect.undefined;
+
+/**
+ * The sign-in's locale: the request's own (see `signInLocaleFromAuthContext`),
+ * else, on the OAuth callback, the locale of the callback the sign-in started
+ * with.
+ */
+const resolveSignInLocale = (
+  ctx:
+    | (NonNullable<Parameters<typeof appSignInLocale>[0]> & {
+        readonly path?: string;
+      })
+    | null
+    | undefined
+): Effect.Effect<Locale | undefined> => {
+  const requestLocale = signInLocaleFromAuthContext(ctx);
+  return requestLocale === undefined
+    ? oauthCallbackLocale(ctx ?? null)
+    : Effect.succeed(requestLocale);
+};
+
 /**
  * Captures the sign-in locale as the preference of an account that
  * has none, such as one created before preferences existed. The update never
@@ -399,11 +471,15 @@ class DeletingAccountIdInvalidError extends Data.TaggedError(
 const decodeAccountId = (userId: string) =>
   Option.getOrUndefined(Schema.decodeOption(customerAccountIdSchema)(userId));
 
+/** The path of Better Auth's OAuth callback, which Google sign-in returns to. */
+const oauthCallbackPath = "/callback/:id";
+
 const verifiedSignInPaths = new Set([
   "/magic-link/verify",
   "/sign-in/email-otp",
   "/passkey/verify-authentication",
   "/sign-in/email",
+  oauthCallbackPath,
 ]);
 
 function recordEntryPackGiftSignIn(
@@ -751,6 +827,18 @@ const screenPasswordSignIn = (guard: AuthRequestGuard) =>
     Effect.withSpan("WorkspaceAuth.screenPasswordSignIn")
   );
 
+/**
+ * A Google sign-in returns to this deployment's own origin and carries only
+ * the fields the account rules cover; BotID then screens it like every other
+ * sign-in, before Better Auth stores the OAuth state.
+ */
+const screenSocialSignIn = (guard: AuthRequestGuard) =>
+  screenGoogleSignInRequest({
+    enabled: guard.config.googleSignIn !== undefined,
+    body: guard.request.body,
+    origin: new URL(guard.request.context.baseURL).origin,
+  }).pipe(Effect.andThen(verifySignInHuman(guard)));
+
 const guardSignInPath = (guard: AuthRequestGuard) =>
   Match.value(guard.request.path).pipe(
     Match.when("/sign-in/magic-link", () => guardSignInEmail(guard)),
@@ -761,6 +849,7 @@ const guardSignInPath = (guard: AuthRequestGuard) =>
     ),
     Match.when("/sign-in/email-otp", () => screenSignInCode(guard)),
     Match.when("/sign-in/email", () => screenPasswordSignIn(guard)),
+    Match.when("/sign-in/social", () => screenSocialSignIn(guard)),
     Match.orElse(() => Effect.void)
   );
 
@@ -939,16 +1028,15 @@ const captureSessionLocale = ({
   readonly session: { readonly userId: string };
   readonly ctx: AuthEndpointContext;
 }) =>
-  Option.all({
-    accountId: Option.fromNullishOr(decodeAccountId(session.userId)),
-    locale: Option.fromNullishOr(signInLocaleFromAuthContext(ctx)),
-  }).pipe(
-    Option.match({
-      onNone: () => Effect.void,
-      onSome: ({ accountId, locale }) =>
-        captureLocalePreference(accountId, locale),
-    })
-  );
+  Option.match(Option.fromNullishOr(decodeAccountId(session.userId)), {
+    onNone: () => Effect.void,
+    onSome: (accountId) =>
+      Effect.flatMap(resolveSignInLocale(ctx), (locale) =>
+        locale === undefined
+          ? Effect.void
+          : captureLocalePreference(accountId, locale)
+      ),
+  });
 
 /**
  * Prepares a session before Better Auth stores it: a code sign-in takes its
@@ -992,16 +1080,23 @@ const mirrorSessionAnalyticsConsent = ({
   const accountId = decodeAccountId(session.userId);
   const cookieHeader = ctx?.headers?.get("cookie");
   if (!accountId || !cookieHeader) return Effect.void;
-  return config
-    .mirrorAnalyticsConsent({
-      accountId,
-      cookieHeader,
-      locale:
-        callbackLocaleFromAuthContext(
-          Option.getOrElse(decodeAuthContext(ctx), () => ({}))
-        ) ?? defaultLocale,
-    })
-    .pipe(Effect.asVoid);
+  const requestLocale = callbackLocaleFromAuthContext(
+    Option.getOrElse(decodeAuthContext(ctx), () => ({}))
+  );
+  return (
+    requestLocale === undefined
+      ? oauthCallbackLocale(ctx)
+      : Effect.succeed(requestLocale)
+  ).pipe(
+    Effect.flatMap((locale) =>
+      config.mirrorAnalyticsConsent({
+        accountId,
+        cookieHeader,
+        locale: locale ?? defaultLocale,
+      })
+    ),
+    Effect.asVoid
+  );
 };
 
 type SignInEmailCompletion = {
@@ -1154,6 +1249,26 @@ const requireReauthenticationUserVerification = (ctx: PasskeyOptionsRequest) =>
     })
   );
 
+/** The Google sign-in rules, when this deployment signs in with Google. */
+const googleUserValidation = (
+  config: WorkspaceAuthConfig
+): Pick<NonNullable<BetterAuthOptions["user"]>, "validateUserInfo"> =>
+  config.googleSignIn === undefined
+    ? {}
+    : {
+        validateUserInfo: (input) =>
+          isGoogleSignIn(input.source)
+            ? config.runEffect("account.google-sign-in.validate", {
+                boundary: "route",
+              })(
+                decideGoogleUserInfo({
+                  input,
+                  reviewAccountCredentials: config.reviewAccountCredentials,
+                }).pipe(Effect.provide(config.services))
+              )
+            : undefined,
+      };
+
 /**
  * Builds the Workspace Better Auth instance on top of the shared
  * connectionless options. The database adapter, secrets, dynamic host
@@ -1201,6 +1316,19 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
         : []),
     ],
     database: config.database,
+    socialProviders: googleSocialProviders(config.googleSignIn),
+    account: {
+      // A Google login links to an existing login only by its verified
+      // address, under the `validateUserInfo` rules, and never changes its
+      // email, name, or picture. Sign-ins never refresh stored tokens.
+      accountLinking: {
+        enabled: true,
+        allowDifferentEmails: false,
+        updateUserInfoOnLink: false,
+      },
+      updateAccountOnSignIn: false,
+      storeAccountCookie: false,
+    },
     logger: { disabled: true },
     onAPIError: {
       onError: (error) => {
@@ -1221,6 +1349,7 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
     disabledPaths: [
       "/update-user",
       ...disabledPasswordPaths,
+      ...disabledSocialAccountPaths,
       ...disabledSignInCodePaths,
       ...disabledCustomerAgentClientPaths,
     ],
@@ -1302,6 +1431,7 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
         resource: config.customerMcpResource,
         clientMetadataTransport: config.clientMetadataTransport,
       }),
+      googleSignIn({ enabled: config.googleSignIn !== undefined }),
       nativeSignIn({
         appLinkOrigin: config.nativeAppLinkOrigin,
         runEffect: runEffect,
@@ -1341,6 +1471,20 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
             ),
         },
       },
+      // Workspace keeps no provider token: an OAuth account row holds only
+      // the provider account's subject.
+      account: {
+        create: {
+          before: async (account) => ({
+            data: withoutProviderTokens(account, "create"),
+          }),
+        },
+        update: {
+          before: async (account) => ({
+            data: withoutProviderTokens(account, "update"),
+          }),
+        },
+      },
       verification: {
         create: {
           before: (verification, ctx) =>
@@ -1378,7 +1522,7 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
                 const locale =
                   Predicate.isString(user.locale) && isLocale(user.locale)
                     ? user.locale
-                    : (signInLocaleFromAuthContext(ctx) ?? defaultLocale);
+                    : ((yield* resolveSignInLocale(ctx)) ?? defaultLocale);
                 return { data: { ...user, id: accountId, locale } };
               }).pipe(Effect.provide(config.services))
             ),
@@ -1387,6 +1531,11 @@ export const makeWorkspaceAuth = (config: WorkspaceAuthConfig) => {
     },
     user: {
       ...authOptions.user,
+      // Configured only with Google sign-in: Better Auth then validates
+      // every new login, and refuses one created outside an endpoint
+      // context. Only Google identities are decided; every other method
+      // passes without building the hook capabilities.
+      ...googleUserValidation(config),
       deleteUser: {
         ...authOptions.user?.deleteUser,
         enabled: true,

@@ -1,9 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Option } from "effect";
-import { capturedAuthCallback, prepareAuthLocation } from "./auth-location.web";
+import {
+  capturedAuthCallback,
+  capturedGoogleSignInReturn,
+  capturedNativeSignInStart,
+  prepareAuthLocation,
+} from "./auth-location.web";
+import { saveGoogleSignInAttempt } from "./google/google-sign-in-attempt";
 import { nativeSignInUrl } from "./native-handoff-request";
-import { loadNativeHandoffRequest } from "./web-native-request-store";
+import {
+  clearNativeHandoffRequest,
+  loadNativeHandoffRequest,
+  saveNativeHandoffRequest,
+} from "./web-native-request-store";
 
 const origin = "https://workspace.deskohub.cz";
 const request = {
@@ -48,6 +58,7 @@ const openPage = (href: string) => {
 };
 
 afterEach(() => {
+  clearNativeHandoffRequest();
   for (const name of ["location", "history", "localStorage"]) {
     Reflect.deleteProperty(globalThis, name);
   }
@@ -108,5 +119,51 @@ describe("prepareAuthLocation", () => {
     const address = openPage(`${origin}/app/account?tab=passkeys`);
     prepareAuthLocation();
     expect(address()).toBe(`${origin}/app/account?tab=passkeys`);
+  });
+
+  test("keeps the app's request to start Google, and strips it", () => {
+    const address = openPage(nativeSignInUrl(origin, request, "google"));
+    prepareAuthLocation();
+    expect(address()).toBe(`${origin}/app/sign-in`);
+    expect(capturedNativeSignInStart()).toEqual(Option.some("google"));
+    expect(loadNativeHandoffRequest(Date.now())).toEqual(Option.some(request));
+  });
+
+  test("a reauthentication keeps to email whatever it asks to start", () => {
+    openPage(
+      nativeSignInUrl(origin, { ...request, reauthenticate: true }, "google")
+    );
+    prepareAuthLocation();
+    expect(capturedNativeSignInStart()).toEqual(Option.none());
+  });
+
+  test("an invalid native request starts nothing", () => {
+    openPage(`${origin}/app/sign-in?native=1&start=google`);
+    prepareAuthLocation();
+    expect(capturedNativeSignInStart()).toEqual(Option.none());
+  });
+
+  test("takes Google's way back from this browser's attempt and strips it", () => {
+    const address = openPage(
+      `${origin}/app/sign-in?google=return&error=access_denied&error_description=No`
+    );
+    saveNativeHandoffRequest(request, Date.now());
+    saveGoogleSignInAttempt({
+      returnPath: "/passes",
+      nativeState: request.state,
+      startedAt: Date.now(),
+    });
+    prepareAuthLocation();
+    expect(address()).toBe(`${origin}/app/sign-in`);
+    expect(capturedGoogleSignInReturn()).toEqual(
+      Option.some({ kind: "cancelled", returnPath: "/passes" })
+    );
+  });
+
+  test("ignores a Google return this browser didn't start, and strips it", () => {
+    const address = openPage(`${origin}/app/sign-in?google=return`);
+    prepareAuthLocation();
+    expect(address()).toBe(`${origin}/app/sign-in`);
+    expect(capturedGoogleSignInReturn()).toEqual(Option.none());
   });
 });

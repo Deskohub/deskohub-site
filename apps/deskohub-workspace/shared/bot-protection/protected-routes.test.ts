@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { botScreenedSignInPaths } from "@deskohub/workspace-backend/features/account/auth/bot-screened-sign-in";
 import { botIdProtectedRoutes } from "./protected-routes";
 
 const bookingFormPages = join(
@@ -25,5 +26,16 @@ describe("botIdProtectedRoutes", () => {
 
     expect(bookingFormPaths.length).toBeGreaterThan(0);
     expect(protectedPaths).toEqual(expect.arrayContaining(bookingFormPaths));
+  });
+
+  it("sends the challenge with every sign-in the auth guard screens", () => {
+    expect(botIdProtectedRoutes).toEqual(
+      expect.arrayContaining(
+        botScreenedSignInPaths.map((path) => ({
+          path: `/api/auth${path}`,
+          method: "POST",
+        }))
+      )
+    );
   });
 });

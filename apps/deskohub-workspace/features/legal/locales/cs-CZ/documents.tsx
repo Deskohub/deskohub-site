@@ -345,7 +345,7 @@ const operatingRulesSections = (
 
 const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
   "privacy-policy": {
-    updatedAt: "7. prosince 2026",
+    updatedAt: "16. prosince 2026",
     sections: [
       {
         heading: "1. Správce",
@@ -410,6 +410,12 @@ const membershipLegalDocuments = (includesUnlimitedAutoRenewal: boolean) => ({
             Pokud si vytvoříte zákaznický účet, zpracováváme vaši ověřenou
             e-mailovou adresu, údaje profilu a přihlašovací údaje potřebné k
             zabezpečení účtu. Heslo po vás nikdy nechceme.
+          </>,
+          <>
+            Pokud zvolíte přihlášení přes Google, Google se dozví, že se
+            přihlašujete do Deskohub Workspace. K ověření vaší totožnosti
+            používáme e-mailovou adresu a identifikátor účtu, které nám Google
+            předá.
           </>,
           <>
             Pokud ke svému zákaznickému účtu připojíte AI asistenta, například

@@ -9,8 +9,7 @@ import {
 import { CustomerAccountId } from "./customer-session";
 
 /**
- * The Better Auth (1.7.2) endpoints a signed-in customer's client calls
- * directly, as Better Auth serves them under `/api/auth`. Client-only: the
+ * The Better Auth (1.7.2) endpoints a customer's client calls directly, as Better Auth serves them under `/api/auth`. Client-only: the
  * Workspace never serves this API through `HttpApiBuilder`, and the
  * Workspace checks these paths against Better Auth's own endpoints.
  *
@@ -145,6 +144,15 @@ export const CustomerAuthEndpoints = HttpApiGroup.make("auth")
     }).annotate(
       OpenApi.Description,
       "Returns the signed-in customer's session and user, or null when the request carries no valid session."
+    )
+  )
+  .add(
+    HttpApiEndpoint.get("googleSignInStatus", "/google/status", {
+      success: Schema.Struct({ enabled: Schema.Boolean }),
+      error: customerAuthRejections,
+    }).annotate(
+      OpenApi.Description,
+      "Whether this deployment signs customers in with Google. Needs no session."
     )
   )
   .add(

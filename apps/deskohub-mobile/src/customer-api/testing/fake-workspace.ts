@@ -168,6 +168,8 @@ export const sampleRequestOutcomes = (
 export class FakeWorkspace {
   data: FakeWorkspaceData;
   signedIn = true;
+  /** Whether the Workspace offers Google sign-in; off, as an unconfigured one. */
+  googleSignInEnabled = false;
   /**
    * How first-time completion answers a submitted referral code: the outcome
    * it reports (and stores on the linked account), or `"unavailable"`, which
@@ -1159,6 +1161,9 @@ const serverLayer = (workspace: FakeWorkspace) => {
               }
             : null
         )
+      )
+      .handle("googleSignInStatus", () =>
+        Effect.sync(() => ({ enabled: workspace.googleSignInEnabled }))
       )
       .handle("signOut", () =>
         Effect.sync(() => {

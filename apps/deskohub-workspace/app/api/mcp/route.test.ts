@@ -713,6 +713,23 @@ describe("cowork passes through agent transports", () => {
     passToolSessionAccountId = undefined;
   });
 
+  test("sign-in opens the localized website without reading a session", async () => {
+    const response = await postRpc(
+      "tools/call",
+      {
+        name: "open_account_action",
+        arguments: { operation: "session.signIn", locale: "cs-CZ" },
+      },
+      {}
+    );
+    const result = (await readJsonRpc(response)).result.structuredContent;
+    expect(result.status).toBe("customer_action_required");
+    const destination = new URL(result.customer_url);
+    expect(destination.pathname).toBe("/cs-CZ/auth/sign-in");
+    expect(destination.searchParams.get("returnTo")).toBe("/account/profile");
+    expect(browserSessionReads).toBe(0);
+  });
+
   test("navigation hands off in the requested language without looking up an account", async () => {
     const response = await postRpc(
       "tools/call",

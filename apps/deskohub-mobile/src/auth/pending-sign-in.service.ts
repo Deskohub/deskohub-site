@@ -2,7 +2,7 @@ import { Context, Data, Effect, Layer, Option, Schema } from "effect";
 import type * as SecureStore from "expo-secure-store";
 
 /**
- * A native email sign-in the app started and hasn't finished: the PKCE
+ * A native sign-in the app started and hasn't finished: the PKCE
  * verifier only the app knows, the state the handoff must echo, and the
  * return URI the code was minted for. It lives in SecureStore so a callback
  * that cold-starts the app after the OS killed it can still finish.
@@ -14,6 +14,11 @@ export interface PendingSignIn {
   readonly startedAt: number;
   /** Set for a reauthentication: the account the new session must match. */
   readonly expectedUserId?: string;
+  /**
+   * Set when the page started Google at once: Google's way back may reach
+   * the app instead of the page (`resumeGoogleSignIn`).
+   */
+  readonly start?: "google";
 }
 
 /** SecureStore couldn't read or write the pending sign-in. */
@@ -57,6 +62,7 @@ const pendingSignInSchema = Schema.fromJsonString(
     returnUri: Schema.String,
     startedAt: Schema.Finite,
     expectedUserId: Schema.optional(Schema.String),
+    start: Schema.optional(Schema.Literal("google")),
   })
 );
 const decodePendingSignIn = Schema.decodeUnknownOption(pendingSignInSchema);

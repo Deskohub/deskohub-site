@@ -19,7 +19,8 @@ const authConfig = (
   stage: string,
   origin: string,
   nodeEnv = "development",
-  vercelEnv = stage
+  vercelEnv = stage,
+  extra: Readonly<Record<string, string>> = {}
 ) =>
   ConfigProvider.fromEnvRecord({
     DATABASE_URL: requireTestDatabase(database).pool.options.connectionString,
@@ -28,6 +29,7 @@ const authConfig = (
     WORKSPACE_PUBLIC_ORIGIN: origin,
     VERCEL_ENV: vercelEnv,
     NODE_ENV: nodeEnv,
+    ...extra,
   });
 
 const session = (
@@ -165,6 +167,60 @@ test.skipIf(!database)(
       expect(signedIn).toBe(true);
     } finally {
       capture.mockRestore();
+    }
+  }
+);
+
+/** The development gateway's Google sign-in status under the given settings. */
+const googleSignInStatus = (google: Readonly<Record<string, string>>) =>
+  Effect.gen(function* () {
+    const gateway = yield* ContainerAuthGateway;
+    if (!gateway) return undefined;
+    const response = yield* Effect.promise(() =>
+      gateway.handler(
+        new Request(`${localOrigin}/api/auth/google/status`, {
+          headers: { host: new URL(localOrigin).host },
+        })
+      )
+    );
+    return Schema.decodeUnknownSync(Schema.Struct({ enabled: Schema.Boolean }))(
+      yield* Effect.promise(() => response.json())
+    ).enabled;
+  }).pipe(
+    Effect.provide(WorkspaceBackendLive),
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      authConfig(
+        "development",
+        localOrigin,
+        "development",
+        "development",
+        google
+      )
+    ),
+    Effect.runPromiseExit
+  );
+
+test.skipIf(!database)(
+  "signs in with Google only when both OAuth client settings are present",
+  async () => {
+    const clientId = "synthetic-client.apps.googleusercontent.com";
+    const clientSecret = `synthetic-${crypto.randomUUID()}`;
+
+    expect(await googleSignInStatus({})).toEqual(Exit.succeed(false));
+    expect(
+      await googleSignInStatus({
+        GOOGLE_CLIENT_ID: clientId,
+        GOOGLE_CLIENT_SECRET: clientSecret,
+      })
+    ).toEqual(Exit.succeed(true));
+    for (const partial of [
+      { GOOGLE_CLIENT_ID: clientId },
+      { GOOGLE_CLIENT_SECRET: clientSecret },
+    ]) {
+      const result = await googleSignInStatus(partial);
+      expect(Exit.isFailure(result)).toBe(true);
+      expect(String(result)).not.toContain(clientSecret);
     }
   }
 );

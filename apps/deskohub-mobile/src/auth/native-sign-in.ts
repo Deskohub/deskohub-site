@@ -13,6 +13,7 @@ import {
 import { AuthCallbackCompletions } from "./auth-callback-completions.service";
 import { AuthCrypto } from "./auth-crypto.service";
 import { AuthSessionBrowser } from "./auth-session-browser.service";
+import { googleCallbackUrl } from "./google/google-sign-in";
 import {
   type AuthUser,
   NativeAuth,
@@ -22,6 +23,7 @@ import {
 import {
   handoffAnalyticsAnswer,
   type NativeHandoffRequest,
+  type NativeSignInStart,
   nativeHandoffRequestTtlMs,
   nativeSignInUrl,
   type ReauthenticationPurpose,
@@ -107,7 +109,10 @@ export interface Reauthenticating {
 
 /** Starts an attempt: fresh PKCE values, persisted before the page opens. */
 export const startPendingSignIn = Effect.fn("NativeSignIn.startPendingSignIn")(
-  function* (reauthenticating: Option.Option<Reauthenticating>) {
+  function* (
+    reauthenticating: Option.Option<Reauthenticating>,
+    start?: NativeSignInStart
+  ) {
     const crypto = yield* AuthCrypto;
     const pendingSignIns = yield* PendingSignIns;
     const verifier = pkceVerifierFromBytes(
@@ -128,6 +133,7 @@ export const startPendingSignIn = Effect.fn("NativeSignIn.startPendingSignIn")(
         onNone: () => ({}),
         onSome: ({ user }) => ({ expectedUserId: user.id }),
       }),
+      ...(start === undefined ? {} : { start }),
     };
     yield* pendingSignIns.save(pending);
     // The page takes the app's analytics answer instead of asking again.
@@ -367,37 +373,108 @@ const recordCompletion = (method: SignInMethod | undefined) => () =>
   });
 
 /**
- * Runs the email sign-in in the in-app auth session and returns the signed-in
- * user. A reauthentication passes the current user: the page then signs in
- * again as that account instead of continuing its browser session, and only
- * that account is accepted back.
+ * Runs a sign-in on the web page in the in-app auth session and returns the
+ * signed-in user. Google starts at once on the page; email asks for the
+ * address there. A reauthentication passes the current user: the page then
+ * signs in again as that account, by email, instead of continuing its
+ * browser session, and only that account is accepted back.
  */
-export const signInWithEmail = Effect.fn("NativeSignIn.signInWithEmail")(
-  function* (reauthenticating: Option.Option<Reauthenticating>) {
-    const auth = yield* NativeAuth;
+const signInInBrowser = Effect.fn("NativeSignIn.signInInBrowser")(function* (
+  reauthenticating: Option.Option<Reauthenticating>,
+  start: NativeSignInStart | undefined
+) {
+  const auth = yield* NativeAuth;
+  const request = yield* startPendingSignIn(reauthenticating, start);
+  // The sign-in runs on the web page, so the app records the start as the
+  // page would: Google, or an email sign-in by link.
+  yield* Effect.sync(() => trackSignInStarted(start ?? "link"));
+  return yield* awaitBrowserSignIn(
+    nativeSignInUrl(auth.origin, request, start),
+    request.state
+  );
+});
+
+/**
+ * Opens `url` in the in-app auth session and waits for the attempt with
+ * `state` to come back through the callback.
+ */
+const awaitBrowserSignIn = Effect.fn("NativeSignIn.awaitBrowserSignIn")(
+  function* (url: string, state: string) {
     const browser = yield* AuthSessionBrowser;
     const completions = yield* AuthCallbackCompletions;
-    const request = yield* startPendingSignIn(reauthenticating);
-    // The email and its code or link are handled by the web page, so the
-    // app records the start as the page would: an email sign-in, by link.
-    yield* Effect.sync(() => trackSignInStarted("link"));
     const result = yield* browser
-      .open(nativeSignInUrl(auth.origin, request), nativeReturnUri)
+      .open(url, nativeReturnUri)
       .pipe(Effect.mapError(unavailable));
     return yield* Match.value(result).pipe(
       Match.tagsExhaustive({
-        Returned: ({ url }) => completeAuthCallback(parseAuthCallbackUrl(url)),
+        Returned: ({ url: returned }) =>
+          completeAuthCallback(parseAuthCallbackUrl(returned)),
         // Only the callback's arrival is bounded; once it is being
         // finished, its outcome is awaited however long the server takes.
         Closed: () =>
-          completions.claimed(attemptKey(request.state)).pipe(
+          completions.claimed(attemptKey(state)).pipe(
             Effect.timeoutOrElse({
               duration: closedSessionGrace,
               orElse: () => Effect.fail(new SignInCancelled()),
             }),
-            Effect.andThen(completions.outcome(attemptKey(request.state)))
+            Effect.andThen(completions.outcome(attemptKey(state)))
           ),
       })
+    );
+  }
+);
+
+/**
+ * Runs the email sign-in in the in-app auth session and returns the signed-in
+ * user. A reauthentication passes the current user (see `signInInBrowser`).
+ */
+export const signInWithEmail = (
+  reauthenticating: Option.Option<Reauthenticating>
+) => signInInBrowser(reauthenticating, undefined);
+
+/**
+ * Runs a Google sign-in in the in-app auth session and returns the
+ * signed-in user. The page leaves for Google at once and hands the session
+ * back like an email sign-in. Closing the tab, at Google or on the page, is
+ * a cancelled sign-in.
+ */
+export const signInWithGoogle = () => signInInBrowser(Option.none(), "google");
+
+/**
+ * Finishes a Google sign-in whose way back reached the app instead of the
+ * page. The app claims every `/app/` link, and Chrome hands a redirect that
+ * follows the customer's tap at Google to the app, so the page that would
+ * hand the session over may never load. The browser already holds the
+ * Google session, so the app opens that page again; it checks its own
+ * record of the attempt and hands off as usual. Only the unexpired Google
+ * attempt the app has pending is resumed.
+ */
+export const resumeGoogleSignIn = Effect.fn("NativeSignIn.resumeGoogleSignIn")(
+  function* () {
+    const auth = yield* NativeAuth;
+    const now = yield* Clock.currentTimeMillis;
+    const pending = yield* loadPendingSignIn.pipe(
+      Effect.map(
+        Option.filter(
+          (found) =>
+            found.start === "google" &&
+            found.expectedUserId === undefined &&
+            !isExpired(found, now)
+        )
+      ),
+      Effect.flatMap(
+        Option.match({
+          onNone: () =>
+            Effect.fail(
+              new SignInLinkRefused({ reason: "no-pending-sign-in" })
+            ),
+          onSome: Effect.succeed,
+        })
+      )
+    );
+    return yield* awaitBrowserSignIn(
+      `${auth.origin}${googleCallbackUrl}`,
+      pending.state
     );
   }
 );

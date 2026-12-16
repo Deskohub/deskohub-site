@@ -175,8 +175,52 @@ mock.module("@/features/account/auth.client", () => ({
 
 const codeRequestStorageKey = "deskohub:account-sign-in-code";
 const navigations: string[] = [];
+const googleNavigations: string[] = [];
 const originalReplace = window.location.replace;
+const originalAssign = window.location.assign;
 const originalHref = window.location.href;
+const originalFetch = globalThis.fetch;
+
+const validGoogleAuthUrl =
+  "https://accounts.google.com/o/oauth2/v2/auth?client_id=synthetic&state=google-state";
+
+type FetchHandler = (
+  input: string | URL | Request,
+  init?: RequestInit
+) => Promise<Response>;
+
+type JsonBody = Readonly<Record<string, string | boolean>>;
+
+const jsonResponse = (body: JsonBody, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+
+let googleStatusEnabled = false;
+let googleStatusResponse: (() => Promise<Response>) | undefined;
+let googleSignInResponse:
+  | ((signal?: AbortSignal | null) => Promise<Response>)
+  | undefined;
+const googleSignInBodies: unknown[] = [];
+const googleStatusRequests: AbortSignal[] = [];
+
+const defaultFetchHandler: FetchHandler = async (input, init) => {
+  const url = String(input);
+  if (url === "/api/auth/google/status") {
+    if (init?.signal) googleStatusRequests.push(init.signal);
+    if (googleStatusResponse) return googleStatusResponse();
+    return jsonResponse({ enabled: googleStatusEnabled });
+  }
+  if (url === "/api/auth/sign-in/social") {
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    googleSignInBodies.push(body);
+    if (googleSignInResponse) return googleSignInResponse(init?.signal);
+    return jsonResponse({ url: validGoogleAuthUrl, redirect: false });
+  }
+  return new Response(null, { status: 404 });
+};
+const mockedFetch = mock(defaultFetchHandler);
 
 const sentWithCode = (): Promise<AuthResponse> =>
   Promise.resolve({ data: { status: true, signInCode: true }, error: null });
@@ -242,8 +286,24 @@ const supportPasskeyAutofill = () => {
 describe("account components", () => {
   beforeEach(() => {
     navigations.length = 0;
+    googleNavigations.length = 0;
+    googleSignInBodies.length = 0;
+    googleStatusRequests.length = 0;
+    googleStatusEnabled = false;
+    googleStatusResponse = undefined;
+    googleSignInResponse = undefined;
+    mockedFetch.mockClear();
+    mockedFetch.mockImplementation(defaultFetchHandler);
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      writable: true,
+      value: mockedFetch,
+    });
     window.location.replace = (href) => {
       navigations.push(String(href));
+    };
+    window.location.assign = (href) => {
+      googleNavigations.push(String(href));
     };
   });
 
@@ -265,6 +325,12 @@ describe("account components", () => {
     rememberEmailSignInRequest(null);
     sessionStorage.clear();
     window.location.replace = originalReplace;
+    window.location.assign = originalAssign;
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      writable: true,
+      value: originalFetch,
+    });
     signInMagicLink.mockClear();
     signInMagicLink.mockImplementation(() => Promise.resolve({ error: null }));
     signInEmailOtp.mockClear();
@@ -1785,5 +1851,545 @@ describe("account components", () => {
     });
     expect(passkeyRequestNames()).toEqual(["options", "modal"]);
     expect(navigations).toEqual([]);
+  });
+
+  test("sign-in card hides Google sign-in and the divider when Google is unavailable", async () => {
+    const { SignInCard } = await import("./sign-in-card");
+    const { buttonVariants } = await import("@/shared/components/ui/button");
+    expect(
+      buttonVariants({ variant: "secondary", fullWidth: true })
+    ).toBeTruthy();
+
+    googleStatusEnabled = false;
+    const disabledView = await renderSettled(<SignInCard locale={locale} />);
+    expect(
+      disabledView.queryByRole("button", {
+        name: m.accountSignInGoogle({}, { locale }),
+      })
+    ).toBeNull();
+    expect(
+      disabledView.queryByText(m.accountAuthMethodDivider({}, { locale }))
+    ).toBeNull();
+    disabledView.unmount();
+
+    googleStatusResponse = () => Promise.resolve(jsonResponse({}, 503));
+    const failingView = await renderSettled(<SignInCard locale={locale} />);
+    expect(
+      failingView.queryByRole("button", {
+        name: m.accountSignInGoogle({}, { locale }),
+      })
+    ).toBeNull();
+    expect(
+      failingView.queryByText(m.accountSignInGoogleFailed({}, { locale }))
+    ).toBeNull();
+    failingView.unmount();
+
+    googleStatusResponse = () => Promise.reject(new Error("offline"));
+    const offlineView = await renderSettled(<SignInCard locale={locale} />);
+    expect(
+      offlineView.queryByRole("button", {
+        name: m.accountSignInGoogle({}, { locale }),
+      })
+    ).toBeNull();
+    expect(renderToStaticMarkup(<SignInCard locale={locale} />)).not.toContain(
+      "account-sign-in-google"
+    );
+  });
+
+  test("sign-in card renders Continue with Google as a standard secondary button after passkey with the Google G mark", async () => {
+    googleStatusEnabled = true;
+    const { SignInCard } = await import("./sign-in-card");
+    const { buttonVariants } = await import("@/shared/components/ui/button");
+
+    const view = await renderSettled(
+      <SignInCard locale={locale} passkeysEnabled />
+    );
+
+    const passkeyButton = view.getByRole("button", {
+      name: m.accountSignInPasskey({}, { locale }),
+    });
+    const googleButton = view.getByRole("button", {
+      name: m.accountSignInGoogle({}, { locale }),
+    });
+    expect(
+      passkeyButton.compareDocumentPosition(googleButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(googleButton.className).toBe(
+      buttonVariants({ variant: "secondary", fullWidth: true })
+    );
+    const mark = googleButton.querySelector("img");
+    expect(mark?.getAttribute("src")).toBe("/auth/google-g.png");
+    expect(mark?.getAttribute("alt")).toBe("");
+    expect(mark?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  test("sign-in card shows the divider and Google button even when passkeys are off", async () => {
+    googleStatusEnabled = true;
+    const { SignInCard } = await import("./sign-in-card");
+
+    const view = await renderSettled(<SignInCard locale="cs-CZ" />);
+
+    expect(
+      view.getByText(m.accountAuthMethodDivider({}, { locale: "cs-CZ" }))
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", {
+        name: m.accountSignInPasskey({}, { locale: "cs-CZ" }),
+      })
+    ).toBeNull();
+    expect(
+      view.getByRole("button", {
+        name: m.accountSignInGoogle({}, { locale: "cs-CZ" }),
+      })
+    ).toBeTruthy();
+  });
+
+  test.each([
+    [
+      "default account in en-US",
+      "en-US",
+      undefined,
+      undefined,
+      "/en-US/account",
+      "/en-US/auth/sign-in?googleAuth=1",
+    ],
+    [
+      "default account in cs-CZ",
+      "cs-CZ",
+      undefined,
+      undefined,
+      "/cs-CZ/account",
+      "/cs-CZ/auth/sign-in?googleAuth=1",
+    ],
+    [
+      "reservation modal return",
+      "en-US",
+      undefined,
+      "/en-US/reservation/cowork?date=2026-10-20",
+      "/en-US/reservation/cowork?date=2026-10-20",
+      "/en-US/auth/sign-in?returnTo=%2Fen-US%2Freservation%2Fcowork%3Fdate%3D2026-10-20&googleAuth=1",
+    ],
+    [
+      "reservation status redirect",
+      "en-US",
+      "reservation",
+      "/en-US/reservation/status/order-1",
+      "/en-US/reservation/status/order-1",
+      "/en-US/auth/sign-in?returnTo=%2Fen-US%2Freservation%2Fstatus%2Forder-1&for=reservation&googleAuth=1",
+    ],
+    [
+      "MCP connect redirect",
+      "en-US",
+      "assistant",
+      "/en-US/auth/connect?client_id=mcp&signed_in=1",
+      "/en-US/auth/connect?client_id=mcp&signed_in=1",
+      "/en-US/auth/sign-in?returnTo=%2Fen-US%2Fauth%2Fconnect%3Fclient_id%3Dmcp%26signed_in%3D1&for=assistant&googleAuth=1",
+    ],
+    [
+      "MCP consent redirect",
+      "cs-CZ",
+      "assistant",
+      "/cs-CZ/auth/consent?client_id=mcp&sig=abc&exp=9999999999&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcallback",
+      "/cs-CZ/auth/consent?client_id=mcp&sig=abc&exp=9999999999&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcallback",
+      "/cs-CZ/auth/sign-in?returnTo=%2Fcs-CZ%2Fauth%2Fconsent%3Fclient_id%3Dmcp%26sig%3Dabc%26exp%3D9999999999%26redirect_uri%3Dhttps%253A%252F%252Fclaude.ai%252Fcallback&for=assistant&googleAuth=1",
+    ],
+    [
+      "CLI authentication redirect",
+      "en-US",
+      undefined,
+      "/en-US/admin/cli/authenticate?code=ABCD-1234",
+      "/en-US/admin/cli/authenticate?code=ABCD-1234",
+      "/en-US/auth/sign-in?returnTo=%2Fen-US%2Fadmin%2Fcli%2Fauthenticate%3Fcode%3DABCD-1234&googleAuth=1",
+    ],
+  ] as const)(
+    "sign-in card starts Google sign-in for %s with same-origin callbacks",
+    async (_label, entryLocale, purpose, returnTo, expectedCallback, expectedErrorCallback) => {
+      googleStatusEnabled = true;
+      const { SignInCard } = await import("./sign-in-card");
+
+      const view = await renderSettled(
+        <SignInCard
+          locale={entryLocale}
+          purpose={purpose}
+          returnTo={returnTo}
+        />
+      );
+      await act(async () => {
+        fireEvent.click(
+          view.getByRole("button", {
+            name: m.accountSignInGoogle({}, { locale: entryLocale }),
+          })
+        );
+      });
+
+      expect(googleSignInBodies).toEqual([
+        {
+          provider: "google",
+          callbackURL: expectedCallback,
+          errorCallbackURL: expectedErrorCallback,
+          disableRedirect: true,
+        },
+      ]);
+      expect(googleNavigations).toEqual([validGoogleAuthUrl]);
+    }
+  );
+
+  test("sign-in card keeps gift Google sign-in disabled while resolving and never leaks the gift email", async () => {
+    googleStatusEnabled = true;
+    const { SignInCard } = await import("./sign-in-card");
+    const secret = `synthetic.${"b".repeat(43)}`;
+    const giftReturnTo = "/en-US/account/passes?pass=synthetic-gift-order";
+    const pendingGift = Promise.withResolvers<{
+      readonly data: {
+        readonly email: string;
+        readonly returnTo: string;
+        readonly alreadySignedIn: boolean;
+      };
+    }>();
+    const resolveGiftSignIn = mock(() => pendingGift.promise);
+
+    window.happyDOM.setURL(
+      `https://deskohub.test/en-US/auth/sign-in?gift-sign-in=1#gift=${secret}`
+    );
+    prepareEntryPackGiftSignInDocument();
+
+    const view = await renderSettled(
+      <SignInCard locale={locale} resolveGiftSignIn={resolveGiftSignIn} />
+    );
+    const loadingButton = view.getByRole("button", {
+      name: m.accountSignInGoogle({}, { locale }),
+    });
+    assert(loadingButton instanceof HTMLButtonElement);
+    expect(loadingButton.disabled).toBe(true);
+
+    await act(async () => {
+      pendingGift.resolve({
+        data: {
+          email: adaAddress,
+          returnTo: giftReturnTo,
+          alreadySignedIn: false,
+        },
+      });
+      await pendingGift.promise;
+    });
+
+    const readyButton = view.getByRole("button", {
+      name: m.accountSignInGoogle({}, { locale }),
+    });
+    assert(readyButton instanceof HTMLButtonElement);
+    expect(readyButton.disabled).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(readyButton);
+    });
+
+    expect(googleSignInBodies).toEqual([
+      {
+        provider: "google",
+        callbackURL: giftReturnTo,
+        errorCallbackURL:
+          "/en-US/auth/sign-in?returnTo=%2Fen-US%2Faccount%2Fpasses%3Fpass%3Dsynthetic-gift-order&googleAuth=1",
+        disableRedirect: true,
+      },
+    ]);
+    expect(JSON.stringify(googleSignInBodies)).not.toContain(adaAddress);
+    expect(view.container.innerHTML).not.toContain(adaAddress);
+    expect(sessionStorage.length).toBe(0);
+    expect(googleNavigations).toEqual([validGoogleAuthUrl]);
+  });
+
+  test("sign-in card shows a pending Google state, prevents duplicate posts, disables sibling controls, and resets on bfcache restore", async () => {
+    googleStatusEnabled = true;
+    const pendingPost = Promise.withResolvers<Response>();
+    googleSignInResponse = () => pendingPost.promise;
+    const { SignInCard } = await import("./sign-in-card");
+
+    const view = await renderSettled(
+      <SignInCard locale={locale} passkeysEnabled />
+    );
+    const googleButton = view.getByRole("button", {
+      name: m.accountSignInGoogle({}, { locale }),
+    });
+
+    await act(async () => {
+      fireEvent.click(googleButton);
+      fireEvent.click(googleButton);
+    });
+
+    const pendingButton = view.getByRole("button", {
+      name: m.accountSignInGooglePending({}, { locale }),
+    });
+    assert(pendingButton instanceof HTMLButtonElement);
+    expect(pendingButton.disabled).toBe(true);
+    expect(pendingButton.getAttribute("aria-busy")).toBe("true");
+    expect(pendingButton.querySelector("svg")).toBeTruthy();
+    expect(googleSignInBodies).toHaveLength(1);
+
+    const passkeyButton = view.getByRole("button", {
+      name: m.accountSignInPasskey({}, { locale }),
+    });
+    const submitButton = view.getByRole("button", {
+      name: m.accountSignInSubmit({}, { locale }),
+    });
+    assert(passkeyButton instanceof HTMLButtonElement);
+    assert(submitButton instanceof HTMLButtonElement);
+    expect(passkeyButton.disabled).toBe(true);
+    expect(submitButton.disabled).toBe(true);
+
+    await act(async () => {
+      pendingPost.resolve(
+        jsonResponse({ url: validGoogleAuthUrl, redirect: false })
+      );
+      await pendingPost.promise;
+    });
+    expect(googleNavigations).toEqual([validGoogleAuthUrl]);
+    expect(pendingButton.disabled).toBe(true);
+
+    // Simulating browser Back returning from Google via bfcache.
+    await act(async () => {
+      const restoreEvent = new Event("pageshow");
+      Object.defineProperty(restoreEvent, "persisted", { value: true });
+      window.dispatchEvent(restoreEvent);
+    });
+    const restoredButton = view.getByRole("button", {
+      name: m.accountSignInGoogle({}, { locale }),
+    });
+    assert(restoredButton instanceof HTMLButtonElement);
+    expect(restoredButton.disabled).toBe(false);
+    expect(restoredButton.getAttribute("aria-busy")).toBeNull();
+  });
+
+  test.each([
+    [
+      "BotID automated rejection",
+      () => Promise.resolve(jsonResponse({ code: "BOT_DETECTED" }, 403)),
+      () => m.accountSignInAutomatedRequest({}, { locale }),
+    ],
+    [
+      "rate limit",
+      () => Promise.resolve(jsonResponse({ code: "RATE_LIMITED" }, 429)),
+      () => m.accountSignInRateLimited({}, { locale }),
+    ],
+    [
+      "untrusted authorization URL",
+      () =>
+        Promise.resolve(
+          jsonResponse({ url: "https://evil.example/oauth", redirect: false })
+        ),
+      () => m.accountSignInGoogleFailed({}, { locale }),
+    ],
+    [
+      "server failure",
+      () => Promise.resolve(jsonResponse({ error: "unavailable" }, 503)),
+      () => m.accountSignInGoogleFailed({}, { locale }),
+    ],
+  ] as const)(
+    "sign-in card reports Google start failure for %s without navigating",
+    async (_label, respond, message) => {
+      googleStatusEnabled = true;
+      googleSignInResponse = respond;
+      const { SignInCard } = await import("./sign-in-card");
+
+      const view = await renderSettled(<SignInCard locale={locale} />);
+      await act(async () => {
+        fireEvent.click(
+          view.getByRole("button", {
+            name: m.accountSignInGoogle({}, { locale }),
+          })
+        );
+      });
+
+      expect(view.getByText(message())).toBeTruthy();
+      expect(googleNavigations).toEqual([]);
+      const retryButton = view.getByRole("button", {
+        name: m.accountSignInGoogle({}, { locale }),
+      });
+      assert(retryButton instanceof HTMLButtonElement);
+      expect(retryButton.disabled).toBe(false);
+    }
+  );
+
+  test("sign-in card handles Google cancellation quietly and preserves MCP consent return", async () => {
+    googleStatusEnabled = true;
+    const consentReturn =
+      "/en-US/auth/consent?client_id=mcp&sig=signed&exp=9999999999";
+    const params = new URLSearchParams({
+      returnTo: consentReturn,
+      for: "assistant",
+      googleAuth: "1",
+      error: "access_denied",
+      error_description: "User denied access",
+    });
+    window.happyDOM.setURL(
+      `https://deskohub.test/en-US/auth/sign-in?${params}`
+    );
+    const { SignInCard } = await import("./sign-in-card");
+
+    const view = await renderSettled(
+      <StrictMode>
+        <SignInCard
+          locale={locale}
+          purpose="assistant"
+          returnTo={consentReturn}
+        />
+      </StrictMode>
+    );
+
+    expect(
+      view.queryByText(m.accountSignInGoogleFailed({}, { locale }))
+    ).toBeNull();
+    expect(
+      view.getByRole("heading", {
+        name: m.customerAgentSignInTitle({}, { locale }),
+      })
+    ).toBeTruthy();
+    const cleaned = new URLSearchParams(window.location.search);
+    expect(cleaned.get("returnTo")).toBe(consentReturn);
+    expect(cleaned.get("for")).toBe("assistant");
+    expect(cleaned.has("error")).toBe(false);
+    expect(cleaned.has("googleAuth")).toBe(false);
+
+    // Retrying Google still returns to MCP consent.
+    await act(async () => {
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.accountSignInGoogle({}, { locale }),
+        })
+      );
+    });
+    expect(googleSignInBodies).toEqual([
+      expect.objectContaining({
+        provider: "google",
+        callbackURL: consentReturn,
+      }),
+    ]);
+    expect(googleNavigations).toEqual([validGoogleAuthUrl]);
+  });
+
+  test.each([
+    [
+      "google_email_not_authoritative",
+      "en-US",
+      () => m.accountSignInGoogleEmailNotAuthoritative({}, { locale: "en-US" }),
+    ],
+    [
+      "google_email_not_authoritative",
+      "cs-CZ",
+      () => m.accountSignInGoogleEmailNotAuthoritative({}, { locale: "cs-CZ" }),
+    ],
+    [
+      "google_email_not_verified",
+      "en-US",
+      () => m.accountSignInGoogleEmailNotVerified({}, { locale: "en-US" }),
+    ],
+    [
+      "google_email_not_verified",
+      "cs-CZ",
+      () => m.accountSignInGoogleEmailNotVerified({}, { locale: "cs-CZ" }),
+    ],
+    [
+      "state_mismatch",
+      "en-US",
+      () => m.accountSignInGoogleFailed({}, { locale: "en-US" }),
+    ],
+  ] as const)(
+    "sign-in card directs visitors after Google callback error %s in %s and preserves returnTo",
+    async (errorCode, entryLocale, message) => {
+      googleStatusEnabled = true;
+      const returnTo = `/${entryLocale}/auth/consent?client_id=mcp&sig=signed`;
+      const params = new URLSearchParams({
+        returnTo,
+        for: "assistant",
+        googleAuth: "1",
+        error: errorCode,
+      });
+      window.happyDOM.setURL(
+        `https://deskohub.test/${entryLocale}/auth/sign-in?${params}`
+      );
+      const { SignInCard } = await import("./sign-in-card");
+
+      const view = await renderSettled(
+        <StrictMode>
+          <SignInCard
+            locale={entryLocale}
+            purpose="assistant"
+            returnTo={returnTo}
+          />
+        </StrictMode>
+      );
+
+      expect(view.getByText(message())).toBeTruthy();
+      const cleaned = new URLSearchParams(window.location.search);
+      expect(cleaned.get("returnTo")).toBe(returnTo);
+      expect(cleaned.get("for")).toBe("assistant");
+      expect(cleaned.has("error")).toBe(false);
+      expect(cleaned.has("googleAuth")).toBe(false);
+
+      // Submitting email clears the Google callback error.
+      await submitEmail(view, entryLocale);
+      expect(view.queryByText(message())).toBeNull();
+    }
+  );
+
+  test("sign-in card aborts an in-flight Google sign-in when unmounted or destination changes", async () => {
+    googleStatusEnabled = true;
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const pendingRequests: Array<
+      ReturnType<typeof Promise.withResolvers<Response>>
+    > = [];
+    googleSignInResponse = (signal) => {
+      signals.push(signal);
+      const deferred = Promise.withResolvers<Response>();
+      pendingRequests.push(deferred);
+      return deferred.promise;
+    };
+    const { SignInCard } = await import("./sign-in-card");
+
+    const view = await renderSettled(
+      <SignInCard locale={locale} returnTo="/en-US/admin/invoices?page=1" />
+    );
+    await act(async () => {
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.accountSignInGoogle({}, { locale }),
+        })
+      );
+    });
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Changing destination aborts the stale attempt and restores the button.
+    await act(async () => {
+      view.rerender(
+        <SignInCard locale={locale} returnTo="/en-US/admin/invoices?page=2" />
+      );
+    });
+    expect(signals[0]?.aborted).toBe(true);
+    await act(async () => {
+      pendingRequests[0]?.resolve(
+        jsonResponse({ url: validGoogleAuthUrl, redirect: false })
+      );
+      await pendingRequests[0]?.promise;
+    });
+    expect(googleNavigations).toEqual([]);
+
+    // Starting on the new destination and unmounting (closing modal) aborts it too.
+    await act(async () => {
+      fireEvent.click(
+        view.getByRole("button", {
+          name: m.accountSignInGoogle({}, { locale }),
+        })
+      );
+    });
+    expect(signals[1]?.aborted).toBe(false);
+    view.unmount();
+    expect(signals[1]?.aborted).toBe(true);
+    await act(async () => {
+      pendingRequests[1]?.resolve(
+        jsonResponse({ url: validGoogleAuthUrl, redirect: false })
+      );
+      await pendingRequests[1]?.promise;
+    });
+    expect(googleNavigations).toEqual([]);
   });
 });

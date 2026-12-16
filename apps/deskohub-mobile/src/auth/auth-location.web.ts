@@ -1,13 +1,41 @@
 import { Option } from "effect";
 import { type AuthCallback, parseAuthCallbackParams } from "./auth-callback";
 import {
+  type GoogleReturn,
+  readGoogleReturn,
+  withoutGoogleReturnParams,
+} from "./google/google-sign-in";
+import {
+  type TakenGoogleReturn,
+  takeGoogleReturn,
+} from "./google/google-sign-in-attempt";
+import {
+  type NativeSignInStart,
   readNativeHandoffRequest,
+  readNativeSignInStart,
   withoutCallbackCredentials,
   withoutNativeRequestParams,
 } from "./native-handoff-request";
-import { saveNativeHandoffRequest } from "./web-native-request-store";
+import {
+  loadNativeHandoffRequest,
+  saveNativeHandoffRequest,
+} from "./web-native-request-store";
 
 let capturedCallback: AuthCallback = { kind: "invalid" };
+let capturedStart: Option.Option<NativeSignInStart> = Option.none();
+let capturedGoogleReturn: Option.Option<TakenGoogleReturn> = Option.none();
+
+/**
+ * Takes Google's way back to this page, if this tab started that attempt
+ * for the app request it has now.
+ */
+const takeReturn = (googleReturn: GoogleReturn) => {
+  const now = Date.now();
+  const nativeState = Option.getOrUndefined(
+    Option.map(loadNativeHandoffRequest(now), (request) => request.state)
+  );
+  capturedGoogleReturn = takeGoogleReturn(googleReturn, nativeState, now);
+};
 
 const searchValues = (search: URLSearchParams) => {
   const values: Record<string, ReadonlyArray<string>> = {};
@@ -34,17 +62,43 @@ export const prepareAuthLocation = (): void => {
     );
     return;
   }
-  if (location.pathname.endsWith("/sign-in") && search.has("native")) {
-    Option.map(readNativeHandoffRequest(search, location.origin), (request) =>
-      saveNativeHandoffRequest(request, Date.now())
-    );
+  if (!location.pathname.endsWith("/sign-in")) return;
+  if (search.has("native")) {
+    const request = readNativeHandoffRequest(search, location.origin);
+    Option.map(request, (found) => saveNativeHandoffRequest(found, Date.now()));
+    // Another method starts at once only for a valid request that signs in
+    // afresh: a reauthentication keeps to the account's email.
+    capturedStart = Option.exists(request, (found) => !found.reauthenticate)
+      ? readNativeSignInStart(search)
+      : Option.none();
     history.replaceState(
       history.state,
       "",
       withoutNativeRequestParams(location.href)
+    );
+    return;
+  }
+  const googleReturn = readGoogleReturn(search);
+  if (Option.isSome(googleReturn)) {
+    takeReturn(googleReturn.value);
+    history.replaceState(
+      history.state,
+      "",
+      withoutGoogleReturnParams(location.href)
     );
   }
 };
 
 /** The callback this page load arrived with. */
 export const capturedAuthCallback = (): AuthCallback => capturedCallback;
+
+/** The sign-in method the app asked this page load to start at once. */
+export const capturedNativeSignInStart = (): Option.Option<NativeSignInStart> =>
+  capturedStart;
+
+/**
+ * Google's way back this page load arrived with, from an attempt this tab
+ * started; none for any other page load.
+ */
+export const capturedGoogleSignInReturn =
+  (): Option.Option<TakenGoogleReturn> => capturedGoogleReturn;

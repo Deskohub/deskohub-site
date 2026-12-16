@@ -42,6 +42,7 @@ import { makeWorkspaceAuth } from "./auth-server";
 import { containerSendMagicLink } from "./container-magic-link";
 import { AccountDeletionAuthority } from "./delete-account-endpoint";
 import { reportAccountDeletion } from "./forwarded-account-deletion";
+import { resolveGoogleSignInConfiguration } from "./google-sign-in-configuration";
 import { LoginLifecycleRecords } from "./login-lifecycle-records.service";
 import { reviewAccountCredentialsSchema } from "./review-account-credentials";
 import { WorkspaceSessionAuthority } from "./rpc-session";
@@ -137,6 +138,16 @@ export const ContainerAuthLive = Layer.effectContext(
       reviewAccounts: Config.option(
         Config.Redacted("REVIEW_ACCOUNT_CREDENTIALS")
       ),
+      googleClientId: Config.option(Config.String("GOOGLE_CLIENT_ID")),
+      googleClientSecret: Config.option(
+        Config.Redacted("GOOGLE_CLIENT_SECRET")
+      ),
+    });
+    const googleSignIn = resolveGoogleSignInConfiguration({
+      GOOGLE_CLIENT_ID: Option.getOrUndefined(config.googleClientId),
+      GOOGLE_CLIENT_SECRET: Option.getOrUndefined(
+        Option.map(config.googleClientSecret, Redacted.value)
+      ),
     });
     const secrets = parseBetterAuthSecrets(Redacted.value(config.authSecrets));
     const reviewAccounts = yield* Option.match(config.reviewAccounts, {
@@ -151,6 +162,7 @@ export const ContainerAuthLive = Layer.effectContext(
       passkey.kind !== "valid" ||
       mcp.kind !== "valid" ||
       secrets.kind !== "valid" ||
+      googleSignIn.kind === "invalid" ||
       !allowed.hosts.includes(new URL(publicOrigin).host)
     ) {
       return yield* Effect.fail(authConfigurationInvalid());
@@ -189,6 +201,8 @@ export const ContainerAuthLive = Layer.effectContext(
       customerMcpResource: mcp.resource,
       httpsOnly: stage !== "development",
       reviewAccountCredentials: reviewAccounts ?? [],
+      googleSignIn:
+        googleSignIn.kind === "enabled" ? googleSignIn.credentials : undefined,
       sendMagicLink: containerSendMagicLink(database, runEffect, stage),
       runEffect,
       runEffectOrElse,

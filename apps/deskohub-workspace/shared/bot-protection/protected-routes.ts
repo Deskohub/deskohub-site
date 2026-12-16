@@ -13,8 +13,9 @@ export const botIdProtectedRoutes = [
   { path: "/*/checkout/pay", method: "POST" },
   { path: "/*/reservation/invoice/*", method: "POST" },
   // Verified in the Better Auth guard for every sign-in email, code
-  // sign-in, and review login password sign-in.
+  // sign-in, review login password sign-in, and Google sign-in.
   { path: "/api/auth/sign-in/magic-link", method: "POST" },
   { path: "/api/auth/sign-in/email-otp", method: "POST" },
   { path: "/api/auth/sign-in/email", method: "POST" },
+  { path: "/api/auth/sign-in/social", method: "POST" },
 ] as const;

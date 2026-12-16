@@ -85,6 +85,25 @@ export const handoffAnalyticsAnswer = (
 /** The web page that runs the email sign-in for the native app. */
 export const webSignInPath = "/app/sign-in";
 
+/**
+ * The search parameter the native app sets on the sign-in page it opens to
+ * start a sign-in method other than email at once.
+ */
+export const nativeSignInStartParam = "start";
+export const nativeSignInStarts = ["google"] as const;
+export type NativeSignInStart = (typeof nativeSignInStarts)[number];
+
+/** The method the app asked the page to start, if it is one the page runs. */
+export const readNativeSignInStart = (
+  search: URLSearchParams
+): Option.Option<NativeSignInStart> => {
+  const values = search.getAll(nativeSignInStartParam);
+  const value = values.length === 1 ? values[0] : undefined;
+  return Option.fromUndefinedOr(
+    nativeSignInStarts.find((start) => start === value)
+  );
+};
+
 /** A request outlives neither the browser tab's patience nor the code. */
 export const nativeHandoffRequestTtlMs = 10 * 60 * 1000;
 
@@ -109,9 +128,14 @@ const challengePattern = /^[A-Za-z0-9_-]{43}$/;
 // At least 32 random bytes in base64url, at most the server's 512.
 const statePattern = /^[A-Za-z0-9_-]{43,512}$/;
 
+/**
+ * The sign-in page address for a native request. `start` names a method the
+ * page starts at once, such as Google, instead of asking for an email.
+ */
 export const nativeSignInUrl = (
   origin: string,
-  request: NativeHandoffRequest
+  request: NativeHandoffRequest,
+  start?: NativeSignInStart
 ): string => {
   const search = new URLSearchParams({
     [params.native]: "1",
@@ -136,6 +160,7 @@ export const nativeSignInUrl = (
     );
     search.set(params.analyticsDecidedAt, request.analytics.decidedAt);
   }
+  if (start !== undefined) search.set(nativeSignInStartParam, start);
   return `${origin}${webSignInPath}?${search.toString()}`;
 };
 
@@ -217,7 +242,9 @@ const relativeUrl = (url: URL): string =>
 /** The current address without the native request, for `replaceState`. */
 export const withoutNativeRequestParams = (href: string): string => {
   const url = new URL(href);
-  for (const name of Object.values(params)) url.searchParams.delete(name);
+  for (const name of [...Object.values(params), nativeSignInStartParam]) {
+    url.searchParams.delete(name);
+  }
   return relativeUrl(url);
 };
 

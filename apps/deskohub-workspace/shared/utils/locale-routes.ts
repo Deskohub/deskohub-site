@@ -75,6 +75,7 @@ const localeRouteHandlers = {
   "/[locale]/account/invoices/[invoiceId]/corrective-document": true,
   "/[locale]/account/invoices/[invoiceId]/pdf": true,
   "/[locale]/account/invoices/export": true,
+  "/[locale]/auth/app-google-return": true,
   "/[locale]/checkout/pay/return/[orderId]": true,
   "/[locale]/marketing-preferences/access": true,
 } as const satisfies Record<LocaleRoute<AppRouteHandlerRoute>, true>;

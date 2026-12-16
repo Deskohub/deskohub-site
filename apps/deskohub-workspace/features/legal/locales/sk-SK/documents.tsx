@@ -331,7 +331,7 @@ const operatingRulesSections: LegalSection[] = [
 
 const legalDocuments = {
   "privacy-policy": {
-    updatedAt: "7. decembra 2026",
+    updatedAt: "16. decembra 2026",
     sections: [
       {
         heading: "1. Prevádzkovateľ",
@@ -393,6 +393,12 @@ const legalDocuments = {
             Ak si vytvoríte zákaznícky účet, spracúvame vašu overenú e-mailovú
             adresu, údaje profilu a prihlasovacie údaje potrebné na zabezpečenie
             účtu. Heslo od vás nikdy nežiadame.
+          </>,
+          <>
+            Ak si zvolíte prihlásenie cez Google, Google sa dozvie, že sa
+            prihlasujete do Deskohub Workspace. Na overenie vašej totožnosti
+            používame e-mailovú adresu a identifikátor účtu, ktoré nám Google
+            poskytne.
           </>,
           <>
             Ak k svojmu zákazníckemu účtu pripojíte AI asistenta, napríklad

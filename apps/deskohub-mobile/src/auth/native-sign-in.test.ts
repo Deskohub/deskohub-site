@@ -37,8 +37,10 @@ import { readNativeHandoffRequest } from "./native-handoff-request";
 import {
   completeAuthCallback,
   reauthenticate,
+  resumeGoogleSignIn,
   signInFailureOf,
   signInWithEmail,
+  signInWithGoogle,
   startPendingSignIn,
 } from "./native-sign-in";
 import { PendingSignIns, pendingSignInKey } from "./pending-sign-in.service";
@@ -703,6 +705,125 @@ describe("native email sign-in through the auth session", () => {
 
     expect(await flow).toEqual(ada);
     expect(store.values.has(pendingSignInKey)).toBe(false);
+  });
+});
+
+describe("native Google sign-in through the auth session", () => {
+  /** The page the app opened for Google, by its request. */
+  const requestOf = (url: string | undefined) => {
+    const request = readNativeHandoffRequest(
+      new URL(url ?? "").searchParams,
+      origin
+    );
+    if (Option.isNone(request)) throw new Error("bad native sign-in URL");
+    return request.value;
+  };
+  const storedStart = (store: MemorySecureStore) =>
+    (
+      JSON.parse(store.values.get(pendingSignInKey) ?? "{}") as {
+        readonly start?: string;
+      }
+    ).start;
+
+  test("asks the page to start Google at once and redeems its handoff", async () => {
+    const server = makeFakeAuthServer(origin);
+    const store = makeMemorySecureStore();
+    let startWhenOpened: string | undefined;
+    const app = launchApp(server, store, async (url) => {
+      startWhenOpened = storedStart(store);
+      return AuthSessionResult.Returned({
+        url: withSignInMethod(
+          server.mintHandoff(ada, requestOf(url)),
+          "google"
+        ),
+      });
+    });
+
+    const user = await app.runtime.runPromise(signInWithGoogle());
+
+    expect(user).toEqual(ada);
+    const signInUrl = new URL(app.opened[0] ?? "");
+    expect(signInUrl.origin + signInUrl.pathname).toBe(`${origin}/app/sign-in`);
+    expect(signInUrl.searchParams.getAll("start")).toEqual(["google"]);
+    expect(signInUrl.searchParams.has("prompt")).toBe(false);
+    expect(signInUrl.searchParams.getAll("locale")).toEqual(["cs-CZ"]);
+    // The attempt remembers it went to Google, for a cold start too.
+    expect(startWhenOpened).toBe("google");
+    expect(store.values.has(pendingSignInKey)).toBe(false);
+  });
+
+  test("records the sign-in as started with Google", async () => {
+    const server = makeFakeAuthServer(origin);
+    const events: Array<unknown> = [];
+    const capture = spyOn(analytics, "capture").mockImplementation((event) => {
+      if (event.name.startsWith("sign-in")) events.push(event);
+    });
+    try {
+      const app = launchApp(server, makeMemorySecureStore(), async (url) =>
+        AuthSessionResult.Returned({
+          url: withSignInMethod(
+            server.mintHandoff(ada, requestOf(url)),
+            "google"
+          ),
+        })
+      );
+
+      await app.runtime.runPromise(signInWithGoogle());
+
+      expect(events).toEqual([
+        { name: "sign-in started", properties: { method: "google" } },
+        {
+          name: "sign-in completed",
+          properties: { method: "google" },
+          awaitsAccount: true,
+        },
+      ]);
+    } finally {
+      capture.mockRestore();
+    }
+  });
+
+  test("a closed tab is a cancelled sign-in", async () => {
+    const server = makeFakeAuthServer(origin);
+    const app = launchApp(server, makeMemorySecureStore());
+
+    const exit = await app.runtime.runPromiseExit(signInWithGoogle());
+
+    expect(failureTag(exit)).toBe("SignInCancelled");
+  });
+
+  test("resumes in the browser when Google's way back reached the app, after a cold start", async () => {
+    const server = makeFakeAuthServer(origin);
+    const store = makeMemorySecureStore();
+    // Chrome hands the return to the app, so the page never hands off.
+    const first = launchApp(server, store);
+    await first.runtime.runPromiseExit(signInWithGoogle());
+    const request = requestOf(first.opened[0]);
+    await first.runtime.dispose();
+
+    const coldStart = launchApp(server, store, async () =>
+      AuthSessionResult.Returned({ url: server.mintHandoff(ada, request) })
+    );
+    const user = await coldStart.runtime.runPromise(resumeGoogleSignIn());
+
+    expect(user).toEqual(ada);
+    expect(coldStart.opened).toEqual([`${origin}/app/sign-in?google=return`]);
+    expect(store.values.has(pendingSignInKey)).toBe(false);
+  });
+
+  test("resumes only a pending Google sign-in", async () => {
+    const server = makeFakeAuthServer(origin);
+    const store = makeMemorySecureStore();
+    const app = launchApp(server, store);
+
+    const none = await app.runtime.runPromiseExit(resumeGoogleSignIn());
+    await app.runtime.runPromiseExit(signInWithEmail(Option.none()));
+    const email = await app.runtime.runPromiseExit(resumeGoogleSignIn());
+
+    expect(failureTag(none)).toBe("SignInLinkRefused");
+    expect(failureTag(email)).toBe("SignInLinkRefused");
+    // Only the email page opened; nothing went back to the browser.
+    expect(app.opened).toHaveLength(1);
   });
 });
 

@@ -15,6 +15,7 @@ const sanitizedIssueMessages = [
     "REVIEW_ACCOUNT_CREDENTIALS",
     "Invalid review account credential configuration.",
   ],
+  ["GOOGLE_CLIENT_SECRET", "Invalid Google sign-in configuration."],
   [
     "IGLOOHOME_CLIENT_SECRET",
     "Invalid Igloohome client credential configuration.",

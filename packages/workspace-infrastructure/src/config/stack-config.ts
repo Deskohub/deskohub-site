@@ -278,6 +278,8 @@ export const BackendPlainEnvironment = Schema.Struct({
   GOOGLE_CALENDAR_SALES_ID: Schema.optionalKey(plainValue),
   GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL: Schema.optionalKey(plainValue),
   GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID: Schema.optionalKey(plainValue),
+  // The Google sign-in OAuth client; its secret is GOOGLE_CLIENT_SECRET.
+  GOOGLE_CLIENT_ID: Schema.optionalKey(plainValue),
   IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID: Schema.optionalKey(plainValue),
   IGLOOHOME_API_TIMEOUT: Schema.optionalKey(positiveInteger),
   IGLOOHOME_API_URL: Schema.optionalKey(httpsOrigin),

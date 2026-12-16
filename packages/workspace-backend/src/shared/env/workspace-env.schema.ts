@@ -24,6 +24,7 @@ import {
 } from "@deskohub/workspace-telemetry/telemetry-policy";
 import { Effect, Schema } from "effect";
 import { parseBetterAuthSecrets } from "../../features/account/auth/auth-secrets";
+import { resolveGoogleSignInConfiguration } from "../../features/account/auth/google-sign-in-configuration";
 import { reviewAccountCredentialsSchema } from "../../features/account/auth/review-account-credentials";
 import { allowsMockPaymentProvider } from "../../features/checkout/backend/payment/payment-provider-environment";
 import {
@@ -208,6 +209,26 @@ const betterAuthSecretsProductionEnvironmentCheck = Schema.makeFilter<{
       ];
 });
 
+/**
+ * Google sign-in needs its OAuth client ID and secret together; one without
+ * the other is a configuration error in every environment, so a deployment
+ * never silently drops a half-configured provider.
+ */
+const googleSignInEnvironmentCheck = Schema.makeFilter<{
+  readonly GOOGLE_CLIENT_ID?: string | undefined;
+  readonly GOOGLE_CLIENT_SECRET?: string | undefined;
+}>((environment) =>
+  resolveGoogleSignInConfiguration(environment).kind === "invalid"
+    ? (["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] as const)
+        .filter((key) => isBlank(environment[key]))
+        .map((key) => ({
+          path: [key],
+          issue:
+            "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be configured together.",
+        }))
+    : undefined
+);
+
 /** The PostHog customer source's token, which every host validates alike. */
 export const analyticsWarehouseEnvSchema = Schema.Struct({
   ANALYTICS_WAREHOUSE_SOURCE_TOKEN: toEnvSchema(
@@ -312,6 +333,10 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     RESEND_WEBHOOK_SECRET: nonEmptyStringSchema,
     // App-directory review logins, the only password sign-ins.
     REVIEW_ACCOUNT_CREDENTIALS: toEnvSchema(reviewAccountCredentialsSchema),
+    // The Google OAuth client customers sign in with. Both or neither: with
+    // neither, Google sign-in is off.
+    GOOGLE_CLIENT_ID: optionalNonEmptyStringSchema,
+    GOOGLE_CLIENT_SECRET: optionalNonEmptyStringSchema,
     // The Apple Developer team of the native app. Without it the site serves
     // no `/.well-known/apple-app-site-association`.
     APPLE_TEAM_ID: toEnvSchema(
@@ -459,6 +484,7 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
     igloohomeProductionEnvironmentCheck,
     accountOperationsEnvironmentCheck,
     betterAuthSecretsProductionEnvironmentCheck,
+    googleSignInEnvironmentCheck,
     paymentProviderEnvironmentCheck
   );
 
@@ -482,6 +508,7 @@ export const createWorkspaceEnvSchemas = <const Key extends string>(
             igloohomeProductionEnvironmentCheck,
             accountOperationsEnvironmentCheck,
             betterAuthSecretsProductionEnvironmentCheck,
+            googleSignInEnvironmentCheck,
             paymentProviderEnvironmentCheck
           )
         : schema
