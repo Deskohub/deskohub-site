@@ -1,6 +1,7 @@
 import { discoverPreviewBranch } from "./discover-neon.mjs";
 import { sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
 import { accountFor, rowFor as accountRowFor } from "./account.test-utils.mjs";
+import { previewStateKey } from "./preview-state.mjs";
 import { previewAccountStateKey } from "./account-inventory.mjs";
 import { queueName, sandbox as queueSandbox } from "./queue.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
@@ -1728,6 +1729,32 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(suite.writes, []);
   });
 
+  const deployDatabaseSecret = (sandbox, desired) => {
+    const { state, project, region } = desired.resources;
+    const logicalId = "PreviewEnvironmentDatabaseSecret";
+    const key = previewStateKey(state.stage, logicalId);
+    const secretId = `${desired.environment_id}-database`;
+    const name = `projects/${project}/secrets/${secretId}`;
+    const replication = { userManaged: { replicas: [{ location: region }] } };
+    const live = {
+      name, replication, createTime: "2026-11-30T00:00:00Z", etag: '"container-etag"',
+      labels: {
+        "alchemy-stack": state.stack.toLowerCase(), "alchemy-stage": state.stage,
+        "alchemy-id": logicalId.toLowerCase(),
+      },
+    };
+    const row = {
+      kind: "resource", resourceType: "GCP.SecretManager.Secret",
+      logicalId, fqn: logicalId, status: "created", bindings: [],
+      props: { secretId, replication: structuredClone(replication) },
+      attr: {
+        ...structuredClone(live), project, secretId, labels: {}, annotations: {}, topics: [], versionAliases: {},
+      },
+    };
+    sandbox.putObject(key, row);
+    return { key, live, row, reads: [] };
+  };
+
   const concurrentPreviews = (onVersion = () => {}) => {
     const suite = setup();
     const services = cloudRunSandbox();
@@ -1754,6 +1781,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         accounts.set(live.name, { key, row, live });
       }
       const accountReads = [];
+      const secret = deployDatabaseSecret(queues, desired);
       const { options, lease } = rollout(suite, candidate);
       const metadata = {
         createTime: "2026-12-01T04:05:06.123456Z", state: "ENABLED", etag: '"synthetic-etag"',
@@ -1777,6 +1805,10 @@ describe("per-PR build ownership across sandbox reads", () => {
           return Response.json(accounts.get(name)?.live ?? {});
         }
         if (url.host === "secretmanager.googleapis.com") {
+          if (url.pathname === `/v1/${secret.live.name}`) {
+            secret.reads.push([init?.method, url.href]);
+            return Response.json(secret.live);
+          }
           if (url.pathname.endsWith(":getIamPolicy")) {
             policyReads.push([init?.method ?? "GET", url.href]);
             return Response.json(accessPolicy);
@@ -1794,7 +1826,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         }
         return original(input, init);
       };
-      return { desired, deployed, digest, accounts, accountReads, metadata, versionReads, accessPolicy, policyReads, controller: createPreviewBuildController(options) };
+      return { desired, deployed, digest, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, controller: createPreviewBuildController(options) };
     });
     const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
     return { suite, services, queues, runs, plans };
@@ -1829,6 +1861,38 @@ describe("per-PR build ownership across sandbox reads", () => {
       own.accountReads.length = 0;
       assert.equal((await own.controller.planRollout()).action, "provision");
       assert.deepEqual(own.accountReads, []);
+      assert.deepEqual(suite.writes, []);
+    }
+  });
+
+  test("only the affected preview loses reuse when its database secret changes", async () => {
+    for (const change of ["replaced", "rewritten", "etag", "created"]) {
+      const { suite, runs, queues, plans } = concurrentPreviews();
+      const [own, sibling] = runs;
+      const [first, second] = await plans();
+      assert.equal(first.action, "reuse", first.reason);
+      const { key, live, row, reads } = own.secret;
+      const read = ["GET", `https://secretmanager.googleapis.com/v1/${live.name}`];
+      assert.deepEqual(reads, [read]);
+      assert.equal(JSON.stringify(first).includes("container-etag"), false);
+      if (change === "replaced") live.createTime = "2026-11-30T12:00:00Z";
+      if (change === "rewritten") queues.putObject(key, row);
+      if (change === "etag") live.etag = row.attr.etag = '"changed-etag"';
+      if (change === "created") live.createTime = row.attr.createTime = "2026-11-30T01:00:00Z";
+      const [failed, prepared] = await Promise.all([
+        own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
+      ]);
+      assert.deepEqual(failed, {
+        state: "refused", reason: change === "replaced" ? "database-secret-unverified" : "rollout-changed",
+      });
+      assert.deepEqual(reads, [read, read]);
+      assert.equal(own.policyReads.length, change === "replaced" ? 1 : 2);
+      assert.equal(own.versionReads.length, own.policyReads.length);
+      assert.equal(prepared.state, "prepared");
+      assert.equal(JSON.stringify(prepared).includes("container-etag"), false);
+      own.deployed.api.policy.bindings = [];
+      assert.equal((await own.controller.planRollout()).action, "provision");
+      assert.equal(reads.length, 2);
       assert.deepEqual(suite.writes, []);
     }
   });

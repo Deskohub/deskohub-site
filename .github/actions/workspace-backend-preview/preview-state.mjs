@@ -1,9 +1,38 @@
 // Shared, generation-pinned reads of the per-PR Alchemy stage.
-import { fail, isObject, isString } from "./inventory-evidence.mjs";
+import { canonicalDesired } from "./inventory-scope.mjs";
+import { accessTokenPattern, fail, isObject, isString } from "./inventory-evidence.mjs";
 import { readProviderJson } from "./provider-read.mjs";
-import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewEnvironmentState, previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
+
+// Rebuild the desired environment before any reads. Queue inventory reports
+// input failures separately, so leave transport checks outside this guard.
+export const canonicalPreviewStage = (desired) => {
+  const canonical = canonicalDesired(desired);
+  if (!canonical) return undefined;
+  const { project, region, state } = canonical.resources;
+  if (
+    project !== previewSandboxProject ||
+    region !== "europe-west1" ||
+    state.bucket !== previewEnvironmentState.bucket ||
+    state.stack !== previewEnvironmentState.stack ||
+    state.stage !== canonical.environment_id
+  ) return undefined;
+  return canonical;
+};
+
+export const previewStageReader = ({ desired, accessToken, request, now = Date.now } = {}) => {
+  const canonical = canonicalPreviewStage(desired);
+  if (
+    !canonical ||
+    typeof accessToken !== "string" ||
+    !accessTokenPattern.test(accessToken) ||
+    typeof request !== "function" ||
+    typeof now !== "function"
+  ) return undefined;
+  return { desired: canonical, accessToken, request, now };
+};
 
 export const previewStateKey = (environmentId, logicalId) =>
   `${previewEnvironmentState.stack}/${environmentId}/${logicalId}.json`;
