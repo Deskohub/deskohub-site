@@ -891,11 +891,11 @@ export const createCensoredOtelLogger = (loggerProvider: LoggerProvider) =>
         attributes[`logSpan.${label}`] = `${now - timestamp}ms`;
       }
 
+      // Let the SDK set observedTimestamp outside the page's prerender.
       otelLogger.emit({
         attributes,
         body: toOtelBody(options.message),
         context: logSpanContext(options),
-        observedTimestamp: Date.now(),
         severityNumber,
         severityText,
         timestamp: options.date,
