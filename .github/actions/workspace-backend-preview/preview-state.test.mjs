@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { isEmptyPreviewStage, previewStagePrefix, previewStateKey } from "./preview-state.mjs";
+import { isEmptyPreviewStage, observePreviewStage, previewStagePrefix, previewStateKey } from "./preview-state.mjs";
 
 // A synthetic sandbox. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -211,6 +211,140 @@ describe("isEmptyPreviewStage", () => {
     assert.equal(await isEmptyPreviewStage(null), false);
     assert.equal(await isEmptyPreviewStage(hostile), false);
     assert.equal(await isEmptyPreviewStage({ desired: hostile, accessToken, request }), false);
+    assert.equal(calls.length, 0);
+  });
+});
+
+describe("observePreviewStage", () => {
+  const desired = desiredFor(12);
+  const stage = desired.environment_id;
+  const prefix = `${stack}/${stage}/`;
+  const observe = (request, input = desired) => observePreviewStage({ desired: input, accessToken, request });
+
+  test("makes the same single metadata listing as the empty check", async () => {
+    const { calls, request } = bucketOf([previewStateKey(stage, "api")]);
+    assert.equal(await observe(request), "present");
+    assert.equal(calls.length, 1);
+    const [{ url, init }] = calls;
+    assert.equal(url.pathname, `/storage/v1/b/${bucket}/o`);
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      prefix,
+      maxResults: "1",
+      fields: "items(name),nextPageToken",
+    });
+    assert.equal(init.method, "GET");
+    assert.equal(init.body, undefined);
+  });
+
+  test("reads Google's omitted and explicit empty listings as absent", async () => {
+    for (const body of [{}, { items: [] }]) {
+      assert.equal(await observe(listingOf(200, body).request), "absent", JSON.stringify(body));
+    }
+  });
+
+  test("reads one object in the stage folder as present, with or without a continuation", async () => {
+    for (const name of [
+      previewStateKey(stage, "__lease__"),
+      previewStateKey(stage, "api"),
+      `${prefix}nested/deeper/row.json`,
+      prefix,
+    ]) {
+      assert.equal(await observe(listingOf(200, { items: [{ name }] }).request), "present", name);
+      assert.equal(
+        await observe(listingOf(200, { items: [{ name }], nextPageToken: "stub-page-token" }).request),
+        "present",
+        name
+      );
+    }
+  });
+
+  test("paginates through the fake bucket as present on the first page", async () => {
+    const names = [previewStateKey(stage, "__lease__"), previewStateKey(stage, "api"), `${prefix}nested/row.json`];
+    const { calls, request } = bucketOf(names);
+    assert.equal(await observe(request), "present");
+    assert.equal(calls.length, 1);
+  });
+
+  test("keeps PR 12 and PR 123 apart", async () => {
+    const sibling = desiredFor(123);
+    assert.ok(sibling.environment_id.startsWith(stage));
+    const siblingOnly = [previewStateKey(sibling.environment_id, "__lease__"), `${stack}/${stage}`];
+    assert.equal(await observe(bucketOf(siblingOnly).request), "absent");
+    assert.equal(await observe(bucketOf(siblingOnly).request, sibling), "present");
+    const ownOnly = [previewStateKey(stage, "api")];
+    assert.equal(await observe(bucketOf(ownOnly).request), "present");
+    assert.equal(await observe(bucketOf(ownOnly).request, sibling), "absent");
+    // A listing that leaks a sibling's object is out of scope, never present.
+    const leaked = { items: [{ name: previewStateKey(sibling.environment_id, "api") }] };
+    assert.equal(await observe(listingOf(200, leaked).request), "unknown");
+  });
+
+  test("reads malformed, out-of-scope and extra-key listings as unknown", async () => {
+    for (const body of [
+      { nextPageToken: "stub-page-token" },
+      { items: [], nextPageToken: "stub-page-token" },
+      { items: [{ name: prefix }], nextPageToken: "" },
+      { items: [{ name: prefix }], nextPageToken: 1 },
+      { items: [{ name: prefix }], nextPageToken: null },
+      { items: [{ name: prefix }, { name: `${prefix}api.json` }] },
+      { items: [{ name: prefix, generation: "1" }] },
+      { items: [{ name: prefix }], kind: "storage#objects" },
+      { items: [{ name: prefix }], prefixes: [] },
+      { items: [{ name: `${stack}/${stage}` }] },
+      { items: [{ name: `${stack}-other/${stage}/api.json` }] },
+      { items: [{ name: "stub" }] },
+      { items: [{ name: "" }] },
+      { items: [{ name: 1 }] },
+      { items: [{}] },
+      { items: [null] },
+      { items: [[prefix]] },
+      { items: [prefix] },
+      { items: null },
+      { items: {} },
+      { items: "" },
+      { kind: "storage#objects" },
+      { items: [], kind: "storage#objects" },
+      { prefixes: [] },
+      { nextPageToken: "" },
+      [],
+      null,
+      "",
+      0,
+    ]) {
+      assert.equal(await observe(listingOf(200, body).request), "unknown", JSON.stringify(body));
+    }
+  });
+
+  test("reads failed reads as unknown and never throws", async () => {
+    for (const status of [201, 204, 400, 401, 403, 404, 429, 500, 503]) {
+      const { request } = recorder(() => (status === 204 ? new Response(null, { status }) : json(status, {})));
+      assert.equal(await observe(request), "unknown", String(status));
+    }
+    for (const answer of [
+      () => {
+        throw new Error("stub network failure");
+      },
+      () => Promise.reject(new Error("stub rejection")),
+      () => undefined,
+      () => new Response("not json", { status: 200 }),
+      () => new Response(null, { status: 302, headers: { Location: "https://example.invalid/" } }),
+    ]) {
+      assert.equal(await observe(recorder(answer).request), "unknown");
+    }
+  });
+
+  test("refuses invalid input without any read", async () => {
+    const { calls, request } = listingOf(200, {});
+    for (const input of [
+      undefined,
+      null,
+      {},
+      { desired, accessToken: "", request },
+      { desired, accessToken, request: "not a function" },
+      { desired: desiredFor(123), accessToken: "has space", request },
+    ]) {
+      assert.equal(await observePreviewStage(input), "unknown");
+    }
     assert.equal(calls.length, 0);
   });
 });

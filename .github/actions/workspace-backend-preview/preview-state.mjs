@@ -41,17 +41,24 @@ export const previewStateKey = (environmentId, logicalId) =>
   `${previewStagePrefix(environmentId)}${logicalId}.json`;
 
 /**
- * Whether the stage holds no object at all, for a first-provision
- * diagnostic. Any object (a lease, a row or a nested key), any failed or
- * uncertain read, and any input the stage reader refuses reads as `false`.
+ * What one listing of the stage folder shows, for first-provision and
+ * teardown diagnostics:
+ * - `"absent"`: a successful listing with no object, either Google's
+ *   omitted `items` or an explicit empty list, and nothing else.
+ * - `"present"`: a successful listing naming exactly one object inside the
+ *   stage folder (a lease, a row, a nested key or the folder key itself),
+ *   optionally with a non-empty continuation token.
+ * - `"unknown"`: any other answer, any failed or uncertain read, and any
+ *   input the stage reader refuses. Never throws.
  */
-export const isEmptyPreviewStage = async (options) => {
+export const observePreviewStage = async (options) => {
   try {
     const reader = previewStageReader(options);
-    if (!reader) return false;
+    if (!reader) return "unknown";
     const { state } = reader.desired.resources;
+    const prefix = previewStagePrefix(state.stage);
     const query = new URLSearchParams({
-      prefix: previewStagePrefix(state.stage),
+      prefix,
       maxResults: "1",
       fields: "items(name),nextPageToken",
     });
@@ -61,16 +68,29 @@ export const isEmptyPreviewStage = async (options) => {
       `${storageApi}/b/${encodeURIComponent(state.bucket)}/o?${query}`,
       { reason: "state-unreadable" }
     );
-    if (status !== 200 || !isObject(body)) return false;
+    if (status !== 200 || !isObject(body)) return "unknown";
     // Google omits an empty `items`; accept that or an explicit empty list only.
-    return (
-      isEmptyRecord(body) ||
-      (hasExactKeys(body, ["items"]) && Array.isArray(body.items) && body.items.length === 0)
-    );
+    if (isEmptyRecord(body)) return "absent";
+    if (!Array.isArray(body.items)) return "unknown";
+    if (hasExactKeys(body, ["items"]) && body.items.length === 0) return "absent";
+    const continued = hasExactKeys(body, ["items", "nextPageToken"]);
+    if (!hasExactKeys(body, ["items"]) && !(continued && isString(body.nextPageToken))) return "unknown";
+    if (body.items.length !== 1) return "unknown";
+    const [item] = body.items;
+    return isObject(item) && hasExactKeys(item, ["name"]) && typeof item.name === "string" &&
+      item.name.startsWith(prefix)
+      ? "present"
+      : "unknown";
   } catch {
-    return false;
+    return "unknown";
   }
 };
+
+/**
+ * Whether the stage holds no object at all, for a first-provision
+ * diagnostic. Only an `"absent"` observation reads as `true`.
+ */
+export const isEmptyPreviewStage = async (options) => (await observePreviewStage(options)) === "absent";
 
 const generationPattern = /^[1-9][0-9]{0,19}$/;
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
