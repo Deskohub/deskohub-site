@@ -12,6 +12,7 @@ const { makeFakeCustomerData } = await import(
 );
 const { FocusedStatusBar } = await import("../ui/focused-status-bar");
 const { Masthead } = await import("../ui/masthead");
+const { SignOutButton } = await import("./sign-out-button");
 const { WorkspaceBrand } = await import("../ui/workspace-brand");
 const { ScrollScreen } = await import("../ui/scroll-screen");
 const { elementTree, find } = await import("../ui/testing/element-tree");
@@ -34,10 +35,12 @@ describe("Account overview status bar", () => {
     )?.props;
   };
 
-  test("a standalone Account overview owns its masthead and collapsed status bars", () => {
+  test("a standalone Account overview uses the branded masthead with sign-out", () => {
     const props = overview();
     expect(find(props?.masthead, Masthead)).toBeDefined();
-    expect(find(props?.collapsedHeader, FocusedStatusBar)).toBeDefined();
+    expect(
+      find(find(props?.masthead, Masthead)?.props.actions, SignOutButton)
+    ).toBeDefined();
   });
 
   test("the expanded list keeps the brand and sign-out without taking status bar ownership", () => {
@@ -45,8 +48,8 @@ describe("Account overview status bar", () => {
     expect(props?.masthead).toBeDefined();
     expect(find(props?.masthead, Masthead)).toBeUndefined();
     expect(find(props?.masthead, WorkspaceBrand)).toBeDefined();
+    expect(find(props?.masthead, SignOutButton)).toBeDefined();
     expect(find(props?.masthead, FocusedStatusBar)).toBeUndefined();
-    expect(find(props?.collapsedHeader, FocusedStatusBar)).toBeUndefined();
   });
 });
 

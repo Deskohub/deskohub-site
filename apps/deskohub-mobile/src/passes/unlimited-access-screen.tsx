@@ -132,10 +132,9 @@ function HeldUnlimitedAccess({ passId }: { readonly passId: string }) {
         }}
       />
       <ScrollScreen
-        overlap={false}
         refreshing={result.waiting && !AsyncResult.isInitial(result)}
         onRefresh={refresh}
-        masthead={
+        banner={
           canShow ? <DoorCodeBand access={value} /> : loading && <LoadingBand />
         }
       >
