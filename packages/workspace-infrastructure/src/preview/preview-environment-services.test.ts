@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
   backendRevisionHeader,
@@ -11,7 +12,6 @@ import {
   type PreviewProbeTransport,
   PreviewProbeTransportService,
 } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
-import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-probe-route";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
@@ -21,6 +21,8 @@ import {
   type PreviewServiceBindings,
   previewProbeBinding,
 } from "./preview-environment-target";
+
+import { checkPreviewRpcIsolation } from "./preview-rpc.test-utils";
 
 const action = (file: string) =>
   import(
@@ -578,6 +580,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
         outputs(pr)
       );
       let apiResponse: Response | undefined;
+      let apiRuntime: Parameters<typeof previewProbeRoute>[0] | undefined;
       for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
         const props = await resolve(resources[ids[role]]?.Props, outputs(pr));
         const env = {
@@ -676,6 +679,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
           );
           expect(head.status).toBe(503);
           expect(head.headers.get(previewGenerationHeader)).toBeNull();
+          apiRuntime = runtime;
           apiResponse = await server.handler(
             new Request(url, {
               headers: { [previewGenerationHeader]: identity.generation },
@@ -686,14 +690,18 @@ test("all resolved roles prove one approved generation per PR even at the same h
           await server.dispose();
         }
       }
-      if (!apiResponse) throw new Error("Missing API proof");
+      if (!apiResponse || !apiRuntime) throw new Error("Missing API proof");
       return {
         frontend,
         apiResponse,
+        runtime: apiRuntime,
         generation: identity.generation,
       };
     })
   );
+  const [first, second] = exchanges;
+  if (!first || !second) throw new Error("Missing PR pair");
+  await checkPreviewRpcIsolation(first, second);
   for (const own of exchanges) {
     const sibling = exchanges.find((other) => other !== own);
     if (!sibling) throw new Error("Missing sibling exchange");

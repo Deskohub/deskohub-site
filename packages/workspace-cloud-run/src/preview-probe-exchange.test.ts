@@ -12,6 +12,7 @@ import {
   type PreviewProbeRequest,
   type PreviewProbeTransport,
   PreviewProbeTransportService,
+  preparePreviewRpcTarget,
   previewProbeBodyLimitBytes,
   previewProbeTimeoutMs,
 } from "./preview-probe-exchange";
@@ -600,4 +601,47 @@ describe("exchangePreviewProbe", () => {
     expect(await runProbe(inputFor(), transport)).toEqual(declaredBody());
     expect(jest.getTimerCount()).toBe(0);
   });
+});
+
+test("RPC options stay bound to the verified probe even when inputs change during transport", async () => {
+  const input = inputFor();
+  const original = target();
+  const probe = previewProbeTarget(input);
+  if (!probe) throw new Error("Missing probe");
+  const proof = declaredBody(original);
+  const rpc = await Effect.runPromise(
+    preparePreviewRpcTarget(input).pipe(
+      Effect.provideService(PreviewProbeTransportService, async () => {
+        Object.assign(input.expected, {
+          prNumber: 1879,
+          commitSha: "b".repeat(40),
+        });
+        return declaredResponse(original);
+      })
+    )
+  );
+  expect(rpc).toEqual({
+    invoker: probe.invoker,
+    audience: probe.audience,
+    url: new URL(probe.url).origin,
+    path: "/rpc/preview",
+    requestHeaders: probe.requestHeaders,
+    expectedResponseHeaders: {
+      [backendRevisionHeader]: proof.commitSha,
+      [cloudRunRevisionHeader]: proof.cloudRunRevision,
+      [previewGenerationHeader]: proof.generation,
+    },
+  });
+});
+
+test("a sibling API response cannot prepare RPC options", async () => {
+  const failure = await Effect.runPromise(
+    preparePreviewRpcTarget(inputFor()).pipe(
+      Effect.provideService(PreviewProbeTransportService, async () =>
+        declaredResponse(target({ prNumber: 1879 }))
+      ),
+      Effect.flip
+    )
+  );
+  expect(failure.reason).toBe("protocol");
 });

@@ -1,8 +1,9 @@
+import { previewRpcPath } from "@deskohub/workspace-cloud-run/preview-generation";
 import { Effect } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { RpcServer } from "effect/rpc";
 
-export const previewRpcPath = "/rpc/preview";
+export { previewRpcPath };
 
 export const workspaceRpcOptions = {
   path: "/rpc",

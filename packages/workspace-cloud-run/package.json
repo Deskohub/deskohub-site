@@ -9,7 +9,7 @@
     "./preview-probe-exchange": "./src/preview-probe-exchange.ts",
     "./preview-probe-target": "./src/preview-probe-target.ts",
     "./preview-probe-response": "./src/preview-probe-response.ts",
-    "./preview-probe-route": "./src/preview-probe-route.ts",
+    "./preview-api-routes": "./src/preview-api-routes.ts",
     "./preview-environment-proof": "./src/preview-environment-proof.ts",
     "./preview-environment-plan": "./src/preview-environment-plan.mjs",
     "./preview-generation": "./src/preview-generation.ts",
