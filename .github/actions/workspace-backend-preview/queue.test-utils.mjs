@@ -122,6 +122,13 @@ const sandbox = () => {
         const items = [...objects]
           .filter(([key]) => key.startsWith(prefix))
           .map(([name, { generation }]) => ({ name, generation }));
+        if (url.searchParams.get("fields") === "items(name),nextPageToken") {
+          const page = items.slice(0, Number(url.searchParams.get("maxResults"))).map(({ name }) => ({ name }));
+          return Response.json({
+            items: page,
+            ...(page.length < items.length ? { nextPageToken: "more" } : {}),
+          });
+        }
         return Response.json(items.length ? { items } : {});
       }
       const key = decodeURIComponent(media[2]);

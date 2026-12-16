@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
 import { buildRecordKey, buildRecordSchema } from "./build-record.mjs";
 import { observePreviewClosure, verifiedDrainSample } from "./closure-inventory.mjs";
+import { previewStagePrefix } from "./preview-state.mjs";
 import { previewQueueStateKey } from "./queue-inventory.mjs";
 import { accessToken, bucket, desiredFor, queueName, repositoryId, sandbox, sha } from "./queue.test-utils.mjs";
 import { ownerId, teamId, projectId } from "./target.mjs";
@@ -285,7 +286,7 @@ test("a remaining revision blocks a clean scan independently of its service", as
   const result = await observe(pr);
   assert.equal(result.reason, "sandbox-resources-remain");
   assert.deepEqual(result.residue, {
-    projectGrants: "absent", imageTags: "absent", deployments: "absent",
+    alchemyStage: "absent", projectGrants: "absent", imageTags: "absent", deployments: "absent",
     queueGrants: "absent", services: "absent", revisions: "present", accounts: "absent", secrets: "absent", queues: "absent",
   });
   metadata.revisions.length = 0;
@@ -554,6 +555,72 @@ const controller = (suite, pr) => {
     plan: (extra) => dispatch(planQueueGrantRemoval, extra),
   };
 };
+
+test("leftover Alchemy state blocks only its own closed PR until a fresh empty scan", async () => {
+  const suite = fixture();
+  const first = suite.add(12, true);
+  const second = suite.add(123);
+  const { world, branches } = suite;
+  branches.clear();
+  world.queues.clear();
+  world.objects.clear();
+  const prefix = previewStagePrefix(second.desired.environment_id);
+  const key = prefix + "nested/private-row.json";
+  world.putObject(key, { private: "never-return" });
+  world.putObject(prefix + "another.json", {});
+  const a = controller(suite, first);
+  const b = controller(suite, second);
+  const [clean, remaining] = await Promise.all([a.inspect(), b.inspect()]);
+  assert.equal(clean.state, "observed");
+  assert.equal(clean.residue.alchemyStage, "absent");
+  assert.equal(remaining.state, "wait");
+  assert.equal(remaining.reason, "sandbox-resources-remain");
+  assert.equal(remaining.residue.alchemyStage, "present");
+  assert.doesNotMatch(JSON.stringify(remaining), /private-row|never-return|another.json/);
+  assert.ok(world.calls.every(({ url }) => !decodeURIComponent(url).includes(key)));
+  world.objects.clear();
+  assert.equal((await b.inspect()).state, "observed");
+});
+
+test("a stage appearing or disappearing during the resource scan needs a fresh inspection", async () => {
+  for (const initiallyPresent of [true, false]) {
+    const { pr, observe, world } = closedSite();
+    const key = previewStagePrefix(pr.desired.environment_id) + "other.json";
+    if (initiallyPresent) world.putObject(key, {});
+    world.duringScan = () => {
+      if (initiallyPresent) world.objects.delete(key);
+      else world.putObject(key, {});
+    };
+    const result = await observe(pr);
+    assert.equal(result.reason, "sandbox-unverified");
+    assert.equal(result.residue.alchemyStage, "unknown");
+    assert.equal(result.residue.queues, "absent");
+  }
+});
+
+test("either unreadable stage listing blocks closure without hiding stranded work", async () => {
+  for (const failedRead of [1, 2]) {
+    const { pr, observe, world, request } = closedSite();
+    let listings = 0;
+    const options = { request: (input, init) => {
+      const url = new URL(input);
+      if (url.hostname === "storage.googleapis.com" &&
+          url.searchParams.get("fields") === "items(name),nextPageToken" &&
+          ++listings === failedRead) return new Response("private", { status: 403 });
+      return request(input, init);
+    } };
+    const result = await observe(pr, options);
+    assert.equal(listings, 2);
+    assert.equal(result.reason, "sandbox-unverified");
+    assert.equal(result.residue.alchemyStage, "unknown");
+    assert.ok(!JSON.stringify(result).includes("private"));
+    listings = 0;
+    world.deploy(pr.desired);
+    world.duringScan = () => world.tasks.set(pr.queue, { nextPageToken: "work" });
+    assert.deepEqual(await observe(pr, options), { state: "alert", reason: "database-retired-with-work" });
+    assert.equal(listings, 2);
+  }
+});
 
 test("protected closure resolves each branch from its approval and rechecks the acquired lease", async () => {
   const suite = closedSite();
