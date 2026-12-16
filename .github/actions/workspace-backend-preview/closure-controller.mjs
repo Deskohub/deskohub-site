@@ -80,7 +80,16 @@ export function createQueueGrantController(options) {
   const context = copyDispatch(options);
   if (!context) return undefined;
   const snapshots = new WeakMap();
+  const verifiedTargets = new WeakMap();
   const observe = () => inspect(context, observeQueueGrantSnapshot);
+  const consume = async (store, key, reason) => {
+    const before = store.get(key);
+    if (!before) return unknown(reason);
+    // Consume before yielding so concurrent calls cannot reuse the same proof.
+    store.delete(key);
+    const after = await observe();
+    return after.state === "planned" ? { state: "planned", before, after } : after;
+  };
   return {
     async planQueueGrantRemoval() {
       const current = await observe();
@@ -90,14 +99,37 @@ export function createQueueGrantController(options) {
       return plan;
     },
     async recheckQueueGrantRemoval(plan) {
-      const expected = snapshots.get(plan);
-      if (!expected) return unknown("grant-plan-unverified");
-      snapshots.delete(plan);
-      const current = await observe();
-      if (current.state !== "planned") return current;
+      const result = await consume(snapshots, plan, "grant-plan-unverified");
+      if (result.state !== "planned") return result;
+      const { before: expected, after: current } = result;
       if (!isDeepStrictEqual(current, expected)) return unknown("grant-plan-changed");
       const [target] = current.plan.remove;
-      return target ? { state: "verified", target } : { state: "empty" };
+      if (!target) return { state: "empty" };
+      const verified = { state: "verified", target: structuredClone(target) };
+      verifiedTargets.set(verified, current);
+      return verified;
+    },
+    async verifyQueueGrantRemoval(verified) {
+      const result = await consume(verifiedTargets, verified, "grant-target-unverified");
+      if (result.state !== "planned") return result;
+      const { before, after } = result;
+      if (isDeepStrictEqual(before, after)) return { state: "wait", reason: "enqueue-grants-remain" };
+      return onlyTargetCleared(before, after)
+        ? { state: "observed", enqueuers: "absent", topic: before.plan.remove[0].topic }
+        : unknown("grant-plan-changed");
     },
   };
+}
+
+// A fresh grant sample requires missing member rows for every empty policy.
+// Permit only that policy transition, retaining the queue's own generation.
+function onlyTargetCleared(before, after) {
+  const expected = structuredClone(before);
+  const target = expected.plan.remove.shift();
+  const next = after.queues[target.topic];
+  if (next.state !== "present" || next.value.policy_etag === target.policy_etag) return false;
+  const queue = expected.queues[target.topic].value;
+  queue.enqueuers = "absent";
+  queue.policy_etag = next.value.policy_etag;
+  return isDeepStrictEqual(expected, after);
 }
