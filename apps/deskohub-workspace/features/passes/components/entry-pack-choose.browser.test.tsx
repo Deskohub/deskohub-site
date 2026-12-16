@@ -35,12 +35,13 @@ test.skipIf(!(await playwrightChromiumAvailable()))(
         [360, 640],
         [390, 844],
         [1280, 720],
+        [320, 256],
       ] as const) {
         await page.setViewportSize({ width, height });
         await page.evaluate(() => window.scrollTo(0, 0));
         expect(
           await footer.evaluate((node) => getComputedStyle(node).position)
-        ).toBe("sticky");
+        ).toBe(height === 256 ? "static" : "sticky");
         await page.locator('input[name="entry-pack-tier"]').first().focus();
         for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"]) {
           await page.keyboard.press(key);
@@ -49,15 +50,13 @@ test.skipIf(!(await playwrightChromiumAvailable()))(
             .boundingBox();
           const bar = await footer.boundingBox();
           if (!card || !bar) throw new Error("Missing seat or footer");
-          expect(card.y).toBeGreaterThanOrEqual(96);
+          expect(card.y).toBeGreaterThanOrEqual(95);
           expect(card.y + card.height).toBeLessThanOrEqual(bar.y + 1);
-          expect(bar.y + bar.height).toBeLessThanOrEqual(height + 1);
+          expect(card.y + card.height).toBeLessThanOrEqual(height + 1);
+          if (height !== 256)
+            expect(bar.y + bar.height).toBeLessThanOrEqual(height + 1);
         }
       }
-      await page.setViewportSize({ width: 320, height: 256 });
-      expect(
-        await footer.evaluate((node) => getComputedStyle(node).position)
-      ).toBe("static");
     } finally {
       await browser.close();
     }

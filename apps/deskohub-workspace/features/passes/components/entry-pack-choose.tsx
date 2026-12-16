@@ -96,7 +96,7 @@ function EntryPackSizeFieldset({
                 value={String(count)}
                 checked={isSelected}
                 onChange={() => onChange({ ...product, size: count })}
-                className="absolute inset-0 size-full cursor-pointer scroll-mt-[calc(var(--site-header-height)+1rem)] scroll-mb-[calc(14rem+var(--install-bar-space,0px))] opacity-0"
+                className="absolute inset-0 size-full cursor-pointer scroll-mt-[var(--site-header-height)] [@media(min-height:36rem)_and_(min-width:18rem)]:scroll-mb-[calc(14rem+var(--install-bar-space,0px))] opacity-0"
               />
               <span className="flex items-center justify-between gap-2">
                 <span className="min-w-0 wrap-anywhere text-base font-semibold text-navy-blue @sm:text-lg">
@@ -177,7 +177,7 @@ function EntryPackSeatFieldset({
                 value={option}
                 checked={isSelected}
                 onChange={() => onChange({ ...product, tier: option })}
-                className="absolute inset-0 size-full cursor-pointer scroll-mt-[calc(var(--site-header-height)+1rem)] scroll-mb-[calc(14rem+var(--install-bar-space,0px))] opacity-0"
+                className="absolute inset-0 size-full cursor-pointer scroll-mt-[var(--site-header-height)] [@media(min-height:36rem)_and_(min-width:18rem)]:scroll-mb-[calc(14rem+var(--install-bar-space,0px))] opacity-0"
               />
               <span
                 aria-hidden="true"
@@ -215,7 +215,7 @@ function EntryPackSeatFieldset({
 function OpenSpaceRules({ locale }: { readonly locale: Locale }) {
   return (
     <details className="group rounded-2xl border border-navy-blue/12 bg-page-sand/70 px-4 py-3 text-sm text-navy-blue/80">
-      <summary className="scroll-mt-[calc(var(--site-header-height)+1rem)] scroll-mb-[calc(14rem+var(--install-bar-space,0px))] flex cursor-pointer list-none items-center justify-between gap-3 rounded-sm font-semibold text-navy-blue focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-burned-orange">
+      <summary className="scroll-mt-[var(--site-header-height)] [@media(min-height:36rem)_and_(min-width:18rem)]:scroll-mb-[calc(14rem+var(--install-bar-space,0px))] flex cursor-pointer list-none items-center justify-between gap-3 rounded-sm font-semibold text-navy-blue focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-burned-orange">
         <span>{m.entryPackCheckoutOpenSpaceRulesToggle({}, { locale })}</span>
         <ChevronDown
           aria-hidden="true"
