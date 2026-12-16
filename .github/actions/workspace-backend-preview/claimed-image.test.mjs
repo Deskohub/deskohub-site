@@ -10,14 +10,19 @@ import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run
 import { maxArchiveBytes, pushClaimedImage } from "./claimed-image.mjs";
 import { repositoryId } from "./target.mjs";
 
-const repository = "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments/backend";
+const shared = "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments/backend";
 const head = "b".repeat(40);
 const token = "ya29.synthetic-access-token_0123456789";
 const archiveBytes = Buffer.from("synthetic docker archive, never a real image");
 const archiveDigest = createHash("sha256").update(archiveBytes).digest("hex");
-const desired = (pr) => desiredPreviewEnvironment({
-  repository_id: repositoryId, pr_number: pr, head_sha: head, head_ref: `feat/private-ref-${pr}`,
+const desired = (pr, sha = head) => desiredPreviewEnvironment({
+  repository_id: repositoryId, pr_number: pr, head_sha: sha, head_ref: `feat/private-ref-${pr}`,
 });
+// The PR's own repository, spelled out rather than taken from the code under
+// test.
+const repositoryOf = (scope) =>
+  `europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/${scope.environment_id}-images/backend`;
+const repository = repositoryOf(desired(17));
 
 let root;
 let archive;
@@ -65,6 +70,9 @@ const replies = {
   sibling: repo + "-other@sha256:" + sha + "\\n",
   otherProject: repo.replace("deskohub-workspace-sandbox", "deskohub-workspace-production") + "@sha256:" + sha + "\\n",
   otherHost: repo.replace("europe-west1", "us-central1") + "@sha256:" + sha + "\\n",
+  shared: ${JSON.stringify(shared)} + "@sha256:" + sha + "\\n",
+  otherPr: repo.replace(/-([0-9]+)-images\\//, (_, pr) => "-" + (Number(pr) + 1) + "-images/") + "@sha256:" + sha + "\\n",
+  parent: repo.slice(0, repo.lastIndexOf("/")) + "@sha256:" + sha + "\\n",
   tag: args[2] + "\\n",
   upper: repo + "@sha256:" + sha.toUpperCase() + "\\n",
   short: repo + "@sha256:" + sha.slice(1) + "\\n",
@@ -124,7 +132,7 @@ test("pushes the verified archive copy to the PR's canonical tag and returns the
   assert.equal(await push(bare.crane), digest);
 });
 
-test("isolates PRs: each pushes only to its own canonical tag and a substituted scope is refused", async () => {
+test("isolates PRs: each pushes only to its own repository and a substituted scope is refused", async () => {
   const seventeen = await fakeCrane();
   const eighteen = await fakeCrane();
   const first = await push(seventeen.crane);
@@ -133,14 +141,21 @@ test("isolates PRs: each pushes only to its own canonical tag and a substituted 
   assert.notEqual(first, second);
   const tag17 = seventeen.calls()[1].args[2];
   const tag18 = eighteen.calls()[1].args[2];
-  assert.equal(tag17, `${repository}:${desired(17).version.image_tag}`);
-  assert.equal(tag18, `${repository}:${desired(18).version.image_tag}`);
-  assert.notEqual(tag17, tag18);
+  assert.equal(tag17, `${repositoryOf(desired(17))}:${desired(17).version.image_tag}`);
+  assert.equal(tag18, `${repositoryOf(desired(18))}:${desired(18).version.image_tag}`);
+  assert.notEqual(repositoryOf(desired(17)), repositoryOf(desired(18)));
 
   const substitutions = [
     (scope) => { scope.version.image_tag = desired(18).version.image_tag; },
     (scope) => { scope.resources.pr_number = 18; },
     (scope) => { scope.resources.image_repository = `${repository}-other`; },
+    (scope) => { scope.resources.image_repository = shared; },
+    (scope) => { scope.resources.image_repository = repositoryOf(desired(18)); },
+    (scope) => { scope.resources.image_repository = repository.replace("deskohub-workspace-sandbox", "deskohub-workspace-production"); },
+    (scope) => { scope.resources.image_repository = repository.replace("europe-west1", "us-central1"); },
+    (scope) => { scope.environment_id = desired(18).environment_id; },
+    (scope) => { scope.environment_id = "wp-zzzzzz-17"; },
+    (scope) => { scope.version.image_tag = `${scope.version.image_tag}/../x`; },
     (scope) => { scope.resources.labels = desired(18).resources.labels; },
     (scope) => { scope.extra = "--insecure"; },
   ];
@@ -157,6 +172,32 @@ test("isolates PRs: each pushes only to its own canonical tag and a substituted 
     assert.equal(calls().length, 0);
   }
   assert.equal(await pushClaimedImage(), undefined);
+});
+
+test("pushes two PRs at the same head to separate repositories and updates only the one that moved", async () => {
+  const [a, b] = [await fakeCrane(), await fakeCrane()];
+  const [first, second] = await Promise.all([
+    push(a.crane),
+    push(b.crane, { desired: desired(18) }),
+  ]);
+  assert.ok(first && second);
+  assert.equal(desired(17).version.head_sha, desired(18).version.head_sha);
+  const dest17 = a.calls()[1].args[2];
+  const dest18 = b.calls()[1].args[2];
+  assert.equal(dest17, `${repositoryOf(desired(17))}:${desired(17).version.image_tag}`);
+  assert.equal(dest18, `${repositoryOf(desired(18))}:${desired(18).version.image_tag}`);
+  for (const destination of [dest17, dest18]) assert.ok(!destination.startsWith(`${shared}:`));
+
+  // PR 17 moves to a new head: same repository, a new immutable tag; PR 18's
+  // destination is untouched.
+  const moved = desired(17, "c".repeat(40));
+  const c = await fakeCrane();
+  const third = await push(c.crane, { desired: moved });
+  const dest17next = c.calls()[1].args[2];
+  assert.equal(dest17next, `${repositoryOf(desired(17))}:${moved.version.image_tag}`);
+  assert.notEqual(dest17next, dest17);
+  assert.equal(third, expectedDigest(dest17next));
+  assert.equal(b.calls().length, 2, "PR 18 is not pushed again");
 });
 
 test("refuses a tampered, substituted or oversized archive before any crane call", async () => {
@@ -220,7 +261,7 @@ test("refuses an untrusted crane path or a malformed token without running anyth
 });
 
 test("refuses a reported reference outside the exact repository or not an exact digest", async () => {
-  for (const reply of ["sibling", "otherProject", "otherHost", "tag", "upper", "short", "extraLine", "twoNewlines", "huge"]) {
+  for (const reply of ["sibling", "otherProject", "otherHost", "shared", "otherPr", "parent", "tag", "upper", "short", "extraLine", "twoNewlines", "huge"]) {
     const { crane, calls } = await fakeCrane({ reply });
     assert.equal(await push(crane), undefined, reply);
     const [login] = calls();

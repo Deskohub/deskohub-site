@@ -3,7 +3,7 @@
 // `observePreviewImage` answers the `image` entry of a
 // `PreviewEnvironmentObservation` for `planPreviewEnvironment`
 // (packages/workspace-cloud-run/src/preview-environment-plan.mjs). It reads
-// the dedicated sandbox repository through the OCI Distribution API that
+// the PR's own sandbox repository through the OCI Distribution API that
 // Artifact Registry serves, with GET requests only:
 //
 // 1. the manifest at the PR's exact `<environment ID>-<head SHA>` tag,
@@ -21,14 +21,13 @@ import { createHash } from "node:crypto";
 import { parseJson, readBounded, accessTokenPattern, digestPattern, imageTagPattern, fail, isObject, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
-  previewEnvironmentImageRepository,
   previewEnvironmentLabels,
+  previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
-/** The only registry host and repository path this inventory reads. */
+/** The only registry host and project this inventory reads. */
 const registryHost = "europe-west1-docker.pkg.dev";
-const repositoryPath =
-  "deskohub-workspace-sandbox/workspace-preview-environments/backend";
+const sandboxProject = "deskohub-workspace-sandbox";
 
 const dockerManifest = "application/vnd.docker.distribution.manifest.v2+json";
 const ociManifest = "application/vnd.oci.image.manifest.v1+json";
@@ -56,28 +55,39 @@ const ownershipKeys = [
 ];
 
 /**
- * The desired tag and labels, only when `desired` is exactly what
- * `desiredPreviewEnvironment` derives from its own request fields and names
- * this inventory's fixed repository.
+ * The desired tag, labels and repository path, only when `desired` is exactly
+ * what `desiredPreviewEnvironment` derives from its own request fields and
+ * names the PR's own repository on the fixed sandbox host and project.
  */
 const readDesired = (desired) => {
   const canonical = canonicalDesired(desired);
+  if (!canonical) return undefined;
+  const environmentId = canonical.environment_id;
+  const repositoryPath = `${sandboxProject}/${environmentId}-images/backend`;
+  let repository;
+  try {
+    repository = previewImageRegistry(environmentId).image;
+  } catch {
+    return undefined;
+  }
   if (
-    !canonical ||
-    canonical.resources.image_repository !== previewEnvironmentImageRepository ||
-    previewEnvironmentImageRepository !== `${registryHost}/${repositoryPath}` ||
-    !imageTagPattern.test(canonical.version.image_tag)
+    repository !== `${registryHost}/${repositoryPath}` ||
+    canonical.resources.image_repository !== repository ||
+    typeof canonical.version.image_tag !== "string" ||
+    !imageTagPattern.test(canonical.version.image_tag) ||
+    canonical.version.image_tag !== `${environmentId}-${canonical.version.head_sha}`
   ) {
     return undefined;
   }
   return {
+    repositoryPath,
     tag: canonical.version.image_tag,
     headSha: canonical.version.head_sha,
     labels: canonical.resources.labels,
   };
 };
 
-const registryUrl = (kind, reference) =>
+const registryUrl = (repositoryPath, kind, reference) =>
   `https://${registryHost}/v2/${repositoryPath}/${kind}/${reference}`;
 
 const sha256Of = (bytes) =>
@@ -130,8 +140,13 @@ const notFoundReason = async (response) => {
 };
 
 /** The manifest at the tag: its verified digest and config descriptor. */
-const readManifest = async (request, tag, accessToken) => {
-  const response = await get(request, registryUrl("manifests", tag), accessToken, accept);
+const readManifest = async (request, scope, accessToken) => {
+  const response = await get(
+    request,
+    registryUrl(scope.repositoryPath, "manifests", scope.tag),
+    accessToken,
+    accept
+  );
   if (response.status === 404) {
     const reason = await notFoundReason(response);
     return reason === "absent" ? { absent: true } : fail(reason);
@@ -185,10 +200,10 @@ const readManifest = async (request, tag, accessToken) => {
 };
 
 /** The config's labels, from a body that hashes to the manifest's descriptor. */
-const readConfigLabels = async (request, descriptor, accessToken) => {
+const readConfigLabels = async (request, scope, descriptor, accessToken) => {
   const response = await get(
     request,
-    registryUrl("blobs", descriptor.digest),
+    registryUrl(scope.repositoryPath, "blobs", descriptor.digest),
     accessToken,
     "application/octet-stream, application/json"
   );
@@ -237,12 +252,12 @@ export const observePreviewImage = async ({ desired, accessToken, request = fetc
   }
   if (typeof request !== "function") return unknown("registry-unreadable");
   try {
-    const first = await readManifest(request, scope.tag, accessToken);
+    const first = await readManifest(request, scope, accessToken);
     if (first.absent) return { state: "absent" };
-    const labels = await readConfigLabels(request, first.config, accessToken);
+    const labels = await readConfigLabels(request, scope, first.config, accessToken);
     // A tag can be pushed again while it is read; only an unchanged digest
     // across both manifest reads binds the config to the tag.
-    const second = await readManifest(request, scope.tag, accessToken);
+    const second = await readManifest(request, scope, accessToken);
     if (second.absent || second.digest !== first.digest) {
       return unknown("tag-moving");
     }
