@@ -47,6 +47,7 @@ const {
 } = await action("rollout-plan.test-utils");
 const { exactApprovalRow } = await action("approval-record");
 const { sandbox: queueSandbox, now } = await action("queue.test-utils");
+const { readPreviewFrontendAccess } = await action("frontend-access");
 const { readQueueGrantState } = await action("queue-grant-state");
 const { previewStateKey } = await action("preview-state");
 const { observePreviewQueues, observeDrainQueues, observeQueueGrantTargets } =
@@ -248,7 +249,11 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
       tasks.deploy(desired);
       const grants = [];
       for (const [logicalId, entry] of Object.entries(resources)) {
-        if (entry.Props.kind !== "cloudtasks.queue") continue;
+        if (
+          entry.Props.kind !== "cloudtasks.queue" &&
+          entry.Props.kind !== "iam.serviceAccount"
+        )
+          continue;
         const props = await resolve(entry.Props, simulated);
         grants.push(props);
         tasks.putObject(previewStateKey(desired.environment_id, logicalId), {
@@ -274,6 +279,24 @@ test("the inventory accepts the resolved bindings of concurrent publishing and d
           : [];
       }
       const options = { desired, accessToken, request: tasks.request, now };
+      const email = desired.resources.service_accounts["frontend-invoker"];
+      const account = `projects/${desired.resources.project}/serviceAccounts/${email}`;
+      tasks.invokerPolicies.set(email, {
+        etag: "AQID",
+        bindings: grants
+          .filter((grant) => grant.name === account)
+          .map(({ role, member }) => ({ role, members: [member] })),
+      });
+      const access = await readPreviewFrontendAccess({
+        ...options,
+        deploymentId: input.approval.vercel_deployment_id,
+      });
+      expect(access?.etag).toBe("AQID");
+      expect(access?.generation).toBe(
+        tasks.objects.get(
+          previewStateKey(desired.environment_id, previewFrontendGrantLogicalId)
+        ).generation
+      );
       const recorded = await readQueueGrantState({
         ...options,
         queues: await observeQueueGrantTargets(options),

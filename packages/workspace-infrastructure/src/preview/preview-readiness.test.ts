@@ -357,6 +357,8 @@ for (const change of [
   "rerun",
   "build changed",
   "service row rewritten",
+  "frontend grant replaced",
+  "frontend provider disabled",
   "database grant replaced",
   "version changed",
   "demand withdrawn",
@@ -390,6 +392,12 @@ for (const change of [
           break;
         case "service row rewritten":
           queues.putObject(own.serviceRows.api.key, own.serviceRows.api.row);
+          break;
+        case "frontend grant replaced":
+          own.frontend.policy.etag = "AQI=";
+          break;
+        case "frontend provider disabled":
+          suite.federation.provider.disabled = true;
           break;
         case "database grant replaced":
           own.accessPolicy.etag = "replacement";

@@ -15,6 +15,7 @@ import {
   desiredPreviewEnvironment,
   previewEnvironmentLabels,
 } from "./preview-environment.mjs";
+import { previewDeploymentIdPattern } from "./preview-identity.mjs";
 
 /** Live resolver reasons that mean the PR could not be verified. */
 const unverifiedLiveReasons = new Set([
@@ -59,14 +60,13 @@ const isObject = (value) =>
 const isString = (value) => typeof value === "string" && value.length > 0;
 
 const matches = (pattern, value) => isString(value) && pattern.test(value);
-const deploymentId = /^dpl_[A-Za-z0-9]{1,64}$/;
 const branchId = /^br-[a-z0-9-]{1,70}$/;
 const digest = /^sha256:[0-9a-f]{64}$/;
 
 const validators = {
   frontend: (value) =>
     isObject(value) &&
-    matches(deploymentId, value.deployment_id) &&
+    matches(previewDeploymentIdPattern, value.deployment_id) &&
     isString(value.git_ref) &&
     matches(shaPattern, value.commit_sha) &&
     typeof value.ready === "boolean",
@@ -97,7 +97,7 @@ const validators = {
     isObject(value.labels) &&
     matches(shaPattern, value.commit_sha) &&
     matches(digest, value.image_digest) &&
-    matches(deploymentId, value.deployment_id) &&
+    matches(previewDeploymentIdPattern, value.deployment_id) &&
     matches(branchId, value.database_branch_id) &&
     matches(/^b-[0-9a-f]{12}$/, value.branch_tag),
   queue: (value) =>

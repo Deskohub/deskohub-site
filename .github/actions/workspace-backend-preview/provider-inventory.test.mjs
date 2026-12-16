@@ -1466,6 +1466,42 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(suite.writes, []);
   });
 
+  test("the pilot's shared subject cannot authorize a first provision or an existing rollout", async () => {
+    const { runs, suite } = concurrentPreviews();
+    const provision = firstRollout(suite, 3);
+    const plan = await provision.controller.planRollout();
+    assert.equal(plan.action, "provision");
+    suite.federation.provider.attributeMapping["google.subject"] = "assertion.sub";
+    const refusal = { state: "refused", reason: "frontend-federation-unverified" };
+    assert.deepEqual(await provision.controller.inspectInitialProvision(plan), refusal);
+    for (const { controller } of runs) assert.deepEqual(await controller.planRollout(), refusal);
+    assert.deepEqual(suite.writes, []);
+  });
+
+  for (const change of ["sibling grant", "policy etag", "rewritten member", "missing grant"]) {
+    test("only the affected deployment loses its prepared probe after " + change, async () => {
+      const { suite, runs: [own, sibling], plans, queues } = concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+      const [first, second] = await plans();
+      const probe = await own.controller.prepareProbe(first);
+      assert.equal(probe.state, "prepared");
+      const { key, row, policy, member } = own.frontend;
+      assert.equal(JSON.stringify(probe).includes(member), false);
+      assert.equal(JSON.stringify(probe).includes(policy.etag), false);
+      if (change === "sibling grant") policy.bindings[0].members[0] = sibling.frontend.member;
+      if (change === "missing grant") queues.objects.delete(key);
+      if (change === "policy etag") policy.etag = "AgME";
+      if (change === "rewritten member") queues.putObject(key, row);
+      const [result, other] = await Promise.all([
+        own.controller.recheckProbe(probe), sibling.controller.prepareProbe(second),
+      ]);
+      const reason = change === "policy etag" || change === "rewritten member"
+        ? "rollout-changed" : "frontend-access-unverified";
+      assert.deepEqual(result, { state: "refused", reason });
+      assert.equal(other.state, "prepared");
+      assert.deepEqual(suite.writes, []);
+    });
+  }
+
   test("a changed serving generation invalidates even the same public update plan", async () => {
     const { runs: [own] } = concurrentPreviews(undefined, true);
     const plan = await own.controller.planRollout();
@@ -1485,6 +1521,11 @@ describe("per-PR build ownership across sandbox reads", () => {
     }],
     ["unsettled previous revision", "services-unverified", (own) => { own.serviceRows.api.row.attr.latestReadyRevision = "other"; }],
     ["recreated runtime account", "accounts-unverified", (own) => { own.accounts.values().next().value.live.uniqueId = "987654321"; }],
+    ["grant already moved to the new deployment", "frontend-access-unverified", (own) => {
+      const { policy, row, member } = own.frontend;
+      const moved = member.replace("dpl_previous", "dpl_1xaaaaaa");
+      policy.bindings[0].members[0] = row.attr.member = row.props.member = moved;
+    }],
     ["changed database policy", "database-access-unverified", (own) => { own.accessPolicy.bindings = []; }],
     ["disabled database version", "database-version-unverified", (own) => { own.metadata.state = "DISABLED"; }],
   ]) {
@@ -1502,6 +1543,9 @@ describe("per-PR build ownership across sandbox reads", () => {
     ["service row", "rollout-changed", ({ serviceRows }, queues) => {
       const { key, row } = serviceRows.api;
       queues.putObject(key, row);
+    }],
+    ["frontend grant row", "rollout-changed", ({ frontend }, queues) => {
+      queues.putObject(frontend.key, frontend.row);
     }],
     ["policy etag", "rollout-changed", (own) => { own.accessPolicy.etag = "changed"; }],
     ["new tasks", "queue-draining", (own, queues) => {

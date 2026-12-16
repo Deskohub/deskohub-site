@@ -198,7 +198,7 @@ test("recognizes only complete Secret Manager names in the sandbox", () => {
 describe("preview frontend Workload Identity", () => {
   test("names one deployment subject in the dedicated sandbox pool", () => {
     expect(previewFrontendPool).toBe(
-      "projects/759037106024/locations/global/workloadIdentityPools/wp-vercel-deployments"
+      "projects/759037106024/locations/global/workloadIdentityPools/workspace-vercel-deployments"
     );
     expect(previewFrontendProvider).toBe(
       `${previewFrontendPool}/providers/vercel`

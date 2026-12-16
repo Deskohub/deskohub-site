@@ -1,3 +1,4 @@
+import { deployFrontendGrant, frontendFederation } from "./frontend-access.test-utils.mjs";
 import { putServiceRow, sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
 import { accountFor, rowFor as accountRowFor } from "./account.test-utils.mjs";
 import { previewStateKey } from "./preview-state.mjs";
@@ -231,6 +232,7 @@ export const missingResources = (url) => {
 
 export const setup = () => {
   const world = emptyWorld();
+  const federation = frontendFederation();
   const approvals = [];
   const records = new Map();
   const runs = new Map();
@@ -343,7 +345,7 @@ export const setup = () => {
     }),
     request: requestFor(onImageRead),
   });
-  return { world, add, inventory, controller, publish, writes, approvals };
+  return { world, add, inventory, controller, publish, writes, approvals, federation };
 };
 
 // The approval reader gets a separate read-only identity. Never pass it
@@ -404,7 +406,9 @@ export const rollout = (suite, candidate, onPolicy = () => {}) => {
   const request = options.request;
   let policies = 0;
   options.request = async (input, init) => {
-    if (new URL(input).hostname !== "artifactregistry.googleapis.com") return request(input, init);
+    const url = new URL(input);
+    if (url.pathname.includes("/workloadIdentityPools/")) return suite.federation.request(input, init);
+    if (url.hostname !== "artifactregistry.googleapis.com") return request(input, init);
     assert.equal(init.method, "GET");
     assert.equal(init.headers.Authorization, "Bearer " + options.sandboxAccessToken);
     const policy = immutableRepository();
@@ -489,7 +493,8 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
         serviceId: desired.resources.services[role], location: desired.resources.region, invokerIamDisabled: false,
       }),
     ]));
-    return { deployed, serviceRows };
+    const frontend = deployFrontendGrant(queues, desired, overrides.deployment);
+    return { deployed, serviceRows, frontend };
   };
   const runs = [1, 2].map((pr) => {
     const candidate = suite.add(pr, heads[pr - 1], null);
@@ -499,7 +504,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
     const serving = prior ? desiredPreviewEnvironment({
       repository_id: repositoryId, pr_number: pr, head_ref: desired.branch.head_ref, head_sha: sha("c"),
     }) : desired;
-    const { deployed, serviceRows } = serve(serving, {
+    const { deployed, serviceRows, frontend } = serve(serving, {
       digest: prior ? suite.publish({ requested: { environment: serving } }) : digest,
       deployment: prior ? "dpl_previous" : suite.approvals[pr - 1].vercel_deployment_id,
     });
@@ -532,6 +537,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
     const original = options.request;
     options.request = (input, init) => {
       const url = new URL(input);
+      if (url.pathname.includes("/workloadIdentityPools/")) return original(input, init);
       if (url.host === "iam.googleapis.com" && init.method === "GET") {
         const name = decodeURIComponent(url.pathname.slice("/v1/".length));
         accountReads.push(name);
@@ -559,7 +565,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       }
       return original(input, init);
     };
-    return { desired, deployed, serviceRows, digest, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
+    return { desired, deployed, serviceRows, frontend, digest, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
   });
   const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
   return { suite, services, queues, runs, plans, serve };
