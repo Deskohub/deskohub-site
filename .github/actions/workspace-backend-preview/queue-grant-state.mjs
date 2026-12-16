@@ -28,13 +28,13 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { fail, hasExactKeys, isObject } from "./inventory-evidence.mjs";
 import {
-  checkLease,
   checkResourceRow,
   listGeneration,
   noGrants,
   previewStageReader,
   previewStateKey,
   readObject,
+  readStableRows,
 } from "./preview-state.mjs";
 
 const resourceType = "GCP.IAM.Member";
@@ -83,22 +83,21 @@ const matchesGrant = (value, grant) =>
   hasExactKeys(value, memberKeys) &&
   memberKeys.every((key) => value[key] === grant[key]);
 
-/** One grant's row: its generation when present, `undefined` when missing. */
+/** Pin the exact generation or the absence of this grant. */
 const readGrant = async ({ desired, accessToken, request }, { key, logicalId, grant }) => {
   const { bucket } = desired.resources.state;
   const generation = await listGeneration(request, accessToken, bucket, key);
-  if (generation === undefined) return undefined;
+  if (generation === undefined) return { key, identity: undefined };
   const row = await readObject(request, accessToken, bucket, key, generation);
   checkResourceRow(row, { logicalId, resourceType });
   if (!noGrants(row.bindings) || !matchesGrant(row.props, grant) || !matchesGrant(row.attr, grant)) {
     return fail("state-foreign");
   }
-  return generation;
+  return { key, identity: { generation } };
 };
 
 const readGrants = async (reader, queues) => {
-  const { desired, accessToken, request, now } = reader;
-  const { state } = desired.resources;
+  const { desired } = reader;
   const expected = expectedGrants(queues);
   const grants = previewQueueTopics.flatMap((topic) =>
     previewQueueEnqueuers[topic].map((enqueuer) => {
@@ -114,26 +113,16 @@ const readGrants = async (reader, queues) => {
   );
   if (new Set(grants.map(({ key }) => key)).size !== grants.length) return fail("contract-invalid");
 
-  await checkLease({ request, accessToken, state, now });
-  // Settle every read before judging, so no request outlives the call.
-  const settled = await Promise.allSettled(grants.map((grant) => readGrant(reader, grant)));
-  if (!settled.every(({ status }) => status === "fulfilled")) return fail("state-unreadable");
-  const generations = settled.map(({ value }) => value);
-  if (!grants.every(({ topic }, index) => (generations[index] !== undefined) === expected[topic])) {
-    return fail("state-drift");
-  }
-
-  const after = await Promise.allSettled(
-    grants.map(({ key }) => listGeneration(request, accessToken, state.bucket, key))
+  const identities = await readStableRows(
+    reader, grants,
+    (grant) => readGrant(reader, grant),
+    (values) => grants.every(({ topic }, index) => (values[index] !== undefined) === expected[topic])
   );
-  if (!after.every(({ status, value }, index) => status === "fulfilled" && value === generations[index])) {
-    return fail("state-changing");
-  }
-  await checkLease({ request, accessToken, state, now });
+  if (!identities) return undefined;
 
   const result = Object.fromEntries(previewQueueTopics.map((topic) => [topic, {}]));
   grants.forEach(({ topic, enqueuer }, index) => {
-    if (generations[index] !== undefined) result[topic][enqueuer] = generations[index];
+    if (identities[index]) result[topic][enqueuer] = identities[index].generation;
   });
   return result;
 };

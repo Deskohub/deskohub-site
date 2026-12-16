@@ -948,6 +948,18 @@ const recordGrants = (world, { desired }, topics = previewQueueTopics) => {
   return keys;
 };
 
+test("drain and closed inspections never request grant rows", async () => {
+  const suite = fixture();
+  const open = openPreview(suite, 17);
+  const closed = suite.add(170, true);
+  suite.branches.delete(closed.branch.id);
+  recordGrants(suite.world, open);
+  recordGrants(suite.world, closed);
+  assert.equal((await open.drain()).reason, "enqueue-grants-remain");
+  assert.equal((await controller(suite, closed).inspect()).reason, "sandbox-resources-remain");
+  assert.equal(suite.world.calls.some(({ url }) => decodeURIComponent(url).includes("Enqueuer")), false);
+});
+
 test("a rewritten grant invalidates only its own plan even when the policy stays identical", async () => {
   const suite = fixture();
   const a = openPreview(suite, 17);

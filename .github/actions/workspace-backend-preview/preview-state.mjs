@@ -181,24 +181,35 @@ export const checkResourceRow = (row, { logicalId, resourceType }) => {
 
 export const noGrants = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
 
-// Read all roles under the same lease checks. Keep bucket keys local to
-// this comparison and return only the identities used for revalidation.
-export const readStableRoleIdentities = async (reader, roles, readRole, uniqueIdOf) => {
+// Each read returns { key, identity }. An absent identity pins absence:
+// the key must still be missing on the second listing.
+export const readStableRows = async (reader, items, readRow, valid) => {
   const { desired, request, accessToken, now } = reader;
   const { state } = desired.resources;
   await checkLease({ request, accessToken, state, now });
   // Settle every read before judging, so no request outlives the call.
-  const settled = await Promise.allSettled(roles.map((role) => readRole({ ...reader, role })));
+  const settled = await Promise.allSettled(items.map((item) => readRow(item)));
   if (!settled.every(({ status }) => status === "fulfilled")) return undefined;
   const rows = settled.map(({ value }) => value);
-  if (new Set(rows.map(({ identity }) => uniqueIdOf(identity))).size !== roles.length) return undefined;
+  const identities = rows.map(({ identity }) => identity);
+  if (!valid(identities)) return undefined;
 
   const after = await Promise.allSettled(
     rows.map(({ key }) => listGeneration(request, accessToken, state.bucket, key))
   );
   if (!after.every(({ status, value }, index) =>
-    status === "fulfilled" && value === rows[index].identity.generation
+    status === "fulfilled" && value === identities[index]?.generation
   )) return undefined;
   await checkLease({ request, accessToken, state, now });
-  return Object.fromEntries(roles.map((role, index) => [role, rows[index].identity]));
+  return identities;
+};
+
+export const readStableRoleIdentities = async (reader, roles, readRole, uniqueIdOf) => {
+  const identities = await readStableRows(
+    reader, roles,
+    (role) => readRole({ ...reader, role }),
+    (values) => new Set(values.map(uniqueIdOf)).size === roles.length
+  );
+  if (!identities) return undefined;
+  return Object.fromEntries(roles.map((role, index) => [role, identities[index]]));
 };
