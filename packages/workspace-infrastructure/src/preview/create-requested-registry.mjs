@@ -23,8 +23,12 @@ async function create(input) {
     request,
     authorize: async () => await ready() && await checkpoint.beforeCreate() && stillRequested(),
   });
-  if (!receipt || !await ready() || !await checkpoint.confirm(receipt)) return refuse("registry-unconfirmed");
-  if (!stillRequested()) return refuse("request-stale");
+  if (!receipt || !await ready()) return refuse("registry-unconfirmed");
+  const confirmed = await checkpoint.confirm(receipt);
+  // A verified Google create and a settled Alchemy write already happened.
+  // Distinguish lost demand here from a refusal before a create was attempted.
+  if (!stillRequested()) return refuse("request-stale-after-create");
+  if (!confirmed) return refuse("registry-unconfirmed");
   return { state: "repository-created", pr_number: requested.pr_number, head_sha: requested.head_sha };
 }
 

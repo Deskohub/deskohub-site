@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readBoundedBody } from "./bounded-body";
+import { readBoundedBody } from "./preview-provider.mjs";
 
 const signal = new AbortController().signal;
 
@@ -58,4 +58,30 @@ test("aborting a stalled reader stops the stream and never returns a partial bod
   abort.abort();
   await expect(reading).rejects.toThrow();
   expect(stopped).toBe(true);
+});
+
+test("an already cancelled read closes the stream before consuming its contents", async () => {
+  let stopped = false;
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      stopped = true;
+    },
+  });
+  const response = new Response(stream);
+  await expect(
+    readBoundedBody(response, 4, AbortSignal.abort())
+  ).rejects.toThrow();
+  expect(stopped).toBe(true);
+});
+
+test("a failed length check never waits for the sender to acknowledge cancellation", async () => {
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      return new Promise<void>(() => undefined);
+    },
+  });
+  const response = new Response(stream, { headers: { "content-length": "5" } });
+  await expect(readBoundedBody(response, 4)).rejects.toThrow(
+    "Body exceeds limit"
+  );
 });

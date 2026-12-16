@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { Credentials, GcpEnvironment } from "@alchemy.run/gcp";
 import * as ArtifactRegistry from "@alchemy.run/gcp/ArtifactRegistry";
 import {
@@ -277,6 +277,8 @@ describe("previewRegistryProvider inputs", () => {
     ["a NaN PR", { prNumber: Number.NaN }],
     ["an unredacted token", { accessToken: token }],
     ["an empty token", { accessToken: Redacted.make("") }],
+    ["an invalid bearer character", { accessToken: Redacted.make("ab,cd") }],
+    ["an oversized token", { accessToken: Redacted.make("a".repeat(4097)) }],
     ["a token with a line break", { accessToken: Redacted.make("a\r\nb") }],
     ["no request", { request: undefined }],
     ["no authorization", { authorize: undefined }],
@@ -406,6 +408,47 @@ describe("previewRegistryProvider transport", () => {
     await refusal(call(provider, "GET", repositoryUrl));
 
     expect(sent(fake)).toEqual([`GET ${repositoryUrl}`, "authorize"]);
+  });
+
+  test("an authorization still pending at the deadline closes the provider without a POST", async () => {
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<boolean>();
+    const fake = fakeGoogle(
+      {
+        [`GET ${repositoryUrl}`]: [notFound],
+        [`POST ${createUrl}`]: [pendingOperation],
+      },
+      {
+        authorize: () => {
+          started.resolve();
+          return gate.promise;
+        },
+      }
+    );
+    const provider = transport(fake);
+    await call(provider, "GET", repositoryUrl);
+    jest.useFakeTimers();
+    try {
+      let finished = false;
+      const pending = refusal(
+        call(provider, "POST", createUrl, { body: createBody })
+      ).then(() => {
+        finished = true;
+      });
+      await started.promise;
+      jest.advanceTimersByTime(29_999);
+      await Promise.resolve();
+      expect(finished).toBe(false);
+      jest.advanceTimersByTime(1);
+      await pending;
+      gate.resolve(true);
+      await refusal(call(provider, "GET", repositoryUrl));
+      expect(sent(fake)).toEqual([`GET ${repositoryUrl}`, "authorize"]);
+      expect(provider.confirmed()).toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+      gate.resolve(false);
+    }
   });
 
   test("sends one create when attempts are simultaneous", async () => {

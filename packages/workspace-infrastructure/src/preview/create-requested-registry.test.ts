@@ -287,7 +287,7 @@ test("bind each build to its own newly created repository even when the head and
   expect(suite.writes).toHaveLength(2);
 });
 
-for (const stage of ["operation", "release", "inventory"]) {
+for (const stage of ["create", "operation", "release", "inventory"]) {
   test(`do not confirm or repeat a create after losing the ${stage} response`, async () => {
     const suite = setup();
     let lost = false;
@@ -308,7 +308,23 @@ for (const stage of ["operation", "release", "inventory"]) {
         throw new Error("synthetic transport loss");
       }
     });
-    expect(await createRequestedRegistry(run.options)).toEqual(refused);
+    const options = {
+      ...run.options,
+      request: async (url: string, init: RequestInit) => {
+        const response = await run.options.request(url, init);
+        if (
+          stage === "create" &&
+          new URL(url).host === registry &&
+          init.method === "POST"
+        ) {
+          // Google created the repository, but its response never arrived.
+          lost = true;
+          throw new Error("synthetic transport loss");
+        }
+        return response;
+      },
+    };
+    expect(await createRequestedRegistry(options)).toEqual(refused);
     expect(lost).toBe(true);
     expect(run.repository()).toBeDefined();
     const before = [...run.writes];
@@ -380,9 +396,21 @@ for (const stage of ["before", "after"]) {
           });
         }
       );
-      expect((await createRequestedRegistry(run.options)).state).toBe(
-        "refused"
-      );
+      const result = await createRequestedRegistry(run.options);
+      if (stage === "after" && changed === "selection") {
+        expect(result).toEqual({
+          state: "refused",
+          reason: "request-stale-after-create",
+        });
+        expect(run.repository()).toBeDefined();
+        const writes = [...run.writes];
+        expect((await createRequestedRegistry(run.options)).state).toBe(
+          "refused"
+        );
+        expect(run.writes).toEqual(writes);
+      } else {
+        expect(result).toEqual(refused);
+      }
       expect(checked).toBe(true);
       expect(
         run.calls.filter(

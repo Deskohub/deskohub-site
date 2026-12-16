@@ -27,12 +27,15 @@ import {
   previewSandboxRegion,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import {
+  accessTokenPattern,
+  readBoundedBody,
+} from "@deskohub/workspace-cloud-run/preview-provider";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
-import { readBoundedBody } from "../bounded-body";
 
 /** Artifact Registry's global host, as the installed provider calls it. */
 export const artifactRegistryOrigin = "https://artifactregistry.googleapis.com";
@@ -50,7 +53,6 @@ const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const operationName = new RegExp(
   `^projects/(?:${previewSandboxProject}|${previewSandboxProjectNumber})/locations/${previewSandboxRegion}/operations/[A-Za-z0-9_-]{1,128}$`
 );
-const tokenPattern = /^[\x21-\x7e]+$/;
 
 export interface PreviewRegistryProviderInput {
   /** The PR whose image repository may be created. */
@@ -204,7 +206,7 @@ const decodeNotFound = Schema.decodeUnknownOption(
   Schema.fromJsonString(notFoundSchema)
 );
 const decodeToken = Schema.decodeUnknownOption(
-  Schema.String.check(Schema.isPattern(tokenPattern))
+  Schema.String.check(Schema.isPattern(accessTokenPattern))
 );
 
 /** Reads at most `limit` bytes of UTF-8; more, or invalid text, refuses. */

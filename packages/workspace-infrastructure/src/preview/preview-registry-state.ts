@@ -28,6 +28,11 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import {
+  accessTokenPattern,
+  generationPattern,
+  readBoundedBody,
+} from "@deskohub/workspace-cloud-run/preview-provider";
+import {
   type BucketObjects,
   makeBucketState,
   type WriteCondition,
@@ -42,7 +47,6 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
-import { readBoundedBody } from "../bounded-body";
 
 /** Sends one request; the store builds every URL and option. */
 export type PreviewRegistryStateRequest = (
@@ -67,9 +71,6 @@ const maxListingBytes = 16 * 1024;
 const maxMetadataBytes = 4 * 1024;
 const maxLeaseBytes = 1024;
 const maxRowBytes = 256 * 1024;
-
-const generationPattern = /^[1-9][0-9]{0,19}$/;
-const accessTokenPattern = /^[A-Za-z0-9._~+/=-]{1,4096}$/;
 
 const failureMessages = {
   scope:

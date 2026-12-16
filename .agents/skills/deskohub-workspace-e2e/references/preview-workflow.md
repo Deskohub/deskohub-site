@@ -204,6 +204,8 @@ Use `createRequestedRegistry` in `packages/workspace-infrastructure/src/preview/
 3. Accept a plan for a single new immutable repository. Immediately before its one create request, repeat the sandbox, branch lease, approval, demand and provider checks. Verify that Alchemy still holds its own lease and pending row. Never adopt another repository or retry an uncertain create.
 4. Require the completed operation and repository readback to agree. After Alchemy releases its lease, check that the repository remains empty and that its creation time and settled state generation match the receipt. Recheck demand before reporting `repository-created`. Start fresh discovery and claim the build separately.
 
+A `request-stale-after-create` refusal means Google confirmed creation and Alchemy recorded it, but the live PR request no longer matches. Stop before building. Keep the repository in the PR’s inventory for a fresh inspection or retirement. A stale request alone gives no authority to undo the creation.
+
 Treat `registry-unconfirmed` as a possible partial write. Stop and inspect the state and repository together. A lost response can leave the repository, an incomplete row or a lease. Do not retry, repair state or remove resources automatically.
 
 #### Check who owns a build
