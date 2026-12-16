@@ -155,9 +155,39 @@ describe("readQueueGrantState", () => {
     });
     assert.deepEqual(result["workspace-reservation-hold-cleanup"], {
       api: generationOf(world, grantKey(desired, "workspace-reservation-hold-cleanup", "api")),
-      worker: generationOf(world, grantKey(desired, "workspace-reservation-hold-cleanup", "worker")),
     });
   });
+
+  for (const [restricted, forbidden] of [
+    ["workspace-reservation-hold-cleanup", "worker"],
+    ["workspace-email-automation-unit", "api"],
+  ]) {
+    for (const phase of ["publishing", "drained", "missing"]) {
+      test(`refuses an unexpected ${forbidden} grant on ${restricted} when ${phase} without opening the row`, async () => {
+        const { world, desired } = deployed();
+        if (phase !== "publishing") {
+          for (const role of previewQueueEnqueuers[restricted]) world.objects.delete(grantKey(desired, restricted, role));
+        }
+        const key = grantKey(desired, restricted, forbidden);
+        world.putObject(key, rowFor(desired, restricted, forbidden));
+        assert.equal(await read(world, desired, sampleOf({ [restricted]: phase })), undefined);
+        assert.ok(!world.calls.some(({ url }) => decodeURIComponent(new URL(url).pathname).endsWith(key)));
+      });
+    }
+
+    test(`refuses a new grant to ${forbidden} during the ${restricted} check`, async () => {
+      const { world, desired } = deployed();
+      const key = grantKey(desired, restricted, forbidden);
+      let listings = 0;
+      world.hooks.push((url) => {
+        if (url.searchParams.get("prefix") === key && ++listings === 1) {
+          world.putObject(key, rowFor(desired, restricted, forbidden));
+        }
+      });
+      assert.equal(await read(world, desired, sampleOf({})), undefined);
+      assert.equal(listings, 2);
+    });
+  }
 
   test("reports {} for missing queues and empty policies whose rows are all missing", async () => {
     const world = sandbox();

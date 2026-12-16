@@ -138,8 +138,11 @@ export const previewQueueEnqueuerLogicalId = (logicalId, enqueuer) =>
 
 /**
  * Map the producers declared by workspaceQueueContracts to PR runtimes.
- * Both workers share one account. The contract includes both workers for
- * hold cleanup even though only the API currently schedules it.
+ * Both workers share one account. Hold cleanup deliberately narrows its
+ * contract: the contract lists both workers, but only the API schedules a
+ * cleanup (the tasks worker consumes and retries by response, the scheduler
+ * sweeps), so a PR's worker gets no enqueue grant on that queue. Production,
+ * sandbox, pilot and nightly deployments keep the contract's producers.
  * Each listed runtime needs roles/cloudtasks.enqueuer on the topic's queue
  * and roles/iam.serviceAccountUser on this PR's tasks invoker.
  * @type {Readonly<Record<keyof typeof previewEnvironmentQueueTopics, readonly ("api" | "worker")[]>>}
@@ -149,7 +152,7 @@ export const previewQueueEnqueuers = Object.freeze({
   "workspace-email-automation-unit": Object.freeze(["worker"]),
   "workspace-paid-fulfillment": Object.freeze(["api", "worker"]),
   "workspace-late-payment-recovery": Object.freeze(["api", "worker"]),
-  "workspace-reservation-hold-cleanup": Object.freeze(["api", "worker"]),
+  "workspace-reservation-hold-cleanup": Object.freeze(["api"]),
 });
 
 // Keep these in sync with Workspace queue contracts. The protected Node
@@ -240,6 +243,46 @@ export const previewFrontendProvider = `${previewFrontendPool}/providers/vercel`
 /** Top-level Alchemy ID of the PR's frontend Workload Identity grant. */
 export const previewFrontendGrantLogicalId =
   "PreviewEnvironmentFrontendWorkloadIdentity";
+
+/** Only these new rows extend a settled draining foundation. */
+export const previewServiceInvokerLogicalIds = Object.freeze({
+  api: `${previewServiceLogicalIds.api}Invoker`,
+  "tasks-worker": `${previewServiceLogicalIds["tasks-worker"]}Invoker`,
+  "scheduler-worker": `${previewServiceLogicalIds["scheduler-worker"]}Invoker`,
+});
+
+export const previewInitialServiceGrantLogicalIds = Object.freeze([
+  previewServiceInvokerLogicalIds["tasks-worker"],
+  previewServiceInvokerLogicalIds["scheduler-worker"],
+  previewServiceInvokerLogicalIds.api,
+  previewFrontendGrantLogicalId,
+]);
+
+export const previewInitialServiceLogicalIds = Object.freeze([
+  ...Object.values(previewServiceLogicalIds),
+  ...Object.values(previewServiceInvokerLogicalIds),
+  previewFrontendGrantLogicalId,
+]);
+
+/**
+ * The only dependencies Alchemy adds to the foundation during the first
+ * service deployment. An empty list means the row must stay at the same
+ * generation. Use the same edges to check individual writes and the final
+ * receipt once Alchemy releases its lease.
+ */
+export const previewInitialServiceDependents = (() => {
+  const edges = new Map(previewFoundationLogicalIds.map((id) => [id, []]));
+  for (const [role, { runtime, invoker }] of Object.entries(previewServiceAccounts)) {
+    const service = previewServiceLogicalIds[role];
+    edges.get(previewAccountLogicalIds[runtime]).push(service);
+    edges.get(previewDatabaseSecretLogicalIds.accessors[runtime]).push(service);
+    edges.get(previewAccountLogicalIds[invoker]).push(previewServiceInvokerLogicalIds[role]);
+  }
+  edges.get(previewAccountLogicalIds["frontend-invoker"]).push(previewFrontendGrantLogicalId);
+  return Object.freeze(Object.fromEntries(
+    [...edges].map(([id, dependents]) => [id, Object.freeze(dependents)]),
+  ));
+})();
 
 /**
  * The principal of exactly one Vercel deployment in the frontend pool.

@@ -59,7 +59,6 @@ const enqueuerIds = [
   "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerApi",
   "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerWorker",
   "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerApi",
-  "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerWorker",
 ];
 
 const cloudTasksAgent = [
@@ -69,6 +68,11 @@ const cloudTasksAgent = [
 
 describe("per-PR preview environment queues", () => {
   test("each preview topic grants enqueue to the runtimes of its Workspace producers", () => {
+    // Only the API schedules hold cleanup, so per-PR previews narrow the
+    // broader contract, which still lists both workers.
+    const narrowed: Partial<Record<string, readonly ("api" | "worker")[]>> = {
+      "workspace-reservation-hold-cleanup": ["worker"],
+    };
     for (const topic of previewQueueTopics) {
       const contract = workspaceQueueContracts.find(
         (entry) => entry.topic === topic
@@ -83,10 +87,41 @@ describe("per-PR preview environment queues", () => {
             : [previewServiceAccounts[producer].runtime]
         )
       );
+      for (const runtime of narrowed[topic] ?? []) runtimes.delete(runtime);
       expect([...previewQueueEnqueuers[topic]].sort()).toEqual(
         [...runtimes].sort()
       );
     }
+  });
+
+  test("hold cleanup is API-only in previews though its contract lists both workers", async () => {
+    const topic = "workspace-reservation-hold-cleanup";
+    const contract = workspaceQueueContracts.find(
+      (entry) => entry.topic === topic
+    );
+    expect(contract?.producers).toContain("tasks-worker");
+    expect(contract?.producers).toContain("scheduler-worker");
+    expect(previewQueueEnqueuers[topic]).toEqual(["api"]);
+
+    const { resources } = await declare(1878, "publishing");
+    expect(
+      resources.PreviewEnvironmentQueueReservationHoldCleanupEnqueuerWorker
+    ).toBeUndefined();
+    const workerGrants = Object.entries(resources).filter(
+      ([, entry]) =>
+        entry.Props.role === "roles/cloudtasks.enqueuer" &&
+        Object.keys(upstream(entry.Props.member)).includes(
+          previewAccountLogicalIds.worker
+        )
+    );
+    expect(workerGrants.map(([id]) => id).sort()).toEqual([
+      "PreviewEnvironmentQueueCacheInvalidationEnqueuerWorker",
+      "PreviewEnvironmentQueueEmailAutomationUnitEnqueuerWorker",
+      "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerWorker",
+      "PreviewEnvironmentQueuePaidFulfillmentEnqueuerWorker",
+    ]);
+    // The worker still enqueues other topics, so it keeps acting as the invoker.
+    expect(resources.PreviewEnvironmentTasksInvokerActAsWorker).toBeDefined();
   });
 
   test("declares every resource at the top level under its exact logical ID", async () => {

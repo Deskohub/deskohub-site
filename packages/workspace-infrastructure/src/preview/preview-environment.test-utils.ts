@@ -64,12 +64,13 @@ export const serviceOutputsFor = (prNumber: number) => {
       member: `serviceAccount:${env.service_accounts.worker}`,
     },
     ...Object.fromEntries(
-      Object.entries(previewServiceLogicalIds).map(([role, id]) => [
-        id,
-        {
-          name: `projects/${env.project}/locations/${env.region}/services/${env.services[role]}`,
-        },
-      ])
+      Object.entries(previewServiceLogicalIds).flatMap(([role, id]) => {
+        const name = `projects/${env.project}/locations/${env.region}/services/${env.services[role]}`;
+        return [
+          [id, { name }],
+          [`${id}Invoker`, { name }],
+        ];
+      })
     ),
   };
 };

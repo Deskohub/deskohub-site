@@ -2,6 +2,8 @@ import { previewAccountLogicalIds } from "../../../packages/workspace-cloud-run/
 
 const project = "deskohub-workspace-sandbox";
 const stack = "DeskohubWorkspacePreviewEnvironment";
+export const principalIndex = (desired, role) =>
+  Number(desired.resources.pr_number) * 10 + Object.keys(previewAccountLogicalIds).indexOf(role);
 const uniqueIdFor = (index) => `10000000000000000000${index + 1}`;
 const accountName = (email) => `projects/${project}/serviceAccounts/${email}`;
 const markerFor = (desired, role) =>

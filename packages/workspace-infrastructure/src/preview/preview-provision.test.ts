@@ -22,67 +22,29 @@ import {
   registerPreviewProvision,
 } from "./preview-provision";
 
-const { observePreviewRollout } = await action("rollout-plan");
+import {
+  approvalFor,
+  asJson,
+  databaseFor,
+  emptyObservation,
+  head,
+  initialPin,
+  plan,
+  prepareCreate,
+  writer,
+} from "./preview-provision.test-utils";
+
 const { previousRollout } = await action("previous-rollout");
-const { exactApprovalRow } = await action("approval-record");
 const {
   absent,
   branchFor,
   deploymentFor,
   digest,
-  input,
-  inventoryOf,
   liveRequest,
   observation,
   sha,
 } = await action("rollout-plan.test-utils");
-
-// Synthetic controller-shaped inputs. Nothing reaches a provider.
-const head = sha("a");
 const earlier = sha("c");
-const writer = "b".repeat(64);
-const neonProjectId = "test-sandbox";
-
-const approvalFor = (pr: number) =>
-  exactApprovalRow({
-    repository_id: "1015951989",
-    pr_number: String(pr),
-    head_sha: head,
-    head_ref: `feat/pr-${pr}`,
-    vercel_deployment_id: deploymentFor(pr),
-    neon_project_id: neonProjectId,
-    neon_branch_id: branchFor(pr),
-  });
-
-const databaseFor = (pr: number) => ({
-  secretId: `${scope(pr).environment_id}-database`,
-  version: "4",
-  endpoint: writer,
-  neonProjectId,
-  neonBranchId: branchFor(pr),
-});
-
-type Observation = ReturnType<typeof observation>;
-
-const plan = async (pr: number, observed: Observation) => {
-  const result = await observePreviewRollout(
-    input(pr, head, inventoryOf(observed))
-  );
-  expect(result.state).toBe("planned");
-  return result;
-};
-
-const allAbsent = (entries: Observation["services"]) =>
-  Object.fromEntries(Object.keys(entries).map((key) => [key, absent]));
-
-const emptyObservation = (pr: number) => {
-  const observed = observation(pr, head);
-  return {
-    ...observed,
-    services: allAbsent(observed.services),
-    queues: allAbsent(observed.queues),
-  };
-};
 
 // Every service still serves the earlier head; the frontend and image are at
 // the new one, as `previousRollout` expects of an in-place update.
@@ -97,17 +59,6 @@ const updateObservation = (pr: number) => {
     observed.services[role] = before.services[role];
   }
   return observed;
-};
-
-const prepareCreate = async (pr: number, observed = emptyObservation(pr)) => {
-  const { rollout, writerEndpoint } = await plan(pr, observed);
-  return {
-    state: "prepared",
-    action: "create",
-    approval: approvalFor(pr),
-    rollout,
-    writerEndpoint,
-  };
 };
 
 const prepareUpdate = async (pr: number) => {
@@ -130,10 +81,7 @@ const prepareUpdate = async (pr: number) => {
 // Every candidate crosses the boundary as JSON, as it does from the
 // JavaScript controller.
 const register = <Candidate, Pin>(candidate: Candidate, database?: Pin) =>
-  registerPreviewProvision(
-    JSON.parse(JSON.stringify(candidate)),
-    database && JSON.parse(JSON.stringify(database))
-  );
+  registerPreviewProvision(asJson(candidate), asJson(database));
 
 const ownStack = (pr: number) => {
   const { stack, stage } = scope(pr).state;
@@ -451,16 +399,6 @@ describe("isolation between PRs", () => {
 });
 
 describe("initial service registration", () => {
-  // The first secret version, at the writer the first rollout rediscovered.
-  const initialPin = (pr: number, writerEndpoint: string) => ({
-    ...databaseFor(pr),
-    version: "1",
-    endpoint: writerEndpoint,
-  });
-
-  const asJson = <Value>(value: Value) =>
-    value === undefined ? value : JSON.parse(JSON.stringify(value));
-
   const registerInitial = <Candidate, Pin>(candidate: Candidate, pin: Pin) =>
     registerInitialPreviewServices(asJson(candidate), asJson(pin));
 

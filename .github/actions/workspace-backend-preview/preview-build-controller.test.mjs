@@ -263,7 +263,12 @@ describe("provision drift", () => {
   });
 
   for (const [change, reason, apply] of [
+    ["retired runtime account still in the service row", "accounts-unverified", (own) => {
+      const { live, row } = own.accounts.values().next().value;
+      live.uniqueId = row.attr.uniqueId = "109999999999999999999";
+    }],
     ["reconciled runtime account", "rollout-changed", (own) => {
+      own.serviceRows.api.row.attr.serviceAccountUniqueId = "109999999999999999999";
       const { live, row } = own.accounts.values().next().value;
       live.uniqueId = row.attr.uniqueId = "109999999999999999999";
     }],

@@ -55,16 +55,19 @@ const classify = (ids, labels, desired) => {
   return named || claims ? "conflicting" : "unrelated";
 };
 
-const observeCollection = async ({ collection, desired, accessToken, request }) => {
+const observeCollection = async ({ collection, desired, accessToken, request }, expected) => {
   try {
     let state = "absent";
     for await (const { item, ids } of regionalRunResources({ request, accessToken, collection })) {
       if (!validLabels(item.labels)) return "unknown";
       const relation = classify(ids, item.labels, desired);
       if (relation === "conflicting") return "unknown";
-      if (relation === "owned") state = "present";
+      if (relation === "owned") {
+        if (expected && !expected.delete(ids.join("/"))) return "unknown";
+        state = "present";
+      }
     }
-    return state;
+    return expected?.size ? "unknown" : state;
   } catch {
     return "unknown";
   }
@@ -98,4 +101,20 @@ export const observeCloudRunResidue = async ({ desired, accessToken, request }) 
     observeCollection({ ...read, collection: "revisions" }),
   ]);
   return { services, revisions };
+};
+
+// The first rollout has no predecessor. Require the exact service set
+// and only its current revisions, including over all regional result pages.
+export const verifyFirstRunResources = async ({ desired, accessToken, request }) => {
+  const canonical = canonicalDesired(desired);
+  if (!canonical || typeof request !== "function" ||
+      typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return false;
+  const read = { desired: canonical, request, accessToken };
+  const names = Object.values(canonical.resources.services);
+  const revisions = names.map((id) => id + "/" + id + "-" + canonical.version.revision_tag);
+  const results = await Promise.all([
+    observeCollection({ ...read, collection: "services" }, new Set(names)),
+    observeCollection({ ...read, collection: "revisions" }, new Set(revisions)),
+  ]);
+  return results.every((value) => value === "present");
 };

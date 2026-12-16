@@ -108,13 +108,13 @@ describe("previewEnvironmentServiceProps", () => {
       location: "europe-west1",
       invokerIamDisabled: false,
       labels,
-      scaling: { minInstanceCount: 0, maxInstanceCount: max },
+      scaling: { maxInstanceCount: max },
       template: {
         revision,
         labels,
         serviceAccount:
           resources.service_accounts[role === "api" ? "api" : "worker"],
-        scaling: { minInstanceCount: 0, maxInstanceCount: max },
+        scaling: { maxInstanceCount: max },
         containers: [
           {
             image: target.image,

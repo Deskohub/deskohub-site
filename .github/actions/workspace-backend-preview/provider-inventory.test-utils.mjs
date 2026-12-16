@@ -1,5 +1,6 @@
 import { deployFoundationResources } from "./foundation.test-utils.mjs";
 import { previewRegistryRow } from "./registry-state.test-utils.mjs";
+import { putServiceGrants } from "./service-grants.test-utils.mjs";
 import { deployFrontendGrant, frontendFederation } from "./frontend-access.test-utils.mjs";
 import { putServiceRow, sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
 import { sandbox as queueSandbox } from "./queue.test-utils.mjs";
@@ -507,8 +508,10 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
         serviceId: desired.resources.services[role], location: desired.resources.region, invokerIamDisabled: false,
       }),
     ]));
+    const invokers = putServiceGrants(queues, desired);
+    for (const { policy } of Object.values(deployed)) policy.etag = "AQI=";
     const frontend = deployFrontendGrant(queues, desired, overrides.deployment);
-    return { deployed, serviceRows, frontend };
+    return { deployed, serviceRows, invokers, frontend };
   };
   const runs = [1, 2].map((pr) => {
     const candidate = suite.add(pr, heads[pr - 1], null);
@@ -518,7 +521,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
     const serving = prior ? desiredPreviewEnvironment({
       repository_id: repositoryId, pr_number: pr, head_ref: desired.branch.head_ref, head_sha: sha("c"),
     }) : desired;
-    const { deployed, serviceRows, frontend } = serve(serving, {
+    const { deployed, serviceRows, invokers, frontend } = serve(serving, {
       digest: prior ? suite.publish({ requested: { environment: serving } }) : digest,
       deployment: prior ? "dpl_previous" : suite.approvals[pr - 1].vercel_deployment_id,
     });
@@ -562,7 +565,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       }
       return original(input, init);
     };
-    return { desired, deployed, serviceRows, frontend, digest, foundation, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
+    return { desired, deployed, serviceRows, invokers, frontend, digest, foundation, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
   });
   const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
   return { suite, services, queues, runs, plans, serve };

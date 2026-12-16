@@ -247,16 +247,13 @@ test("a fresh review lets both same-head PRs publish images, provision and pin t
   const { inspectRequestedPreview } = await import(
     new URL("./inspect-requested-preview.mjs", import.meta.url).href
   );
-  const { foundationProvider } = await import(
-    new URL("./foundation-deploy.test-utils.mjs", import.meta.url).href
+  const { initialServiceSandbox } = await import(
+    new URL("./initial-service-deploy.test-utils.mjs", import.meta.url).href
   );
-  const { initialDatabaseFixture } = await previewAction(
-    "initial-database.test-utils"
-  );
-  const { createRequestedFoundationAndDatabase } = await import(
+  const { createRequestedInitialServices } = await import(
     new URL("./create-requested-foundation.mjs", import.meta.url).href
   );
-  const sandbox = foundationProvider();
+  const sandbox = initialServiceSandbox();
   await Promise.all(
     [first, second].map(async (run) => {
       const { options, candidate, desired } = run;
@@ -297,14 +294,8 @@ test("a fresh review lets both same-head PRs publish images, provision and pin t
         action: "create",
       });
       const { options: approved } = sandbox.forBuild(run);
-      const database = initialDatabaseFixture(desired, approved.request);
-      expect(
-        await createRequestedFoundationAndDatabase({
-          ...approved,
-          request: database.request,
-        })
-      ).toEqual({
-        state: "database-initialized",
+      expect(await createRequestedInitialServices(approved)).toEqual({
+        state: "services-created",
         pr_number: Number(desired.resources.pr_number),
         head_sha: desired.version.head_sha,
       });

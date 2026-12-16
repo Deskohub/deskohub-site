@@ -69,14 +69,15 @@ export const previewEnvironmentServiceProps = (
     location: resources.region,
     invokerIamDisabled: false,
     labels,
-    scaling: { minInstanceCount: 0, maxInstanceCount: maxInstanceCount[role] },
+    // Cloud Run omits the default minimum of zero on readback. Declaring
+    // zero explicitly would cause the provider to patch both scaling blocks.
+    scaling: { maxInstanceCount: maxInstanceCount[role] },
     template: {
       revision,
       labels,
       serviceAccount:
         resources.service_accounts[previewServiceAccounts[role].runtime],
       scaling: {
-        minInstanceCount: 0,
         maxInstanceCount: maxInstanceCount[role],
       },
       containers: [

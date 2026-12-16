@@ -167,7 +167,7 @@ const expectConfined = (calls: ReadonlyArray<SyntheticCall>) => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
     if (method === "GET" && url.pathname === objectPath) {
       expect(url.searchParams.get("prefix")).toBe(prefixOf());
-      expect(url.searchParams.get("maxResults")).toBe(String(ids.length + 1));
+      expect(url.searchParams.get("maxResults")).toBe(String(ids.length + 2));
       expect(url.searchParams.has("delimiter")).toBe(false);
     } else if (method === "POST") {
       expect(url.pathname).toBe(`/upload${objectPath}`);
@@ -308,6 +308,47 @@ describe("ownsPending", () => {
       expect(storage.calls).toHaveLength(0);
     }
   });
+
+  for (const conflict of [false, true]) {
+    test(`an authorization overlapping a lease renewal waits for the ${conflict ? "conflict" : "new generation"}`, async () => {
+      const storage = syntheticStorage(bucket);
+      const started = gate();
+      const release = gate();
+      storage.intercept(async ({ method, url }) => {
+        if (
+          method === "POST" &&
+          url.searchParams.get("name") === leaseKey &&
+          url.searchParams.get("ifGenerationMatch") !== "0"
+        ) {
+          started.open();
+          await release.opened;
+          if (conflict) return new Response(null, { status: 412 });
+        }
+      });
+      const exit = await run(storage, (state) =>
+        Effect.gen(function* () {
+          yield* setRow(state, first, "creating");
+          const before = storage.objects.get(leaseKey)?.generation;
+          const tick = yield* Effect.forkChild(TestClock.adjust("20 seconds"));
+          yield* Effect.promise(() => started.opened);
+          const check = yield* Effect.forkChild(state.ownsPending(first), {
+            startImmediately: true,
+          });
+          release.open();
+          yield* Fiber.join(tick);
+          const confirmed = yield* Fiber.join(check);
+          return {
+            confirmed,
+            renewed: storage.objects.get(leaseKey)?.generation !== before,
+          };
+        }).pipe(Effect.provide(TestClock.layer()))
+      );
+      expect(finished(exit)).toEqual({
+        confirmed: !conflict,
+        renewed: !conflict,
+      });
+    });
+  }
 
   test("the same lease generation no longer suffices when its deadline passes", async () => {
     const storage = syntheticStorage(bucket);
@@ -641,7 +682,7 @@ describe("the stage", () => {
     for (const id of ids) storage.put(rowKeyOf(id), rowText(id));
     storage.put(`${prefixOf()}${"~"}extra.json`, "{}");
     const exit = await run(storage, (state) => state.list(stageRequest()));
-    expect(failureOf(exit).message).toBe(failures.unreadable);
+    expect(failureOf(exit).message).toBe(failures.foreign);
     expectConfined(storage.calls);
   });
 

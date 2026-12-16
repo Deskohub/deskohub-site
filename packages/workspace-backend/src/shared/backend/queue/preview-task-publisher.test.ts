@@ -10,6 +10,7 @@ import { QueuePublisher } from "./queue-publisher";
 
 const automation = "workspace-email-automation-unit";
 const paid = "workspace-paid-fulfillment";
+const holdCleanup = "workspace-reservation-hold-cleanup";
 const publish = (
   runtime: ReturnType<typeof runtimeFor>,
   topic: string,
@@ -115,6 +116,28 @@ test("no default queue or token read for forbidden topics or an invalid runtime"
     expect(reads).toBe(0);
     expect(requests).toEqual([]);
   }
+});
+
+test("workers publish no hold cleanup and read no token, while the API still does", async () => {
+  for (const role of ["tasks-worker", "scheduler-worker"] as const) {
+    const { reads, requests, result } = await publish(
+      runtimeFor(1878, role),
+      holdCleanup
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "QueueMessageSendError", topic: holdCleanup },
+    });
+    expect(reads).toBe(0);
+    expect(requests).toEqual([]);
+  }
+  const api = runtimeFor(1878);
+  const { reads, requests, result } = await publish(api, holdCleanup);
+  expect(result).toMatchObject({ _tag: "Success", success: "published" });
+  expect(reads).toBe(1);
+  expect(requests.map(({ endpoint }) => endpoint)).toEqual([
+    `https://cloudtasks.googleapis.com/v2/projects/${api.resources.project}/locations/${api.resources.region}/queues/${api.resources.queues[holdCleanup]}/tasks`,
+  ]);
 });
 
 test("preserves Cloud Tasks duplicate acknowledgement", async () => {

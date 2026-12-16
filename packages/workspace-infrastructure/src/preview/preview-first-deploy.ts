@@ -1,4 +1,4 @@
-// Common checks for both one-time Alchemy deploys. A missing stage and a
+// Common checks for the first Alchemy deploys. A missing stage and a
 // new plan are separate conditions: Alchemy can also label the resumption
 // of an interrupted row "create".
 
@@ -33,29 +33,46 @@ export const previewGcpRuntime = (accessToken: Redacted.Redacted<string>) =>
     FetchHttpClient.layer
   );
 
+type OwnershipChange = Pick<
+  Plan.ApplyNodeBase,
+  "renamedFrom" | "adoptionBlocked" | "drift"
+>;
+
+const noAdoptionOrRepair = (
+  resource: Pick<ResourceLike, "Adopt">,
+  item: OwnershipChange
+) =>
+  resource.Adopt === false &&
+  item.renamedFrom === undefined &&
+  item.adoptionBlocked === undefined &&
+  item.drift === undefined;
+
 // Grant targets depend on the newly created parents. Alchemy defers
 // the ownership check for these members until their names resolve.
 export const freshCreation = (
   resource: Pick<ResourceLike, "Adopt" | "Type">,
-  item: Pick<
-    Plan.Create,
-    "state" | "renamedFrom" | "deferredAdoption" | "adoptionBlocked"
-  >
+  item: OwnershipChange & Pick<Plan.Create, "state" | "deferredAdoption">
 ) =>
-  resource.Adopt === false &&
+  noAdoptionOrRepair(resource, item) &&
   item.state === undefined &&
-  item.renamedFrom === undefined &&
-  item.adoptionBlocked === undefined &&
   (resource.Type === Member.Type
     ? item.deferredAdoption?.adopt === false
     : item.deferredAdoption === undefined);
 
-export const fullDeployment = (
+// An existing resource may only acquire downstream edges in the state
+// store. No cloud changes, renames or repair operations are allowed.
+export const unchangedResource = (
+  resource: Pick<ResourceLike, "Adopt">,
+  item: OwnershipChange & {
+    readonly state: Pick<Plan.NoopUpdate["state"], "status">;
+  }
+) => noAdoptionOrRepair(resource, item) && item.state.status === "created";
+
+const fullDeployment = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
   count: number
 ) =>
-  count > 0 &&
   plan.selectedFqns === undefined &&
   Object.keys(stack.resources).length === count &&
   Object.keys(plan.resources).length === count &&
@@ -65,25 +82,37 @@ export const fullDeployment = (
   !plan.destroy &&
   plan.output === undefined;
 
+type ResourceTypes = Readonly<Record<string, string>>;
+
+const matchesPlan = (
+  plan: Plan.Plan<undefined>,
+  stack: StackSpec<undefined>,
+  types: ResourceTypes,
+  action: "create" | "noop"
+) =>
+  Object.entries(types).every(([logicalId, type]) => {
+    const item = plan.resources[logicalId];
+    const resource = stack.resources[logicalId];
+    if (!resource || resource.Type !== type || item?.resource !== resource)
+      return false;
+    return action === "create"
+      ? item.action === "create" && freshCreation(resource, item)
+      : item.action === "noop" && unchangedResource(resource, item);
+  });
+
+// Match every earlier declaration and allow only the named new resources.
 export const onlyNewResources = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
-  types: Readonly<Record<string, string>>
+  additions: ResourceTypes,
+  settled: ResourceTypes = {}
 ) => {
-  const expected = Object.entries(types);
+  const count = Object.keys(additions).length;
   return (
-    fullDeployment(plan, stack, expected.length) &&
-    expected.every(([logicalId, type]) => {
-      const item = plan.resources[logicalId];
-      const resource = stack.resources[logicalId];
-      return (
-        !!resource &&
-        resource.Type === type &&
-        item?.action === "create" &&
-        item.resource === resource &&
-        freshCreation(resource, item)
-      );
-    })
+    count > 0 &&
+    fullDeployment(plan, stack, count + Object.keys(settled).length) &&
+    matchesPlan(plan, stack, settled, "noop") &&
+    matchesPlan(plan, stack, additions, "create")
   );
 };
 

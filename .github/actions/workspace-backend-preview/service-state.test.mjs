@@ -228,6 +228,7 @@ describe("readPreviewServiceIdentities", () => {
             generation: world.objects.get(keyOf(desired, role)).generation,
             uid: uidFor(desired, index),
             serviceGeneration: serviceGenerationFor(index),
+            runtimeUniqueId: `10000000000000000000${index + 1}`,
             createTime: createTimeFor(index),
           },
         ])
@@ -514,6 +515,9 @@ describe("readPreviewServiceIdentities", () => {
     const cases = {
       recreated: (row) => (row.attr.uid = "ffffffff-0000-4000-8000-000000000017"),
       noUid: (row) => delete row.attr.uid,
+      noRuntimeUid: (row) => delete row.attr.serviceAccountUniqueId,
+      invalidRuntimeUid: (row) => (row.attr.serviceAccountUniqueId = "00"),
+      numericRuntimeUid: (row) => (row.attr.serviceAccountUniqueId = 123),
       changedOutside: (row) => (row.attr.generation = "9"),
       numericGeneration: (row) => (row.attr.generation = Number(row.attr.generation)),
       noGeneration: (row) => delete row.attr.generation,

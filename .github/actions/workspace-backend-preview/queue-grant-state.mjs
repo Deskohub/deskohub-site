@@ -7,6 +7,7 @@
 // when the queue is absent or its enqueuers hold no grant. It never reports a
 // partial topic: a queue with grants needs a row for every enqueuer, and a
 // missing queue or empty policy needs every enqueuer's row to be missing.
+// A runtime outside the topic's producer set must have no row in any phase.
 //
 // A present row must sit at the top level of the stack under its exact
 // logical ID, settled and without adoption markers, with no bindings, and with
@@ -22,12 +23,13 @@
 import {
   previewQueueEnqueuerLogicalId,
   previewQueueEnqueuers,
+  previewQueueInvokerGrantLogicalIds,
   previewQueueLogicalIds,
   previewQueueTopics,
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { fail, hasExactKeys, isObject } from "./inventory-evidence.mjs";
-import { previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
+import { listGeneration, previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
 import { readMemberRow } from "./iam-member-state.mjs";
 
 const enqueuerRole = "roles/cloudtasks.enqueuer";
@@ -68,17 +70,29 @@ const canonicalGrant = (desired, topic, enqueuer) => ({
   member: `serviceAccount:${desired.resources.service_accounts[enqueuer]}`,
 });
 
+// Inspect only the generation for a key that must be absent. readStableRows
+// lists it again with the other keys before releasing the observation.
+const readGrant = async (reader, row) => {
+  if (row.required) return readMemberRow(reader, row);
+  const { desired, request, accessToken } = reader;
+  const generation = await listGeneration(request, accessToken, desired.resources.state.bucket, row.key);
+  if (generation !== undefined) return fail("state-foreign");
+  return { key: row.key, identity: undefined };
+};
+
 const readGrants = async (reader, queues) => {
   const { desired } = reader;
   const expected = expectedGrants(queues);
+  const runtimes = Object.keys(previewQueueInvokerGrantLogicalIds.actAs);
   const grants = previewQueueTopics.flatMap((topic) =>
-    previewQueueEnqueuers[topic].map((enqueuer) => {
+    runtimes.map((enqueuer) => {
       const logicalId = previewQueueEnqueuerLogicalId(previewQueueLogicalIds[topic], enqueuer);
       return {
         topic,
         enqueuer,
         logicalId,
         key: previewStateKey(desired.environment_id, logicalId),
+        required: expected[topic] && previewQueueEnqueuers[topic].includes(enqueuer),
         grant: canonicalGrant(desired, topic, enqueuer),
       };
     })
@@ -87,8 +101,8 @@ const readGrants = async (reader, queues) => {
 
   const identities = await readStableRows(
     reader, grants,
-    (grant) => readMemberRow(reader, grant),
-    (values) => grants.every(({ topic }, index) => (values[index] !== undefined) === expected[topic])
+    (row) => readGrant(reader, row),
+    (values) => grants.every(({ required }, index) => (values[index] !== undefined) === required)
   );
   if (!identities) return undefined;
 

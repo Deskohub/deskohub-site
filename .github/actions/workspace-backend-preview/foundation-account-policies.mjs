@@ -9,7 +9,7 @@
 // bounded getIamPolicy POST. Nothing is written. It proves only the direct
 // policy on each account; inherited project or folder IAM is out of scope.
 import { isDeepStrictEqual } from "node:util";
-import { previewCloudTasksAgent } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewCloudTasksAgent, previewFrontendPrincipal } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { checkPolicyEnvelope, checkPolicyGrants, policyEtag, readServiceAccountPolicy } from "./iam-policy.mjs";
 import { accessTokenPattern, fail, hasExactKeys, isObject } from "./inventory-evidence.mjs";
 import { canonicalPreviewStage } from "./preview-state.mjs";
@@ -75,7 +75,14 @@ const checkFoundationPolicy = (policy, allowed) => {
  * }} options
  * @returns {Promise<Record<"api" | "worker" | "frontend-invoker" | "tasks-invoker" | "scheduler-invoker", string> | undefined>}
  */
-export async function readFoundationAccountPolicies(options) {
+export const readFoundationAccountPolicies = (options) => readPolicies(options);
+
+// Only after the last service grant may the approved deployment appear
+// on its own frontend invoker. An omitted deployment cannot select this path.
+export const readInitialServiceAccountPolicies = (options, deploymentId) =>
+  typeof deploymentId === "string" ? readPolicies(options, deploymentId) : Promise.resolve(undefined);
+
+async function readPolicies(options, deploymentId) {
   try {
     if (!isObject(options) || !hasExactKeys(options, ["desired", "accessToken", "request"])) return undefined;
     const { accessToken, request } = options;
@@ -90,6 +97,12 @@ export async function readFoundationAccountPolicies(options) {
       return undefined;
     }
     const grants = foundationGrants(desired);
+    if (deploymentId !== undefined) {
+      const frontend = new Set([previewFrontendPrincipal(deploymentId)]);
+      grants["frontend-invoker"] = {
+        "roles/iam.workloadIdentityUser": { required: frontend, permitted: frontend },
+      };
+    }
     const etags = await Promise.all(
       accounts.map(async (account) => {
         const email = desired.resources.service_accounts[account];

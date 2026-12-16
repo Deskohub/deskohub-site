@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   previewAccountLogicalIds, previewDatabaseSecretLogicalIds,
-  previewFoundationLogicalIds, previewQueueLogicalIds,
+  previewFoundationLogicalIds, previewQueueLogicalIds, previewFrontendGrantLogicalId, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { firstRollout, setup, concurrentPreviews } from "./provider-inventory.test-utils.mjs";
 import { registryKey, registryStateRead } from "./registry.test-utils.mjs";
@@ -226,7 +226,7 @@ describe("the first database pin is a continuation of one confirmed foundation",
       checkpoint.prepareDatabase(receipt), checkpoint.prepareDatabase(receipt),
     ]);
     assert.equal(first.state, "pinned", first.reason);
-    assert.deepEqual(Object.keys(first).sort(), ["database", "recheck", "state"]);
+    assert.deepEqual(Object.keys(first).sort(), ["beginServices", "database", "recheck", "state"]);
     assert.deepEqual(first.database, {
       secretId: run.desired.environment_id + "-database",
       endpoint: run.provision.writerEndpoint, version: "1",
@@ -237,10 +237,45 @@ describe("the first database pin is a continuation of one confirmed foundation",
     assert.equal(other.state, "refused");
     assert.equal(await checkpoint.confirm(receipt), false);
     assert.deepEqual(await Promise.all([first.recheck(), first.recheck()]), [true, false]);
+    assert.equal((await first.beginServices()).state, "refused");
     const events = run.database.events;
     assert.ok(events.indexOf("connection") >= 2);
     assert.deepEqual(events.filter((event) => ["connection", "write"].includes(event)), ["connection", "write"]);
     assert.deepEqual(events.slice(-4), ["listed", "metadata", "listed", "metadata"]);
+  });
+
+  test("only the original pin can begin services, once and instead of finishing the database-only request", async () => {
+    const { checkpoint, receipt } = await ready();
+    const pin = await checkpoint.prepareDatabase(receipt);
+    assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(pin))).sort(), ["database", "state"]);
+    const [stage, duplicate, finish] = await Promise.all([pin.beginServices(), pin.beginServices(), pin.recheck()]);
+    assert.equal(stage.state, "prepared");
+    assert.equal(duplicate.state, "refused");
+    assert.equal(finish, false);
+    assert.equal(await stage.beforeWrite(previewServiceLogicalIds.api), true);
+    assert.equal(await stage.beforeWrite(previewServiceLogicalIds.api), false);
+    assert.equal(await stage.beforeWrite(previewServiceLogicalIds["tasks-worker"]), false);
+    assert.equal(await stage.prepareProbe({}), undefined);
+  });
+
+  test("the first service checkpoint cannot accept proof for a frontend before every invoker", async () => {
+    const { checkpoint, receipt } = await ready();
+    const pin = await checkpoint.prepareDatabase(receipt);
+    const stage = await pin.beginServices();
+    assert.equal(await stage.beforeWrite(previewFrontendGrantLogicalId, {}), false);
+    assert.equal(await stage.beforeWrite(previewServiceLogicalIds.api), false);
+  });
+
+  test("a changed foundation receipt consumes the pin without allowing services", async () => {
+    const { checkpoint, receipt } = await ready();
+    const pin = await checkpoint.prepareDatabase(receipt);
+    const key = previewAccountLogicalIds.api;
+    const generation = receipt.generations[key];
+    receipt.generations[key] = "111111";
+    assert.equal((await pin.beginServices()).state, "refused");
+    receipt.generations[key] = generation;
+    assert.equal((await pin.beginServices()).state, "refused");
+    assert.equal(await pin.recheck(), false);
   });
 
   test("finishing an empty foundation leaves no authority to read a connection", async () => {

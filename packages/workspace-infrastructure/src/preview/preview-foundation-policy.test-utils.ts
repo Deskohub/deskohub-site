@@ -9,7 +9,7 @@ import {
   previewSandboxRegion,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
-import { tryFindProviderByType } from "alchemy/Provider";
+import { type ProviderService, tryFindProviderByType } from "alchemy/Provider";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -218,8 +218,8 @@ type SyntheticGoogle = ReturnType<typeof syntheticGoogle>;
  * accepted 200.
  */
 export const policyFetch = (
-  policy: PreviewFoundationPolicy,
-  google: SyntheticGoogle,
+  policy: Pick<PreviewFoundationPolicy, "prepare">,
+  google: Pick<SyntheticGoogle, "handle">,
   prepared: Array<{
     readonly parentId: string;
     readonly logicalId: string | undefined;
@@ -258,31 +258,24 @@ export const policyFetch = (
 
 const token = "synthetic-access-token";
 
-/** Reconciles each grant in order with the installed Alchemy provider. */
-export const reconcileGrants = (
+/**
+ * Runs `use` with the installed Alchemy IAM.Member provider over `fetch`,
+ * moving the provider's retry clock forward.
+ */
+export const withMemberProvider = <A>(
   fetch: typeof globalThis.fetch,
-  props: ReadonlyArray<readonly [string, IAM.MemberProps]>
+  use: (
+    provider: ProviderService<IAM.Member>
+  ) => Effect.Effect<A, unknown, never>
 ) => {
-  const reconcile = Effect.gen(function* () {
+  const run = Effect.gen(function* () {
     const found = yield* tryFindProviderByType<IAM.Member>(IAM.Member.Type);
     if (Option.isNone(found)) throw new Error("expected the provider");
-    const provider = found.value;
-    for (const [id, news] of props) {
-      yield* provider.reconcile({
-        id,
-        fqn: id,
-        instanceId: `instance-${id}`,
-        news,
-        olds: undefined,
-        output: undefined,
-        session: { note: () => Effect.void },
-        bindings: [],
-      });
-    }
+    return yield* use(found.value);
   });
   return Effect.runPromise(
     Effect.gen(function* () {
-      const fiber = yield* Effect.forkChild(Effect.exit(reconcile));
+      const fiber = yield* Effect.forkChild(Effect.exit(run));
       // The provider and client retry on their own clock; run it forward.
       for (let step = 0; step < 400; step++) {
         if (fiber.pollUnsafe() !== undefined) break;
@@ -321,6 +314,28 @@ export const reconcileGrants = (
     )
   );
 };
+
+/** Reconciles each grant in order with the installed Alchemy provider. */
+export const reconcileGrants = (
+  fetch: typeof globalThis.fetch,
+  props: ReadonlyArray<readonly [string, IAM.MemberProps]>
+) =>
+  withMemberProvider(fetch, (provider) =>
+    Effect.gen(function* () {
+      for (const [id, news] of props) {
+        yield* provider.reconcile({
+          id,
+          fqn: id,
+          instanceId: `instance-${id}`,
+          news,
+          olds: undefined,
+          output: undefined,
+          session: { note: () => Effect.void },
+          bindings: [],
+        });
+      }
+    })
+  );
 
 /** A policy, the wrapper's log and its synthetic Google, for one deploy. */
 export const foundationDeploy = (

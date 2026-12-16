@@ -1,5 +1,5 @@
 import { foundationGrantRows } from "./foundation-grants.test-utils.mjs";
-import { accountFor, rowFor as accountRowFor } from "./account.test-utils.mjs";
+import { accountFor, principalIndex, rowFor as accountRowFor } from "./account.test-utils.mjs";
 import { previewStateKey } from "./preview-state.mjs";
 import { previewAccountStateKey } from "./account-inventory.mjs";
 import { previewAccountLogicalIds } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -33,11 +33,10 @@ const deployDatabaseSecret = (sandbox, desired) => {
 
 // Common to the first draining declaration and both kinds of serving rollout.
 export const deployFoundationResources = (queues, desired) => {
-  const pr = Number(desired.resources.pr_number);
   queues.deploy(desired);
   const accounts = new Map();
   for (const role of Object.keys(previewAccountLogicalIds)) {
-    const index = pr * 10 + accounts.size;
+    const index = principalIndex(desired, role);
     const live = accountFor(desired, role, index);
     const row = accountRowFor(desired, role, index);
     const key = previewAccountStateKey(desired.environment_id, role);

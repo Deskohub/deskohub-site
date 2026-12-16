@@ -1409,6 +1409,21 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(suite.writes, []);
   });
 
+  for (const role of ["api", "tasks-worker", "scheduler-worker"]) {
+    test("reuse refuses an account recreated under the same runtime email for " + role, async () => {
+      const { runs: [own, sibling], plans, queues, suite } = concurrentPreviews();
+      const email = own.deployed[role].revision.serviceAccount;
+      const { live, row, key } = [...own.accounts.values()].find((item) => item.live.email === email);
+      live.uniqueId = row.attr.uniqueId = "109999999999999999999";
+      queues.putObject(key, row);
+      const [refusal, valid] = await plans();
+      assert.deepEqual(refusal, { state: "refused", reason: "accounts-unverified" });
+      assert.equal(valid.action, "reuse");
+      assert.equal((await sibling.controller.prepareProbe(valid)).state, "prepared");
+      assert.deepEqual(suite.writes, []);
+    });
+  }
+
   test("a replaced service or rewritten row invalidates only its own preview", async () => {
     for (const change of ["recreated", "updated", "rewritten", "reconciled"]) {
       const { runs, plans, queues, suite } = concurrentPreviews();
@@ -1522,6 +1537,9 @@ describe("per-PR build ownership across sandbox reads", () => {
       }
     }],
     ["unsettled previous revision", "services-unverified", (own) => { own.serviceRows.api.row.attr.latestReadyRevision = "other"; }],
+    ["a service bound to a retired account", "accounts-unverified", (own) => {
+      own.serviceRows.api.row.attr.serviceAccountUniqueId = "109999999999999999999";
+    }],
     ["recreated runtime account", "accounts-unverified", (own) => { own.accounts.values().next().value.live.uniqueId = "987654321"; }],
     ["grant already moved to the new deployment", "frontend-access-unverified", (own) => {
       const { policy, row, member } = own.frontend;
@@ -1545,6 +1563,13 @@ describe("per-PR build ownership across sandbox reads", () => {
     ["service row", "rollout-changed", ({ serviceRows }, queues) => {
       const { key, row } = serviceRows.api;
       queues.putObject(key, row);
+    }],
+    ["service invoker row", "rollout-changed", ({ invokers }, queues) => {
+      const { key, row } = invokers.api;
+      queues.putObject(key, row);
+    }],
+    ["direct service policy etag", "rollout-changed", ({ deployed }) => {
+      deployed["tasks-worker"].policy.etag = "AwQ=";
     }],
     ["frontend grant row", "rollout-changed", ({ frontend }, queues) => {
       queues.putObject(frontend.key, frontend.row);
@@ -1596,7 +1621,7 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   test("reuse privately pins principal IDs and state generations across concurrent previews", async () => {
-    for (const change of ["recreated", "rewritten", "reconciled"]) {
+    for (const change of ["recreated", "rewritten", "reconciled", "retired"]) {
       const { runs, plans, queues, suite } = concurrentPreviews();
       const [own, sibling] = runs;
       const [first, second] = await plans();
@@ -1605,16 +1630,18 @@ describe("per-PR build ownership across sandbox reads", () => {
       const { live, row, key } = own.accounts.values().next().value;
       assert.equal(JSON.stringify(first).includes(live.uniqueId), false);
       if (change !== "rewritten") live.uniqueId = "109999999999999999999";
-      if (change === "reconciled") row.attr.uniqueId = live.uniqueId;
+      if (change === "reconciled" || change === "retired") row.attr.uniqueId = live.uniqueId;
+      if (change === "reconciled") own.serviceRows.api.row.attr.serviceAccountUniqueId = live.uniqueId;
       if (change === "rewritten") queues.putObject(key, row);
       first.accountIdentities = {};
       const [failed, prepared] = await Promise.all([
         own.controller.prepareProbe(first), sibling.controller.prepareProbe(second),
       ]);
+      const inconsistent = change === "recreated" || change === "retired";
       assert.deepEqual(failed, {
-        state: "refused", reason: change === "recreated" ? "accounts-unverified" : "rollout-changed",
+        state: "refused", reason: inconsistent ? "accounts-unverified" : "rollout-changed",
       });
-      assert.equal(own.policyReads.length, change === "recreated" ? 1 : 2);
+      assert.equal(own.policyReads.length, inconsistent ? 1 : 2);
       assert.equal(prepared.state, "prepared");
       assert.equal(Object.hasOwn(prepared, "accountIdentities"), false);
       for (const { live } of sibling.accounts.values()) {
@@ -2611,4 +2638,24 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.deepEqual(await checkpoint({ ...options, receipt }, "build"),
       { state: "refused", reason: "ownership-unverified" });
   });
+});
+
+test("an invoker row or direct policy drift cannot authorize a probe, even at the same head", async () => {
+  for (const change of [
+    ({ invokers }, queues) => queues.putObject(invokers.api.key, invokers.api.row),
+    ({ deployed }) => { deployed["scheduler-worker"].policy.etag = "AwQ="; },
+    ({ deployed }) => {
+      deployed.api.policy.bindings.push({
+        role: "roles/run.viewer", members: deployed.api.policy.bindings[0].members,
+      });
+    },
+  ]) {
+    const { runs: [own, sibling], plans, queues } = concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+    const [plan, other] = await plans();
+    const prepared = await own.controller.prepareProbe(plan);
+    assert.equal(prepared.state, "prepared", prepared.reason);
+    change(own, queues);
+    assert.equal((await own.controller.recheckProbe(prepared)).state, "refused");
+    assert.equal((await sibling.controller.prepareProbe(other)).state, "prepared");
+  }
 });

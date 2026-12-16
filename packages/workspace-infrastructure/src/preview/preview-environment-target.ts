@@ -237,6 +237,23 @@ export const previewEnvironmentTarget = Effect.fn(
   Effect.orDie
 );
 
+// The frontend origin and the proof the PR's API must return: only public
+// identifiers, never the approval, database URL or provider credentials.
+const probeBinding = (
+  target: PreviewEnvironmentTarget,
+  deploymentOrigin: typeof PreviewPublicOrigin.Type
+) => ({
+  deploymentOrigin,
+  expected: {
+    prNumber: Number(target.desired.resources.pr_number),
+    headRef: target.desired.branch.head_ref,
+    commitSha: target.desired.version.head_sha,
+    deploymentId: target.deploymentId,
+    neonBranchId: target.neonBranchId,
+    databaseEndpoint: target.databaseEndpoint,
+  },
+});
+
 // Only a freshly prepared reuse snapshot whose serving database matches the
 // independently verified pin belongs here. Do not send the approval or
 // provider credentials to the app.
@@ -249,17 +266,7 @@ export const previewProbeBinding = Effect.fn(
     if (!servesPin(decoded.servingDatabase, target)) {
       return yield* Effect.fail("Serving database differs from its pin");
     }
-    return {
-      deploymentOrigin: decoded.deploymentOrigin,
-      expected: {
-        prNumber: Number(target.desired.resources.pr_number),
-        headRef: target.desired.branch.head_ref,
-        commitSha: target.desired.version.head_sha,
-        deploymentId: target.deploymentId,
-        neonBranchId: target.neonBranchId,
-        databaseEndpoint: target.databaseEndpoint,
-      },
-    };
+    return probeBinding(target, decoded.deploymentOrigin);
   },
   Effect.mapError(() => "Invalid preview probe bindings")
 );
@@ -346,6 +353,38 @@ export const previewProvisionTarget = Effect.fn(
 // The first secret version a new environment's database receives.
 const initialDatabaseVersion = "1";
 
+// A complete first rollout at version `1` of its database secret, pinned at
+// the writer the controller rediscovered.
+const initialServicesTarget = Effect.fnUntraced(function* (
+  prepared: PreviewProvisionPreparation,
+  database: PreviewDatabasePin
+) {
+  const decoded = yield* Schema.decodeEffect(provisionPreparation)(
+    prepared,
+    exactly
+  );
+  if (decoded.action !== "create") {
+    return yield* Effect.fail("Not a first rollout");
+  }
+  yield* firstRolloutTarget(decoded);
+  const input = {
+    approval: decoded.approval,
+    rollout: decoded.rollout,
+    database: yield* Schema.decodeEffect(bindings.fields.database)(
+      database,
+      exactly
+    ),
+  };
+  const target = yield* checkedTarget(input);
+  if (
+    target.databaseVersion !== initialDatabaseVersion ||
+    decoded.writerEndpoint !== target.databaseEndpoint
+  ) {
+    return yield* Effect.fail("Not the initial database pin");
+  }
+  return { target, bindings: input } as const;
+});
+
 /**
  * The service bindings of a controller's prepared first rollout combined
  * with the independently supplied pin of its first database secret version,
@@ -361,30 +400,34 @@ export const previewInitialServicesTarget = Effect.fn(
     prepared: PreviewProvisionPreparation,
     database: PreviewDatabasePin
   ) {
-    const decoded = yield* Schema.decodeEffect(provisionPreparation)(
+    const { target, bindings } = yield* initialServicesTarget(
       prepared,
-      exactly
+      database
     );
-    if (decoded.action !== "create") {
-      return yield* Effect.fail("Not a first rollout");
-    }
-    yield* firstRolloutTarget(decoded);
-    const input = {
-      approval: decoded.approval,
-      rollout: decoded.rollout,
-      database: yield* Schema.decodeEffect(bindings.fields.database)(
-        database,
-        exactly
-      ),
-    };
-    const target = yield* checkedTarget(input);
-    if (
-      target.databaseVersion !== initialDatabaseVersion ||
-      decoded.writerEndpoint !== target.databaseEndpoint
-    ) {
-      return yield* Effect.fail("Not the initial database pin");
-    }
-    return { desired: target.desired, bindings: input } as const;
+    return { desired: target.desired, bindings } as const;
   },
   Effect.mapError(() => "Invalid initial preview service bindings")
+);
+
+/**
+ * The probe binding of a controller's prepared first rollout: the same
+ * checks as {@link previewInitialServicesTarget}, with the separately
+ * verified public origin of the PR's approved frontend deployment. Never a
+ * reuse binding; it carries no serving database. Structural agreement only;
+ * the caller owns the origin's provenance and every recheck around the probe.
+ */
+export const previewInitialProbeBinding = Effect.fn(
+  "PreviewEnvironmentServices.initialProbe"
+)(
+  function* (
+    prepared: PreviewProvisionPreparation,
+    database: PreviewDatabasePin,
+    deploymentOrigin: string
+  ) {
+    const { target } = yield* initialServicesTarget(prepared, database);
+    const origin =
+      yield* Schema.decodeUnknownEffect(PreviewPublicOrigin)(deploymentOrigin);
+    return probeBinding(target, origin);
+  },
+  Effect.mapError(() => "Invalid initial preview probe bindings")
 );

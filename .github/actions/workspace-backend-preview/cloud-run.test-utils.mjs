@@ -1,3 +1,4 @@
+import { principalIndex, uniqueIdFor } from "./account.test-utils.mjs";
 import { previewStateKey } from "./preview-state.mjs";
 import { createHash } from "node:crypto";
 import {
@@ -189,6 +190,7 @@ const sandbox = () => {
 export const putServiceRow = (store, desired, logicalId, { service, revision }, props) => {
   const key = previewStateKey(desired.resources.state.stage, logicalId);
   const { name, uri, uid, generation, createTime, latestCreatedRevision, latestReadyRevision } = service;
+  const runtime = revision.serviceAccount === desired.resources.service_accounts.api ? "api" : "worker";
   const row = {
     kind: "resource", resourceType: "GCP.Run.Service", logicalId, fqn: logicalId,
     status: "created", bindings: [], props: structuredClone(props),
@@ -196,6 +198,7 @@ export const putServiceRow = (store, desired, logicalId, { service, revision }, 
       name, serviceId: props.serviceId, project: desired.resources.project, location: props.location,
       uid, generation, createTime, uri, latestCreatedRevision, latestReadyRevision,
       serviceAccount: revision.serviceAccount, invokerIamDisabled: service.invokerIamDisabled,
+      serviceAccountUniqueId: uniqueIdFor(principalIndex(desired, runtime)),
       managedServiceAccount: false, reconciling: service.reconciling,
       terminalConditionState: service.terminalCondition.state,
     },

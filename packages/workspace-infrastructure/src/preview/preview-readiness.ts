@@ -1,17 +1,49 @@
 import { exchangePreviewFrontendProbe } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
 import * as Effect from "effect/Effect";
-import { previewProbeBinding } from "./preview-environment-target";
+import {
+  type PreviewDatabasePin,
+  type PreviewProvisionPreparation,
+  previewInitialProbeBinding,
+  previewProbeBinding,
+} from "./preview-environment-target";
 
-// Only protected main combines the prepared controller snapshot with the
-// independent version pin. The transport receives a GET, never the binding.
-export const probePreparedPreview = (
-  input: Parameters<typeof previewProbeBinding>[0],
-  send: Parameters<typeof exchangePreviewFrontendProbe>[1]
+type FrontendSend = Parameters<typeof exchangePreviewFrontendProbe>[1];
+
+// The transport receives a GET, never the binding. Any refusal, transport or
+// proof failure resolves to `undefined` without detail.
+const probedGeneration = <E>(
+  binding: Effect.Effect<Parameters<typeof exchangePreviewFrontendProbe>[0], E>,
+  send: FrontendSend
 ) =>
   Effect.runPromise(
-    previewProbeBinding(input).pipe(
-      Effect.flatMap((binding) => exchangePreviewFrontendProbe(binding, send)),
+    binding.pipe(
+      Effect.flatMap((bound) => exchangePreviewFrontendProbe(bound, send)),
       Effect.map((proof) => proof.generation),
       Effect.orElseSucceed(() => undefined)
     )
+  );
+
+// Only protected main combines the prepared controller snapshot with the
+// independent version pin.
+export const probePreparedPreview = (
+  input: Parameters<typeof previewProbeBinding>[0],
+  send: FrontendSend
+) => probedGeneration(previewProbeBinding(input), send);
+
+/**
+ * Probes a first rollout once its services are read back, while queue
+ * publishing is still disabled: the controller's prepared `create`, the
+ * independent version `1` database pin and the separately verified origin of
+ * the PR's approved frontend deployment. Resolves to the proven generation,
+ * or `undefined`. The caller owns every recheck before and after the probe.
+ */
+export const probeInitialPreview = (
+  prepared: PreviewProvisionPreparation,
+  database: PreviewDatabasePin,
+  deploymentOrigin: string,
+  send: FrontendSend
+) =>
+  probedGeneration(
+    previewInitialProbeBinding(prepared, database, deploymentOrigin),
+    send
   );
