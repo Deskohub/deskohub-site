@@ -106,6 +106,7 @@ const integrationReady = (world, number, headSha, headRef = `feat/pr-${number}`)
   });
   const recordId = 1000 + world.githubDeployments.length;
   world.githubDeployments.push({
+    ref: headSha,
     id: recordId,
     created_at: "2026-12-01T00:00:00Z",
     creator: { login: "vercel[bot]" },
@@ -1128,22 +1129,24 @@ describe("per-PR build ownership across sandbox reads", () => {
     return { input, ids, lease, reads, record, calls, run: candidate.run, world: suite.world };
   };
 
-  test("discover each PR independently without trusting supplied IDs or stored approvals", async () => {
-    const suite = setup();
-    const runs = [1, 2].map((pr) => protectedRun(suite, suite.add(pr, sha(pr === 1 ? "a" : "b"), null)));
-    const expected = suite.approvals.splice(0);
-    const results = await Promise.all(runs.map(({ options }) => prepareDiscoveredApproval({
-      ...options, readBinding: assert.fail, readDecision: assert.fail,
-    })));
-    for (const [index, result] of results.entries()) {
-      assert.equal(result.state, "prepared");
-      assert.deepEqual(JSON.parse(result.output).decision.approval, {
-        ...expected[index], repository_id: String(repositoryId), pr_number: String(index + 1),
-      });
-      assert.doesNotMatch(JSON.stringify(result), /stub-|neon\.tech|vercel\.app/);
-    }
-    assert.deepEqual(suite.writes, []);
-  });
+  for (const sharedHead of [false, true]) {
+    test("discover each PR independently with " + (sharedHead ? "the same SHA" : "distinct SHAs"), async () => {
+      const suite = setup();
+      const runs = [1, 2].map((pr) => protectedRun(suite, suite.add(pr, sha(sharedHead || pr === 1 ? "a" : "b"), null)));
+      const expected = suite.approvals.splice(0);
+      const results = await Promise.all(runs.map(({ options }) => prepareDiscoveredApproval({
+        ...options, readBinding: assert.fail, readDecision: assert.fail,
+      })));
+      for (const [index, result] of results.entries()) {
+        assert.equal(result.state, "prepared");
+        assert.deepEqual(JSON.parse(result.output).decision.approval, {
+          ...expected[index], repository_id: String(repositoryId), pr_number: String(index + 1),
+        });
+        assert.doesNotMatch(JSON.stringify(result), /stub-|neon\.tech|vercel\.app/);
+      }
+      assert.deepEqual(suite.writes, []);
+    });
+  }
 
   test("a newer pending deployment blocks an already reviewed success before saving", async () => {
     const { input, world, store } = writerFixture();
@@ -1590,7 +1593,7 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
-    const candidate = suite.add(pr, sha(pr === 1 ? "a" : "b"), null);
+    const candidate = suite.add(pr, sha("a"), null);
     suite.publish(candidate);
     const { options, lease, reads } = rollout(suite, candidate);
     const desired = candidate.requested.environment;

@@ -10,6 +10,7 @@ import {
   dispatchTarget,
   pooledNeonUrl,
   pullRequestTarget,
+  readProtectedPreviewSource,
   stageNeonConnection,
   verifyApproval,
   verifyVercel,
@@ -558,6 +559,143 @@ test("finds the exact deployment and status on later pages and rejects a superse
     ),
     /current successful/,
   );
+});
+
+test("rejects a pilot deployment for another PR number or ref", async () => {
+  const previewEnv = { ...env, GIT_REF: ref };
+  await verifyVercel(target, previewEnv, vercel({ record: { ...deployment, gitSource: { ...deployment.gitSource, prId: 45 } } }));
+  for (const gitSource of [
+    { ...deployment.gitSource, prId: 46 },
+    { ...deployment.gitSource, prId: 0 },
+    { ...deployment.gitSource, ref: "feat/other" },
+  ])
+    await assert.rejects(
+      verifyVercel(target, previewEnv, vercel({ record: { ...deployment, gitSource } })),
+      /exact READY Git preview/,
+    );
+  await assert.rejects(verifyVercel(target, env, vercel()), /exact READY Git preview/);
+});
+
+const previewSource = { sha, expectedOrigin: `https://${host}` };
+const vercelEnv = {
+  VERCEL_CLIENT_ID: env.VERCEL_CLIENT_ID,
+  VERCEL_CLIENT_SECRET: env.VERCEL_CLIENT_SECRET,
+  VERCEL_INSTALLATION_ID: env.VERCEL_INSTALLATION_ID,
+};
+
+test("reads the Git source of a protected immutable preview origin through Vercel only", async () => {
+  const paths = [];
+  const stub = vercel({ record: { ...deployment, gitSource: { ...deployment.gitSource, prId: 45 } } });
+  const request = (url, options) => {
+    paths.push(`${url.origin}${url.pathname}`);
+    return stub(url, options);
+  };
+  const result = await readProtectedPreviewSource(previewSource, vercelEnv, request);
+  assert.deepEqual(result, { deploymentId, origin: `https://${host}`, ref, prId: 45 });
+  assert.deepEqual(Object.keys(result).sort(), ["deploymentId", "origin", "prId", "ref"]);
+  assert.deepEqual(paths, [
+    "https://api.vercel.com/v2/oauth/access_token",
+    `https://api.vercel.com/v13/deployments/${host}`,
+    `https://api.vercel.com/v9/projects/${projectId}`,
+    `https://api.vercel.com/v4/aliases/${host}`,
+  ]);
+  assert.ok(!JSON.stringify(result).includes(mintedToken));
+  for (const prId of [undefined, null]) {
+    assert.deepEqual(
+      await readProtectedPreviewSource(
+        previewSource,
+        vercelEnv,
+        vercel({ record: { ...deployment, gitSource: { ...deployment.gitSource, prId } } }),
+      ),
+      { deploymentId, origin: `https://${host}`, ref, prId: undefined },
+    );
+  }
+});
+
+test("requires an explicit request, credentials, a full SHA and an immutable origin before reading", async () => {
+  const request = () => assert.fail("Inputs must be checked before any request");
+  await assert.rejects(readProtectedPreviewSource(previewSource, vercelEnv), /explicit Vercel request/);
+  for (const key of Object.keys(vercelEnv))
+    for (const value of [undefined, " "])
+      await assert.rejects(
+        readProtectedPreviewSource(previewSource, { ...vercelEnv, [key]: value }, request),
+        { message: "Preview metadata credentials are missing." },
+      );
+  for (const value of [undefined, "B".repeat(40), "b".repeat(39)])
+    await assert.rejects(
+      readProtectedPreviewSource({ ...previewSource, sha: value }, vercelEnv, request),
+      /full lowercase head SHA/,
+    );
+  for (const expectedOrigin of [
+    undefined,
+    "",
+    `http://${host}`,
+    `https://${host}/`,
+    "https://workspace-git-branch.vercel.app",
+    "https://workspace.example.com",
+  ])
+    await assert.rejects(
+      readProtectedPreviewSource({ sha, expectedOrigin }, vercelEnv, request),
+      /immutable Vercel deployment ID or origin/,
+    );
+  await assert.rejects(
+    readProtectedPreviewSource({ sha, deploymentId, expectedOrigin: undefined }, vercelEnv, request),
+    /immutable Vercel deployment ID or origin/,
+  );
+});
+
+test("rejects a preview source outside the exact protected READY Workspace deployment", async () => {
+  for (const change of [
+    { id: "not-a-deployment" },
+    { projectId: "prj_other" },
+    { ownerId: "team_other" },
+    { target: "production" },
+    { public: true },
+    { customEnvironment: { slug: "staging" } },
+    { readyState: "BUILDING" },
+    { gitSource: { ...deployment.gitSource, type: "gitlab" } },
+    { gitSource: { ...deployment.gitSource, repoId: 1 } },
+    { gitSource: { ...deployment.gitSource, sha: "c".repeat(40) } },
+    { gitSource: { ...deployment.gitSource, ref: "main" } },
+    { gitSource: { ...deployment.gitSource, ref: "refs/heads/feat" } },
+    { gitSource: { ...deployment.gitSource, ref: "feat..x" } },
+    { gitSource: { ...deployment.gitSource, ref: undefined } },
+    { gitSource: { ...deployment.gitSource, prId: 0 } },
+    { gitSource: { ...deployment.gitSource, prId: -4 } },
+    { gitSource: { ...deployment.gitSource, prId: "45" } },
+    { gitSource: { ...deployment.gitSource, prId: 4.5 } },
+    { gitSource: undefined },
+    { url: "workspace-git-branch.vercel.app" },
+  ])
+    await assert.rejects(
+      readProtectedPreviewSource(previewSource, vercelEnv, vercel({ record: { ...deployment, ...change } })),
+      /exact READY Git preview/,
+    );
+  await assert.rejects(
+    readProtectedPreviewSource(
+      previewSource,
+      vercelEnv,
+      vercel({ record: { ...deployment, url: "wrong-preview.vercel.app" } }),
+    ),
+    /origin other than the exact E2E target/,
+  );
+  await assert.rejects(
+    readProtectedPreviewSource(previewSource, vercelEnv, vercel({ settings: { ...project, ssoProtection: null } })),
+    /Authentication/,
+  );
+  await assert.rejects(
+    readProtectedPreviewSource(previewSource, vercelEnv, vercel({ settings: { ...project, accountId: "team_other" } })),
+    /Authentication/,
+  );
+  for (const alias of [
+    { alias: host, deploymentId, protectionBypass: { stub: { scope: "alias-protection-override" } } },
+    { alias: host, deploymentId: "dpl_other" },
+  ])
+    await assert.rejects(
+      readProtectedPreviewSource(previewSource, vercelEnv, vercel({ alias })),
+      /protection exception/,
+    );
+  await readProtectedPreviewSource(previewSource, vercelEnv, vercel({ alias: { alias: host, deploymentId } }));
 });
 
 test("resolves only the approved non-default Neon branch and its pooled URI", async () => {

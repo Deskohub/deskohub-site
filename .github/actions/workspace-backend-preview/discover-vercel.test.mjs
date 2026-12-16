@@ -344,3 +344,90 @@ test("a redeploy during the Vercel lookup supersedes a still-successful origin",
   };
   assert.equal(await discoverPreviewDeployment({ desired: pr.desired, credentials, request: read }), undefined);
 });
+
+const sharedCommit = () => {
+  const own = preview();
+  const sibling = preview({ number: 46, sha: own.sha });
+  const a = current(own, 67);
+  const b = current(sibling, 68);
+  const records = [a.records[own.sha][0], b.records[own.sha][0]];
+  for (const entry of records) entry.ref = own.sha;
+  return {
+    own, sibling,
+    world: {
+      records: { [own.sha]: records },
+      statuses: { ...a.statuses, ...b.statuses },
+      deployments: { ...a.deployments, ...b.deployments },
+    },
+  };
+};
+
+test("a shared SHA selects the newest protected deployment of each PR, regardless of record order", async () => {
+  const { own, sibling, world } = sharedCommit();
+  for (const ref of [own.sha, sibling.ref, "refs/heads/" + sibling.ref]) {
+    world.records[own.sha].find(entry => entry.id === 68).ref = ref;
+    world.records[own.sha].reverse();
+    assert.deepEqual(await Promise.all([discover(own, world), discover(sibling, world)]), [own.id, sibling.id]);
+  }
+  const next = preview({ ref: own.ref, id: "dpl_again" });
+  const host = "newer-preview.vercel.app";
+  world.records[own.sha].push(record(69, own.sha, undefined, { ref: own.sha }));
+  world.statuses[69] = [status(690, "success", "https://" + host)];
+  world.deployments[host] = { ...next.deployment, url: host };
+  assert.equal(await discover(own, world), next.id);
+  assert.equal(await discover(sibling, world), sibling.id);
+  world.statuses[69][0].state = "pending";
+  assert.equal(await discover(own, world), undefined);
+  assert.equal(await discover(sibling, world), undefined);
+});
+
+test("never skips an ambiguous, conflicting or unprotected same-commit deployment", async () => {
+  for (const change of [
+    ({ sibling }) => { delete sibling.deployment.gitSource.prId; },
+    ({ sibling, own }) => { sibling.deployment.gitSource.prId = own.number; },
+    ({ sibling, own }) => { sibling.deployment.gitSource.ref = own.ref; },
+    ({ sibling }) => { sibling.deployment.gitSource.repoId = 123; },
+    ({ sibling }) => { sibling.deployment.readyState = "BUILDING"; },
+    ({ sibling }) => { sibling.deployment.public = true; },
+    ({ sibling, own }) => { sibling.deployment.id = own.id; },
+    ({ world, own }) => { world.records[own.sha][1].ref = own.ref; },
+    ({ world }) => { world.statuses[68][0].state = "failure"; },
+    ({ world }) => { world.statuses[68][0].environment_url = "https://branch-git-main.vercel.app"; },
+  ]) {
+    const pair = sharedCommit();
+    change(pair);
+    assert.equal(await discover(pair.own, pair.world), undefined, String(change));
+  }
+});
+
+test("rechecks skipped sibling evidence and the selected record after provider reads", async () => {
+  for (const drift of [
+    ({ world }) => { world.statuses[68][0].id++; },
+    ({ world }) => { world.statuses[68][0].state = "inactive"; },
+    ({ world, own }) => { world.records[own.sha].pop(); },
+    ({ world, own }) => { world.records[own.sha][1].ref = own.ref; },
+    ({ world }) => { world.statuses[67][0].id++; },
+  ]) {
+    const pair = sharedCommit();
+    const { request } = transport(pair.world);
+    const read = async (input, init) => {
+      if (new URL(input).pathname.endsWith("/" + pair.own.host)) drift(pair);
+      return request(input, init);
+    };
+    assert.equal(await discover(pair.own, pair.world, { request: read }), undefined, String(drift));
+  }
+});
+
+test("stops after ten candidates without guessing from older records", async () => {
+  const own = preview();
+  const world = current(own, 1);
+  for (let id = 2; id <= 11; id++) {
+    const other = preview({ number: id });
+    world.records[own.sha].push(record(id, own.sha, undefined, { ref: own.sha }));
+    world.statuses[id] = [status(id * 10, "success", "https://" + other.host)];
+    world.deployments[other.host] = other.deployment;
+  }
+  const { request, calls } = transport(world);
+  assert.equal(await discover(own, world, { request }), undefined);
+  assert.equal(calls.filter(path => path.includes("/v13/deployments/")).length, 10);
+});
