@@ -44,17 +44,24 @@ const grantRemoval = {
   queues: observeQueueGrantTargets,
   quiet: ({ desired, record, before, last, grants }) => ({
     state: "planned",
-    environment_id: desired.environment_id,
-    head_sha: desired.version.head_sha,
-    approval_generation: record.generation,
-    build_generation: before.generation,
-    remove: previewQueueTopics.flatMap((topic) => {
-      const entry = last[topic];
-      if (entry.state === "absent" || entry.value.enqueuers === "absent") return [];
-      const { policy_etag, state_generation } = entry.value;
-      return [{ topic, queue: desired.resources.queues[topic], policy_etag, state_generation,
-        grant_generations: grants[topic] }];
-    }),
+    // Compare even absent queues and empty policies omitted from remove.
+    queues: last,
+    record,
+    build: before,
+    plan: {
+      state: "planned",
+      environment_id: desired.environment_id,
+      head_sha: desired.version.head_sha,
+      approval_generation: record.generation,
+      build_generation: before.generation,
+      remove: previewQueueTopics.flatMap((topic) => {
+        const entry = last[topic];
+        if (entry.state === "absent" || entry.value.enqueuers === "absent") return [];
+        const { policy_etag, state_generation } = entry.value;
+        return [{ topic, queue: desired.resources.queues[topic], policy_etag, state_generation,
+          grant_generations: grants[topic] }];
+      }),
+    },
   }),
 };
 
@@ -224,7 +231,7 @@ export async function observePreviewDrain(options) {
   }
 }
 
-export async function observeQueueGrantRemoval(options) {
+export async function observeQueueGrantSnapshot(options) {
   try {
     return await inspect(options, grantRemoval);
   } catch {
