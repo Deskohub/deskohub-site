@@ -35,11 +35,28 @@ export const buildRecordSchema = "workspace-preview-build/v1";
 const storageApi = "https://storage.googleapis.com/storage/v1";
 const recordPrefix = "preview-builds/v1/";
 export const maxMetadataBytes = 64 * 1024;
-const maxRecordBytes = 4 * 1024;
+export const maxBuildRecordBytes = 4 * 1024;
 const requestTimeoutMs = 15_000;
 
 /** A GCS generation, a GitHub run ID or a run attempt. */
 export const decimalPattern = /^[1-9][0-9]{0,19}$/;
+
+/** The record a claim's binding names, owned by it or idle. */
+export const buildRecordFor = (claim, owned) => ({
+  schema: buildRecordSchema,
+  repository_id: claim.repository_id,
+  environment_id: claim.environment_id,
+  pr_number: claim.pr_number,
+  workflow_id: claim.workflow_id,
+  owner: owned
+    ? {
+        run_id: claim.run_id,
+        run_attempt: claim.run_attempt,
+        workflow_sha: claim.workflow_sha,
+        head_sha: claim.head_sha,
+      }
+    : null,
+});
 
 const recordKeys = ["schema", "repository_id", "environment_id", "pr_number", "workflow_id", "owner"];
 const ownerKeys = ["run_id", "run_attempt", "workflow_sha", "head_sha"];
@@ -266,7 +283,7 @@ export const readBuildRecord = async ({ desired, accessToken, workflowId, reques
       accessToken,
       bucket: scope.bucket,
       key: scope.key,
-      limit: maxRecordBytes,
+      limit: maxBuildRecordBytes,
     });
     return { generation, claim: readClaim(body, scope, workflowId) };
   } catch {

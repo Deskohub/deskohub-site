@@ -23,7 +23,12 @@ const initialPlan = (plan, desired) => {
 export const observeInitialProvision = async (plan, context) => {
   const desired = canonicalPreviewStage(context.requested.environment);
   if (!desired || !initialPlan(plan, desired)) return refuse("initial-provision-required");
-  const scope = { desired, accessToken: context.sandboxAccessToken, request: context.request };
+  return observeEmptyPreview({ desired, accessToken: context.sandboxAccessToken, request: context.request });
+};
+
+// Both an initial repository and the later foundation need an empty stage.
+// Each caller also checks every queue independently of its state row.
+export const observeEmptyPreview = async (scope) => {
   if (!await isEmptyPreviewStage(scope)) return refuse("stage-not-verified-empty");
   const [run, identity, grants] = await Promise.all([
     observeCloudRunResidue(scope),

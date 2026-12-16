@@ -1,7 +1,17 @@
 import { createHash } from "node:crypto";
-import { previewEnvironmentLabels } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewEnvironmentLabels, previewRegistryStack } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewRegistryStateKey } from "./registry-state.mjs";
 
-const base = "https://europe-west1-docker.pkg.dev/v2/deskohub-workspace-sandbox/workspace-preview-environments/backend";
+// Each PR has its own repository, `<environment ID>-images`, holding one
+// `backend` package. The fake derives it from the tag the way a real push to
+// the PR's repository would place it, independent of the code under test.
+const host = "https://europe-west1-docker.pkg.dev/v2/deskohub-workspace-sandbox";
+const environmentIdOfTag = (tag) => /^(wp-[0-9a-f]{6}-[1-9][0-9]{0,8})-[0-9a-f]{40}$/.exec(tag)?.[1];
+/** The OCI Distribution base URL of one PR's backend image. */
+const repositoryBase = (environmentId) => `${host}/${environmentId}-images/backend`;
+const repositoryPattern = new RegExp(
+  `^${host.replace(/[.\/]/g, "\\$&")}/(wp-[0-9a-f]{6}-[1-9][0-9]{0,8})-images/backend(/.*)$`
+);
 const dockerManifest = "application/vnd.docker.distribution.manifest.v2+json";
 const ociManifest = "application/vnd.oci.image.manifest.v1+json";
 const dockerConfig = "application/vnd.docker.container.image.v1+json";
@@ -13,6 +23,25 @@ const digestOf = (text) =>
 const labelsFor = (desired, commit = desired.version.head_sha) => ({
   ...desired.resources.labels,
   [previewEnvironmentLabels.commit]: commit,
+});
+
+export const registryKey = (desired) => previewRegistryStateKey(desired.environment_id);
+
+export const registryStateRead = (url) =>
+  url.hostname === "storage.googleapis.com" &&
+  (url.searchParams.get("prefix") ?? decodeURIComponent(url.pathname.split("/o/")[1] ?? "")).startsWith(previewRegistryStack + "/");
+
+// Keep the expected labels independent of both the declaration and reader.
+export const immutableRepository = (desired) => ({
+  name: "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/" + desired.environment_id + "-images",
+  format: "DOCKER", mode: "STANDARD_REPOSITORY", dockerConfig: { immutableTags: true },
+  labels: {
+    ...desired.resources.labels,
+    "alchemy-stack": "deskohubworkspacepreviewregistry",
+    "alchemy-stage": desired.environment_id,
+    "alchemy-id": "previewimagerepository",
+  },
+  createTime: "2026-12-01T10:00:00Z",
 });
 
 /** An image config and the manifest that names it. */
@@ -67,27 +96,38 @@ const manifestResponse = ({ manifest, manifestType }, headers = {}) =>
   });
 
 /**
- * A registry that serves `tags` (tag -> image or a response factory) and the
- * configs of those images. Records every request it receives.
+ * A registry that serves `tags` (tag -> image or a response factory) from the
+ * repository of the PR each tag names, and the configs of those images from
+ * that same repository only. Every other well-formed preview repository is
+ * empty; any other path is unknown. Records every request it receives.
  */
 const registry = (tags) => {
   const calls = [];
-  const blobs = new Map();
-  for (const entry of Object.values(tags)) {
+  const repositories = new Map();
+  for (const [tag, entry] of Object.entries(tags)) {
+    const environmentId = environmentIdOfTag(tag);
+    if (!environmentId) throw new Error(`Not a preview image tag: ${tag}`);
+    const repository = repositories.get(environmentId) ?? { tags: new Map(), blobs: new Map() };
+    repositories.set(environmentId, repository);
+    repository.tags.set(tag, entry);
     for (const item of [entry].flat()) {
-      if (item?.config) blobs.set(digestOf(item.config), item.config);
+      if (item?.config) repository.blobs.set(digestOf(item.config), item.config);
     }
   }
   const reads = new Map();
   const request = async (url, init) => {
     calls.push({ url: String(url), init });
-    const path = String(url).slice(base.length);
+    const match = repositoryPattern.exec(String(url));
+    if (!match) return json(404, { errors: [{ code: "NAME_UNKNOWN" }] });
+    const [, environmentId, path] = match;
+    const repository = repositories.get(environmentId) ?? { tags: new Map(), blobs: new Map() };
     const manifestMatch = /^\/manifests\/(.+)$/.exec(path);
-    if (String(url).startsWith(base) && manifestMatch) {
+    if (manifestMatch) {
       const tag = manifestMatch[1];
-      const count = reads.get(tag) ?? 0;
-      reads.set(tag, count + 1);
-      const entry = tags[tag];
+      const key = `${environmentId}/${tag}`;
+      const count = reads.get(key) ?? 0;
+      reads.set(key, count + 1);
+      const entry = repository.tags.get(tag);
       // An array serves one entry per read, to model a tag pushed again.
       const item = Array.isArray(entry) ? entry[Math.min(count, entry.length - 1)] : entry;
       if (item === undefined) {
@@ -96,8 +136,8 @@ const registry = (tags) => {
       return typeof item === "function" ? item() : manifestResponse(item);
     }
     const blobMatch = /^\/blobs\/(sha256:[0-9a-f]{64})$/.exec(path);
-    if (String(url).startsWith(base) && blobMatch && blobs.has(blobMatch[1])) {
-      return new Response(blobs.get(blobMatch[1]), {
+    if (blobMatch && repository.blobs.has(blobMatch[1])) {
+      return new Response(repository.blobs.get(blobMatch[1]), {
         status: 200,
         headers: { "content-type": "application/octet-stream" },
       });
@@ -107,4 +147,4 @@ const registry = (tags) => {
   return { request, calls };
 };
 
-export { base, dockerManifest, ociManifest, dockerConfig, ociConfig, digestOf, labelsFor, image, json, manifestResponse, registry };
+export { repositoryBase, dockerManifest, ociManifest, dockerConfig, ociConfig, digestOf, labelsFor, image, json, manifestResponse, registry };

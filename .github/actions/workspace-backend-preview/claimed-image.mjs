@@ -6,7 +6,8 @@
 // publish-image.sh semantics:
 //
 // - a pinned crane binary at a trusted absolute path, run without a shell,
-// - the destination rebuilt from `canonicalDesired`, never taken from input,
+// - the destination rebuilt from `canonicalDesired`: the PR's own immutable
+//   repository and head tag, never taken from input and never a shared one,
 // - an isolated temporary DOCKER_CONFIG and a child environment holding
 //   nothing but that private directory,
 // - the access token on crane's stdin only, and
@@ -21,33 +22,13 @@ import { bareDigestPattern, verifyImageArchive } from "./image-archive.mjs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { previewEnvironmentImageRepository } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, imageTagPattern } from "./inventory-evidence.mjs";
-import { canonicalDesired } from "./inventory-scope.mjs";
-
-/** The only registry host and repository this adapter writes. */
-const registryHost = "europe-west1-docker.pkg.dev";
-const repository = `${registryHost}/deskohub-workspace-sandbox/workspace-preview-environments/backend`;
+import { accessTokenPattern } from "./inventory-evidence.mjs";
+import { previewImageScope, registryHost } from "./registry-policy.mjs";
 
 export { maxArchiveBytes } from "./image-archive.mjs";
 const maxOutputBytes = 4 * 1024;
 const loginTimeoutMs = 60_000;
 const pushTimeoutMs = 4 * 60_000;
-
-/** The exact `<repository>:<tag>` destination, or undefined. */
-const destinationFor = (desired) => {
-  const canonical = canonicalDesired(desired);
-  if (
-    !canonical ||
-    previewEnvironmentImageRepository !== repository ||
-    canonical.resources.image_repository !== repository ||
-    typeof canonical.version.image_tag !== "string" ||
-    !imageTagPattern.test(canonical.version.image_tag)
-  ) {
-    return undefined;
-  }
-  return `${repository}:${canonical.version.image_tag}`;
-};
 
 /**
  * A crane binary at a canonical absolute path: a regular, owner-executable
@@ -62,12 +43,12 @@ const runCrane = (crane, args, options) =>
  * Pushes the claimed archive to the PR's canonical tag.
  *
  * Returns the lowercase `sha256:<64 hex>` digest the registry reported for
- * exactly the canonical repository, or undefined on any doubt.
+ * exactly the PR's own repository, or undefined on any doubt.
  */
 export async function pushClaimedImage({ desired, archive, archiveDigest, accessToken, crane } = {}) {
-  const destination = destinationFor(desired);
+  const target = previewImageScope(desired);
   if (
-    !destination ||
+    !target ||
     typeof archive !== "string" ||
     !isAbsolute(archive) ||
     typeof archiveDigest !== "string" ||
@@ -100,14 +81,14 @@ export async function pushClaimedImage({ desired, archive, archiveDigest, access
     );
     if (login === undefined) return undefined;
 
-    const output = await runCrane(crane, ["push", copy, destination], {
+    const output = await runCrane(crane, ["push", copy, `${target.registry.image}:${target.tag}`], {
       env,
       cwd: workspace,
       timeoutMs: pushTimeoutMs,
     });
     if (output === undefined) return undefined;
     const reference = output.endsWith("\n") ? output.slice(0, -1) : output;
-    const prefix = `${repository}@sha256:`;
+    const prefix = `${target.registry.image}@sha256:`;
     const hex = reference.startsWith(prefix) ? reference.slice(prefix.length) : undefined;
     if (hex === undefined || !bareDigestPattern.test(hex)) return undefined;
     digest = `sha256:${hex}`;

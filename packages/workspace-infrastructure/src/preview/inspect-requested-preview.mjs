@@ -1,57 +1,25 @@
 // Protected main, Bun with the infrastructure dependencies installed. No CLI,
 // provider defaults, status writes, E2E dispatch or provisioning authority.
-import { isDeepStrictEqual } from "node:util";
+import { registerPreviewRegistry } from "./preview-registry.ts";
 import { registerPreviewProvision } from "./preview-provision.ts";
 import { probePreparedPreview } from "./preview-readiness.ts";
-import {
-  describePreviewRequest,
-  resolvePreviewRequest,
-  withPreviewEnvironment,
-} from "../../../../.github/actions/workspace-e2e-flows/preview-request.mjs";
+import { checkProjectQueueAccess } from "../../../../.github/actions/workspace-backend-preview/project-grants.mjs";
 import { refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
-import { createPreviewBuildController } from "../../../../.github/actions/workspace-backend-preview/preview-build-controller.mjs";
-import { observeProjectQueueEnqueuers } from "../../../../.github/actions/workspace-backend-preview/project-grants.mjs";
-import { repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
-
-// The event is only a wake-up. Never consume a serialized request, plan,
-// target, or earlier successful probe as evidence of current demand.
-const resolve = (env, readPr) => resolvePreviewRequest(env, (context) => {
-  const pr = readPr(context.PR_NUMBER);
-  const current = describePreviewRequest(pr, context);
-  if ((current.ok || current.reason === "no-demand") && pr.head.sha !== context.HEAD_SHA) {
-    return { ok: false, reason: "head-moved" };
-  }
-  return current;
-});
-
-// Project grants are inherited by every queue. A clean per-queue policy
-// alone cannot exclude a shared runtime with this role on the project.
-async function checkProjectQueueAccess(scope) {
-  const grant = await observeProjectQueueEnqueuers(scope);
-  if (grant === "absent") return undefined;
-  return refuse(grant === "present" ? "project-queue-enqueuer" : "project-queue-unverified");
-}
+import { requestedPreview } from "./requested-preview.mjs";
 
 async function inspect(input) {
-  const { readPr, request, workflowId, connectCoordinator, approvalAccessToken,
-    sandboxAccessToken, neonProjectId, sendFrontend } = input;
-  const env = structuredClone(input.env);
-  if (env?.GITHUB_REPOSITORY !== repository || typeof readPr !== "function") return refuse("request-unverified");
-  const demand = resolve(env, readPr);
-  if (!demand.ok) {
-    return demand.reason === "no-demand" ? { state: "skipped", reason: "no-demand" } : refuse(demand.reason);
-  }
-
-  const { credentials, database } = structuredClone({ credentials: input.credentials, database: input.database });
-  const requested = await withPreviewEnvironment(demand.request);
-  const controller = createPreviewBuildController({
-    env, requested, credentials, workflowId, request, readPr, sandboxAccessToken,
-    approvalAccessToken, connectCoordinator, neonProjectId,
-  });
-  if (!controller) return refuse("controller-unconfigured");
+  const { sendFrontend } = input;
+  const database = structuredClone(input.database);
+  const current = await requestedPreview(input);
+  if (current.state !== "requested") return current;
+  const { controller, requested, scope, stillRequested } = current;
   const plan = await controller.planRollout();
+  if (plan.state === "repository-required") {
+    // Registration checks the isolated Alchemy stack without applying it.
+    if (!await registerPreviewRegistry(Number(requested.pr_number))) return refuse("registry-unverified");
+    return stillRequested() ? plan : refuse("request-stale");
+  }
   if (plan.state !== "planned") return plan;
-  const scope = { desired: requested.environment, accessToken: sandboxAccessToken, request };
   const blocked = await checkProjectQueueAccess(scope);
   if (blocked) return blocked;
   let result;
@@ -78,7 +46,7 @@ async function inspect(input) {
   if (changed) return changed;
   // A plan may survive a flow edit. Neither observation can stand in for
   // a request that no longer names this head and selection.
-  return isDeepStrictEqual(resolve(env, readPr), demand) ? result : refuse("request-stale");
+  return stillRequested() ? result : refuse("request-stale");
 }
 
 /** Read-only observation of one requested PR. Never a dispatch or apply permit. */

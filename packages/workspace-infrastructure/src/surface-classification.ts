@@ -35,6 +35,11 @@ export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [
     owner: alchemy("GCP.ArtifactRegistry.Repository"),
   },
   {
+    capability:
+      "Per-PR immutable image repository in the preview registry stack",
+    owner: alchemy("GCP.ArtifactRegistry.Repository"),
+  },
+  {
     capability: "Cloud Run API service, revision and traffic",
     owner: alchemy("GCP.Run.Service"),
   },
@@ -82,6 +87,14 @@ export const workspaceSurfaceClassification: ReadonlyArray<SurfaceItem> = [
     owner: bootstrap,
   },
   { capability: "Versioned Alchemy state bucket", owner: bootstrap },
+  {
+    capability:
+      "Shared preview state bucket, Vercel workload identity pool and provider",
+    owner: {
+      kind: "owner-bootstrap",
+      path: "packages/workspace-infrastructure/scripts/preview-sandbox.mjs",
+    },
+  },
   {
     capability: "Webhooks domain ownership verification and DNS records",
     owner: {

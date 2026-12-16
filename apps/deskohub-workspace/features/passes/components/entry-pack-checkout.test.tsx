@@ -197,7 +197,7 @@ test("Choose and Details keep an owned draft's date until the selected pack chan
   expect(view.getByText("Jan 18, 2027")).toBeDefined();
   fireEvent.click(view.getByRole("button", { name: /choose your pack/i }));
   expect(view.getByText(/until Jan 18, 2027/)).toBeDefined();
-  fireEvent.click(view.getByRole("radio", { name: /^Reserved Desk from/ }));
+  fireEvent.click(view.getByRole("radio", { name: /^Reserved Desk / }));
   expect(view.getByText(/until Jan 19, 2027/)).toBeDefined();
   fireEvent.click(
     view.getByRole("button", { name: m.checkoutContinueButton({}, { locale }) })

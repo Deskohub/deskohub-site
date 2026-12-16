@@ -1,4 +1,4 @@
-import { Clock, Coffee, KeyRound, Monitor, Wifi } from "lucide-react";
+import { Coffee, Wifi } from "lucide-react";
 import Image from "next/image";
 import { type ReactNode, useId } from "react";
 import openSpaceArtwork from "@/features/cowork/assets/open-space.png";
@@ -9,7 +9,7 @@ import {
   ReservationTypeInput,
   ReservationTypeOption,
 } from "@/features/reservation/components/reservation-type-input";
-import { type PassProduct, type PassTier, passTiers } from "../pass-offer";
+import { type PassTier, passTiers } from "../pass-offer";
 import { getPassTierName } from "../pass-offer.i18n";
 
 const artwork = {
@@ -21,20 +21,17 @@ const artwork = {
 export function PassTierInput({
   locale,
   className,
-  kind,
   tier,
   priceForTier,
   onChange,
 }: {
   readonly locale: Locale;
   readonly className?: string;
-  readonly kind: PassProduct["kind"];
   readonly tier: PassTier;
   readonly priceForTier: (tier: PassTier) => ReactNode;
   readonly onChange: (tier: PassTier) => void;
 }) {
   const labelId = useId();
-  const unlimited = kind === "unlimited";
   return (
     <fieldset>
       <legend
@@ -54,32 +51,18 @@ export function PassTierInput({
         onChange={onChange}
       >
         {passTiers.map((option) => {
-          const description = unlimited
-            ? {
-                "open-space": m.unlimitedPassDiscoveryOpenSpaceDescription(
-                  {},
-                  { locale }
-                ),
-                "reserved-desk":
-                  m.unlimitedPassDiscoveryReservedDeskDescription(
-                    {},
-                    { locale }
-                  ),
-                "reserved-desk-workstation":
-                  m.unlimitedPassDiscoveryWorkstationDescription(
-                    {},
-                    { locale }
-                  ),
-              }[option]
-            : {
-                "open-space": m.reservationOpenSpaceBulletDesk({}, { locale }),
-                "reserved-desk": m.reservationReservedDeskBulletDesk(
-                  {},
-                  { locale }
-                ),
-                "reserved-desk-workstation":
-                  m.entryPackCheckoutWorkstationDescription({}, { locale }),
-              }[option];
+          const description = {
+            "open-space": m.unlimitedPassDiscoveryOpenSpaceDescription(
+              {},
+              { locale }
+            ),
+            "reserved-desk": m.unlimitedPassDiscoveryReservedDeskDescription(
+              {},
+              { locale }
+            ),
+            "reserved-desk-workstation":
+              m.unlimitedPassDiscoveryWorkstationDescription({}, { locale }),
+          }[option];
           const openSpace = option === "open-space";
           return (
             <ReservationTypeOption
@@ -98,44 +81,12 @@ export function PassTierInput({
               <span className="mb-12 block max-w-40 text-sm leading-5 text-navy-blue/75">
                 {description}
               </span>
-              {openSpace && (
-                <>
-                  <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
-                    <Wifi size={16} />
-                    {m.reservationOpenSpacePerkWifi({}, { locale })}
-                  </span>
-                  {!unlimited && (
-                    <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
-                      <Clock size={16} />
-                      {m.entryPackCheckoutFreeDesk({}, { locale })}
-                    </span>
-                  )}
-                </>
-              )}
-              {!openSpace &&
-                (unlimited ? (
-                  <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
-                    <Coffee size={16} />
-                    {m.reservationReservedDeskPerkCoffee({}, { locale })}
-                  </span>
-                ) : (
-                  <>
-                    <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
-                      <KeyRound size={16} />
-                      {m.reservationReservedDeskPerkAccess({}, { locale })}
-                    </span>
-                    <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
-                      <Clock size={16} />
-                      {m.entryPackCheckoutDeskAllDay({}, { locale })}
-                    </span>
-                  </>
-                ))}
-              {!unlimited && option === "reserved-desk-workstation" && (
-                <span className="flex items-center gap-2 text-sm text-navy-blue/75">
-                  <Monitor size={16} />
-                  {m.entryPackCheckoutMonitors({}, { locale })}
-                </span>
-              )}
+              <span className="mb-2 flex items-center gap-2 text-sm text-navy-blue/75">
+                {openSpace ? <Wifi size={16} /> : <Coffee size={16} />}
+                {openSpace
+                  ? m.reservationOpenSpacePerkWifi({}, { locale })
+                  : m.reservationReservedDeskPerkCoffee({}, { locale })}
+              </span>
             </ReservationTypeOption>
           );
         })}

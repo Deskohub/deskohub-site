@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   desiredPreviewEnvironment,
-  previewEnvironmentImageRepository,
   previewEnvironmentLabels,
+  previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
 import { observePreviewServices } from "./cloud-run-inventory.mjs";
@@ -319,6 +319,8 @@ describe("observePreviewServices", () => {
       { ...desired, resources: { ...desired.resources, services: { ...desired.resources.services, api: "workspace-api-pilot" } } },
       { ...desired, resources: { ...desired.resources, project: "deskohub-workspace-production" } },
       { ...desired, resources: { ...desired.resources, image_repository: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-backend-preview/backend" } },
+      { ...desired, resources: { ...desired.resources, image_repository: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments/backend" } },
+      { ...desired, resources: { ...desired.resources, image_repository: previewImageRegistry("wp-a272a6-18").image } },
       { ...desired, version: { ...desired.version, revision_tag: "c-0000000000000000" } },
       desiredPreviewEnvironment({ repository_id: 42, pr_number: 17, head_sha: sha("a"), head_ref: "feat/pr-17" }),
     ];
@@ -526,8 +528,23 @@ describe("observePreviewServices", () => {
         "image in the pilot repository": ({ revision }) => {
           revision.containers[0].image = `europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-backend-preview/backend@${digest("d")}`;
         },
+        "image in the retired shared repository": ({ revision }) => {
+          revision.containers[0].image = `europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments/backend@${digest("d")}`;
+        },
+        "image in a sibling PR's repository": ({ revision }) => {
+          revision.containers[0].image = `${previewImageRegistry("wp-a272a6-171").image}@${digest("d")}`;
+        },
+        "image in a prefix PR's repository": ({ revision }) => {
+          revision.containers[0].image = `${previewImageRegistry("wp-a272a6-1").image}@${digest("d")}`;
+        },
+        "another package of the PR's repository": ({ revision }) => {
+          revision.containers[0].image = `${previewImageRegistry("wp-a272a6-17").registryUri}/other@${digest("d")}`;
+        },
         "image by mutable tag": ({ revision }) => {
-          revision.containers[0].image = `${previewEnvironmentImageRepository}:latest`;
+          revision.containers[0].image = `${previewImageRegistry("wp-a272a6-17").image}:latest`;
+        },
+        "image under the project number": ({ revision }) => {
+          revision.containers[0].image = `${previewImageRegistry("wp-a272a6-17").image.replace("deskohub-workspace-sandbox", "759037106024")}@${digest("d")}`;
         },
         "shared runtime account": ({ revision }) => {
           revision.serviceAccount = "workspace-preview-worker@deskohub-workspace-sandbox.iam.gserviceaccount.com";

@@ -158,6 +158,7 @@ test.each([
 test.each([
   ["resources", "gallery", "/gallery"],
   ["resources", "faq", "/faq"],
+  ["passes", "buy-pack", "/passes/entry-pack"],
   ["passes", "resend-gift", "/account/passes"],
   ["profile", "read", "/account/profile"],
   ["payment-methods", "list", "/account/billing"],

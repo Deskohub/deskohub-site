@@ -1,14 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type {
-  CustomerBookingOfferings,
   CustomerPassCatalog,
   CustomerUnlimitedStartDates,
 } from "@deskohub/workspace-customer-api";
-import { RegistryProvider } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
-import type { ReactElement } from "react";
 import type { PressableProps } from "react-native";
-import { bookingOfferingsAtom } from "../../../booking/data/booking-queries";
 import { m } from "../../../i18n/messages";
 import { formatMoney } from "../../../i18n/money-format";
 import {
@@ -19,6 +14,7 @@ import {
   textOf,
 } from "../../../ui/testing/element-tree";
 import { ChooseCards } from "./choose-cards";
+import { EntryPackChoices } from "./entry-pack-choices";
 import { PassChoose, type PassChooseSelection } from "./pass-choose";
 
 const czk = (amount: number) => ({
@@ -79,31 +75,6 @@ const dates: CustomerUnlimitedStartDates = {
   },
 };
 
-const bookingOfferings: CustomerBookingOfferings = {
-  advertisedOn: dates.today,
-  openingHours: "",
-  offerings: [
-    {
-      family: "cowork",
-      tier: "reserved-desk",
-      name: "Reserved Desk",
-      description: "",
-      usage: "",
-      price: czk(415),
-      advertisedPrice: { price: czk(320), discount: czk(95) },
-      bookableDates: { earliest: dates.today, latest: dates.lastStartDate },
-      addOns: [
-        {
-          id: "workstation",
-          name: "Workstation",
-          price: czk(100),
-          included: false,
-        },
-      ],
-    },
-  ],
-};
-
 type Props = Parameters<typeof PassChoose>[0];
 
 const render = (overrides: Partial<Props> = {}) => {
@@ -123,44 +94,14 @@ const render = (overrides: Partial<Props> = {}) => {
     ...overrides,
   };
   const tree = elementTree(PassChoose, props);
-  const within = (node: ReactElement) => (
-    <RegistryProvider
-      initialValues={[
-        [
-          bookingOfferingsAtom(props.locale),
-          AsyncResult.success(bookingOfferings),
-        ],
-      ]}
-    >
-      {node}
-    </RegistryProvider>
-  );
-  return { tree, within, patches };
+  return { tree, patches };
 };
 
 describe("PassChoose", () => {
-  test("uses available pack sizes and the regular single-day price with workstation", () => {
-    const { tree, within, patches } = render({
-      kind: "entry-pack",
-      locale: "cs-CZ",
-      selection: { tier: "reserved-desk-workstation", size: 10, coffee: false },
-    });
-    const options = findAll(tree, ChooseCards);
-    const [tierOptions] = options;
-    expect(tierOptions?.props.options.map(({ value }) => value)).toEqual([
-      "open-space",
-      "reserved-desk-workstation",
-    ]);
-    tierOptions?.props.onSelect("open-space");
-    expect(patches).toEqual([{ tier: "open-space", size: 5 }]);
-
-    const text = findAll(hostTree(tree, within), "Text");
-    expect(text.map((node) => node.props.children).flat(Infinity)).toContain(
-      m.pass_choose_saving(
-        { price: formatMoney(czk(163), "cs-CZ") },
-        { locale: "cs-CZ" }
-      )
-    );
+  test("hands the entry pack to its own size-first choice", () => {
+    const { tree } = render({ kind: "entry-pack" });
+    expect(find(tree, EntryPackChoices)).toBeDefined();
+    expect(findAll(tree, ChooseCards)).toHaveLength(0);
   });
 
   test("clears coffee and dates that the next desk tier cannot use", () => {

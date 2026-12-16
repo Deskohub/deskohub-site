@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { verifyPreviewRegistry } from "./registry-policy.mjs";
+import {
+  observePreviewImageRepository,
+} from "./registry-policy.mjs";
 
 // A synthetic Artifact Registry API. Every value is a stub; nothing here
 // reaches a real registry.
 const accessToken = "stub-access-token";
 const repositoryId = 1015951989;
 const name =
-  "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-preview-environments";
+  "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/wp-a272a6-42-images";
 const url = `https://artifactregistry.googleapis.com/v1/${name}`;
 const sha = (char) => char.repeat(40);
 const desiredFor = (prNumber = 42, headSha = sha("a")) =>
@@ -19,18 +21,27 @@ const desiredFor = (prNumber = 42, headSha = sha("a")) =>
     head_ref: `feat/pr-${prNumber}`,
   });
 
+const labelsFor = (desired) => ({
+  ...desired.resources.labels,
+  "alchemy-stack": "deskohubworkspacepreviewregistry",
+  "alchemy-stage": desired.environment_id,
+  "alchemy-id": "previewimagerepository",
+});
+
 const policy = (overrides = {}) => ({
   name,
   format: "DOCKER",
   mode: "STANDARD_REPOSITORY",
-  registryUri: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments",
+  registryUri: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/wp-a272a6-42-images",
   dockerConfig: { immutableTags: true },
-  labels: { owner: "workspace" },
+  labels: labelsFor(desiredFor()),
   createTime: "2026-12-01T00:00:00Z",
   updateTime: "2026-12-01T00:00:00Z",
   sizeBytes: "1024",
   ...overrides,
 });
+
+const notFound = { error: { code: 404, message: "Repository not found.", status: "NOT_FOUND" } };
 
 const json = (status, body, headers = {}) =>
   new Response(typeof body === "string" ? body : JSON.stringify(body), {
@@ -49,8 +60,10 @@ const api = (respond = () => json(200, policy())) => {
   return { request, calls };
 };
 
+const repositoryIsPresent = async (input) => (await observePreviewImageRepository(input)).state === "present";
+
 const verify = (request, desired = desiredFor(), token = accessToken) =>
-  verifyPreviewRegistry({ desired, accessToken: token, request });
+  repositoryIsPresent({ desired, accessToken: token, request });
 
 const assertOneSafeRead = (calls) => {
   assert.equal(calls.length, 1);
@@ -63,7 +76,7 @@ const assertOneSafeRead = (calls) => {
   assert.equal(init.body, undefined);
 };
 
-describe("verifyPreviewRegistry", () => {
+describe("repositoryIsPresent", () => {
   test("accepts the exact standard Docker repository with immutable tags", async () => {
     const { request, calls } = api();
     assert.equal(await verify(request), true);
@@ -91,9 +104,9 @@ describe("verifyPreviewRegistry", () => {
 
   test("refuses another project, location, repository or the pilot repository", async () => {
     for (const other of [
-      "projects/deskohub-workspace-production/locations/europe-west1/repositories/workspace-preview-environments",
-      "projects/759037106024/locations/europe-west1/repositories/workspace-preview-environments",
-      "projects/deskohub-workspace-sandbox/locations/us-central1/repositories/workspace-preview-environments",
+      "projects/deskohub-workspace-production/locations/europe-west1/repositories/wp-a272a6-42-images",
+      "projects/759037106024/locations/europe-west1/repositories/wp-a272a6-42-images",
+      "projects/deskohub-workspace-sandbox/locations/us-central1/repositories/wp-a272a6-42-images",
       "projects/deskohub-workspace-sandbox/locations/europe-west1/repositories/workspace-backend-preview",
       `${name}/`,
       `${name}-other`,
@@ -123,6 +136,11 @@ describe("verifyPreviewRegistry", () => {
       const { request } = api(() => json(200, policy(overrides)));
       assert.equal(await verify(request), false, JSON.stringify(overrides));
     }
+  });
+
+  test("refuses a repository Google affirms is absent", async () => {
+    const { request } = api(() => json(404, notFound));
+    assert.equal(await verify(request), false);
   });
 
   test("refuses an absent, unauthorized or failing repository read", async () => {
@@ -181,48 +199,69 @@ describe("verifyPreviewRegistry", () => {
     crossed.resources.pr_number = "43";
     for (const desired of [undefined, null, {}, "desired", tampered, crossed]) {
       const { request, calls } = api();
-      assert.equal(await verifyPreviewRegistry({ desired, accessToken, request }), false);
+      assert.equal(await repositoryIsPresent({ desired, accessToken, request }), false);
       assert.equal(calls.length, 0);
     }
     for (const token of [undefined, "", 42, "bad token", "a\nb", "x".repeat(4097)]) {
       const { request, calls } = api();
-      assert.equal(await verifyPreviewRegistry({ desired: valid, accessToken: token, request }), false);
+      assert.equal(await repositoryIsPresent({ desired: valid, accessToken: token, request }), false);
       assert.equal(calls.length, 0);
     }
     for (const request of [undefined, null, "fetch", {}]) {
-      assert.equal(await verifyPreviewRegistry({ desired: valid, accessToken, request }), false);
+      assert.equal(await repositoryIsPresent({ desired: valid, accessToken, request }), false);
     }
     for (const input of [undefined, null, 42]) {
-      assert.equal(await verifyPreviewRegistry(input), false);
+      assert.equal(await repositoryIsPresent(input), false);
     }
     const hostile = {
       get desired() {
         throw new Error(accessToken);
       },
     };
-    assert.equal(await verifyPreviewRegistry(hostile), false);
+    assert.equal(await repositoryIsPresent(hostile), false);
   });
 
-  test("answers concurrent PRs independently from the one shared repository", async () => {
-    const { request, calls } = api();
-    const results = await Promise.all([
-      verify(request, desiredFor(42, sha("a"))),
-      verify(request, desiredFor(43, sha("b"))),
-      verify(request, desiredFor(42, sha("c"))),
-    ]);
-    assert.deepEqual(results, [true, true, true]);
-    assert.equal(calls.length, 3);
-    for (const call of calls) assert.equal(call.url, url);
+  test("same-head siblings require separate policies and an update keeps only its own", async () => {
+    const sibling = desiredFor(420);
+    const targets = [];
+    const otherUrl = url.replace("42-images", "420-images");
+    const siblingPolicy = policy({
+      name: name.replace("42-images", "420-images"),
+      registryUri: sibling.resources.image_repository.replace("/backend", ""),
+      labels: labelsFor(sibling),
+    });
+    const read = async (target) => {
+      targets.push(target);
+      return json(200, target === url ? policy() : siblingPolicy);
+    };
+    assert.deepEqual(await Promise.all([
+      verify(read, desiredFor(42)),
+      verify(read, sibling),
+      verify(read, desiredFor(42, sha("b"))),
+    ]), [true, true, true]);
+    assert.deepEqual(targets, [url, otherUrl, url]);
+    assert.equal(await verify(() => json(200, siblingPolicy)), false);
+    assert.equal(await verify(() => json(200, policy()), sibling), false);
+    assert.equal(await verify(() => json(200, policy({ labels: sibling.resources.labels }))), false);
+  });
 
-    let reads = 0;
-    const flipping = api(() =>
-      json(200, policy({ dockerConfig: { immutableTags: reads++ === 0 } }))
-    );
-    const [first, second] = await Promise.all([
-      verify(flipping.request, desiredFor(42)),
-      verify(flipping.request, desiredFor(43)),
-    ]);
-    assert.deepEqual([first, second], [true, false]);
+  test("requires all owner labels, a stable creation time, and no competing lifecycle", async () => {
+    for (const overrides of [
+      { labels: desiredFor().resources.labels },
+      { labels: { ...policy().labels, "alchemy-stack": "deskohubworkspacepreviewenvironment" } },
+      { labels: { ...policy().labels, "alchemy-stage": "wp-a272a6-420" } },
+      { labels: { ...policy().labels, "alchemy-id": "other" } },
+      { labels: undefined }, { labels: {} }, { labels: { ...policy().labels, extra: "foreign" } },
+      { createTime: undefined }, { createTime: "2026-02-31T12:00:00Z" },
+      { cleanupPolicies: { changes: {} } }, { cleanupPolicies: null }, { cleanupPolicyDryRun: true },
+      { kmsKeyName: "foreign" }, { name: name.replace("wp-a272a6-42-images", "workspace-preview-environments") },
+    ]) {
+      assert.equal(await verify(() => json(200, policy(overrides))), false);
+    }
+    const identity = await observePreviewImageRepository({
+      desired: desiredFor(), accessToken, request: () => json(200, policy({ cleanupPolicies: {} })),
+    });
+    assert.deepEqual(identity, { state: "present", value: { created: policy().createTime } });
   });
 
   test("resolves strictly to a boolean", async () => {
@@ -230,5 +269,102 @@ describe("verifyPreviewRegistry", () => {
     const result = await verify(request);
     assert.equal(typeof result, "boolean");
     assert.equal(result, false);
+  });
+});
+
+describe("observePreviewImageRepository", () => {
+  const observe = async (request, token = accessToken) =>
+    (await observePreviewImageRepository({ desired: desiredFor(), accessToken: token, request })).state;
+
+  test("reports the exact immutable repository as present after one safe read", async () => {
+    const { request, calls } = api();
+    assert.equal(await observe(request), "present");
+    assertOneSafeRead(calls);
+    const withoutUri = api(() => json(200, policy({ registryUri: undefined })));
+    assert.equal(await observe(withoutUri.request), "present");
+  });
+
+  test("reports absent only for Google's own NOT_FOUND", async () => {
+    const { request, calls } = api(() => json(404, notFound));
+    assert.equal(await observe(request), "absent");
+    assertOneSafeRead(calls);
+    for (const body of [
+      { error: { code: 404 } },
+      { error: { code: 404, status: "PERMISSION_DENIED" } },
+      { error: { code: "404", status: "NOT_FOUND" } },
+      { error: { code: 403, status: "NOT_FOUND" } },
+      "",
+      "not found",
+      "null",
+    ]) {
+      const other = api(() => json(404, body));
+      assert.equal(await observe(other.request), "unknown", JSON.stringify(body));
+    }
+    const oversized = api(() => json(404, { ...notFound, padding: "x".repeat(300 * 1024) }));
+    assert.equal(await observe(oversized.request), "unknown");
+    const followed = api(() => {
+      const response = json(404, notFound);
+      Object.defineProperty(response, "redirected", { value: true });
+      return response;
+    });
+    assert.equal(await observe(followed.request), "unknown");
+  });
+
+  test("reports a repository with any other configuration as unknown", async () => {
+    for (const overrides of [
+      { dockerConfig: { immutableTags: false } },
+      { dockerConfig: undefined },
+      { name: `${name}-other` },
+      { format: "MAVEN" },
+      { mode: "REMOTE_REPOSITORY" },
+      { virtualRepositoryConfig: {} },
+      { registryUri: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/other" },
+    ]) {
+      const { request } = api(() => json(200, policy(overrides)));
+      assert.equal(await observe(request), "unknown", JSON.stringify(overrides));
+    }
+  });
+
+  test("reports failed, redirected or malformed reads as unknown", async () => {
+    for (const status of [401, 403, 429, 500, 503, 204, 302]) {
+      const { request } = api(() => json(status, status === 204 ? "" : { error: { code: status } }));
+      assert.equal(await observe(request), "unknown", String(status));
+    }
+    for (const body of ["", "not json", "null", "[]"]) {
+      const { request } = api(() => json(200, body));
+      assert.equal(await observe(request), "unknown", body);
+    }
+    const thrown = api(() => {
+      throw new TypeError("fetch failed");
+    });
+    assert.equal(await observe(thrown.request), "unknown");
+    for (const answer of [undefined, null, { status: 404, json: async () => notFound }]) {
+      const { request } = api(() => answer);
+      assert.equal(await observe(request), "unknown");
+    }
+  });
+
+  test("never reads without explicit valid input and an injected transport", async () => {
+    for (const token of [undefined, "", 42, "bad token", "a\nb", "x".repeat(4097)]) {
+      const { request, calls } = api();
+      assert.equal((await observePreviewImageRepository({ desired: desiredFor(), accessToken: token, request })).state, "unknown");
+      assert.equal(calls.length, 0);
+    }
+    for (const request of [undefined, null, "fetch", {}]) {
+      assert.equal((await observePreviewImageRepository({ desired: desiredFor(), accessToken, request })).state, "unknown");
+    }
+    const { request, calls } = api();
+    for (const input of [undefined, null, 42, [], {}, { accessToken }, { request }, { accessToken, request, extra: 1 }]) {
+      assert.equal((await observePreviewImageRepository(input)).state, "unknown");
+    }
+    assert.equal(calls.length, 0);
+    const hostile = {
+      request,
+      get accessToken() {
+        throw new Error(accessToken);
+      },
+    };
+    assert.equal((await observePreviewImageRepository(hostile)).state, "unknown");
+    assert.equal(calls.length, 0);
   });
 });

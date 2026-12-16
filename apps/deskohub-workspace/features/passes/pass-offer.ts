@@ -7,7 +7,6 @@ export {
   getEntryPackPrice,
   getEntryPackValidity,
   getUnlimitedPassPrice,
-  type PassProduct,
   type PassTier,
   passTiers,
   unlimitedPassCoffeePrice,

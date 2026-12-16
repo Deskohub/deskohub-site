@@ -1,3 +1,4 @@
+import { immutableRepository, registryKey } from "./registry.test-utils.mjs";
 import { discoverPreviewBranch } from "./discover-neon.mjs";
 import { queueName } from "./queue.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
@@ -16,7 +17,7 @@ import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/sr
 import { revalidatePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { currentBuildApproval, previewProviderInventory } from "./provider-inventory.mjs";
 import {
-  accept, concurrentPreviews, credentials, emptyWorld, firstRollout, host, immutableRepository,
+  accept, concurrentPreviews, credentials, emptyWorld, firstRollout, host,
   integrationReady, liveEnv, missingResources, mintedToken, neonProject, openPr, projectId,
   protectedRun, providers, read, repository, repositoryId, roles, rollout, setup, sha, writerFingerprint,
 } from "./provider-inventory.test-utils.mjs";
@@ -1363,6 +1364,7 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   for (const [change, reason, alter] of [
+    ["recreated registry", "registry-unverified", ({ policy }) => { policy.createTime = "2026-12-15T12:00:00Z"; }],
     ["registry", "registry-unverified", ({ policy }) => { policy.dockerConfig.immutableTags = false; }],
     ["generation", "build-changed", ({ entry }) => { entry.generation = "978"; }],
     ["lease", "checkpoint-stale", ({ lease }) => { lease.acquired = false; }],
@@ -1997,6 +1999,65 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.equal(await reason(), "build-record-unverified");
   });
 
+  test("an absent, mutable or replaced repository cannot acquire the build slot", async () => {
+    for (const change of ["missing", "mutable", "replaced", "unowned", "state-rewritten"]) {
+      const suite = setup();
+      const candidate = suite.add(1, sha("a"), null);
+      const [policy] = suite.repositories.values();
+      if (change === "missing") suite.repositories.clear();
+      if (change === "mutable") policy.dockerConfig.immutableTags = false;
+      if (change === "unowned") suite.registryState.objects.clear();
+      const options = suite.controller(candidate, () => {
+        if (change === "replaced") policy.createTime = "2026-12-16T00:00:00Z";
+        if (change === "state-rewritten") {
+          const key = registryKey(candidate.requested.environment);
+          suite.registryState.putObject(key, suite.registryState.objects.get(key).body);
+        }
+      });
+      const result = await claimPreviewBuild(options);
+      assert.equal(result.state, "refused");
+      assert.deepEqual(suite.writes, []);
+    }
+  });
+
+  test("a replacement after claim blocks build, transfer and release, leaving the slot owned", async () => {
+    const suite = setup();
+    const candidate = suite.add(1, sha("a"), null);
+    const options = suite.controller(candidate);
+    const { receipt } = await claimPreviewBuild(options);
+    const [policy] = suite.repositories.values();
+    assert.equal(receipt.repositoryIdentity.created, policy.createTime);
+    policy.createTime = "2026-12-16T00:00:00Z";
+    const refusal = { state: "refused", reason: "registry-unverified" };
+    for (const phase of ["build", "publish"]) {
+      assert.deepEqual(await verifyPreviewBuildCheckpoint({ ...options, receipt, phase }), refusal);
+    }
+    const publishedDigest = suite.publish(candidate);
+    assert.deepEqual(await releasePreviewBuild({ ...options, receipt, publishedDigest }), refusal);
+    assert.equal(suite.writes.length, 1);
+    assert.equal(candidate.entry.generation, receipt.generation);
+  });
+
+  test("rewriting only the registry row invalidates a claim without disturbing a sibling", async () => {
+    const suite = setup();
+    const [first, second] = [1, 2].map((n) => suite.add(n, sha("a"), null));
+    const a = suite.controller(first);
+    const b = suite.controller(second);
+    const [one, two] = await Promise.all([claimPreviewBuild(a), claimPreviewBuild(b)]);
+    assert.equal(one.state, "claimed");
+    assert.equal(two.state, "claimed");
+    const key = registryKey(first.requested.environment);
+    const state = suite.registryState;
+    state.putObject(key, state.objects.get(key).body);
+    assert.deepEqual(await verifyPreviewBuildCheckpoint({ ...a, receipt: one.receipt, phase: "publish" }),
+      { state: "refused", reason: "registry-unverified" });
+    assert.equal((await verifyPreviewBuildCheckpoint({ ...b, receipt: two.receipt, phase: "build" })).state, "verified");
+    const publishedDigest = suite.publish(first);
+    assert.deepEqual(await releasePreviewBuild({ ...a, receipt: one.receipt, publishedDigest }),
+      { state: "refused", reason: "registry-unverified" });
+    assert.equal(suite.writes.length, 2);
+  });
+
   test("concurrent claims serialize per PR and release only the verified publication", async () => {
     const { add, controller, writes, publish } = setup();
     const first = add(1, sha("a"), null);
@@ -2126,13 +2187,14 @@ describe("per-PR build ownership across sandbox reads", () => {
     const receipt = await claimed(controller, candidate);
     const original = controller(candidate);
     const events = [];
-    const policy = immutableRepository();
+    const policy = immutableRepository(candidate.requested.environment);
     const archive = "/trusted/synthetic-" + pr + "/image.tar";
     const archiveDigest = "d".repeat(64);
     const options = {
       ...original, receipt,
       request: async (input, init) => {
         if (new URL(input).hostname === "artifactregistry.googleapis.com") {
+          assert.equal(new URL(input).pathname, "/v1/" + policy.name);
           events.push("policy");
           return Response.json(policy);
         }
@@ -2261,6 +2323,20 @@ describe("per-PR build ownership across sandbox reads", () => {
       assertNothingSensitive(result);
     });
   }
+
+  test("a recreated repository under the same name invalidates the publication", async () => {
+    const suite = setup();
+    const { options, events, policy } = await publication(suite);
+    const stage = options.stageArtifact;
+    options.stageArtifact = async (identity) => {
+      const artifact = await stage(identity);
+      policy.createTime = "2026-12-16T00:01:02.123456Z";
+      return artifact;
+    };
+    assert.deepEqual(await publishPreviewBuild(options), { state: "refused", reason: "unauthorized" });
+    assert.equal(events.includes("push"), false);
+    assert.equal(suite.writes.length, 1);
+  });
 
   for (const after of ["staging", "reservation"]) {
     test("stops before pushing if tags become mutable after " + after, async () => {
@@ -2514,7 +2590,7 @@ describe("per-PR build ownership across sandbox reads", () => {
   });
 
   test("a run never verifies a claim another run of the same PR holds", async () => {
-    const { add, controller, approvals } = setup();
+    const { add, controller, approvals, registryState } = setup();
     const candidate = add(1, sha("a"), sha("a"));
     const options = controller(candidate);
     const receipt = {
@@ -2525,6 +2601,10 @@ describe("per-PR build ownership across sandbox reads", () => {
       },
       generation: candidate.entry.generation,
       approval: currentBuildApproval(approvals, candidate.requested.environment),
+      repositoryIdentity: {
+        created: immutableRepository(candidate.requested.environment).createTime,
+        generation: registryState.objects.get(registryKey(candidate.requested.environment)).generation,
+      },
     };
     assert.equal((await checkpoint({ ...options, receipt }, "build")).state, "verified");
     candidate.entry.record.owner.run_id = "777";

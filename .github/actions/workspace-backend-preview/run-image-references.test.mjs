@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   desiredPreviewEnvironment,
-  previewEnvironmentImageRepository,
+  previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { observeRunImageReferences } from "./run-image-references.mjs";
 
@@ -12,7 +12,6 @@ const location = "projects/deskohub-workspace-sandbox/locations/europe-west1";
 const numbered = "projects/759037106024/locations/europe-west1";
 const servicesPath = `/v2/${location}/services`;
 const revisionsPath = `/v2/${location}/services/-/revisions`;
-const repository = previewEnvironmentImageRepository;
 
 const sha = (char) => char.repeat(40);
 const digest = (char) => `sha256:${char.repeat(64)}`;
@@ -26,6 +25,8 @@ const desiredFor = (pr) =>
 
 const desired = desiredFor(12);
 const id = desired.environment_id;
+const registry = previewImageRegistry(id);
+const repository = registry.image;
 const ownTag = `${id}-${sha("a")}`;
 const olderTag = `${id}-${sha("b")}`;
 const tags = [
@@ -42,23 +43,32 @@ const revision = (serviceId, revisionId, images, base = location) => ({
   containers: images.map((image) => ({ image })),
 });
 
-/** Running images that never name one of the PR's tags or digests. */
-const sibling = desiredFor(123).environment_id;
+/** Sibling PRs whose numbers extend or prefix this PR's number. */
+const siblings = [1, 120, 123, 2].map((pr) => {
+  const environmentId = desiredFor(pr).environment_id;
+  return { environmentId, registry: previewImageRegistry(environmentId) };
+});
+const sibling = siblings[2].environmentId;
+const siblingImage = siblings[2].registry.image;
+
+/** Running images that never name this PR's repository. */
 const bystanders = {
   services: [
-    service(`${sibling}-api`, [`${repository}@${digest("9")}`]),
+    service(`${sibling}-api`, [`${siblingImage}@${digest("1")}`]),
     service("workspace-backend-preview-api", [
       "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-backend-preview/backend@" + digest("1"),
-      `${repository}:${sibling}-${sha("c")}`,
+      "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments/backend:" + ownTag,
+      `${siblingImage}:${sibling}-${sha("c")}`,
     ]),
   ],
   revisions: [
-    revision(`${sibling}-api`, `${sibling}-api-00001-abc`, [`${repository}@${digest("9")}`]),
+    revision(`${sibling}-api`, `${sibling}-api-00001-abc`, [`${siblingImage}@${digest("2")}`]),
     revision("workspace-unrelated", "workspace-unrelated-00003-xyz", [
       "us-docker.pkg.dev/cloudrun/container/hello",
-      `${repository}:latest`,
-      `${repository}2:${ownTag}`,
-      `${repository}/nested@${digest("1")}`,
+      `${siblingImage}:latest`,
+      `${siblings[2].registry.registryUri}/other@${digest("1")}`,
+      `${registry.registryUri}2/backend:${ownTag}`,
+      `${registry.registryUri.replace(`${id}-images`, `x${id}-images`)}/backend:${ownTag}`,
     ]),
   ],
 };
@@ -103,7 +113,7 @@ test("reads every page of both collections with image fields only", async () => 
   }
 });
 
-test("finds the PR's images by digest or tag in any service or revision, sidecars included", async () => {
+test("finds the PR's images by known digest or tag in any service or revision, sidecars included", async () => {
   const cases = {
     "service by digest": { services: [[...bystanders.services, service(`${id}-api`, [`${repository}@${digest("1")}`])]] },
     "sidecar by tag": {
@@ -112,7 +122,7 @@ test("finds the PR's images by digest or tag in any service or revision, sidecar
     "sibling revision by digest": {
       revisions: [bystanders.revisions, [revision(`${sibling}-api`, `${sibling}-api-00002-def`, [`${repository}@${digest("2")}`])]],
     },
-    "revision by tag under the project number": {
+    "revision under the project number by tag": {
       revisions: [[revision(`${id}-api`, `${id}-api-00001-abc`, [`${repository}:${ownTag}`], numbered)]],
     },
   };
@@ -121,12 +131,90 @@ test("finds the PR's images by digest or tag in any service or revision, sidecar
   }
 });
 
+test("sibling repositories never count, whatever they hold", async () => {
+  const images = siblings.flatMap(({ environmentId, registry: other }) => [
+    `${other.image}@${digest("1")}`,
+    `${other.image}:${ownTag}`,
+    `${other.image}:${environmentId}-${sha("a")}`,
+    `${other.image}:latest`,
+    `${other.image}@${digest("7")}`,
+    `${other.registryUri}/other:1`,
+    `${other.image}/nested@${digest("2")}`,
+    `${other.image.toUpperCase()}@${digest("1")}`,
+    other.image.replace("deskohub-workspace-sandbox", "759037106024") + `@${digest("2")}`,
+    other.image.replace("/", ":443/") + `:${ownTag}`,
+    other.image,
+  ]);
+  const { request } = cloudRun({
+    services: [[service(`${sibling}-api`, images)]],
+    revisions: [[revision(`${sibling}-api`, `${sibling}-api-00001-abc`, images)]],
+  });
+  assert.equal(await observe(request), "absent");
+  assert.equal(await observe(request, { tags: [] }), "absent");
+});
+
+test("the same digest on a sibling's repository is not this PR's reference", async () => {
+  const shared = service(`${sibling}-api`, [`${siblingImage}@${digest("1")}`]);
+  assert.equal(await observe(cloudRun({ services: [[shared]], revisions: [[]] }).request), "absent");
+  const own = service(`${id}-api`, [`${repository}@${digest("1")}`]);
+  assert.equal(await observe(cloudRun({ services: [[shared, own]], revisions: [[]] }).request), "present");
+});
+
 test("the same service under a project ID and number on separate pages invalidates a match", async () => {
   const images = [`${repository}:${ownTag}`];
   const { request } = cloudRun({
     services: [[service("api", images)], [service("api", images, numbered)]],
   });
   assert.equal(await observe(request), "unknown");
+});
+
+/** Every spelling that may reach the PR's repository but is not exact. */
+const unverifiable = {
+  "unlisted digest": `${repository}@${digest("3")}`,
+  "unlisted tag of this PR": `${repository}:${id}-${sha("c")}`,
+  "unknown mutable tag": `${repository}:latest`,
+  "another PR's tag": `${repository}:${sibling}-${sha("a")}`,
+  "another package by digest": `${registry.registryUri}/other@${digest("1")}`,
+  "another package by known tag": `${registry.registryUri}/frontend:${ownTag}`,
+  "nested package": `${repository}/nested@${digest("1")}`,
+  "package with a suffix": `${repository}2:${ownTag}`,
+  "the repository as an image": `${registry.registryUri}:${ownTag}`,
+  "the repository untagged": registry.registryUri,
+  "untagged backend": repository,
+  "tag and digest together": `${repository}:${ownTag}@${digest("1")}`,
+  "uppercase digest": `${repository}@sha256:${"A".repeat(64)}`,
+  "short digest": `${repository}@sha256:${"a".repeat(63)}`,
+  "another digest algorithm": `${repository}@sha512:${"1".repeat(128)}`,
+  "malformed tag": `${repository}:.bad`,
+  "empty tag": `${repository}:`,
+  "host in another case": `${repository.toUpperCase()}@${digest("1")}`,
+  "repository ID in another case": repository.replace(registry.id, registry.id.toUpperCase()) + `@${digest("1")}`,
+  "project number spelling": repository.replace("deskohub-workspace-sandbox", "759037106024") + `@${digest("1")}`,
+  "explicit https port": repository.replace("/", ":443/") + `:${ownTag}`,
+  "fully qualified host": repository.replace("/", "./") + `:${ownTag}`,
+  "another regional host": repository.replace("europe-west1-docker", "europe-docker") + `:${ownTag}`,
+  "gcr host": `eu.gcr.io/deskohub-workspace-sandbox/${registry.id}/backend:${ownTag}`,
+  "another project": repository.replace("deskohub-workspace-sandbox", "deskohub-workspace-production") + `@${digest("1")}`,
+  "repository ID under another repository": `europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-backend-preview/${registry.id}:${ownTag}`,
+  "repository ID without a host": `${registry.id}/backend:${ownTag}`,
+  "repository ID as a tag": `gcr.io/example/proxy:${registry.id}`,
+  "URL instead of an image": `https://${repository}:${ownTag}`,
+  "leading space": ` ${repository}:${ownTag}`,
+};
+
+test("any other reference to the PR's repository is doubt, even with no tags", async () => {
+  const match = service(`${id}-api`, [`${repository}@${digest("1")}`]);
+  for (const [name, image] of Object.entries(unverifiable)) {
+    for (const [where, listings] of Object.entries({
+      service: { services: [[match, service("other", [image])]] },
+      sidecar: { services: [[service("other", ["gcr.io/example/proxy:1", image]), match]] },
+      revision: { services: [[match]], revisions: [bystanders.revisions, [revision("other", "other-00001-abc", [image])]] },
+    })) {
+      assert.equal(await observe(cloudRun(listings).request), "unknown", `${name} in a ${where}`);
+    }
+    const alone = cloudRun({ services: [[service("other", [image])]], revisions: [[]] }).request;
+    assert.equal(await observe(alone, { tags: [] }), "unknown", `${name} with no tags`);
+  }
 });
 
 test("doubt about the listing or an item wins over a match", async () => {
@@ -142,16 +230,6 @@ test("doubt about the listing or an item wins over a match", async () => {
     "container with an extra field": [match, { name: `${location}/services/other`, template: { containers: [{ image: "gcr.io/x/y:1", name: "c" }] } }],
     "non-string image": [match, service("other", [42])],
     "empty image": [match, service("other", [""])],
-    "untagged repository": [match, service("other", [repository])],
-    "tag and digest together": [match, service("other", [`${repository}:${ownTag}@${digest("1")}`])],
-    "uppercase digest": [match, service("other", [`${repository}@sha256:${"A".repeat(64)}`])],
-    "short digest": [match, service("other", [`${repository}@sha256:${"a".repeat(63)}`])],
-    "leading space": [match, service("other", [` ${repository}:${ownTag}`])],
-    "URL instead of image": [match, service("other", [`https://${repository}:${ownTag}`])],
-    "explicit https port": [match, service("other", [repository.replace("/", ":443/") + ":" + ownTag])],
-    "malformed tag": [match, service("other", [`${repository}:.bad`])],
-    "host in another case": [match, service("other", [`${repository.toUpperCase()}@${digest("3")}`])],
-    "project number spelling": [match, service("other", [`${repository.replace("deskohub-workspace-sandbox", "759037106024")}@${digest("3")}`])],
   };
   for (const [name, items] of Object.entries(cases)) {
     assert.equal(await observe(cloudRun({ services: [items] }).request), "unknown", name);
@@ -164,6 +242,11 @@ test("doubt about the listing or an item wins over a match", async () => {
   for (const [name, item] of Object.entries(revisions)) {
     assert.equal(await observe(cloudRun({ services: [[match]], revisions: [[item]] }).request), "unknown", name);
   }
+});
+
+test("no reference to the PR's repository is absent, with or without tags", async () => {
+  assert.equal(await observe(cloudRun().request, { tags: [] }), "absent");
+  assert.equal(await observe(cloudRun({ services: [[]], revisions: [[]] }).request), "absent");
 });
 
 test("an unreadable or partial listing is unknown", async () => {
@@ -195,7 +278,12 @@ test("refuses invalid input without a request", async () => {
     "malformed token": { accessToken: "bad token" },
     "missing request": { request: undefined },
     "missing tags": { tags: undefined },
-    "empty tags": { tags: [] },
+    "tags not a list": { tags: { [ownTag]: digest("1") } },
+    "shared pilot repository": {
+      desired: { ...desired, resources: { ...desired.resources, image_repository: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/workspace-preview-environments/backend" } },
+    },
+    "sibling repository": { desired: { ...desired, resources: { ...desired.resources, image_repository: siblingImage } } },
+    "non-canonical desired": { desired: { ...desired, environment_id: sibling } },
     "foreign tag": { tags: [{ tag: `${sibling}-${sha("a")}`, digest: digest("1") }] },
     "prefix without the separator": { tags: [{ tag: `${id}0-${sha("a")}`, digest: digest("1") }] },
     "duplicate tag": { tags: [tags[0], { ...tags[0], digest: digest("3") }] },

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  previewEnvironmentImageRepository,
   previewEnvironmentPrefix,
   previewEnvironmentResources,
   previewEnvironmentState,
@@ -41,12 +40,12 @@ describe("per-PR preview environments beside existing sandbox resources", () => 
   test("keep separate state and images from the pilot", () => {
     expect(previewEnvironmentState.bucket).not.toBe(previewStateBucket);
     expect(previewEnvironmentState.stack).not.toBe(previewStackName);
-    expect(previewEnvironmentImageRepository).not.toBe(previewImageRepository);
     const resources = previewEnvironmentResources({
       repositoryId,
       prNumber: 1878,
     });
     expect(resources.project).toBe("deskohub-workspace-sandbox");
+    expect(resources.image_repository).not.toBe(previewImageRepository);
     expect(Object.values(resources.services)).not.toContain(
       previewServices.api
     );

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./preview-provider": "./src/preview-provider.mjs",
     "./preview-environment": "./src/preview-environment.mjs",
     "./preview-proof-target": "./src/preview-proof-target.ts",
     "./preview-probe-exchange": "./src/preview-probe-exchange.ts",
