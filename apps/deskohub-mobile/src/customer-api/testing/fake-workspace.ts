@@ -61,6 +61,10 @@ import {
   WorkspaceCustomerApi,
   WorkspaceCustomerApiWithTeamTable,
 } from "@deskohub/workspace-customer-api";
+import {
+  consentBannerRevision,
+  customerAnalyticsConsentHeader,
+} from "@deskohub/workspace-customer-api/consent-banner";
 import { Clock, Effect, Layer, Stream } from "effect";
 import {
   HttpClient,
@@ -128,6 +132,7 @@ type EndpointName =
       | HttpApiGroup.Endpoints<typeof CustomerCompaniesApi>
       | HttpApiGroup.Endpoints<typeof CustomerAuthEndpoints>
     >
+  | "listPassOffers"
   | "getUnlimitedAutoRenewals"
   | "cancelUnlimitedAutoRenewal";
 
@@ -178,14 +183,24 @@ export class FakeWorkspace {
   referralCodeAnswer: ProfileCompletionReferralOutcome | "unavailable" = {
     status: "applied",
   };
+  savedCards: CustomerSavedCards = { enabled: false, cards: [] };
+  /**
+   * When true, `getSavedCards` enables saved cards only on requests that
+   * present `x-deskohub-analytics-consent: String(consentBannerRevision)`.
+   */
+  savedCardsRequiresConsentHeader = false;
   /**
    * How the next deletion request ends. Only `deleted` deletes the account
    * and ends the session.
    */
-  savedCards: CustomerSavedCards = { enabled: false, cards: [] };
   deletionOutcome: CustomerAccountDeletionResult["status"] = "deleted";
   /** Endpoint names in the order requests reached them. */
   readonly calls: EndpointName[] = [];
+  /** The analytics consent header seen on each Customer API request, in order. */
+  readonly analyticsConsentHeaders: Array<{
+    readonly endpoint: EndpointName;
+    readonly header: string | undefined;
+  }> = [];
   /**
    * The account's current analytics decision, if it made one; `notice` says
    * whether a grant was given under the current privacy notice.
@@ -561,7 +576,19 @@ const serverLayer = (workspace: FakeWorkspace) => {
     "account",
     (handlers) =>
       handlers
-        .handle("getSavedCards", () => Effect.sync(() => workspace.savedCards))
+        .handle("getSavedCards", () =>
+          Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
+            if (!workspace.savedCardsRequiresConsentHeader) {
+              return workspace.savedCards;
+            }
+            const consented =
+              request.headers[customerAnalyticsConsentHeader] ===
+              String(consentBannerRevision);
+            return consented
+              ? workspace.savedCards
+              : { enabled: false, cards: [] };
+          })
+        )
         .handle("startSavedCardEnrollment", () =>
           workspace.savedCards.enabled
             ? Effect.succeed({
@@ -1260,7 +1287,12 @@ const serverLayer = (workspace: FakeWorkspace) => {
     Layer.succeed(CustomerSessionAuthentication, (httpEffect, { endpoint }) =>
       Effect.gen(function* () {
         const name = endpoint.identifier as EndpointName;
+        const request = yield* HttpServerRequest.HttpServerRequest;
         workspace.calls.push(name);
+        workspace.analyticsConsentHeaders.push({
+          endpoint: name,
+          header: request.headers[customerAnalyticsConsentHeader],
+        });
         const outcome = workspace.nextOutcome(name);
         if (outcome === "session-required" || !workspace.signedIn) {
           return yield* new CustomerSessionRequired();

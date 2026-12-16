@@ -11,6 +11,9 @@ import {
   postHogFeatureFlags,
 } from "@deskohub/workspace-domain/features/feature-flags/generated/contract";
 import { Cache, Deferred, Effect, Exit } from "effect";
+import { CurrentFeatureFlagAccount } from "../../../shared/backend/workspace-request-context";
+import { accountTargetFingerprint } from "./feature-flag-classification";
+import type { WorkspaceFeatureFlagClassification } from "./feature-flag-evaluation-mode";
 import type { WorkspaceNodeFeatureFlags } from "./node-feature-flags";
 import type { RemoteEvaluationPolicy } from "./remote-evaluation-policy";
 import { type FeatureFlagAudience, workspaceReleaseSubject } from "./subject";
@@ -63,8 +66,6 @@ export const globalReleaseEvaluationLifetime = "60 seconds";
 /** How long it reuses a failed or incomplete one before asking again. */
 export const unavailableGlobalReleaseEvaluationLifetime = "15 seconds";
 
-const noFlagValues: RequestFlagValues = { getFlag: () => undefined };
-
 const closedFlagValues = (
   keys: ReadonlyArray<PostHogFeatureFlagKey>
 ): RequestFlagValues => {
@@ -105,10 +106,8 @@ const shareEvaluation = (
 export interface RequestFlagEvaluationSources {
   /** The audience of the run being served. */
   readonly audience: Effect.Effect<FeatureFlagAudience>;
-  /** A flag's constant value; none when it's decided per request. */
-  readonly globalValue: (
-    key: PostHogFeatureFlagKey
-  ) => Promise<boolean | undefined>;
+  /** One coherent set of global and exact-account rules from the runtime cache. */
+  readonly classification: () => Promise<WorkspaceFeatureFlagClassification>;
   /** The remote evaluation, built when first needed. */
   readonly featureFlags: Effect.Effect<WorkspaceNodeFeatureFlags>;
   readonly remoteEvaluationPolicy: Effect.Effect<RemoteEvaluationPolicy>;
@@ -134,19 +133,6 @@ export const makeRequestFlagEvaluation = (
     requestEvaluations.set(request, created);
     return created;
   };
-
-  const readConstantFlagValues = Effect.promise(() =>
-    Promise.all(
-      postHogFeatureFlags.keys.map(
-        async (key) => [key, await sources.globalValue(key)] as const
-      )
-    )
-  ).pipe(
-    Effect.map(
-      (entries): ConstantFlagValues =>
-        Object.fromEntries(entries.filter(([, value]) => value !== undefined))
-    )
-  );
 
   const evaluateSubjectRemotely = (
     subject: PostHogFeatureFlagSubject,
@@ -191,9 +177,9 @@ export const makeRequestFlagEvaluation = (
     | undefined;
 
   /**
-   * The global subject's evaluation, shared by every request this evaluation
-   * serves. It's the same for every anonymous visitor while no flag targets
-   * persons or groups; a flag that starts targeting must drop this cache.
+   * Only the fixed, non-recording subject reaches this cache. Account
+   * conditions are evaluated separately for each request and overlaid after
+   * the shared remote read.
    */
   const readGlobalReleaseEvaluation = (
     evaluation: GlobalReleaseEvaluation
@@ -226,54 +212,79 @@ export const makeRequestFlagEvaluation = (
 
   const evaluateRemotely = (
     subject: PostHogFeatureFlagSubject,
-    keys: ReadonlyArray<PostHogFeatureFlagKey>
+    keys: ReadonlyArray<PostHogFeatureFlagKey>,
+    policy: RemoteEvaluationPolicy
   ): Effect.Effect<RequestFlagValues, PostHogFeatureFlagEvaluationError> => {
-    if (keys.length === 0) return Effect.succeed(noFlagValues);
-    return Effect.flatMap(sources.remoteEvaluationPolicy, (policy) => {
-      if (policy === "disabled") return closeWithoutRemoteEvaluation(keys);
-      return subject.distinctId === workspaceReleaseSubject.distinctId
-        ? readGlobalReleaseEvaluation({
-            distinctId: subject.distinctId,
-            flagKeys: [...keys].sort(),
-          })
-        : evaluateSubjectRemotely(subject, keys);
-    });
+    if (policy === "disabled") return closeWithoutRemoteEvaluation(keys);
+    return subject.distinctId === workspaceReleaseSubject.distinctId
+      ? readGlobalReleaseEvaluation({
+          distinctId: subject.distinctId,
+          flagKeys: [...keys].sort(),
+        })
+      : evaluateSubjectRemotely(subject, keys);
   };
 
-  const evaluateForSubject = (subject: PostHogFeatureFlagSubject) =>
-    readConstantFlagValues.pipe(
-      Effect.flatMap((constants) => {
-        const remoteKeys = postHogFeatureFlags.keys.filter(
-          (key) => constants[key] === undefined
-        );
-        return evaluateRemotely(subject, remoteKeys).pipe(
-          Effect.map(
-            (remote): RequestFlagValues => ({
-              getFlag: (key) => constants[key] ?? remote.getFlag(key),
-            })
-          )
-        );
-      })
-    );
-
   /**
-   * Reads every contract flag for the current audience: constants and
-   * overrides locally, every other flag in one remote evaluation. The
-   * request's runs share that evaluation; a run outside any request shares
-   * it within `run`, which the caller keeps for one run.
+   * Resolve exact account rules before deciding whether a remote call is
+   * needed. A request for just those flags must not also fetch an unrelated
+   * remote flag. All remaining remote reads still share one batched call.
    */
   const evaluateRequestFlags = (
-    run: SharedEvaluations
+    run: SharedEvaluations,
+    keys: readonly PostHogFeatureFlagKey[] = postHogFeatureFlags.keys
   ): Effect.Effect<RequestFlagValues, PostHogFeatureFlagEvaluationError> =>
-    Effect.suspend(() => sources.audience).pipe(
-      Effect.flatMap((audience) =>
-        shareEvaluation(
-          evaluationsOf(audience, run),
-          audience.subject.distinctId,
-          evaluateForSubject(audience.subject)
+    Effect.gen(function* () {
+      const classification = yield* Effect.promise(sources.classification);
+      if (keys.every((key) => classification.values[key] !== undefined)) {
+        return { getFlag: (key) => classification.values[key] };
+      }
+      const policy = yield* sources.remoteEvaluationPolicy;
+      // A per-visitor decision must still read the request to stay out of
+      // Next's stored shell. Outside production it needs no account lookup.
+      const audience = yield* policy === "allowed"
+        ? sources.audience
+        : Effect.provideService(
+            sources.audience,
+            CurrentFeatureFlagAccount,
+            Effect.succeed(undefined)
+          );
+      const { subject } = audience;
+      const local = localFlagValues(classification, audience.account, policy);
+      if (keys.every((key) => local[key] !== undefined)) {
+        return { getFlag: (key) => local[key] };
+      }
+      const remote = yield* shareEvaluation(
+        evaluationsOf(audience, run),
+        subject.distinctId,
+        evaluateRemotely(
+          subject,
+          postHogFeatureFlags.keys.filter((key) => local[key] === undefined),
+          policy
         )
-      )
-    );
+      );
+      return { getFlag: (key) => local[key] ?? remote.getFlag(key) };
+    });
 
   return { evaluateRequestFlags };
+};
+
+/** Preview and development releases still require a constant or an override. */
+const localFlagValues = (
+  { values, accountTargets }: WorkspaceFeatureFlagClassification,
+  account: PostHogDistinctId | undefined,
+  policy: RemoteEvaluationPolicy
+): ConstantFlagValues => {
+  if (!accountTargets) return values;
+  const fingerprint =
+    policy === "allowed" && account !== undefined
+      ? accountTargetFingerprint(account)
+      : undefined;
+  const decisions: Partial<Record<PostHogFeatureFlagKey, boolean>> = {};
+  for (const key of postHogFeatureFlags.keys) {
+    const targets = accountTargets[key];
+    if (targets)
+      decisions[key] =
+        fingerprint !== undefined && targets.includes(fingerprint);
+  }
+  return { ...decisions, ...values };
 };

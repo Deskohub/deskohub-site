@@ -55,6 +55,9 @@ mock.module("react-native", () => ({
   // Host components stand in as their names, so a test can read the element
   // tree a component returns without a native renderer.
   Image: "Image",
+  Dimensions: {
+    get: () => ({ width: 400, height: 800, scale: 1, fontScale: 1 }),
+  },
   KeyboardAvoidingView: "KeyboardAvoidingView",
   Modal: "Modal",
   Pressable: "Pressable",
@@ -283,5 +286,6 @@ mock.module("@react-native-async-storage/async-storage", () => ({
   },
 }));
 
-// Analytics clients are built on this stand-in in every test file.
+// Most tests use the stand-in. The flag transport tests load the installed
+// SDK separately so they exercise its automatic reloads.
 mock.module("posthog-react-native", postHogStandIn);

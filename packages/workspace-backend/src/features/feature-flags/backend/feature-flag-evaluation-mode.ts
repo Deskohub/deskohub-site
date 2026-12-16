@@ -4,6 +4,7 @@ import { postHogFeatureFlagSnapshot } from "@deskohub/workspace-domain/features/
 import { Effect, Option } from "effect";
 import type { PostHogManagementConnection } from "../../../shared/backend/config/posthog.config";
 import {
+  type AccountFlagTargets,
   type ConstantFeatureFlagValues,
   makeFeatureFlagClassifier,
 } from "./feature-flag-classification";
@@ -23,6 +24,7 @@ export interface WorkspaceFeatureFlagSettings {
  * request; that counts as classified, since nothing failed.
  */
 export interface WorkspaceFeatureFlagClassification {
+  readonly accountTargets?: AccountFlagTargets;
   readonly classified: boolean;
   readonly values: ConstantFeatureFlagValues;
 }
@@ -38,13 +40,9 @@ export interface WorkspaceFeatureFlagClassificationCache {
   ) => Promise<WorkspaceFeatureFlagClassification>;
   /** Shares the live classification, reporting whether any source backed it. */
   readonly configured: (
-    classify: Effect.Effect<FeatureFlagClassificationOutcome>
+    classify: Effect.Effect<WorkspaceFeatureFlagClassification>
   ) => Promise<WorkspaceFeatureFlagClassification>;
 }
-
-type FeatureFlagClassificationOutcome = Effect.Success<
-  ReturnType<typeof classifyFeatureFlags>
->;
 
 /** Remembers this process's last complete classification across refreshes. */
 const classifyFeatureFlags = makeFeatureFlagClassifier({
@@ -66,7 +64,14 @@ export function classifyWorkspaceFeatureFlags(
     classifyFeatureFlags({
       definitions: loadDefinitions(management.value),
       overrides,
-    })
+    }).pipe(
+      // Only constants and fingerprints may cross the runtime cache boundary.
+      Effect.map(({ source, values, accountTargets }) => ({
+        classified: source !== "none",
+        values,
+        ...(accountTargets && { accountTargets }),
+      }))
+    )
   );
 }
 

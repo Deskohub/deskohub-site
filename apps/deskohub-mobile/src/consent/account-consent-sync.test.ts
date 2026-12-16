@@ -479,7 +479,6 @@ describe("followAccountConsent with analytics", () => {
     expect(device.consent.status()).toBe("granted");
     expect(app.clients[0]?.calls).toEqual([
       ["identify", `workspace-account:${device.accountId}`],
-      ["reloadFeatureFlags"],
       ["capture", "booking started", undefined],
     ]);
     app.stop();

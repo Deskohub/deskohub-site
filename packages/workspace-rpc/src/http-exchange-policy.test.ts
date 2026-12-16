@@ -46,6 +46,25 @@ describe("httpExchangePolicies", () => {
 });
 
 describe("forwardedExchangeRequestHeaders", () => {
+  test("only the customer API receives the current device consent revision, never an analytics ID", () => {
+    const choice: [string, string] = ["x-deskohub-analytics-consent", "1234"];
+    const headers = [
+      choice,
+      ["x-posthog-distinct-id", "workspace-account:synthetic"],
+      ["x-posthog-session-id", "synthetic-session"],
+      ["cookie", "cc_cookie=ignored; posthog=ignored"],
+    ] as const;
+    expect(forwardedExchangeRequestHeaders("customer-api", headers)).toEqual([
+      choice,
+    ]);
+    for (const surface of ["web-mcp", "agent-tools", "admin-api"] as const) {
+      expect(forwardedExchangeRequestHeaders(surface, headers)).toEqual([]);
+    }
+    expect(forwardedExchangeRequestHeaders("better-auth", [choice])).toEqual(
+      []
+    );
+  });
+
   test("scopes Better Auth cookies and drops unlisted headers", () => {
     expect(
       forwardedExchangeRequestHeaders("better-auth", [

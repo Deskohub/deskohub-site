@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { testEmailAddress } from "@deskohub/test-email";
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { PostHogProjectId } from "../identifiers";
+import { PostHogDistinctId, PostHogProjectId } from "../identifiers";
 import {
   generatePostHogFeatureFlagContract,
   generatePostHogFeatureFlagContractFromDefinitions,
@@ -48,6 +48,46 @@ describe("generatePostHogFeatureFlagContract", () => {
       expect(await import(snapshot)).toHaveProperty(
         "postHogFeatureFlagSnapshot.constantValues",
         { feature_a: true, feature_b: null }
+      );
+    });
+  });
+
+  test("keeps exact distinct_id targets out of generated contract and snapshot files", async () => {
+    const syntheticDistinctId = PostHogDistinctId.make(
+      "workspace-account:synthetic-codegen-secret"
+    );
+
+    await withOutputFiles(async ({ contract, snapshot }) => {
+      const result = await Effect.runPromise(
+        generatePostHogFeatureFlagContract({
+          apiKey: "synthetic-api-key",
+          host: new URL("https://posthog.example"),
+          outputFile: contract,
+          projectId,
+          snapshotFile: snapshot,
+        }).pipe(
+          respondWith([
+            {
+              exactDistinctIds: [syntheticDistinctId],
+              key: "account_targeted_gate",
+              payloads: {},
+              variants: [],
+            },
+          ])
+        )
+      );
+
+      expect(result).toEqual({ flagCount: 1, status: "updated" });
+      const contractSource = await Bun.file(contract).text();
+      const snapshotSource = await Bun.file(snapshot).text();
+
+      expect(contractSource).not.toContain(syntheticDistinctId);
+      expect(contractSource).not.toContain("exactDistinctIds");
+      expect(snapshotSource).not.toContain(syntheticDistinctId);
+      expect(snapshotSource).not.toContain("exactDistinctIds");
+      expect(await import(snapshot)).toHaveProperty(
+        "postHogFeatureFlagSnapshot.constantValues",
+        { account_targeted_gate: null }
       );
     });
   });
@@ -150,7 +190,16 @@ const makeFeatureFlagResponse = (
     groups: [
       {
         aggregation_group_type_index: null,
-        properties: [],
+        properties: definition.exactDistinctIds
+          ? [
+              {
+                key: "distinct_id",
+                operator: "exact",
+                type: "person",
+                value: [...definition.exactDistinctIds],
+              },
+            ]
+          : [],
         rollout_percentage: 100,
       },
     ],

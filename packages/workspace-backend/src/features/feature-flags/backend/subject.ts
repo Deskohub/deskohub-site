@@ -1,20 +1,23 @@
 import type { PostHogFeatureFlagSubject } from "@deskohub/analytics-posthog/feature-flags/node";
 import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
+import { isPostHogAccountDistinctId } from "@deskohub/workspace-domain/features/account/posthog-account-distinct-id";
 import { Effect, Option } from "effect";
 import {
   readVisitorIdentity,
   type VisitorIdentity,
 } from "../../../shared/backend/analytics/visitor-identity";
 import {
+  CurrentFeatureFlagAccount,
   CurrentVisitorIdentity,
   CurrentWorkspaceRequestHeaders,
+  type FeatureFlagAccount,
 } from "../../../shared/backend/workspace-request-context";
 import { readRequestHeaders } from "../../../shared/request-headers";
 
 /**
  * The non-recording subject of every anonymous visitor and of work that serves
- * no visitor. One distinct id for all of them, so its evaluation can be shared
- * across requests while no flag targets persons or groups.
+ * no visitor. Remote reads for this fixed subject can be shared across
+ * requests because account rules are evaluated separately.
  */
 export const workspaceReleaseSubject = {
   distinctId: PostHogDistinctId.make("deskohub-workspace:global-release"),
@@ -24,6 +27,8 @@ export const workspaceReleaseSubject = {
 /** Who flags are evaluated for, and for which request. */
 export interface FeatureFlagAudience {
   readonly subject: PostHogFeatureFlagSubject;
+  /** Only the signed-in, consented account can match an account rule. */
+  readonly account?: PostHogDistinctId;
   /**
    * The request being served, as an identity for sharing one evaluation
    * across its runs: Next's request headers, one object per request, else
@@ -33,6 +38,8 @@ export interface FeatureFlagAudience {
   readonly request: WeakKey | undefined;
 }
 
+type WebsiteAccount = (headers: Headers) => FeatureFlagAccount | undefined;
+
 /**
  * The consented visitor of the request being served, or a non-recording
  * global subject for an anonymous visitor or a run outside any request.
@@ -40,7 +47,7 @@ export interface FeatureFlagAudience {
 export const getCurrentFeatureFlagAudience = Effect.fn(
   "getCurrentFeatureFlagAudience"
 )(
-  function* () {
+  function* (websiteAccount: WebsiteAccount | undefined) {
     const resolvedVisitor = yield* CurrentVisitorIdentity;
     const capturedHeaders = yield* CurrentWorkspaceRequestHeaders;
     if (capturedHeaders === undefined) {
@@ -49,7 +56,12 @@ export const getCurrentFeatureFlagAudience = Effect.fn(
         return audienceOf(resolvedVisitor.value, undefined);
       }
       const headers = yield* readRequestHeaders;
-      return audienceOf(yield* readVisitorIdentity(headers), headers);
+      return yield* requestAudience(
+        headers,
+        yield* readVisitorIdentity(headers),
+        headers,
+        websiteAccount
+      );
     }
     const visitor = Option.isSome(resolvedVisitor)
       ? resolvedVisitor.value
@@ -59,7 +71,12 @@ export const getCurrentFeatureFlagAudience = Effect.fn(
     const request = yield* readRequestHeaders.pipe(
       Effect.orElseSucceed(() => capturedHeaders)
     );
-    return audienceOf(visitor, request);
+    return yield* requestAudience(
+      capturedHeaders,
+      visitor,
+      request,
+      websiteAccount
+    );
   },
   Effect.catch((error) =>
     Effect.logWarning(error.message, { cause: error.cause }).pipe(
@@ -71,12 +88,32 @@ export const getCurrentFeatureFlagAudience = Effect.fn(
   )
 );
 
+const requestAudience = Effect.fnUntraced(function* (
+  headers: Headers,
+  visitor: VisitorIdentity,
+  request: Headers,
+  websiteAccount?: WebsiteAccount
+) {
+  const account =
+    (yield* CurrentFeatureFlagAccount) ?? websiteAccount?.(headers);
+  if (!account) return audienceOf(visitor, request);
+  const distinctId = yield* account;
+  if (!distinctId) return { subject: workspaceReleaseSubject, request };
+  return {
+    subject: { distinctId, sendFeatureFlagEvents: true },
+    account: distinctId,
+    request,
+  } satisfies FeatureFlagAudience;
+});
+
+// An analytics cookie or tracing header alone can never name an account.
 const audienceOf = (
   { distinctId }: VisitorIdentity,
   request: WeakKey | undefined
 ): FeatureFlagAudience => ({
-  subject: distinctId
-    ? { distinctId, sendFeatureFlagEvents: true }
-    : workspaceReleaseSubject,
+  subject:
+    distinctId && !isPostHogAccountDistinctId(distinctId)
+      ? { distinctId, sendFeatureFlagEvents: true }
+      : workspaceReleaseSubject,
   request,
 });

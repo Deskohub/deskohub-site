@@ -2,6 +2,7 @@ import type { CustomerLocale } from "@deskohub/workspace-customer-api";
 import { Effect } from "effect";
 import { Platform } from "react-native";
 import { PaymentBrowser } from "../booking/payment-browser.service";
+import { refreshOnAccountConsentChange } from "../consent/account-consent-release";
 import { CustomerApi } from "./customer-api.service";
 import { customerDataRuntime } from "./customer-data-runtime";
 import {
@@ -12,9 +13,10 @@ import {
 
 const account = Effect.map(Effect.service(CustomerApi), (api) => api.account);
 
-export const savedCardsAtom = customerDataRuntime.atom(
+export const savedCardsAtom = customerDataRuntime.atom((get) =>
   Effect.flatMap(account, (api) => api.getSavedCards()).pipe(
-    customerRead({ accountRead: false })
+    customerRead({ accountRead: false }),
+    refreshOnAccountConsentChange(get)
   )
 );
 

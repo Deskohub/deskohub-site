@@ -22,15 +22,17 @@ export const nextServerFeatureFlagSources: WorkspaceFeatureFlagSources = {
       .readLiveWorkspaceFeatureFlagConstantValue(key)
       .pipe(Effect.mapError(unclassifiedFlag)),
   makeRequestFlags: () => {
-    const evaluate = requestEvaluation.evaluateRequestFlags(
-      requestEvaluation.makeRunEvaluations()
-    );
+    const run = requestEvaluation.makeRunEvaluations();
     return {
-      evaluate,
+      evaluate: (keys) => requestEvaluation.evaluateRequestFlags(run, keys),
       isEnabled: (key) =>
-        evaluate.pipe(
-          Effect.flatMap((flags) => requestEvaluation.isFlagEnabled(flags, key))
-        ),
+        requestEvaluation
+          .evaluateRequestFlags(run, [key])
+          .pipe(
+            Effect.flatMap((flags) =>
+              requestEvaluation.isFlagEnabled(flags, key)
+            )
+          ),
     };
   },
 };

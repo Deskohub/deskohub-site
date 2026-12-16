@@ -1,7 +1,16 @@
-import { Context, Effect, Layer, Predicate, Redacted, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Order,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError } from "effect/http";
 import type { FeatureFlag } from "../generated/effect.gen";
-import type { PostHogProjectId } from "../identifiers";
+import { PostHogDistinctId, type PostHogProjectId } from "../identifiers";
 import { makePostHogManagementClient } from "../management-client";
 import {
   PostHogFeatureFlagConfig,
@@ -16,17 +25,24 @@ const FeatureFlagFilters = Schema.Struct({
   aggregation_group_type_index: Schema.optionalKey(
     Schema.Union([Schema.Number, Schema.Null])
   ),
-  early_exit: Schema.optionalKey(Schema.Boolean),
+  early_exit: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])),
   groups: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({
-        aggregation_group_type_index: Schema.optionalKey(
-          Schema.Union([Schema.Number, Schema.Null])
-        ),
-        properties: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-        rollout_percentage: Schema.optionalKey(Schema.Number),
-      })
-    )
+    Schema.Union([
+      Schema.Array(
+        Schema.Struct({
+          aggregation_group_type_index: Schema.optionalKey(
+            Schema.Union([Schema.Number, Schema.Null])
+          ),
+          properties: Schema.optionalKey(
+            Schema.Union([Schema.Array(Schema.Unknown), Schema.Null])
+          ),
+          rollout_percentage: Schema.optionalKey(
+            Schema.Union([Schema.Number, Schema.Null])
+          ),
+        })
+      ),
+      Schema.Null,
+    ])
   ),
   multivariate: Schema.optionalKey(
     Schema.Union([
@@ -41,6 +57,112 @@ const FeatureFlagFilters = Schema.Struct({
   ),
 });
 
+const hasAsciiControlCharacter = (value: string): boolean => {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
+
+/**
+ * PostHog's `exact` matcher applies boolean truthy/falsy coercion to `"true"`
+ * and `"false"` literals under v1 matching, and rejects unpaired surrogates.
+ * Also reject blank, whitespace-padded, or control-character strings.
+ */
+const isSafeExactDistinctId = (value: string): boolean => {
+  if (value.trim() !== value) return false;
+  if (hasAsciiControlCharacter(value)) return false;
+  if (!value.isWellFormed()) return false;
+  const normalized = value.toLowerCase();
+  return normalized !== "true" && normalized !== "false";
+};
+
+const SafeExactDistinctId = PostHogDistinctId.check(
+  Schema.makeFilter(isSafeExactDistinctId)
+);
+
+const OptionalNull = Schema.optional(Schema.Null);
+const OptionalFalseOrNull = Schema.optional(
+  Schema.NullOr(Schema.Literal(false))
+);
+const OptionalEmptyArrayOrNull = Schema.optional(
+  Schema.NullOr(Schema.Tuple([]))
+);
+const OptionalStringOrNull = Schema.optional(Schema.NullOr(Schema.String));
+
+const ExactDistinctIdProperty = Schema.Struct({
+  cohort_name: OptionalNull,
+  dependency_chain: OptionalNull,
+  group_type_index: OptionalNull,
+  key: Schema.Literal("distinct_id"),
+  label: OptionalStringOrNull,
+  negation: OptionalFalseOrNull,
+  operator: Schema.Literal("exact"),
+  type: Schema.Literal("person"),
+  value: Schema.Union([
+    SafeExactDistinctId,
+    Schema.NonEmptyArray(SafeExactDistinctId),
+  ]),
+});
+
+const ExactDistinctIdGroup = Schema.Struct({
+  aggregation_group_type_index: OptionalNull,
+  // PostHog assigns a condition ID when the flag is saved.
+  condition_id: OptionalStringOrNull,
+  description: OptionalStringOrNull,
+  exposure_frozen: OptionalFalseOrNull,
+  exposure_frozen_cohort: OptionalNull,
+  properties: Schema.Tuple([ExactDistinctIdProperty]),
+  rollout_percentage: Schema.Literal(100),
+  sort_key: OptionalStringOrNull,
+  variant: OptionalNull,
+});
+
+const ExactDistinctIdFilters = Schema.Struct({
+  aggregation_group_type_index: OptionalNull,
+  early_exit: OptionalFalseOrNull,
+  feature_enrollment: OptionalFalseOrNull,
+  groups: Schema.Tuple([ExactDistinctIdGroup]),
+  holdout: OptionalNull,
+  holdout_groups: OptionalEmptyArrayOrNull,
+  multivariate: OptionalNull,
+  payloads: Schema.optional(
+    Schema.NullOr(Schema.Record(Schema.String, Schema.Never))
+  ),
+  super_groups: OptionalEmptyArrayOrNull,
+});
+
+const ExactDistinctIdFeatureFlag = Schema.Struct({
+  active: Schema.Literal(true),
+  archived: OptionalFalseOrNull,
+  bucketing_identifier: Schema.optional(
+    Schema.NullOr(Schema.Literals(["", "distinct_id"]))
+  ),
+  deleted: OptionalFalseOrNull,
+  ensure_experience_continuity: OptionalFalseOrNull,
+  evaluation_contexts: OptionalEmptyArrayOrNull,
+  // Only the server consumes these rules. Client-only releases stay remote.
+  evaluation_runtime: Schema.optional(
+    Schema.NullOr(Schema.Literals(["", "all", "server"]))
+  ),
+  evaluation_tags: OptionalEmptyArrayOrNull,
+  experiment_set: OptionalEmptyArrayOrNull,
+  experiment_set_metadata: OptionalEmptyArrayOrNull,
+  has_encrypted_payloads: OptionalFalseOrNull,
+  has_experiment: OptionalFalseOrNull,
+  is_remote_configuration: OptionalFalseOrNull,
+  rollout_percentage: OptionalNull,
+});
+
+const decodeExactDistinctIdFeatureFlag = Schema.decodeUnknownOption(
+  ExactDistinctIdFeatureFlag
+);
+const decodeExactDistinctIdFilters = Schema.decodeUnknownOption(
+  ExactDistinctIdFilters,
+  { onExcessProperty: "error" }
+);
+
 type FeatureFlagSummary = Pick<
   FeatureFlag,
   | "active"
@@ -49,10 +171,28 @@ type FeatureFlagSummary = Pick<
   | "ensure_experience_continuity"
   | "filters"
   | "key"
->;
+> &
+  Partial<
+    Pick<
+      FeatureFlag,
+      | "bucketing_identifier"
+      | "evaluation_contexts"
+      | "evaluation_runtime"
+      | "experiment_set"
+      | "experiment_set_metadata"
+      | "has_encrypted_payloads"
+      | "is_remote_configuration"
+    >
+  > & {
+    readonly evaluation_tags?: readonly Schema.Json[] | null;
+    readonly has_experiment?: boolean | null;
+    readonly rollout_percentage?: number | null;
+  };
 
 export interface PostHogFeatureFlagDefinition {
   readonly constantEnabledValue?: boolean;
+  /** For server decisions only. Never log these or include them in generated files. */
+  readonly exactDistinctIds?: readonly PostHogDistinctId[];
   readonly key: string;
   readonly payloads: Readonly<Record<string, Schema.Json>>;
   readonly variants: readonly string[];
@@ -225,8 +365,7 @@ const toPostHogFeatureFlagDefinition = Effect.fn(
     )
   );
 
-  return {
-    constantEnabledValue: getConstantEnabledValue(featureFlag, filters),
+  const base = {
     key,
     payloads: filters.payloads ?? {},
     variants: [
@@ -236,8 +375,46 @@ const toPostHogFeatureFlagDefinition = Effect.fn(
           .filter(Boolean)
       ),
     ].toSorted((left, right) => left.localeCompare(right)),
-  } satisfies PostHogFeatureFlagDefinition;
+  };
+
+  const constantEnabledValue = getConstantEnabledValue(featureFlag, filters);
+  if (constantEnabledValue !== undefined) {
+    return {
+      ...base,
+      constantEnabledValue,
+    } satisfies PostHogFeatureFlagDefinition;
+  }
+
+  const exactDistinctIds = getExactDistinctIds(featureFlag);
+  if (exactDistinctIds !== undefined) {
+    return {
+      ...base,
+      exactDistinctIds,
+    } satisfies PostHogFeatureFlagDefinition;
+  }
+
+  return base satisfies PostHogFeatureFlagDefinition;
 });
+
+/**
+ * Extracts exact person `distinct_id` targets only when the entire enabled flag
+ * is provably one 100% boolean release condition over `distinct_id` with no
+ * extra constraints, overrides, or unsupported filter fields.
+ */
+const getExactDistinctIds = (
+  featureFlag: FeatureFlagSummary
+): readonly PostHogDistinctId[] | undefined => {
+  if (Option.isNone(decodeExactDistinctIdFeatureFlag(featureFlag))) {
+    return undefined;
+  }
+
+  const parsedFilters = decodeExactDistinctIdFilters(featureFlag.filters);
+  if (Option.isNone(parsedFilters)) return undefined;
+
+  const rawValue = parsedFilters.value.groups[0].properties[0].value;
+  const values = Predicate.isString(rawValue) ? [rawValue] : rawValue;
+  return [...new Set(values)].toSorted(Order.String);
+};
 
 const getConstantEnabledValue = (
   featureFlag: FeatureFlagSummary,
@@ -267,6 +444,13 @@ const getConstantReleaseValue = (
   filters: FeatureFlagFilters
 ): boolean | undefined => {
   const groups = filters.groups ?? [];
+  // Missing release fields have defaults. Explicit nulls are ambiguous.
+  if (
+    groups.some(
+      (group) => group.rollout_percentage === null || group.properties === null
+    )
+  )
+    return undefined;
   if (groups.length > 0 && groups.every(releasesToNobody)) return false;
   if (filters.aggregation_group_type_index != null) return undefined;
   if ((filters.multivariate?.variants.length ?? 0) > 0) return undefined;

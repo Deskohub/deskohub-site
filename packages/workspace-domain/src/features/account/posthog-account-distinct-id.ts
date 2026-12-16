@@ -1,6 +1,12 @@
 import { PostHogDistinctId } from "@deskohub/analytics-posthog/identifiers";
 import type { CustomerAccountId } from "./customer-account";
 
+const accountPrefix = "workspace-account:";
+
+/** This namespace is reserved for identities verified from a customer session. */
+export const isPostHogAccountDistinctId = (id: PostHogDistinctId) =>
+  id.startsWith(accountPrefix);
+
 /**
  * The PostHog distinct ID of a customer account's person: the one the
  * browser identifies a consented signed-in visitor as, and the one the
@@ -8,5 +14,4 @@ import type { CustomerAccountId } from "./customer-account";
  */
 export const getPostHogAccountDistinctId = (
   accountId: CustomerAccountId
-): PostHogDistinctId =>
-  PostHogDistinctId.make(`workspace-account:${accountId}`);
+): PostHogDistinctId => PostHogDistinctId.make(`${accountPrefix}${accountId}`);
