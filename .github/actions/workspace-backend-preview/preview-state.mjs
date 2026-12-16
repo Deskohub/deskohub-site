@@ -34,8 +34,11 @@ export const previewStageReader = ({ desired, accessToken, request, now = Date.n
   return { desired: canonical, accessToken, request, now };
 };
 
+/** One stack's folder for one stage: every key it writes, and nothing a sibling stage or stack writes. */
+export const previewStackPrefix = (stack, environmentId) => `${stack}/${environmentId}/`;
+
 /** The stage's own folder: every key the stage writes, and nothing a sibling stage writes. */
-export const previewStagePrefix = (environmentId) => `${previewEnvironmentState.stack}/${environmentId}/`;
+export const previewStagePrefix = (environmentId) => previewStackPrefix(previewEnvironmentState.stack, environmentId);
 
 export const previewStateKey = (environmentId, logicalId) =>
   `${previewStagePrefix(environmentId)}${logicalId}.json`;
@@ -92,7 +95,7 @@ export const observePreviewStage = async (options) => {
  */
 export const isEmptyPreviewStage = async (options) => (await observePreviewStage(options)) === "absent";
 
-const generationPattern = /^[1-9][0-9]{0,19}$/;
+export const generationPattern = /^[1-9][0-9]{0,19}$/;
 const interruptedStatuses = new Set(["creating", "updating", "deleting", "replacing", "replaced"]);
 const settledStatuses = new Set(["created", "updated"]);
 const migratedLease = "migrated:dynamodb";
@@ -102,9 +105,14 @@ const migratedLease = "migrated:dynamodb";
  * successful listing of the bucket shows none. A missing or unreadable
  * bucket never reads as an absent object.
  */
-export const listGeneration = async (request, accessToken, bucket, key) => {
+/**
+ * Every object whose name starts with `prefix`, from one complete listing of
+ * at most ten objects, with the generation Cloud Storage reports. A partial
+ * (continued) or malformed listing fails; generations are left to the caller.
+ */
+export const listObjects = async (request, accessToken, bucket, prefix) => {
   const query = new URLSearchParams({
-    prefix: key,
+    prefix,
     maxResults: "10",
     fields: "items(name,generation),nextPageToken",
   });
@@ -121,6 +129,11 @@ export const listGeneration = async (request, accessToken, bucket, key) => {
   if (!Array.isArray(items) || !items.every((item) => isObject(item) && isString(item.name))) {
     return fail("state-unreadable");
   }
+  return items;
+};
+
+export const listGeneration = async (request, accessToken, bucket, key) => {
+  const items = await listObjects(request, accessToken, bucket, key);
   const matches = items.filter((item) => item.name === key);
   if (matches.length === 0) return undefined;
   const generation = String(matches[0].generation ?? "");
@@ -144,18 +157,22 @@ export const readObject = async (request, accessToken, bucket, key, generation) 
   return body;
 };
 
-/** Fails while a deploy holds the stage's lease. */
-export const checkLease = async ({ request, accessToken, state, now }) => {
-  const key = previewStateKey(state.stage, "__lease__");
-  const generation = await listGeneration(request, accessToken, state.bucket, key);
-  if (generation === undefined) return;
-  const lease = await readObject(request, accessToken, state.bucket, key, generation);
+/** Fails unless `lease` is a well-formed, unmigrated lease that has lapsed by `now()`. */
+export const checkIdleLease = (lease, now) => {
   if (!isObject(lease) || !isString(lease.token) || !Number.isFinite(lease.expiresAt)) {
     return fail("state-malformed");
   }
   // A migrated stage keeps its rows elsewhere; this bucket no longer rules.
   if (lease.token === migratedLease) return fail("state-unreadable");
   if (lease.expiresAt > now()) return fail("state-busy");
+};
+
+/** Fails while a deploy holds the stage's lease. */
+export const checkLease = async ({ request, accessToken, state, now }) => {
+  const key = previewStateKey(state.stage, "__lease__");
+  const generation = await listGeneration(request, accessToken, state.bucket, key);
+  if (generation === undefined) return;
+  checkIdleLease(await readObject(request, accessToken, state.bucket, key, generation), now);
 };
 
 /** Require a settled top-level resource in the live stage, without adoption markers. */
