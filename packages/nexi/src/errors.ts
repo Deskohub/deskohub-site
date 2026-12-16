@@ -4,6 +4,8 @@ export class ExternalAPIError extends Data.TaggedError("ExternalAPIError")<{
   readonly service: string;
   readonly operation: string;
   readonly statusCode?: number;
+  readonly errorCode?: string;
+  readonly reason?: string;
   readonly message?: string;
   readonly cause?: unknown;
 }> {}

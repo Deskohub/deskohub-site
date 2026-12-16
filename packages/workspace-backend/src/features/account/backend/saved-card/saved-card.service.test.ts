@@ -8,6 +8,7 @@ import {
 import type { CustomerAccountId } from "@deskohub/workspace-domain/features/account/customer-account";
 import { orderIdSchema } from "@deskohub/workspace-domain/features/order/order";
 import type { Effect } from "effect";
+import { WorkspaceNexiLayer } from "../../../../shared/backend/config/nexi.config";
 import {
   evaluateEnrollmentOrder,
   isPastEnrollmentResolutionWindow,
@@ -209,6 +210,76 @@ describe("evaluateEnrollmentOrder", () => {
 // --- startEnrollment -------------------------------------------------------
 
 describe("SavedCardService.startEnrollment", () => {
+  test("a rejected verification keeps Nexi's code and invalid field in censored API logs", async () => {
+    const requests: unknown[] = [];
+    const provider = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        requests.push(await request.json());
+        return Response.json(
+          {
+            message: "private-message-marker",
+            errors: [
+              { code: "GW0001", description: "order.customerId is not valid" },
+              {
+                code: "private-code-marker",
+                description: "private-detail-marker",
+              },
+            ],
+          },
+          { status: 400 }
+        );
+      },
+    });
+    try {
+      const harness = makeHarness(
+        {
+          WORKSPACE_DEPLOYMENT_STAGE: "production",
+          NEXI_API_ORIGIN: provider.url.origin,
+        },
+        WorkspaceNexiLayer
+      );
+      const failure = await harness.failure((service) =>
+        service.startEnrollment(accountId, locale, undefined, "native-app")
+      );
+      expect(failure).toMatchObject({
+        _tag: "SavedCardError",
+        code: "card_failed",
+      });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        order: { amount: "0", currency: "CZK" },
+        paymentSession: {
+          actionType: "VERIFY",
+          language: "CZE",
+          recurrence: { action: "CONTRACT_CREATION", contractType: "CIT" },
+        },
+      });
+      expect(harness.repository.writes).toEqual([]);
+      const record = harness.records.find(
+        (entry) => entry.event === "nexi_hosted_payment_page_request_failed"
+      );
+      expect(record?.details).toMatchObject([
+        {
+          error: {
+            statusCode: 400,
+            errorCode: "GW0001",
+            reason: "invalid.order.customerId",
+            message: "[REDACTED]",
+            cause: "[REDACTED]",
+          },
+        },
+      ]);
+      const output = JSON.stringify(harness.records);
+      expect(output).not.toContain("private-");
+      expect(output).not.toContain(customerReference);
+      expect(output).not.toContain("synthetic-nexi-key");
+    } finally {
+      await provider.stop(true);
+    }
+  });
+
   test("opens a zero-amount verification bound to the account's customer reference", async () => {
     const harness = makeHarness();
 

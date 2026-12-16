@@ -28,6 +28,7 @@ import type {
   NexiOperationId,
   NexiOrderId,
 } from "../types";
+import { nexiRejectionReason } from "./rejection-reason";
 import { getNexiRequestPolicy } from "./request-policy";
 
 const NEXI_API_PATH = "/api/phoenix-0.0/psp/api/v1";
@@ -251,12 +252,40 @@ const toInvalidResponseError = (operation: string) =>
     message: "Nexi returned an invalid response.",
   });
 
-/**
- * Transport errors can occur before or after sending a request. HTTP
- * response errors carry the provider's error body in their description. The
- * HTTP status, provider message (else its first error's description), and
- * errors (else its error code, else the reason's cause) take precedence.
- */
+// A provider may echo customer data even in the code field. Only retain
+// XPay payment-service codes and the gateway validation codes it returns.
+const isNexiErrorCode = (code: string | undefined): code is string =>
+  code !== undefined && /^(?:GW|PS)[0-9]{4}$/.test(code);
+
+const classifyRejection = ({ errors = [], error, message }: ErrorResponse) => {
+  const entry = errors.find(({ code }) => isNexiErrorCode(code));
+  const errorCode = entry?.code ?? error;
+  const reason =
+    nexiRejectionReason((entry ?? errors[0])?.description) ??
+    nexiRejectionReason(message);
+  return {
+    ...(isNexiErrorCode(errorCode) && { errorCode }),
+    ...(reason && { reason }),
+  };
+};
+
+// Keep the full error for the caller. Logs redact its message and cause,
+// so classify the rejection separately before that information is lost.
+const providerResponseError = (
+  error: HttpClientError.HttpClientError,
+  operation: string,
+  body: ErrorResponse
+) =>
+  new ExternalAPIError({
+    service: "Nexi",
+    operation,
+    statusCode: error.response?.status ?? body.status,
+    ...classifyRejection(body),
+    message: body.message ?? body.errors?.[0]?.description,
+    cause: body.errors ?? body.error ?? error.reason.cause,
+  });
+
+/** Transport errors can occur before or after sending a request. */
 const mapHttpClientError = (
   error: HttpClientError.HttpClientError,
   operation: string,
@@ -279,16 +308,10 @@ const mapHttpClientError = (
     });
   }
 
-  const providerError = parseProviderError(
+  const body = parseProviderError(
     "description" in reason ? reason.description : undefined
   );
-  return new ExternalAPIError({
-    service: "Nexi",
-    operation,
-    statusCode: error.response?.status ?? providerError?.status,
-    message: providerError?.message ?? providerError?.errors?.[0]?.description,
-    cause: providerError?.errors ?? providerError?.error ?? reason.cause,
-  });
+  return providerResponseError(error, operation, body ?? {});
 };
 
 const decodeProviderErrorBody = Schema.decodeOption(
