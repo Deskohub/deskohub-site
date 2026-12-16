@@ -158,6 +158,8 @@ const inspect = async ({
   const queueGrants = previewQueueTopics.some((topic) => last[topic].value?.enqueuers === "present")
     ? "present" : "absent";
   const result = phase.quiet({ observation, queueGrants, desired, record, before, last, grants });
+  // Keep the entire sample for comparison, including queues omitted from remove.
+  if (phase === grantRemoval) return { state: "planned", plan: result, queues: last, record, build: before };
   if (result) return result;
   if (phase !== closed) return unknown("drain-unverified");
 
@@ -224,7 +226,7 @@ export async function observePreviewDrain(options) {
   }
 }
 
-export async function observeQueueGrantRemoval(options) {
+export async function observeQueueGrantSnapshot(options) {
   try {
     return await inspect(options, grantRemoval);
   } catch {

@@ -1,7 +1,7 @@
 import { previewImagePackage } from "./registry-policy.mjs";
 import { previewQueueEnqueuerLogicalId, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
-import { inspectClosedPreview, inspectPreviewDrain, planQueueGrantRemoval } from "./closure-controller.mjs";
+import { createQueueGrantController, inspectClosedPreview, inspectPreviewDrain, planQueueGrantRemoval } from "./closure-controller.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approvalRecordKey, approvalRecordSchema } from "./approval-record.mjs";
@@ -637,6 +637,7 @@ const controller = (suite, pr) => {
     env, run, lease, events, query,
     inspect: (extra) => dispatch(inspectClosedPreview, extra),
     drain: (extra) => dispatch(inspectPreviewDrain, extra),
+    grants: (extra) => dispatch(createQueueGrantController, extra),
     plan: (extra) => dispatch(planQueueGrantRemoval, extra),
   };
 };
@@ -1089,3 +1090,77 @@ test("grant plans skip missing queues and refuse an unpinned policy even on a qu
   assert.deepEqual(await pr.plan(), { state: "unknown", reason: "queues-unverified" });
   assert.equal((await pr.drain()).reason, "enqueue-grants-remain");
 });
+
+test("grant rechecks consume only their own original plan and select a fresh canonical target", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = openPreview(suite, 170);
+  recordGrants(suite.world, a);
+  recordGrants(suite.world, b);
+  const first = a.grants();
+  const other = b.grants();
+  const plan = await first.planQueueGrantRemoval();
+  const expected = structuredClone(plan.remove[0]);
+  const invalid = { state: "unknown", reason: "grant-plan-unverified" };
+  const calls = suite.calls.length;
+  assert.deepEqual(await other.recheckQueueGrantRemoval(plan), invalid);
+  assert.deepEqual(await first.recheckQueueGrantRemoval(structuredClone(plan)), invalid);
+  assert.equal(suite.calls.length, calls);
+  plan.remove = [{ queue: b.queue, policy_etag: "AQID" }];
+  a.env.PR_NUMBER = b.row.pr_number;
+  const [verified, replay] = await Promise.all([
+    first.recheckQueueGrantRemoval(plan), first.recheckQueueGrantRemoval(plan),
+  ]);
+  assert.deepEqual(verified, { state: "verified", target: expected });
+  assert.deepEqual(replay, invalid);
+  assert.deepEqual(await first.recheckQueueGrantRemoval(plan), invalid);
+  assert.ok(suite.calls.every(([, path, method]) => method === "GET" ||
+    (method === "POST" && path.endsWith(":getIamPolicy"))));
+});
+
+test("even an empty plan pins idle queues omitted from removal without affecting a sibling", async () => {
+  const suite = fixture();
+  const a = openPreview(suite, 17);
+  const b = openPreview(suite, 170);
+  for (const pr of [a, b]) removeEnqueuers(suite.world, pr);
+  const first = a.grants();
+  const other = b.grants();
+  const [left, right] = await Promise.all([first.planQueueGrantRemoval(), other.planQueueGrantRemoval()]);
+  assert.deepEqual(left.remove, []);
+  suite.world.queuePolicies.get(a.queue).etag = "AQID";
+  assert.deepEqual(await Promise.all([first.recheckQueueGrantRemoval(left), other.recheckQueueGrantRemoval(right)]), [
+    { state: "unknown", reason: "grant-plan-changed" }, { state: "empty" },
+  ]);
+});
+
+for (const [label, state, reason, change] of [
+  ["approval contents", "unknown", "grant-plan-changed", (pr) => { pr.row.vercel_deployment_id = "dpl_other"; }],
+  ["build generation", "unknown", "grant-plan-changed", (pr) => { pr.build.generation = "456"; }],
+  ["policy", "unknown", "grant-plan-changed", (pr, { world }) => { world.queuePolicies.get(pr.queue).etag = "AQID"; }],
+  ["grant generation", "unknown", "grant-plan-changed", (_, { world }, keys) => {
+    const key = keys[previewQueueTopics.at(-1)].worker;
+    world.putObject(key, world.objects.get(key).body);
+  }],
+  ["lost lease", "unknown", "controller-unverified", (pr) => { pr.lease.acquired = false; }],
+  ["closed PR", "unknown", "open-pr-unverified", (pr) => { pr.pull.state = "closed"; }],
+  ["new work", "wait", "queue-draining", (pr, { world }) => world.tasks.set(pr.queue, { tasks: [{}] })],
+  ["stranded work", "alert", "database-retired-with-work", (pr, { world, branches }) => {
+    branches.clear();
+    world.tasks.set(pr.queue, { tasks: [{}] });
+    world.duringNeon = () => { pr.lease.acquired = false; };
+  }],
+]) {
+  test("grant recheck consumes the plan on " + label, async () => {
+    const suite = fixture();
+    const pr = openPreview(suite, 17);
+    const keys = recordGrants(suite.world, pr);
+    const grants = pr.grants();
+    const plan = await grants.planQueueGrantRemoval();
+    assert.equal(plan.state, "planned");
+    change(pr, suite, keys);
+    const result = await grants.recheckQueueGrantRemoval(plan);
+    assert.deepEqual([result.state, result.reason], [state, reason]);
+    assert.equal(result.target, undefined);
+    assert.equal((await grants.recheckQueueGrantRemoval(plan)).reason, "grant-plan-unverified");
+  });
+}
