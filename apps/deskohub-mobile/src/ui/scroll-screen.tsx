@@ -290,6 +290,7 @@ function PinnedFooters({
 export function ScrollScreen({
   children,
   masthead,
+  fixedMasthead = false,
   collapsedHeader,
   refreshing = false,
   onRefresh,
@@ -299,6 +300,8 @@ export function ScrollScreen({
   readonly children: ReactNode;
   /** The tab root's `Masthead`, drawn above the content. */
   readonly masthead?: ReactNode;
+  /** Keep the masthead above the scroll viewport, including its safe area. */
+  readonly fixedMasthead?: boolean;
   /** Shown at the top while the masthead is scrolled out of view. */
   readonly collapsedHeader?: ReactNode;
   readonly refreshing?: boolean;
@@ -324,9 +327,19 @@ export function ScrollScreen({
   const withMasthead = masthead !== undefined;
   const overlapping = withMasthead && overlap;
   const collapsing =
-    collapsedHeader !== undefined && mastheadHeight !== undefined;
+    !fixedMasthead &&
+    collapsedHeader !== undefined &&
+    mastheadHeight !== undefined;
+  const header = masthead !== undefined && (
+    <View
+      onLayout={(event) => setMastheadHeight(event.nativeEvent.layout.height)}
+    >
+      {masthead}
+    </View>
+  );
   return (
     <SafeAreaView edges={["left", "right"]} style={styles.screen}>
+      {fixedMasthead && header}
       <FocusedFieldContext value={focusedField.tracker}>
         <StickyFooterHostContext value={sticky.host}>
           <ScrollView
@@ -371,15 +384,7 @@ export function ScrollScreen({
             }
           >
             <ScrollScreenContext value={scrollToTop}>
-              {masthead !== undefined && (
-                <View
-                  onLayout={(event) =>
-                    setMastheadHeight(event.nativeEvent.layout.height)
-                  }
-                >
-                  {masthead}
-                </View>
-              )}
+              {!fixedMasthead && header}
               <View style={styles.page}>
                 {overlapping && <View aria-hidden style={styles.overlap} />}
                 <View
