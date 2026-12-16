@@ -22,12 +22,15 @@ import { makeDatabasePool } from "../../../db/database-client";
 import { databasePoolTimeouts } from "../../../db/database-pool-timeouts";
 import { WorkspaceDatabaseAdvisoryLock } from "../../../db/postgres-advisory-lock";
 import { drizzleAuthTables } from "../../../db/schema/auth";
+import { currentRequestHeaders } from "../../../shared/backend/workspace-request-context";
 import { AccountRoleGrants } from "../../administrators/backend/account-role-grants.service";
 import { AnalyticsConsentLedger } from "../../legal/backend/analytics-consent-ledger";
 import { mirrorDeviceAnalyticsConsent } from "../../legal/backend/device-analytics-consent";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
 import { CustomerAgentTokenAuthority } from "../backend/auth/customer-agent-authorization.service";
 import { CustomerAgentClientDirectory } from "../backend/auth/customer-agent-client-directory.service";
+import { CustomerAgentConnections } from "../backend/auth/customer-agent-connections.service";
+import { CustomerPasskeys } from "../backend/auth/customer-passkeys.service";
 import { containerAccountDeletion } from "../backend/container-account-deletion";
 import { CustomerAccountDeletionService } from "../backend/customer-account-deletion";
 import {
@@ -59,6 +62,33 @@ export class ContainerAuthGateway extends Context.Service<
   ContainerAuthGateway,
   WorkspaceAuthGateway | null
 >()("@deskohub/workspace-backend/ContainerAuthGateway") {}
+
+/** Both readers are available together whenever Better Auth is configured. */
+export class ContainerAccountReaders extends Context.Service<
+  ContainerAccountReaders,
+  Layer.Layer<CustomerPasskeys | CustomerAgentConnections> | null
+>()("@deskohub/workspace-backend/ContainerAccountReaders") {
+  static fromAuthority = (
+    api: {
+      readonly listPasskeys: (input: { headers: Headers }) => Promise<unknown>;
+      readonly getOAuthConsents: (input: {
+        headers: Headers;
+      }) => Promise<unknown>;
+    },
+    directory: CustomerAgentClientDirectory["Service"]
+  ) =>
+    Layer.merge(
+      CustomerPasskeys.fromRequestHeaders(currentRequestHeaders, (headers) =>
+        api.listPasskeys({ headers })
+      ),
+      CustomerAgentConnections.fromRequestHeaders(
+        currentRequestHeaders,
+        (headers) => api.getOAuthConsents({ headers })
+      ).pipe(
+        Layer.provide(Layer.succeed(CustomerAgentClientDirectory, directory))
+      )
+    );
+}
 
 const httpsOrigin = Schema.String.check(
   Schema.makeFilter(
@@ -106,7 +136,9 @@ export const ContainerAuthLive = Layer.effectContext(
       Config.String("WORKSPACE_PUBLIC_ORIGIN")
     );
     if (Option.isNone(configuredOrigin)) {
-      return Context.make(ContainerAuthGateway, null);
+      return Context.make(ContainerAuthGateway, null).pipe(
+        Context.add(ContainerAccountReaders, null)
+      );
     }
     const stage = yield* Config.schema(
       deploymentStageSchema,
@@ -285,6 +317,10 @@ export const ContainerAuthLive = Layer.effectContext(
           (await auth.$context).internalAdapter.findUserById(accountId),
       }),
       Context.add(CustomerAgentClientDirectory, clientDirectory),
+      Context.add(
+        ContainerAccountReaders,
+        ContainerAccountReaders.fromAuthority(auth.api, clientDirectory)
+      ),
       Context.add(WorkspaceSessionAuthority, {
         getSession: (input) => auth.api.getSession(input),
       }),
