@@ -82,6 +82,14 @@ export function createQueueGrantController(options) {
   const snapshots = new WeakMap();
   const verifiedTargets = new WeakMap();
   const observe = () => inspect(context, observeQueueGrantSnapshot);
+  const consume = async (store, key, reason) => {
+    const before = store.get(key);
+    if (!before) return unknown(reason);
+    // Consume before yielding so concurrent calls cannot reuse the same proof.
+    store.delete(key);
+    const after = await observe();
+    return after.state === "planned" ? { state: "planned", before, after } : after;
+  };
   return {
     async planQueueGrantRemoval() {
       const current = await observe();
@@ -91,11 +99,9 @@ export function createQueueGrantController(options) {
       return plan;
     },
     async recheckQueueGrantRemoval(plan) {
-      const expected = snapshots.get(plan);
-      if (!expected) return unknown("grant-plan-unverified");
-      snapshots.delete(plan);
-      const current = await observe();
-      if (current.state !== "planned") return current;
+      const result = await consume(snapshots, plan, "grant-plan-unverified");
+      if (result.state !== "planned") return result;
+      const { before: expected, after: current } = result;
       if (!isDeepStrictEqual(current, expected)) return unknown("grant-plan-changed");
       const [target] = current.plan.remove;
       if (!target) return { state: "empty" };
@@ -104,11 +110,9 @@ export function createQueueGrantController(options) {
       return verified;
     },
     async verifyQueueGrantRemoval(verified) {
-      const before = verifiedTargets.get(verified);
-      if (!before) return unknown("grant-target-unverified");
-      verifiedTargets.delete(verified);
-      const after = await observe();
-      if (after.state !== "planned") return after;
+      const result = await consume(verifiedTargets, verified, "grant-target-unverified");
+      if (result.state !== "planned") return result;
+      const { before, after } = result;
       if (isDeepStrictEqual(before, after)) return { state: "wait", reason: "enqueue-grants-remain" };
       return onlyTargetCleared(before, after)
         ? { state: "observed", enqueuers: "absent", topic: before.plan.remove[0].topic }

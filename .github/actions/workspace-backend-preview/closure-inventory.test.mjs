@@ -1252,6 +1252,11 @@ for (const [label, state, reason, change] of [
     clearTopic(world, drain, topic);
     clearTopic(world, drain, previewQueueTopics[1]);
   }],
+  ["a rewritten grant on a remaining queue", "unknown", "grant-plan-changed", ({ world }, drain, topic) => {
+    clearTopic(world, drain, topic);
+    const [key] = Object.values(drain.keys[previewQueueTopics[1]]);
+    world.putObject(key, world.objects.get(key).body);
+  }],
   ["a rewritten queue row", "unknown", "grant-plan-changed", ({ world }, drain, topic) => {
     clearTopic(world, drain, topic);
     const key = previewQueueStateKey(drain.pr.desired.environment_id, topic);
