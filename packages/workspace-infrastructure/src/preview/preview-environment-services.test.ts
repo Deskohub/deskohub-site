@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
 import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
-import { previewQueueLogicalIds } from "@deskohub/workspace-cloud-run/preview-environment";
+import {
+  previewAccountLogicalIds,
+  previewFrontendGrantLogicalId,
+  previewFrontendPool,
+  previewQueueLogicalIds,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
   backendRevisionHeader,
@@ -16,6 +21,7 @@ import {
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { previewTaskRouting } from "@deskohub/workspace-cloud-run/preview-task-destination";
 import * as Alchemy from "alchemy";
+import { upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
 import * as Redacted from "effect/Redacted";
@@ -739,5 +745,141 @@ test("all resolved roles prove one approved generation per PR even at the same h
     expect(
       await runProbe(own.frontend, async () => sibling.apiResponse)
     ).toBeUndefined();
+  }
+});
+
+const withDeployment = (
+  input: PreviewServiceBindings,
+  deploymentId: string
+): PreviewServiceBindings => ({
+  ...input,
+  approval: exactApprovalRow({
+    ...input.approval,
+    vercel_deployment_id: deploymentId,
+  }),
+  rollout: { ...input.rollout, deployment_id: deploymentId },
+});
+
+const frontendGrant = (pr: number, deploymentId: string) => {
+  const env = scope(pr);
+  return {
+    kind: "iam.serviceAccount",
+    name: `projects/deskohub-workspace-sandbox/serviceAccounts/${env.service_accounts["frontend-invoker"]}`,
+    role: "roles/iam.workloadIdentityUser",
+    member: `principal://iam.googleapis.com/${previewFrontendPool}/subject/${deploymentId}`,
+  };
+};
+
+test("only the checked deployment may act as its own PR's frontend invoker, while publishing or draining", async () => {
+  for (const mode of ["publishing", "draining"] as const) {
+    const grants = await Promise.all(
+      [1878, 1879].map(async (pr) => {
+        const input = await inputFor(pr);
+        const { exit, resources } = await declare(input, pr, mode);
+        expect(exit._tag).toBe("Success");
+        // Resolve every declared member before looking for identity grants.
+        const members = await Promise.all(
+          Object.entries(resources)
+            .filter(([, entry]) => entry.Type === "GCP.IAM.Member")
+            .map(async ([id, entry]) => ({
+              id,
+              ...(await resolve(entry.Props, outputs(pr))),
+            }))
+        );
+        expect(
+          members
+            .filter(
+              (member) =>
+                member.role === "roles/iam.workloadIdentityUser" ||
+                !member.member.startsWith("serviceAccount:")
+            )
+            .map((member) => member.id)
+        ).toEqual([previewFrontendGrantLogicalId]);
+        const entry = resources[previewFrontendGrantLogicalId];
+        expect(entry?.Type).toBe("GCP.IAM.Member");
+        expect(Object.keys(upstream(entry?.Props.name))).toEqual([
+          previewAccountLogicalIds["frontend-invoker"],
+        ]);
+        // No grant reaches the project or another account's keys.
+        for (const other of Object.values(resources)) {
+          expect(other.Type).not.toBe("GCP.IAM.ServiceAccountKey");
+          if (other.Type === "GCP.IAM.Member") {
+            expect(other.Props.kind).not.toBe("project");
+          }
+        }
+        const grant = await resolve(entry?.Props, outputs(pr));
+        expect(grant).toEqual(
+          frontendGrant(pr, input.approval.vercel_deployment_id)
+        );
+        return grant;
+      })
+    );
+    // Siblings at the same head never share a principal or an account.
+    const [first, second] = grants;
+    expect(first?.member).not.toBe(second?.member);
+    expect(first?.name).not.toBe(second?.name);
+  }
+});
+
+test("a new deployment moves the grant to its own subject under the same logical ID", async () => {
+  const input = await inputFor(1878);
+  const before = await declare(input);
+  const after = await declare(withDeployment(input, "dpl_Redeployed1878"));
+  expect(after.exit._tag).toBe("Success");
+  expect(Object.keys(after.resources).sort()).toEqual(
+    Object.keys(before.resources).sort()
+  );
+  expect(
+    await resolve(
+      after.resources[previewFrontendGrantLogicalId]?.Props,
+      outputs(1878)
+    )
+  ).toEqual(frontendGrant(1878, "dpl_Redeployed1878"));
+  // The approval and the rollout must name the same deployment.
+  const { exit, resources } = await declare({
+    ...input,
+    rollout: { ...input.rollout, deployment_id: "dpl_Redeployed1878" },
+  });
+  expect(exit._tag).toBe("Failure");
+  expect(resources).toEqual({});
+});
+
+test("only the PR's own frontend invoker output can receive the deployment's identity", async () => {
+  const { resources } = await declare(await inputFor(1878));
+  const props = resources[previewFrontendGrantLogicalId]?.Props;
+  const own = outputs(1878);
+  const id = previewAccountLogicalIds["frontend-invoker"];
+  const accountOf = (
+    pr: number,
+    role: "frontend-invoker" | "tasks-invoker"
+  ) => {
+    const env = scope(pr);
+    const email = env.service_accounts[role];
+    return { email, name: `projects/${env.project}/serviceAccounts/${email}` };
+  };
+  const account = accountOf(1878, "frontend-invoker");
+  const sibling = accountOf(1879, "frontend-invoker");
+  const tasks = accountOf(1878, "tasks-invoker");
+  expect(outputsFor(1878)[id]).toEqual(account);
+  for (const changed of [
+    sibling,
+    tasks,
+    { ...account, email: sibling.email },
+    { ...account, name: sibling.name },
+    { ...account, email: undefined },
+    {
+      ...account,
+      name: `projects/759037106024/serviceAccounts/${account.email}`,
+    },
+    {
+      ...account,
+      name: `projects/-/serviceAccounts/${account.email}`,
+    },
+    { ...account, name: `${account.name}/keys/synthetic` },
+    { ...account, email: account.email.toUpperCase() },
+  ]) {
+    await expect(resolve(props, { ...own, [id]: changed })).rejects.toThrow(
+      "Unexpected preview frontend invoker"
+    );
   }
 });

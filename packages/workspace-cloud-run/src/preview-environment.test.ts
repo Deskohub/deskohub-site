@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   desiredPreviewEnvironment,
+  environmentIdPattern,
   previewEnvironmentId,
   previewEnvironmentResources,
   previewEnvironmentSecretId,
   previewEnvironmentVersion,
+  previewFrontendPool,
+  previewFrontendPrincipal,
+  previewFrontendProvider,
   sandboxSecretIdFromName,
 } from "./preview-environment.mjs";
 import {
@@ -189,4 +193,41 @@ test("recognizes only complete Secret Manager names in the sandbox", () => {
     `projects/759037106024/secrets/${id}\n`,
   ])
     expect(sandboxSecretIdFromName(name)).toBeUndefined();
+});
+
+describe("preview frontend Workload Identity", () => {
+  test("names one deployment subject in the dedicated sandbox pool", () => {
+    expect(previewFrontendPool).toBe(
+      "projects/759037106024/locations/global/workloadIdentityPools/wp-vercel-deployments"
+    );
+    expect(previewFrontendProvider).toBe(
+      `${previewFrontendPool}/providers/vercel`
+    );
+    expect(
+      environmentIdPattern.test(previewFrontendPool.split("/").at(-1) ?? "")
+    ).toBe(false);
+    expect(previewFrontendPrincipal("dpl_Synthetic1878")).toBe(
+      `principal://iam.googleapis.com/${previewFrontendPool}/subject/dpl_Synthetic1878`
+    );
+    expect(previewFrontendPrincipal(`dpl_${"a".repeat(64)}`)).toEndWith(
+      `/subject/dpl_${"a".repeat(64)}`
+    );
+  });
+
+  test.each([
+    ["no ID", "dpl_"],
+    ["a longer ID", `dpl_${"a".repeat(65)}`],
+    ["another prefix", "DPL_abc"],
+    ["a separator", "dpl_abc-def"],
+    ["a path", "dpl_abc/def"],
+    ["a trailing newline", "dpl_abc\n"],
+    ["a wildcard", "*"],
+    ["a boxed string", new String("dpl_abc")],
+    ["a number", 1878],
+    ["nothing", undefined],
+  ])("refuses %s", (_, deploymentId) => {
+    expect(() => previewFrontendPrincipal(deploymentId)).toThrow(
+      "Invalid deployment ID."
+    );
+  });
 });

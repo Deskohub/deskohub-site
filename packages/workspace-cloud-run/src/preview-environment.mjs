@@ -22,7 +22,8 @@ export { project as previewSandboxProject, projectNumber as previewSandboxProjec
 
 /**
  * Every per-PR name starts with this prefix. No pilot, nightly, production or
- * other sandbox resource does: they all start with `workspace-`.
+ * other sandbox resource does: they all start with `workspace-`. The shared
+ * frontend pool below also starts with it but never matches an environment ID.
  */
 export const previewEnvironmentPrefix = "wp-";
 
@@ -177,6 +178,8 @@ const secretPurposePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const maxServiceName = 63 - "---".length - 18 - `-${projectNumber}`.length;
 const serviceAccountPattern = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 const queuePattern = /^[a-z][a-z0-9-]{0,99}$/;
+// A canonical Vercel deployment ID, as PreviewDeploymentId accepts it.
+const deploymentIdPattern = /^dpl_[A-Za-z0-9]{1,64}$/;
 
 class PreviewEnvironmentError extends Error {}
 
@@ -186,6 +189,28 @@ const requireMatch = (pattern, value, what) => {
   }
   return value;
 };
+
+/**
+ * The sandbox Workload Identity Pool that holds only Vercel deployment
+ * subjects: its single provider maps `google.subject` to the signed
+ * `deployment_id` of a Vercel OIDC token. The shared pilot pool maps
+ * `sub`, which every preview shares, and never grants a per-PR identity.
+ */
+export const previewFrontendPool = `projects/${projectNumber}/locations/global/workloadIdentityPools/wp-vercel-deployments`;
+
+export const previewFrontendProvider = `${previewFrontendPool}/providers/vercel`;
+
+/** Top-level Alchemy ID of the PR's frontend Workload Identity grant. */
+export const previewFrontendGrantLogicalId =
+  "PreviewEnvironmentFrontendWorkloadIdentity";
+
+/**
+ * The principal of exactly one Vercel deployment in the frontend pool.
+ * Fails for anything but a canonical deployment ID string.
+ * @param {unknown} deploymentId
+ */
+export const previewFrontendPrincipal = (deploymentId) =>
+  `principal://iam.googleapis.com/${previewFrontendPool}/subject/${requireMatch(deploymentIdPattern, deploymentId, "deployment ID")}`;
 
 /**
  * The environment ID of one PR in one repository: `wp-<repository>-<pr>`,
