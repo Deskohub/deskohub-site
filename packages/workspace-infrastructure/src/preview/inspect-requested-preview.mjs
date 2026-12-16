@@ -1,15 +1,15 @@
 // Protected main, Bun with the infrastructure dependencies installed. No CLI,
 // provider defaults, status writes, E2E dispatch or provisioning authority.
 import { isDeepStrictEqual } from "node:util";
-import { probePreparedPreview } from "../../../packages/workspace-infrastructure/src/preview/preview-readiness.ts";
+import { probePreparedPreview } from "./preview-readiness.ts";
 import {
   describePreviewRequest,
   resolvePreviewRequest,
   withPreviewEnvironment,
-} from "../workspace-e2e-flows/preview-request.mjs";
-import { refuse } from "./inventory-evidence.mjs";
-import { createPreviewBuildController } from "./preview-build-controller.mjs";
-import { repository } from "./target.mjs";
+} from "../../../../.github/actions/workspace-e2e-flows/preview-request.mjs";
+import { refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
+import { createPreviewBuildController } from "../../../../.github/actions/workspace-backend-preview/preview-build-controller.mjs";
+import { repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
 
 // The event is only a wake-up. Never consume a serialized request, plan,
 // target, or earlier successful probe as evidence of current demand.

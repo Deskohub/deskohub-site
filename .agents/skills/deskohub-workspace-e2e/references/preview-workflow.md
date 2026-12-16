@@ -265,7 +265,7 @@ Call `createPreviewBuildController(...).planRollout()` on protected main under t
 
 #### Check a request through both preview services
 
-Use Bun with the infrastructure dependencies installed to exercise `inspectRequestedPreview` in `.github/actions/workspace-backend-preview/preview-readiness.mjs` on protected main. No workflow invokes it. The integration test in `packages/workspace-infrastructure/src/preview/preview-readiness.test.ts` runs the real controller and handlers against synthetic providers.
+Use Bun with the infrastructure dependencies installed to exercise `inspectRequestedPreview` in `packages/workspace-infrastructure/src/preview/inspect-requested-preview.mjs` on protected main. No workflow invokes it. The integration test in `packages/workspace-infrastructure/src/preview/preview-readiness.test.ts` runs the real controller and handlers against synthetic providers.
 
 - Resolve the live PR selection again. With `none` and no label, return `skipped` before inventory. The label alone requests a preview and leaves E2E off. A changed head or unreadable demand prevents a successful observation.
 - With a provision plan, run the matching first-rollout or previous-head inspection. A successful inspection returns `provision-required` for creation or update. It grants no write authority.

@@ -8,7 +8,11 @@ import * as Redacted from "effect/Redacted";
 
 import { previewAction } from "./preview-environment.test-utils";
 
-const { inspectRequestedPreview } = await previewAction("preview-readiness");
+// This Bun entry point also loads the protected GitHub action outside the
+// infrastructure package's TypeScript root.
+const { inspectRequestedPreview } = await import(
+  new URL("./inspect-requested-preview.mjs", import.meta.url).href
+);
 const {
   concurrentPreviews,
   setup,
@@ -274,6 +278,22 @@ test("creation requires an empty stage, and no observation can claim a missing i
     state: "refused",
     reason: "stage-not-verified-empty",
   });
+});
+
+test("an update with an unverified serving image never reports provision-required", async () => {
+  const {
+    runs: [own],
+    suite,
+  } = concurrentPreviews(undefined, true);
+  for (const role of ["api", "tasks-worker", "scheduler-worker"]) {
+    own.deployed[role].revision.containers[0].image =
+      `${own.desired.resources.image_repository}@sha256:${"f".repeat(64)}`;
+  }
+  expect(await inspectRequestedPreview(own.options)).toEqual({
+    state: "refused",
+    reason: "previous-image-unverified",
+  });
+  expect(suite.writes).toEqual([]);
 });
 
 test("a reused rollout must prove its own database and frontend on every attempt", async () => {
