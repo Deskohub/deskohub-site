@@ -1,15 +1,19 @@
 import { Context, Data, Effect, Option, Schema, Stream } from "effect";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import type { PreviewEnvironmentProof } from "./preview-environment-proof";
 import {
-  backendRevisionHeader,
-  cloudRunRevisionHeader,
-  previewGenerationHeader,
+  PreviewPublicOrigin,
+  previewProbePath,
   previewRpcPath,
 } from "./preview-generation";
-import { verifyPreviewProbeResponse } from "./preview-probe-response";
+import {
+  previewRevisionHeaders,
+  verifyPreviewProbeResponse,
+} from "./preview-probe-response";
 import { previewProbeTarget } from "./preview-probe-target";
 import {
   type PreviewProofTarget,
+  previewProofIdentity,
   snapshotProofTarget,
 } from "./preview-proof-target";
 
@@ -51,34 +55,100 @@ export class PreviewProbeFailure extends Data.TaggedError(
 }> {}
 
 const protocol = new PreviewProbeFailure({ reason: "protocol" });
-type Target = NonNullable<ReturnType<typeof previewProbeTarget>>;
 
-/** One scoped request and body read against the same approved target. */
-const verifiedExchange = (input: Parameters<typeof previewProbeTarget>[0]) =>
-  prepare(input).pipe(
-    Effect.bind("send", () => PreviewProbeTransportService),
-    Effect.bind("reply", ({ target, send }) =>
-      HttpClient.withScope(probeClient(target, send))
-        .get(target.url, {
-          headers: { ...target.requestHeaders, accept: "application/json" },
-        })
-        .pipe(
-          Effect.mapError(
-            () => new PreviewProbeFailure({ reason: "transport" })
-          )
-        )
-    ),
-    Effect.flatMap((exchange) =>
-      verifyReply(exchange).pipe(
-        Effect.map((proof) => ({ proof, target: exchange.target }))
-      )
-    ),
-    Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-    Effect.scoped,
-    Effect.timeoutOrElse({
-      duration: previewProbeTimeoutMs,
-      orElse: () => Effect.fail(new PreviewProbeFailure({ reason: "timeout" })),
+/** Sends one probe request to `url`; it owns any authentication. */
+type ProbeSend = (url: string, init: RequestInit) => Promise<Response>;
+
+interface ProbeRequest {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly expected: PreviewProofTarget;
+}
+
+/** One scoped, bounded request and body read against one approved URL. */
+const scopedExchange = (request: ProbeRequest, send: ProbeSend) =>
+  HttpClient.withScope(probeClient(send))
+    .get(request.url, {
+      headers: { ...request.headers, accept: "application/json" },
     })
+    .pipe(
+      Effect.mapError(() => new PreviewProbeFailure({ reason: "transport" })),
+      Effect.flatMap((reply) =>
+        verifyReply({ reply, url: request.url, expected: request.expected })
+      ),
+      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
+      Effect.scoped,
+      Effect.timeoutOrElse({
+        duration: previewProbeTimeoutMs,
+        orElse: () =>
+          Effect.fail(new PreviewProbeFailure({ reason: "timeout" })),
+      })
+    );
+
+type FrontendInput = Parameters<typeof previewProbeTarget>[0];
+
+// Bind the deployment and tagged API once. Repeating the Effect performs a
+// new bounded request without retaining the environment or the database URL.
+const bindApi = (input: FrontendInput) => {
+  try {
+    const expected = snapshotProofTarget(input.expected);
+    const { env, databaseUrl, deploymentOrigin } = input;
+    const target = previewProbeTarget({
+      expected,
+      env,
+      databaseUrl,
+      deploymentOrigin,
+    });
+    if (!target) return undefined;
+    const exchange = Effect.flatMap(PreviewProbeTransportService, (transport) =>
+      scopedExchange(
+        { url: target.url, headers: target.requestHeaders, expected },
+        (url, init) =>
+          transport({
+            invoker: target.invoker,
+            audience: target.audience,
+            url,
+            init,
+          })
+      )
+    );
+    return { url: `${deploymentOrigin}${previewProbePath}`, exchange, target };
+  } catch {
+    return undefined;
+  }
+};
+
+/** Bind a frontend URL to a repeatable API check without exposing the API target. */
+export const bindPreviewProbe = (input: FrontendInput) => {
+  const binding = bindApi(input);
+  return binding && { url: binding.url, exchange: binding.exchange };
+};
+
+const verifiedExchange = (input: FrontendInput) =>
+  Effect.suspend(() => {
+    const binding = bindApi(input);
+    return binding
+      ? Effect.map(binding.exchange, (proof) => ({
+          proof,
+          target: binding.target,
+        }))
+      : Effect.fail(new PreviewProbeFailure({ reason: "target" }));
+  });
+
+/**
+ * Ask the PR's protected frontend deployment for its backend proof. The caller
+ * passes the independently approved binding and a transport that owns any
+ * authentication. The frontend receives no identity hints.
+ */
+export const exchangePreviewFrontendProbe = (
+  input: {
+    readonly expected: PreviewProofTarget;
+    readonly deploymentOrigin: string;
+  },
+  send: (url: string, init: RequestInit) => Promise<Response>
+): Effect.Effect<PreviewEnvironmentProof, PreviewProbeFailure> =>
+  prepareFrontend(input).pipe(
+    Effect.flatMap((request) => scopedExchange(request, send))
   );
 
 export const exchangePreviewProbe = (
@@ -100,32 +170,23 @@ export const preparePreviewRpcTarget = (
           url: new URL(target.url).origin,
           path: previewRpcPath,
           requestHeaders: target.requestHeaders,
-          expectedResponseHeaders: {
-            [previewGenerationHeader]: proof.generation,
-            [backendRevisionHeader]: proof.commitSha,
-            [cloudRunRevisionHeader]: proof.cloudRunRevision,
-          },
+          expectedResponseHeaders: previewRevisionHeaders(proof),
         }) as const
     )
   );
 
 // Only an explicitly provided transport can send a request. It owns authentication.
-const probeClient = (target: Target, send: PreviewProbeTransport) =>
+const probeClient = (send: ProbeSend) =>
   HttpClient.make((request, url, signal) =>
     Effect.tryPromise({
       try: async () => {
-        const response = await send({
-          invoker: target.invoker,
-          audience: target.audience,
-          url: url.href,
-          init: {
-            method: request.method,
-            headers: request.headers,
-            signal,
-            credentials: "omit",
-            cache: "no-store",
-            redirect: "error",
-          },
+        const response = await send(url.href, {
+          method: request.method,
+          headers: request.headers,
+          signal,
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
         });
         if (signal.aborted) void response.body?.cancel().catch(() => undefined);
         return HttpClientResponse.fromWeb(request, response);
@@ -139,18 +200,18 @@ const probeClient = (target: Target, send: PreviewProbeTransport) =>
 
 const verifyReply = ({
   reply,
-  target,
+  url,
   expected,
 }: {
   reply: HttpClientResponse.HttpClientResponse;
-  target: Target;
+  url: string;
   expected: PreviewProofTarget;
 }) => {
   const response = Option.getOrUndefined(HttpClientResponse.toWeb(reply));
   if (!response) return Effect.fail(protocol);
   return Effect.try({
     try: () => {
-      if (!validateReply(response, target.url)) return undefined;
+      if (!validateReply(response, url)) return undefined;
       const body = response.body;
       if (!body || body.locked) return undefined;
       return { body, headers: new Headers(response.headers) };
@@ -241,23 +302,29 @@ const readProof = (body: ReadableStream<Uint8Array>) => {
   );
 };
 
-const prepare = (input: Parameters<typeof previewProbeTarget>[0]) =>
+const prepareFrontend = (input: {
+  readonly expected: PreviewProofTarget;
+  readonly deploymentOrigin: string;
+}) =>
   Effect.try({
     try: () => {
-      const expected = snapshotProofTarget(input.expected);
-      const target = previewProbeTarget({
+      const { expected: trusted, deploymentOrigin } = input;
+      const expected = snapshotProofTarget(trusted);
+      if (
+        !previewProofIdentity(expected) ||
+        !Schema.is(PreviewPublicOrigin)(deploymentOrigin)
+      )
+        return undefined;
+      return {
+        url: `${deploymentOrigin}${previewProbePath}`,
+        headers: {},
         expected,
-        env: input.env,
-        databaseUrl: input.databaseUrl,
-        deploymentOrigin: input.deploymentOrigin,
-      });
-      return { expected, target };
+      };
     },
     catch: () => new PreviewProbeFailure({ reason: "target" }),
   }).pipe(
-    Effect.flatMap(({ expected, target }) =>
-      target
-        ? Effect.succeed({ expected, target })
-        : Effect.fail(new PreviewProbeFailure({ reason: "target" }))
+    Effect.filterOrFail(
+      (request) => request !== undefined,
+      () => new PreviewProbeFailure({ reason: "target" })
     )
   );

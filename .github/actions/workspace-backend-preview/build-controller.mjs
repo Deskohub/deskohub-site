@@ -11,6 +11,7 @@ import { readPreviewServiceIdentities } from "./service-state.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { readPreviewDatabaseSecret } from "./database-secret.mjs";
 import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
+import { readPreviewFrontendAccess, verifyPreviewFrontendFederation } from "./frontend-access.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { digestPattern, isObject, unknown, refuse } from "./inventory-evidence.mjs";
@@ -247,11 +248,13 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
       current.database_endpoint !== observation.writerEndpoint ||
       plan.deployment_id !== current.vercel_deployment_id ||
       plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
+  // The issuer must distinguish deployments before even a first rollout.
+  if (!(await verifyPreviewFrontendFederation(sandbox))) return refuse("frontend-federation-unverified");
   // Keep the observed services private even for provision. Replacing a
   // stale revision can leave the public list of changes identical.
   let identities = {};
   if (plan.action === "reuse") {
-    identities = await readServingIdentities(sandbox, services, observation.servingDatabase);
+    identities = await readServingIdentities(sandbox, services, observation.servingDatabase, plan.deployment_id);
     if (identities.state === "refused") return identities;
   }
   if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
@@ -263,18 +266,20 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
 
 // The same account email can name a different principal after recreation.
 // Check the settled services and principals before trusting direct grants.
-async function readServingIdentities(sandbox, services, pin) {
+async function readServingIdentities(sandbox, services, pin, deploymentId) {
   const serviceIdentities = await readPreviewServiceIdentities({ ...sandbox, services });
   if (!serviceIdentities) return refuse("services-unverified");
   const accountIdentities = await readPreviewAccountIdentities(sandbox);
   if (!accountIdentities) return refuse("accounts-unverified");
+  const frontendAccess = await readPreviewFrontendAccess({ ...sandbox, deploymentId });
+  if (!frontendAccess) return refuse("frontend-access-unverified");
   const secret = await readPreviewDatabaseSecret(sandbox);
   if (!secret) return refuse("database-secret-unverified");
   const policyEtag = await readPreviewDatabaseAccess(sandbox);
   if (!policyEtag) return refuse("database-access-unverified");
   const version = await readPreviewDatabaseVersion({ ...sandbox, version: pin.version });
   if (!version) return refuse("database-version-unverified");
-  return { serviceIdentities, accountIdentities, databaseSecretIdentity: { secret, policyEtag, version } };
+  return { serviceIdentities, accountIdentities, frontendAccess, databaseSecretIdentity: { secret, policyEtag, version } };
 }
 
 // Called only between fresh controller observations. The prior image must
@@ -283,5 +288,5 @@ export async function inspectServingRollout({ sandboxAccessToken, request }, ser
   const sandbox = { desired: prior.previous, accessToken: sandboxAccessToken, request };
   const image = await observePreviewImage(sandbox);
   if (image.state !== "present" || image.value.digest !== prior.imageDigest) return refuse("previous-image-unverified");
-  return readServingIdentities(sandbox, services, prior.servingDatabase);
+  return readServingIdentities(sandbox, services, prior.servingDatabase, prior.deploymentId);
 }

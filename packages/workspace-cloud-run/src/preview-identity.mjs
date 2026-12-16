@@ -1,5 +1,7 @@
 import { sha256Hex } from "./sha256.mjs";
 
+export const previewDeploymentIdPattern = /^dpl_[A-Za-z0-9]{1,64}$/;
+
 export const backendRevisionHeader = "x-deskohub-backend-revision";
 export const previewGenerationHeader = "x-deskohub-preview-generation";
 export const cloudRunRevisionHeader = "x-deskohub-cloud-run-revision";

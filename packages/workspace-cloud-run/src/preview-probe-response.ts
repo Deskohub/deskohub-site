@@ -11,6 +11,30 @@ import {
   previewProofIdentity,
 } from "./preview-proof-target";
 
+export const previewCacheHeaders = Object.freeze({
+  "cache-control": "private, no-store",
+});
+
+export const previewRevisionHeaders = (proof: PreviewEnvironmentProof) => ({
+  [backendRevisionHeader]: proof.commitSha,
+  [cloudRunRevisionHeader]: proof.cloudRunRevision,
+  [previewGenerationHeader]: proof.generation,
+});
+
+export const previewProofHeaders = (proof: PreviewEnvironmentProof) => ({
+  ...previewCacheHeaders,
+  ...previewRevisionHeaders(proof),
+});
+
+/** Both routes expose only the four public fields, even if the caller adds metadata. */
+export const previewProofBody = (proof: PreviewEnvironmentProof) =>
+  Object.freeze({
+    commitSha: proof.commitSha,
+    generation: proof.generation,
+    cloudRunRevision: proof.cloudRunRevision,
+    workerTag: proof.workerTag,
+  });
+
 export interface PreviewProbeResponse {
   readonly status: number;
   readonly headers: Headers;
@@ -65,12 +89,7 @@ export const verifyPreviewProbeResponse = (
     if (response.status !== 200 || !(response.headers instanceof Headers)) {
       return undefined;
     }
-    const headers = {
-      [backendRevisionHeader]: proof.commitSha,
-      [cloudRunRevisionHeader]: proof.cloudRunRevision,
-      [previewGenerationHeader]: proof.generation,
-    };
-    for (const [name, value] of Object.entries(headers)) {
+    for (const [name, value] of Object.entries(previewRevisionHeaders(proof))) {
       if (response.headers.get(name) !== value) return undefined;
     }
     const { body } = response;

@@ -27,20 +27,10 @@ import {
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { fail, hasExactKeys, isObject } from "./inventory-evidence.mjs";
-import {
-  checkResourceRow,
-  listGeneration,
-  noGrants,
-  previewStageReader,
-  previewStateKey,
-  readObject,
-  readStableRows,
-} from "./preview-state.mjs";
+import { previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
+import { readMemberRow } from "./iam-member-state.mjs";
 
-const resourceType = "GCP.IAM.Member";
 const enqueuerRole = "roles/cloudtasks.enqueuer";
-// The installed provider records its props as its attributes, unchanged.
-const memberKeys = ["kind", "name", "role", "member"];
 const enqueuerStates = new Set(["present", "absent"]);
 
 /**
@@ -78,24 +68,6 @@ const canonicalGrant = (desired, topic, enqueuer) => ({
   member: `serviceAccount:${desired.resources.service_accounts[enqueuer]}`,
 });
 
-const matchesGrant = (value, grant) =>
-  isObject(value) &&
-  hasExactKeys(value, memberKeys) &&
-  memberKeys.every((key) => value[key] === grant[key]);
-
-/** Pin the exact generation or the absence of this grant. */
-const readGrant = async ({ desired, accessToken, request }, { key, logicalId, grant }) => {
-  const { bucket } = desired.resources.state;
-  const generation = await listGeneration(request, accessToken, bucket, key);
-  if (generation === undefined) return { key, identity: undefined };
-  const row = await readObject(request, accessToken, bucket, key, generation);
-  checkResourceRow(row, { logicalId, resourceType });
-  if (!noGrants(row.bindings) || !matchesGrant(row.props, grant) || !matchesGrant(row.attr, grant)) {
-    return fail("state-foreign");
-  }
-  return { key, identity: { generation } };
-};
-
 const readGrants = async (reader, queues) => {
   const { desired } = reader;
   const expected = expectedGrants(queues);
@@ -115,7 +87,7 @@ const readGrants = async (reader, queues) => {
 
   const identities = await readStableRows(
     reader, grants,
-    (grant) => readGrant(reader, grant),
+    (grant) => readMemberRow(reader, grant),
     (values) => grants.every(({ topic }, index) => (values[index] !== undefined) === expected[topic])
   );
   if (!identities) return undefined;

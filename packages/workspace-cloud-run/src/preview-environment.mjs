@@ -9,7 +9,7 @@
 //
 // The trusted preview request resolver loads this module with nothing but
 // Node built-ins, so keep it free of package imports.
-import { previewBackendBranchTag } from "./preview-identity.mjs";
+import { previewBackendBranchTag, previewDeploymentIdPattern } from "./preview-identity.mjs";
 import { sha256Hex } from "./sha256.mjs";
 
 export const previewEnvironmentSchema = "workspace-preview-environment/v1";
@@ -186,6 +186,28 @@ const requireMatch = (pattern, value, what) => {
   }
   return value;
 };
+
+/**
+ * The sandbox Workload Identity Pool that holds only Vercel deployment
+ * subjects: its single provider maps `google.subject` to the signed
+ * `deployment_id` of a Vercel OIDC token. The shared pilot pool maps
+ * `sub`, which every preview shares, and never grants a per-PR identity.
+ */
+export const previewFrontendPool = `projects/${projectNumber}/locations/global/workloadIdentityPools/workspace-vercel-deployments`;
+
+export const previewFrontendProvider = `${previewFrontendPool}/providers/vercel`;
+
+/** Top-level Alchemy ID of the PR's frontend Workload Identity grant. */
+export const previewFrontendGrantLogicalId =
+  "PreviewEnvironmentFrontendWorkloadIdentity";
+
+/**
+ * The principal of exactly one Vercel deployment in the frontend pool.
+ * Fails for anything but a canonical deployment ID string.
+ * @param {unknown} deploymentId
+ */
+export const previewFrontendPrincipal = (deploymentId) =>
+  `principal://iam.googleapis.com/${previewFrontendPool}/subject/${requireMatch(previewDeploymentIdPattern, deploymentId, "deployment ID")}`;
 
 /**
  * The environment ID of one PR in one repository: `wp-<repository>-<pr>`,

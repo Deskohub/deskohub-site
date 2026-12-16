@@ -4,6 +4,8 @@ import * as IAM from "@alchemy.run/gcp/IAM";
 import { Service } from "@alchemy.run/gcp/Run/Service";
 import {
   previewEnvironmentSecretId,
+  previewFrontendGrantLogicalId,
+  previewFrontendPrincipal,
   previewServiceAccounts,
   previewServiceLogicalIds,
   sandboxSecretIdFromName,
@@ -24,6 +26,9 @@ export const declarePreviewEnvironmentServices = Effect.fn(
   "PreviewEnvironmentServices.declare"
 )(function* (input: PreviewServiceBindings, mode: PreviewQueueMode) {
   const target = yield* previewEnvironmentTarget(input);
+  const frontendPrincipal = yield* Effect.try(() =>
+    previewFrontendPrincipal(target.deploymentId)
+  ).pipe(Effect.orDie);
   const foundation = yield* declarePreviewEnvironmentDatabase({
     prNumber: Number(target.desired.resources.pr_number),
     mode,
@@ -82,5 +87,27 @@ export const declarePreviewEnvironmentServices = Effect.fn(
       })
     )
   );
+  // Only the checked deployment may act as this PR's frontend invoker. The
+  // grant stays while draining, like the invocation grants.
+  const frontendInvoker = accounts["frontend-invoker"];
+  yield* IAM.Member(previewFrontendGrantLogicalId, {
+    kind: "iam.serviceAccount",
+    name: Output.map(
+      Output.all(frontendInvoker.name, frontendInvoker.email),
+      ([name, email]) => {
+        const expected = resources.service_accounts["frontend-invoker"];
+        if (
+          !email ||
+          email !== expected ||
+          name !== `projects/${resources.project}/serviceAccounts/${expected}`
+        ) {
+          throw new Error("Unexpected preview frontend invoker");
+        }
+        return name;
+      }
+    ),
+    role: "roles/iam.workloadIdentityUser",
+    member: frontendPrincipal,
+  });
   return { ...foundation, services: declared };
 });

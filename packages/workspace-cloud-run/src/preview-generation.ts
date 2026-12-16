@@ -1,5 +1,8 @@
 import * as Schema from "effect/Schema";
-import { previewApiService } from "./preview-identity.mjs";
+import {
+  previewApiService,
+  previewDeploymentIdPattern,
+} from "./preview-identity.mjs";
 
 export {
   backendRevisionHeader,
@@ -130,7 +133,7 @@ export const PreviewCommitSha = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{40}$/)
 );
 export const PreviewDeploymentId = Schema.String.check(
-  Schema.isPattern(/^dpl_[A-Za-z0-9]{1,64}$/)
+  Schema.isPattern(previewDeploymentIdPattern)
 );
 export const PreviewNeonBranchId = Schema.String.check(
   Schema.isPattern(/^br-[a-z0-9-]{1,60}$/)

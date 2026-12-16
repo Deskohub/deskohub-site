@@ -46,11 +46,11 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { policyEtag, readServiceAccountPolicy } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
 
 const region = "europe-west1";
 const tasksApi = "https://cloudtasks.googleapis.com/v2";
-const iamApi = "https://iam.googleapis.com/v1";
 
 /** The state object that holds one topic's queue row. */
 export const previewQueueStateKey = (environmentId, topic) =>
@@ -201,31 +201,10 @@ const drainMode = Object.freeze({
   value: ({ pending, policyFacts }) => ({ pending, enqueuers: policyFacts }),
 });
 
-const maxEtagLength = 256;
-const base64Pattern = /^[A-Za-z0-9+/]+={0,2}$/;
-
-/**
- * The queue policy's etag, only when it is canonical standard base64 of at
- * least one byte: bounded, without whitespace, and re-encoding to itself.
- */
-const canonicalEtag = (etag) => {
-  if (
-    typeof etag !== "string" ||
-    etag.length === 0 ||
-    etag.length > maxEtagLength ||
-    !base64Pattern.test(etag)
-  ) {
-    return fail("queue-etag-invalid");
-  }
-  const bytes = Buffer.from(etag, "base64");
-  if (bytes.length === 0 || bytes.toString("base64") !== etag) return fail("queue-etag-invalid");
-  return etag;
-};
-
 const grantTargetMode = Object.freeze({
   checkQueuePolicy: (policy, topic, desired) => {
     const enqueuers = checkDrainQueuePolicy(policy, topic, desired);
-    return { enqueuers, policyEtag: canonicalEtag(policy.etag) };
+    return { enqueuers, policyEtag: policyEtag(policy.etag, "queue-etag-invalid") };
   },
   value: ({ pending, policyFacts, generation }) => ({
     pending,
@@ -340,16 +319,9 @@ const observeQueues = async ({ desired, accessToken, request, now, mode }) => {
     return all(reasonOf(error, "state-unreadable"));
   }
   const invokerEmail = canonical.resources.service_accounts["tasks-invoker"];
-  const invokerPolicy = once(async () => {
-    const query = new URLSearchParams({ "options.requestedPolicyVersion": "3" });
-    const policy = await readResource(
-      request,
-      accessToken,
-      `${iamApi}/projects/${project}/serviceAccounts/${encodeURIComponent(invokerEmail)}:getIamPolicy?${query}`,
-      { method: "POST", reason: "invoker-unreadable" }
-    );
-    return policy === undefined ? fail("invoker-unreadable") : policy;
-  });
+  const invokerPolicy = once(() =>
+    readServiceAccountPolicy(request, accessToken, invokerEmail, "invoker-unreadable")
+  );
   const entries = await Promise.all(
     previewQueueTopics.map(async (topic) => {
       try {
