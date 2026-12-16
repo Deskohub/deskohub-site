@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { Mutation } from "./cache-tags";
 import { CallerContext } from "./caller";
+import { RetiringArray } from "./retiring-array";
 
 const PayStateToken = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){3}$/)
@@ -313,7 +314,7 @@ export class NexiWebhookRefused extends Schema.TaggedError<NexiWebhookRefused>()
     eventId: Schema.optionalKey(Schema.String),
     orderId: Schema.optionalKey(Schema.String),
     analytics: Schema.Array(WebhookPaymentAnalytics),
-    publications: Schema.Array(CheckoutQueuePublication),
+    publications: RetiringArray(CheckoutQueuePublication),
   }
 ) {}
 
@@ -339,7 +340,7 @@ export class MockPaymentWebhookRefused extends Schema.TaggedError<MockPaymentWeb
     eventId: Schema.optionalKey(Schema.String),
     orderId: Schema.optionalKey(Schema.String),
     analytics: Schema.Array(WebhookPaymentAnalytics),
-    publications: Schema.Array(CheckoutQueuePublication),
+    publications: RetiringArray(CheckoutQueuePublication),
   }
 ) {}
 
@@ -351,7 +352,7 @@ export class CheckoutRpcs extends RpcGroup.make(
         checkout: SubmitReservationResult,
         analytics: Schema.Array(PaymentAnalytics),
         forgetReferral: Schema.Boolean,
-        publications: Schema.Array(CheckoutQueuePublication),
+        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: PayStateRejected,
@@ -362,7 +363,7 @@ export class CheckoutRpcs extends RpcGroup.make(
       Schema.Struct({
         checkout: ContinueReservationPaymentResult,
         analytics: Schema.Array(PaymentAnalytics),
-        publications: Schema.Array(CheckoutQueuePublication),
+        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: PayStateRejected,
@@ -372,7 +373,7 @@ export class CheckoutRpcs extends RpcGroup.make(
     success: Mutation(
       Schema.Struct({
         retry: PaymentRetryStart,
-        cleanup: Schema.Array(
+        cleanup: RetiringArray(
           Schema.Struct({
             orderId: Schema.NonEmptyString,
             reservationHoldExpiresAt: Schema.NonEmptyString,
@@ -398,7 +399,7 @@ export class CheckoutRpcs extends RpcGroup.make(
       Schema.Struct({
         result: NexiWebhookResult,
         analytics: Schema.Array(WebhookPaymentAnalytics),
-        publications: Schema.Array(CheckoutQueuePublication),
+        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: MockPaymentWebhookRefused,
@@ -409,7 +410,7 @@ export class CheckoutRpcs extends RpcGroup.make(
       Schema.Struct({
         result: NexiWebhookResult,
         analytics: Schema.Array(WebhookPaymentAnalytics),
-        publications: Schema.Array(CheckoutQueuePublication),
+        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: NexiWebhookRefused,
@@ -462,7 +463,7 @@ export class CheckoutRpcs extends RpcGroup.make(
         /** The domain `CheckoutStatusSnapshot` in its JSON encoding. */
         status: Schema.JsonObject,
         analytics: Schema.Array(PaymentAnalytics),
-        publications: Schema.Array(CheckoutQueuePublication),
+        publications: RetiringArray(CheckoutQueuePublication),
       })
     ),
     error: CheckoutStatusUnavailable,
