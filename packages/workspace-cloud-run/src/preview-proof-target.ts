@@ -86,3 +86,19 @@ export const previewProofIdentity = (target: PreviewProofTarget) => {
   );
   return { desired, generation, workerOrigin };
 };
+
+/** Own copies of the trusted fields, read once, so later mutation is moot. */
+export const snapshotProofTarget = (
+  expected: PreviewProofTarget
+): PreviewProofTarget => {
+  const { prNumber, headRef, commitSha, deploymentId } = expected;
+  const { neonBranchId, databaseEndpoint } = expected;
+  return Object.freeze({
+    prNumber,
+    headRef,
+    commitSha,
+    deploymentId,
+    neonBranchId,
+    databaseEndpoint,
+  });
+};

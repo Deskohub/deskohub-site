@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
+import { previewQueueLogicalIds } from "@deskohub/workspace-cloud-run/preview-environment";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
 import {
   backendRevisionHeader,
@@ -13,6 +14,7 @@ import {
   PreviewProbeTransportService,
 } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { previewTaskRouting } from "@deskohub/workspace-cloud-run/preview-task-destination";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
@@ -579,6 +581,20 @@ test("all resolved roles prove one approved generation per PR even at the same h
         resources[`${ids.api}Invoker`]?.Props,
         outputs(pr)
       );
+      const topic = "workspace-paid-fulfillment";
+      const queue = await resolve(
+        resources[previewQueueLogicalIds[topic]]?.Props,
+        outputs(pr)
+      );
+      const tasks = await resolve(
+        resources[ids["tasks-worker"]]?.Props,
+        outputs(pr)
+      );
+      const tasksGrant = await resolve(
+        resources[`${ids["tasks-worker"]}Invoker`]?.Props,
+        outputs(pr)
+      );
+      const tasksHost = `${tasks.serviceId}-759037106024.${tasks.location}.run.app`;
       let apiResponse: Response | undefined;
       let apiRuntime: Parameters<typeof previewProbeRoute>[0] | undefined;
       for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
@@ -602,6 +618,21 @@ test("all resolved roles prove one approved generation per PR even at the same h
         };
         const proof = verifyPreviewEnvironmentProof({ ...runtime, role });
         if (!proof) throw new Error("Missing runtime proof");
+        const destination = previewTaskRouting({ ...runtime, role })?.(topic);
+        expect(destination).toEqual({
+          projectId: scope(pr).project,
+          location: tasks.location,
+          workerUrl: `https://${tasks.traffic[0].tag}---${tasksHost}`,
+          audience: `https://${tasksHost}`,
+          invokerServiceAccountEmail: tasksGrant.member.replace(
+            "serviceAccount:",
+            ""
+          ),
+          queueId: queue.queueId,
+        });
+        expect(
+          previewTaskRouting({ ...runtime, role, expected: sibling.expected })
+        ).toBeUndefined();
         expect(
           verifyPreviewEnvironmentProof({
             expected: sibling.expected,

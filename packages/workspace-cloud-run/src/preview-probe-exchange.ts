@@ -8,7 +8,10 @@ import {
 } from "./preview-generation";
 import { verifyPreviewProbeResponse } from "./preview-probe-response";
 import { previewProbeTarget } from "./preview-probe-target";
-import type { PreviewProofTarget } from "./preview-proof-target";
+import {
+  type PreviewProofTarget,
+  snapshotProofTarget,
+} from "./preview-proof-target";
 
 export interface PreviewProbeRequest {
   readonly invoker: string;
@@ -241,7 +244,7 @@ const readProof = (body: ReadableStream<Uint8Array>) => {
 const prepare = (input: Parameters<typeof previewProbeTarget>[0]) =>
   Effect.try({
     try: () => {
-      const expected = snapshotTarget(input.expected);
+      const expected = snapshotProofTarget(input.expected);
       const target = previewProbeTarget({
         expected,
         env: input.env,
@@ -258,17 +261,3 @@ const prepare = (input: Parameters<typeof previewProbeTarget>[0]) =>
         : Effect.fail(new PreviewProbeFailure({ reason: "target" }))
     )
   );
-
-/** Own copies of the trusted fields, read once, so later mutation is moot. */
-const snapshotTarget = (expected: PreviewProofTarget): PreviewProofTarget => {
-  const { prNumber, headRef, commitSha, deploymentId } = expected;
-  const { neonBranchId, databaseEndpoint } = expected;
-  return {
-    prNumber,
-    headRef,
-    commitSha,
-    deploymentId,
-    neonBranchId,
-    databaseEndpoint,
-  };
-};
