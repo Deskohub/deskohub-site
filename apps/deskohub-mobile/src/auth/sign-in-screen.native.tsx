@@ -16,8 +16,20 @@ import { color, space } from "../ui/tokens";
 import { useViewport } from "../ui/viewport";
 import { QuietUpdateOffer } from "../updates/update-offer-card";
 import { AuthPhotoSheet } from "./auth-photo-sheet";
+import {
+  type GoogleReturn,
+  readGoogleReturnParams,
+} from "./google/google-sign-in";
+import {
+  GoogleSignInButton,
+  useGoogleSignInEnabled,
+} from "./google/google-sign-in-button";
 import { nativeAuthRuntime } from "./native-auth-runtime";
-import { signInWithEmail } from "./native-sign-in";
+import {
+  resumeGoogleSignIn,
+  signInWithEmail,
+  signInWithGoogle,
+} from "./native-sign-in";
 import {
   type NativeSignInFailure,
   SignInUnavailable,
@@ -70,6 +82,14 @@ const signInWithEmailNow = (locale: AppLocale) =>
   signInWithEmail(Option.none()).pipe(
     Effect.provideService(SignInLocale, locale)
   );
+/**
+ * Starts a Google sign-in, or resumes the one whose way back reached the
+ * app instead of the page.
+ */
+const runGoogleSignIn = (mode: "start" | "resume", locale: AppLocale) =>
+  (mode === "start" ? signInWithGoogle() : resumeGoogleSignIn()).pipe(
+    Effect.provideService(SignInLocale, locale)
+  );
 const unexpected = () => new SignInUnavailable({});
 
 interface ScreenNotice {
@@ -78,10 +98,10 @@ interface ScreenNotice {
 }
 
 /**
- * What an email attempt's failure tells the customer here: closing the
+ * What a browser attempt's failure tells the customer here: closing the
  * browser tab is a calm note, anything else says what went wrong.
  */
-const emailFailureNotice = (
+const browserFailureNotice = (
   failure: NativeSignInFailure,
   locale: AppLocale
 ): ScreenNotice =>
@@ -89,10 +109,20 @@ const emailFailureNotice = (
     ? { tone: "info", message: m.signin_cancelled_notice({}, { locale }) }
     : { tone: "error", message: nativeSignInFailureMessage(failure, locale) };
 
+/** What Google's way back says when it reached the app with an error. */
+const googleReturnNotice = (
+  googleReturn: Exclude<GoogleReturn["kind"], "signed-in">,
+  locale: AppLocale
+): ScreenNotice =>
+  googleReturn === "cancelled"
+    ? { tone: "info", message: m.signin_google_cancelled({}, { locale }) }
+    : { tone: "error", message: m.signin_error_google({}, { locale }) };
+
 /**
- * The native sign-in screen. "Continue with email" opens the web sign-in
- * page in an in-app browser tab; the session lands back through the
- * callback route, and the signed-in state redirects home. A cancelled
+ * The native sign-in screen. "Continue with email" and "Continue with
+ * Google" open the web sign-in page in an in-app browser tab; the session
+ * lands back through the callback route, and the signed-in state redirects
+ * home. Google shows only once the Workspace says it offers it. A cancelled
  * attempt or an unused passkey leaves a note above the actions.
  */
 export function SignInScreen({ passkeyOption }: SignInScreenProps) {
@@ -106,26 +136,60 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
     unexpected
   );
 
+  const google = useAuthTask(nativeAuthRuntime, runGoogleSignIn, unexpected);
+  const googleEnabled = useGoogleSignInEnabled();
+
   const [passkeyPending, setPasskeyPending] = useState(false);
   const [passkeyNotUsed, setPasskeyNotUsed] = useState(false);
-  // A passkey attempt replaces the email sign-in's earlier note, so it
-  // doesn't stay up during and after the attempt.
+  const [googleReturned, setGoogleReturned] =
+    useState<Exclude<GoogleReturn["kind"], "signed-in">>();
+  // Each attempt replaces the other methods' earlier notes, so none stays up
+  // during and after it.
+  const clearNotices = () => {
+    reset();
+    google.reset();
+    setPasskeyNotUsed(false);
+    setGoogleReturned(undefined);
+  };
   const handlePasskeyPendingChange = (pending: boolean) => {
-    if (pending) {
-      reset();
-      setPasskeyNotUsed(false);
-    }
+    if (pending) clearNotices();
     setPasskeyPending(pending);
   };
   const startEmail = () => {
-    setPasskeyNotUsed(false);
+    clearNotices();
     void start(locale);
   };
+  const startGoogle = (mode: "start" | "resume") => {
+    clearNotices();
+    void google.start(mode, locale);
+  };
+
+  const params = useLocalSearchParams<{
+    start?: string;
+    google?: string;
+    error?: string;
+  }>();
+
+  // Google's way back can reach the app as an App Link instead of the page
+  // (see `resumeGoogleSignIn`). Once the attempt that went to Google has
+  // settled, a success resumes it in the browser and an error says so here.
+  const arrived = Option.getOrUndefined(readGoogleReturnParams(params))?.kind;
+  const googleRunning = google.state.status === "running";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per arrival; startGoogle changes every render.
+  useEffect(() => {
+    if (arrived === undefined || googleRunning) return;
+    router.setParams({ google: undefined, error: undefined });
+    if (arrived === "signed-in") startGoogle("resume");
+    else {
+      clearNotices();
+      setGoogleReturned(arrived);
+    }
+  }, [arrived, googleRunning]);
 
   // "Start again" on a failed callback opens this screen to start a new
   // email sign-in once: the request is taken off the route before it runs,
   // and the guard holds it if the effect runs again first.
-  const retry = isSignInRetry(useLocalSearchParams<{ start?: string }>());
+  const retry = isSignInRetry(params);
   const retried = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per request; startEmail changes every render.
   useEffect(() => {
@@ -143,13 +207,22 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
 
   const restoring = session.status === "restoring";
   const running = state.status === "running";
-  const emailNotice =
-    state.status === "failed"
-      ? emailFailureNotice(state.failure, locale)
-      : undefined;
-  const notice: ScreenNotice | undefined = passkeyNotUsed
-    ? { tone: "info", message: m.passkey_sign_in_not_used({}, { locale }) }
-    : emailNotice;
+  const failure =
+    (state.status === "failed" ? state.failure : undefined) ??
+    (google.state.status === "failed" ? google.state.failure : undefined);
+  const screenNotice = (): ScreenNotice | undefined => {
+    if (passkeyNotUsed) {
+      return {
+        tone: "info",
+        message: m.passkey_sign_in_not_used({}, { locale }),
+      };
+    }
+    if (googleReturned !== undefined) {
+      return googleReturnNotice(googleReturned, locale);
+    }
+    return failure && browserFailureNotice(failure, locale);
+  };
+  const notice = screenNotice();
 
   return (
     <AuthPhotoSheet
@@ -179,24 +252,31 @@ export function SignInScreen({ passkeyOption }: SignInScreenProps) {
           onPress={startEmail}
           // A session re-read while the attempt runs keeps it busy, not
           // disabled.
-          disabled={(restoring && !running) || passkeyPending}
+          disabled={(restoring && !running) || passkeyPending || googleRunning}
         />
-        {passkeyOption !== undefined && (
-          <>
-            <View style={styles.divider}>
-              <View style={styles.rule} />
-              <Text variant="hint" style={styles.or}>
-                {m.signin_or({}, { locale })}
-              </Text>
-              <View style={styles.rule} />
-            </View>
-            {passkeyOption({
-              onSignedIn: recordPasskeySignIn,
-              disabled: restoring || running,
-              onPendingChange: handlePasskeyPendingChange,
-              onNotUsed: () => setPasskeyNotUsed(true),
-            })}
-          </>
+        {(passkeyOption !== undefined || googleEnabled) && (
+          <View style={styles.divider}>
+            <View style={styles.rule} />
+            <Text variant="hint" style={styles.or}>
+              {m.signin_or({}, { locale })}
+            </Text>
+            <View style={styles.rule} />
+          </View>
+        )}
+        {passkeyOption?.({
+          onSignedIn: recordPasskeySignIn,
+          disabled: restoring || running || googleRunning,
+          onPendingChange: handlePasskeyPendingChange,
+          onNotUsed: () => setPasskeyNotUsed(true),
+        })}
+        {googleEnabled && (
+          <GoogleSignInButton
+            onPress={() => startGoogle("start")}
+            busy={googleRunning}
+            disabled={
+              (restoring && !googleRunning) || running || passkeyPending
+            }
+          />
         )}
         <SignInResources />
       </View>

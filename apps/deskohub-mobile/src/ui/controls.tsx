@@ -11,6 +11,8 @@ import {
   useState,
 } from "react";
 import {
+  Image,
+  type ImageSourcePropType,
   Platform,
   Pressable,
   StyleSheet,
@@ -32,7 +34,7 @@ import {
   fieldInputStyle,
 } from "./field";
 import { FocusedFieldContext } from "./focused-field-scroll";
-import { Icon, type IconComponent } from "./icon";
+import { Icon, type IconComponent, iconHiddenProps } from "./icon";
 import { useLiveRegionAnnouncement } from "./live-announcement";
 import { LoadingIndicator } from "./loading-indicator";
 import { idleLiveRegionLayout } from "./notice-presentation";
@@ -138,6 +140,7 @@ export function Button({
   busy = false,
   variant = "primary",
   icon,
+  mark,
   iconPlacement = "start",
   size = "regular",
   width = "full",
@@ -155,6 +158,12 @@ export function Button({
   readonly variant?: ButtonVariant;
   /** A Lucide icon before the label. */
   readonly icon?: IconComponent;
+  /**
+   * A full-colour mark before the label, in the icon's slot, such as a
+   * sign-in provider's logo. It keeps its own colours, and turns the
+   * disabled grey with the label. Pass `icon` or `mark`, not both.
+   */
+  readonly mark?: ImageSourcePropType;
   /** `end` puts the icon after the label, as for a page opening outside the app. */
   readonly iconPlacement?: "start" | "end";
   readonly size?: "regular" | "small";
@@ -208,7 +217,8 @@ export function Button({
         // Without an icon, the die's slot and gap come out of the side
         // padding, so going busy changes neither the width nor the label's.
         busy &&
-          !icon && {
+          !icon &&
+          !mark && {
             paddingHorizontal: Math.max(
               0,
               buttonSidePadding({ size, textOnly, half }) - busySlotWidth / 2
@@ -216,12 +226,25 @@ export function Button({
           },
       ]}
     >
-      {(busy || (icon && iconPlacement === "start")) && (
+      {(busy || mark || (icon && iconPlacement === "start")) && (
         // The die takes the icon's 20 dp slot, so the button keeps its size.
         <View style={buttonStyles.iconSlot}>
-          {busy
-            ? busyIndicator
-            : icon && <Icon icon={icon} size={20} color={labelColor} />}
+          {busy && busyIndicator}
+          {!busy && mark && (
+            <View {...iconHiddenProps(Platform.OS)}>
+              <Image
+                source={mark}
+                resizeMode="contain"
+                style={[
+                  buttonStyles.mark,
+                  disabled && { tintColor: labelColor },
+                ]}
+              />
+            </View>
+          )}
+          {!busy && !mark && icon && (
+            <Icon icon={icon} size={20} color={labelColor} />
+          )}
         </View>
       )}
       <Text
@@ -324,6 +347,7 @@ const buttonStyles = StyleSheet.create({
     justifyContent: "center",
     width: 20,
   },
+  mark: { height: 20, width: 20 },
   primary: { backgroundColor: color.action },
   secondary: {
     backgroundColor: color.surface,

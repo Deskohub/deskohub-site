@@ -39,6 +39,8 @@
       ],
       "passThroughEnv": [
         "BETTER_AUTH_SECRETS",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
         "REVIEW_ACCOUNT_CREDENTIALS",
         "WORKSPACE_DEPLOYMENT_ID",
         "WORKSPACE_DEPLOYMENT_STAGE",
@@ -60,6 +62,8 @@
       "dependsOn": ["build:source-maps"],
       "passThroughEnv": [
         "BETTER_AUTH_SECRETS",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
         "REVIEW_ACCOUNT_CREDENTIALS",
         "WORKSPACE_DEPLOYMENT_ID",
         "WORKSPACE_DEPLOYMENT_STAGE",

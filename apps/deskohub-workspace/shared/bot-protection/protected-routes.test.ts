@@ -26,4 +26,20 @@ describe("botIdProtectedRoutes", () => {
     expect(bookingFormPaths.length).toBeGreaterThan(0);
     expect(protectedPaths).toEqual(expect.arrayContaining(bookingFormPaths));
   });
+
+  it("sends the challenge with every sign-in the auth guard screens", () => {
+    expect(botIdProtectedRoutes).toEqual(
+      expect.arrayContaining(
+        [
+          "/sign-in/magic-link",
+          "/sign-in/email-otp",
+          "/sign-in/email",
+          "/sign-in/social",
+        ].map((path) => ({
+          path: `/api/auth${path}`,
+          method: "POST",
+        }))
+      )
+    );
+  });
 });

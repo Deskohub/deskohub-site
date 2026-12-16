@@ -16,7 +16,9 @@ export type WebSignInOperation =
   | "verify-link"
   | "confirm-account"
   | "mint-handoff"
-  | "sign-in-status";
+  | "sign-in-status"
+  /** Asking Better Auth for Google's authorization URL, or Google's return. */
+  | "google";
 
 export type WebSignInFailureReason =
   /** BotID judged the request automated. */
@@ -41,6 +43,10 @@ export type WebSignInFailureReason =
   | "reauthentication-unconfirmed"
   /** This browser can't keep the account a reauthentication must confirm. */
   | "reauthentication-unavailable"
+  /** The customer declined at Google. */
+  | "google-cancelled"
+  /** Google sign-in didn't finish: refused, misanswered or unconfigured. */
+  | "google-failed"
   /** The app's sign-in request expired; start again from the app. */
   | "native-request-expired"
   | "unavailable"
@@ -121,5 +127,7 @@ const webSignInFailureReason = (
       return status === 429 ? "rate-limited" : "failed";
     case "sign-in-status":
       return status === 429 ? "rate-limited" : "failed";
+    case "google":
+      return status === 429 ? "rate-limited" : "google-failed";
   }
 };

@@ -59,6 +59,10 @@ export const webSignInFailureMessage = (
     Match.when("reauthentication-unavailable", () =>
       m.signin_error_reauth_storage({}, { locale })
     ),
+    Match.when("google-cancelled", () =>
+      m.signin_google_cancelled({}, { locale })
+    ),
+    Match.when("google-failed", () => m.signin_error_google({}, { locale })),
     Match.when("native-request-expired", () =>
       m.signin_error_expired({}, { locale })
     ),

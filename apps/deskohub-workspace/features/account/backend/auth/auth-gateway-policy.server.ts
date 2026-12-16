@@ -19,12 +19,11 @@ import { isWorkspaceBotIdEnforcedAtRuntime } from "@/shared/backend/bot-protecti
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
 import { CurrentAgentTraffic } from "@/shared/backend/workspace-request-context";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
+import { botScreenedSignInPaths } from "@/shared/bot-protection/protected-routes";
 
-const screenedPaths = new Set([
-  "/api/auth/sign-in/magic-link",
-  "/api/auth/sign-in/email-otp",
-  "/api/auth/sign-in/email",
-]);
+const screenedPaths = new Set(
+  botScreenedSignInPaths.map((path) => `/api/auth${path}`)
+);
 const passkeyRegistrationPaths = new Set([
   "/api/auth/passkey/generate-register-options",
   "/api/auth/passkey/verify-registration",

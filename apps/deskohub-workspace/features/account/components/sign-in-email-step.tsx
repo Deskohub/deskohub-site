@@ -8,8 +8,9 @@ import { type UseFormReturn, useForm } from "react-hook-form";
 import isEmail from "validator/lib/isEmail.js";
 import type { SignInEmailFailure } from "@/features/account/auth-return";
 import { AuthCard } from "@/features/account/components/auth-card";
-import { PasskeySignInOption } from "@/features/account/components/passkeys/passkey-sign-in-option";
+import { SignInAlternativeMethods } from "@/features/account/components/sign-in-alternative-methods";
 import { signInEmailFailureMessage } from "@/features/account/components/sign-in-email-failure-message";
+import type { GoogleSignInFailure } from "@/features/account/google-sign-in";
 import type { SignInNotice, SignInPurpose } from "@/features/account/routes";
 import { type Locale, m } from "@/features/i18n";
 import { Button } from "@/shared/components/ui/button";
@@ -73,7 +74,13 @@ type SignInEmailStepProps = {
   /** Receives the email field, which takes focus after a view change. */
   readonly emailRef: (element: HTMLElement | null) => void;
   readonly ready: boolean;
+  readonly emailSubmitCount: number;
   readonly failure: SignInEmailFailure | null;
+  readonly googleEnabled: boolean;
+  readonly googleCallbackFailure: GoogleSignInFailure | null;
+  readonly onClearGoogleCallbackFailure: () => void;
+  readonly onAlternativePendingChange: (pending: boolean) => void;
+  readonly alternativePending: boolean;
   readonly passkeysEnabled: boolean;
   readonly privateEmail?: boolean;
   readonly purpose: SignInPurpose | undefined;
@@ -86,15 +93,21 @@ type SignInEmailStepProps = {
 
 /**
  * The email step of sign-in: the form that sends the sign-in email, its
- * failure, and the passkey option while passkeys are on.
+ * failure, and the passkey and Google options while available.
  */
 export function SignInEmailStep({
   locale,
   form,
   onSubmit,
   emailRef,
+  emailSubmitCount,
   ready,
   failure,
+  googleEnabled,
+  googleCallbackFailure,
+  onClearGoogleCallbackFailure,
+  onAlternativePendingChange,
+  alternativePending,
   passkeysEnabled,
   privateEmail = false,
   purpose,
@@ -186,7 +199,7 @@ export function SignInEmailStep({
                   <SignInSubmitButton
                     locale={locale}
                     pending={form.formState.isSubmitting}
-                    ready={ready}
+                    ready={ready && !alternativePending}
                   />
                 </div>
                 <DangerFormMessage />
@@ -201,13 +214,19 @@ export function SignInEmailStep({
       >
         {failure && signInEmailFailureMessage(failure, locale)}
       </div>
-      {passkeysEnabled && (
-        <PasskeySignInOption
-          locale={locale}
-          ready={ready}
-          returnTo={returnTo}
-        />
-      )}
+      <SignInAlternativeMethods
+        emailSubmitCount={emailSubmitCount}
+        emailSubmitting={form.formState.isSubmitting}
+        googleCallbackFailure={googleCallbackFailure}
+        googleEnabled={googleEnabled}
+        locale={locale}
+        onClearGoogleCallbackFailure={onClearGoogleCallbackFailure}
+        onPendingChange={onAlternativePendingChange}
+        passkeysEnabled={passkeysEnabled}
+        purpose={purpose}
+        ready={ready}
+        returnTo={returnTo}
+      />
     </AuthCard>
   );
 }

@@ -7,6 +7,7 @@ import {
   resolvePasskeyRelyingParty,
 } from "@deskohub/workspace-backend/features/account/auth/auth-hosts";
 import { parseBetterAuthSecrets } from "@deskohub/workspace-backend/features/account/auth/auth-secrets";
+import { resolveGoogleSignInConfiguration } from "@deskohub/workspace-backend/features/account/auth/google-sign-in-configuration";
 import { Layer } from "effect";
 import { after } from "next/server";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -76,6 +77,13 @@ if (mcpResource.kind === "invalid") {
 /** The canonical URL of this deployment's customer MCP server. */
 export const customerMcpResource = mcpResource.resource;
 
+const googleSignIn = resolveGoogleSignInConfiguration(env);
+if (googleSignIn.kind === "invalid") {
+  throw new Error(
+    `Workspace account bootstrap failed: ${googleSignIn.message}`
+  );
+}
+
 /**
  * The fail-closed server-only Better Auth singleton. Loading this module
  * without valid authentication configuration throws, so a deployment cannot
@@ -91,6 +99,8 @@ export const auth = makeWorkspaceAuth({
   httpsOnly: env.VERCEL_ENV !== "development",
   clientAddressHeaders: trustedClientAddressHeaders(env),
   reviewAccountCredentials: env.REVIEW_ACCOUNT_CREDENTIALS ?? [],
+  googleSignIn:
+    googleSignIn.kind === "enabled" ? googleSignIn.credentials : undefined,
   sendMagicLink: makeWorkspaceSendMagicLink(after),
   // Each hook run builds these once, against the run's request. A release
   // gate builds its flag provider only when the run reads it and decides its

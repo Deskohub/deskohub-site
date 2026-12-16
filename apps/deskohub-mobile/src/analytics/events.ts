@@ -4,7 +4,13 @@ import { type AnalyticsController, analytics } from "./analytics";
  * How a customer signs in: the site's link, code and passkey, plus the app's
  * `continue`, a re-sign-in that continues the web page's existing session.
  */
-export const signInMethods = ["link", "code", "passkey", "continue"] as const;
+export const signInMethods = [
+  "link",
+  "code",
+  "passkey",
+  "google",
+  "continue",
+] as const;
 
 export type SignInMethod = (typeof signInMethods)[number];
 

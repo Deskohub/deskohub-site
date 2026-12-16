@@ -6,6 +6,7 @@ import {
   nativeHandoffRequestTtlMs,
   nativeSignInUrl,
   readNativeHandoffRequest,
+  readNativeSignInStart,
   restoreNativeHandoffRequest,
   serializeNativeHandoffRequest,
   withoutCallbackCredentials,
@@ -70,6 +71,25 @@ describe("native sign-in URL", () => {
       expect(searchOf(url).getAll("locale")).toEqual([locale]);
       expect(readNativeHandoffRequest(searchOf(url), origin)).toEqual(
         Option.some({ ...request, locale })
+      );
+    }
+  });
+});
+
+describe("native sign-in URL's start", () => {
+  test("asks the page to start Google, which the page reads back", () => {
+    const search = searchOf(nativeSignInUrl(origin, request, "google"));
+    expect(readNativeSignInStart(search)).toEqual(Option.some("google"));
+    // The start is no part of the request the page keeps.
+    expect(readNativeHandoffRequest(search, origin)).toEqual(
+      Option.some(request)
+    );
+  });
+
+  test("starts nothing without a single known method", () => {
+    for (const query of ["", "start=email", "start=google&start=google"]) {
+      expect(readNativeSignInStart(new URLSearchParams(query))).toEqual(
+        Option.none()
       );
     }
   });
@@ -354,13 +374,17 @@ describe("stored native handoff request", () => {
 
 describe("URL stripping", () => {
   test("drops the native request params and keeps the rest", () => {
-    const url = `${nativeSignInUrl(origin, {
-      ...request,
-      reauthenticate: true,
-      loginHint: testEmailAddress("customer"),
-      purpose: "delete-account",
-      analytics: granted,
-    })}&lang=cs#top`;
+    const url = `${nativeSignInUrl(
+      origin,
+      {
+        ...request,
+        reauthenticate: true,
+        loginHint: testEmailAddress("customer"),
+        purpose: "delete-account",
+        analytics: granted,
+      },
+      "google"
+    )}&lang=cs#top`;
     expect(withoutNativeRequestParams(url)).toBe("/app/sign-in?lang=cs#top");
   });
 

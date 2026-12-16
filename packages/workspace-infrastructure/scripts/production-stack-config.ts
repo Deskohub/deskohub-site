@@ -83,6 +83,13 @@ export const optionalSecrets = [
     consumers: backendWorkloads,
   },
   {
+    environmentVariable: "GOOGLE_CLIENT_SECRET",
+    secretId: "workspace-google-client-secret",
+    versionVariable: "GCP_PRODUCTION_GOOGLE_CLIENT_SECRET_VERSION",
+    // Only the API serves Better Auth, which signs customers in with Google.
+    consumers: ["api"],
+  },
+  {
     environmentVariable: "IGLOOHOME_CLIENT_SECRET",
     secretId: "workspace-igloohome-client-secret",
     versionVariable: "GCP_PRODUCTION_IGLOOHOME_CLIENT_SECRET_VERSION",
@@ -191,6 +198,7 @@ export const backendPlainVariables = [
   "GOOGLE_CALENDAR_SALES_ID",
   "GOOGLE_CALENDAR_SERVICE_ACCOUNT_EMAIL",
   "GOOGLE_CALENDAR_WORKSPACE_LIMITATIONS_ID",
+  "GOOGLE_CLIENT_ID",
   "IGLOOHOME_ALGOPIN_TARGET_DEVICE_ID",
   "IGLOOHOME_API_TIMEOUT",
   "IGLOOHOME_API_URL",
