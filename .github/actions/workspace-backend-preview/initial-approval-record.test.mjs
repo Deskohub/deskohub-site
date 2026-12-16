@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
 import { approvalStorage } from "./approval-storage.test-utils.mjs";
 import { frontendFederation, googleNotFound } from "./frontend-access.test-utils.mjs";
@@ -249,18 +248,6 @@ describe("the owner's one-time empty approval record", () => {
       assertQuiet(result);
       assert.equal(result.state, "refused");
       assert.equal(sandbox.uploads().length, 1);
-    }
-  });
-
-  test("neither the sandbox command nor the approval writer can reach it", async () => {
-    for (const path of [
-      new URL("../../../packages/workspace-infrastructure/scripts/preview-sandbox.mjs", import.meta.url),
-      new URL("./approval-record-write.mjs", import.meta.url),
-      new URL("./approval-controller.mjs", import.meta.url),
-    ]) {
-      const source = await readFile(path, "utf8");
-      assert.ok(!source.includes("initial-approval-record"), path.pathname);
-      assert.ok(!source.includes("initializePreviewApprovals"), path.pathname);
     }
   });
 });

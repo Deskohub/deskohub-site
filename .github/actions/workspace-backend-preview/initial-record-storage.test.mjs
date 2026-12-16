@@ -22,8 +22,8 @@ const recordBytes = encode(emptyRecord);
 const idle = {
   schema: "workspace-preview-build/v1",
   repository_id: String(repositoryId),
+  environment_id: previewEnvironmentId({ repositoryId, prNumber: 42 }),
   pr_number: "42",
-  environment_id: previewEnvironmentId({repositoryId, prNumber: 42}),
   workflow_id: "321",
   owner: null,
 };
@@ -195,6 +195,10 @@ describe("createInitialRecord", () => {
     const cases = [
       { bytes: encode({ ...emptyRecord, approvals: [{}] }) },
       { bytes: encode({ ...emptyRecord, extra: true }) },
+      { key: buildKey, bytes: new TextEncoder().encode(JSON.stringify(idle, null, 1)) },
+      { key: buildKey, bytes: encode({ owner: null, ...idle }) },
+      { key: buildKey, bytes: new Uint8Array([0xef, 0xbb, 0xbf, ...encode(idle)]) },
+      { bytes: new Uint8Array([0xef, 0xbb, 0xbf, ...recordBytes]) },
       { bytes: encode(idle) },
       { key: buildKey, bytes: recordBytes },
       { key: buildKey, bytes: encode({ ...idle, pr_number: "43" }) },

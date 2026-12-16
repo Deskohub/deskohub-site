@@ -1,11 +1,12 @@
 // Only the first-write path may use a zero precondition. A missing live
 // object is insufficient: noncurrent and soft-deleted versions count too.
+import { Buffer } from "node:buffer";
 import {
   previewEnvironmentId,
   previewEnvironmentState,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
-import { buildRecordKey, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
+import { buildRecordFor, buildRecordKey, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
 import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { repositoryId } from "./target.mjs";
 
@@ -143,17 +144,16 @@ const snapshotBytes = (bytes, { limit, scope }) => {
   try {
     const record = parseJson(copy, "malformed");
     if (!isObject(record)) return undefined;
-    const canonical = scope ? JSON.stringify(record) : approvalRecordBytes([]);
-    if (new TextDecoder().decode(copy) !== canonical) return undefined;
     if (scope && (typeof record.workflow_id !== "string" || !decimalPattern.test(record.workflow_id) ||
         readClaim(record, scope, record.workflow_id) !== null)) return undefined;
-    return copy;
+    const canonical = scope ? JSON.stringify(buildRecordFor(record, false)) : approvalRecordBytes([]);
+    return Buffer.from(canonical).equals(copy) ? copy : undefined;
   } catch {
     return undefined;
   }
 };
 
-const authorized = async (authorize) => {
+export const authorizeRecordWrite = async (authorize) => {
   try {
     return (await authorize()) === true;
   } catch {
@@ -185,7 +185,7 @@ const create = async (input) => {
     return refuse(error?.reason === "history-present" ? "history-present" : "unverified");
   }
 
-  if (!(await authorized(authorize))) return refuse("unauthorized");
+  if (!(await authorizeRecordWrite(authorize))) return refuse("unauthorized");
 
   let generation;
   try {

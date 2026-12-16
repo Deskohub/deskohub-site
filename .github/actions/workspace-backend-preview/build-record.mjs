@@ -41,6 +41,23 @@ const requestTimeoutMs = 15_000;
 /** A GCS generation, a GitHub run ID or a run attempt. */
 export const decimalPattern = /^[1-9][0-9]{0,19}$/;
 
+/** The record a claim's binding names, owned by it or idle. */
+export const buildRecordFor = (claim, owned) => ({
+  schema: buildRecordSchema,
+  repository_id: claim.repository_id,
+  environment_id: claim.environment_id,
+  pr_number: claim.pr_number,
+  workflow_id: claim.workflow_id,
+  owner: owned
+    ? {
+        run_id: claim.run_id,
+        run_attempt: claim.run_attempt,
+        workflow_sha: claim.workflow_sha,
+        head_sha: claim.head_sha,
+      }
+    : null,
+});
+
 const recordKeys = ["schema", "repository_id", "environment_id", "pr_number", "workflow_id", "owner"];
 const ownerKeys = ["run_id", "run_attempt", "workflow_sha", "head_sha"];
 
