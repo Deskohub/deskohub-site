@@ -1,0 +1,412 @@
+import { expect, test } from "bun:test";
+import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-api-routes";
+import { previewFrontendRoute } from "@deskohub/workspace-cloud-run/preview-frontend-route";
+import { previewProbePath } from "@deskohub/workspace-cloud-run/preview-generation";
+import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { HttpRouter } from "effect/http";
+import * as Redacted from "effect/Redacted";
+
+import { previewAction } from "./preview-environment.test-utils";
+
+const { inspectRequestedPreview } = await previewAction("preview-readiness");
+const {
+  concurrentPreviews,
+  setup,
+  firstRollout,
+  rollout,
+  sha,
+  host,
+  writerFingerprint,
+} = await previewAction("provider-inventory.test-utils");
+
+const sameHead = () =>
+  concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+
+// The caller, frontend and API start with separate inputs. Only the two
+// synthetic HTTP requests connect them. The service env is the actual
+// revision the protected inventory reads, not a proof assembled for the test.
+interface Revision {
+  name: string;
+  service: string;
+  containers: [{ env: { name: string; value?: string }[] }];
+}
+
+const serveFrontend = (pr: number, commitSha: string, revision: Revision) => {
+  const expected = {
+    prNumber: pr,
+    headRef: `feat/pr-${pr}`,
+    commitSha,
+    deploymentId: `dpl_${pr}x${commitSha.slice(0, 6)}`,
+    neonBranchId: `br-pr-${pr}`,
+    databaseEndpoint: writerFingerprint(pr),
+  };
+  const identity = previewProofIdentity(expected);
+  if (!identity) throw new Error("Missing synthetic target");
+  const { desired, generation } = identity;
+  const database = {
+    secretId: `${desired.environment_id}-database`,
+    version: "4",
+    endpoint: expected.databaseEndpoint,
+    neonProjectId: "integration-project",
+    neonBranchId: expected.neonBranchId,
+  };
+  const databaseUrl = Redacted.make(
+    `postgresql://ep-pr-${pr}.eu-central-1.aws.neon.tech/neondb`
+  );
+  const api = HttpRouter.toWebHandler(
+    previewProbeRoute({
+      expected,
+      databaseUrl,
+      env: {
+        ...Object.fromEntries(
+          revision.containers[0].env.map(({ name, value }) => [name, value])
+        ),
+        K_SERVICE: revision.service,
+        K_REVISION: revision.name.split("/").at(-1),
+      },
+    }),
+    { disableLogger: true }
+  );
+  const deploymentOrigin = `https://${host(pr, commitSha)}`;
+  const frontend = previewFrontendRoute(
+    {
+      expected,
+      deploymentOrigin,
+      databaseUrl,
+      env: {
+        VERCEL_ENV: "preview",
+        VERCEL_GIT_PROVIDER: "github",
+        VERCEL_GIT_REPO_ID: "1015951989",
+        VERCEL_URL: host(pr, commitSha),
+        VERCEL_DEPLOYMENT_ID: expected.deploymentId,
+        VERCEL_GIT_COMMIT_REF: expected.headRef,
+        VERCEL_GIT_COMMIT_SHA: commitSha,
+      },
+    },
+    ({ url, init, invoker, audience }) => {
+      const service = desired.resources.service_origins.api;
+      const tagged = service.replace(
+        "https://",
+        `https://${desired.version.revision_tag}---`
+      );
+      if (
+        url !== tagged + previewProbePath ||
+        audience !== service ||
+        invoker !== desired.resources.service_accounts["frontend-invoker"]
+      ) {
+        return Promise.resolve(new Response(null, { status: 403 }));
+      }
+      return api.handler(new Request(url, init));
+    }
+  );
+  const calls: string[] = [];
+  const sendFrontend = (url: string, init: RequestInit) => {
+    calls.push(url);
+    return frontend(new Request(url, init));
+  };
+  const observed = (flows: string) => ({
+    state: "observed",
+    pr_number: pr,
+    head_sha: commitSha,
+    generation,
+    flows,
+    run_e2e: flows !== "none",
+  });
+  return {
+    observed,
+    database,
+    sendFrontend,
+    calls,
+    dispose: api.dispose,
+    url: deploymentOrigin + previewProbePath,
+  };
+};
+
+test("two same-head requests traverse both handlers, then only the pushed PR needs a rollout", async () => {
+  const {
+    suite,
+    runs: [own, sibling],
+    serve,
+  } = sameHead();
+  const pr = suite.world.prs.get(1);
+  pr.body = "## E2E flows\n- none\n";
+  pr.labels = [{ name: "workspace-preview" }];
+  const a = serveFrontend(1, sha("a"), own.deployed.api.revision);
+  const b = serveFrontend(2, sha("a"), sibling.deployed.api.revision);
+  const first = () => inspectRequestedPreview({ ...own.options, ...a });
+  const second = () => inspectRequestedPreview({ ...sibling.options, ...b });
+  try {
+    expect(await Promise.all([first(), second()])).toEqual([
+      a.observed("none"),
+      b.observed("admin"),
+    ]);
+    expect(a.calls).toEqual([a.url]);
+    expect(b.calls).toEqual([b.url]);
+    expect(a.observed("none").generation).not.toBe(
+      b.observed("admin").generation
+    );
+
+    // Reuse the same deployment for a different selection on the same head.
+    pr.body = "## E2E flows\n- all\n";
+    expect(await first()).toEqual(a.observed("all"));
+    const next = sha("b");
+    suite.approvals.shift();
+    const candidate = suite.add(1, next, null);
+    const digest = suite.publish(candidate);
+    const current = {
+      ...own.options,
+      env: { ...own.options.env, HEAD_SHA: next },
+    };
+    expect(await first()).toEqual({ state: "refused", reason: "head-moved" });
+    expect(
+      await Promise.all([
+        inspectRequestedPreview({ ...current, ...a }),
+        second(),
+      ])
+    ).toEqual([
+      { state: "provision-required", action: "update" },
+      b.observed("admin"),
+    ]);
+    expect(a.calls).toHaveLength(2);
+    // Simulate rollout completion without changing the sibling's inventory.
+    const { deployed } = serve(candidate.requested.environment, {
+      digest,
+      deployment: suite.approvals.at(-1).vercel_deployment_id,
+    });
+    const updated = serveFrontend(1, next, deployed.api.revision);
+    try {
+      expect(updated.observed("admin").generation).not.toBe(
+        a.observed("all").generation
+      );
+      expect(
+        await Promise.all([
+          inspectRequestedPreview({ ...current, ...updated }),
+          second(),
+        ])
+      ).toEqual([updated.observed("admin"), b.observed("admin")]);
+      expect(updated.calls).toEqual([updated.url]);
+      expect(b.calls).toEqual([b.url, b.url, b.url]);
+      expect(suite.writes).toEqual([]);
+    } finally {
+      await updated.dispose();
+    }
+  } finally {
+    await Promise.all([a.dispose(), b.dispose()]);
+  }
+});
+
+test("no demand skips before provider reads and stale, invalid or untrusted requests fail closed", async () => {
+  const suite = setup();
+  const { options } = firstRollout(suite, 1);
+  const pr = suite.world.prs.get(1);
+  let providerCalls = 0;
+  const unexpected = () => {
+    providerCalls++;
+    throw new Error("Unexpected provider call");
+  };
+  const inspect = (env = options.env) =>
+    inspectRequestedPreview({
+      ...options,
+      env,
+      request: unexpected,
+      connectCoordinator: unexpected,
+      sendFrontend: unexpected,
+    });
+  pr.body = "## E2E flows\n- none\n";
+  expect(await inspect()).toEqual({ state: "skipped", reason: "no-demand" });
+  expect(await inspect({ ...options.env, HEAD_SHA: sha("b") })).toEqual({
+    state: "refused",
+    reason: "head-moved",
+  });
+  pr.labels = null;
+  expect(await inspect()).toEqual({
+    state: "refused",
+    reason: "labels-unreadable",
+  });
+  pr.labels = [{ name: "workspace-preview" }];
+  for (const body of [
+    "",
+    "## E2E flows\n- none\n- admin\n",
+    "## E2E flows\n- made-up\n",
+  ]) {
+    pr.body = body;
+    expect(await inspect()).toEqual({
+      state: "refused",
+      reason: "invalid-flows",
+    });
+  }
+  pr.body = "## E2E flows\n- admin\n";
+  for (const change of [
+    { WORKSPACE_PREVIEW_MODE: undefined },
+    { GITHUB_REF_PROTECTED: "false" },
+    { GITHUB_REPOSITORY: "someone/else" },
+    { HEAD_SHA: sha("b") },
+    { GITHUB_WORKFLOW_REF: "different.yml" },
+  ]) {
+    expect((await inspect({ ...options.env, ...change })).state).toBe(
+      "refused"
+    );
+  }
+  pr.state = "closed";
+  expect(await inspect()).toEqual({ state: "refused", reason: "pr-closed" });
+  expect(providerCalls).toBe(0);
+});
+
+test("creation requires an empty stage, and no observation can claim a missing image", async () => {
+  const suite = setup();
+  const { options, calls } = firstRollout(suite, 1);
+  const missing = rollout(suite, suite.add(2, sha("b"), null));
+  expect(
+    await Promise.all([
+      inspectRequestedPreview(options),
+      inspectRequestedPreview(missing.options),
+    ])
+  ).toEqual([
+    { state: "provision-required", action: "create" },
+    { state: "refused", reason: "image-required" },
+  ]);
+  expect(calls.filter((call: string) => call === "stage")).toHaveLength(2);
+  expect(suite.writes).toEqual([]);
+  const occupied = firstRollout(setup(), 1, {}, () => ({
+    nextPageToken: "unconfirmed",
+  }));
+  expect(await inspectRequestedPreview(occupied.options)).toEqual({
+    state: "refused",
+    reason: "stage-not-verified-empty",
+  });
+});
+
+test("a reused rollout must prove its own database and frontend on every attempt", async () => {
+  const {
+    suite,
+    runs: [own, sibling],
+  } = sameHead();
+  const a = serveFrontend(1, sha("a"), own.deployed.api.revision);
+  const b = serveFrontend(2, sha("a"), sibling.deployed.api.revision);
+  const refused = { state: "refused", reason: "probe-unverified" };
+  try {
+    expect(await inspectRequestedPreview(own.options)).toEqual({
+      state: "refused",
+      reason: "probe-unconfigured",
+    });
+    for (const database of [b.database, { ...a.database, version: "5" }]) {
+      expect(
+        await inspectRequestedPreview({ ...own.options, ...a, database })
+      ).toEqual(refused);
+    }
+    expect(a.calls).toEqual([]);
+    // Feed the controller a valid answer actually produced by the sibling.
+    expect(
+      await inspectRequestedPreview({
+        ...own.options,
+        database: a.database,
+        sendFrontend: (_: string, init: RequestInit) =>
+          b.sendFrontend(b.url, init),
+      })
+    ).toEqual(refused);
+    expect(b.calls).toEqual([b.url]);
+    expect(
+      await inspectRequestedPreview({
+        ...own.options,
+        ...a,
+        sendFrontend: () => {
+          throw new Error("private provider details");
+        },
+      })
+    ).toEqual(refused);
+    expect(
+      await inspectRequestedPreview({
+        ...own.options,
+        ...a,
+        requested: sibling.options.requested,
+        readLease: () => undefined,
+        readApprovals: () => [],
+        deploymentOrigin: b.url,
+      })
+    ).toEqual(a.observed("admin"));
+    expect(a.calls).toEqual([a.url]);
+    expect(suite.writes).toEqual([]);
+  } finally {
+    await Promise.all([a.dispose(), b.dispose()]);
+  }
+});
+
+for (const change of [
+  "approval withdrawn",
+  "lease lost",
+  "rerun",
+  "build changed",
+  "service row rewritten",
+  "database grant replaced",
+  "version changed",
+  "demand withdrawn",
+  "head moved",
+  "flow selection changed",
+]) {
+  test(`a successful probe cannot hide a change during the exchange: ${change}`, async () => {
+    const {
+      suite,
+      queues,
+      runs: [own],
+    } = sameHead();
+    const a = serveFrontend(1, sha("a"), own.deployed.api.revision);
+    const pr = suite.world.prs.get(1);
+    let status = 0;
+    const sendFrontend = async (url: string, init: RequestInit) => {
+      const reply = await a.sendFrontend(url, init);
+      status = reply.status;
+      switch (change) {
+        case "approval withdrawn":
+          suite.approvals.shift();
+          break;
+        case "lease lost":
+          own.lease.acquired = false;
+          break;
+        case "rerun":
+          own.candidate.run.run_attempt++;
+          break;
+        case "build changed":
+          own.candidate.entry.generation = "222";
+          break;
+        case "service row rewritten":
+          queues.putObject(own.serviceRows.api.key, own.serviceRows.api.row);
+          break;
+        case "database grant replaced":
+          own.accessPolicy.etag = "replacement";
+          break;
+        case "version changed":
+          own.metadata.etag = '"replacement"';
+          break;
+        case "demand withdrawn":
+          pr.body = "## E2E flows\n- none\n";
+          break;
+        case "head moved":
+          pr.head.sha = sha("f");
+          break;
+        case "flow selection changed":
+          pr.body = "## E2E flows\n- account\n";
+          break;
+      }
+      return reply;
+    };
+    try {
+      const result = await inspectRequestedPreview({
+        ...own.options,
+        database: a.database,
+        sendFrontend,
+      });
+      expect(status).toBe(200);
+      expect(result.state).toBe("refused");
+      expect(Object.keys(result).sort()).toEqual(["reason", "state"]);
+      if (change === "flow selection changed") {
+        expect(result.reason).toBe("request-stale");
+        expect(await inspectRequestedPreview({ ...own.options, ...a })).toEqual(
+          a.observed("account")
+        );
+      }
+      expect(suite.writes).toEqual([]);
+    } finally {
+      await a.dispose();
+    }
+  });
+}

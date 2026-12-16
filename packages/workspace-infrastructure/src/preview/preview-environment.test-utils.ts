@@ -50,3 +50,11 @@ export const resolve = <A>(props: A, outputs = outputsFor(1878)) =>
   Effect.runPromise(
     resolveOutput(props, outputs).pipe(Effect.provide(Alchemy.inMemoryState()))
   );
+
+export const previewAction = (file: string) =>
+  import(
+    new URL(
+      `../../../../.github/actions/workspace-backend-preview/${file}.mjs`,
+      import.meta.url
+    ).href
+  );

@@ -6,20 +6,21 @@ import {
   verifyPreviewEnvironmentProof,
 } from "./preview-environment-proof";
 import {
-  backendRevisionHeader,
-  cloudRunRevisionHeader,
   previewGenerationHeader,
   previewProbePath,
   previewRpcPath,
 } from "./preview-generation";
+import {
+  previewCacheHeaders,
+  previewProofBody,
+  previewProofHeaders,
+} from "./preview-probe-response";
 
 export type PreviewApiRouteInput = Omit<PreviewEnvironmentProofInput, "role">;
 
-const privateNoStore = { "cache-control": "private, no-store" } as const;
-
 const unavailable = HttpServerResponse.empty({
   status: 503,
-  headers: privateNoStore,
+  headers: previewCacheHeaders,
 });
 
 /** The API's verified proof, copied so later input changes cannot reach it. */
@@ -30,29 +31,16 @@ const verifiedApiProof = (input: PreviewApiRouteInput) => {
     databaseUrl: input.databaseUrl,
     role: "api",
   });
-  if (!verified) return undefined;
-  return Object.freeze({
-    commitSha: verified.commitSha,
-    generation: verified.generation,
-    cloudRunRevision: verified.cloudRunRevision,
-    workerTag: verified.workerTag,
-  });
+  return verified && previewProofBody(verified);
 };
 
 type ApiProof = NonNullable<ReturnType<typeof verifiedApiProof>>;
-
-const identityHeaders = (proof: ApiProof) => ({
-  ...privateNoStore,
-  [backendRevisionHeader]: proof.commitSha,
-  [cloudRunRevisionHeader]: proof.cloudRunRevision,
-  [previewGenerationHeader]: proof.generation,
-});
 
 const unavailableProbe = HttpRouter.add("GET", previewProbePath, unavailable);
 
 const probe = (proof: ApiProof) => {
   const answer = HttpServerResponse.jsonUnsafe(proof, {
-    headers: identityHeaders(proof),
+    headers: previewProofHeaders(proof),
   });
   return HttpRouter.add("GET", previewProbePath, (request) =>
     Effect.succeed(
@@ -102,7 +90,7 @@ export const previewApiRoutes = <E, R>(
         );
       }
       const stampIdentity = HttpServerResponse.setHeaders(
-        identityHeaders(proof)
+        previewProofHeaders(proof)
       );
       const requireGeneration = HttpRouter.middleware((dispatch) =>
         Effect.flatMap(

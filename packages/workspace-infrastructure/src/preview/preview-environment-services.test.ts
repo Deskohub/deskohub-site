@@ -20,19 +20,17 @@ import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
 import * as Redacted from "effect/Redacted";
 import {
+  previewAction as action,
+  outputsFor,
+  resolve,
+  scope,
+} from "./preview-environment.test-utils";
+import {
   type PreviewServiceBindings,
   previewProbeBinding,
 } from "./preview-environment-target";
-
 import { checkPreviewRpcIsolation } from "./preview-rpc.test-utils";
 
-const action = (file: string) =>
-  import(
-    new URL(
-      `../../../../.github/actions/workspace-backend-preview/${file}.mjs`,
-      import.meta.url
-    ).href
-  );
 const { planPreviewRollout, observePreviewRollout } =
   await action("rollout-plan");
 const {
@@ -54,7 +52,7 @@ const { desiredFor, sandbox, digest, accessToken, putServiceRow } =
   await action("cloud-run.test-utils");
 
 import { evaluate } from "../stack-evaluation.test-utils";
-import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
+
 import type { PreviewQueueMode } from "./preview-environment-queues";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 

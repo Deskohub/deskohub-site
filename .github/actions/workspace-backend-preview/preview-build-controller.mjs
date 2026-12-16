@@ -30,6 +30,7 @@ export function createPreviewBuildController({
   // Only a plan issued by this controller can be compared. Keep the original
   // private so changing the caller's copy cannot change the comparison.
   const snapshots = new WeakMap();
+  const probes = new WeakMap();
   const observeRollout = () => planPreviewBuildRollout(context, neonProjectId)
     .catch(() => refuse("rollout-unverified"));
   const compareRollout = async (expected) => {
@@ -39,10 +40,10 @@ export function createPreviewBuildController({
   };
   // All uses consume the same one-shot comparison. Keep the approved branch
   // and deployment origin private until a fresh reuse check agrees.
-  const recheck = async (plan) => {
-    const expected = snapshots.get(plan);
+  const recheck = async (key, store = snapshots) => {
+    const expected = store.get(key);
     if (!expected) return refuse("rollout-unverified");
-    snapshots.delete(plan);
+    store.delete(key);
     return compareRollout(expected);
   };
   return {
@@ -89,7 +90,15 @@ export function createPreviewBuildController({
       if (current.state !== "planned") return current;
       if (current.rollout.action !== "reuse") return refuse("rollout-required");
       const { rollout, approval, deploymentOrigin, servingDatabase } = current;
-      return { state: "prepared", rollout, approval, deploymentOrigin, servingDatabase };
+      const prepared = structuredClone({ state: "prepared", rollout, approval, deploymentOrigin, servingDatabase });
+      probes.set(prepared, current);
+      return prepared;
+    },
+    // A provider or the lease can change while the frontend contacts the API.
+    // This checks the private rollout again, never the truth of a probe reply.
+    async recheckProbe(prepared) {
+      const current = await recheck(prepared, probes);
+      return current.state === "planned" ? { state: "unchanged" } : current;
     },
     claim: () => claimPreviewBuild(context),
     async beforeBuild(receipt) {
