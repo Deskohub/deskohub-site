@@ -10,6 +10,8 @@ export {
   previewRuntimeGeneration,
 } from "./preview-identity.mjs";
 
+export const previewProbePath = "/api/internal/backend-preview";
+
 /** The manual preview and its callers share the sandbox service identities. */
 export const previewProject = "deskohub-workspace-sandbox";
 export const previewProjectNumber = "759037106024";

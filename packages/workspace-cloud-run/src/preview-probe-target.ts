@@ -4,6 +4,7 @@ import {
   previewDatabaseEndpoint,
   previewFrontendOrigin,
   previewGenerationHeader,
+  previewProbePath,
   taggedCloudRunOrigin,
 } from "./preview-generation";
 import {
@@ -54,7 +55,7 @@ export const previewProbeTarget = (input: {
     return {
       audience,
       invoker: resources.service_accounts["frontend-invoker"],
-      url: `${tagged}/api/internal/backend-preview`,
+      url: `${tagged}${previewProbePath}`,
       requestHeaders: { [previewGenerationHeader]: identity.generation },
     };
   } catch {
