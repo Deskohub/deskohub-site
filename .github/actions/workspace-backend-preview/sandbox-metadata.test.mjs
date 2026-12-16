@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+  desiredPreviewEnvironment,
+  previewImageRegistry,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 
 const url = "https://secretmanager.googleapis.com/v1/projects/deskohub-workspace-sandbox/secrets";
@@ -79,4 +83,45 @@ test("repeated cursors and unbounded scans stop without returning a partial list
     }));
     assert.equal(calls, repeated ? 2 : 50);
   }
+});
+
+const desiredFor = (prNumber) => desiredPreviewEnvironment({
+  repository_id: 1015951989, pr_number: prNumber, head_sha: "a".repeat(40), head_ref: `feat/pr-${prNumber}`,
+});
+
+test("image collections read only the canonical desired PR's own repository", async () => {
+  for (const prNumber of [1, 12, 123]) {
+    const desired = desiredFor(prNumber);
+    const registry = previewImageRegistry(desired.environment_id);
+    for (const [collection, path, fields] of [
+      ["tags", `${registry.packageName}/tags`, "tags(name,version),nextPageToken"],
+      ["dockerImages", `${registry.name}/dockerImages`, "dockerImages(name,uri,tags),nextPageToken"],
+    ]) {
+      const reads = [];
+      await list((input) => {
+        reads.push(new URL(input));
+        return Response.json({});
+      }, { collection, desired, url: "https://example.invalid/" });
+      assert.equal(reads.length, 1);
+      assert.equal(reads[0].origin + reads[0].pathname, `https://artifactregistry.googleapis.com/v1/${path}`);
+      assert.equal(reads[0].searchParams.get("fields"), fields);
+    }
+  }
+});
+
+test("image collections refuse a missing or noncanonical desired environment before any request", async () => {
+  const desired = desiredFor(12);
+  let calls = 0;
+  const request = () => { calls++; return Response.json({}); };
+  for (const collection of ["tags", "dockerImages"]) {
+    for (const change of [
+      {},
+      { desired: undefined },
+      { desired: { ...desired, environment_id: desiredFor(13).environment_id } },
+      { desired: { ...desired, resources: { ...desired.resources, image_repository: "example.invalid/x" } } },
+      { desired, images: true },
+    ]) await assert.rejects(list(request, { collection, ...change }));
+  }
+  await assert.rejects(list(request, { desired }));
+  assert.equal(calls, 0);
 });

@@ -1,16 +1,43 @@
 // Fixed sandbox list endpoints. Never follow a provider-supplied URL or
 // request full service definitions, secret versions or account keys.
-import { previewSandboxProject as project } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import {
+  previewImageRegistry,
+  previewSandboxProject as project,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded } from "./inventory-evidence.mjs";
-import { previewImageTagsUrl } from "./registry-policy.mjs";
+import { canonicalDesired } from "./inventory-scope.mjs";
 
 const services = `https://run.googleapis.com/v2/projects/${project}/locations/europe-west1/services`;
 const endpoints = {
-  tags: [previewImageTagsUrl, "name,version"],
   accounts: [`https://iam.googleapis.com/v1/projects/${project}/serviceAccounts`, "name,email,projectId"],
   secrets: [`https://secretmanager.googleapis.com/v1/projects/${project}/secrets`, "name"],
   services: [services, "name,labels"],
   revisions: [services + "/-/revisions", "name,labels"],
+};
+
+// Collections of one PR's own image repository. Their endpoint is rebuilt
+// from the canonical desired environment, never taken from the caller.
+const artifactRegistry = "https://artifactregistry.googleapis.com/v1";
+const registryEndpoints = {
+  tags: (registry) => [`${artifactRegistry}/${registry.packageName}/tags`, "name,version"],
+  dockerImages: (registry) => [`${artifactRegistry}/${registry.name}/dockerImages`, "name,uri,tags"],
+};
+
+/** The image registry of a canonical desired environment, or undefined. */
+export const desiredImageRegistry = (desired) => {
+  const canonical = canonicalDesired(desired);
+  if (canonical === undefined) return undefined;
+  const registry = previewImageRegistry(canonical.environment_id);
+  return canonical.resources.image_repository === registry.image ? registry : undefined;
+};
+
+const endpointFor = (collection, desired) => {
+  if (!isString(collection)) return undefined;
+  if (Object.hasOwn(registryEndpoints, collection)) {
+    const registry = desiredImageRegistry(desired);
+    return registry && registryEndpoints[collection](registry);
+  }
+  return desired === undefined && Object.hasOwn(endpoints, collection) ? endpoints[collection] : undefined;
 };
 
 const imageFields = {
@@ -21,11 +48,14 @@ const imageFields = {
 // Consumers must exhaust the iterator before reporting absence. An empty
 // protobuf response can omit its repeated field. Reject unknown envelope
 // keys so a provider error cannot masquerade as an empty collection.
-export async function* sandboxMetadata({ request, accessToken, collection, images = false }) {
+// `tags` and `dockerImages` read the repository of `desired` alone, and
+// only when it is canonical; every other collection refuses `desired`.
+export async function* sandboxMetadata({ request, accessToken, collection, images = false, desired }) {
+  const endpoint = endpointFor(collection, desired);
   if (typeof request !== "function" || !isString(accessToken) || !accessTokenPattern.test(accessToken) ||
-      !isString(collection) || !Object.hasOwn(endpoints, collection)) fail("metadata-config-invalid");
+      endpoint === undefined) fail("metadata-config-invalid");
   if (typeof images !== "boolean" || (images && !Object.hasOwn(imageFields, collection))) fail("metadata-config-invalid");
-  const [url, defaultFields] = endpoints[collection];
+  const [url, defaultFields] = endpoint;
   const fields = images ? imageFields[collection] : defaultFields;
   const query = new URLSearchParams({ pageSize: "100", fields: `${collection}(${fields}),nextPageToken` });
   const seen = new Set();
