@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import { readPreviewApprovals } from "./approval-record.mjs";
 import { prepareBuildHandoff } from "./build-inputs.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
-import { claimPreviewBuild, planPreviewBuildRollout, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
+import { previousRollout } from "./previous-rollout.mjs";
+import { claimPreviewBuild, inspectServingRollout, planPreviewBuildRollout, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { accessTokenPattern, refuse } from "./inventory-evidence.mjs";
 import { observeInitialProvision } from "./initial-provision.mjs";
 import { publishUploadedImage } from "./upload-publication.mjs";
@@ -65,6 +66,23 @@ export function createPreviewBuildController({
       // The scans can outlive a lease, head, approval or build generation.
       const final = await compareRollout(current);
       return final.state === "planned" ? result : final;
+    },
+    async inspectUpdate(plan) {
+      const current = await recheck(plan);
+      if (current.state !== "planned") return current;
+      const prior = previousRollout({ ...current, desired: context.requested.environment });
+      if (!prior) return refuse("previous-rollout-unverified");
+      const inspect = () => inspectServingRollout(context, current.services, prior)
+        .catch(() => refuse("previous-rollout-unverified"));
+      const before = await inspect();
+      if (before.state === "refused") return before;
+      const middle = await compareRollout(current);
+      if (middle.state !== "planned") return middle;
+      const after = await inspect();
+      if (after.state === "refused") return after;
+      if (!isDeepStrictEqual(before, after)) return refuse("rollout-changed");
+      const final = await compareRollout(current);
+      return final.state === "planned" ? { state: "consistent" } : final;
     },
     async prepareProbe(plan) {
       const current = await recheck(plan);

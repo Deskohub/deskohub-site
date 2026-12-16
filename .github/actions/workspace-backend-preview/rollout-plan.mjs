@@ -115,10 +115,9 @@ const verifiedRollout = (plan, desired, observed) => {
   };
 };
 
-// Keep the serving pin with the same observation used to decide reuse.
-// A partial rollout can legitimately contain different versions, so only
-// require agreement when all roles would otherwise be reused.
-const servingDatabase = (desired, observed) => {
+// Only reuse and inspection of a complete prior head need an agreed pin.
+// Generic provision plans can describe partial rollouts with mixed versions.
+export const servingDatabase = (desired, observed) => {
   let pin;
   for (const role of Object.keys(desired.resources.services)) {
     const service = presentValue(observed.services[role]);
@@ -153,11 +152,11 @@ export async function observePreviewRollout(input = {}) {
     if (typeof writerEndpoint !== "string" || !databaseEndpointPattern.test(writerEndpoint)) {
       return refuse("database-pin-unverified");
     }
-    const snapshot = { state: "planned", rollout, writerEndpoint };
+    const snapshot = { state: "planned", rollout, writerEndpoint, services: observed.services };
     if (rollout.action !== "reuse") return snapshot;
     const pin = servingDatabase(desired, observed);
     return pin?.endpoint === writerEndpoint
-      ? { ...snapshot, servingDatabase: pin, services: observed.services }
+      ? { ...snapshot, servingDatabase: pin }
       : refuse("database-pin-unverified");
   } catch {
     return unverified;

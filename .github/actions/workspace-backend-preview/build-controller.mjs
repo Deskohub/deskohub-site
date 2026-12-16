@@ -235,9 +235,9 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const inventory = previewProviderInventory({
     approvals, credentials, sandboxAccessToken: accessToken, buildWorkflowId: workflowId, request,
   });
-  const { services, ...observation } = await observePreviewRollout({ requested, live: initial, inventory });
+  const observation = await observePreviewRollout({ requested, live: initial, inventory });
   if (observation.state !== "planned") return observation;
-  const { rollout: plan } = observation;
+  const { rollout: plan, services } = observation;
 
   // The exact approved deployment can still exist after a newer deployment
   // supersedes it. Rediscover the current binding before returning a plan.
@@ -247,27 +247,41 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
       current.database_endpoint !== observation.writerEndpoint ||
       plan.deployment_id !== current.vercel_deployment_id ||
       plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
-  // The same account email can name a different principal after recreation.
-  // Pin all runtime and invoker identities before trusting direct grants.
-  let serviceIdentities;
-  let accountIdentities;
-  let databaseSecretIdentity;
+  // Keep the observed services private even for provision. Replacing a
+  // stale revision can leave the public list of changes identical.
+  let identities = {};
   if (plan.action === "reuse") {
-    serviceIdentities = await readPreviewServiceIdentities({ ...sandbox, services });
-    if (!serviceIdentities) return refuse("services-unverified");
-    accountIdentities = await readPreviewAccountIdentities(sandbox);
-    if (!accountIdentities) return refuse("accounts-unverified");
-    const secret = await readPreviewDatabaseSecret(sandbox);
-    if (!secret) return refuse("database-secret-unverified");
-    const policyEtag = await readPreviewDatabaseAccess(sandbox);
-    if (!policyEtag) return refuse("database-access-unverified");
-    const version = await readPreviewDatabaseVersion({ ...sandbox, version: observation.servingDatabase.version });
-    if (!version) return refuse("database-version-unverified");
-    databaseSecretIdentity = { secret, policyEtag, version };
+    identities = await readServingIdentities(sandbox, services, observation.servingDatabase);
+    if (identities.state === "refused") return identities;
   }
   if (!(await verifyPreviewRegistry(sandbox))) return refuse("registry-unverified");
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return { ...observation, serviceIdentities, accountIdentities, databaseSecretIdentity, approval, deploymentOrigin: current.deployment_origin };
+  return { ...observation, ...identities, approval, deploymentOrigin: current.deployment_origin };
+}
+
+// The same account email can name a different principal after recreation.
+// Check the settled services and principals before trusting direct grants.
+async function readServingIdentities(sandbox, services, pin) {
+  const serviceIdentities = await readPreviewServiceIdentities({ ...sandbox, services });
+  if (!serviceIdentities) return refuse("services-unverified");
+  const accountIdentities = await readPreviewAccountIdentities(sandbox);
+  if (!accountIdentities) return refuse("accounts-unverified");
+  const secret = await readPreviewDatabaseSecret(sandbox);
+  if (!secret) return refuse("database-secret-unverified");
+  const policyEtag = await readPreviewDatabaseAccess(sandbox);
+  if (!policyEtag) return refuse("database-access-unverified");
+  const version = await readPreviewDatabaseVersion({ ...sandbox, version: pin.version });
+  if (!version) return refuse("database-version-unverified");
+  return { serviceIdentities, accountIdentities, databaseSecretIdentity: { secret, policyEtag, version } };
+}
+
+// Called only between fresh controller observations. The prior image must
+// still be published under this PR's own commit tag.
+export async function inspectServingRollout({ sandboxAccessToken, request }, services, prior) {
+  const sandbox = { desired: prior.previous, accessToken: sandboxAccessToken, request };
+  const image = await observePreviewImage(sandbox);
+  if (image.state !== "present" || image.value.digest !== prior.imageDigest) return refuse("previous-image-unverified");
+  return readServingIdentities(sandbox, services, prior.servingDatabase);
 }
