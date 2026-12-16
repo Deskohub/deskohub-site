@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  previewAccountLogicalIds,
   previewEnvironmentState,
   previewQueueEnqueuers,
   previewQueueRetryConfigs,
@@ -10,7 +11,6 @@ import { isOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
 import { evaluate } from "../stack-evaluation.test-utils";
 import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
-import { previewAccountLogicalIds } from "./preview-environment-accounts";
 import {
   declarePreviewEnvironmentQueues,
   type PreviewQueueMode,

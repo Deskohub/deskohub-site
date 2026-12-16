@@ -7,22 +7,16 @@
 // alone; callers cannot pass one. The accounts carry no keys and no grants.
 
 import * as IAM from "@alchemy.run/gcp/IAM";
-import { previewEnvironmentResources } from "@deskohub/workspace-cloud-run/preview-environment";
+import {
+  previewAccountLogicalIds,
+  previewEnvironmentResources,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import { Stack } from "alchemy/Stack";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
-
-/** Logical IDs of the environment's service accounts, by role. */
-export const previewAccountLogicalIds = {
-  api: "PreviewEnvironmentAccountApi",
-  worker: "PreviewEnvironmentAccountWorker",
-  "frontend-invoker": "PreviewEnvironmentAccountFrontendInvoker",
-  "tasks-invoker": "PreviewEnvironmentAccountTasksInvoker",
-  "scheduler-invoker": "PreviewEnvironmentAccountSchedulerInvoker",
-} as const;
 
 /** The roles one PR's environment holds a service account for. */
 export type PreviewAccountRole = keyof typeof previewAccountLogicalIds;

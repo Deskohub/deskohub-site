@@ -1,4 +1,5 @@
 import {
+  previewAccountLogicalIds,
   previewEnvironmentResources,
   previewQueueLogicalIds,
   previewQueueTopics,
@@ -6,7 +7,6 @@ import {
 import * as Alchemy from "alchemy";
 import { evaluate as resolveOutput } from "alchemy/Output";
 import * as Effect from "effect/Effect";
-import { previewAccountLogicalIds } from "./preview-environment-accounts";
 
 export const scope = (prNumber: number) =>
   previewEnvironmentResources({ repositoryId: 1015951989, prNumber });

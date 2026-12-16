@@ -7,6 +7,7 @@ import { isolatedBuildInputs } from "./build-inputs.mjs";
 import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
+import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
@@ -244,10 +245,13 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
       current.database_endpoint !== observation.writerEndpoint ||
       plan.deployment_id !== current.vercel_deployment_id ||
       plan.database_branch_id !== current.neon_branch_id) return refuse("binding-changed");
-  // Check direct runtime access before reading version metadata. Keep both
-  // identities private so even a restored policy invalidates a stale plan.
+  // The same account email can name a different principal after recreation.
+  // Pin all runtime and invoker identities before trusting direct grants.
+  let accountIdentities;
   let databaseSecretIdentity;
   if (plan.action === "reuse") {
+    accountIdentities = await readPreviewAccountIdentities(sandbox);
+    if (!accountIdentities) return refuse("accounts-unverified");
     const policyEtag = await readPreviewDatabaseAccess(sandbox);
     if (!policyEtag) return refuse("database-access-unverified");
     const version = await readPreviewDatabaseVersion({ ...sandbox, version: observation.servingDatabase.version });
@@ -258,5 +262,5 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return { ...observation, databaseSecretIdentity, approval, deploymentOrigin: current.deployment_origin };
+  return { ...observation, accountIdentities, databaseSecretIdentity, approval, deploymentOrigin: current.deployment_origin };
 }
