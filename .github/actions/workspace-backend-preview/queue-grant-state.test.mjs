@@ -155,6 +155,7 @@ describe("readQueueGrantState", () => {
     });
     assert.deepEqual(result["workspace-reservation-hold-cleanup"], {
       api: generationOf(world, grantKey(desired, "workspace-reservation-hold-cleanup", "api")),
+      worker: generationOf(world, grantKey(desired, "workspace-reservation-hold-cleanup", "worker")),
     });
   });
 

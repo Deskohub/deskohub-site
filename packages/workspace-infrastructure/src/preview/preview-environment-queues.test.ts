@@ -5,10 +5,12 @@ import {
   previewQueueEnqueuers,
   previewQueueRetryConfigs,
   previewQueueTopics,
+  previewServiceAccounts,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
 import { isOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
+import { workspaceQueueContracts } from "../contracts/queue-contracts";
 import { evaluate } from "../stack-evaluation.test-utils";
 import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
 import {
@@ -56,6 +58,7 @@ const enqueuerIds = [
   "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerApi",
   "PreviewEnvironmentQueueLatePaymentRecoveryEnqueuerWorker",
   "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerApi",
+  "PreviewEnvironmentQueueReservationHoldCleanupEnqueuerWorker",
 ];
 
 const cloudTasksAgent = [
@@ -64,6 +67,27 @@ const cloudTasksAgent = [
 ].join("@");
 
 describe("per-PR preview environment queues", () => {
+  test("each preview topic grants enqueue to the runtimes of its Workspace producers", () => {
+    for (const topic of previewQueueTopics) {
+      const contract = workspaceQueueContracts.find(
+        (entry) => entry.topic === topic
+      );
+      if (!contract)
+        throw new Error(`Missing Workspace queue contract for ${topic}`);
+      // Webhooks have no standalone preview workload. Both workers share one account.
+      const runtimes = new Set(
+        contract.producers.flatMap((producer) =>
+          producer === "webhooks"
+            ? []
+            : [previewServiceAccounts[producer].runtime]
+        )
+      );
+      expect([...previewQueueEnqueuers[topic]].sort()).toEqual(
+        [...runtimes].sort()
+      );
+    }
+  });
+
   test("declares every resource at the top level under its exact logical ID", async () => {
     const { exit, resources } = await declare(1878, "publishing");
     expect(exit._tag).toBe("Success");

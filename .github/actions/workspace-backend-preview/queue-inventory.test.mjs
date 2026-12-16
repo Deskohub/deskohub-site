@@ -341,14 +341,14 @@ describe("observePreviewQueues", () => {
         "queue-grants-foreign",
       ],
       [
-        "a worker enqueuer on the API-only hold cleanup",
+        "a missing worker enqueuer on hold cleanup",
         holdCleanup,
         (policy, desired) => ({
           bindings: [
-            { role: "roles/cloudtasks.enqueuer", members: [member(desired, "api"), member(desired, "worker")] },
+            { role: "roles/cloudtasks.enqueuer", members: [member(desired, "api")] },
           ],
         }),
-        "queue-grants-foreign",
+        "queue-grants-missing",
       ],
       [
         "an API enqueuer on worker-only automation",
@@ -407,7 +407,7 @@ describe("observePreviewQueues", () => {
   });
 
   describe("requires the pilot's act-as grants on the tasks invoker", () => {
-    test("a missing worker act-as blocks only the worker's topics", async () => {
+    test("a missing worker act-as blocks every preview topic", async () => {
       const world = sandbox();
       const desired = desiredFor(17);
       world.deploy(desired);
@@ -419,8 +419,7 @@ describe("observePreviewQueues", () => {
         ],
       });
       const observed = await observe(world, desired);
-      assert.deepEqual(observed[holdCleanup], presentFor(desired, holdCleanup));
-      for (const topic of previewQueueTopics.filter((topic) => topic !== holdCleanup)) {
+      for (const topic of previewQueueTopics) {
         assert.deepEqual(observed[topic], { state: "unknown", reason: "invoker-grants-missing" });
       }
     });
@@ -891,13 +890,13 @@ describe("observeDrainQueues", () => {
         "queue-public",
       ],
       [
-        "a worker enqueuer on the API-only hold cleanup",
+        "a missing worker enqueuer on hold cleanup",
         holdCleanup,
         (policy, desired) => ({
           ...policy,
-          bindings: [enqueuer([member(desired, "api"), member(desired, "worker")])],
+          bindings: [enqueuer([member(desired, "api")])],
         }),
-        "queue-grants-foreign",
+        "queue-grants-missing",
       ],
     ];
     for (const [name, topic, change, reason] of cases) {

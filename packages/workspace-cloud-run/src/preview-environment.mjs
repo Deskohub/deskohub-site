@@ -116,9 +116,9 @@ export const previewQueueEnqueuerLogicalId = (logicalId, enqueuer) =>
   `${logicalId}Enqueuer${pascal(enqueuer)}`;
 
 /**
- * The runtimes that enqueue each topic, as in the manual pilot: only the API
- * books holds, so only it schedules their cleanup; only workers plan
- * automation units; both publish payments and cache invalidations. Each must
+ * The PR's workers share a runtime account. Only workers plan automation
+ * units. Both runtimes publish payments and cache invalidations and can
+ * schedule hold cleanup through the shared reservation service. Each must
  * hold `roles/cloudtasks.enqueuer` on that queue alone and
  * `roles/iam.serviceAccountUser` on the environment's tasks invoker.
  * @type {Readonly<Record<keyof typeof previewEnvironmentQueueTopics, readonly ("api" | "worker")[]>>}
@@ -128,7 +128,7 @@ export const previewQueueEnqueuers = Object.freeze({
   "workspace-email-automation-unit": Object.freeze(["worker"]),
   "workspace-paid-fulfillment": Object.freeze(["api", "worker"]),
   "workspace-late-payment-recovery": Object.freeze(["api", "worker"]),
-  "workspace-reservation-hold-cleanup": Object.freeze(["api"]),
+  "workspace-reservation-hold-cleanup": Object.freeze(["api", "worker"]),
 });
 
 // Keep these in sync with Workspace queue contracts. The protected Node
