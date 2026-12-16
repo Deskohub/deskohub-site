@@ -35,6 +35,11 @@ export const previewEnvironmentState = {
   stack: "DeskohubWorkspacePreviewEnvironment",
 };
 
+// Images must exist before the first service rollout and outlive its final
+// revision. Give their Alchemy stack the same PR stage in a separate prefix.
+export const previewRegistryStack = "DeskohubWorkspacePreviewRegistry";
+export const previewRegistryLogicalId = "PreviewImageRepository";
+
 /** GCP label keys that tie a resource to one PR's environment. */
 export const previewEnvironmentLabels = {
   environment: "deskohub-preview-environment",
@@ -319,6 +324,23 @@ export const previewEnvironmentResources = (scope) => {
       [previewEnvironmentLabels.repository]: String(scope.repositoryId),
       [previewEnvironmentLabels.pr]: String(scope.prNumber),
     },
+  };
+};
+
+/**
+ * Alchemy's ArtifactRegistry.Repository props across all heads of one PR.
+ * The provider adds its own stack, stage and logical ID labels on apply.
+ * @param {{ repositoryId: string | number, prNumber: string | number }} scope
+ */
+export const previewRegistryProps = (scope) => {
+  const resources = previewEnvironmentResources(scope);
+  return {
+    repositoryId: previewImageRegistry(resources.environment_id).id,
+    location: region,
+    format: "DOCKER",
+    mode: "STANDARD_REPOSITORY",
+    labels: resources.labels,
+    dockerConfig: { immutableTags: true },
   };
 };
 

@@ -10,6 +10,7 @@ import {
   previewFrontendPrincipal,
   previewFrontendProvider,
   previewImageRegistry,
+  previewRegistryProps,
   sandboxSecretIdFromName,
 } from "./preview-environment.mjs";
 import {
@@ -172,6 +173,14 @@ describe("preview environment version and branch", () => {
       packageName: `${name}/packages/backend`,
     });
     expect(resources.image_repository).toBe(`${registryUri}/backend`);
+    expect(previewRegistryProps({ repositoryId, prNumber: 1878 })).toEqual({
+      repositoryId: "wp-a272a6-1878-images",
+      location: resources.region,
+      format: "DOCKER",
+      mode: "STANDARD_REPOSITORY",
+      labels: resources.labels,
+      dockerConfig: { immutableTags: true },
+    });
     for (const id of [
       "wp-a272a6-0",
       "workspace-api-preview",
