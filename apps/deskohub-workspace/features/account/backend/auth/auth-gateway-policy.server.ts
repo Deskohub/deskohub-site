@@ -1,6 +1,5 @@
 import "server-only";
 
-import { botScreenedSignInPaths } from "@deskohub/workspace-backend/features/account/auth/bot-screened-sign-in";
 import {
   authGatewayPasskeyGateHeader,
   authGatewayScreeningHeader,
@@ -20,6 +19,7 @@ import { isWorkspaceBotIdEnforcedAtRuntime } from "@/shared/backend/bot-protecti
 import { BotProtectionService } from "@/shared/backend/bot-protection/bot-protection.service";
 import { CurrentAgentTraffic } from "@/shared/backend/workspace-request-context";
 import { customerAgentNames } from "@/shared/bot-protection/customer-agents";
+import { botScreenedSignInPaths } from "@/shared/bot-protection/protected-routes";
 
 const screenedPaths = new Set(
   botScreenedSignInPaths.map((path) => `/api/auth${path}`)

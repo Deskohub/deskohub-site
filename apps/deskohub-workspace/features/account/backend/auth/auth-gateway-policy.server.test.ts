@@ -1,9 +1,9 @@
 import "@/shared/testing/workspace-test-env";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { botScreenedSignInPaths } from "@deskohub/workspace-backend/features/account/auth/bot-screened-sign-in";
 import { authGatewayScreeningHeader } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
+import { botScreenedSignInPaths } from "@/shared/bot-protection/protected-routes";
 
 mock.module("server-only", () => ({}));
 

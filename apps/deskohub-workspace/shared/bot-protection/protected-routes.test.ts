@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { botScreenedSignInPaths } from "@deskohub/workspace-backend/features/account/auth/bot-screened-sign-in";
 import { botIdProtectedRoutes } from "./protected-routes";
 
 const bookingFormPages = join(
@@ -31,7 +30,12 @@ describe("botIdProtectedRoutes", () => {
   it("sends the challenge with every sign-in the auth guard screens", () => {
     expect(botIdProtectedRoutes).toEqual(
       expect.arrayContaining(
-        botScreenedSignInPaths.map((path) => ({
+        [
+          "/sign-in/magic-link",
+          "/sign-in/email-otp",
+          "/sign-in/email",
+          "/sign-in/social",
+        ].map((path) => ({
           path: `/api/auth${path}`,
           method: "POST",
         }))
