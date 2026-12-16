@@ -13,13 +13,20 @@ const endpoints = {
   revisions: [services + "/-/revisions", "name,labels"],
 };
 
+const imageFields = {
+  services: "name,template(containers(image))",
+  revisions: "name,containers(image)",
+};
+
 // Consumers must exhaust the iterator before reporting absence. An empty
 // protobuf response can omit its repeated field. Reject unknown envelope
 // keys so a provider error cannot masquerade as an empty collection.
-export async function* sandboxMetadata({ request, accessToken, collection }) {
+export async function* sandboxMetadata({ request, accessToken, collection, images = false }) {
   if (typeof request !== "function" || !isString(accessToken) || !accessTokenPattern.test(accessToken) ||
       !isString(collection) || !Object.hasOwn(endpoints, collection)) fail("metadata-config-invalid");
-  const [url, fields] = endpoints[collection];
+  if (typeof images !== "boolean" || (images && !Object.hasOwn(imageFields, collection))) fail("metadata-config-invalid");
+  const [url, defaultFields] = endpoints[collection];
+  const fields = images ? imageFields[collection] : defaultFields;
   const query = new URLSearchParams({ pageSize: "100", fields: `${collection}(${fields}),nextPageToken` });
   const seen = new Set();
   for (let page = 0; page < 50; page++) {

@@ -26,7 +26,7 @@ import {
   previewSandboxProject,
   previewSandboxProjectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
+import { accessTokenPattern, fail, isObject } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { sandboxMetadata } from "./sandbox-metadata.mjs";
 
@@ -75,17 +75,24 @@ const idsOf = {
   },
 };
 
+// A project number and ID spell the same resource. Both label and
+// image scans must reject repeated resources even across page boundaries.
+export async function* regionalRunResources({ collection, request, accessToken, images = false }) {
+  const seen = new Set();
+  for await (const item of sandboxMetadata({ request, accessToken, collection, images })) {
+    const ids = idsOf[collection](item.name);
+    const key = ids?.join("/");
+    if (!ids || seen.has(key)) fail("run-resource-invalid");
+    seen.add(key);
+    yield { item, ids };
+  }
+}
+
 const observeCollection = async ({ collection, desired, accessToken, request }) => {
   try {
-    const seen = new Set();
     let state = "absent";
-    for await (const item of sandboxMetadata({ request, accessToken, collection })) {
-      if (!isObject(item)) return "unknown";
-      const ids = idsOf[collection](item.name);
-      // A project number and ID spell the same resource: compare by IDs.
-      const key = ids?.join("/");
-      if (!ids || seen.has(key) || !validLabels(item.labels)) return "unknown";
-      seen.add(key);
+    for await (const { item, ids } of regionalRunResources({ request, accessToken, collection })) {
+      if (!validLabels(item.labels)) return "unknown";
       const relation = classify(ids, item.labels, desired);
       if (relation === "conflicting") return "unknown";
       if (relation === "owned") state = "present";
