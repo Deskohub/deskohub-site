@@ -1112,10 +1112,30 @@ test("grant rechecks consume only their own original plan and select a fresh can
     first.recheckQueueGrantRemoval(plan), first.recheckQueueGrantRemoval(plan),
   ]);
   assert.deepEqual(verified, { state: "verified", target: expected });
+  assert.equal(verified.target.topic, previewQueueTopics[0]);
   assert.deepEqual(replay, invalid);
   assert.deepEqual(await first.recheckQueueGrantRemoval(plan), invalid);
   assert.ok(suite.calls.every(([, path, method]) => method === "GET" ||
     (method === "POST" && path.endsWith(":getIamPolicy"))));
+});
+
+test("a missing queue returning with no grants invalidates an otherwise identical empty plan", async () => {
+  const suite = fixture();
+  const pr = openPreview(suite, 17);
+  const { queues, objects } = suite.world;
+  removeEnqueuers(suite.world, pr);
+  const key = previewQueueStateKey(pr.desired.environment_id, previewQueueTopics[0]);
+  const queue = queues.get(pr.queue);
+  const row = objects.get(key);
+  queues.delete(pr.queue);
+  objects.delete(key);
+  const grants = pr.grants();
+  const plan = await grants.planQueueGrantRemoval();
+  assert.deepEqual(plan.remove, []);
+  queues.set(pr.queue, queue);
+  objects.set(key, row);
+  assert.deepEqual(await pr.plan(), plan);
+  assert.deepEqual(await grants.recheckQueueGrantRemoval(plan), { state: "unknown", reason: "grant-plan-changed" });
 });
 
 test("even an empty plan pins idle queues omitted from removal without affecting a sibling", async () => {

@@ -44,17 +44,24 @@ const grantRemoval = {
   queues: observeQueueGrantTargets,
   quiet: ({ desired, record, before, last, grants }) => ({
     state: "planned",
-    environment_id: desired.environment_id,
-    head_sha: desired.version.head_sha,
-    approval_generation: record.generation,
-    build_generation: before.generation,
-    remove: previewQueueTopics.flatMap((topic) => {
-      const entry = last[topic];
-      if (entry.state === "absent" || entry.value.enqueuers === "absent") return [];
-      const { policy_etag, state_generation } = entry.value;
-      return [{ topic, queue: desired.resources.queues[topic], policy_etag, state_generation,
-        grant_generations: grants[topic] }];
-    }),
+    // Compare even absent queues and empty policies omitted from remove.
+    queues: last,
+    record,
+    build: before,
+    plan: {
+      state: "planned",
+      environment_id: desired.environment_id,
+      head_sha: desired.version.head_sha,
+      approval_generation: record.generation,
+      build_generation: before.generation,
+      remove: previewQueueTopics.flatMap((topic) => {
+        const entry = last[topic];
+        if (entry.state === "absent" || entry.value.enqueuers === "absent") return [];
+        const { policy_etag, state_generation } = entry.value;
+        return [{ topic, queue: desired.resources.queues[topic], policy_etag, state_generation,
+          grant_generations: grants[topic] }];
+      }),
+    },
   }),
 };
 
@@ -158,8 +165,6 @@ const inspect = async ({
   const queueGrants = previewQueueTopics.some((topic) => last[topic].value?.enqueuers === "present")
     ? "present" : "absent";
   const result = phase.quiet({ observation, queueGrants, desired, record, before, last, grants });
-  // Keep the entire sample for comparison, including queues omitted from remove.
-  if (phase === grantRemoval) return { state: "planned", plan: result, queues: last, record, build: before };
   if (result) return result;
   if (phase !== closed) return unknown("drain-unverified");
 
