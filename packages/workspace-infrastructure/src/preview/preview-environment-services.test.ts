@@ -11,9 +11,11 @@ import {
   type PreviewProbeTransport,
   PreviewProbeTransportService,
 } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
+import { previewProbeRoute } from "@deskohub/workspace-cloud-run/preview-probe-route";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
+import { HttpRouter } from "effect/http";
 import * as Redacted from "effect/Redacted";
 import {
   type PreviewServiceBindings,
@@ -553,7 +555,9 @@ test("all resolved roles prove one approved generation per PR even at the same h
       const { resources, exit } = await declare(input, pr);
       expect(exit._tag).toBe("Success");
       const identity = previewProofIdentity(expected);
-      if (!identity) throw new Error("Missing synthetic identity");
+      const siblingIdentity = previewProofIdentity(sibling.expected);
+      if (!identity || !siblingIdentity)
+        throw new Error("Missing synthetic identity");
       const host = `workspace-${pr}.vercel.app`;
       const frontend = {
         expected,
@@ -573,7 +577,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
         resources[`${ids.api}Invoker`]?.Props,
         outputs(pr)
       );
-      let apiResponse: (() => Response) | undefined;
+      let apiResponse: Response | undefined;
       for (const role of ["api", "tasks-worker", "scheduler-worker"] as const) {
         const props = await resolve(resources[ids[role]]?.Props, outputs(pr));
         const env = {
@@ -588,12 +592,12 @@ test("all resolved roles prove one approved generation per PR even at the same h
           K_REVISION: props.template.revision,
           K_SERVICE: props.serviceId,
         };
-        const proof = verifyPreviewEnvironmentProof({
+        const runtime = {
           expected,
-          role,
           env,
           databaseUrl: Redacted.make(databaseFor(pr, true)),
-        });
+        };
+        const proof = verifyPreviewEnvironmentProof({ ...runtime, role });
         if (!proof) throw new Error("Missing runtime proof");
         expect(
           verifyPreviewEnvironmentProof({
@@ -614,44 +618,78 @@ test("all resolved roles prove one approved generation per PR even at the same h
             expected,
             role,
             env,
-            databaseUrl: Redacted.make(databaseFor(pr === 1878 ? 1879 : 1878)),
+            databaseUrl: Redacted.make(databaseFor(sibling.pr)),
           })
         ).toBeUndefined();
-        const respond = () =>
-          Response.json(proof, {
-            headers: {
-              [backendRevisionHeader]: proof.commitSha,
-              [cloudRunRevisionHeader]: proof.cloudRunRevision,
-              [previewGenerationHeader]: proof.generation,
-            },
-          });
-        if (role === "api") {
-          const apiHost = `${props.serviceId}-759037106024.${props.location}.run.app`;
-          const received = await runProbe(
-            frontend,
-            async ({ invoker, audience, url, init }) => {
-              if (
-                grant.member !== `serviceAccount:${invoker}` ||
-                audience !== `https://${apiHost}` ||
-                url !==
-                  `https://${props.traffic[0].tag}---${apiHost}/api/internal/backend-preview` ||
-                new Headers(init.headers).get(previewGenerationHeader) !==
-                  proof.generation
+        const server = HttpRouter.toWebHandler(previewProbeRoute(runtime), {
+          disableLogger: true,
+        });
+        try {
+          const serviceHost = `${props.serviceId}-759037106024.${props.location}.run.app`;
+          const url = `https://${props.traffic[0].tag}---${serviceHost}/api/internal/backend-preview`;
+          if (role !== "api") {
+            const response = await server.handler(
+              new Request(url, {
+                headers: { [previewGenerationHeader]: proof.generation },
+              })
+            );
+            expect(response.status).toBe(503);
+            // Even a well-formed worker proof cannot stand in for the API.
+            expect(
+              await runProbe(frontend, async () =>
+                Response.json(proof, {
+                  headers: {
+                    [backendRevisionHeader]: proof.commitSha,
+                    [cloudRunRevisionHeader]: proof.cloudRunRevision,
+                    [previewGenerationHeader]: proof.generation,
+                  },
+                })
               )
-                return new Response(null, { status: 403 });
-              return respond();
-            }
-          );
+            ).toBeUndefined();
+            continue;
+          }
+          const received = await runProbe(frontend, async (request) => {
+            if (
+              grant.member !== `serviceAccount:${request.invoker}` ||
+              request.audience !== `https://${serviceHost}` ||
+              request.url !== url
+            )
+              return new Response(null, { status: 403 });
+            return server.handler(new Request(request.url, request.init));
+          });
           expect(received).toEqual(proof);
-          apiResponse = respond;
-          continue;
+          const wrongGeneration = await server.handler(
+            new Request(url, {
+              headers: {
+                [previewGenerationHeader]: siblingIdentity.generation,
+              },
+            })
+          );
+          expect(wrongGeneration.status).toBe(503);
+          expect(await wrongGeneration.text()).toBe("");
+          // Effect routes HEAD to GET by default. Only GET may return proof headers.
+          const head = await server.handler(
+            new Request(url, {
+              method: "HEAD",
+              headers: { [previewGenerationHeader]: identity.generation },
+            })
+          );
+          expect(head.status).toBe(503);
+          expect(head.headers.get(previewGenerationHeader)).toBeNull();
+          apiResponse = await server.handler(
+            new Request(url, {
+              headers: { [previewGenerationHeader]: identity.generation },
+            })
+          );
+          expect(apiResponse.status).toBe(200);
+        } finally {
+          await server.dispose();
         }
-        expect(await runProbe(frontend, async () => respond())).toBeUndefined();
       }
       if (!apiResponse) throw new Error("Missing API proof");
       return {
         frontend,
-        respond: apiResponse,
+        apiResponse,
         generation: identity.generation,
       };
     })
@@ -661,7 +699,7 @@ test("all resolved roles prove one approved generation per PR even at the same h
     if (!sibling) throw new Error("Missing sibling exchange");
     expect(own.generation).not.toBe(sibling.generation);
     expect(
-      await runProbe(own.frontend, async () => sibling.respond())
+      await runProbe(own.frontend, async () => sibling.apiResponse)
     ).toBeUndefined();
   }
 });
