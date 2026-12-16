@@ -2,7 +2,7 @@ import {
   type CustomerAccountId,
   customerAccountIdSchema,
 } from "@deskohub/workspace-domain/features/account/customer-account";
-import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
+import type { Account, BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
 import { Effect, Option, Predicate, Redacted, Schema } from "effect";
 import { ReviewAccounts } from "../../review-accounts/backend/review-accounts.repository";
@@ -268,6 +268,8 @@ const providerTokenFields = [
   "scope",
 ] as const;
 
+type ProviderTokenField = (typeof providerTokenFields)[number];
+
 /**
  * An account row write without provider tokens: Workspace never calls Google
  * on a customer's behalf, so an OAuth account keeps only the Google account's
@@ -275,12 +277,11 @@ const providerTokenFields = [
  * the token fields it writes. Credential rows (review logins) keep their
  * password hash and carry no tokens.
  */
-export const withoutProviderTokens = <
-  Account extends { readonly providerId?: string | undefined },
->(
-  account: Account,
+export const withoutProviderTokens = <Row extends Partial<Account>>(
+  account: Row,
   write: "create" | "update"
-): Account => {
+): Omit<Row, ProviderTokenField> &
+  Partial<Pick<Account, ProviderTokenField>> => {
   if (account.providerId === "credential") return account;
   const cleared = providerTokenFields.filter(
     (field) => write === "create" || Object.hasOwn(account, field)
