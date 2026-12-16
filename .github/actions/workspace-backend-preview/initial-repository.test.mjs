@@ -1,8 +1,9 @@
-import { immutableRepository } from "./registry.test-utils.mjs";
+import { immutableRepository, registryKey } from "./registry.test-utils.mjs";
+import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { previewSandboxProject } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { beforeRepository, firstRollout, setup, sha } from "./provider-inventory.test-utils.mjs";
+import { beforeRepository, firstRollout, missingResources, setup, sha } from "./provider-inventory.test-utils.mjs";
 
 const sharedGrant = { role: "roles/cloudtasks.enqueuer", members: [`serviceAccount:workspace-api@${previewSandboxProject}.iam.gserviceaccount.com`] };
 const required = { state: "repository-required" };
@@ -99,4 +100,25 @@ test("federation, every PR queue and regional image references must all be verif
     assert.deepEqual(await run.controller.planRollout(), refusal(expected), label);
     assert.deepEqual(suite.writes, []);
   }
+});
+
+test("a missing registry at rollout recheck is a change, never permission to start over", async () => {
+  const suite = setup();
+  const { options, desired } = firstRollout(suite, 1);
+  let removed = false;
+  const controller = createPreviewBuildController({
+    ...options,
+    request: (input, init) => {
+      const url = new URL(input);
+      if (removed && registry(url)) return missingResources(url);
+      return options.request(input, init);
+    },
+  });
+  const plan = await controller.planRollout();
+  assert.equal(plan.state, "planned");
+  removed = true;
+  assert.equal(suite.registryState.objects.delete(registryKey(desired)), true);
+  assert.deepEqual(await controller.recheckRollout(plan), refusal("rollout-changed"));
+  assert.deepEqual(await controller.planRollout(), required);
+  assert.deepEqual(suite.writes, []);
 });

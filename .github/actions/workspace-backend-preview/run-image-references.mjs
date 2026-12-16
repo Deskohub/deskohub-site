@@ -121,8 +121,8 @@ const observeCollection = async ({ collection, accessToken, request, registry, o
  *   accessToken: unknown,
  *   request: unknown,
  *   tags: unknown,
- * }} input `tags` is the `{ tag, digest }` list, possibly empty,
- *   `observeImageTags` reported present for the same `desired`.
+ * }} input `tags` lists the `{ tag, digest }` pairs from `observeRepositoryImages`
+ *   for this preview. Pass an empty list to check a missing or empty repository.
  * @returns {Promise<"present" | "absent" | "unknown">}
  */
 export const observeRunImageReferences = async (input) => {

@@ -6,7 +6,7 @@
 // `<environment ID>-<40 lowercase hex head SHA>`. Anything else in the
 // repository, including another PR's tag at the same head, is unknown.
 //
-// `observeImageTags` lists every tag of the repository's `backend` package
+// `readTags` lists every tag of the repository's `backend` package
 // through the Artifact Registry v1 `packages.tags.list` collection.
 // `observeRepositoryImages` lists every Docker image of the whole repository
 // through `dockerImages.list` and cross-checks it against that tags listing.
@@ -40,14 +40,14 @@ const isHeadTag = (environmentId, tag) =>
   headShaPattern.test(tag.slice(environmentId.length + 1));
 
 /** The registry and environment of a canonical input, or a fixed failure. */
-const readInput = (input, unreadable) => {
+const readInput = (input) => {
   const { desired, accessToken, request } = input ?? {};
   const scope = previewImageScope(desired);
   if (!scope) return { failure: unknown("desired-invalid") };
   if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) {
     return { failure: unknown("credentials-invalid") };
   }
-  if (typeof request !== "function") return { failure: unknown(unreadable) };
+  if (typeof request !== "function") return { failure: unknown("images-unreadable") };
   return { ...scope, accessToken, request };
 };
 
@@ -80,7 +80,6 @@ const readTags = async ({ registry, environmentId, desired, accessToken, request
 };
 
 const evidenceOf = (tags) => {
-  if (tags.size === 0) return absent();
   const sorted = [...tags].map(([tag, digest]) => ({ tag, digest }));
   sorted.sort((a, b) => (a.tag < b.tag ? -1 : 1));
   // The repository holds this PR's images alone, so no other owner's tag
@@ -89,29 +88,7 @@ const evidenceOf = (tags) => {
 };
 
 /**
- * Observes the tags of one PR's images across all of its heads. Resolves to
- * Evidence and never throws:
- * - `present` with `{ tags: [{ tag, digest }] }`, sorted
- *   by tag, when the complete listing holds at least one tag;
- * - `absent` when the complete listing holds none;
- * - `unknown` with a fixed reason otherwise, including for any tag that is
- *   not a canonical head tag of this PR.
- * Has no default transport: the caller passes `request`.
- * @param {{ desired: unknown, accessToken: unknown, request: unknown }} input
- */
-export const observeImageTags = async (input) => {
-  try {
-    const scope = readInput(input, "tags-unreadable");
-    if (scope.failure) return scope.failure;
-    return evidenceOf(await readTags(scope));
-  } catch (error) {
-    return unknown(error instanceof Unknown ? error.reason : "tags-unreadable");
-  }
-};
-
-/**
- * Observes every image of one PR's whole repository. Resolves to Evidence of
- * the same shape as `observeImageTags` and never throws:
+ * Observes every image in one PR's repository and never throws:
  * - `present` when the complete `dockerImages` listing holds only `backend`
  *   images, each with exactly one canonical head tag of this PR, and the
  *   complete tags listing holds exactly those tags at those digests;
@@ -124,7 +101,7 @@ export const observeImageTags = async (input) => {
  */
 export const observeRepositoryImages = async (input) => {
   try {
-    const scope = readInput(input, "images-unreadable");
+    const scope = readInput(input);
     if (scope.failure) return scope.failure;
     const { registry, environmentId, desired, accessToken, request } = scope;
     const namePrefix = `${registry.name}/dockerImages/backend@`;

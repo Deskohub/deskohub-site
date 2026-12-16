@@ -29,7 +29,7 @@
 // evaluate conditions, so even one conditional grant counts as present.
 // This does not cover custom or broader roles, ancestor grants, effective
 // access or deny policies.
-import { accessTokenPattern, fail, isObject, isString, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
+import { accessTokenPattern, etagPattern, fail, isObject, isString, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
   previewSandboxProject as project,
@@ -44,7 +44,6 @@ const policyKeys = new Set(["version", "etag", "bindings", "auditConfigs"]);
 const bindingKeys = new Set(["role", "members", "condition"]);
 const conditionKeys = new Set(["expression", "title", "description", "location"]);
 const rolePattern = /^(?:roles|projects\/[a-z0-9-]+\/roles|organizations\/[0-9]+\/roles)\/[A-Za-z0-9_.]{1,256}$/;
-const etagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
 // Printable ASCII only: a member is an identifier, never free text.
 const memberPattern = /^[!-~]{1,2048}$/;
 const emailPattern = /^[a-z0-9][a-z0-9._-]*@[a-z0-9][a-z0-9.-]*[a-z0-9]$/;

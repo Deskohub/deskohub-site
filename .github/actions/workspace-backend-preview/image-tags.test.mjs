@@ -4,7 +4,7 @@ import {
   desiredPreviewEnvironment,
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { observeImageTags, observeRepositoryImages } from "./image-tags.mjs";
+import { observeRepositoryImages } from "./image-tags.mjs";
 
 // Synthetic Artifact Registry listings. Nothing here reaches a provider.
 const accessToken = "stub-access-token";
@@ -59,10 +59,18 @@ const listing = (pages) => {
 };
 const lastPage = (page) => ({ ...page, last: true });
 
-const observe = (desired, request, token = accessToken) =>
-  observeImageTags({ desired, accessToken: token, request });
 const probe = (desired, request, token = accessToken) =>
   observeRepositoryImages({ desired, accessToken: token, request });
+
+// Exercise tag validation only through the complete repository observation.
+// Supply a valid image page, then let each test control the package listing.
+const observe = (desired, request, extraImages = []) => {
+  const prNumber = Number(desired.resources.pr_number);
+  const own = imageItem([desired.version.image_tag], "1", { prNumber });
+  return probe(desired, (input, init) => new URL(input).pathname.endsWith("/dockerImages")
+    ? Response.json({ dockerImages: [own, ...extraImages] })
+    : request(input, init));
+};
 
 const assertReadOnly = (calls, endpoint, fields) => {
   for (const { url, init } of calls) {
@@ -84,7 +92,7 @@ test("reads every page of the PR's own tags collection with a strict read-only r
     { tags: [tagItem(desired.version.image_tag, "1", { separator: "%3A" })] },
   ]);
 
-  assert.deepEqual(await observe(desired, request), {
+  assert.deepEqual(await observe(desired, request, [imageItem([headTag(12, "b")], "2")]), {
     state: "present",
     value: {
       tags: [
@@ -99,7 +107,7 @@ test("reads every page of the PR's own tags collection with a strict read-only r
   calls.forEach(({ url }, index) => {
     assert.deepEqual(url.searchParams.getAll("pageToken"), index === 0 ? [] : [`page-${index}`]);
   });
-  assert.deepEqual(await observe(desired, listing([{}]).request), { state: "absent" });
+  assert.deepEqual(await observe(desired, listing([{}]).request), { state: "unknown", reason: "images-mismatched" });
 });
 
 test("each PR reads its own repository and sibling PRs at the same head stay apart", async () => {
@@ -169,26 +177,23 @@ test("a 404, provider error or partial listing is unknown, never absent", async 
 
 test("refuses non-canonical input before any request", async () => {
   const desired = desiredFor(12);
-  for (const observer of [observeImageTags, observeRepositoryImages]) {
-    let calls = 0;
-    const request = () => { calls++; return Response.json({}); };
-    const unreadable = observer === observeImageTags ? "tags-unreadable" : "images-unreadable";
-    for (const [input, reason] of [
-      [{ desired: { ...desired, resources: { ...desired.resources, environment_id: idOf(13) } }, accessToken, request }, "desired-invalid"],
-      [{ desired: { ...desired, environment_id: idOf(13) }, accessToken, request }, "desired-invalid"],
-      [{ desired: { ...desired, resources: { ...desired.resources, image_repository: registryOf(13).image } }, accessToken, request }, "desired-invalid"],
-      [{ desired: { ...desired, resources: { ...desired.resources, image_repository: "example.invalid/x" } }, accessToken, request }, "desired-invalid"],
-      [{ desired: { ...desired, version: { ...desired.version, image_tag: headTag(13) } }, accessToken, request }, "desired-invalid"],
-      [{ desired: undefined, accessToken, request }, "desired-invalid"],
-      [{ desired, accessToken: "bad token", request }, "credentials-invalid"],
-      [{ desired, accessToken: undefined, request }, "credentials-invalid"],
-      [{ desired, accessToken, request: undefined }, unreadable],
-    ]) {
-      assert.deepEqual(await observer(input), { state: "unknown", reason });
-    }
-    assert.deepEqual(await observer(undefined), { state: "unknown", reason: "desired-invalid" });
-    assert.equal(calls, 0);
+  let calls = 0;
+  const request = () => { calls++; return Response.json({}); };
+  for (const [input, reason] of [
+    [{ desired: { ...desired, resources: { ...desired.resources, environment_id: idOf(13) } }, accessToken, request }, "desired-invalid"],
+    [{ desired: { ...desired, environment_id: idOf(13) }, accessToken, request }, "desired-invalid"],
+    [{ desired: { ...desired, resources: { ...desired.resources, image_repository: registryOf(13).image } }, accessToken, request }, "desired-invalid"],
+    [{ desired: { ...desired, resources: { ...desired.resources, image_repository: "example.invalid/x" } }, accessToken, request }, "desired-invalid"],
+    [{ desired: { ...desired, version: { ...desired.version, image_tag: headTag(13) } }, accessToken, request }, "desired-invalid"],
+    [{ desired: undefined, accessToken, request }, "desired-invalid"],
+    [{ desired, accessToken: "bad token", request }, "credentials-invalid"],
+    [{ desired, accessToken: undefined, request }, "credentials-invalid"],
+    [{ desired, accessToken, request: undefined }, "images-unreadable"],
+  ]) {
+    assert.deepEqual(await observeRepositoryImages(input), { state: "unknown", reason });
   }
+  assert.deepEqual(await observeRepositoryImages(undefined), { state: "unknown", reason: "desired-invalid" });
+  assert.equal(calls, 0);
 });
 
 const imagesEndpoint = (prNumber = 12) => `${api}/${registryOf(prNumber).name}/dockerImages`;

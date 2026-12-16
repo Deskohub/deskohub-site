@@ -6,7 +6,7 @@
 // present bucket must also show a direct IAM policy holding nothing more. This
 // is a bootstrap check of the bucket's own policy, not effective access:
 // project, folder and organization grants and deny policies are out of scope.
-import { accessTokenPattern, hasExactKeys, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
+import { accessTokenPattern, etagPattern, hasExactKeys, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { readProviderJson } from "./provider-read.mjs";
 import {
   previewEnvironmentState,
@@ -70,7 +70,8 @@ const isSoftDelete = (value) =>
  */
 const expectedFields = {
   kind: (value) => value === "storage#bucket",
-  selfLink: (value) => value === bucketUrl,
+  // Google can return the global JSON API hostname here. Never follow it.
+  selfLink: (value) => value === bucketUrl || value === `https://www.googleapis.com/storage/v1/b/${bucket}`,
   id: (value) => value === bucket,
   name: (value) => value === bucket,
   projectNumber: (value) => value === previewSandboxProjectNumber,
@@ -130,7 +131,6 @@ const defaultMembers = {
   "roles/storage.legacyObjectReader": projectViewers,
 };
 const policyFields = ["kind", "resourceId", "version", "etag", "bindings"];
-const etagPattern = /^[A-Za-z0-9+/=_-]{1,256}$/;
 
 // A binding is clean only as an unconditional default role whose members are
 // all among that role's default convenience principals.
