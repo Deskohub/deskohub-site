@@ -29,7 +29,7 @@ import {
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { fail, isObject, isString, isUtcTimestamp } from "./inventory-evidence.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
+import { checkResourceRow, listGeneration, noGrants, previewStageReader, previewStateKey, readObject, readStableRoleIdentities } from "./preview-state.mjs";
 
 const resourceType = "GCP.Run.Service";
 const roles = Object.freeze(Object.keys(previewServiceLogicalIds));
@@ -95,8 +95,6 @@ const observedIdentity = (services, role, serviceId) => {
 const namesRevision = (value, serviceName, revision) =>
   isString(value) && (value === revision || value === `${serviceName}/revisions/${revision}`);
 
-const noGrants = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
-
 /** The row's props and attributes describe the observed, canonical service at the desired head. */
 const checkServiceRow = (row, { serviceId, location, revision, serviceAccount, observed }) => {
   const { props, attr } = row;
@@ -147,32 +145,7 @@ const readService = async ({ role, desired, accessToken, request, observed }) =>
     serviceAccount: desired.resources.service_accounts[previewServiceAccounts[role].runtime],
     observed,
   });
-  return { key, generation, ...observed };
-};
-
-const readIdentities = async ({ desired, accessToken, request, now }, observed) => {
-  const { state } = desired.resources;
-  await checkLease({ request, accessToken, state, now });
-  // Settle every read before judging, so no request outlives the call.
-  const settled = await Promise.allSettled(
-    roles.map((role) => readService({ role, desired, accessToken, request, observed: observed[role] }))
-  );
-  if (!settled.every(({ status }) => status === "fulfilled")) return undefined;
-  const services = settled.map(({ value }) => value);
-
-  const after = await Promise.allSettled(
-    services.map(({ key }) => listGeneration(request, accessToken, state.bucket, key))
-  );
-  if (!after.every(({ status, value }, index) => status === "fulfilled" && value === services[index].generation)) {
-    return undefined;
-  }
-  await checkLease({ request, accessToken, state, now });
-  return Object.fromEntries(
-    roles.map((role, index) => {
-      const { generation, uid, serviceGeneration, createTime } = services[index];
-      return [role, { generation, uid, serviceGeneration, createTime }];
-    })
-  );
+  return { key, identity: { generation, ...observed } };
 };
 
 /**
@@ -206,7 +179,11 @@ export const readPreviewServiceIdentities = async (options) => {
       roles.map((role) => [role, observedIdentity(services, role, serviceIds[role])])
     );
     if (new Set(roles.map((role) => observed[role].uid)).size !== roles.length) return undefined;
-    return await readIdentities(reader, observed);
+    return await readStableRoleIdentities(
+      reader, roles,
+      (input) => readService({ ...input, observed: observed[input.role] }),
+      (service) => service.uid
+    );
   } catch {
     return undefined;
   }

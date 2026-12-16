@@ -26,7 +26,7 @@ import {
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { fail, hasExactKeys, isObject, isString } from "./inventory-evidence.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
+import { checkResourceRow, listGeneration, noGrants, previewStageReader, previewStateKey, readObject, readStableRoleIdentities } from "./preview-state.mjs";
 import { readResource } from "./provider-read.mjs";
 
 const iamApi = "https://iam.googleapis.com/v1";
@@ -76,7 +76,6 @@ const checkAccountRow = (row, { accountId, email }) => {
   ) {
     return fail("state-foreign");
   }
-  const noGrants = (value) => value === undefined || (Array.isArray(value) && value.length === 0);
   if (!noGrants(attr.iamGrants) || !noGrants(row.bindings)) return fail("state-foreign");
   return attr.uniqueId;
 };
@@ -117,33 +116,7 @@ const readAccount = async ({ role, desired, accessToken, request }) => {
   );
   if (account === undefined) return fail("account-missing");
   checkLiveAccount(account, { email, uniqueId, marker: ownershipMarker(state.stage, logicalId) });
-  return { key, generation, uniqueId };
-};
-
-const readIdentities = async ({ desired, accessToken, request, now }) => {
-  const { state } = desired.resources;
-  await checkLease({ request, accessToken, state, now });
-  // Settle every read before judging, so no request outlives the call.
-  const settled = await Promise.allSettled(
-    roles.map((role) => readAccount({ role, desired, accessToken, request }))
-  );
-  if (!settled.every(({ status }) => status === "fulfilled")) return undefined;
-  const accounts = settled.map(({ value }) => value);
-  if (new Set(accounts.map(({ uniqueId }) => uniqueId)).size !== roles.length) return undefined;
-
-  const after = await Promise.allSettled(
-    accounts.map(({ key }) => listGeneration(request, accessToken, state.bucket, key))
-  );
-  if (!after.every(({ status, value }, index) => status === "fulfilled" && value === accounts[index].generation)) {
-    return undefined;
-  }
-  await checkLease({ request, accessToken, state, now });
-  return Object.fromEntries(
-    roles.map((role, index) => [
-      role,
-      { generation: accounts[index].generation, uniqueId: accounts[index].uniqueId },
-    ])
-  );
+  return { key, identity: { generation, uniqueId } };
 };
 
 /**
@@ -166,7 +139,7 @@ export const readPreviewAccountIdentities = async (options) => {
     if (!reader) return undefined;
     const accounts = reader.desired.resources.service_accounts;
     if (Object.keys(accounts).sort().join() !== [...roles].sort().join()) return undefined;
-    return await readIdentities(reader);
+    return await readStableRoleIdentities(reader, roles, readAccount, (account) => account.uniqueId);
   } catch {
     return undefined;
   }
