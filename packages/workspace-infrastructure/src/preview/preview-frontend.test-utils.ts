@@ -28,6 +28,16 @@ interface Revision {
   containers: [{ env: { name: string; value?: string }[] }];
 }
 
+export const revisionEnvironment = (revision: Revision) => ({
+  ...Object.fromEntries(
+    revision.containers[0].env
+      .filter((item) => item.name !== "DATABASE_URL")
+      .map(({ name, value }) => [name, value])
+  ),
+  K_SERVICE: revision.service.split("/").at(-1),
+  K_REVISION: revision.name.split("/").at(-1),
+});
+
 export const serveFrontend = (
   pr: number,
   commitSha: string,
@@ -53,15 +63,7 @@ export const serveFrontend = (
     previewProbeRoute({
       expected,
       databaseUrl,
-      env: {
-        ...Object.fromEntries(
-          revision.containers[0].env
-            .filter((item) => item.name !== "DATABASE_URL")
-            .map(({ name, value }) => [name, value])
-        ),
-        K_SERVICE: revision.service.split("/").at(-1),
-        K_REVISION: revision.name.split("/").at(-1),
-      },
+      env: revisionEnvironment(revision),
     }),
     { disableLogger: true }
   );
