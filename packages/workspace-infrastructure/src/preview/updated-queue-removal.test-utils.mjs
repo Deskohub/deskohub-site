@@ -2,8 +2,8 @@ import {setTimeout as untilClosure} from "node:timers/promises";
 import { preparingShutdown } from "./updated-shutdown.test-utils.mjs";
 import { removingQueues } from "./preview-queue-removal.test-utils.mjs";
 
-export const afterUpdatedDrain = async (merged = true) => {
-  const clean=await preparingShutdown();
+export const afterUpdatedDrain = async (merged = true, prior) => {
+  const clean=await preparingShutdown(prior);
   const current=clean();
   await current.drain();
   current.close(merged);

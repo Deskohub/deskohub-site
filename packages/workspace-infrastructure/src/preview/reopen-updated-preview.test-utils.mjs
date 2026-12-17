@@ -52,8 +52,8 @@ export function readmission(scenario) {
 }
 
 export const afterMoves=async(current)=>readmission(await closedUpdate(current));
-export const independentReopenings=async(through)=>{
-  const base=await closedUpdate();
+export const independentReopenings=async(through,current)=>{
+  const base=await closedUpdate(current);
   const {reopenUpdatedPreview}=await import("./reopen-updated-preview.mjs");
   const stages=["api-access","frontend-access","publishing"];
   const first=readmission(base);

@@ -6,8 +6,8 @@ import {independentReopenings} from "./reopen-updated-preview.test-utils.mjs";
 import { withdrawPreviewFrontend,closePreviewApi } from "./stop-preview-admission.mjs";
 import {retirePreviewQueue} from "./retire-preview-queue.mjs";
 
-export const preparingShutdown = async () => {
-  const clean=await independentReopenings("publishing");
+export const preparingShutdown = async (current) => {
+  const clean=await independentReopenings("publishing",current);
   return ()=>{
     const stage=clean();
     const {prior,options:dispatch}=stage;

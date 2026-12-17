@@ -11,8 +11,7 @@ import { syntheticSandbox, registryOf } from "./preview-registry-retirement.test
 
 // Seed the serving rollout with the exact repository and Alchemy row that
 // the pinned create provider produced, before the drain is recorded.
-export const registrySuite = async (numbers) => {
-  const active = queueRemovalFixture();
+export const registrySuite = async (numbers, active = queueRemovalFixture()) => {
   const registry = syntheticSandbox(numbers);
   for (const n of numbers) await registry.create(n);
   const original = active.mock.forPr;
@@ -40,7 +39,10 @@ export const registryFixture = async ({number=1,merged=true,ready,steps=previewD
   const calls = [];
   const approvals = [];
   const hooks = {};
-  const images = [{ digest, tag }];
+  const earlier = delivery.scope.publication?.history ?? [];
+  const images = [...earlier.map(({head_sha,image_digest})=>({
+    tag: current.desired.environment_id+"-"+head_sha, digest:image_digest,
+  })),{ digest, tag }];
   const otherRefs = {services:[],revisions:[]};
   const isGone = () => !registry.repositories.has(repo.name);
   const retire = async () => {
