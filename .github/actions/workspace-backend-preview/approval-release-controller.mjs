@@ -11,7 +11,6 @@ import { copyDeploymentDispatch, separateDeploymentAccess } from "./deployment-r
 import { unknown } from "./inventory-evidence.mjs";
 
 const refused = () => unknown("approval-release-unverified");
-const status = (result) => result?.state === "alert" || result?.state === "wait" ? result : refused();
 const source = ({env,request,approvalReleaseAccessToken}) => ({
   prNumber:env.PR_NUMBER,headSha:env.HEAD_SHA,request,accessToken:approvalReleaseAccessToken,
 });
@@ -75,8 +74,12 @@ export async function releasePreviewApproval(input) {
         !separateDeploymentAccess(context, context.approvalReleaseAccessToken, accessToken)) return refused();
     const journal = source(context);
     const before = await inspectApprovalRelease(context);
-    if (!before?.permission) return status(before);
-    if (!await unusedApprovalRelease(journal) || await authorize(before.permission) !== true) return refused();
+    if (!before) return refused();
+    if (before.state === "alert") return before;
+    // Once sealed, only read-only verification can settle this release.
+    if (!await unusedApprovalRelease(journal)) return refused();
+    if (!before.permission) return before.state === "wait" ? before : refused();
+    if (await authorize(before.permission) !== true) return refused();
     const recheck = async () => unchanged(before, await inspectApprovalRelease(context)) &&
       await authorize(before.permission) === true && unchanged(before, await inspectApprovalRelease(context)) &&
       await before.scope.stillCurrent();
