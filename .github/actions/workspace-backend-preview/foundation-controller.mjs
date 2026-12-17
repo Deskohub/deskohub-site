@@ -20,7 +20,7 @@ import { inspectPreviewSandbox } from "./sandbox-setup.mjs";
 
 // Closing a PR can retire both integrated providers. Keep all checks of
 // the approved GCP assets even when the deployment is no longer reachable.
-const verifyAssets = async ({ context, workflowId, sandbox }, expected, bindingCheck) => {
+const verifyAssets = async ({ context, workflowId, sandbox }, expected, bindingCheck, owned) => {
   const { approval } = context;
   const { rollout } = expected;
   if (!isDeepStrictEqual(approval, expected.approval)) return false;
@@ -28,6 +28,7 @@ const verifyAssets = async ({ context, workflowId, sandbox }, expected, bindingC
     const registry = await observeManagedRegistry(sandbox);
     if (registry.state !== "present" || !isDeepStrictEqual(registry.value, expected.repository)) return false;
     const record = await readBuildRecord({ ...sandbox, workflowId });
+    if (owned) return isDeepStrictEqual(record, owned);
     return record?.claim === null && record.generation === rollout.build_generation;
   };
   if (!await owns()) return false;
@@ -42,7 +43,7 @@ const verifyAssets = async ({ context, workflowId, sandbox }, expected, bindingC
     await owns() && await context.stillCurrent();
 };
 
-export const verifyRolloutSources = (input, expected) => verifyAssets(input, expected, async () => {
+const verifyRollout = (input, expected, owned) => verifyAssets(input, expected, async () => {
   const { approval, rollout } = expected;
   const binding = await input.discover(input.context.desired);
   return !!binding && binding.deployment_origin === expected.deploymentOrigin &&
@@ -50,7 +51,13 @@ export const verifyRolloutSources = (input, expected) => verifyAssets(input, exp
     binding.neon_project_id === approval.neon_project_id &&
     binding.neon_branch_id === rollout.database_branch_id &&
     binding.database_endpoint === expected.writerEndpoint;
-});
+}, owned);
+
+export const verifyRolloutSources = (input, expected) => verifyRollout(input, expected);
+
+// While building the incoming head, the outgoing service still has to
+// match its historical digest. Only the exact new slot can replace idle.
+export const verifyOutgoingAssets = (input, expected, build) => verifyRollout(input, expected, build);
 
 // The closed controller must independently match the entire drain receipt.
 export const verifyClosedAssets = (input, expected, matchesReceipt) =>

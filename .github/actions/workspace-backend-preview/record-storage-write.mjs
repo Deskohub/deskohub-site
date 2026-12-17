@@ -22,6 +22,7 @@ import { validRecordSource } from "./immutable-record.mjs";
 import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } from "./preview-change-record.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
+import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -282,6 +283,13 @@ const previewChangeTarget = Object.freeze({
   limit: maxPreviewChangeBytes,
   decode: decodePreviewChange,
 });
+// Rollout progress binds its incoming head and step through the key itself,
+// so even a direct call stores only progress of the step its key names.
+const rolloutProgressTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseRolloutProgressKey(key)),
+  limit: maxRolloutProgressBytes,
+  decode: decodeRolloutProgress,
+});
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
   limit: maxDeploymentPlanBytes,
@@ -423,3 +431,20 @@ export const createPreviewChangeRecord = (input) =>
  */
 export const readPreviewChangeHistory = (input) =>
   readImmutableHistory(previewChangeTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical rollout progress record as the first and only generation
+ * of its unused key, with the same guards and reasons as `createDrainRecord`.
+ * The record must name the incoming head and step its key names. Never
+ * retries and never throws; never reaches the approval ledger or any other
+ * record.
+ */
+export const createRolloutProgressRecord = (input) =>
+  createImmutable(rolloutProgressTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a rollout progress key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readRolloutProgressHistory = (input) =>
+  readImmutableHistory(rolloutProgressTarget, isObject(input) ? input : {});

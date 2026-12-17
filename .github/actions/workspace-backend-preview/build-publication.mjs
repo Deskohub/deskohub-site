@@ -3,10 +3,11 @@
 import { isAbsolute } from "node:path";
 import { releasePreviewBuild, verifyPreviewBuildCheckpoint } from "./build-controller.mjs";
 import { transitionBuildRecord } from "./build-record-write.mjs";
+import { changedBuildSource, changedCheckpoint, releaseChangedBuild } from "./changed-build.mjs";
 import { digestPattern, refuse } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 
-async function publish(options) {
+async function publish(options, change) {
   const { stageArtifact, pushImage, request, workflowId, sandboxAccessToken: accessToken } = options;
   if (typeof stageArtifact !== "function" || typeof pushImage !== "function") {
     return refuse("publisher-unconfigured");
@@ -23,7 +24,9 @@ async function publish(options) {
     phase: "publish",
   };
   const desired = canonicalDesired(context.requested?.environment);
-  const check = () => verifyPreviewBuildCheckpoint(context);
+  const check = () => change
+    ? changedCheckpoint(change, "publish", context.receipt)
+    : verifyPreviewBuildCheckpoint(context);
   const initial = await check();
   if (initial.state !== "verified") return initial;
   const { receipt } = context;
@@ -60,9 +63,26 @@ async function publish(options) {
   if (typeof publishedDigest !== "string" || !digestPattern.test(publishedDigest)) {
     return refuse("publication-unconfirmed");
   }
-  const release = await releasePreviewBuild({ ...context, publishedDigest });
+  const release = change
+    ? await releaseChangedBuild(change, context.receipt, publishedDigest)
+    : await releasePreviewBuild({ ...context, publishedDigest });
   return release.state === "released" ? { state: "published", digest: publishedDigest } : release;
 }
 
 export const publishPreviewBuild = (options) =>
   publish(options).catch(() => refuse("publication-unconfirmed"));
+
+// A separate entry point. No property of an ordinary build can turn on
+// change checks, and an unavailable handoff cannot use ordinary checks.
+export async function publishChangedBuild(options) {
+  try {
+    const source = changedBuildSource(options);
+    if (source) {
+      const { stageArtifact, pushImage, receipt } = options;
+      return await publish({ ...source.context, stageArtifact, pushImage, receipt }, source);
+    }
+  } catch {
+    return refuse("publication-unconfirmed");
+  }
+  return refuse("change-build-unverified");
+}

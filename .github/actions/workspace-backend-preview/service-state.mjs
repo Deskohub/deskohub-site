@@ -23,6 +23,7 @@
 // row listing is read again at the end, so a deploy that moved the state
 // meanwhile reads as doubt. Nothing is written. Redirects are refused, and
 // no provider message, name or payload leaves this module.
+import { uidPattern } from "./cloud-run-resources.mjs";
 import {
   previewServiceAccounts,
   previewServiceLogicalIds,
@@ -33,7 +34,6 @@ import { checkResourceRow, listGeneration, noGrants, previewStageReader, preview
 
 const resourceType = "GCP.Run.Service";
 const roles = Object.freeze(Object.keys(previewServiceLogicalIds));
-const uidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Cloud Run reports its int64 generation as a decimal string.
 const serviceGenerationPattern = /^[1-9][0-9]{0,18}$/;
 // Every attribute the provider records for a service. Unset optional
@@ -133,7 +133,9 @@ const checkServiceRow = (row, { serviceId, location, revision, serviceAccount, o
   }
 };
 
-const readService = async ({ role, desired, accessToken, request, observed }) => {
+const readService = async ({
+  role, desired, accessToken, request, observed, revisionTag = desired.version.revision_tag,
+}) => {
   const { state, region } = desired.resources;
   const logicalId = previewServiceLogicalIds[role];
   const serviceId = desired.resources.services[role];
@@ -146,24 +148,32 @@ const readService = async ({ role, desired, accessToken, request, observed }) =>
   checkServiceRow(row, {
     serviceId,
     location: region,
-    revision: `${serviceId}-${desired.version.revision_tag}`,
+    revision: `${serviceId}-${revisionTag}`,
     serviceAccount: desired.resources.service_accounts[previewServiceAccounts[role].runtime],
     observed,
   });
-  return { key, identity: { generation, ...observed, runtimeUniqueId: row.attr.serviceAccountUniqueId } };
+  return {
+    key,
+    identity: { generation, ...observed, runtimeUniqueId: row.attr.serviceAccountUniqueId },
+    status: row.status,
+    hasOld: Object.hasOwn(row, "old"),
+  };
 };
 
 /**
  * One role's settled service row against the `value` of a live observation
  * of that same service, as `readService` reads it for reuse: `{ key,
- * identity }`, the identity adding the row's generation and the runtime's
- * recorded unique ID to the observed `uid`, generation and creation time.
- * Throws on any doubt, including a missing row. Call it inside
- * `readStableRows` with a canonical stage reader.
+ * identity, status, hasOld }`, the identity adding the row's generation and
+ * the runtime's recorded unique ID to the observed `uid`, generation and
+ * creation time; `status` is the row's settled status and `hasOld` whether
+ * it still carries an `old` field. The row's latest revisions must be
+ * `revisionTag`'s, by default the desired head's. Throws on any doubt,
+ * including a missing row. Call it inside `readStableRows` with a canonical
+ * stage reader.
  */
-export const readServiceRow = ({ role, desired, accessToken, request, value }) =>
+export const readServiceRow = ({ role, desired, accessToken, request, value, revisionTag }) =>
   readService({
-    role, desired, accessToken, request,
+    role, desired, accessToken, request, revisionTag,
     observed: identityOf(value, desired.resources.services[role]),
   });
 
