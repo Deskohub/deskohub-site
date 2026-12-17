@@ -2,39 +2,25 @@
 //
 // Runs only when WORKSPACE_PREVIEW_TEST_PG_PORT names a loopback PostgreSQL
 // port, such as the `workspace` service container in CI. The test creates
-// its own disposable database, applies the allocator's real coordination
-// migrations to it, and drops it afterwards.
+// its own coordinator and preview databases, applies the real allocator
+// migrations to the coordinator and drops the databases afterwards.
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { readPreviewLease } from "./branch-lease.mjs";
 import { createLeaseQuery } from "./coordinator-reader.mjs";
+import { connection, pgClient, port } from "./preview-postgres.test-utils.mjs";
 
 const coordination = new URL("../../../apps/deskohub-workspace/e2e/coordination/", import.meta.url);
 const [, allocatorPool] = readFileSync(new URL("allocation.ts", coordination), "utf8").match(
   /^export const allocationPoolName = "([^"]+)";$/m,
 );
 
-const portSetting = process.env.WORKSPACE_PREVIEW_TEST_PG_PORT;
-const port = (() => {
-  if (portSetting === undefined) return undefined;
-  const value = /^[1-9][0-9]{0,4}$/.test(portSetting) ? Number(portSetting) : 0;
-  if (value < 1 || value > 65535) throw new Error("WORKSPACE_PREVIEW_TEST_PG_PORT must be a port number from 1 to 65535");
-  return value;
-})();
-
 const database = `workspace_preview_lease_${process.pid}_${randomBytes(6).toString("hex")}`;
-const connection = (name) => ({
-  host: "127.0.0.1",
-  port,
-  user: "workspace",
-  password: "workspace",
-  database: name,
-  ssl: false,
-  application_name: "workspace-preview-lease-test",
-});
 
 /** Every coordination migration statement, in the order drizzle applies them. */
 const migrationStatements = () => {
@@ -131,11 +117,7 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
   const lease = (runId, branch, runAttempt = "1") => ({ repository, run_id: runId, run_attempt: runAttempt, preview_branch: branch });
 
   before(async () => {
-    // Clear ambient connection options in this test process before loading pg.
-    for (const key of Object.keys(process.env)) {
-      if (key.startsWith("PG")) delete process.env[key];
-    }
-    Client = createRequire(new URL("../../../apps/deskohub-workspace/package.json", import.meta.url))("pg").Client;
+    Client = pgClient();
     const administrator = new Client(connection("workspace"));
     await administrator.connect();
     try {
@@ -275,6 +257,30 @@ describe("readPreviewLease against real PostgreSQL", { skip: port === undefined 
     assert.equal(await readPreviewLease({ branch, query }), undefined);
     assert.equal(terminated, true);
     assert.deepEqual(await read(branch), lease("9000000001", branch));
+  });
+
+  // Bun loads the actual controller, Alchemy and both request handlers.
+  // Only test-local names and the loopback service port cross this boundary.
+  test("incompatible PR migrations stay isolated under independent branch leases and a one-sided update", async () => {
+    await request({ runId: "501", branch: "feat/pr-1", shard: 1 });
+    await request({ runId: "502", branch: "feat/pr-2", shard: 2 });
+    const harness = new URL("../../../packages/workspace-infrastructure/src/preview/preview-migration.postgres.test-utils.mjs", import.meta.url);
+    const created = [];
+    try {
+      for (const suffix of ["a", "b"]) {
+        const name = database + "_" + suffix;
+        await run(`create database "${name}"`);
+        created.push(name);
+      }
+      const { stdout } = await promisify(execFile)("bun", ["--no-env-file", fileURLToPath(harness), database], {
+        cwd: fileURLToPath(new URL("../../", harness)),
+        env: { PATH: process.env.PATH, WORKSPACE_PREVIEW_TEST_PG_PORT: String(port) },
+        timeout: 180_000,
+      });
+      assert.equal(stdout.trim(), "verified");
+    } finally {
+      for (const name of created) await run(`drop database "${name}" with (force)`);
+    }
   });
 
   test("finds no lease when the store cannot be reached", async () => {
