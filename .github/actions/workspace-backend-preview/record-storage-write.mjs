@@ -8,7 +8,8 @@ import {
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
 import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
-import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainReceiptBytes } from "./drain-record.mjs";
+import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes } from "./drain-record.mjs";
+import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -229,8 +230,16 @@ const create = async (input) => {
 export const createInitialRecord = (input) =>
   create(input).catch(() => refuse("invalid-input"));
 
+/** The PR scope and topic of exactly a queue removal key, only for this repository. */
+const queueRemovalScope = (key) => {
+  const parsed = parseQueueRemovalKey(key);
+  const prNumber = parsed && /-([1-9][0-9]{0,8})$/.exec(parsed.environmentId)?.[1];
+  if (!prNumber || previewEnvironmentId({ repositoryId, prNumber }) !== parsed.environmentId) return undefined;
+  return { repositoryId: String(repositoryId), prNumber, environmentId: parsed.environmentId, topic: parsed.topic };
+};
+
 // The only write-once kinds. Each names its own keys and its own canonical
-// decoder; neither reaches the other's keys, and no caller supplies either.
+// decoder; none reaches another kind's keys, and no caller supplies either.
 const drainTarget = Object.freeze({
   scopeOf: (key) => environmentScope(key, drainReceiptKey),
   limit: maxDrainReceiptBytes,
@@ -238,8 +247,14 @@ const drainTarget = Object.freeze({
 });
 const confirmationTarget = Object.freeze({
   scopeOf: (key) => environmentScope(key, drainConfirmationKey),
-  limit: maxDrainReceiptBytes,
+  limit: maxDrainConfirmationBytes,
   decode: decodeDrainConfirmation,
+});
+
+const queueRemovalTarget = Object.freeze({
+  scopeOf: queueRemovalScope,
+  limit: maxQueueRemovalBytes,
+  decode: decodeQueueRemoval,
 });
 
 // Copy before the first await and reject even a direct, noncanonical write.
@@ -281,3 +296,18 @@ export const createDrainConfirmation = (input) =>
 
 export const readConfirmationHistory = (input) =>
   readImmutableHistory(confirmationTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical queue removal intent as the first and only generation of
+ * its unused key, with the same guards and reasons as `createDrainRecord`.
+ * Never retries and never throws.
+ */
+export const createQueueRemovalRecord = (input) =>
+  createImmutable(queueRemovalTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a queue removal key: every stored generation, then every
+ * soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readQueueRemovalHistory = (input) =>
+  readImmutableHistory(queueRemovalTarget, isObject(input) ? input : {});

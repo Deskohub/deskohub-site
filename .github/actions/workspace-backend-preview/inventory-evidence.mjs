@@ -8,6 +8,18 @@ export const isObject = (value) =>
 export const isEmptyRecord = (value) => isObject(value) && Object.keys(value).length === 0;
 export const isString = (value) => typeof value === "string" && value.length > 0;
 
+// Copy a plain record once without invoking getters or accepting hidden,
+// inherited or symbol fields. Callers check the values against their domain.
+export const copyDataFields = (value, names) => {
+  if (!isObject(value) || Object.getPrototypeOf(value) !== Object.prototype) return;
+  const fields = Object.getOwnPropertyDescriptors(value);
+  if (Reflect.ownKeys(fields).length !== names.length) return;
+  for (const name of names) {
+    if (!Object.hasOwn(fields, name) || !fields[name].enumerable || !Object.hasOwn(fields[name], "value")) return;
+  }
+  return Object.fromEntries(names.map((name) => [name, fields[name].value]));
+};
+
 // Object insertion order depends on when concurrent provider reads finish.
 // Evidence consists only of validated JSON data. Array order is significant.
 export const evidenceDigest = (evidence) => {

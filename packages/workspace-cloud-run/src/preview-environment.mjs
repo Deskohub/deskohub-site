@@ -60,6 +60,24 @@ export const previewEnvironmentQueueTopics = {
 /** @type {ReadonlyArray<keyof typeof previewEnvironmentQueueTopics>} */
 export const previewQueueTopics = Object.freeze(Object.keys(previewEnvironmentQueueTopics));
 
+/**
+ * A teardown keeps all but a prefix of the declared queues. Always return
+ * the canonical names. Do not iterate or invoke accessors on the input.
+ * @param {unknown} value
+ */
+export const remainingPreviewQueues = (value) => {
+  if (!Array.isArray(value)) return;
+  const length = Object.getOwnPropertyDescriptor(value, "length")?.value;
+  if (!Number.isSafeInteger(length) || length < 0 || length > previewQueueTopics.length) return;
+  if (Reflect.ownKeys(value).length !== length + 1) return;
+  const topics = previewQueueTopics.slice(previewQueueTopics.length - length);
+  for (const [index, topic] of topics.entries()) {
+    const own = Object.getOwnPropertyDescriptor(value, index);
+    if (!own || !("value" in own) || own.value !== topic) return;
+  }
+  return Object.freeze(topics);
+};
+
 export const previewCloudTasksAgent = `serviceAccount:service-${projectNumber}@gcp-sa-cloudtasks.iam.gserviceaccount.com`;
 
 const pascal = (suffix) =>

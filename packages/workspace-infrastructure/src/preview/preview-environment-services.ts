@@ -15,9 +15,17 @@ import type { PreviewRole } from "@deskohub/workspace-cloud-run/preview-generati
 import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Record from "effect/Record";
-import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
-import type { PreviewQueueMode } from "./preview-environment-queues";
+import {
+  declarePreviewEnvironmentDatabase,
+  declarePreviewEnvironmentDatabaseAfterDrain,
+} from "./preview-environment-database";
+import {
+  type PreviewQueueMode,
+  type PreviewQueueTopic,
+  remainingQueueTopics,
+} from "./preview-environment-queues";
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
 import {
   type PreviewServiceBindings,
@@ -31,35 +39,38 @@ import {
  */
 export type PreviewClosingAdmission = "frontend-withdrawn" | "api-closed";
 
+const apiClosedGrants: ReadonlyArray<string> = Object.freeze([
+  previewFrontendGrantLogicalId,
+  previewServiceInvokerLogicalIds.api,
+]);
+
 // A map, not an object: a lookup must never coerce or reach the prototype.
 const closedGrantsByAdmission: ReadonlyMap<
   PreviewClosingAdmission,
   ReadonlyArray<string>
 > = new Map([
   ["frontend-withdrawn", Object.freeze([previewFrontendGrantLogicalId])],
-  [
-    "api-closed",
-    Object.freeze([
-      previewFrontendGrantLogicalId,
-      previewServiceInvokerLogicalIds.api,
-    ]),
-  ],
+  ["api-closed", apiClosedGrants],
 ]);
+
+/** Declares one PR's database, queues and accounts under the services. */
+type DeclareFoundation = (
+  prNumber: number
+) => ReturnType<typeof declarePreviewEnvironmentDatabase>;
 
 const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
   function* (
     input: PreviewServiceBindings,
-    mode: PreviewQueueMode,
+    declareFoundation: DeclareFoundation,
     closed: ReadonlyArray<string>
   ) {
     const target = yield* previewEnvironmentTarget(input);
     const frontendPrincipal = yield* Effect.try(() =>
       previewFrontendPrincipal(target.deploymentId)
     ).pipe(Effect.orDie);
-    const foundation = yield* declarePreviewEnvironmentDatabase({
-      prNumber: Number(target.desired.resources.pr_number),
-      mode,
-    });
+    const foundation = yield* declareFoundation(
+      Number(target.desired.resources.pr_number)
+    );
     const { resources, accounts, databaseAccessors } = foundation;
     const secretId = previewEnvironmentSecretId(
       resources.environment_id,
@@ -168,7 +179,12 @@ const openGrants: ReadonlyArray<string> = Object.freeze([]);
 export const declarePreviewEnvironmentServices = (
   input: PreviewServiceBindings,
   mode: PreviewQueueMode
-) => declarePreviewServices(input, mode, openGrants);
+) =>
+  declarePreviewServices(
+    input,
+    (prNumber) => declarePreviewEnvironmentDatabase({ prNumber, mode }),
+    openGrants
+  );
 
 /**
  * Declares the same services as `declarePreviewEnvironmentServices`, under
@@ -186,5 +202,38 @@ export const declareClosingPreviewServices = Effect.fn(
   if (!closed) {
     return yield* Effect.die(new Error("Invalid preview closing admission"));
   }
-  return yield* declarePreviewServices(input, mode, closed);
+  return yield* declarePreviewServices(
+    input,
+    (prNumber) => declarePreviewEnvironmentDatabase({ prNumber, mode }),
+    closed
+  );
+}, adopt(false));
+
+/**
+ * Declares the same stack as `declareClosingPreviewServices` while draining
+ * with the API closed, without the Cloud Tasks queues already drained and
+ * deleted. `remaining` must be a suffix of `previewQueueTopics`, in its
+ * order, from all five queues to none: the controller deletes one drained
+ * queue at a time from the front. Every other row keeps its props and
+ * dependencies. Anything else refuses before any declaration.
+ */
+export const declareAfterPreviewDrain = Effect.fn(
+  "PreviewEnvironmentServices.declareAfterDrain"
+)(function* (
+  bindings: PreviewServiceBindings,
+  remaining: ReadonlyArray<PreviewQueueTopic>
+) {
+  const retained = yield* Option.match(remainingQueueTopics(remaining), {
+    onNone: () => Effect.die(new Error("Invalid remaining preview queues")),
+    onSome: Effect.succeed,
+  });
+  return yield* declarePreviewServices(
+    bindings,
+    (prNumber) =>
+      declarePreviewEnvironmentDatabaseAfterDrain({
+        prNumber,
+        remaining: retained,
+      }),
+    apiClosedGrants
+  );
 }, adopt(false));

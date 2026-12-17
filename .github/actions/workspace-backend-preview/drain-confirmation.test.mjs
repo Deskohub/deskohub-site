@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildRecordKey } from "./build-record.mjs";
-import { confirmDrainReceipt, drainReceiptKey, readConfirmedDrain } from "./drain-receipt.mjs";
+import { drainReceiptKey, readConfirmedDrain, recordDrainEvidence } from "./drain-receipt.mjs";
 import { drainConfirmationKey } from "./drain-record.mjs";
 import {
   accessToken, bucket, desiredFor, encode, json, receiptFor, world,
@@ -29,12 +29,14 @@ const prepared = () => {
     },
   };
   const storage = world({ hooks });
-  const generation = storage.write(key, encode(receipt));
   const source = { desired, accessToken, request: storage.request };
-  const confirm = (authorize = async () => true) =>
-    confirmDrainReceipt(source, generation, receipt, authorize);
+  const confirm = (recheck = async () => true) =>
+    recordDrainEvidence(source, receipt, async () => true, recheck);
+  const uploads = () => storage.uploads().filter(({ url }) => url.searchParams.get("name") === confirmation);
   const read = () => readConfirmedDrain(source);
-  return { ...storage, hooks, source, generation, createdAt, confirmedAt, confirm, read };
+  return { ...storage, hooks, source, uploads, createdAt, confirmedAt, confirm, read,
+    get generation() { return storage.at(key).live?.generation; },
+  };
 };
 
 test("a confirmation pins the exact receipt bytes, generation, head, and creation order", async () => {
@@ -67,7 +69,8 @@ test("a confirmation pins the exact receipt bytes, generation, head, and creatio
 test("a prior observation with the same receipt digest is not a new inspection", async () => {
   const w = prepared();
   let changed = false;
-  w.hooks.afterUpload = () => {
+  w.hooks.afterUpload = ({ key: uploaded }) => {
+    if (uploaded !== confirmation) return;
     const live = w.at(confirmation).live;
     const entry = JSON.parse(new TextDecoder().decode(live.bytes));
     entry.observed_at = new Date(Date.parse(entry.observed_at) - 1).toISOString();
@@ -116,7 +119,63 @@ test("authority, the original receipt and empty histories are all required", asy
     assert.equal(await w.read(), undefined);
   }
   const w = prepared();
-  w.at(key).live.generation = "8091";
+  w.write(key, encode(receipt));
   assert.equal(await w.confirm(), false);
   assert.equal(w.uploads().length, 0);
+});
+
+test("the receipt must still have its original generation when the confirmation key proves unused", async () => {
+  const w = prepared();
+  let changed = false;
+  w.hooks.list = (kind, { url }) => {
+    if (kind === "versions" && url.searchParams.get("prefix") === confirmation) {
+      w.at(key).live.generation = "8091";
+      changed = true;
+    }
+  };
+  let approved = false;
+  assert.equal(await w.confirm(async () => { approved = true; return true; }), false);
+  assert.equal(changed, true);
+  assert.equal(approved, false);
+  assert.equal(w.uploads().length, 0);
+});
+
+test("a change during the open-PR recheck prevents the confirmation upload", async () => {
+  const w = prepared();
+  let called = false;
+  assert.equal(await w.confirm(async () => {
+    w.at(key).live.generation = "8091";
+    called = true;
+    return true;
+  }), false);
+  assert.equal(called, true);
+  assert.equal(w.uploads().length, 0);
+});
+
+test("a receipt that moves after uploading the confirmation cannot be reported as recorded", async () => {
+  const w = prepared();
+  w.hooks.afterUpload = ({ key: uploaded }) => {
+    if (uploaded === confirmation) w.at(key).live.generation = "8091";
+  };
+  assert.equal(await w.confirm(), false);
+  assert.equal(w.uploads().length, 1);
+  assert.equal(await w.read(), undefined);
+});
+
+test("a refused post-upload inspection cannot be resumed with a previously created receipt", async () => {
+  const w = prepared();
+  assert.equal(await w.confirm(async () => false), false);
+  assert.ok(w.at(key).live);
+  assert.equal(await w.confirm(), false);
+  assert.equal(w.uploads().length, 0);
+  assert.equal(await w.read(), undefined);
+});
+
+test("a soft-deleted confirmation invalidates the pair even when both live versions match", async () => {
+  const w = prepared();
+  assert.equal(await w.confirm(), true);
+  assert.ok(await w.read());
+  w.at(confirmation).softDeleted.push("441");
+  assert.equal(await w.read(), undefined);
+  assert.equal(w.uploads().length, 1);
 });

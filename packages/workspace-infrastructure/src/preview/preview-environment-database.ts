@@ -23,8 +23,56 @@ import * as Record from "effect/Record";
 import { previewRuntimeMember } from "./preview-environment-accounts";
 import {
   declarePreviewEnvironmentQueues,
+  declarePreviewEnvironmentQueuesAfterDrain,
   type PreviewQueueMode,
+  type PreviewQueueTopic,
 } from "./preview-environment-queues";
+
+type PreviewQueueFoundation = Effect.Success<
+  ReturnType<typeof declarePreviewEnvironmentQueues>
+>;
+
+/** Declares the database secret and its accessors on declared queues. */
+const declareDatabase = Effect.fn("PreviewEnvironmentDatabase.declareSecret")(
+  function* (foundation: PreviewQueueFoundation) {
+    const { resources, accounts } = foundation;
+    const secretId = previewEnvironmentSecretId(
+      resources.environment_id,
+      "database"
+    );
+
+    const databaseSecret = yield* Secret(
+      previewDatabaseSecretLogicalIds.secret,
+      {
+        secretId,
+        replication: {
+          userManaged: { replicas: [{ location: resources.region }] },
+        },
+      }
+    );
+    // Never grant access on a secret other than this PR's own.
+    const secretName = Output.map(databaseSecret.name, (name) => {
+      if (sandboxSecretIdFromName(name) !== secretId) {
+        throw new Error("Unexpected preview database secret");
+      }
+      return name;
+    });
+
+    const databaseAccessors = yield* Effect.all(
+      Record.map(previewDatabaseSecretLogicalIds.accessors, (id, accessor) =>
+        IAM.Member(id, {
+          kind: "secretmanager.secret",
+          name: secretName,
+          role: "roles/secretmanager.secretAccessor",
+          member: previewRuntimeMember(resources, accounts, accessor),
+        })
+      )
+    );
+
+    return { ...foundation, databaseSecret, databaseAccessors };
+  },
+  adopt(false)
+);
 
 /**
  * Declares one PR's queues, accounts and database secret, at the top level
@@ -41,40 +89,27 @@ export const declarePreviewEnvironmentDatabase = Effect.fn(
   readonly prNumber: number;
   readonly mode: PreviewQueueMode;
 }) {
-  const foundation = yield* declarePreviewEnvironmentQueues({
-    prNumber,
-    mode,
-  });
-  const { resources, accounts } = foundation;
-  const secretId = previewEnvironmentSecretId(
-    resources.environment_id,
-    "database"
+  return yield* declareDatabase(
+    yield* declarePreviewEnvironmentQueues({ prNumber, mode })
   );
+}, adopt(false));
 
-  const databaseSecret = yield* Secret(previewDatabaseSecretLogicalIds.secret, {
-    secretId,
-    replication: {
-      userManaged: { replicas: [{ location: resources.region }] },
-    },
-  });
-  // Never grant access on a secret other than this PR's own.
-  const secretName = Output.map(databaseSecret.name, (name) => {
-    if (sandboxSecretIdFromName(name) !== secretId) {
-      throw new Error("Unexpected preview database secret");
-    }
-    return name;
-  });
-
-  const databaseAccessors = yield* Effect.all(
-    Record.map(previewDatabaseSecretLogicalIds.accessors, (id, accessor) =>
-      IAM.Member(id, {
-        kind: "secretmanager.secret",
-        name: secretName,
-        role: "roles/secretmanager.secretAccessor",
-        member: previewRuntimeMember(resources, accounts, accessor),
-      })
-    )
+/**
+ * Declares the same database secret and accessors as
+ * `declarePreviewEnvironmentDatabase` while draining, on top of
+ * `declarePreviewEnvironmentQueuesAfterDrain`: only the `remaining` suffix of
+ * the queues stays. An invalid suffix refuses before any declaration.
+ */
+export const declarePreviewEnvironmentDatabaseAfterDrain = Effect.fn(
+  "PreviewEnvironmentDatabase.declareAfterDrain"
+)(function* ({
+  prNumber,
+  remaining,
+}: {
+  readonly prNumber: number;
+  readonly remaining: ReadonlyArray<PreviewQueueTopic>;
+}) {
+  return yield* declareDatabase(
+    yield* declarePreviewEnvironmentQueuesAfterDrain({ prNumber, remaining })
   );
-
-  return { ...foundation, databaseSecret, databaseAccessors };
 }, adopt(false));

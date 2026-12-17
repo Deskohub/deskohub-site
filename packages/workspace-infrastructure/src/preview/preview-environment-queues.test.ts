@@ -11,14 +11,17 @@ import * as Alchemy from "alchemy";
 import { adopt } from "alchemy/AdoptPolicy";
 import { isOutput, upstream } from "alchemy/Output";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { workspaceQueueContracts } from "../contracts/queue-contracts";
 import { evaluate } from "../stack-evaluation.test-utils";
 import { outputsFor, resolve, scope } from "./preview-environment.test-utils";
 import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
 import {
   declarePreviewEnvironmentQueues,
+  declarePreviewEnvironmentQueuesAfterDrain,
   type PreviewQueueMode,
   type PreviewQueueTopic,
+  remainingQueueTopics,
 } from "./preview-environment-queues";
 
 const declare = (
@@ -664,6 +667,168 @@ describe("per-PR preview environment queues", () => {
     ];
     for (const [label, mode] of invalid) {
       const { exit, resources } = await declare(1878, mode);
+      expect({ label, exit: exit._tag }).toEqual({ label, exit: "Failure" });
+      expect({ label, resources }).toEqual({ label, resources: {} });
+    }
+    expect(reads).toBe(0);
+  });
+});
+
+const cache: PreviewQueueTopic = "workspace-cache-invalidation";
+const automation: PreviewQueueTopic = "workspace-email-automation-unit";
+const fulfillment: PreviewQueueTopic = "workspace-paid-fulfillment";
+const recovery: PreviewQueueTopic = "workspace-late-payment-recovery";
+const cleanup: PreviewQueueTopic = "workspace-reservation-hold-cleanup";
+
+/** Every list the controller may pass after deleting drained queues. */
+const suffixes = previewQueueTopics.map((_, index) =>
+  previewQueueTopics.slice(index)
+);
+suffixes.push([]);
+
+/** Passes a list the topic type rejects, as an untyped caller could. */
+const untypedTopics = <T>(value: T): ReadonlyArray<PreviewQueueTopic> =>
+  Reflect.get({ value }, String("value"));
+
+const declareAfterDrain = (
+  prNumber: number,
+  remaining: ReadonlyArray<PreviewQueueTopic>
+) => {
+  const stage = scope(prNumber).environment_id;
+  return evaluate(
+    declarePreviewEnvironmentQueuesAfterDrain({ prNumber, remaining }).pipe(
+      Effect.provideService(Alchemy.Stage, stage)
+    ),
+    { name: previewEnvironmentState.stack, stage }
+  );
+};
+
+describe("per-PR preview queues after drain", () => {
+  test("accepts exactly the canonical suffixes of the topic list", () => {
+    const accepted = topicSubsets.filter((subset) =>
+      Option.isSome(remainingQueueTopics(subset))
+    );
+    expect(accepted.toSorted((a, b) => b.length - a.length)).toEqual(suffixes);
+    for (const suffix of suffixes) {
+      const copy = Option.getOrThrow(remainingQueueTopics(suffix));
+      expect(copy).toEqual(suffix);
+      expect(copy).not.toBe(suffix);
+      expect(Object.isFrozen(copy)).toBe(true);
+      expect(remainingQueueTopics(Object.freeze([...suffix]))).toEqual(
+        Option.some(suffix)
+      );
+    }
+  });
+
+  test("keeps the draining stack except each deleted queue", async () => {
+    const draining = await declare(1878, "draining");
+    const expected = await resolve(
+      Object.values(draining.resources).map((entry) => entry.Props)
+    );
+    const propsOf = new Map(
+      Object.keys(draining.resources).map((id, index) => [id, expected[index]])
+    );
+    for (const remaining of suffixes) {
+      const { exit, resources } = await declareAfterDrain(1878, remaining);
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources).sort()).toEqual(
+        [
+          ...accountIds,
+          ...remaining.map((topic) => queueIdsByTopic[topic]),
+          ...invokerGrantIds,
+        ].sort()
+      );
+      for (const [id, entry] of Object.entries(resources)) {
+        expect(entry.Type).toBe(draining.resources[id]?.Type ?? "missing");
+        expect(entry.Adopt).toBe(false);
+        expect(await resolve(entry.Props)).toEqual(propsOf.get(id));
+      }
+    }
+  });
+
+  test("never adopts, even under an ambient adopt policy", async () => {
+    for (const remaining of suffixes) {
+      const stage = scope(1878).environment_id;
+      const { exit, resources } = await evaluate(
+        declarePreviewEnvironmentQueuesAfterDrain({
+          prNumber: 1878,
+          remaining,
+        }).pipe(adopt(true), Effect.provideService(Alchemy.Stage, stage)),
+        { name: previewEnvironmentState.stack, stage }
+      );
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources)).not.toHaveLength(0);
+      for (const entry of Object.values(resources))
+        expect(entry.Adopt).toBe(false);
+    }
+  });
+
+  test("a mode declaration ignores an untyped remaining list", async () => {
+    for (const mode of ["publishing", "draining"] as const) {
+      const expected = Object.keys((await declare(1878, mode)).resources);
+      expect(expected).toEqual(expect.arrayContaining(queueIds));
+      const stage = scope(1878).environment_id;
+      const { exit, resources } = await evaluate(
+        Reflect.apply(declarePreviewEnvironmentQueues, undefined, [
+          { prNumber: 1878, mode, remaining: [] },
+          [],
+        ]).pipe(Effect.provideService(Alchemy.Stage, stage)),
+        { name: previewEnvironmentState.stack, stage }
+      );
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources)).toEqual(expected);
+    }
+  });
+
+  test("refuses any other remaining list before declaring a resource", async () => {
+    let reads = 0;
+    const invalid: ReadonlyArray<
+      readonly [string, ReadonlyArray<PreviewQueueTopic>]
+    > = [
+      ["undefined", untypedTopics(undefined)],
+      ["null", untypedTopics(null)],
+      ["mode", untypedTopics("draining")],
+      ["topic", untypedTopics(cleanup)],
+      ["object", untypedTopics({ remaining: [cleanup] })],
+      ["array-like", untypedTopics({ 0: cleanup, length: 1 })],
+      ["set", untypedTopics(new Set([cleanup]))],
+      ["prefix", [cache]],
+      ["middle", [fulfillment, recovery]],
+      ["gap", [automation, fulfillment, cleanup]],
+      ["reversed", [cleanup, recovery]],
+      ["duplicate", [cleanup, cleanup]],
+      ["extended", [...previewQueueTopics, cleanup]],
+      ["queue suffix", untypedTopics(["reservation-hold-cleanup"])],
+      ["queue logical ID", untypedTopics([queueIds[4]])],
+      ["capitalised", untypedTopics([cleanup.toUpperCase()])],
+      ["undefined topic", untypedTopics([undefined])],
+      ["nested list", untypedTopics([[cleanup]])],
+      // biome-ignore lint/suspicious/noSparseArray: a hole must be refused.
+      ["hole", untypedTopics([recovery, , cleanup])],
+      ["trailing undefined", untypedTopics([cleanup, undefined])],
+      ["list property", Object.assign([cleanup], { draining: true })],
+      ["symbol key", Object.assign([cleanup], { [Symbol("x")]: true })],
+      [
+        "hidden key",
+        Object.defineProperty([cleanup], "x", { value: 1, enumerable: false }),
+      ],
+      [
+        "accessor element",
+        Object.defineProperty([], 0, {
+          enumerable: true,
+          get() {
+            reads++;
+            return cleanup;
+          },
+        }),
+      ],
+    ];
+    for (const [label, remaining] of invalid) {
+      expect({
+        label,
+        valid: Option.isSome(remainingQueueTopics(remaining)),
+      }).toEqual({ label, valid: false });
+      const { exit, resources } = await declareAfterDrain(1878, remaining);
       expect({ label, exit: exit._tag }).toEqual({ label, exit: "Failure" });
       expect({ label, resources }).toEqual({ label, resources: {} });
     }

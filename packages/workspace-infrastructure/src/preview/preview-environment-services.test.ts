@@ -5,6 +5,7 @@ import {
   previewFrontendGrantLogicalId,
   previewFrontendPool,
   previewQueueLogicalIds,
+  previewQueueTopics,
   previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
@@ -64,8 +65,13 @@ const { desiredFor, sandbox, digest, accessToken, putServiceRow } =
 
 import { evaluate } from "../stack-evaluation.test-utils";
 
-import type { PreviewQueueMode } from "./preview-environment-queues";
+import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import type {
+  PreviewQueueMode,
+  PreviewQueueTopic,
+} from "./preview-environment-queues";
 import {
+  declareAfterPreviewDrain,
   declareClosingPreviewServices,
   declarePreviewEnvironmentServices,
   type PreviewClosingAdmission,
@@ -1215,4 +1221,238 @@ test("closing one PR leaves an independent PR at the same head untouched", async
   expect(b.resources[apiGrant]).toBeUndefined();
   const ownApi = await resolve(a.resources[apiGrant]?.Props, outputs(1878));
   expect(ownApi.name).toContain(scope(1878).services.api);
+});
+
+const cache: PreviewQueueTopic = "workspace-cache-invalidation";
+const fulfillment: PreviewQueueTopic = "workspace-paid-fulfillment";
+const recovery: PreviewQueueTopic = "workspace-late-payment-recovery";
+const cleanup: PreviewQueueTopic = "workspace-reservation-hold-cleanup";
+
+/** Every list the controller may pass, from all five queues to none. */
+const remainingLists: ReadonlyArray<ReadonlyArray<PreviewQueueTopic>> = [
+  ...previewQueueTopics.map((_, index) => previewQueueTopics.slice(index)),
+  [],
+];
+const afterDrain = (
+  input: PreviewServiceBindings,
+  pr: number,
+  remaining: ReadonlyArray<PreviewQueueTopic>
+) => registerPreview(declareAfterPreviewDrain(input, remaining), pr);
+const deletedQueues = (remaining: ReadonlyArray<PreviewQueueTopic>) =>
+  previewQueueTopics
+    .filter((topic) => !remaining.includes(topic))
+    .map((topic) => previewQueueLogicalIds[topic]);
+const untypedTopics = <T>(value: T): ReadonlyArray<PreviewQueueTopic> =>
+  Reflect.get({ value }, String("value"));
+
+test("after drain keeps the API-closed draining stack except each deleted queue", async () => {
+  const input = await inputFor(1878);
+  const before = await closing(input, 1878, "draining", "api-closed");
+  expect(before.exit._tag).toBe("Success");
+  expect(Object.keys(before.resources)).toHaveLength(21);
+  const expected = await resolvedOf(before.resources, 1878);
+  const beforeGraph = planGraph(before);
+  for (const id of Object.values(previewQueueLogicalIds)) {
+    expect(expected[id]?.Type).toBe("GCP.CloudTasks.Queue");
+    // Draining declares no enqueuer grant, so no row depends on a queue.
+    expect(beforeGraph.upstream.get(id)).toEqual([]);
+    expect(beforeGraph.downstream.get(id)).toEqual([]);
+  }
+  expect(remainingLists).toHaveLength(previewQueueTopics.length + 1);
+  for (const remaining of remainingLists) {
+    const after = await afterDrain(input, 1878, remaining);
+    expect(after.exit._tag).toBe("Success");
+    const removed = deletedQueues(remaining);
+    expect(Object.keys(after.resources)).toHaveLength(16 + remaining.length);
+    // Every surviving service, invoker, secret, accessor, account and tasks
+    // invoker grant, and every remaining queue, keeps its resolved props.
+    expect(await resolvedOf(after.resources, 1878)).toEqual(
+      Object.fromEntries(
+        Object.entries(expected).filter(([id]) => !removed.includes(id))
+      )
+    );
+    expect(after.bindings).toEqual({});
+    const afterGraph = planGraph(after);
+    const kept = <V>(edges: ReadonlyMap<string, V>) =>
+      new Map([...edges].filter(([id]) => !removed.includes(id)));
+    expect(afterGraph.upstream).toEqual(kept(beforeGraph.upstream));
+    expect(afterGraph.downstream).toEqual(kept(beforeGraph.downstream));
+  }
+});
+
+test("after drain with every queue remaining matches the API-closed draining declaration", async () => {
+  const input = await inputFor(1878);
+  const closed = await closing(input, 1878, "draining", "api-closed");
+  const drained = await afterDrain(input, 1878, previewQueueTopics);
+  expect(Object.keys(drained.resources)).toEqual(Object.keys(closed.resources));
+  expect(await resolvedOf(drained.resources, 1878)).toEqual(
+    await resolvedOf(closed.resources, 1878)
+  );
+  expect(planGraph(drained)).toEqual(planGraph(closed));
+});
+
+test("after drain never adopts, even under an ambient adopt policy", async () => {
+  const input = await inputFor(1878);
+  for (const remaining of remainingLists) {
+    const { exit, resources } = await registerPreview(
+      declareAfterPreviewDrain(input, remaining).pipe(adopt(true)),
+      1878
+    );
+    expect(exit._tag).toBe("Success");
+    expect(Object.keys(resources).sort()).toEqual(
+      Object.keys((await afterDrain(input, 1878, remaining)).resources).sort()
+    );
+    for (const entry of Object.values(resources))
+      expect(entry.Adopt).toBe(false);
+  }
+});
+
+test("after drain refuses an invalid remaining list or invalid bindings before any declaration", async () => {
+  const input = await inputFor(1878);
+  let reads = 0;
+  for (const remaining of [
+    untypedTopics(undefined),
+    untypedTopics(null),
+    untypedTopics("draining"),
+    untypedTopics("api-closed"),
+    untypedTopics(cleanup),
+    untypedTopics({ 0: cleanup, length: 1 }),
+    [cache],
+    [fulfillment, recovery],
+    [cleanup, recovery],
+    [cleanup, cleanup],
+    [...previewQueueTopics, cleanup],
+    untypedTopics([
+      previewQueueLogicalIds["workspace-reservation-hold-cleanup"],
+    ]),
+    untypedTopics(["reservation-hold-cleanup"]),
+    untypedTopics([cleanup, undefined]),
+    Object.defineProperty([cleanup], "length", { value: 2 }),
+    Object.defineProperty([], "length", { value: 1 }),
+    Object.assign([cleanup], { mode: "publishing" }),
+    Object.defineProperty([], 0, {
+      enumerable: true,
+      get() {
+        reads++;
+        return cleanup;
+      },
+    }),
+  ]) {
+    const { exit, resources } = await afterDrain(input, 1878, remaining);
+    expect(exit._tag).toBe("Failure");
+    expect(resources).toEqual({});
+  }
+  expect(reads).toBe(0);
+  const sibling = await inputFor(1879);
+  for (const remaining of remainingLists) {
+    for (const invalid of [
+      { ...input, approval: sibling.approval },
+      { ...input, rollout: { ...input.rollout, deployment_id: "dpl_other" } },
+    ]) {
+      const { exit, resources } = await afterDrain(invalid, 1878, remaining);
+      expect(exit._tag).toBe("Failure");
+      expect(resources).toEqual({});
+    }
+  }
+});
+
+test("no other declaration deletes a queue through an untyped extra argument", async () => {
+  const input = await inputFor(1878);
+  const untyped =
+    (declaration: (...args: never) => unknown) =>
+    (...args: ReadonlyArray<unknown>) =>
+      Reflect.apply(declaration, undefined, args);
+  const queueIds = Object.values(previewQueueLogicalIds);
+  const extras = [[], [previewQueueTopics.at(-1)], { remaining: [] }];
+  for (const mode of modes) {
+    const expected = Object.keys(
+      (await open(input, 1878, mode)).resources
+    ).sort();
+    expect(expected).toEqual(expect.arrayContaining(queueIds));
+    for (const extra of extras) {
+      const opened = await registerPreview(
+        untyped(declarePreviewEnvironmentServices)(input, mode, extra),
+        1878
+      );
+      expect(Object.keys(opened.resources).sort()).toEqual(expected);
+      const database = await registerPreview(
+        untyped(declarePreviewEnvironmentDatabase)(
+          { prNumber: 1878, mode, remaining: extra },
+          extra
+        ),
+        1878
+      );
+      expect(database.exit._tag).toBe("Success");
+      expect(Object.keys(database.resources)).toEqual(
+        expect.arrayContaining(queueIds)
+      );
+    }
+    for (const admission of admissions) {
+      const closedIds = Object.keys(
+        (await closing(input, 1878, mode, admission)).resources
+      ).sort();
+      for (const extra of extras) {
+        const { exit, resources } = await registerPreview(
+          untyped(declareClosingPreviewServices)(input, mode, admission, extra),
+          1878
+        );
+        expect(exit._tag).toBe("Success");
+        expect(Object.keys(resources).sort()).toEqual(closedIds);
+      }
+    }
+  }
+  // Nor does an extra argument widen after drain back to publishing.
+  const drained = await registerPreview(
+    untyped(declareAfterPreviewDrain)(input, [], "publishing"),
+    1878
+  );
+  expect(Object.keys(drained.resources).sort()).toEqual(
+    Object.keys((await afterDrain(input, 1878, [])).resources).sort()
+  );
+});
+
+test("after drain on one PR leaves an independent PR at the same head untouched", async () => {
+  const [first, second] = await Promise.all([inputFor(1878), inputFor(1879)]);
+  if (!first || !second) throw new Error("Missing PR pair");
+  expect(first.approval.head_sha).toBe(second.approval.head_sha);
+  const siblingOpen = await resolvedOf(
+    (await open(second, 1879, "publishing")).resources,
+    1879
+  );
+  const siblingClosed = await resolvedOf(
+    (await closing(second, 1879, "draining", "api-closed")).resources,
+    1879
+  );
+  for (const remaining of remainingLists) {
+    const [drained, opened, closed] = await Promise.all([
+      afterDrain(first, 1878, remaining),
+      open(second, 1879, "publishing"),
+      closing(second, 1879, "draining", "api-closed"),
+    ]);
+    expect(drained.exit._tag).toBe("Success");
+    expect(await resolvedOf(opened.resources, 1879)).toEqual(siblingOpen);
+    expect(await resolvedOf(closed.resources, 1879)).toEqual(siblingClosed);
+    // The drained PR's remaining queues are its own, never the sibling's.
+    for (const topic of remaining) {
+      const id = previewQueueLogicalIds[topic];
+      const own = await resolve(drained.resources[id]?.Props, outputs(1878));
+      expect(own.queueId).toBe(scope(1878).queues[topic]);
+      expect(own.queueId).not.toBe(siblingClosed[id]?.Props.queueId);
+    }
+  }
+  // Both PRs after drain at once, at different suffixes, stay independent.
+  const [a, b] = await Promise.all([
+    afterDrain(first, 1878, previewQueueTopics.slice(4)),
+    afterDrain(second, 1879, previewQueueTopics.slice(1)),
+  ]);
+  expect(Object.keys(a.resources)).toHaveLength(17);
+  expect(Object.keys(b.resources)).toHaveLength(20);
+  const ownCleanup = await resolve(
+    a.resources[previewQueueLogicalIds["workspace-reservation-hold-cleanup"]]
+      ?.Props,
+    outputs(1878)
+  );
+  expect(ownCleanup.queueId).toBe(
+    scope(1878).queues["workspace-reservation-hold-cleanup"]
+  );
 });

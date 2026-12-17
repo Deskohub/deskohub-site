@@ -6,14 +6,14 @@ import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/previ
 import {
   previewAccountLogicalIds, previewAdmissionGrants, previewEnvironmentSecretId, previewFrontendGrantLogicalId,
   previewPublishingGrants, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics,
-  previewServiceInvokerLogicalIds, previewServiceLogicalIds,
+  previewServiceInvokerLogicalIds, previewServiceLogicalIds, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { observePreviewServices, observeRetiringServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { readInitialDatabaseVersion } from "./database-version.mjs";
-import { matchesSettledStage, readDrainingFoundation, readServingFoundation } from "./foundation-inventory.mjs";
+import { matchesSettledStage, readDrainingFoundation, readServingFoundation, readPostDrainFoundation } from "./foundation-inventory.mjs";
 import { readPreviewFrontendAccess } from "./frontend-access.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
-import { verifyRetirementPrerequisites } from "./initial-service-inventory.mjs";
+import { livePostDrainStage, verifyRetirementPrerequisites } from "./initial-service-inventory.mjs";
 import { hasExactKeys, isObject } from "./inventory-evidence.mjs";
 import { observeManagedRegistry } from "./managed-registry.mjs";
 import { readClosedApiGrants, readPreviewServiceGrants } from "./service-grants.mjs";
@@ -88,13 +88,45 @@ export const liveRetirementStage = verifyRetirementPrerequisites;
 // require its live policies AND exactly its surviving rows at both listings.
 // Only the two admission transitions allow a nonempty queue.
 export async function readRetirementStage(reader, target, snapshot, admission, serving) {
-  const { plan, queues } = snapshot;
+  const { plan } = snapshot;
   const deploymentId = admission === "open" ? target.expected.rollout.deployment_id : undefined;
   const publishing = plan.remove.map(({ topic }) => topic);
   if (serving && !isDeepStrictEqual(publishing, previewQueueTopics)) return;
   const foundation = serving
     ? await readServingFoundation(reader, target.created, deploymentId)
     : await readDrainingFoundation(reader, target.created, deploymentId, publishing);
+  return completeStage(reader, target, snapshot, {
+    foundation, admission, serving, publishing, deploymentId, remaining: previewQueueTopics, live: liveRetirementStage,
+  });
+}
+
+export { livePostDrainStage };
+
+export async function readPostDrainStage(reader, target, snapshot, topics) {
+  const remaining = remainingPreviewQueues(topics);
+  if (!remaining || snapshot?.state !== "planned" || !snapshot.closure || snapshot.plan.remove.length !== 0) return;
+  const foundation = await readPostDrainFoundation(reader, target.created, remaining);
+  return completeStage(reader, target, snapshot, {
+    foundation, admission: "api-closed", serving: false, publishing: [], remaining, live: livePostDrainStage,
+  });
+}
+
+export function afterQueueRemoval(before, topic) {
+  const remaining = remainingPreviewQueues(Object.keys(before.progress));
+  if (!remaining?.length || remaining[0] !== topic ||
+      before.admission !== "api-closed" || before.serving || before.publishing.length) return;
+  const after = structuredClone(before);
+  const id = previewQueueLogicalIds[topic];
+  delete after.generations[id];
+  delete after.foundation.generations[id];
+  delete after.foundation.queuePolicies[topic];
+  delete after.progress[topic];
+  return after;
+}
+
+async function completeStage(reader, target, { plan, queues }, {
+  foundation, admission, serving, publishing, deploymentId, remaining, live,
+}) {
   if (!foundation) return;
   const services = await serviceReceipt(reader, deploymentId, foundation, admission);
   if (!services) return;
@@ -102,6 +134,10 @@ export async function readRetirementStage(reader, target, snapshot, admission, s
   const progress = {};
   for (const topic of previewQueueTopics) {
     const queue = queues[topic];
+    if (!remaining.includes(topic)) {
+      if (queue?.state !== "absent") return;
+      continue;
+    }
     const etag = foundation.queuePolicies[topic];
     if (queue.state !== "present" || queue.value.policy_etag !== etag ||
         queue.value.state_generation !== generations[previewQueueLogicalIds[topic]]) return;
@@ -113,7 +149,7 @@ export async function readRetirementStage(reader, target, snapshot, admission, s
   }
   const stage = { admission, serving, foundation, services, progress, publishing, generations };
   const exact = () => matchesSettledStage(reader, generations, Object.keys(generations));
-  if (await exact() && await liveRetirementStage(reader, target, stage) && await exact()) return stage;
+  if (await exact() && await live(reader, target, stage) && await exact()) return stage;
 }
 
 function withdrawAdmission(next, action, policyEtag) {

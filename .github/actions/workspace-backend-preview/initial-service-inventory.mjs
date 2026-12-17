@@ -20,7 +20,7 @@ import { confirmInitialDatabaseVersion, readPreviewDatabaseAccess } from "./data
 import { readFoundationAccountPolicies, readInitialServiceAccountPolicies } from "./foundation-account-policies.mjs";
 import { verifyFoundationIdentities } from "./identity-residue.mjs";
 import { previewStageReader } from "./preview-state.mjs";
-import { verifyLiveDrainQueues, verifyLivePublishingQueues, verifyLiveServingQueues } from "./queue-inventory.mjs";
+import { verifyPostDrainQueues, verifyLiveDrainQueues, verifyLivePublishingQueues, verifyLiveServingQueues } from "./queue-inventory.mjs";
 import { readNewlyPublishedQueues } from "./published-queues.mjs";
 
 // The frontend can be withdrawn independently of queue publishing. Pair
@@ -172,14 +172,22 @@ export async function verifyPublishingPrerequisites({ reader, foundation, create
 
 // The same service UIDs, tagged revisions and worker invokers must
 // continue to serve deliveries while new requests are being shut off.
-export async function verifyRetirementPrerequisites(reader, { expected, created }, stage) {
-  const { admission, foundation, services, progress, serving } = stage;
+export function verifyRetirementPrerequisites(reader, target, stage) {
+  return verifyWorkers(reader, target, stage, stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues);
+}
+
+export const livePostDrainStage = (reader, target, stage) =>
+  stage.admission === "api-closed" && stage.serving === false && stage.publishing.length === 0 &&
+  verifyWorkers(reader, target, stage, verifyPostDrainQueues);
+
+async function verifyWorkers(reader, { expected, created }, stage, verifyQueues) {
+  const { admission, foundation, services, progress } = stage;
   const verifyInvokers = admission === "api-closed" ? verifyLiveClosedApiGrants : verifyLiveServiceGrants;
   const deploymentId = admission === "open" ? expected.rollout.deployment_id : undefined;
   const options = {
     ...accountCheck(foundation, deploymentId, services.grants[previewFrontendGrantLogicalId]),
     progress,
-    verifyQueues: serving ? verifyLiveServingQueues : verifyLivePublishingQueues,
+    verifyQueues,
   };
   return await verifyLiveFoundation(reader, foundation, created, options) &&
     !!await readyServices(reader, expected, services, admission === "api-closed") && await verifyInvokers(reader, services.grants);

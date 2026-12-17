@@ -47,10 +47,13 @@ export const foundationResources = [
   Secret,
   IAM.Member,
 ] as const;
-export const foundationProvidersWith = (members: typeof serialMembers) =>
+export const foundationProvidersWith = (
+  members: typeof serialMembers,
+  queues = QueueProvider()
+) =>
   Layer.mergeAll(
     IAM.ServiceAccountProvider(),
-    QueueProvider(),
+    queues,
     SecretProvider(),
     members
   );
@@ -97,4 +100,12 @@ export const pendingWrite = Effect.fn("PreviewFirstDeploy.pendingWrite")(
       return Exit.isSuccess(held) && held.value;
     };
   }
+);
+
+// Retirement providers must use their own verified transports.
+export const blockedFetch = Object.assign(
+  async () => {
+    throw new Error("Unplanned preview request");
+  },
+  { preconnect: () => undefined }
 );
