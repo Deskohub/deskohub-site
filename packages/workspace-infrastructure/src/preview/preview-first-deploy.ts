@@ -1,3 +1,4 @@
+import { statusAfterUpdate } from "./preview-settled-rows";
 // Common checks for the first Alchemy deploys. A missing stage and a
 // new plan are separate conditions: Alchemy can also label the resumption
 // of an interrupted row "create".
@@ -87,11 +88,20 @@ export const fullDeployment = (
 
 type ResourceTypes = Readonly<Record<string, string>>;
 
+export const unchangedAfterUpdate = (
+  logicalId: string,
+  resource: Pick<ResourceLike, "Adopt">,
+  item: Plan.NoopUpdate
+) =>
+  noAdoptionOrRepair(resource, item) &&
+  !Object.hasOwn(item.state, "old") &&
+  item.state.status === statusAfterUpdate(logicalId);
+
 const matchesPlan = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
   types: ResourceTypes,
-  action: "create" | "noop",
+  action: "create" | "noop" | "updated",
   ownership: MemberCheck = "deferred"
 ) =>
   Object.entries(types).every(([logicalId, type]) => {
@@ -101,7 +111,10 @@ const matchesPlan = (
       return false;
     return action === "create"
       ? item.action === "create" && freshCreation(resource, item, ownership)
-      : item.action === "noop" && unchangedResource(resource, item);
+      : item.action === "noop" &&
+          (action === "updated"
+            ? unchangedAfterUpdate(logicalId, resource, item)
+            : unchangedResource(resource, item));
   });
 
 // A removal still needs every retained resource declared and unchanged.
@@ -115,6 +128,16 @@ export const onlyRetainedResources = (
   removed > 0 &&
   fullDeployment(plan, stack, Object.keys(settled).length, removed) &&
   matchesPlan(plan, stack, settled, "noop");
+
+export const onlyUpdatedRetainedResources: typeof onlyRetainedResources = (
+  plan,
+  stack,
+  settled,
+  removed
+) =>
+  removed > 0 &&
+  fullDeployment(plan, stack, Object.keys(settled).length, removed) &&
+  matchesPlan(plan, stack, settled, "updated");
 
 // Match every earlier declaration and allow only the named new resources.
 export const onlyNewResources = (

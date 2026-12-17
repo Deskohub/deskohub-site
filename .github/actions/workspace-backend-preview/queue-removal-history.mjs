@@ -29,7 +29,8 @@ const links = ({ entry, createdAt }, stored, previous, snapshot) =>
 
 export async function removalHistory(context, scope, snapshot, remaining) {
   const stored = await readConfirmedDrain(drainStorage(context, scope));
-  if (!precedesClosure(stored, snapshot) || Date.parse(snapshot.closure.closed_at) > Date.now()) return;
+  if (!precedesClosure(stored, snapshot) || Date.parse(snapshot.closure.closed_at) > Date.now() ||
+      (scope.publication && Date.parse(scope.publication.createdAt) > Date.parse(stored.receipt.observed_at))) return;
   const removed = [];
   let previous = { generation: stored.generation, digest: stored.receipt.evidence_digest, createdAt: stored.confirmedAt };
   for (const topic of previewQueueTopics) {

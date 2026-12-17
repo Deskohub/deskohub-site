@@ -431,3 +431,22 @@ export const previewInitialProbeBinding = Effect.fn(
   },
   Effect.mapError(() => "Invalid initial preview probe bindings")
 );
+
+// An updated, fully observed target has an independent history of its
+// service generations. Its controller proves that history, the current
+// database pin and the origin on both sides of this exchange.
+export const previewUpdatedProbeBinding = Effect.fn(
+  "PreviewEnvironmentServices.updatedProbe"
+)(
+  function* (input: PreviewServiceBindings, deploymentOrigin: string) {
+    const target = yield* checkedTarget(
+      yield* Schema.decodeEffect(bindings)(input)
+    );
+    if (target.databaseVersion !== initialDatabaseVersion)
+      return yield* Effect.fail("Unexpected updated database version");
+    const origin =
+      yield* Schema.decodeUnknownEffect(PreviewPublicOrigin)(deploymentOrigin);
+    return probeBinding(target, origin);
+  },
+  Effect.mapError(() => "Invalid updated preview probe bindings")
+);

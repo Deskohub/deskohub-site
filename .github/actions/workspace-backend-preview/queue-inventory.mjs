@@ -46,7 +46,8 @@ import {
   previewQueueRetryConfigs,
   previewSandboxProject as project, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { absent, accessTokenPattern, evidenceDigest, fail, hasExactKeys, hasStringFields, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { absent, accessTokenPattern, evidenceDigest, fail, hasExactKeys, hasStringFields, isObject, isString, present, Unknown, unknown, once,
+} from "./inventory-evidence.mjs";
 import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
 import { checkPolicyEnvelope, checkPolicyGrants, policyEtag, readServiceAccountPolicy } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
@@ -360,12 +361,6 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
 
   if (interrupted && !pending) return fail("state-interrupted");
   return present(mode.value({ queueId, desired, pending, policyFacts, generation }));
-};
-
-/** Runs `read` once, on first use, and shares its result or failure. */
-const once = (read) => {
-  let pending;
-  return () => (pending ??= read());
 };
 
 const reasonOf = (error, fallback) => (error instanceof Unknown ? error.reason : fallback);

@@ -79,9 +79,13 @@ export const host = (number, headSha) =>
   `workspace-pr${number}-${headSha.slice(0, 6)}.vercel.app`;
 
 /** What Vercel's Git integration and the Neon integration record for a head. */
-export const integrationReady = (world, number, headSha, headRef = `feat/pr-${number}`) => {
-  const deploymentId = `dpl_${number}x${headSha.slice(0, 6)}`;
-  const url = host(number, headSha);
+export const integrationReady = (
+  world, number, headSha, headRef = `feat/pr-${number}`, overrideId,
+) => {
+  const deploymentId = overrideId ?? `dpl_${number}x${headSha.slice(0, 6)}`;
+  const url = overrideId
+    ? `workspace-pr${number}-${headSha.slice(-12)}.vercel.app`
+    : host(number, headSha);
   world.deployments.set(deploymentId, {
     id: deploymentId,
     projectId,

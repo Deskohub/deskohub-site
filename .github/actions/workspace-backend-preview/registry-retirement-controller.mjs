@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { previewDeliverySteps, previewRegistryLogicalId } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readBuildRecord } from "./build-record.mjs";
+import { readChangedImages, verifyChangedImages } from "./changed-images.mjs";
 import { sampleClosedDrain } from "./closure-controller.mjs";
 import { sameHistory, separateRetirementAccess, verifiedDelivery, verifiedRetirementHistory } from "./delivery-controller.mjs";
 import { readDeliveryStage } from "./delivery-inventory.mjs";
@@ -34,7 +35,34 @@ const permissionFor = ({ scope, progress, target, snapshot }) => Object.freeze({
   ...scope.stopTarget, step: stepId, before_digest: progress.previous.digest,
   merged: snapshot.closure.merged, closed_at: snapshot.closure.closed_at,
   image_digest: target.expected.rollout.image_digest,
+  ...(scope.publication ? {
+    publication_digest: scope.publication.digest,
+    image_digests: Object.freeze([...new Set([
+      ...scope.publication.history.map(head => head.image_digest), scope.publication.image,
+    ])]),
+  } : {}),
 });
+
+// Reconstruct every approved tag from the immutable handoffs. Even when
+// two commits produced the same digest, keep both names in the scan.
+const imageTags = ({reader, publication}, imageDigest) => publication
+  ? readChangedImages({ desired: reader.desired, history: publication.history, imageDigest })?.expected
+  : [{ tag: reader.desired.version.image_tag, digest: imageDigest }];
+
+async function noRunReferences(scope, imageDigest) {
+  const tags = imageTags(scope, imageDigest);
+  return !!tags && (await observeRunImageReferences({ ...scope.reader, tags })) === "absent";
+}
+
+async function verifiedImages(scope, imageDigest) {
+  const image = await observePreviewImage(scope.reader);
+  if (image.state !== "present" || image.value.digest !== imageDigest) return false;
+  const { publication } = scope;
+  if (!publication) return true;
+  return publication.image === imageDigest &&
+    await verifyChangedImages({ ...scope.reader, history: publication.history, imageDigest }) &&
+    await noRunReferences(scope, imageDigest);
+}
 
 const unused = async ({ verifyRegistryUnused }, permission) => await verifyRegistryUnused(permission) === true;
 const allowed = async (context, permission) => {
@@ -51,7 +79,7 @@ const completeDelivery = async (before) => {
   const { scope, context, target, snapshot } = before;
   const { reader } = scope;
   const [delivery, setup, record, branch] = await Promise.all([
-    readDeliveryStage(reader, target, lastStep),
+    readDeliveryStage(reader, target, lastStep, scope.publication),
     inspectPreviewSandbox({ request: reader.request, accessToken: reader.accessToken }),
     readBuildRecord({ ...reader, workflowId: context.workflowId }),
     sameClosedBranch(context, scope, snapshot),
@@ -63,7 +91,8 @@ const completeDelivery = async (before) => {
 const candidate = async (context, snapshot) => {
   const before = await verifiedDelivery(context, snapshot);
   if (before?.progress.next === stepId && before.progress.afterStep === lastStep &&
-      isDeepStrictEqual(before.stage.generations, {})) return before;
+      isDeepStrictEqual(before.stage.generations, {}) &&
+      (!before.scope.publication || await noRunReferences(before.scope, before.scope.publication.image))) return before;
 };
 
 async function recordIntent(before, permission, owned) {
@@ -74,11 +103,10 @@ async function recordIntent(before, permission, owned) {
   const confirmed = async (pending) => {
     if (!await allowed(context, permission)) return false;
     const [image, repository, delivery, history] = await Promise.all([
-      observePreviewImage(scope.reader), observePreviewImageRepository(scope.reader),
+      verifiedImages(scope, permission.image_digest), observePreviewImageRepository(scope.reader),
       completeDelivery(before), sameHistory(before, pending),
     ]);
-    return image.state === "present" && image.value.digest === permission.image_digest &&
-      repository.state === "present" && repository.value.created === target.expected.repository.created &&
+    return image && repository.state === "present" && repository.value.created === target.expected.repository.created &&
       delivery && history && isDeepStrictEqual(marker, await registryMarker(scope.reader)) &&
       await stillAllowed(before, permission) && await owned();
   };
@@ -92,15 +120,18 @@ async function recordIntent(before, permission, owned) {
   }
 }
 
-const removedDigest = (intent) => evidenceDigest({ state: "cloud-removed", intent });
+// Service rows no longer exist. The final confirmation must still bind the
+// exact chain of updates and publications, including their generations.
+const removedDigest = (intent, { publication }) => evidenceDigest({
+  state: "cloud-removed", intent, ...(publication ? { publication: publication.digest } : {}),
+});
 async function confirmedGone(before, permission, pending, sample = sampleClosedDrain) {
   const { context, scope, snapshot } = before;
   const reader = scope.reader;
   const absent = async () => (await observeManagedRegistry(reader)).state === "absent";
-  const tags = [{tag: reader.desired.version.image_tag, digest: permission.image_digest}];
   return await unused(context, permission) && await absent() &&
     await completeDelivery(before) && await sameHistory(before, pending) &&
-    (await observeRunImageReferences({ ...reader, tags })) === "absent" &&
+    await noRunReferences(scope, permission.image_digest) &&
     await absent() && isDeepStrictEqual(snapshot, await sample(context)) && await scope.stillCurrent();
 }
 
@@ -117,7 +148,9 @@ export async function verifyRemovedAssets(history, sample) {
   if (history.progress.afterStep !== stepId || history.progress.next !== undefined) return;
   const { scope, progress } = history;
   const { intent, completion } = progress.completed.at(-1);
-  if (completion.entry.after_digest !== removedDigest(intent) ||
+  if (completion.entry.after_digest !== removedDigest(intent, scope) ||
+      (scope.publication && (scope.publication.image !== intent.entry.image_digest ||
+        scope.publication.writer !== intent.entry.writer_endpoint)) ||
       intent.entry.approval_digest !== evidenceDigest(scope.approval)) return;
   const rollout = approvedRollout(scope.reader.desired, snapshot.build, scope.approval, intent.entry.image_digest);
   const target = { expected: { rollout, writerEndpoint: intent.entry.writer_endpoint } };
@@ -129,7 +162,7 @@ export async function verifyRemovedAssets(history, sample) {
 async function confirmRemoval(before, permission, intent) {
   const { context, snapshot, source } = before;
   if (!await confirmedGone(before, permission, intent)) return;
-  const entry = retirementCompletion(intent, removedDigest(intent));
+  const entry = retirementCompletion(intent, removedDigest(intent, before.scope));
   const result = await writeRetirementRecord({
     ...source, stepId, phase: "completion", entry,
     authorize: async () => await allowed(context, permission) && await confirmedGone(before, permission, intent) &&
@@ -170,6 +203,7 @@ export async function retireRegistry(input, apply) {
     const result = await apply({
       ...before.scope.reader, generations: { [previewRegistryLogicalId]: generation },
       created, imageDigest: permission.image_digest, authorize,
+      ...(before.scope.publication ? { history: before.scope.publication.history } : {}),
       recheck: () => recorded?.recheck(),
     });
     const completed = recorded && isDeepStrictEqual(result?.generations,{}) &&

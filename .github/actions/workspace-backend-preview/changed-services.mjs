@@ -28,7 +28,6 @@
 // grant, state listings, the foundation, builds and images are the
 // caller's concern. No provider message, name or payload leaves this
 // module.
-import { resourceEtagPattern, uidPattern } from "./cloud-run-resources.mjs";
 import {
   previewRevisionTag,
   previewServiceAccounts,
@@ -36,79 +35,54 @@ import {
   previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import { previewRolloutOrder, verifyChangedRevisions } from "./changed-revisions.mjs";
 import { observeDrainedService, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { deliveryStage } from "./delivery-stage.mjs";
 import { readMemberRow } from "./iam-member-state.mjs";
 import {
-  accountUniqueIdPattern, copyDataFields, databaseEndpointPattern, digestPattern, fail, hasExactKeys, isObject,
-  isString, isUtcTimestamp,
+  copyDataFields, fail, hasExactKeys, isObject, once,
+  isString,
 } from "./inventory-evidence.mjs";
-import { listGeneration, previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
+import { listGeneration, previewStateKey, readStableRows } from "./preview-state.mjs";
 import { copyRolloutHistory } from "./rollout-history.mjs";
 import { exactPolicyEtag } from "./service-grants.mjs";
 import { readServiceRow } from "./service-state.mjs";
-import { branchIdPattern, deploymentPattern } from "./target.mjs";
+import {
+  bindingOf, historyOf, servicePin, serviceReader, routesOnly, validAccounts,
+} from "./service-rollout-evidence.mjs";
 
 const reason = "changed-services-unverified";
-const readerKeys = ["desired", "accessToken", "request"];
 const expectedKeys = ["history", "through", "rollout", "writerEndpoint"];
 const pinKeys = ["uid", "createTime", "generation", "etag"];
 const invoker = "roles/run.invoker";
 // Before any delivery step: every account of the stage is present.
 const accountRoles = deliveryStage(null).roles;
 
-/** Exactly the reader options, copied without invoking accessors. */
-const readerOf = (options) => {
-  const keys = isObject(options) && Object.hasOwn(options, "now") ? [...readerKeys, "now"] : readerKeys;
-  const copy = copyDataFields(options, keys);
-  return copy ? previewStageReader(copy) : undefined;
-};
-
 /**
  * The validated rollout, or undefined: B is the desired head and its own
  * deployment; every head shares one branch and writer; `through` is null or
  * a role in `previewRolloutOrder`.
  */
-const planOf = (desired, expected) => {
+const planOf = (desired, expected, admitted = false) => {
   const copy = copyDataFields(expected, expectedKeys);
   if (!copy || !isObject(copy.rollout)) return;
-  const { history, through, rollout, writerEndpoint } = copy;
-  const heads = copyRolloutHistory(history, desired.version.head_sha);
-  if (!heads) return;
+  const { through } = copy;
   if (through !== null && (!isString(through) || !previewRolloutOrder.includes(through))) return;
-  const [first] = heads;
-  if (
-    rollout.environment_id !== desired.environment_id ||
-    rollout.head_sha !== desired.version.head_sha ||
-    !isString(rollout.deployment_id) || !deploymentPattern.test(rollout.deployment_id) ||
-    heads.some((head) => head.deployment_id === rollout.deployment_id) ||
-    !isString(rollout.database_branch_id) || !branchIdPattern.test(rollout.database_branch_id) ||
-    rollout.database_branch_id !== first.database_branch_id ||
-    !isString(rollout.image_digest) || !digestPattern.test(rollout.image_digest) ||
-    rollout.image !== `${desired.resources.image_repository}@${rollout.image_digest}` ||
-    !isString(writerEndpoint) || !databaseEndpointPattern.test(writerEndpoint) ||
-    writerEndpoint !== first.writer_endpoint
-  ) return;
-  const incoming = {
-    head_sha: rollout.head_sha,
-    deployment_id: rollout.deployment_id,
-    image_digest: rollout.image_digest,
-    database_branch_id: rollout.database_branch_id,
-    writer_endpoint: writerEndpoint,
-  };
-  return servicePlan(heads, through, desired, incoming);
+  const incoming = bindingOf(desired, copy);
+  const heads = incoming && historyOf(desired, copy, incoming);
+  if (!heads) return;
+  if (admitted && through !== "api") return;
+  return servicePlan(heads, through, desired, incoming, admitted);
 };
 
 // A build has no incoming image yet. Every service still serves the
 // last approved generation and can be verified without inventing a digest.
-const servicePlan = (heads, through, desired, incoming) => {
+const servicePlan = (heads, through, desired, incoming, admitted = false) => {
   const outgoing = heads.at(-1);
   const moved = through === null ? [] : previewRolloutOrder.slice(0, previewRolloutOrder.indexOf(through) + 1);
   const entries = previewServiceRoles.map((role) => {
     const isMoved = moved.includes(role);
-    const bindings = role === "api"
+    const bindings = role === "api" && !admitted
       ? []
       : [{ role: invoker, members: [previewServiceGrantProps(desired.resources, role).member] }];
     return {
@@ -123,27 +97,10 @@ const servicePlan = (heads, through, desired, incoming) => {
   return { history: heads, through, entries };
 };
 
-/** Exactly the five accounts, each with a generation and unique ID. */
-const validAccounts = (accounts) =>
-  isObject(accounts) && hasExactKeys(accounts, accountRoles) && accountRoles.every((role) => {
-    const account = accounts[role];
-    return isObject(account) && hasExactKeys(account, ["generation", "uniqueId"]) &&
-      isString(account.generation) && generationPattern.test(account.generation) &&
-      isString(account.uniqueId) && accountUniqueIdPattern.test(account.uniqueId);
-  });
-
 /** Every retained revision of the PR, and nothing else, while it rolls out. */
 const revisionsHold = ({ desired, accessToken, request }, plan) => verifyChangedRevisions({
   desired, accessToken, request, history: plan.history, through: plan.through, roles: [...previewRolloutOrder],
 });
-
-// A ready traffic status alone can hide a second tag or a requested
-// change that Cloud Run has yet to reconcile. Check both versions.
-const routesOnly = (routes, desired, serviceName, tag) =>
-  Array.isArray(routes) && routes.length === 1 &&
-  routes[0].type === "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION" &&
-  routes[0].tag === tag && routes[0].percent === 100 &&
-  namesRevision(routes[0].revision, desired, serviceName, serviceName + "-" + tag);
 
 /**
  * One role's service, live, at its expected head and generation, serving
@@ -155,6 +112,7 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
   const observed = await observeDrainedService({ desired, role: entry.role, accessToken, request });
   if (!observed) return fail(reason);
   const { value, healthy, service, policy } = observed;
+  const pin = servicePin(value, service);
   const { head } = entry;
   const serviceName = desired.resources.services[entry.role];
   const tag = previewRevisionTag(head.head_sha);
@@ -163,9 +121,7 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
     value.name !== serviceName ||
     value.service_generation !== entry.generation ||
     value.database_version !== "1" ||
-    !isString(value.service_uid) || !uidPattern.test(value.service_uid) ||
-    !isUtcTimestamp(value.service_create_time, { fractionalSeconds: true }) ||
-    !isString(service.etag) || !resourceEtagPattern.test(service.etag) ||
+    !pin ||
     value.commit_sha !== head.head_sha ||
     value.image_digest !== head.image_digest ||
     value.deployment_id !== head.deployment_id ||
@@ -178,32 +134,15 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
   return {
     value,
     tag,
-    pin: {
-      uid: value.service_uid,
-      createTime: value.service_create_time,
-      generation: value.service_generation,
-      etag: service.etag,
-    },
+    pin,
     etag: exactPolicyEtag(policy, entry.bindings),
   };
-};
-
-/** A revision reference names exactly `revision` of this service. */
-const namesRevision = (reference, desired, serviceName, revision) => {
-  const { project, region } = desired.resources;
-  return reference === revision ||
-    reference === `projects/${project}/locations/${region}/services/${serviceName}/revisions/${revision}`;
-};
-
-const once = (run) => {
-  let result;
-  return () => (result ??= run());
 };
 
 const readItem = async (reader, plan, accounts, revisions, { kind, entry, key }) => {
   const { desired, accessToken, request } = reader;
   if (kind === "grant") {
-    if (entry.role === "api") {
+    if (entry.bindings.length === 0) {
       if (await listGeneration(request, accessToken, desired.resources.state.bucket, key) !== undefined) fail(reason);
       return { key, identity: { generation: undefined } };
     }
@@ -266,6 +205,10 @@ const readItem = async (reader, plan, accounts, revisions, { kind, entry, key })
 export const readChangedServices = (options, expected, accounts) =>
   readStage(options, accounts, (desired) => planOf(desired, expected));
 
+// An API invoker can be present again only after all services moved.
+export const readReopenedServices = (options, expected, accounts) =>
+  readStage(options, accounts, (desired) => planOf(desired, expected, true));
+
 export const readOutgoingServices = (options, history, accounts) =>
   readStage(options, accounts, (desired) => {
     const heads = copyRolloutHistory(history, desired.version.head_sha);
@@ -274,16 +217,16 @@ export const readOutgoingServices = (options, history, accounts) =>
 
 const readStage = async (options, accounts, planFor) => {
   try {
-    const reader = readerOf(options);
+    const reader = serviceReader(options);
     const plan = reader && planFor(reader.desired);
-    if (!plan || !validAccounts(accounts)) return undefined;
+    if (!plan || !validAccounts(accounts, accountRoles)) return undefined;
     const environmentId = reader.desired.environment_id;
     const items = plan.entries.flatMap((entry) => [
       { kind: "service", entry, key: previewStateKey(environmentId, entry.serviceId) },
       { kind: "grant", entry, key: previewStateKey(environmentId, entry.invokerId) },
     ]);
     const revisions = once(() => revisionsHold(reader, plan));
-    const present = (item) => item.kind === "service" || item.entry.role !== "api";
+    const present = (item) => item.kind === "service" || item.entry.bindings.length > 0;
     const identities = await readStableRows(
       reader, items,
       (item) => readItem(reader, plan, accounts, revisions, item),
@@ -345,10 +288,16 @@ const receiptOf = (receipt, plan) => {
  * @param {NonNullable<Awaited<ReturnType<typeof readChangedServices>>>} receipt
  * @returns {Promise<boolean>}
  */
-export const verifyLiveChangedServices = async (options, expected, receipt) => {
+export const verifyLiveChangedServices = (options, expected, receipt) =>
+  verifyLive(options, expected, receipt, false);
+
+export const verifyLiveReopenedServices = (options, expected, receipt) =>
+  verifyLive(options, expected, receipt, true);
+
+const verifyLive = async (options, expected, receipt, admitted) => {
   try {
-    const reader = readerOf(options);
-    const plan = reader && planOf(reader.desired, expected);
+    const reader = serviceReader(options);
+    const plan = reader && planOf(reader.desired, expected, admitted);
     const pinned = plan && receiptOf(receipt, plan);
     if (!pinned) return false;
     const checks = plan.entries.map(async (entry) => {

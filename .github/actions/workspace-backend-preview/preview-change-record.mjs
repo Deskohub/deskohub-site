@@ -13,6 +13,7 @@ import {
 import { approvalKeys, exactApprovalRow } from "./approval-record.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
+import { isObject } from "./inventory-evidence.mjs";
 import { shaPattern } from "./target.mjs";
 
 // A change is written once and never replaced; only
@@ -20,7 +21,15 @@ import { shaPattern } from "./target.mjs";
 // byte order. Every field is a string; none names a customer, a secret or a
 // URL. `head_sha` and `vercel_deployment_id` are the incoming head's; the
 // `previous_*` fields are the outgoing head's.
+//
+// The first handoff of a preview keeps the original form. A handoff after an
+// earlier completed one uses the successive form: the same fields under its
+// own schema, then `previous_publication_digest`, the digest of the previous
+// change and publishing record. Both forms share one key per incoming head,
+// so neither can replay or replace the other; the caller decides which form a
+// history needs.
 export const previewChangeSchema = "workspace-preview-change/v1";
+export const successivePreviewChangeSchema = "workspace-preview-change/v2";
 const changeFields = Object.freeze([
   "schema",
   "repository_id",
@@ -44,6 +53,7 @@ const changeFields = Object.freeze([
   "controller_sha",
   "observed_at",
 ]);
+const successiveChangeFields = Object.freeze([...changeFields, "previous_publication_digest"]);
 export const maxPreviewChangeBytes = 4 * 1024;
 const changePrefix = "preview-changes/v1/";
 const imageDigestPattern = /^sha256:[0-9a-f]{64}$/;
@@ -101,20 +111,44 @@ const revisionTags = (environmentId, heads) => {
 };
 
 /**
+ * A copy of the string fields of one form, only when `entry` is a plain object
+ * of exactly that form's fields in canonical order and names that form's
+ * schema. The entry's own properties are snapshotted once, as descriptors, so
+ * no getter runs and nothing is read twice; the two forms differ in length,
+ * so at most one can match.
+ */
+const changeForm = (entry) => {
+  if (!isObject(entry) || Object.getPrototypeOf(entry) !== Object.prototype) return undefined;
+  const snapshot = Object.create(Object.prototype, Object.getOwnPropertyDescriptors(entry));
+  const first = canonicalFields(snapshot, changeFields);
+  if (first) return first.schema === previewChangeSchema ? first : undefined;
+  const successive = canonicalFields(snapshot, successiveChangeFields);
+  return successive?.schema === successivePreviewChangeSchema &&
+    hexDigestPattern.test(successive.previous_publication_digest)
+    ? successive
+    : undefined;
+};
+
+/**
  * A copy of `entry`, only when it is a plain object of exactly the canonical
- * string fields in canonical order, each read once, bound to `scope`, whose
- * incoming and outgoing approvals are rows the approval reader accepts for
- * this repository, with distinct heads, deployments and revision tags.
+ * string fields of one form in canonical order, each read once, bound to
+ * `scope`, whose incoming and outgoing approvals are rows the approval reader
+ * accepts for this repository, with distinct heads, deployments and revision
+ * tags.
  * @param {unknown} entry
  * @param {{ repositoryId: string, prNumber: string, environmentId: string,
  *   headSha: string, headRef?: string }} scope
  */
 export const canonicalPreviewChange = (entry, scope) => {
-  const copy = canonicalFields(entry, changeFields);
+  let copy;
+  try {
+    copy = changeForm(entry);
+  } catch {
+    return undefined;
+  }
   if (!copy || typeof scope?.headSha !== "string") return undefined;
   const tags = revisionTags(copy.environment_id, [copy.head_sha, copy.previous_head_sha]);
   const valid =
-    copy.schema === previewChangeSchema &&
     copy.repository_id === scope.repositoryId &&
     copy.pr_number === scope.prNumber &&
     copy.environment_id === scope.environmentId &&

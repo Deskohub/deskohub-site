@@ -164,12 +164,15 @@ async function completeStage(reader, target, { plan, queues }, {
   if (!services) return;
   const stage = assembleStage({ plan, queues }, foundation, services, { admission, serving, publishing, remaining });
   if (!stage) return;
-  const { generations } = stage;
+  const exact = () => settledSurvivors(reader, stage, marker);
+  if (await exact() && await live(reader, target, stage) && await exact()) return stage;
+}
+
+export function settledSurvivors(reader, {generations}, marker) {
   // Only the original marker is extra. It never forms part of the digest
   // of the surviving stage or a receipt for a new apply.
   const listed = marker ? { ...generations, [previewQueueLogicalIds[marker.topic]]: marker.generation } : generations;
-  const exact = () => matchesSettledStage(reader, listed, Object.keys(listed));
-  if (await exact() && await live(reader, target, stage) && await exact()) return stage;
+  return matchesSettledStage(reader, listed, Object.keys(listed));
 }
 
 function withdrawAdmission(next, action, policyEtag) {

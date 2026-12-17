@@ -34,7 +34,7 @@ import {
   parseJson,
   readBounded,
 } from "./inventory-evidence.mjs";
-import { isWriterConnection } from "./database-connection.mjs";
+import { isPooledEndpointHost, isWriterConnection } from "./database-connection.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import {
@@ -195,11 +195,6 @@ const trustedInput = ({ desired, projectId, accessToken, request }) => {
   return canonical;
 };
 
-// A DNS label: 1–63 lowercase letters, digits and inner hyphens.
-const dnsLabelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-// A canonical Neon endpoint ID, which is never itself a pooler host label.
-const endpointIdPattern = /^ep-[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const poolerSuffix = "-pooler";
 // The database `pooledNeonUrl` connects to.
 const databaseName = "neondb";
 
@@ -223,21 +218,7 @@ export function verifiedDatabaseEndpoint(verified) {
     if (
       typeof branchId !== "string" ||
       !branchIdPattern.test(branchId) ||
-      typeof endpointId !== "string" ||
-      !endpointIdPattern.test(endpointId) ||
-      endpointId.endsWith(poolerSuffix) ||
-      typeof pooledHost !== "string" ||
-      pooledHost.length > 253
-    ) {
-      return undefined;
-    }
-    const labels = pooledHost.split(".");
-    if (
-      labels.length < 4 ||
-      labels[0] !== `${endpointId}${poolerSuffix}` ||
-      labels.at(-2) !== "neon" ||
-      labels.at(-1) !== "tech" ||
-      !labels.every((label) => dnsLabelPattern.test(label))
+      !isPooledEndpointHost(endpointId, pooledHost)
     ) {
       return undefined;
     }

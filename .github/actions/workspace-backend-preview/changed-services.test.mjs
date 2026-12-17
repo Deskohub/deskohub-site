@@ -169,6 +169,10 @@ describe("readChangedServices", () => {
     refuses("a service at another generation", (world) => {
       Object.assign(world.live.api.service, { generation: "4", observedGeneration: "4" });
     });
+    refuses("a numeric observed generation", (world) => {
+      const {service}=world.live.api;
+      service.observedGeneration=Number(service.generation);
+    });
     refuses("an unhealthy service", (world) => {
       world.live["scheduler-worker"].service.terminalCondition.state = "CONDITION_FAILED";
     });

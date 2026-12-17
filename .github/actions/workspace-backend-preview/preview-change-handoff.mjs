@@ -6,15 +6,15 @@ import { requireTrustedContext } from "../workspace-e2e-flows/preview-request.mj
 import { writePreviewApproval } from "./approval-record-write.mjs";
 import { drainIdentity } from "./drain-controller.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
-import { accessTokenPattern, evidenceDigest, unknown } from "./inventory-evidence.mjs";
+import { distinctAccessTokens, evidenceDigest, unknown } from "./inventory-evidence.mjs";
 import { copyChange, inspectChangeStage } from "./preview-change-controller.mjs";
 import {
-  previewChangeSchema, readPreviewChange, unusedPreviewChange, writePreviewChange,
+  previewChangeSchema, successivePreviewChangeSchema, readPreviewChange, unusedPreviewChange, writePreviewChange,
 } from "./preview-change-journal.mjs";
 
 import { verifyChangedImages } from "./changed-images.mjs";
 import { previewRolloutOrder, verifyChangedRevisions } from "./changed-revisions.mjs";
-import { copyRolloutHistory } from "./rollout-history.mjs";
+import { extendRolloutHistory } from "./rollout-history.mjs";
 import { outgoingHead, readRolloutHistory } from "./rollout-ledger.mjs";
 
 const unverified = () => unknown("change-handoff-unverified");
@@ -25,19 +25,19 @@ function dispatch(input, write) {
   if (!context || typeof context.verifyPublishersStopped !== "function") return;
   requireTrustedContext(context.env);
   const desired = canonicalDesired(context.requested?.environment);
-  const { changeAccessToken } = input;
+  const { changeAccessToken, progressAccessToken } = context;
   const approvalWriterToken = write ? input.approvalWriterToken : undefined;
   const authorizeHandoff = write ? input.authorizeHandoff : undefined;
   if (!desired || (write && typeof authorizeHandoff !== "function")) return;
   const tokens = [context.approvalAccessToken, context.sandboxAccessToken, changeAccessToken];
+  if (progressAccessToken !== undefined) tokens.push(progressAccessToken);
   if (write) tokens.push(approvalWriterToken);
-  if (new Set(tokens).size !== tokens.length ||
-      !tokens.every((token) => typeof token === "string" && accessTokenPattern.test(token))) return;
+  if (!distinctAccessTokens(tokens)) return;
   const journal = { desired, request: context.request, accessToken: changeAccessToken };
   return { context, journal, approvalWriterToken, authorizeHandoff };
 }
 
-function handoffEntry({ review, target, stage }, stored) {
+function handoffEntry({ review, target, stage, scope }, stored) {
   const { claim, change, desired, approval, record } = review;
   const { nextApproval } = change;
   // A later inspection can have a new run, main revision and ledger
@@ -50,7 +50,8 @@ function handoffEntry({ review, target, stage }, stored) {
     observed_at: stored?.observed_at ?? new Date().toISOString(),
   };
   return {
-    schema: previewChangeSchema, repository_id: claim.repository_id, pr_number: claim.pr_number,
+    schema: scope.publication ? successivePreviewChangeSchema : previewChangeSchema,
+    repository_id: claim.repository_id, pr_number: claim.pr_number,
     environment_id: desired.environment_id, head_sha: claim.head_sha, head_ref: nextApproval.head_ref,
     vercel_deployment_id: nextApproval.vercel_deployment_id,
     neon_project_id: nextApproval.neon_project_id, neon_branch_id: nextApproval.neon_branch_id,
@@ -60,6 +61,7 @@ function handoffEntry({ review, target, stage }, stored) {
     previous_digest: evidenceDigest({ source, nextApproval, previous: drainIdentity(target, stage) }),
     workflow_id: source.workflow_id, run_id: source.run_id, run_attempt: source.run_attempt,
     controller_sha: source.controller_sha, observed_at: source.observed_at,
+    ...(scope.publication ? { previous_publication_digest: scope.publication.link } : {}),
   };
 }
 
@@ -74,8 +76,8 @@ async function previousAssets(journal, proof, entry) {
   const source = { ...journal, desired: scope.reader.desired };
   const chain = await readRolloutHistory(source, scope.approval, entry.workflow_id);
   if (!chain) return false;
-  const history = copyRolloutHistory([...chain.history, outgoingHead(entry)], entry.head_sha);
-  if (!history || history.some(({deployment_id}) => deployment_id === entry.vercel_deployment_id)) return false;
+  const history = extendRolloutHistory(chain.history, outgoingHead(entry), proof.review.change.nextApproval);
+  if (!history) return false;
   const {accessToken, request} = scope.reader;
   const reader = { desired: journal.desired, accessToken, request, history };
   const [images, revisions] = await Promise.all([

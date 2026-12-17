@@ -6,6 +6,7 @@ import {
   previewQueueEnqueuerLogicalId,
   previewQueueLogicalIds,
   previewQueueTopics,
+  previewServiceLogicalIds,
   previewClosedServiceLogicalIds as serviceIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
@@ -19,6 +20,7 @@ import {
 } from "./preview-foundation-queues";
 import {
   finishPreviewQueueMarker,
+  finishUpdatedQueueMarker,
   type PreviewQueueMarkerOptions,
 } from "./preview-queue-removal-recovery";
 import {
@@ -48,6 +50,7 @@ const unqueued = [...foundationIds, ...serviceIds].filter(
   (id) => !queueIds.has(id)
 );
 const suffixes = all.map((_, index) => all.slice(index));
+const services: ReadonlyArray<string> = Object.values(previewServiceLogicalIds);
 
 /** Each unqueued row's dependents once no topic publishes. */
 const downstreamOf = (id: string) =>
@@ -98,6 +101,22 @@ const queueRow = (topic: PreviewQueueTopic, pr = prNumber): ResourceState => {
   };
 };
 
+/** A survivor as the draining declaration persists it. */
+const createdSurvivor = (id: string, pr = prNumber): object => {
+  const topic = topicOf.get(id);
+  return topic ? queueRow(topic, pr) : rowValue(id, downstreamOf(id));
+};
+
+/** A service row as a finished service update leaves it. */
+const updatedService = (id: string): ResourceState => ({
+  ...withStatus(rowValue(id, downstreamOf(id)), "updated"),
+  resourceType: "GCP.Run.Service",
+});
+
+/** Every service `updated`, every other survivor `created`. */
+const updatedSurvivor = (id: string, pr = prNumber): object =>
+  services.includes(id) ? updatedService(id) : createdSurvivor(id, pr);
+
 /** The marker an interrupted removal of `topic`'s queue leaves. */
 const markerOf = (topic: PreviewQueueTopic, pr = prNumber) =>
   withStatus(queueRow(topic, pr), "deleting");
@@ -132,10 +151,7 @@ const seed = ({
   remaining = all,
   storage = syntheticStorage(bucket),
   pr = prNumber,
-  survivorAt = (id: string): object | string => {
-    const topic = topicOf.get(id);
-    return topic ? queueRow(topic, pr) : rowValue(id, downstreamOf(id));
-  },
+  survivorAt = (id: string): object | string => createdSurvivor(id, pr),
   marker,
 }: {
   remaining?: ReadonlyArray<PreviewQueueTopic>;
@@ -187,11 +203,12 @@ const authorizer = () => {
   };
 };
 
-const finish = (
+const finishWith = (
+  entry: typeof finishPreviewQueueMarker,
   seeded: Seeded,
   options: Partial<PreviewQueueMarkerOptions> = {}
 ) =>
-  finishPreviewQueueMarker({
+  entry({
     prNumber,
     accessToken: Redacted.make(syntheticToken),
     request: seeded.storage.request,
@@ -203,6 +220,16 @@ const finish = (
     recheck: authorizer().authorize,
     ...options,
   });
+
+const finish = (
+  seeded: Seeded,
+  options: Partial<PreviewQueueMarkerOptions> = {}
+) => finishWith(finishPreviewQueueMarker, seeded, options);
+
+const finishUpdated = (
+  seeded: Seeded,
+  options: Partial<PreviewQueueMarkerOptions> = {}
+) => finishWith(finishUpdatedQueueMarker, seeded, options);
 
 const leaseless = (calls: ReadonlyArray<SyntheticCall>) =>
   calls.filter(
@@ -923,6 +950,348 @@ describe("faults", () => {
     );
     expect(await finish(seeded)).toBeUndefined();
     expectNoRowChanges(seeded);
+  });
+});
+
+describe("finishing an interrupted queue removal after a service update", () => {
+  const seedUpdated = (
+    options: Omit<NonNullable<Parameters<typeof seed>[0]>, "survivorAt"> = {}
+  ) =>
+    seed({ ...options, survivorAt: (id) => updatedSurvivor(id, options.pr) });
+
+  test("the stage keeps every service among the survivors", () => {
+    for (const remaining of suffixes) {
+      expect(seedUpdated({ remaining }).survivors).toEqual(
+        expect.arrayContaining([...services])
+      );
+    }
+  });
+
+  for (const remaining of suffixes) {
+    const removed = queueOf(remaining[0] ?? firstTopic);
+    test(`deletes only ${removed}'s marker with ${remaining.length - 1} later queues`, async () => {
+      const seeded = seedUpdated({ remaining });
+      const { storage, target, markerGeneration, generations } = seeded;
+      const first = authorizer();
+      const last = authorizer();
+      const result = await finishUpdated(seeded, {
+        authorize: first.authorize,
+        recheck: last.authorize,
+      });
+
+      expect(result).toEqual({ generations });
+      expect(Object.isFrozen(result)).toBe(true);
+      expect(Object.isFrozen(result?.generations)).toBe(true);
+      expect(first.answers).toEqual([true]);
+      expect(last.answers).toEqual([true]);
+      expect(await first.lateOwned()).toBe(false);
+      expect(await last.lateOwned()).toBe(false);
+      expect(storage.objects.has(rowKeyOf(target))).toBe(false);
+      for (const [id, generation] of Object.entries(generations)) {
+        expect(storage.objects.get(rowKeyOf(id))?.generation).toBe(generation);
+      }
+      expect(storage.objects.has(leaseKey)).toBe(false);
+      expectNoRowChanges(seeded, [`${rowKeyOf(target)}@${markerGeneration}`]);
+      expectConfined(storage.calls, stageIds(seeded));
+    });
+  }
+
+  test("the original completion refuses the updated stage", async () => {
+    for (const remaining of suffixes) {
+      const seeded = seedUpdated({ remaining });
+      const auth = authorizer();
+      expect(
+        await finish(seeded, { authorize: auth.authorize })
+      ).toBeUndefined();
+      expect(auth.answers).toEqual([]);
+      expectUntouched(seeded);
+      expect(seeded.storage.objects.has(leaseKey)).toBe(false);
+    }
+  });
+
+  test("inline options cannot switch the original completion to updated rows", async () => {
+    const seeded = seedUpdated();
+    const auth = authorizer();
+    const switches = untyped<Partial<PreviewQueueMarkerOptions>>(
+      JSON.stringify({
+        mode: "updated",
+        variant: "updated",
+        status: "updated",
+        updated: true,
+        statuses: { [services[0] ?? ""]: "updated" },
+      })
+    );
+    expect(
+      await finish(seeded, {
+        ...switches,
+        authorize: auth.authorize,
+        ...{ settled: () => () => true, select: () => true },
+      })
+    ).toBeUndefined();
+    expect(auth.answers).toEqual([]);
+    expectUntouched(seeded);
+  });
+
+  test("the updated completion refuses the stage before any update", async () => {
+    const seeded = seed();
+    const auth = authorizer();
+    expect(
+      await finishUpdated(seeded, { authorize: auth.authorize })
+    ).toBeUndefined();
+    expect(auth.answers).toEqual([]);
+    expectUntouched(seeded);
+  });
+
+  const [service = ""] = services;
+  const [nonService = ""] = unqueued.filter((id) => !services.includes(id));
+  const [laterQueue = firstTopic] = all.slice(1);
+  const rows: ReadonlyArray<[string, string, object | string]> = [
+    ["a created service", service, rowValue(service, downstreamOf(service))],
+    [
+      "a created service of the Cloud Run type",
+      service,
+      {
+        ...rowValue(service, downstreamOf(service)),
+        resourceType: "GCP.Run.Service",
+      },
+    ],
+    [
+      "an updating service",
+      service,
+      { ...updatedService(service), status: "updating" },
+    ],
+    [
+      "a deleting service",
+      service,
+      { ...updatedService(service), status: "deleting" },
+    ],
+    [
+      "an updated service with its old snapshot",
+      service,
+      { ...updatedService(service), old: rowValue(service, []) },
+    ],
+    [
+      "an updated service with a null old snapshot",
+      service,
+      { ...updatedService(service), old: null },
+    ],
+    [
+      "an updated service that is retained",
+      service,
+      { ...updatedService(service), removalPolicy: "retain" },
+    ],
+    [
+      "an updated service without a removal policy",
+      service,
+      (() => {
+        const { removalPolicy: _, ...row } = updatedService(service);
+        return row;
+      })(),
+    ],
+    [
+      "an updated row of another resource type",
+      service,
+      { ...updatedService(service), resourceType: "Synthetic.Preview" },
+    ],
+    [
+      "an updated service still adopting",
+      service,
+      { ...updatedService(service), adopting: true },
+    ],
+    [
+      "an updated service with incomplete props",
+      service,
+      { ...updatedService(service), propsIncomplete: true },
+    ],
+    [
+      "an updated service whose adoption was blocked",
+      service,
+      { ...updatedService(service), adoptionBlocked: "migrated-fqn" },
+    ],
+    [
+      "an updated service that depends on the removed queue",
+      service,
+      {
+        ...updatedService(service),
+        downstream: [...downstreamOf(service), queueOf(firstTopic)],
+      },
+    ],
+    [
+      "an updated service under another logical ID",
+      service,
+      { ...updatedService(service), fqn: "Other", logicalId: "Other" },
+    ],
+    [
+      "an updated row that is not a service",
+      nonService,
+      {
+        ...withStatus(
+          rowValue(nonService, downstreamOf(nonService)),
+          "updated"
+        ),
+        resourceType: "GCP.Run.Service",
+      },
+    ],
+    [
+      "an updated later queue",
+      queueOf(laterQueue),
+      withStatus(queueRow(laterQueue), "updated"),
+    ],
+    [
+      "a later queue's marker",
+      queueOf(laterQueue),
+      withStatus(queueRow(laterQueue), "deleting"),
+    ],
+    ["a service that is not JSON", service, "{"],
+  ];
+
+  for (const [name, id, row] of rows) {
+    test(`refuse ${name}`, async () => {
+      const seeded = seedUpdated();
+      const key = rowKeyOf(id);
+      const placed = seeded.storage.put(key, rowText(row)).generation;
+      const generations = { ...seeded.generations, [id]: placed };
+      const auth = authorizer();
+      expect(
+        await finishUpdated(seeded, { authorize: auth.authorize, generations })
+      ).toBeUndefined();
+      expect(auth.answers).toEqual([]);
+      expectUntouched({ ...seeded, generations });
+      expect(seeded.storage.objects.has(leaseKey)).toBe(false);
+    });
+  }
+
+  test("refuses every mix of created and updated services", async () => {
+    const full = 2 ** services.length - 1;
+    for (let mask = 1; mask < full; mask += 1) {
+      const updated = services.filter((_, index) => mask & (1 << index));
+      const seeded = seed({
+        survivorAt: (id) =>
+          updated.includes(id) ? updatedService(id) : createdSurvivor(id),
+      });
+      const auth = authorizer();
+      expect(
+        await finishUpdated(seeded, { authorize: auth.authorize })
+      ).toBeUndefined();
+      expect(
+        await finish(seeded, { authorize: auth.authorize })
+      ).toBeUndefined();
+      expect(auth.answers).toEqual([]);
+      expectUntouched(seeded);
+    }
+  });
+
+  test("refuses a stale marker", async () => {
+    const seeded = seedUpdated();
+    const rewritten = seeded.storage.put(
+      rowKeyOf(seeded.target),
+      rowText(markerOf(firstTopic))
+    );
+    const auth = authorizer();
+    expect(
+      await finishUpdated(seeded, { authorize: auth.authorize })
+    ).toBeUndefined();
+    expect(auth.answers).toEqual([]);
+    expect(seeded.storage.objects.get(rowKeyOf(seeded.target))).toEqual(
+      rewritten
+    );
+    expectNoRowChanges(seeded);
+  });
+
+  test("refuses a marker of another digest", async () => {
+    const seeded = seedUpdated();
+    const auth = authorizer();
+    expect(
+      await finishUpdated(seeded, {
+        authorize: auth.authorize,
+        markerDigest: sha256JsonHex({
+          ...markerOf(firstTopic),
+          instanceId: "other",
+        }),
+      })
+    ).toBeUndefined();
+    expect(auth.answers).toEqual([]);
+    expectUntouched(seeded);
+  });
+
+  test("deletes nothing when the final permission is withdrawn", async () => {
+    const seeded = seedUpdated();
+    const first = authorizer();
+    const last = authorizer();
+    const result = await finishUpdated(seeded, {
+      authorize: first.authorize,
+      recheck: async (owned) => {
+        await last.authorize(owned);
+        return false;
+      },
+    });
+    expect(result).toBeUndefined();
+    expect(first.answers).toEqual([true]);
+    expect(last.answers).toEqual([true]);
+    expect(await last.lateOwned()).toBe(false);
+    expectUntouched(seeded);
+    expect(seeded.storage.objects.has(leaseKey)).toBe(false);
+  });
+
+  test("refuses a service updated again between the two decisions", async () => {
+    const seeded = seedUpdated();
+    const key = rowKeyOf(service);
+    let recheckCalls = 0;
+    const result = await finishUpdated(seeded, {
+      authorize: async (owned) => {
+        const answer = await owned();
+        seeded.storage.put(key, rowText(updatedService(service)));
+        return answer;
+      },
+      recheck: async () => {
+        recheckCalls += 1;
+        return true;
+      },
+    });
+    expect(result).toBeUndefined();
+    expect(recheckCalls).toBe(0);
+    expect(
+      seeded.storage.objects.get(rowKeyOf(seeded.target))?.generation
+    ).toBe(seeded.markerGeneration);
+    expectNoRowChanges(seeded);
+  });
+
+  test("never retries a failed marker delete", async () => {
+    for (const status of [412, 404, 500]) {
+      const seeded = seedUpdated();
+      seeded.storage.intercept((call) =>
+        call.method === "DELETE" &&
+        decodeURIComponent(call.url.pathname).endsWith(`${seeded.target}.json`)
+          ? new Response(JSON.stringify({ error: { code: status } }), {
+              status,
+            })
+          : undefined
+      );
+      expect(await finishUpdated(seeded)).toBeUndefined();
+      expectNoRowChanges(seeded, [
+        `${rowKeyOf(seeded.target)}@${seeded.markerGeneration}`,
+      ]);
+    }
+  });
+
+  test("leaves a sibling PR's updated stage untouched", async () => {
+    const storage = syntheticStorage(bucket);
+    seedUpdated({ storage, pr: 1879 });
+    const sibling = () =>
+      [...storage.objects].filter(([key]) => key.startsWith(prefixOf(1879)));
+    const before = sibling();
+    const seeded = seedUpdated({ storage });
+    expect(await finishUpdated(seeded)).toBeDefined();
+    expect(sibling()).toEqual(before);
+    expectConfined(storage.calls, stageIds(seeded));
+  });
+
+  test("refuses a sibling PR's marker in this stage", async () => {
+    const seeded = seedUpdated({
+      marker: rowText(markerOf(firstTopic, 1879)),
+    });
+    expect(await finishUpdated(seeded)).toBeUndefined();
+    expectUntouched(seeded);
   });
 });
 

@@ -10,7 +10,7 @@ export async function buildAfterChange(current) {
   const prior=current??await drainedForChange();
   const { previous, desired, suite, run, mock, input }=prior;
   // Real Run reads include the service etag needed to authorize the update.
-  for(const {service} of mock.running.values()) service.etag='"old-etag"';
+  for(const {service} of mock.running.values()) service.etag??='"old-etag"';
   const scenario=handoffFixture(prior);
   assert.equal((await handoffPreviewApproval(scenario.options)).state,"change-approved");
   const hooks={}, proofs=[], writes=[], issued=[];

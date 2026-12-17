@@ -1,6 +1,7 @@
 // The published-image path for a PR whose previous deployment has been
 // deliberately drained. Do not mask a build claim for ordinary plans or
 // turn an in-flight build into an idle receipt for any other operation.
+import { changedStageDigest } from "./completed-rollout.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { previewFrontendGrantLogicalId } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { isolatedBuildInputs, prepareBuildHandoff } from "./build-inputs.mjs";
@@ -9,7 +10,7 @@ import { transitionBuildRecord } from "./build-record-write.mjs";
 import { verifyChangedImages } from "./changed-images.mjs";
 import { readOutgoingServices } from "./changed-services.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
-import { accessTokenPattern, digestPattern, evidenceDigest, refuse } from "./inventory-evidence.mjs";
+import { digestPattern, evidenceDigest, refuse } from "./inventory-evidence.mjs";
 import { inspectChangeBuild } from "./preview-change-controller.mjs";
 import { changeReader, matchesHandoff } from "./preview-change-handoff.mjs";
 import { readPreviewChange } from "./preview-change-journal.mjs";
@@ -23,9 +24,9 @@ export function rolloutSource(input) {
   const change = changeReader(input);
   if (!change) return;
   const { context, journal } = change;
-  const { progressAccessToken } = input;
-  if (typeof progressAccessToken !== "string" || !accessTokenPattern.test(progressAccessToken) ||
-      [context.approvalAccessToken, context.sandboxAccessToken, journal.accessToken].includes(progressAccessToken)) return;
+  const { progressAccessToken } = context;
+  // The change reader already checked the copied credentials as a set.
+  if (progressAccessToken === undefined) return;
   const progress = { ...journal, accessToken: progressAccessToken };
   const sandbox = { ...journal, accessToken: context.sandboxAccessToken };
   return { context, journal, progress, sandbox };
@@ -75,7 +76,8 @@ async function readStage(source, change, progress, build, image) {
   if (!before) return;
   const { pins, ...old } = before;
   old.grants = { ...old.grants, [previewFrontendGrantLogicalId]: stage.foundation.accountPolicies["frontend-invoker"] };
-  if (!isDeepStrictEqual(old, stage.services) ||
+  if ((proof.scope.publication && !isDeepStrictEqual(pins, stage.pins)) ||
+      !isDeepStrictEqual(old, stage.services) ||
       !await verifyChangedImages({ ...source.sandbox, history: chain.history, imageDigest: image })) return;
   const tag = await observePreviewImage(source.sandbox);
   if (image === null ? tag.state !== "absent" : tag.state !== "present" || tag.value.digest !== image) return;
@@ -143,13 +145,14 @@ export async function changedCheckpoint(source, phase, receipt) {
   return output ? { state: "verified", phase, output } : unverified();
 }
 
-export const changedStageDigest = (change, rollout, stage, pins, through = null) =>
-  evidenceDigest({ change, rollout, stage, pins, through });
 
 function readyToUpdate({ proof, build, change, image, pins }) {
   const { stage, review } = proof;
   const rollout = approvedRollout(review.desired, build, review.change.nextApproval, image);
-  return changedStageDigest(change, rollout, stage, pins);
+  // The handoff seals the outgoing publication. The move reader rebuilds
+  // the same quiet stage under the incoming rollout and its own history.
+  const { publication, pins: previousPins, ...drained } = stage;
+  return changedStageDigest(change, rollout, drained, pins);
 }
 
 export async function verifyChangedImage(source) {

@@ -9,6 +9,73 @@ import { approvalStorage } from "../../../../.github/actions/workspace-backend-p
 import { setup } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 
 const bucket = previewEnvironmentState.bucket;
+export const drainStorageFixture = (run, pr, desired, dispatch) => {
+  const number=Number(desired.resources.pr_number);
+  const key = "preview-drains/v1/" + desired.environment_id + ".json";
+  const receiptAccessToken = "synthetic-drain-writer-" + number;
+  const hooks = {};
+  const record = approvalStorage({ bucket, key, hooks });
+  const confirmationKey = "preview-drain-confirmations/v1/" + desired.environment_id + ".json";
+  const confirmationHooks = {};
+  const confirmation = approvalStorage({ bucket, key: confirmationKey, hooks: confirmationHooks });
+  const calls = [];
+  const capture = { retired: false, stopped: true, approvals: [], uploads: 0, confirmations: 0 };
+  const close = (merged = true) => {
+    const closed = new Date(Date.now() + 2_000).toISOString().replace(/\.\d+Z$/, "Z");
+    Object.assign(pr, { state: "closed", closed_at: closed, merged, merged_at: merged ? closed : null });
+    capture.retired = merged;
+  };
+  const request = async (input, init) => {
+    const url = new URL(input);
+    calls.push({url, method: init.method});
+    if (init.headers?.Authorization === "Bearer " + receiptAccessToken) {
+      assert.equal(url.host, "storage.googleapis.com");
+      const root = "/storage/v1/b/" + bucket;
+      if (url.pathname === root && init.method === "GET") return Response.json({ name: bucket, projectNumber: "759037106024" });
+      const path = url.searchParams.get("prefix") ?? url.searchParams.get("name");
+      const confirming = path === confirmationKey || url.pathname === root + "/o/" + encodeURIComponent(confirmationKey);
+      const object = confirming ? confirmation : record;
+      const expected = confirming ? confirmationKey : key;
+      if (url.pathname === root + "/o" && init.method === "GET") {
+        assert.equal(url.searchParams.get("prefix"), expected);
+        return object.listing(url);
+      }
+      if (url.pathname === "/upload" + root + "/o" && init.method === "POST") {
+        if (confirming) {
+          capture.confirmed = new Date().toISOString();
+          capture.confirmations++;
+        } else {
+          capture.creation = new Date().toISOString();
+          capture.uploads++;
+        }
+        assert.equal(url.searchParams.get("ifGenerationMatch"), "0");
+        return object.upload(url, init);
+      }
+      assert.equal(init.method, "GET");
+      assert.equal(url.pathname, root + "/o/" + encodeURIComponent(expected));
+      const result = object.object(url);
+      if (result.ok && !url.searchParams.has("alt")) {
+        assert.equal(url.searchParams.get("fields"), "bucket,name,generation,timeCreated");
+        return Response.json({ ...await result.json(), timeCreated: confirming ? capture.confirmed : capture.creation });
+      }
+      return result;
+    }
+    if (capture.retired && url.host === "console.neon.tech") {
+      if (url.pathname.endsWith("/branches")) return Response.json({ branches: [], pagination: {} });
+      return Response.json({code:"BRANCH_NOT_FOUND",message:"branch not found"},{status:404});
+    }
+    return dispatch.request(input, init);
+  };
+  const options = { ...dispatch, request, receiptAccessToken,
+    authorizeDrain: async (target) => {
+      capture.approvals.push(target);
+      return true;
+    },
+    verifyPublishersStopped: async () => capture.stopped,
+  };
+    return { run, pr, desired, options, key, record, hooks, calls, capture, close, confirmation, confirmationKey, confirmationHooks };
+};
+
 export const drainFixture = () => {
   const mock = initialServiceSandbox();
   const suite = setup();
@@ -17,68 +84,8 @@ export const drainFixture = () => {
     const pr = suite.world.prs.get(number);
     const desired = run.desired;
     const dispatch = closingOptions(run);
-    const key = "preview-drains/v1/" + desired.environment_id + ".json";
-    const receiptAccessToken = "synthetic-drain-writer-" + number;
-    const hooks = {};
-    const record = approvalStorage({ bucket, key, hooks });
-    const confirmationKey = "preview-drain-confirmations/v1/" + desired.environment_id + ".json";
-    const confirmationHooks = {};
-    const confirmation = approvalStorage({ bucket, key: confirmationKey, hooks: confirmationHooks });
-    const calls = [];
-    const capture = { retired: false, stopped: true, approvals: [], uploads: 0, confirmations: 0 };
-    const close = (merged = true) => {
-      const closed = new Date(Date.now() + 2_000).toISOString().replace(/\.\d+Z$/, "Z");
-      Object.assign(pr, { state: "closed", closed_at: closed, merged, merged_at: merged ? closed : null });
-      capture.retired = merged;
-    };
-    const request = async (input, init) => {
-      const url = new URL(input);
-      calls.push({url, method: init.method});
-      if (init.headers?.Authorization === "Bearer " + receiptAccessToken) {
-        assert.equal(url.host, "storage.googleapis.com");
-        const root = "/storage/v1/b/" + bucket;
-        if (url.pathname === root && init.method === "GET") return Response.json({ name: bucket, projectNumber: "759037106024" });
-        const path = url.searchParams.get("prefix") ?? url.searchParams.get("name");
-        const confirming = path === confirmationKey || url.pathname === root + "/o/" + encodeURIComponent(confirmationKey);
-        const object = confirming ? confirmation : record;
-        const expected = confirming ? confirmationKey : key;
-        if (url.pathname === root + "/o" && init.method === "GET") {
-          assert.equal(url.searchParams.get("prefix"), expected);
-          return object.listing(url);
-        }
-        if (url.pathname === "/upload" + root + "/o" && init.method === "POST") {
-          if (confirming) {
-            capture.confirmed = new Date().toISOString();
-            capture.confirmations++;
-          } else {
-            capture.creation = new Date().toISOString();
-            capture.uploads++;
-          }
-          assert.equal(url.searchParams.get("ifGenerationMatch"), "0");
-          return object.upload(url, init);
-        }
-        assert.equal(init.method, "GET");
-        assert.equal(url.pathname, root + "/o/" + encodeURIComponent(expected));
-        const result = object.object(url);
-        if (result.ok && !url.searchParams.has("alt")) {
-          assert.equal(url.searchParams.get("fields"), "bucket,name,generation,timeCreated");
-          return Response.json({ ...await result.json(), timeCreated: confirming ? capture.confirmed : capture.creation });
-        }
-        return result;
-      }
-      if (capture.retired && url.host === "console.neon.tech") {
-        if (url.pathname.endsWith("/branches")) return Response.json({ branches: [], pagination: {} });
-        return Response.json({code:"BRANCH_NOT_FOUND",message:"branch not found"},{status:404});
-      }
-      return dispatch.request(input, init);
-    };
-    const options = { ...dispatch, request, receiptAccessToken,
-      authorizeDrain: async (target) => {
-        capture.approvals.push(target);
-        return true;
-      },
-      verifyPublishersStopped: async () => capture.stopped,
-    };
+    const fixture=drainStorageFixture(run,pr,desired,dispatch);
+    const {options}=fixture;
     const drain = async (count = previewQueueTopics.length) => {
       await publishForDrain(run);
       await stopForDrain(run);
@@ -86,7 +93,7 @@ export const drainFixture = () => {
         assert.deepEqual(await retirePreviewQueue(options), { state: "enqueue-revoked", topic });
       }
     };
-    return { run, pr, desired, options, key, record, hooks, calls, capture, close, drain, confirmation, confirmationKey, confirmationHooks };
+    return {...fixture,drain};
   };
   return { mock, suite, forPr };
 };

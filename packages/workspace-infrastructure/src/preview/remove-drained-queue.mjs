@@ -4,10 +4,12 @@ import { previewRemovalRequest } from "./preview-removal-request.mjs";
 import * as Redacted from "effect/Redacted";
 import { removeNextQueue, finishQueueMarker } from "../../../../.github/actions/workspace-backend-preview/queue-removal-controller.mjs";
 import { deleteDrainedPreviewQueue } from "../../../../.github/actions/workspace-backend-preview/queue-deletion.mjs";
-import { finishPreviewQueueMarker } from "./preview-queue-removal-recovery.ts";
-import { applyQueueRemovalPlan } from "./preview-queue-removal.ts";
+import { finishPreviewQueueMarker, finishUpdatedQueueMarker } from "./preview-queue-removal-recovery.ts";
+import { applyQueueRemovalPlan, applyUpdatedQueueRemoval } from "./preview-queue-removal.ts";
 
-export async function applyQueueRemoval(input) {
+export const applyQueueRemoval = (input) => remove(input,applyQueueRemovalPlan);
+
+async function remove(input,applyPlan) {
   try {
     const { request, accessToken, remaining, policyEtag, generations, bindings, authorize, recheck } = input;
     if (typeof authorize !== "function" || typeof recheck !== "function") return;
@@ -16,7 +18,7 @@ export async function applyQueueRemoval(input) {
       request: previewRemovalRequest(request, owned, recheck),
       authorize: async () => await authorize(owned) === true && await owned(),
     });
-    return await applyQueueRemovalPlan({ request, accessToken, remaining, policyEtag, generations, bindings, remove });
+    return await applyPlan({ request, accessToken, remaining, policyEtag, generations, bindings, remove });
   } catch {
     return;
   }
@@ -25,11 +27,12 @@ export async function applyQueueRemoval(input) {
 
 // No credential or operation is taken from a PR. No workflow calls this.
 export const removeNextPreviewQueue = (input) =>
-  removeNextQueue(input, ({accessToken, ...plan}) => applyQueueRemoval({
+  removeNextQueue(input, ({accessToken, updated, ...plan}) => remove({
     ...plan, accessToken: Redacted.make(accessToken),
-  }));
+  },updated === true ? applyUpdatedQueueRemoval : applyQueueRemovalPlan));
 
 // A separate, state-only completion. Never enter the provider delete adapter.
 export const finishInterruptedPreviewQueue = (input) =>
-  finishQueueMarker(input, ({ accessToken, ...step }) =>
-    finishPreviewQueueMarker({ ...step, accessToken: Redacted.make(accessToken) }));
+  finishQueueMarker(input, ({ accessToken, updated, ...step }) =>
+    (updated === true ? finishUpdatedQueueMarker : finishPreviewQueueMarker)(
+      { ...step, accessToken: Redacted.make(accessToken) }));

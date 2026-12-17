@@ -1,3 +1,4 @@
+import { accessToken as fixtureToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import assert from "node:assert/strict";
 import { projectId, repositoryId, teamId } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
 import {queueRemovalFixture} from "./preview-queue-removal.test-utils.mjs";
@@ -47,6 +48,9 @@ export function frontendFor(prior) {
     const listed = { uid:id, projectId, target:null, meta, state, readyState:state, created:createdAt, createdAt };
     entries.set(id, {deployment,listed});
   };
+  for (const [index, head] of (scope.publication?.history ?? []).entries()) {
+    add(head.deployment_id, head.head_sha, 5000 + index * 1000);
+  }
   add(approved, approval.head_sha, 2000);
   add(earlier, "5".repeat(40), 3000, "CANCELED");
 
@@ -102,7 +106,7 @@ export function frontendFor(prior) {
     if(init.headers?.Authorization==="Bearer "+deploymentJournalAccessToken){
       assert.equal(url.hostname,"storage.googleapis.com");
       if(init.method==="POST") writes.push(url.searchParams.get("name"));
-      const answer=await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+prior.options.journalAccessToken}});
+      const answer=await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+fixtureToken}});
       return (await events.record?.(url,init,answer))??answer;
     }
     return prior.options.request(input,init);

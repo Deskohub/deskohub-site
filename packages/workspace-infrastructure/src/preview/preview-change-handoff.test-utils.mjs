@@ -8,22 +8,25 @@ import { changeFixture } from "./preview-change.test-utils.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
 import { closeSupersededApi, withdrawSupersededFrontend, retireSupersededQueue } from "./change-preview-head.mjs";
 
-export const drainedForChange = async ({number=1,queueCount=previewQueueTopics.length}={}) => {
-  const {mock,suite,prepared}=changeFixture();
+export const drainedForChange = async ({number=1,queueCount=previewQueueTopics.length,fixture=changeFixture()}={}) => {
+  const {mock,suite,prepared}=fixture;
   suite.add(number+1,"a".repeat(40),null);
-  const current=await prepared(number);
+  return drainServingPreview({...await prepared(number),mock,suite},queueCount);
+};
+
+export async function drainServingPreview(current,queueCount=previewQueueTopics.length) {
   const {input}=current;
   assert.equal((await withdrawSupersededFrontend(input)).state,"frontend-withdrawn");
   assert.equal((await closeSupersededApi(input)).state,"api-closed");
   for (const topic of previewQueueTopics.slice(0,queueCount)) {
     assert.deepEqual(await retireSupersededQueue(input),{state:"enqueue-revoked",topic});
   }
-  return {...current,mock,suite};
-};
+  return current;
+}
 
 export function handoffFixture(current) {
   const {desired,input}=current;
-  const {journals}=queueRemovalFixture();
+  const journals=current.journals ?? queueRemovalFixture().journals;
   const ledgerHooks={};
   const hooks={};
   const ledger=approvalStorage({bucket,key:approvalRecordKey,hooks:ledgerHooks});
