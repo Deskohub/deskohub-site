@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { reviewedPreviewRequest } from "./approval-controller.mjs";
 import { proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { copyClosureDispatch } from "./closure-controller.mjs";
-import { observeSupersededPreview } from "./closure-inventory.mjs";
+import { observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
 import { verifyRolloutSources } from "./foundation-controller.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { readPreviewChangeBinding } from "./preview-change-binding.mjs";
@@ -15,7 +15,7 @@ import { readRetirementStage, retirementTarget } from "./queue-retirement-invent
 
 const unverified = () => unknown("previous-preview-unverified");
 
-function copyChange(input) {
+export function copyChange(input) {
   const { readPr, authorizeChange, output, requested } = input;
   const dispatch = copyClosureDispatch(input);
   const credentials = [dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken];
@@ -27,15 +27,44 @@ function copyChange(input) {
 async function verifiedChange(options) {
   const review = await reviewedPreviewRequest(options);
   if (!review) return;
-  const { request, credentials, approvalAccessToken, neonProjectId } = options;
+  const { request, approvalAccessToken } = options;
   const { context, decision } = review;
-  const { desired, claim } = context;
+  const { claim } = context;
   const ledger = () => readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
   const record = await ledger();
   if (record?.generation !== decision.generation ||
       !proposedApprovalRecord(record.approvals, decision.approval).bytes) return;
   const approval = record.approvals.find((row) => row.pr_number === claim.pr_number);
   if (!approval) return;
+  return matchChange(options, review, record, approval, ledger, false);
+}
+
+// A stored handoff can recover only the read-only proof after a ledger
+// write. The ordinary shutdown path above never consults an archive.
+async function transferredChange(options, entry) {
+  const review = await reviewedPreviewRequest(options);
+  if (!review) return;
+  const { request, approvalAccessToken } = options;
+  const { context, decision } = review;
+  const ledger = () => readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
+  const record = await ledger();
+  if (!record || record.generation === entry.approval_generation ||
+      entry.workflow_id !== context.claim.workflow_id) return;
+  const sameRun = context.claim.run_id === entry.run_id;
+  if (sameRun && (context.claim.workflow_sha !== entry.controller_sha ||
+      decision.generation !== entry.approval_generation)) return;
+  if (!sameRun && decision.generation !== record.generation) return;
+  const installed = record.approvals.find((row) => row.pr_number === context.claim.pr_number);
+  if (!isDeepStrictEqual(installed, decision.approval)) return;
+  const approval = { ...installed, head_sha: entry.previous_head_sha, vercel_deployment_id: entry.previous_deployment_id };
+  if (!proposedApprovalRecord(record.approvals, approval).bytes) return;
+  return matchChange(options, review, record, approval, ledger, true);
+}
+
+async function matchChange(options, review, record, approval, ledger, transferred) {
+  const { request, credentials, neonProjectId } = options;
+  const { context, decision } = review;
+  const { desired, claim } = context;
   const rediscover = () => readPreviewChangeBinding({ desired, approval, credentials, neonProjectId, request });
   const change = await rediscover();
   if (!change || !isDeepStrictEqual(change.nextApproval, decision.approval)) return;
@@ -43,7 +72,7 @@ async function verifiedChange(options) {
     isDeepStrictEqual(change, await rediscover()) &&
     await readOpenPreviewPr({ desired, githubToken: credentials.GH_TOKEN, request }) === true &&
     isDeepStrictEqual(record, await ledger()) && await context.stillCurrent();
-  return { desired, claim, approval, record, change, current };
+  return { desired, claim, approval, record, change, current, transferred };
 }
 
 const permissionFor = ({ desired, change, record, claim, approval }, before, action) =>
@@ -67,7 +96,9 @@ function sampler(options, review, action) {
     approvalAccessToken, sandboxAccessToken, neonProjectId, workflowId, request, expectedRecord: record,
   };
   return async () => {
-    const sample = await observeSupersededPreview(source, desired, action);
+    const sample = review.transferred
+      ? await observeQueueGrantSnapshot({ ...source, desired })
+      : await observeSupersededPreview(source, desired, action);
     if (sample.state !== "planned") return sample;
     return { ...sample, claim };
   };
@@ -91,7 +122,7 @@ function previousScope(options, review, before, action, inspecting) {
   return { reader, approval, action, discover, verify, stillCurrent };
 }
 
-async function inspectDrain(scope, before, observe, desired) {
+async function quietStage(scope, before, observe) {
   if (before.plan.remove.length) return { state: "wait", reason: "enqueue-grants-remain" };
   const target = await retirementTarget(scope, before.build);
   if (!target) return unverified();
@@ -100,6 +131,24 @@ async function inspectDrain(scope, before, observe, desired) {
   if (!stage || stage.publishing.length || !await scope.verify(target.expected) ||
       !isDeepStrictEqual(stage, await read()) || !isDeepStrictEqual(before, await observe()) ||
       !await scope.stillCurrent()) return unverified();
+  return { state: "quiet", stage, target };
+}
+
+export async function inspectChangeStage(options, entry) {
+  const review = entry ? await transferredChange(options, entry) : await verifiedChange(options);
+  if (!review) return unverified();
+  const observe = sampler(options, review, "queue");
+  const before = await observe();
+  if (before.state !== "planned") return before;
+  const scope = previousScope(options, review, before, "queue", true);
+  const proof = await quietStage(scope, before, observe);
+  if (proof.state !== "quiet") return proof;
+  return { ...proof, review, scope };
+}
+
+async function inspectDrain(scope, before, observe, desired) {
+  const proof = await quietStage(scope, before, observe);
+  if (proof.state !== "quiet") return proof;
   return { state: "previous-drained", environment_id: desired.environment_id,
     head_sha: desired.version.head_sha, previous_head_sha: scope.approval.head_sha };
 }

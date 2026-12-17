@@ -1,8 +1,5 @@
-// Shared shape and storage checks of the write-once records in the per-PR
-// state bucket: drain receipts, queue removal intents, retirement records and
-// deployment retirement plans and intents.
-// Each kind keeps its own fields, key, binding and fixed storage writer; this
-// module holds only what they share and never writes by itself.
+// Shared shape and storage checks for the per-PR write-once records.
+// Each kind fixes its fields, key, binding and storage writer.
 import { Buffer } from "node:buffer";
 import { checkRecordBucket, readPinnedBytes } from "./build-record.mjs";
 import { accessTokenPattern, isObject, isUtcTimestamp, parseJson, refuse } from "./inventory-evidence.mjs";

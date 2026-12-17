@@ -19,6 +19,7 @@ import {
   parseDeploymentRemovalKey,
 } from "./deployment-retirement-record.mjs";
 import { validRecordSource } from "./immutable-record.mjs";
+import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } from "./preview-change-record.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { repositoryId } from "./target.mjs";
@@ -274,6 +275,13 @@ const retirementTarget = Object.freeze({
   limit: maxRetirementBytes,
   decode: decodeRetirement,
 });
+// A preview change binds its incoming head through the key itself, so even a
+// direct call stores only a change to the head its key names.
+const previewChangeTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewChangeKey(key)),
+  limit: maxPreviewChangeBytes,
+  decode: decodePreviewChange,
+});
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
   limit: maxDeploymentPlanBytes,
@@ -399,3 +407,19 @@ export const createApprovalReleaseRecord = (input) =>
  */
 export const readApprovalReleaseHistory = (input) =>
   readImmutableHistory(approvalReleaseTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical preview change as the first and only generation of its
+ * unused key, with the same guards and reasons as `createDrainRecord`. The
+ * change must name the incoming head its key names. Never retries and never
+ * throws; never reaches the approval ledger or any other record.
+ */
+export const createPreviewChangeRecord = (input) =>
+  createImmutable(previewChangeTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a preview change key: every stored generation, then every
+ * soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewChangeHistory = (input) =>
+  readImmutableHistory(previewChangeTarget, isObject(input) ? input : {});

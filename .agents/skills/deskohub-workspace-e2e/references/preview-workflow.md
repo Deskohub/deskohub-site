@@ -172,6 +172,15 @@ A push changes the head allowed to request work. The original approval still ide
 
 The ordinary approval writer permits a changed binding only when two stage listings are empty and the build record remains at the same idle generation or has no history. Use a separate sandbox reader for these checks. A serving or interrupted environment needs a verified handoff before the new head can replace its approval. A live handoff also needs proof of migration compatibility, callback quiescence, IAM propagation and publisher shutdown.
 
+#### Preserve the outgoing deployment before changing its approval offline
+
+Use `handoffPreviewApproval` in `preview-change-handoff.mjs` only after a push and full shutdown of the earlier head. It needs the same protected dispatch and incoming decision, independent `verifyPublishersStopped` evidence, the approval reader, a separate sandbox reader, a separate approval writer and separate create-only access to the incoming change record. No workflow invokes this path.
+
+- Recheck both deployments, the previous image and idle build, the common Neon branch and writer endpoint, the absence of both admission grants, the surviving worker bindings and the complete quiet stage. Every queue must be empty with all direct publisher grants gone. A changed approval generation or a different incoming deployment requires a new review.
+- Require `authorizeHandoff` to return literal `true` for the frozen proposal. Preserve the previous and incoming deployment identities, image digest, database fingerprint, review and build generations, workflow and controller identity, observation time and an evidence digest at `preview-changes/v1/<environment_id>/<incoming_sha>.json`. This is a separate write-once namespace from closure receipts. Neither history may already contain that key, including soft-deleted objects. Confirm its bytes, creation time and generation.
+- Repeat the full checks for the same pair and verify the record again before conditionally replacing only the reviewed PR's approval row. Preserve all sibling rows. Verify the current approval and the outgoing deployment independently after the write. Treat `change-approved` solely as evidence of that handoff. No new service, traffic, publisher or build is authorized by the record.
+- Never repeat an uncertain upload. `verifyPreviewChange` checks the recorded pair and live stage with reads only. A later protected dispatch must hold its own lease and obtain its own reviewed decision for the current approval generation. An intact record with the earlier approval still serving is unresolved. Investigate it before doing any more work.
+
 #### Check pending work before closure
 
 Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. Close API admission before withdrawing queue permissions. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.
