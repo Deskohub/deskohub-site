@@ -1,3 +1,4 @@
+import { isStandingRow, statusAfterUpdate } from "./preview-settled-rows";
 // The create-only Alchemy state store behind a PR's first preview deploys.
 //
 // One store owns one stack's stage of the shared preview state bucket,
@@ -46,7 +47,6 @@ import {
   previewFoundationLogicalIds,
   previewPublishingDependents,
   previewPublishingLogicalIds,
-  previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
   type BucketObjects,
@@ -62,7 +62,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
-import { interruptedMarkers } from "./preview-grant-retirement-state";
+
 import {
   byteLength,
   decodeEdges,
@@ -685,20 +685,9 @@ export const previewReopeningStateFailures: Readonly<
 > = reopeningFailures;
 
 const memberType = "GCP.IAM.Member";
-const updatedIds: ReadonlySet<string> = new Set(
-  Object.values(previewServiceLogicalIds)
-);
-
-/** No interrupted change or adoption, and destroyed with its stack. */
-const isStanding = (value: RowObject) =>
-  !Object.hasOwn(value, "old") &&
-  interruptedMarkers.every((marker) => !Object.hasOwn(value, marker)) &&
-  value.removalPolicy === "destroy";
-
 const reopeningPolicy: RowPolicy = {
-  settledStatus: (logicalId) =>
-    updatedIds.has(logicalId) ? "updated" : "created",
-  settledValue: isStanding,
+  settledStatus: statusAfterUpdate,
+  settledValue: isStandingRow,
   // A new IAM Member is checkpointed `creating`, then written `created`
   // once, with no dependents of its own.
   creates: (cursor, value) =>
@@ -707,7 +696,7 @@ const reopeningPolicy: RowPolicy = {
       : cursor.status === "creating" &&
         (value.status === "creating" || value.status === "created")) &&
     value.resourceType === memberType &&
-    isStanding(value) &&
+    isStandingRow(value) &&
     isDeepStrictEqual(value.downstream, []),
 };
 

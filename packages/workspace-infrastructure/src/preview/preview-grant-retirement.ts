@@ -35,14 +35,8 @@ import {
   type PreviewServiceBindings,
   previewEnvironmentTarget,
 } from "./preview-environment-target";
-import {
-  onlyRetainedResources,
-  runPreviewDeploy,
-} from "./preview-first-deploy";
-import {
-  makePreviewGrantRetirementState,
-  type PreviewRetirementAction,
-} from "./preview-grant-retirement-state";
+import { runPreviewDeploy } from "./preview-first-deploy";
+import type { PreviewRetirementAction } from "./preview-grant-retirement-state";
 import type { PreviewIamRevocationInput } from "./preview-iam-revocation";
 import {
   revokePreviewAdmission,
@@ -54,6 +48,11 @@ import {
   retirementProviders,
   retireTogether,
 } from "./preview-member-retirement";
+import {
+  initialRetirementRows,
+  type RetirementRows,
+  updatedRetirementRows,
+} from "./preview-retirement-rows";
 import { drainingResources, serviceProviders } from "./preview-service-deploy";
 
 interface RetirementInput extends Omit<PreviewIamRevocationInput, "prNumber"> {
@@ -110,7 +109,8 @@ const onlySelectedGrants = (
   stack: StackSpec<undefined>,
   remaining: ReadonlyArray<PreviewQueueTopic>,
   action: PreviewRetirementAction,
-  members: PolicyGrants
+  members: PolicyGrants,
+  rows: RetirementRows
 ) => {
   const retained = previewPublishingGrants
     .filter(({ topic }) => remaining.includes(topic))
@@ -126,7 +126,7 @@ const onlySelectedGrants = (
     ...resourcesOfType(retained, IAM.Member.Type),
   };
   return (
-    onlyRetainedResources(plan, stack, resources, members.size) &&
+    rows.retained(plan, stack, resources, members.size) &&
     exactMemberDeletes(plan, members)
   );
 };
@@ -147,16 +147,19 @@ const retirementTopics = (
   };
 };
 
-const retire = Effect.fn("RetirePreviewGrants")(function* ({
-  action,
-  bindings,
-  generations,
-  publishing,
-  policyEtag,
-  accessToken,
-  request,
-  authorize,
-}: RetirementInput) {
+const retire = Effect.fn("RetirePreviewGrants")(function* (
+  {
+    action,
+    bindings,
+    generations,
+    publishing,
+    policyEtag,
+    accessToken,
+    request,
+    authorize,
+  }: RetirementInput,
+  rows: RetirementRows
+) {
   const selection = retirementTopics(publishing, action);
   if (
     !selection ||
@@ -171,7 +174,7 @@ const retire = Effect.fn("RetirePreviewGrants")(function* ({
   const prNumber = Number(target.desired.resources.pr_number);
   const stack = previewStack(prNumber);
   const scope = { prNumber, accessToken, request };
-  const state = yield* makePreviewGrantRetirementState({
+  const state = yield* rows.grant({
     ...scope,
     generations,
     action,
@@ -195,7 +198,7 @@ const retire = Effect.fn("RetirePreviewGrants")(function* ({
       action === "frontend" ? "frontend-withdrawn" : "api-closed"
     );
     const plan = yield* Plan.make(stack);
-    if (!onlySelectedGrants(plan, stack, remaining, action, members))
+    if (!onlySelectedGrants(plan, stack, remaining, action, members, rows))
       return false;
     yield* apply(plan);
     return true;
@@ -210,12 +213,15 @@ const retire = Effect.fn("RetirePreviewGrants")(function* ({
     Effect.provideService(Stack, stack)
   );
   if (!applied) return;
-  const rows = state.confirmed();
+  const result = state.confirmed();
   const etag = removal.policyEtag();
-  return rows && etag
-    ? Object.freeze({ generations: rows, policyEtag: etag })
+  return result && etag
+    ? Object.freeze({ generations: result, policyEtag: etag })
     : undefined;
 });
 
 export const applyGrantRetirement = (input: RetirementInput) =>
-  runPreviewDeploy(retire(input));
+  runPreviewDeploy(retire(input, initialRetirementRows));
+
+export const applyUpdatedGrantRetirement = (input: RetirementInput) =>
+  runPreviewDeploy(retire(input, updatedRetirementRows));

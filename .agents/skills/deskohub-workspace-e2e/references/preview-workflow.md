@@ -243,6 +243,16 @@ Exercise `reopenUpdatedPreview` with synthetic transports after all services are
 
 No workflow or operator command calls these operations. Confirm live token expiry, propagation, callback isolation and the timing of the final decision before activation. Keep write-once storage and its retained generation history protected throughout the preview lifetime. Once provider history is permanently purged, a reader cannot distinguish an identical replacement from an original final record by content alone.
 
+#### Exercise removal of an updated stage offline
+
+Use the updated retirement adapters only with a fully published service change. The ordinary first-deployment adapters still accept only the original service generation and rows. No caller-supplied mode switches those paths.
+
+- Match every surviving service to its settled `updated` row with no prior snapshot, destroy policy and unchanged declared dependencies. Verify the observed and requested traffic both use only the current tagged revision at 100%. Check the exact branch, database writer, identities, digest, service generation and retained revisions of every earlier approved deployment. Every other resource must have a settled `created` row.
+- Keep the same withdrawal order, queue suffixes, conditional state writes and lease checks as for an initial deployment. The state-only queue recovery path must still check both decisions under its fresh lease. It cannot issue a queue DELETE.
+- In delivery order, remove each service by its exact approved name and etag only when the identity, generation and regional inventories match. Require the exact remaining services and their historical revisions after the operation as well. If the provider still lists a removed service's revisions, stop for reconciliation.
+
+These are restricted provider and Alchemy operations for synthetic tests. They do not prove that the branch has closed, that the progress records belong to this dispatch, or that it is safe to remove a provider resource. The protected controller must establish those facts separately. No rollout, workflow or command invokes these operations.
+
 #### Check pending work before closure
 
 Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. Close API admission before withdrawing queue permissions. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.

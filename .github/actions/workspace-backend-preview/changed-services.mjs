@@ -36,35 +36,28 @@ import {
   previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import { previewRolloutOrder, verifyChangedRevisions } from "./changed-revisions.mjs";
 import { observeDrainedService, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { deliveryStage } from "./delivery-stage.mjs";
 import { readMemberRow } from "./iam-member-state.mjs";
 import {
-  accountUniqueIdPattern, copyDataFields, databaseEndpointPattern, digestPattern, fail, hasExactKeys, isObject,
+  copyDataFields, fail, hasExactKeys, isObject, once,
   isString, isUtcTimestamp,
 } from "./inventory-evidence.mjs";
-import { listGeneration, previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
+import { listGeneration, previewStateKey, readStableRows } from "./preview-state.mjs";
 import { copyRolloutHistory } from "./rollout-history.mjs";
 import { exactPolicyEtag } from "./service-grants.mjs";
 import { readServiceRow } from "./service-state.mjs";
-import { branchIdPattern, deploymentPattern } from "./target.mjs";
+import {
+  bindingOf, historyOf, serviceReader, routesOnly, validAccounts,
+} from "./service-rollout-evidence.mjs";
 
 const reason = "changed-services-unverified";
-const readerKeys = ["desired", "accessToken", "request"];
 const expectedKeys = ["history", "through", "rollout", "writerEndpoint"];
 const pinKeys = ["uid", "createTime", "generation", "etag"];
 const invoker = "roles/run.invoker";
 // Before any delivery step: every account of the stage is present.
 const accountRoles = deliveryStage(null).roles;
-
-/** Exactly the reader options, copied without invoking accessors. */
-const readerOf = (options) => {
-  const keys = isObject(options) && Object.hasOwn(options, "now") ? [...readerKeys, "now"] : readerKeys;
-  const copy = copyDataFields(options, keys);
-  return copy ? previewStageReader(copy) : undefined;
-};
 
 /**
  * The validated rollout, or undefined: B is the desired head and its own
@@ -74,30 +67,11 @@ const readerOf = (options) => {
 const planOf = (desired, expected, admitted = false) => {
   const copy = copyDataFields(expected, expectedKeys);
   if (!copy || !isObject(copy.rollout)) return;
-  const { history, through, rollout, writerEndpoint } = copy;
-  const heads = copyRolloutHistory(history, desired.version.head_sha);
-  if (!heads) return;
+  const { through } = copy;
   if (through !== null && (!isString(through) || !previewRolloutOrder.includes(through))) return;
-  const [first] = heads;
-  if (
-    rollout.environment_id !== desired.environment_id ||
-    rollout.head_sha !== desired.version.head_sha ||
-    !isString(rollout.deployment_id) || !deploymentPattern.test(rollout.deployment_id) ||
-    heads.some((head) => head.deployment_id === rollout.deployment_id) ||
-    !isString(rollout.database_branch_id) || !branchIdPattern.test(rollout.database_branch_id) ||
-    rollout.database_branch_id !== first.database_branch_id ||
-    !isString(rollout.image_digest) || !digestPattern.test(rollout.image_digest) ||
-    rollout.image !== `${desired.resources.image_repository}@${rollout.image_digest}` ||
-    !isString(writerEndpoint) || !databaseEndpointPattern.test(writerEndpoint) ||
-    writerEndpoint !== first.writer_endpoint
-  ) return;
-  const incoming = {
-    head_sha: rollout.head_sha,
-    deployment_id: rollout.deployment_id,
-    image_digest: rollout.image_digest,
-    database_branch_id: rollout.database_branch_id,
-    writer_endpoint: writerEndpoint,
-  };
+  const incoming = bindingOf(desired, copy);
+  const heads = incoming && historyOf(desired, copy, incoming);
+  if (!heads) return;
   if (admitted && through !== "api") return;
   return servicePlan(heads, through, desired, incoming, admitted);
 };
@@ -124,27 +98,10 @@ const servicePlan = (heads, through, desired, incoming, admitted = false) => {
   return { history: heads, through, entries };
 };
 
-/** Exactly the five accounts, each with a generation and unique ID. */
-const validAccounts = (accounts) =>
-  isObject(accounts) && hasExactKeys(accounts, accountRoles) && accountRoles.every((role) => {
-    const account = accounts[role];
-    return isObject(account) && hasExactKeys(account, ["generation", "uniqueId"]) &&
-      isString(account.generation) && generationPattern.test(account.generation) &&
-      isString(account.uniqueId) && accountUniqueIdPattern.test(account.uniqueId);
-  });
-
 /** Every retained revision of the PR, and nothing else, while it rolls out. */
 const revisionsHold = ({ desired, accessToken, request }, plan) => verifyChangedRevisions({
   desired, accessToken, request, history: plan.history, through: plan.through, roles: [...previewRolloutOrder],
 });
-
-// A ready traffic status alone can hide a second tag or a requested
-// change that Cloud Run has yet to reconcile. Check both versions.
-const routesOnly = (routes, desired, serviceName, tag) =>
-  Array.isArray(routes) && routes.length === 1 &&
-  routes[0].type === "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION" &&
-  routes[0].tag === tag && routes[0].percent === 100 &&
-  namesRevision(routes[0].revision, desired, serviceName, serviceName + "-" + tag);
 
 /**
  * One role's service, live, at its expected head and generation, serving
@@ -187,18 +144,6 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
     },
     etag: exactPolicyEtag(policy, entry.bindings),
   };
-};
-
-/** A revision reference names exactly `revision` of this service. */
-const namesRevision = (reference, desired, serviceName, revision) => {
-  const { project, region } = desired.resources;
-  return reference === revision ||
-    reference === `projects/${project}/locations/${region}/services/${serviceName}/revisions/${revision}`;
-};
-
-const once = (run) => {
-  let result;
-  return () => (result ??= run());
 };
 
 const readItem = async (reader, plan, accounts, revisions, { kind, entry, key }) => {
@@ -279,9 +224,9 @@ export const readOutgoingServices = (options, history, accounts) =>
 
 const readStage = async (options, accounts, planFor) => {
   try {
-    const reader = readerOf(options);
+    const reader = serviceReader(options);
     const plan = reader && planFor(reader.desired);
-    if (!plan || !validAccounts(accounts)) return undefined;
+    if (!plan || !validAccounts(accounts, accountRoles)) return undefined;
     const environmentId = reader.desired.environment_id;
     const items = plan.entries.flatMap((entry) => [
       { kind: "service", entry, key: previewStateKey(environmentId, entry.serviceId) },
@@ -358,7 +303,7 @@ export const verifyLiveReopenedServices = (options, expected, receipt) =>
 
 const verifyLive = async (options, expected, receipt, admitted) => {
   try {
-    const reader = readerOf(options);
+    const reader = serviceReader(options);
     const plan = reader && planOf(reader.desired, expected, admitted);
     const pinned = plan && receiptOf(receipt, plan);
     if (!pinned) return false;

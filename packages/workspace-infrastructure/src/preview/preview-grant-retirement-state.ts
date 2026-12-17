@@ -1,3 +1,8 @@
+import {
+  interruptedMarkers,
+  settledAfterUpdate,
+  statusAfterUpdate,
+} from "./preview-settled-rows";
 // Retire one PR's frontend grant, its API invocation grant or the direct
 // publishers of its first remaining topic, in that order. Each apply drops
 // the grants for just one policy. Once no topic publishes, the same store
@@ -36,6 +41,14 @@
 // stack's PR stage, `${previewRegistryStack}/${environmentId}/`. Its only
 // row is the image repository's, retired as a leaf without parents, so
 // nothing survives it.
+//
+// The `makeUpdated*` factories retire the same stages after a completed
+// service update: each service row of `previewServiceLogicalIds` in the
+// stage, surviving or retiring, must read as a Cloud Run service `updated`
+// with no `old` value, no interrupted marker and the `destroy` removal
+// policy; every other row must still read `created`. A retained service
+// keeps `updated` while it drops its edges, and a retired one is marked
+// `deleting` from `updated`. Every other check is the same.
 //
 // Every other row stays at its receipt generation. Stack outputs, other
 // keys, the parent folder, the bucket, its IAM policy and other stacks are
@@ -367,12 +380,30 @@ const dropsDownstream = (
   );
 };
 
-/** Markers Alchemy leaves on a row an interrupted create or adoption wrote. */
-export const interruptedMarkers: ReadonlyArray<string> = [
-  "adopting",
-  "adoptionBlocked",
-  "propsIncomplete",
-];
+export { interruptedMarkers } from "./preview-settled-rows";
+
+/** What each receipt row must read as, fixed by the factory. */
+interface ReceiptRows {
+  /** The status `logicalId`'s row holds at its receipt generation. */
+  readonly status: (logicalId: string) => string;
+  /** Whether `value`, read at its receipt generation, may stand. */
+  readonly stands: (logicalId: string, value: RowObject) => boolean;
+}
+
+/** Before any service update: every row `created`. */
+const createdRows: ReceiptRows = {
+  status: () => "created",
+  stands: () => true,
+};
+
+/**
+ * After a completed update of all three services: each service row a
+ * standing, `updated` Cloud Run service and every other row `created`.
+ */
+const updatedServiceRows: ReceiptRows = {
+  status: statusAfterUpdate,
+  stands: settledAfterUpdate,
+};
 
 /** Whether a row has no dependents, no bindings and no interrupted marker. */
 const isLeaf = (row: RowObject) =>
@@ -382,12 +413,16 @@ const isLeaf = (row: RowObject) =>
   row.bindings.length === 0 &&
   interruptedMarkers.every((marker) => !Object.hasOwn(row, marker));
 
-/** Whether `next` is `previous`, `created`, written as `deleting`. */
-const marksDeleting = (previous: RowObject, next: RowObject) => {
+/** Whether `next` is `previous`, at `status`, written as `deleting`. */
+const marksDeleting = (
+  previous: RowObject,
+  next: RowObject,
+  status: string
+) => {
   const { status: before, ...rest } = previous;
   const { status: after, ...nextRest } = next;
   return (
-    before === "created" &&
+    before === status &&
     after === "deleting" &&
     isDeepStrictEqual(rest, nextRest)
   );
@@ -438,6 +473,8 @@ interface Row {
   readonly logicalId: string;
   readonly role: Role;
   readonly receipt: string;
+  /** The status the row holds at its receipt generation. */
+  readonly status: string;
   /** The row as read at its receipt generation. */
   baseline: RowObject | undefined;
   /** The value of this store's own write. */
@@ -453,7 +490,8 @@ const objectBackend = (
   scope: StageKeys,
   { accessToken, request }: Omit<StageAccess, "prNumber">,
   receipt: ReadonlyMap<string, string>,
-  { retired, removals, leaves, destroys = false }: Retirement
+  { retired, removals, leaves, destroys = false }: Retirement,
+  receiptRows: ReceiptRows
 ) => {
   const stage = makeStageObjects({
     failures: failureMessages,
@@ -474,6 +512,7 @@ const objectBackend = (
           logicalId,
           role: roleOf(retired.has(logicalId), dropped),
           receipt: generation,
+          status: receiptRows.status(logicalId),
           baseline: undefined,
           written: undefined,
           generation,
@@ -537,7 +576,11 @@ const objectBackend = (
   };
 
   const matchesReceipt = (row: Row, value: RowObject) => {
-    if (value.status !== "created") return false;
+    if (
+      value.status !== row.status ||
+      !receiptRows.stands(row.logicalId, value)
+    )
+      return false;
     if (row.baseline === undefined) row.baseline = value;
     return isDeepStrictEqual(row.baseline, value);
   };
@@ -612,7 +655,7 @@ const objectBackend = (
         return (
           retainedCommitted() &&
           canRetire(baseline) &&
-          marksDeleting(baseline, value)
+          marksDeleting(baseline, value, row.status)
         );
       case "stable":
         return false;
@@ -808,7 +851,8 @@ const retirementState = (
   id: string,
   { prNumber, accessToken, request }: StageAccess,
   generations: Readonly<Record<string, string>>,
-  retirement: Retirement | undefined
+  retirement: Retirement | undefined,
+  receiptRows: ReceiptRows
 ): RetirementState => {
   const scopeFailure = new StateStoreError({ message: failureMessages.scope });
   if (retirement === undefined) return Effect.fail(scopeFailure);
@@ -828,7 +872,8 @@ const retirementState = (
         scope,
         { accessToken, request },
         receipt,
-        retirement
+        retirement,
+        receiptRows
       );
       return makeBucketState({
         id,
@@ -849,57 +894,6 @@ const retirementState = (
 const refuseScope = () =>
   Effect.fail(new StateStoreError({ message: failureMessages.scope }));
 
-/**
- * Alchemy's bucket state for withdrawing one direct grant group from
- * a PR's environment stage. The action and the current set of publishers
- * determine every surviving logical ID. Fails with a fixed `StateStoreError` before any request for an
- * invalid PR number, a token that is not a redacted bearer token, a missing
- * transport, a `publishing` list that is not a nonempty list of distinct
- * topics in canonical order, or generations that are not exactly the
- * receipt's logical IDs at canonical generations. The lease is bound to the
- * ambient scope.
- */
-export const makePreviewGrantRetirementState = (
-  options: PreviewGrantRetirementStateOptions
-): RetirementState =>
-  Effect.suspend(() => {
-    if (!isStageAccess(options)) return refuseScope();
-    const { generations, publishing, action } = options;
-    return retirementState(
-      "gcs-preview-grant-retirement",
-      options,
-      generations,
-      retirementOf(publishing, action)
-    );
-  });
-
-/**
- * Alchemy's bucket state for removing the first remaining queue of a PR's
- * environment stage once no topic publishes. The remaining queues
- * determine every surviving logical ID: the foundation's and closed
- * services' other rows and those queues. Only the first remaining queue's
- * row may be written, once, as `deleting`, and deleted after
- * `confirmRemoval()`; every other row stays at its receipt generation.
- * Fails with a fixed `StateStoreError` before any request for an invalid PR
- * number, a token that is not a redacted bearer token, a missing transport,
- * a `remaining` list that is not a nonempty suffix of `previewQueueTopics`,
- * or generations that are not exactly the receipt's logical IDs at
- * canonical generations. The lease is bound to the ambient scope.
- */
-export const makePreviewQueueRemovalState = (
-  options: PreviewQueueRemovalStateOptions
-): RetirementState =>
-  Effect.suspend(() => {
-    if (!isStageAccess(options)) return refuseScope();
-    const { generations, remaining } = options;
-    return retirementState(
-      "gcs-preview-queue-removal",
-      options,
-      generations,
-      queueRemovalOf(remaining)
-    );
-  });
-
 const stageOptionKeys = ["prNumber", "accessToken", "request", "generations"];
 const deliveryOptionKeys = new Set<PropertyKey>([...stageOptionKeys, "stepId"]);
 const registryOptionKeys = new Set<PropertyKey>(stageOptionKeys);
@@ -909,35 +903,147 @@ const onlyOptions = (options: StageAccess, keys: ReadonlySet<PropertyKey>) =>
   isStageAccess(options) &&
   Reflect.ownKeys(options).every((key) => keys.has(key));
 
+/** A grant retirement store whose receipt rows read as `receiptRows`. */
+const grantRetirementState =
+  (id: string, receiptRows: ReceiptRows) =>
+  (options: PreviewGrantRetirementStateOptions): RetirementState =>
+    Effect.suspend(() => {
+      if (!isStageAccess(options)) return refuseScope();
+      const { generations, publishing, action } = options;
+      return retirementState(
+        id,
+        options,
+        generations,
+        retirementOf(publishing, action),
+        receiptRows
+      );
+    });
+
+/** A queue removal store whose receipt rows read as `receiptRows`. */
+const queueRemovalState =
+  (id: string, receiptRows: ReceiptRows) =>
+  (options: PreviewQueueRemovalStateOptions): RetirementState =>
+    Effect.suspend(() => {
+      if (!isStageAccess(options)) return refuseScope();
+      const { generations, remaining } = options;
+      return retirementState(
+        id,
+        options,
+        generations,
+        queueRemovalOf(remaining),
+        receiptRows
+      );
+    });
+
+/** A delivery retirement store whose receipt rows read as `receiptRows`. */
+const deliveryRetirementState =
+  (id: string, receiptRows: ReceiptRows) =>
+  (options: PreviewDeliveryRetirementStateOptions): RetirementState =>
+    Effect.suspend(() => {
+      if (!onlyOptions(options, deliveryOptionKeys)) return refuseScope();
+      const { generations, stepId } = options;
+      return retirementState(
+        id,
+        options,
+        generations,
+        deliveryRetirementOf(stepId),
+        receiptRows
+      );
+    });
+
+/**
+ * Alchemy's bucket state for withdrawing one direct grant group from
+ * a PR's environment stage. The action and the current set of publishers
+ * determine every surviving logical ID, each read `created`. Fails with a
+ * fixed `StateStoreError` before any request for an invalid PR number, a
+ * token that is not a redacted bearer token, a missing transport, a
+ * `publishing` list that is not a nonempty list of distinct topics in
+ * canonical order, or generations that are not exactly the receipt's
+ * logical IDs at canonical generations. The lease is bound to the ambient
+ * scope.
+ */
+export const makePreviewGrantRetirementState = grantRetirementState(
+  "gcs-preview-grant-retirement",
+  createdRows
+);
+
+/**
+ * `makePreviewGrantRetirementState` for a stage whose three services were
+ * updated: each service row must read as a standing, `updated` Cloud Run
+ * service with no `old` value, no interrupted marker and the `destroy`
+ * removal policy, and keeps that status when it drops a retired grant's
+ * edge. Every other row reads `created`. Same options, checks and failures.
+ */
+export const makeUpdatedGrantRetirementState = grantRetirementState(
+  "gcs-preview-updated-grant-retirement",
+  updatedServiceRows
+);
+
+/**
+ * Alchemy's bucket state for removing the first remaining queue of a PR's
+ * environment stage once no topic publishes. The remaining queues
+ * determine every surviving logical ID: the foundation's and closed
+ * services' other rows and those queues, each read `created`. Only the
+ * first remaining queue's row may be written, once, as `deleting`, and
+ * deleted after `confirmRemoval()`; every other row stays at its receipt
+ * generation. Fails with a fixed `StateStoreError` before any request for
+ * an invalid PR number, a token that is not a redacted bearer token, a
+ * missing transport, a `remaining` list that is not a nonempty suffix of
+ * `previewQueueTopics`, or generations that are not exactly the receipt's
+ * logical IDs at canonical generations. The lease is bound to the ambient
+ * scope.
+ */
+export const makePreviewQueueRemovalState = queueRemovalState(
+  "gcs-preview-queue-removal",
+  createdRows
+);
+
+/**
+ * `makePreviewQueueRemovalState` for a stage whose three services were
+ * updated: each service row must read as a standing, `updated` Cloud Run
+ * service with no `old` value, no interrupted marker and the `destroy`
+ * removal policy. Every other row reads `created`. Same options, checks and
+ * failures.
+ */
+export const makeUpdatedQueueRemovalState = queueRemovalState(
+  "gcs-preview-updated-queue-removal",
+  updatedServiceRows
+);
+
 /**
  * Alchemy's bucket state for retiring one step of a closed, drained PR's
  * delivery stack after its last queue is gone. The canonical step ID
  * determines every surviving logical ID: the step's rows and every later
- * step's rows. Only the declared edges to the step's rows may leave their
- * immediate parents, each parent written once at its receipt generation,
- * before each of the step's rows, a `created` leaf with no bindings, no
- * interrupted marker and the `destroy` removal policy, may be written once
- * as `deleting` and deleted after `confirmRemoval()`. Every other row stays
- * at its receipt generation. Fails with a fixed `StateStoreError` before
- * any request for an invalid PR number, a token that is not a redacted
- * bearer token, a missing transport, a step ID that is not one of
- * `previewDeliverySteps`, any other option, or generations that are not
- * exactly the receipt's logical IDs at canonical generations. The lease is
- * bound to the ambient scope.
+ * step's rows, each read `created`. Only the declared edges to the step's
+ * rows may leave their immediate parents, each parent written once at its
+ * receipt generation, before each of the step's rows, a `created` leaf with
+ * no bindings, no interrupted marker and the `destroy` removal policy, may
+ * be written once as `deleting` and deleted after `confirmRemoval()`. Every
+ * other row stays at its receipt generation. Fails with a fixed
+ * `StateStoreError` before any request for an invalid PR number, a token
+ * that is not a redacted bearer token, a missing transport, a step ID that
+ * is not one of `previewDeliverySteps`, any other option, or generations
+ * that are not exactly the receipt's logical IDs at canonical generations.
+ * The lease is bound to the ambient scope.
  */
-export const makePreviewDeliveryRetirementState = (
-  options: PreviewDeliveryRetirementStateOptions
-): RetirementState =>
-  Effect.suspend(() => {
-    if (!onlyOptions(options, deliveryOptionKeys)) return refuseScope();
-    const { generations, stepId } = options;
-    return retirementState(
-      "gcs-preview-delivery-retirement",
-      options,
-      generations,
-      deliveryRetirementOf(stepId)
-    );
-  });
+export const makePreviewDeliveryRetirementState = deliveryRetirementState(
+  "gcs-preview-delivery-retirement",
+  createdRows
+);
+
+/**
+ * `makePreviewDeliveryRetirementState` for a stage whose three services
+ * were updated: each service row still in the stage, surviving or retiring,
+ * must read as a standing, `updated` Cloud Run service with no `old` value,
+ * no interrupted marker and the `destroy` removal policy. A surviving
+ * service keeps `updated` when it drops its invoker grant's edge; a service
+ * step marks its service `deleting` from `updated`. Every other row reads
+ * `created`. Same options, checks and failures.
+ */
+export const makeUpdatedDeliveryRetirementState = deliveryRetirementState(
+  "gcs-preview-updated-delivery-retirement",
+  updatedServiceRows
+);
 
 export interface PreviewRegistryRetirementStateOptions extends StageAccess {
   /**
@@ -971,6 +1077,7 @@ export const makePreviewRegistryRetirementState = (
       "gcs-preview-registry-retirement",
       options,
       options.generations,
-      registryRetirement
+      registryRetirement,
+      createdRows
     );
   });

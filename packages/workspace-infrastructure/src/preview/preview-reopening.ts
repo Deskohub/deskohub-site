@@ -5,7 +5,6 @@ import { Member } from "@alchemy.run/gcp/IAM";
 import {
   previewAdmissionGrants,
   previewPublishingLogicalIds,
-  previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as GcpRetry from "@distilled.cloud/gcp/Retry";
 import { apply } from "alchemy/Apply";
@@ -36,8 +35,8 @@ import {
 import {
   freshCreation,
   fullDeployment,
-  noAdoptionOrRepair,
   runPreviewDeploy,
+  unchangedAfterUpdate,
 } from "./preview-first-deploy";
 import {
   type PreviewPublishingEvidence,
@@ -72,9 +71,6 @@ const pendingMembers = {
   "frontend-access": [previewAdmissionGrants.frontend.logicalId],
   publishing: previewPublishingLogicalIds,
 } as const satisfies Record<PreviewReopeningStep, ReadonlyArray<string>>;
-const services: ReadonlySet<string> = new Set(
-  Object.values(previewServiceLogicalIds)
-);
 
 // Check every plan node against the declaration, including the noops.
 // A proposal to replace a frontend member would temporarily admit two
@@ -106,8 +102,7 @@ const onlyNextGrants = (
       return (
         item.action === "noop" &&
         resource.Type === prior[id] &&
-        noAdoptionOrRepair(resource, item) &&
-        item.state.status === (services.has(id) ? "updated" : "created")
+        unchangedAfterUpdate(id, resource, item)
       );
     })
   );
