@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import {
+  previewEnvironmentState, previewQueueTopics,
+} from "../../../workspace-cloud-run/src/preview-environment.mjs";
+import { initialServiceSandbox } from "./initial-service-deploy.test-utils.mjs";
+import { closingOptions, publishForDrain, stopForDrain } from "./preview-shutdown.test-utils.mjs";
+import { retirePreviewQueue } from "./retire-preview-queue.mjs";
+import { approvalStorage } from "../../../../.github/actions/workspace-backend-preview/approval-storage.test-utils.mjs";
+import { setup } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
+
+const bucket = previewEnvironmentState.bucket;
+export const drainFixture = () => {
+  const mock = initialServiceSandbox();
+  const suite = setup();
+  const forPr = (number) => {
+    const run = mock.forPr(suite, number);
+    const pr = suite.world.prs.get(number);
+    const desired = run.desired;
+    const dispatch = closingOptions(run);
+    const key = "preview-drains/v1/" + desired.environment_id + ".json";
+    const receiptAccessToken = "synthetic-drain-writer-" + number;
+    const hooks = {};
+    const record = approvalStorage({ bucket, key, hooks });
+    const calls = [];
+    const capture = { retired: false, stopped: true, approvals: [], uploads: 0 };
+    const close = (merged = true) => {
+      const closed = new Date(Date.now() + 2_000).toISOString().replace(/\.\d+Z$/, "Z");
+      Object.assign(pr, { state: "closed", closed_at: closed, merged, merged_at: merged ? closed : null });
+      capture.retired = merged;
+    };
+    const request = async (input, init) => {
+      const url = new URL(input);
+      calls.push({url, method: init.method});
+      if (init.headers?.Authorization === "Bearer " + receiptAccessToken) {
+        assert.equal(url.host, "storage.googleapis.com");
+        const root = "/storage/v1/b/" + bucket;
+        if (url.pathname === root && init.method === "GET") return Response.json({ name: bucket, projectNumber: "759037106024" });
+        if (url.pathname === root + "/o" && init.method === "GET") {
+          assert.equal(url.searchParams.get("prefix"), key);
+          return record.listing(url);
+        }
+        if (url.pathname === "/upload" + root + "/o" && init.method === "POST") {
+          capture.creation = new Date().toISOString();
+          capture.uploads++;
+          assert.equal(url.searchParams.get("ifGenerationMatch"), "0");
+          return record.upload(url, init);
+        }
+        assert.equal(init.method, "GET");
+        assert.equal(url.pathname, root + "/o/" + encodeURIComponent(key));
+        const result = record.object(url);
+        if (result.ok && !url.searchParams.has("alt")) {
+          assert.equal(url.searchParams.get("fields"), "bucket,name,generation,timeCreated");
+          return Response.json({ ...await result.json(), timeCreated: capture.creation });
+        }
+        return result;
+      }
+      if (capture.retired && url.host === "console.neon.tech") {
+        if (url.pathname.endsWith("/branches")) return Response.json({ branches: [], pagination: {} });
+        return Response.json({code:"BRANCH_NOT_FOUND",message:"branch not found"},{status:404});
+      }
+      return dispatch.request(input, init);
+    };
+    const options = { ...dispatch, request, receiptAccessToken,
+      authorizeDrain: async (target) => {
+        capture.approvals.push(target);
+        return true;
+      },
+      verifyPublishersStopped: async () => capture.stopped,
+    };
+    const drain = async () => {
+      await publishForDrain(run);
+      await stopForDrain(run);
+      for (const topic of previewQueueTopics) {
+        assert.deepEqual(await retirePreviewQueue(options), { state: "enqueue-revoked", topic });
+      }
+    };
+    return { run, pr, desired, options, key, record, hooks, calls, capture, close, drain };
+  };
+  return { mock, suite, forPr };
+};

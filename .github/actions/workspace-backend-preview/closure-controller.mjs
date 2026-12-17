@@ -6,7 +6,7 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { observeAdmissionSnapshot, observePreviewClosure, observePreviewDrain, observeQueueGrantSnapshot } from "./closure-inventory.mjs";
+import { observeAdmissionSnapshot, observeClosedDrainSnapshot, observePreviewClosure, observePreviewDrain, observeQueueGrantSnapshot } from "./closure-inventory.mjs";
 import { prepareGrantRetirement } from "./queue-retirement-controller.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
@@ -66,6 +66,11 @@ async function inspect(context, observe) {
     return unknown("controller-unverified");
   }
 }
+
+// Only internal comparison uses these full snapshots. Keep the approval,
+// generation and queue details out of the public closure results.
+export const sampleOpenDrain = (context) => inspect(context, observeQueueGrantSnapshot);
+export const sampleClosedDrain = (context) => inspect(context, observeClosedDrainSnapshot);
 
 // The caller cannot switch the PR state check through dispatch options.
 export const inspectClosedPreview = (options) => inspect(copyClosureDispatch(options), observePreviewClosure);

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readBoundedBody } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 
 export { accessTokenPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
@@ -6,6 +7,15 @@ export const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 export const isEmptyRecord = (value) => isObject(value) && Object.keys(value).length === 0;
 export const isString = (value) => typeof value === "string" && value.length > 0;
+
+// Object insertion order depends on when concurrent provider reads finish.
+// Evidence consists only of validated JSON data. Array order is significant.
+export const evidenceDigest = (evidence) => {
+  const canonical = JSON.stringify(evidence, (_, value) => isObject(value)
+    ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+    : value);
+  return createHash("sha256").update(canonical).digest("hex");
+};
 
 // GitHub reports whole seconds. Google timestamps may include nanoseconds.
 // Round-trip the whole seconds to reject normalized dates such as February 30.

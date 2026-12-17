@@ -70,6 +70,15 @@ const grantRemoval = {
 // authorizes no queue change. Require all workers and publishers to stay.
 const admission = { ...grantRemoval };
 
+// After closure a known retired branch is possible. Keep the queue and
+// approval observations only for comparison with a prior open-PR receipt.
+const closedDrain = {
+  ...closed,
+  observation: (identity, database) => ({ ...identity, database }),
+  queues: observeQueueGrantTargets,
+  quiet: (input) => ({ ...grantRemoval.quiet(input), closure: input.observation }),
+};
+
 export const verifiedDrainSample = (sample) => previewQueueTopics.every((topic) => {
   const entry = sample?.[topic];
   return entry?.state === "absent" || (entry?.state === "present" &&
@@ -132,7 +141,7 @@ const inspect = async ({
   // Check recorded members only for grant planning. A failed read must
   // still allow the second task sample and any stranded-work alert.
   const grantState = (queues) => readQueueGrantState({ ...sandbox, desired, queues });
-  const planning = phase === grantRemoval || phase === admission;
+  const planning = phase.queues === observeQueueGrantTargets;
   const initialGrants = planning && before && !before.claim &&
     verifiedDrainSample(first) && (phase === admission || !previewQueueTopics.some((topic) => first[topic].value?.pending))
     ? await grantState(first)
@@ -143,7 +152,8 @@ const inspect = async ({
   });
   const database = await branch();
   const last = await queues();
-  const grants = initialGrants && database === "present" && isDeepStrictEqual(first, last)
+  const verifiedBranch = database === "present" || (phase === closedDrain && database === "absent");
+  const grants = initialGrants && verifiedBranch && isDeepStrictEqual(first, last)
     ? await grantState(last)
     : undefined;
   const after = await build();
@@ -256,6 +266,15 @@ export async function observeAdmissionSnapshot(options) {
 export async function observeQueueGrantSnapshot(options) {
   try {
     return await inspect(options, grantRemoval);
+  } catch {
+    return unknown("drain-unverified");
+  }
+}
+
+
+export async function observeClosedDrainSnapshot(options) {
+  try {
+    return await inspect(options, closedDrain);
   } catch {
     return unknown("drain-unverified");
   }

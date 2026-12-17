@@ -8,7 +8,7 @@ import {
   previewPublishingGrants, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics,
   previewServiceInvokerLogicalIds, previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { observePreviewServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
+import { observePreviewServices, observeRetiringServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { readInitialDatabaseVersion } from "./database-version.mjs";
 import { matchesSettledStage, readDrainingFoundation, readServingFoundation } from "./foundation-inventory.mjs";
 import { readPreviewFrontendAccess } from "./frontend-access.mjs";
@@ -21,10 +21,21 @@ import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-
 
 // A deployment, a pooled writer and an immutable image must all still
 // belong to the approved head. Do not fetch a connection or a secret.
-export async function retirementTarget({ reader, discover, approval }, build) {
+export const retirementTarget = ({ reader, discover, approval }, build) =>
+  targetFrom(reader, approval, build, discover(reader.desired));
+
+// Do not query a departed integration for a writer. This corroborates the
+// approved endpoint only after matching the digest taken while it was live.
+export async function closedDrainTarget({ reader, approval }, build) {
+  const { api } = await observeRetiringServices(reader);
+  if (api?.state !== "present" || !api.value.closed || !api.value.database_endpoint) return;
+  return targetFrom(reader, approval, build, { ...approval, database_endpoint: api.value.database_endpoint });
+}
+
+async function targetFrom(reader, approval, build, bindingEvidence) {
   const { desired } = reader;
   const [binding, registry, image, created] = await Promise.all([
-    discover(desired), observeManagedRegistry(reader), observePreviewImage(reader),
+    bindingEvidence, observeManagedRegistry(reader), observePreviewImage(reader),
     readInitialDatabaseVersion(reader),
   ]);
   if (!binding || !created || registry.state !== "present" || image.state !== "present" ||
