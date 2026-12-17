@@ -15,6 +15,10 @@
 // the service when that readback differs from the props by its own
 // comparison. `identity` accepts only a ready readback the provider leaves
 // alone and that carries no field this environment never sets.
+//
+// The service declarations, ready readback schema and operation check are
+// shared with the update contract of a later head
+// (preview-service-change-policy.ts), which pins its own identity.
 
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -47,6 +51,7 @@ import { unboundProviders } from "../stack-registration";
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
 import { declarePreviewEnvironmentServices } from "./preview-environment-services";
 import {
+  initialDatabaseVersion,
   type PreviewServiceBindings,
   previewEnvironmentTarget,
 } from "./preview-environment-target";
@@ -56,9 +61,6 @@ import { providerTimestampPattern } from "./preview-provider-time";
 export const cloudRunOrigin = "https://run.googleapis.com";
 /** IAM's global host, where the provider reads the runtime account. */
 const iamOrigin = "https://iam.googleapis.com";
-
-/** The only database secret version a first rollout may pin. */
-const initialDatabaseVersion = "1";
 
 type ServiceProps = ReturnType<typeof previewEnvironmentServiceProps>;
 
@@ -124,14 +126,16 @@ class InitialServicesRefused extends Data.TaggedError(
   override readonly message = "Invalid preview initial service bindings";
 }
 
-const exactly = { onExcessProperty: "error" } as const;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const etag = /^[A-Za-z0-9+/="_-]{1,256}$/;
+/** Decode options that refuse any field a schema does not name. */
+export const exactly = { onExcessProperty: "error" } as const;
+export const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const etag = /^[A-Za-z0-9+/="_-]{1,256}$/;
 const principal = /^[A-Za-z0-9._%+-]{1,128}@[A-Za-z0-9.-]{1,253}$/;
 const dnsLabel = /^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const serviceType = "type.googleapis.com/google.cloud.run.v2.Service";
 
-const timestamp = Schema.String.check(
+export const timestamp = Schema.String.check(
   Schema.isPattern(providerTimestampPattern)
 );
 const succeeded = (type: Schema.Codec<string>) =>
@@ -184,17 +188,30 @@ const scalingSchema = (scaling: ServiceProps["scaling"]) =>
     maxInstanceCount: Schema.Literal(scaling.maxInstanceCount),
   });
 
+/** The identity of a service a create leaves: generation 1, any UID. */
+const createdIdentity = {
+  uid: Schema.String.check(Schema.isPattern(uuid)),
+  createTime: timestamp,
+  generation: Schema.Literal("1"),
+  observedGeneration: Schema.Literal("1"),
+  etag: Schema.optionalKey(Schema.String.check(Schema.isPattern(etag))),
+};
+
+/** The fields that identify one stored state of a Cloud Run service. */
+type ServiceIdentity = {
+  readonly [Key in keyof typeof createdIdentity]: Schema.Top;
+};
+
 /**
- * Exactly the Cloud Run v2 service a create from `props` converges to:
- * the declared spec, Google's documented defaults for what it leaves
- * unset, and output-only status of a ready service on the approved
- * revision. Any other field fails the decode.
+ * Exactly the Cloud Run v2 service that `declaration` converges to: the
+ * declared spec, Google's documented defaults for what it leaves unset,
+ * and output-only status of a ready service on the approved revision,
+ * with `identity` deciding its UID, creation time, generations and etag.
+ * Any other field fails the decode.
  */
-const readyServiceSchema = (
-  name: string,
-  props: ServiceProps,
-  labels: Readonly<Record<string, string>>,
-  origin: string
+export const readyServiceSchema = <Identity extends ServiceIdentity>(
+  { name, props, labels, origin }: PreviewServiceDeclaration,
+  identity: Identity
 ) => {
   const { template } = props;
   const { container, route } = soleSpec(props);
@@ -203,13 +220,10 @@ const readyServiceSchema = (
   const revisionName = Schema.Literal(`${name}/revisions/${template.revision}`);
   const { port } = container.startupProbe.httpGet;
   return Schema.Struct({
+    ...identity,
     name: Schema.Literal(name),
-    uid: Schema.String.check(Schema.isPattern(uuid)),
-    generation: Schema.Literal("1"),
-    observedGeneration: Schema.Literal("1"),
     labels: literalRecord(labels),
     annotations: Schema.optionalKey(Schema.Record(Schema.String, Schema.Never)),
-    createTime: timestamp,
     updateTime: Schema.optionalKey(timestamp),
     creator: Schema.optionalKey(
       Schema.String.check(Schema.isPattern(principal))
@@ -217,7 +231,6 @@ const readyServiceSchema = (
     lastModifier: Schema.optionalKey(
       Schema.String.check(Schema.isPattern(principal))
     ),
-    etag: Schema.optionalKey(Schema.String.check(Schema.isPattern(etag))),
     launchStage: Schema.optionalKey(Schema.Literal("GA")),
     ingress: Schema.optionalKey(Schema.Literal("INGRESS_TRAFFIC_ALL")),
     invokerIamDisabled: Schema.optionalKey(Schema.Literal(false)),
@@ -316,7 +329,7 @@ const readyServiceSchema = (
   });
 };
 
-/** Cloud Run's create operation of one service, as Alchemy polls it. */
+/** Cloud Run's operation on one service, as Alchemy polls it. */
 const operationSchema = (service: string, location: string) => {
   // Google may name the project by ID or by number.
   const pattern = new RegExp(
@@ -343,16 +356,95 @@ const unexpected = () => {
   throw new Error("The preview service declaration is unexpected");
 };
 
-const initialService = (
-  role: PreviewRole,
-  props: ServiceProps,
-  ownership: Readonly<Record<string, string>>,
-  origin: string
-): PreviewInitialService => {
-  const parent = `projects/${previewSandboxProject}/locations/${props.location}`;
-  const name = `${parent}/services/${props.serviceId}`;
-  const labels = { ...toLabels(props.labels), ...ownership };
+/**
+ * One canonical service of a PR's environment at one head, as its draining
+ * declaration registers it: the checked props, the declared labels with
+ * Alchemy's ownership labels, and its full resource name and origin.
+ */
+export interface PreviewServiceDeclaration {
+  readonly role: PreviewRole;
+  readonly logicalId: string;
+  /** `projects/<project>/locations/<region>/services/<id>`. */
+  readonly name: string;
+  readonly props: ServiceProps;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly origin: string;
+}
+
+/** The GET that reads one service. */
+export const serviceReadUrl = ({ name }: PreviewServiceDeclaration) =>
+  `${cloudRunOrigin}/v2/${name}`;
+
+/** The template the provider sends, with the probe on the main container. */
+export const serviceTemplate = ({
+  props,
+}: PreviewServiceDeclaration): ServiceProps["template"] => {
   const { container } = soleSpec(props);
+  return {
+    ...props.template,
+    containers: [{ ...container, startupProbe: container.startupProbe }],
+  };
+};
+
+/**
+ * Checks Cloud Run's answer to a request that started an operation on the
+ * declared service, or to a poll of it: exactly such an operation, not
+ * failed, optionally only the one `pinned` names. `undefined` otherwise.
+ */
+export const serviceOperation = (
+  declaration: PreviewServiceDeclaration,
+  expected?: {
+    readonly uid: string;
+    readonly createTime: string;
+    readonly generation: string;
+  }
+): ((text: string, pinned?: string) => PreviewServiceOperation | undefined) => {
+  const read = Schema.decodeUnknownOption(
+    Schema.fromJsonString(
+      operationSchema(declaration.name, declaration.props.location)
+    )
+  );
+  // A successful update must return a service. Require any reported
+  // UID, creation time and generation to agree with the subsequent GET.
+  const updated =
+    expected &&
+    Schema.is(
+      Schema.Struct({
+        uid: Schema.optionalKey(Schema.Literal(expected.uid)),
+        createTime: Schema.optionalKey(Schema.Literal(expected.createTime)),
+        generation: Schema.optionalKey(Schema.Literal(expected.generation)),
+        observedGeneration: Schema.optionalKey(
+          Schema.Literal(expected.generation)
+        ),
+      })
+    );
+  // A failed operation carries `error`, which the exact decode refuses.
+  return (text, pinned) => {
+    const operation = Option.getOrUndefined(read(text, exactly));
+    if (
+      operation === undefined ||
+      (pinned !== undefined && operation.name !== pinned) ||
+      (operation.response !== undefined && operation.done !== true) ||
+      (updated && operation.done === true && !updated(operation.response))
+    ) {
+      return undefined;
+    }
+    return Object.freeze({
+      name: operation.name,
+      url: `${cloudRunOrigin}/v2/${operation.name}`,
+      done: operation.done === true,
+    });
+  };
+};
+
+const initialService = (
+  declaration: PreviewServiceDeclaration
+): PreviewInitialService => {
+  const { role, props, labels } = declaration;
+  const parent = declaration.name.slice(
+    0,
+    declaration.name.lastIndexOf("/services/")
+  );
   // The provider's create body: its own key order, with the probe it lifts
   // onto the main container and the user-supplied runtime account.
   const body: PreviewServiceCreateBody = {
@@ -360,22 +452,17 @@ const initialService = (
     invokerIamDisabled: props.invokerIamDisabled,
     scaling: props.scaling,
     traffic: props.traffic,
-    template: {
-      ...props.template,
-      containers: [{ ...container, startupProbe: container.startupProbe }],
-    },
+    template: serviceTemplate(declaration),
   };
   const readService = Schema.decodeUnknownOption(
-    Schema.fromJsonString(readyServiceSchema(name, props, labels, origin))
+    Schema.fromJsonString(readyServiceSchema(declaration, createdIdentity))
   );
-  const readOperation = Schema.decodeUnknownOption(
-    Schema.fromJsonString(operationSchema(name, props.location))
-  );
+  const operation = serviceOperation(declaration);
   const runtime = previewServiceAccounts[role].runtime;
   return Object.freeze({
-    logicalId: previewServiceLogicalIds[role],
+    logicalId: declaration.logicalId,
     role,
-    readUrl: `${cloudRunOrigin}/v2/${name}`,
+    readUrl: serviceReadUrl(declaration),
     createUrl: `${cloudRunOrigin}/v2/${parent}/services?serviceId=${props.serviceId}`,
     body: Object.freeze(body),
     readAfterCreate: true,
@@ -383,21 +470,7 @@ const initialService = (
       logicalId: previewAccountLogicalIds[runtime],
       readUrl: `${iamOrigin}/v1/projects/-/serviceAccounts/${props.template.serviceAccount}`,
     }),
-    // A failed operation carries `error`, which the exact decode refuses.
-    operation: (text: string) => {
-      const operation = Option.getOrUndefined(readOperation(text, exactly));
-      if (
-        operation === undefined ||
-        (operation.response !== undefined && operation.done !== true)
-      ) {
-        return undefined;
-      }
-      return Object.freeze({
-        name: operation.name,
-        url: `${cloudRunOrigin}/v2/${operation.name}`,
-        done: operation.done === true,
-      });
-    },
+    operation: (text: string) => operation(text),
     identity: (text: string) =>
       Option.getOrUndefined(
         Option.map(readService(text, exactly), (service) => service.uid)
@@ -408,58 +481,85 @@ const initialService = (
 /**
  * Registers the PR's draining environment with its services in a fresh
  * in-memory copy of its own stack, checks each declared service against
- * the approved target's props, and derives their create contracts with
- * the ownership labels Alchemy computes in that stack.
+ * the approved target's props, and describes each with the ownership
+ * labels Alchemy computes in that stack.
  */
-const initialServices = Effect.fn("PreviewInitialServices.derive")(function* (
-  input: PreviewServiceBindings
-) {
-  const target = yield* previewEnvironmentTarget(input);
-  if (target.databaseVersion !== initialDatabaseVersion) return unexpected();
-  const { resources } = yield* declarePreviewEnvironmentServices(
-    input,
-    "draining"
-  );
-  const stack = yield* Stack;
-  const declared = Object.entries(stack.resources).filter(
-    ([, resource]) => resource.Type === "GCP.Run.Service"
-  );
-  const logicalIds = new Set<string>(Object.values(previewServiceLogicalIds));
-  if (
-    declared.length !== logicalIds.size ||
-    !declared.every(([id]) => logicalIds.has(id))
-  ) {
-    return unexpected();
+const declaredServices = Effect.fn("PreviewServiceDeclarations.derive")(
+  function* (input: PreviewServiceBindings) {
+    const target = yield* previewEnvironmentTarget(input);
+    const { resources } = yield* declarePreviewEnvironmentServices(
+      input,
+      "draining"
+    );
+    const stack = yield* Stack;
+    const declared = Object.entries(stack.resources).filter(
+      ([, resource]) => resource.Type === "GCP.Run.Service"
+    );
+    const logicalIds = new Set<string>(Object.values(previewServiceLogicalIds));
+    if (
+      declared.length !== logicalIds.size ||
+      !declared.every(([id]) => logicalIds.has(id))
+    ) {
+      return unexpected();
+    }
+    return yield* Effect.all(
+      Record.collect(
+        previewServiceLogicalIds,
+        Effect.fn(function* (role, logicalId) {
+          const props = previewEnvironmentServiceProps(role, target);
+          const { template, ...rest } = stack.resources[logicalId]?.Props ?? {};
+          // The declaration checks its own runtime account and secret access
+          // before it hands back exactly these template props on deploy. The
+          // platform marks a service with no `main` as an external image.
+          const { template: _, ...expected } = props;
+          if (
+            !isOutput(template) ||
+            !isDeepStrictEqual(rest, { ...expected, isExternal: true })
+          ) {
+            return unexpected();
+          }
+          const ownership = yield* createInternalLabels(logicalId);
+          if (ownership[alchemyLabelKeys.stage] !== resources.environment_id) {
+            return unexpected();
+          }
+          return Object.freeze<PreviewServiceDeclaration>({
+            role,
+            logicalId,
+            name: `projects/${previewSandboxProject}/locations/${props.location}/services/${props.serviceId}`,
+            props,
+            labels: Object.freeze({ ...toLabels(props.labels), ...ownership }),
+            origin: target.desired.resources.service_origins[role],
+          });
+        })
+      )
+    );
   }
-  return yield* Effect.all(
-    Record.collect(
-      previewServiceLogicalIds,
-      Effect.fn(function* (role, logicalId) {
-        const props = previewEnvironmentServiceProps(role, target);
-        const { template, ...rest } = stack.resources[logicalId]?.Props ?? {};
-        // The declaration checks its own runtime account and secret access
-        // before it hands back exactly these template props on deploy. The
-        // platform marks a service with no `main` as an external image.
-        const { template: _, ...expected } = props;
-        if (
-          !isOutput(template) ||
-          !isDeepStrictEqual(rest, { ...expected, isExternal: true })
-        ) {
-          return unexpected();
-        }
-        const ownership = yield* createInternalLabels(logicalId);
-        if (ownership[alchemyLabelKeys.stage] !== resources.environment_id) {
-          return unexpected();
-        }
-        return initialService(
-          role,
-          props,
-          ownership,
-          target.desired.resources.service_origins[role]
-        );
-      })
-    )
+);
+
+/**
+ * The declarations of one PR's three Cloud Run services at the bindings'
+ * head, in role order, or a failure for bindings that are not a valid
+ * target. Pure and offline: a fresh in-memory stack, no provider.
+ */
+export const previewServiceDeclarations = Effect.fn(
+  "PreviewServiceDeclarations"
+)(function* (bindings: PreviewServiceBindings) {
+  const { stage, stack } = previewEnvironmentResources({
+    repositoryId: deskohubRepositoryId,
+    prNumber: Number(bindings.approval.pr_number),
+  }).state;
+  const services = yield* declaredServices(bindings).pipe(
+    Effect.provide(unboundProviders),
+    Effect.provideService(Stack, {
+      name: stack,
+      stage,
+      resources: {},
+      bindings: {},
+      actions: {},
+    }),
+    Effect.provideService(Stage, stage)
   );
+  return Object.freeze<ReadonlyArray<PreviewServiceDeclaration>>(services);
 });
 
 /**
@@ -469,22 +569,13 @@ const initialServices = Effect.fn("PreviewInitialServices.derive")(function* (
  */
 export const previewInitialServices = Effect.fn("PreviewInitialServices")(
   function* (bindings: PreviewServiceBindings) {
-    const { stage, stack } = previewEnvironmentResources({
-      repositoryId: deskohubRepositoryId,
-      prNumber: Number(bindings.approval.pr_number),
-    }).state;
-    const services = yield* initialServices(bindings).pipe(
-      Effect.provide(unboundProviders),
-      Effect.provideService(Stack, {
-        name: stack,
-        stage,
-        resources: {},
-        bindings: {},
-        actions: {},
-      }),
-      Effect.provideService(Stage, stage)
+    if (bindings.database.version !== initialDatabaseVersion) {
+      return unexpected();
+    }
+    const declarations = yield* previewServiceDeclarations(bindings);
+    return Object.freeze<ReadonlyArray<PreviewInitialService>>(
+      declarations.map(initialService)
     );
-    return Object.freeze<ReadonlyArray<PreviewInitialService>>(services);
   },
   Effect.catchCause(() => Effect.fail(new InitialServicesRefused()))
 );

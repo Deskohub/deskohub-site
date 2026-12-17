@@ -5,17 +5,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { refuse } from "./inventory-evidence.mjs";
 import { stageClaimedArtifact } from "./artifact-stage.mjs";
-import { publishPreviewBuild } from "./build-publication.mjs";
+import { publishChangedBuild, publishPreviewBuild } from "./build-publication.mjs";
 import { pushClaimedImage, trustedCrane } from "./claimed-image.mjs";
 
-async function publish(options) {
+async function publish(options, transfer) {
   const { crane, credentials, upload } = options;
   const snapshot = structuredClone(upload);
   const githubToken = credentials?.GH_TOKEN;
   let directory;
   let result;
   try {
-    result = await publishPreviewBuild({
+    result = await transfer({
       ...options,
       stageArtifact: async ({ claim, generation }) => {
         // Reject an unavailable tool before downloading or reserving. The
@@ -40,4 +40,7 @@ async function publish(options) {
 }
 
 export const publishUploadedImage = (options) =>
-  publish(options).catch(() => refuse("publication-unconfirmed"));
+  publish(options, publishPreviewBuild).catch(() => refuse("publication-unconfirmed"));
+
+export const publishChangedUpload = (options) =>
+  publish(options, publishChangedBuild).catch(() => refuse("publication-unconfirmed"));

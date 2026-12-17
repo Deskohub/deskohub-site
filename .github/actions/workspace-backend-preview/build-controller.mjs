@@ -98,7 +98,7 @@ export async function preparePreviewBuild(options) {
 
 /** The receipt this run's claim produced, bound to the current approval. */
 const ownsReceipt = (receipt, claim, approval) =>
-  isObject(receipt) &&
+  isObject(receipt) && !Object.hasOwn(receipt, "changeGeneration") &&
   isDeepStrictEqual(receipt.claim, claim) &&
   isDeepStrictEqual(receipt.approval, approval) &&
   typeof receipt.generation === "string" &&

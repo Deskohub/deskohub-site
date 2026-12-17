@@ -7,11 +7,10 @@
 import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { decimalPattern } from "./build-record.mjs";
 // Without fractional seconds this is a whole-second UTC instant, as GitHub reports.
-import { isUtcTimestamp } from "./inventory-evidence.mjs";
+import { denseDataArray, isUtcTimestamp } from "./inventory-evidence.mjs";
 import {
   canonicalFields,
   decodeCanonical,
-  denseDataArray,
   hexDigestPattern,
   isIsoInstant,
   orderedDataFields,

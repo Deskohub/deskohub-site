@@ -28,9 +28,14 @@ import {
 } from "./preview-environment-queues";
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
 import {
+  type PreviewEnvironmentTarget,
   type PreviewServiceBindings,
   previewEnvironmentTarget,
 } from "./preview-environment-target";
+import {
+  type PreviewServiceChange,
+  previewServiceChangeTargets,
+} from "./preview-service-change";
 
 /**
  * How far a closing preview has withdrawn access. `frontend-withdrawn` drops
@@ -58,13 +63,19 @@ type DeclareFoundation = (
   prNumber: number
 ) => ReturnType<typeof declarePreviewEnvironmentDatabase>;
 
+// The checked target each role's service and invocation grant follow. The
+// foundation and the frontend grant follow the API's target.
+type PreviewServiceTargets = Readonly<
+  Record<PreviewRole, PreviewEnvironmentTarget>
+>;
+
 const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
   function* (
-    input: PreviewServiceBindings,
+    targets: PreviewServiceTargets,
     declareFoundation: DeclareFoundation,
     closed: ReadonlyArray<string>
   ) {
-    const target = yield* previewEnvironmentTarget(input);
+    const target = targets.api;
     const frontendPrincipal = yield* Effect.try(() =>
       previewFrontendPrincipal(target.deploymentId)
     ).pipe(Effect.orDie);
@@ -84,7 +95,7 @@ const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
           role: PreviewRole
         ) {
           const { runtime, invoker } = previewServiceAccounts[role];
-          const props = previewEnvironmentServiceProps(role, target);
+          const props = previewEnvironmentServiceProps(role, targets[role]);
           // The service must follow its own runtime's secret access grant.
           const access = databaseAccessors[runtime];
           const template = Output.map(
@@ -171,6 +182,20 @@ const declarePreviewServices = Effect.fn("PreviewEnvironmentServices.declare")(
 
 const openGrants: ReadonlyArray<string> = Object.freeze([]);
 
+// Every service of one checked head.
+const declareHead = (
+  input: PreviewServiceBindings,
+  mode: PreviewQueueMode,
+  closed: ReadonlyArray<string>
+) =>
+  Effect.flatMap(previewEnvironmentTarget(input), (target) =>
+    declarePreviewServices(
+      Record.map(previewServiceLogicalIds, () => target),
+      (prNumber) => declarePreviewEnvironmentDatabase({ prNumber, mode }),
+      closed
+    )
+  );
+
 /**
  * Declares one PR's services and their grants on top of its database,
  * queues and accounts. No resource is ever adopted, even under an ambient
@@ -179,12 +204,7 @@ const openGrants: ReadonlyArray<string> = Object.freeze([]);
 export const declarePreviewEnvironmentServices = (
   input: PreviewServiceBindings,
   mode: PreviewQueueMode
-) =>
-  declarePreviewServices(
-    input,
-    (prNumber) => declarePreviewEnvironmentDatabase({ prNumber, mode }),
-    openGrants
-  );
+) => declareHead(input, mode, openGrants);
 
 /**
  * Declares the same services as `declarePreviewEnvironmentServices`, under
@@ -202,11 +222,7 @@ export const declareClosingPreviewServices = Effect.fn(
   if (!closed) {
     return yield* Effect.die(new Error("Invalid preview closing admission"));
   }
-  return yield* declarePreviewServices(
-    input,
-    (prNumber) => declarePreviewEnvironmentDatabase({ prNumber, mode }),
-    closed
-  );
+  return yield* declareHead(input, mode, closed);
 }, adopt(false));
 
 /**
@@ -227,13 +243,37 @@ export const declareAfterPreviewDrain = Effect.fn(
     onNone: () => Effect.die(new Error("Invalid remaining preview queues")),
     onSome: Effect.succeed,
   });
+  const target = yield* previewEnvironmentTarget(bindings);
   return yield* declarePreviewServices(
-    bindings,
+    Record.map(previewServiceLogicalIds, () => target),
     (prNumber) =>
       declarePreviewEnvironmentDatabaseAfterDrain({
         prNumber,
         remaining: retained,
       }),
+    apiClosedGrants
+  );
+}, adopt(false));
+
+/**
+ * Declares one step of moving a closed, draining PR's services to its next
+ * head: exactly what `declareClosingPreviewServices(previous, "draining",
+ * "api-closed")` declares, under the same logical IDs and grants, except that
+ * each service up to and including `through` follows `next`, in the order the
+ * tasks worker, the scheduler worker, then the API. After the API step it
+ * declares exactly the closed draining stack of `next`. An invalid change
+ * refuses before anything is declared; no resource is ever adopted.
+ */
+export const declarePreviewServiceChange = Effect.fn(
+  "PreviewEnvironmentServices.declareChange"
+)(function* (change: PreviewServiceChange) {
+  const { previous, next, moved } = yield* previewServiceChangeTargets(change);
+  yield* declarePreviewServices(
+    Record.map(previewServiceLogicalIds, (_id, role) =>
+      moved.includes(role) ? next : previous
+    ),
+    (prNumber) =>
+      declarePreviewEnvironmentDatabase({ prNumber, mode: "draining" }),
     apiClosedGrants
   );
 }, adopt(false));

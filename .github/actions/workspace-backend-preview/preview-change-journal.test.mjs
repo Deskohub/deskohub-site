@@ -31,6 +31,7 @@ import { changeFor, incomingFor, incomingHead, outgoingHead } from "./preview-ch
 import { parsePreviewChangeKey } from "./preview-change-record.mjs";
 import { queueRemovalKey } from "./queue-removal-record.mjs";
 import * as storage from "./record-storage-write.mjs";
+import { rolloutProgressKey } from "./rollout-progress-record.mjs";
 import { repositoryId } from "./target.mjs";
 
 const { createPreviewChangeRecord, readPreviewChangeHistory, replaceStoredRecord, unusedRecordKey } = storage;
@@ -907,6 +908,7 @@ describe("storage keeps preview changes apart from every other record", () => {
     approvalReleaseKey(environmentId),
     deploymentPlanKey(environmentId),
     queueRemovalKey(environmentId, "workspace-paid-fulfillment"),
+    rolloutProgressKey(environmentId, incomingHead, "image"),
   ];
   // Every storage entry point the module exports, by role. A new export must
   // be placed here, so it cannot silently reach a preview change.

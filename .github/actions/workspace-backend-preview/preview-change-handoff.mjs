@@ -63,7 +63,7 @@ function handoffEntry({ review, target, stage }, stored) {
   };
 }
 
-const matches = (entry, proof) =>
+export const matchesHandoff = (entry, proof) =>
   proof?.state === "quiet" && isDeepStrictEqual(entry, handoffEntry(proof, entry));
 
 // A push cannot reuse a historical revision tag or implicitly adopt a
@@ -92,11 +92,13 @@ async function verify({ context, journal }, expected) {
       (expected && !isDeepStrictEqual(expected, stored))) return unverified();
   const { entry } = stored;
   const proof = await inspectChangeStage(context, entry);
-  if (!matches(entry, proof) || !await previousAssets(journal,proof,entry)) return resultFor(proof);
+  if (!matchesHandoff(entry, proof) || !await previousAssets(journal,proof,entry)) return resultFor(proof);
   if (!isDeepStrictEqual(stored, await readPreviewChange(journal)) ||
       !await proof.scope.stillCurrent()) return unverified();
   return { state: "change-approved", environment_id: entry.environment_id, head_sha: entry.head_sha };
 }
+
+export const changeReader = (input) => dispatch(input, false);
 
 export async function verifyPreviewChange(input) {
   try {
@@ -122,7 +124,7 @@ export async function handoffPreviewApproval(input) {
     const recheck = async () => {
       if (await authorizeHandoff(entry) !== true) return false;
       const fresh = await inspectChangeStage(context);
-      return matches(entry, fresh) && isDeepStrictEqual(before.review.record, fresh.review.record) &&
+      return matchesHandoff(entry, fresh) && isDeepStrictEqual(before.review.record, fresh.review.record) &&
         await previousAssets(journal,fresh,entry) && await authorized();
     };
     const result = await writePreviewChange({ ...journal, entry, authorize: recheck });

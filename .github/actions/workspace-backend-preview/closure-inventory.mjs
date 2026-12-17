@@ -111,7 +111,7 @@ const observePreviewImages = async (scope) => {
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
   neonProjectId, workflowId, request, vercelCredentials, expectedRecord, approvalAccessToken = sandboxAccessToken,
-}, phase, { marker, released, incoming } = {}) => {
+}, phase, { marker, released, incoming, owned } = {}) => {
   const desired = canonicalDesired(input);
   if (!desired || !canonicalRef(desired.branch.head_ref) ||
       typeof request !== "function" ||
@@ -150,7 +150,8 @@ const inspect = async ({
   // still allow the second task sample and any stranded-work alert.
   const grantState = (queues) => readQueueGrantState({ ...sandbox, desired, queues });
   const planning = phase.queues === observeQueueGrantTargets;
-  const initialGrants = planning && before && !before.claim &&
+  const claimedHere = owned?.claim && isDeepStrictEqual(owned, before);
+  const initialGrants = planning && before && (!before.claim || claimedHere) &&
     verifiedDrainSample(first) && (phase === admission || !previewQueueTopics.some((topic) => first[topic].value?.pending))
     ? await grantState(first)
     : undefined;
@@ -186,7 +187,8 @@ const inspect = async ({
 
   const observation = phase.observation(initial, database);
   if (!observation) return unknown("database-missing");
-  if (before.claim) return { ...observation, state: "wait", reason: "build-owned" };
+  if (owned && !isDeepStrictEqual(owned, before)) return unknown("build-changed");
+  if (before.claim && !claimedHere) return { ...observation, state: "wait", reason: "build-owned" };
   if (pending && phase !== admission) return { ...observation, state: "wait", reason: "queue-draining" };
   if (phase === admission && !previewQueueTopics.every((topic) =>
     last[topic].value?.enqueuers === "present")) return unknown("publishers-unverified");
@@ -290,6 +292,21 @@ export async function observeQueueGrantSnapshot(options) {
   }
 }
 
+
+// A change build can inspect its own exact slot. This read-only view
+// cannot prepare an IAM retirement, or stand in for an idle drain.
+export async function observeChangeBuildQueues(options, owned) {
+  try {
+    if (owned && typeof owned.generation === "string" && decimalPattern.test(owned.generation)) {
+      const current = await inspect(options, grantRemoval, { owned });
+      if (current.state !== "planned") return current;
+      if (!current.plan.remove.length) return current;
+    }
+  } catch {
+    return unknown("change-build-unverified");
+  }
+  return unknown("change-build-unverified");
+}
 
 export async function observeClosedDrainSnapshot(options) {
   try {

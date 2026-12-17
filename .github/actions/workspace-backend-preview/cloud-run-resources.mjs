@@ -7,6 +7,10 @@ import { sandboxMetadata } from "./sandbox-metadata.mjs";
 
 export const sandboxRunRegion = "europe-west1";
 // Cloud Run resource IDs: lowercase DNS labels of at most 63 characters.
+export const uidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Cloud Run documents an opaque fingerprint. Accept printable ASCII only.
+export const resourceEtagPattern = /^[\x21-\x7e]{1,256}$/;
+
 const resourceId = "[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const scope = `projects/(?:${previewSandboxProject}|${previewSandboxProjectNumber})/locations/${sandboxRunRegion}`;
 const servicePattern = new RegExp(`^${scope}/services/(${resourceId})$`);

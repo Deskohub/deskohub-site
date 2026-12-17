@@ -32,7 +32,7 @@ import {
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { observeDrainedService, previewServiceRoles } from "./cloud-run-inventory.mjs";
-import { sandboxRunRegion as region } from "./cloud-run-resources.mjs";
+import { resourceEtagPattern, sandboxRunRegion as region, uidPattern } from "./cloud-run-resources.mjs";
 import { accessTokenPattern, copyDataFields, isObject, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { readProviderJson, readResource } from "./provider-read.mjs";
@@ -51,9 +51,6 @@ export const drainedServiceKeys = Object.freeze([
 
 const readerKeys = ["desired", "role", "accessToken", "request"];
 const deleteKeys = [...readerKeys, "service", "authorize"];
-const uidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-// Cloud Run documents an opaque fingerprint. Accept printable ASCII only.
-const resourceEtagPattern = /^[\x21-\x7e]{1,256}$/;
 const serviceIdPattern = /^[a-z](?:[a-z0-9-]{0,47}[a-z0-9])?$/;
 const scope = `projects/(?:${project}|${projectNumber})/locations/${region}`;
 const operationPattern = new RegExp(`^${scope}/operations/[A-Za-z0-9_-]{1,128}$`);

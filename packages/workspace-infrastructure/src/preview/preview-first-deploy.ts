@@ -38,7 +38,7 @@ type OwnershipChange = Pick<
   "renamedFrom" | "adoptionBlocked" | "drift"
 >;
 
-const noAdoptionOrRepair = (
+export const noAdoptionOrRepair = (
   resource: Pick<ResourceLike, "Adopt">,
   item: OwnershipChange
 ) =>
@@ -70,7 +70,7 @@ export const unchangedResource = (
   }
 ) => noAdoptionOrRepair(resource, item) && item.state.status === "created";
 
-const fullDeployment = (
+export const fullDeployment = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
   count: number,

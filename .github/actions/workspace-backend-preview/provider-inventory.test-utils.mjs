@@ -382,7 +382,7 @@ export const setup = () => {
     }),
     request: requestFor(onImageRead),
   });
-  return { world, add, inventory, controller, publish, writes, approvals, federation, projectPolicy, repositories, registryState };
+  return { world, add, inventory, controller, publish, writes, approvals, federation, projectPolicy, repositories, registryState, images };
 };
 
 // The approval reader gets a separate read-only identity. Never pass it

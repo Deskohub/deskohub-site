@@ -2,6 +2,26 @@ import { accessTokenPattern, readBoundedBody } from "../../../packages/workspace
 
 export { accessTokenPattern };
 
+// Only start more provider reads while all completed checks agree. Always
+// settle the in-flight requests before returning control to the caller.
+const parallelReads = 4;
+export const allInventoryChecksPass = async (checks) => {
+  let next = 0;
+  let holds = true;
+  const worker = async () => {
+    while (holds && next < checks.length) {
+      const check = checks[next++];
+      try {
+        if (await check() !== true) holds = false;
+      } catch {
+        holds = false;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(parallelReads, checks.length) }, worker));
+  return holds;
+};
+
 export const distinctAccessTokens = (tokens) =>
   new Set(tokens).size === tokens.length &&
   tokens.every((token) => typeof token === "string" && accessTokenPattern.test(token));

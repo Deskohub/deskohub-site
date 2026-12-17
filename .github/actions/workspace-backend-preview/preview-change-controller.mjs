@@ -5,8 +5,8 @@ import { isDeepStrictEqual } from "node:util";
 import { reviewedPreviewRequest } from "./approval-controller.mjs";
 import { proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { copyClosureDispatch } from "./closure-controller.mjs";
-import { observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
-import { verifyRolloutSources } from "./foundation-controller.mjs";
+import { observeChangeBuildQueues, observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
+import { verifyOutgoingAssets, verifyRolloutSources } from "./foundation-controller.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { readPreviewChangeBinding } from "./preview-change-binding.mjs";
 import { readOpenPreviewPr } from "./preview-pr.mjs";
@@ -88,7 +88,7 @@ const permissionFor = ({ desired, change, record, claim, approval }, before, act
 
 // Observe at the incoming head, but sample both sides of the database
 // and queue checks against the previous head's actual approval row.
-function sampler(options, review, action) {
+function sampler(options, review, action, build) {
   const { request, credentials, approvalAccessToken, sandboxAccessToken, neonProjectId, workflowId } = options;
   const { claim, change, record, desired } = review;
   const source = {
@@ -96,35 +96,41 @@ function sampler(options, review, action) {
     approvalAccessToken, sandboxAccessToken, neonProjectId, workflowId, request, expectedRecord: record,
   };
   return async () => {
-    const sample = review.transferred
-      ? await observeQueueGrantSnapshot({ ...source, desired })
-      : await observeSupersededPreview(source, desired, action);
+    const sample = !review.transferred
+      ? await observeSupersededPreview(source, desired, action)
+      : build
+        ? await observeChangeBuildQueues({ ...source, desired }, build)
+        : await observeQueueGrantSnapshot({ ...source, desired });
     if (sample.state !== "planned") return sample;
     return { ...sample, claim };
   };
 }
 
-function previousScope(options, review, before, action, inspecting) {
+function previousScope(options, review, before, action, inspecting, build) {
   const { change, approval, current } = review;
   const { request, workflowId, sandboxAccessToken, authorizeChange, verifyPublishersStopped } = options;
   const desired = change.previous;
   const reader = { desired, request, accessToken: sandboxAccessToken };
   const permission = permissionFor(review, before, action);
+  const verifyStopped = async () => await verifyPublishersStopped(permission) === true;
   const allowed = async () =>
     (inspecting || await authorizeChange(permission) === true) &&
-    (action !== "queue" || await verifyPublishersStopped(permission) === true);
+    (action !== "queue" || await verifyStopped());
   // A lease, approval or live target lookup may take time. Neither
   // authorization can be cached across those reads.
   const stillCurrent = async () => await allowed() && await current() && await allowed();
   const context = { approval, desired, stillCurrent };
   const discover = async () => change.previousBinding;
-  const verify = (expected) => verifyRolloutSources({ context, workflowId, sandbox: reader, discover }, expected);
-  return { reader, approval, action, discover, verify, stillCurrent };
+  const input = { context, workflowId, sandbox: reader, discover };
+  const verify = (expected) => build
+    ? verifyOutgoingAssets(input, expected, build)
+    : verifyRolloutSources(input, expected);
+  return { reader, approval, action, discover, verify, stillCurrent, verifyStopped };
 }
 
-async function quietStage(scope, before, observe) {
+async function quietStage(scope, before, observe, serving = before.build) {
   if (before.plan.remove.length) return { state: "wait", reason: "enqueue-grants-remain" };
-  const target = await retirementTarget(scope, before.build);
+  const target = await retirementTarget(scope, serving);
   if (!target) return unverified();
   const read = () => readRetirementStage(scope.reader, target, before, "api-closed", false);
   const stage = await read();
@@ -134,17 +140,35 @@ async function quietStage(scope, before, observe) {
   return { state: "quiet", stage, target };
 }
 
-export async function inspectChangeStage(options, entry) {
+// A movement starts from the transferred approval. It has no authority
+// over the outgoing approval and cannot treat a claimed build as idle.
+export async function inspectRolloutRequest(options, entry) {
+  const review = await transferredChange(options, entry);
+  if (!review) return;
+  const observe = sampler(options, review, "queue");
+  const snapshot = await observe();
+  if (snapshot.state !== "planned" || snapshot.build.claim !== null) return;
+  const scope = previousScope(options, review, snapshot, "queue", true, snapshot.build);
+  return { review, snapshot, scope, observe };
+}
+
+async function inspectStage(options, entry, build) {
   const review = entry ? await transferredChange(options, entry) : await verifiedChange(options);
   if (!review) return unverified();
-  const observe = sampler(options, review, "queue");
+  if (build?.claim && !isDeepStrictEqual(review.claim, build.claim)) return unverified();
+  const observe = sampler(options, review, "queue", build);
   const before = await observe();
   if (before.state !== "planned") return before;
-  const scope = previousScope(options, review, before, "queue", true);
-  const proof = await quietStage(scope, before, observe);
+  const scope = previousScope(options, review, before, "queue", true, build);
+  const serving = build ? { generation: entry.build_generation, claim: null } : before.build;
+  const proof = await quietStage(scope, before, observe, serving);
   if (proof.state !== "quiet") return proof;
   return { ...proof, review, scope };
 }
+
+export const inspectChangeStage = (options, entry) => inspectStage(options, entry);
+export const inspectChangeBuild = (options, entry, build) =>
+  entry && build ? inspectStage(options, entry, build) : undefined;
 
 async function inspectDrain(scope, before, observe, desired) {
   const proof = await quietStage(scope, before, observe);
