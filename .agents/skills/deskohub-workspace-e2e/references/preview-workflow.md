@@ -219,6 +219,15 @@ Exercise `removeNextPreviewQueue` in `packages/workspace-infrastructure/src/prev
 
 Cloud Tasks offers no atomic check for an empty queue on deletion. Before any live trial, obtain separate approval and verify the external publisher stop, effective permissions, IAM propagation, task visibility during dispatch, provider response shapes, deletion timing and name reuse restrictions. Verify both merge and close without merge with two active PRs. Keep the preview mode disabled until cleanup and recovery have been proven.
 
+#### Confirm an interrupted queue removal offline
+
+Use only simulated providers and a new protected dispatch. If the original delete lost its response, never send it again. Inspect the original attempt on GitHub, both versions of the storage history, the current stage and the provider independently. Keep the environment blocked while any evidence is uncertain.
+
+- Use `finishInterruptedPreviewQueue` in the same module, with the original drain and journal read credentials. The new first attempt needs its own named reviewer, branch lease, explicit `authorizeMarkerCleanup` decision and fresh verification that publishers remain stopped. The previous attempt must have finished on its recorded controller commit. Both runs must use the same protected workflow.
+- Derive the target from the journal. Require a consecutive chain back to the original drain and the exact marker digest and generation from the last entry. The live queue must be gone. A remaining queue, missing journal, changed marker, reopened PR or any changed survivor blocks cleanup. Treat pending work after database loss as an incident.
+- Under a fresh Alchemy lease, verify the marker, surviving rows, authority and provider evidence again. Reread every row at its pin, then recheck the original run, journal, live providers, cleanup permission and publisher stop under the same lease. Use separate access for the journal, approval ledger, receipt and sandbox. Delete only the original marker at its exact generation. Never write a new journal, change a policy or send a provider delete. Require `queue-marker-removed` only after a fresh inspection with the lease released. A subsequent queue needs a separate normal removal step.
+- A lost storage reply can leave no marker at all. In that case run the normal closed inspection first. A completed step needs the original journal, provider absence and the expected surviving stage. Never invent a marker, replay the delete or silently discard a mismatched row.
+
 #### Inspect a closed preview
 
 Use `inspectClosedPreview` in `closure-controller.mjs` only for read-only diagnostics from the protected preview request workflow on main. Supply the exact PR and head SHA in the dispatch environment, protected workflow ID and Neon project, separate approval and sandbox read tokens, provider credentials, an explicit HTTP transport and the dedicated coordinator connector. Never run PR code here. No workflow invokes this controller yet.

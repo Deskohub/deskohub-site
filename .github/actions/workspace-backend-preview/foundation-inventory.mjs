@@ -22,7 +22,7 @@ import {
   generationPattern, listObjects, previewStagePrefix, previewStageReader, previewStateKey,
 } from "./preview-state.mjs";
 import { observeProjectGrants, observeProjectQueueEnqueuers } from "./project-grants.mjs";
-import { observeQueueGrantTargets } from "./queue-inventory.mjs";
+import { observeQueueGrantTargets, observeQueuesAfterInterruptedDelete } from "./queue-inventory.mjs";
 
 // A complete listing pins even the absence of the lease, service rows,
 // publisher grants, outputs and any foreign keys under this exact prefix.
@@ -38,7 +38,7 @@ export const matchesSettledStage = async ({ desired, request, accessToken }, rec
 };
 
 const observe = async (reader, verifyDatabase, deploymentId, {
-  publishing = [], serving = false, remaining = previewQueueTopics,
+  publishing = [], serving = false, remaining = previewQueueTopics, marker,
 } = {}) => {
   const { desired, accessToken, request } = reader;
   const [
@@ -53,7 +53,7 @@ const observe = async (reader, verifyDatabase, deploymentId, {
     readPreviewDatabaseSecret(reader),
     readPreviewDatabaseAccess(reader),
     verifyDatabase(reader),
-    observeQueueGrantTargets(reader),
+    marker ? observeQueuesAfterInterruptedDelete(reader, marker) : observeQueueGrantTargets(reader),
     observeProjectGrants(reader),
     observeProjectQueueEnqueuers(reader),
   ]);
@@ -115,8 +115,8 @@ export const readServingFoundation = (reader, created, deploymentId) =>
 export const readDrainingFoundation = (reader, created, deploymentId, publishing) =>
   observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing });
 
-export const readPostDrainFoundation = (reader, created, remaining) =>
-  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), undefined, { remaining });
+export const readPostDrainFoundation = (reader, created, remaining, marker) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), undefined, { remaining, marker });
 
 // Each apply may change exactly those previous rows which gained downstream
 // dependencies. A matching latest receipt alone cannot establish that fact.

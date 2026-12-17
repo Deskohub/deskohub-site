@@ -105,9 +105,10 @@ export { livePostDrainStage };
 export async function readPostDrainStage(reader, target, snapshot, topics) {
   const remaining = remainingPreviewQueues(topics);
   if (!remaining || snapshot?.state !== "planned" || !snapshot.closure || snapshot.plan.remove.length !== 0) return;
-  const foundation = await readPostDrainFoundation(reader, target.created, remaining);
+  const {marker}=snapshot;
+  const foundation = await readPostDrainFoundation(reader, target.created, remaining, marker);
   return completeStage(reader, target, snapshot, {
-    foundation, admission: "api-closed", serving: false, publishing: [], remaining, live: livePostDrainStage,
+    foundation, admission: "api-closed", serving: false, publishing: [], remaining, marker, live: livePostDrainStage,
   });
 }
 
@@ -125,7 +126,7 @@ export function afterQueueRemoval(before, topic) {
 }
 
 async function completeStage(reader, target, { plan, queues }, {
-  foundation, admission, serving, publishing, deploymentId, remaining, live,
+  foundation, admission, serving, publishing, deploymentId, remaining, live, marker,
 }) {
   if (!foundation) return;
   const services = await serviceReceipt(reader, deploymentId, foundation, admission);
@@ -148,7 +149,10 @@ async function completeStage(reader, target, { plan, queues }, {
     if (queue) generations[grant.logicalId] = queue.grant_generations[grant.account];
   }
   const stage = { admission, serving, foundation, services, progress, publishing, generations };
-  const exact = () => matchesSettledStage(reader, generations, Object.keys(generations));
+  // Only the original marker is extra. It never forms part of the digest
+  // of the surviving stage or a receipt for a new apply.
+  const listed = marker ? { ...generations, [previewQueueLogicalIds[marker.topic]]: marker.generation } : generations;
+  const exact = () => matchesSettledStage(reader, listed, Object.keys(listed));
   if (await exact() && await live(reader, target, stage) && await exact()) return stage;
 }
 

@@ -2,7 +2,8 @@
 // controller keeps worker and database access intact throughout. A provider
 // write with a lost answer is never repeated.
 import { isDeepStrictEqual } from "node:util";
-import { sampleClosedDrain } from "./closure-controller.mjs";
+import { observeBuildAttempt } from "./build-attempt.mjs";
+import { sampleClosedDrain, sampleInterruptedQueue } from "./closure-controller.mjs";
 import { observeApprovedPreviewBranch } from "./discover-neon.mjs";
 import { copyDrainDispatch } from "./drain-controller.mjs";
 import { unknown } from "./inventory-evidence.mjs";
@@ -17,6 +18,9 @@ import {
 
 const unverified = () => unknown("queue-removal-unverified");
 const alertOrUnknown = (snapshot) => snapshot?.state === "alert" ? snapshot : unverified();
+
+const separateJournal = ({approvalAccessToken, receiptAccessToken, sandboxAccessToken, journalAccessToken}) =>
+  ![approvalAccessToken, receiptAccessToken, sandboxAccessToken].includes(journalAccessToken);
 
 const sameBranch = async (context, scope, snapshot) =>
   await observeApprovedPreviewBranch({
@@ -38,25 +42,32 @@ async function verifiedStage(context, snapshot) {
   if (await scope.verify(target.expected, matches)) return { scope, target, stage, remaining, history, snapshot };
 }
 
-const permissionFor = ({ scope, remaining, snapshot }) => Object.freeze({
-  ...scope.stopTarget, topic: remaining[0], queue: scope.reader.desired.resources.queues[remaining[0]],
+const permissionFor = ({ scope, remaining, snapshot }, topic = remaining[0]) => Object.freeze({
+  ...scope.stopTarget, topic, queue: scope.reader.desired.resources.queues[topic],
   merged: snapshot.closure.merged, closed_at: snapshot.closure.closed_at,
 });
 
-async function authorizeMarker(context, before, owned, marker, permission, expected) {
-  const { scope, target, stage, snapshot, remaining, history } = before;
-  const { authorizeQueueRemoval, verifyPublishersStopped } = context;
-  if (!await owned() || await authorizeQueueRemoval(permission) !== true) return false;
+// Deleting a queue and finishing an interrupted marker both require fresh
+// permission *after* the final provider and journal observations.
+async function recheckMarker(context, before, owned, permission, marker, authorize, verify) {
+  const { scope, target, stage, snapshot } = before;
+  const { verifyPublishersStopped } = context;
+  if (!await owned() || await authorize(permission) !== true) return false;
+  return await livePostDrainStage(scope.reader, target, stage) &&
+    await sameBranch(context, scope, snapshot) && await verify() &&
+    isDeepStrictEqual(marker, await removalMarker(scope.reader, permission.topic)) &&
+    await authorize(permission) === true &&
+    await verifyPublishersStopped(scope.stopTarget) === true && await owned();
+}
+
+function authorizeMarker(context, before, owned, marker, permission, expected) {
+  const { scope, target, snapshot, remaining, history } = before;
   const matches = async () => {
     const current = await removalHistory(context, scope, snapshot, expected ? remaining.slice(1) : remaining);
     return expected ? appendedIntent(history, current, expected) : isDeepStrictEqual(history, current);
   };
-  return await livePostDrainStage(scope.reader, target, stage) &&
-    await sameBranch(context, scope, snapshot) && await scope.verify(target.expected, matches) &&
-    isDeepStrictEqual(marker, await removalMarker(scope.reader, remaining[0])) &&
-    // The policy, journal and dispatch checks can outlive either decision.
-    await authorizeQueueRemoval(permission) === true &&
-    await verifyPublishersStopped(scope.stopTarget) === true && await owned();
+  return recheckMarker(context, before, owned, permission, marker, context.authorizeQueueRemoval,
+    () => scope.verify(target.expected, matches));
 }
 
 // Alchemy has already marked the queue deleting and is holding the stage
@@ -97,9 +108,7 @@ export async function removeNextQueue(input, apply) {
     const context = { ...copyDrainDispatch(input), journalAccessToken, authorizeQueueRemoval };
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
-    const { approvalAccessToken, receiptAccessToken, sandboxAccessToken } = context;
-    if (typeof authorizeQueueRemoval !== "function" ||
-        [approvalAccessToken, receiptAccessToken, sandboxAccessToken].includes(journalAccessToken)) return unverified();
+    if (typeof authorizeQueueRemoval !== "function" || !separateJournal(context)) return unverified();
     const before = await verifiedStage(context, snapshot);
     if (!before) return unverified();
     const { remaining, stage, scope, target } = before;
@@ -131,6 +140,97 @@ export async function removeNextQueue(input, apply) {
       return alertOrUnknown(await sampleClosedDrain(context));
     }
     return await confirm(context, before, after, recorded.stored);
+  } catch {
+    return unverified();
+  }
+}
+
+// Recover only a completed external delete in a separately approved run.
+// This path cannot send a provider mutation or create a new intent. Its
+// sole change to resource state is to forget the original deleting marker.
+// Verify the old run at its own commit. A later protected main commit
+// can inspect this format without dispatching the old workflow again.
+const previousRunFinished = async (context, sample) => {
+  const { marker, claim } = sample.snapshot;
+  const entry = sample.history.removed.at(-1)?.entry;
+  if (!entry || entry.topic !== marker.topic || entry.marker_generation !== marker.generation ||
+      entry.marker_digest !== marker.digest || claim.run_id === entry.run_id) return false;
+  const previous = {
+    ...claim, run_id: entry.run_id, run_attempt: entry.run_attempt, workflow_sha: entry.controller_sha,
+  };
+  return await observeBuildAttempt({
+    claim: previous, githubToken: context.credentials.GH_TOKEN, request: context.request,
+  }) === "completed";
+};
+
+function markerStillOwned(context, before, permission, owned) {
+  const { scope, target, remaining, history, snapshot } = before;
+  const { generation, digest } = snapshot.marker;
+  const matches = async () => isDeepStrictEqual(history, await removalHistory(context, scope, snapshot, remaining));
+  return recheckMarker(context, before, owned, permission, { generation, digest }, context.authorizeMarkerCleanup,
+    async () => await previousRunFinished(context, before) && await scope.verify(target.expected, matches));
+}
+
+async function confirmMarker(context, before) {
+  const { marker, ...expected } = before.snapshot;
+  const current = await sampleClosedDrain(context);
+  if (!isDeepStrictEqual(expected, current)) return alertOrUnknown(current);
+  const after = await verifiedStage(context, current);
+  if (!after || !isDeepStrictEqual(before.history, after.history) ||
+      !isDeepStrictEqual(before.stage, after.stage)) return unverified();
+  const last = await sampleClosedDrain(context);
+  if (!isDeepStrictEqual(current, last)) return alertOrUnknown(last);
+  return await after.scope.stillCurrent() ? { state: "queue-marker-removed", topic: marker.topic } : unverified();
+}
+
+export async function finishQueueMarker(input, finish) {
+  try {
+    const { journalAccessToken, authorizeMarkerCleanup } = input;
+    const context = { ...copyDrainDispatch(input), journalAccessToken, authorizeMarkerCleanup };
+    if (!separateJournal(context)) return alertOrUnknown(await sampleClosedDrain(context));
+    const snapshot = await sampleInterruptedQueue(context);
+    if (snapshot.state !== "planned") return snapshot;
+    if (typeof authorizeMarkerCleanup !== "function") return unverified();
+    const before = await verifiedStage(context, snapshot);
+    if (!before || !await previousRunFinished(context, before)) return unverified();
+    const { marker } = snapshot;
+    const permission = Object.freeze({
+      ...permissionFor(before, marker.topic), marker_generation: marker.generation,
+      marker_digest: marker.digest, original_run_id: before.history.removed.at(-1).entry.run_id,
+    });
+    if (await authorizeMarkerCleanup(permission) !== true) return unverified();
+    const fresh = await sampleInterruptedQueue(context);
+    if (!isDeepStrictEqual(fresh, snapshot)) return alertOrUnknown(fresh);
+    const again = await verifiedStage(context, fresh);
+    if (!again || !await previousRunFinished(context, again) || !isDeepStrictEqual(again.stage, before.stage) ||
+        !isDeepStrictEqual(again.history, before.history)) return unverified();
+    const { stage, scope, remaining } = before;
+    let attempted = false;
+    let approved = false;
+    const authorize = async (owned) => {
+      if (attempted) return false;
+      attempted = true;
+      approved = await markerStillOwned(context, before, permission, owned);
+      return approved;
+    };
+    // A previous decision cannot span the second read of every survivor.
+    let confirmed = false;
+    const recheck = async (owned) => {
+      if (!approved || confirmed) return false;
+      approved = false;
+      confirmed = await markerStillOwned(context, before, permission, owned);
+      return confirmed;
+    };
+    const result = await finish({
+      prNumber: Number(scope.reader.desired.resources.pr_number),
+      accessToken: scope.reader.accessToken, request: context.request,
+      generations: stage.generations, remaining: [marker.topic, ...remaining],
+      markerGeneration: marker.generation, markerDigest: marker.digest, authorize, recheck,
+    });
+    if (!confirmed || !isDeepStrictEqual(result?.generations, stage.generations)) {
+      return alertOrUnknown(await sampleClosedDrain(context));
+    }
+    return await confirmMarker(context, before);
   } catch {
     return unverified();
   }
