@@ -322,6 +322,46 @@ export const previewInitialServiceDependents = (() => {
 })();
 
 /**
+ * The declaration, settled row readers and retirement plans all identify
+ * the same five delivery grants. The secret name is the one returned by
+ * Secret Manager, spelled with the sandbox project number or ID.
+ * @param {ReturnType<typeof previewEnvironmentResources>} resources
+ * @param {typeof project | typeof projectNumber} parent
+ */
+export const previewDeliveryGrantProps = (resources, parent) => {
+  const accounts = resources.service_accounts;
+  const invoker = `projects/${project}/serviceAccounts/${accounts["tasks-invoker"]}`;
+  const runtimes = /** @type {const} */ (["api", "worker"]);
+  const secretId = previewEnvironmentSecretId(resources.environment_id, "database");
+  return [
+    ...runtimes.map((runtime) => ({
+      logicalId: previewDatabaseSecretLogicalIds.accessors[runtime],
+      props: /** @type {const} */ ({
+        kind: "secretmanager.secret",
+        name: `projects/${parent}/secrets/${secretId}`,
+        role: "roles/secretmanager.secretAccessor",
+        member: `serviceAccount:${accounts[runtime]}`,
+      }),
+    })),
+    {
+      logicalId: previewQueueInvokerGrantLogicalIds.tokenCreator,
+      props: /** @type {const} */ ({
+        kind: "iam.serviceAccount", name: invoker,
+        role: "roles/iam.serviceAccountTokenCreator", member: previewCloudTasksAgent,
+      }),
+    },
+    ...runtimes.map((runtime) => ({
+      logicalId: previewQueueInvokerGrantLogicalIds.actAs[runtime],
+      props: /** @type {const} */ ({
+        kind: "iam.serviceAccount", name: invoker,
+        role: "roles/iam.serviceAccountUser",
+        member: `serviceAccount:${accounts[runtime]}`,
+      }),
+    })),
+  ];
+};
+
+/**
  * @param {ReturnType<typeof previewEnvironmentResources>} resources
  * @param {keyof typeof previewServiceAccounts} role
  * @returns {{kind: "run.service", name: string, role: "roles/run.invoker", member: string}}
@@ -377,6 +417,80 @@ export const previewPublishingDependents = (() => {
     [...edges].map(([id, dependents]) => [id, Object.freeze(dependents)]),
   ));
 })();
+
+/**
+ * @typedef {"grant" | "service" | "secret" | "account"} PreviewDeliveryStepKind
+ * @typedef {{ readonly logicalId: string, readonly parents: readonly string[] }} PreviewDeliveryRow
+ * @typedef {{
+ *   readonly id: string,
+ *   readonly kind: PreviewDeliveryStepKind,
+ *   readonly target: string,
+ *   readonly rows: readonly PreviewDeliveryRow[],
+ * }} PreviewDeliveryStep
+ */
+
+/**
+ * @param {string} id
+ * @param {PreviewDeliveryStepKind} kind
+ * @param {string} target
+ * @param {ReadonlyArray<readonly [string, readonly string[]]>} rows
+ * @returns {PreviewDeliveryStep}
+ */
+const deliveryStep = (id, kind, target, rows) => Object.freeze({
+  id, kind, target,
+  rows: Object.freeze(rows.map(([logicalId, parents]) => Object.freeze({
+    logicalId, parents: Object.freeze([...parents]),
+  }))),
+});
+
+const deliveryWorkers = /** @type {const} */ (["tasks-worker", "scheduler-worker"]);
+const tasksInvokerAccount = previewAccountLogicalIds["tasks-invoker"];
+const databaseSecret = previewDatabaseSecretLogicalIds.secret;
+
+/**
+ * Retires a closed, drained preview's remaining delivery one step at a time.
+ * The first step starts from the stack after its last queue is deleted. Each
+ * step removes only rows no later step's rows depend on; `parents` lists
+ * every direct upstream of a row in that stack, so those are exactly the
+ * edges its removal drops.
+ * @type {readonly PreviewDeliveryStep[]}
+ */
+export const previewDeliverySteps = Object.freeze([
+  ...deliveryWorkers.map((role) => deliveryStep(`${role}-invoker`, "grant", role, [[
+    previewServiceInvokerLogicalIds[role],
+    [previewServiceLogicalIds[role], previewAccountLogicalIds[previewServiceAccounts[role].invoker]],
+  ]])),
+  ...[...deliveryWorkers, /** @type {const} */ ("api")].map((role) => {
+    const { runtime } = previewServiceAccounts[role];
+    return deliveryStep(`${role}-service`, "service", role, [[
+      previewServiceLogicalIds[role],
+      [previewAccountLogicalIds[runtime], previewDatabaseSecretLogicalIds.accessors[runtime]],
+    ]]);
+  }),
+  deliveryStep("database-access", "grant", "database", Object.entries(previewDatabaseSecretLogicalIds.accessors).map(
+    ([runtime, id]) => [id, [databaseSecret, previewAccountLogicalIds[/** @type {"api" | "worker"} */ (runtime)]]],
+  )),
+  deliveryStep("database-secret", "secret", "database", [[databaseSecret, []]]),
+  deliveryStep("tasks-invocation", "grant", "tasks-invoker", [
+    [previewQueueInvokerGrantLogicalIds.tokenCreator, [tasksInvokerAccount]],
+    ...Object.entries(previewQueueInvokerGrantLogicalIds.actAs).map(([runtime, id]) => /** @type {const} */ ([
+      id, [tasksInvokerAccount, previewAccountLogicalIds[/** @type {"api" | "worker"} */ (runtime)]],
+    ])),
+  ]),
+  ...(/** @type {const} */ (["api", "worker", "tasks-invoker", "scheduler-invoker", "frontend-invoker"])).map(
+    (role) => deliveryStep(`${role}-account`, "account", role, [[previewAccountLogicalIds[role], []]]),
+  ),
+]);
+
+/** @type {ReadonlyMap<string, PreviewDeliveryStep>} */
+const deliveryStepsById = new Map(previewDeliverySteps.map((step) => [step.id, step]));
+
+/**
+ * The canonical step with exactly this ID, or undefined. Never coerces.
+ * @param {unknown} id
+ */
+export const previewDeliveryStep = (id) =>
+  typeof id === "string" ? deliveryStepsById.get(id) : undefined;
 
 /**
  * The principal of exactly one Vercel deployment in the frontend pool.

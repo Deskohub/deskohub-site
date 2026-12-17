@@ -158,22 +158,42 @@ export const readObject = async (request, accessToken, bucket, key, generation) 
   return body;
 };
 
-/** Fails unless `lease` is a well-formed, unmigrated lease that has lapsed by `now()`. */
-export const checkIdleLease = (lease, now) => {
+// A migrated stage keeps its authoritative rows elsewhere.
+const holding = (lease, now) => {
   if (!isObject(lease) || !isString(lease.token) || !Number.isFinite(lease.expiresAt)) {
     return fail("state-malformed");
   }
-  // A migrated stage keeps its rows elsewhere; this bucket no longer rules.
   if (lease.token === migratedLease) return fail("state-unreadable");
-  if (lease.expiresAt > now()) return fail("state-busy");
+  return lease.expiresAt > now();
 };
 
-/** Fails while a deploy holds the stage's lease. */
-export const checkLease = async ({ request, accessToken, state, now }) => {
+export const checkIdleLease = (lease, now) => {
+  if (holding(lease, now)) return fail("state-busy");
+};
+
+const currentLease = async ({ request, accessToken, state }) => {
   const key = previewStateKey(state.stage, "__lease__");
   const generation = await listGeneration(request, accessToken, state.bucket, key);
   if (generation === undefined) return;
-  checkIdleLease(await readObject(request, accessToken, state.bucket, key, generation), now);
+  return readObject(request, accessToken, state.bucket, key, generation);
+};
+
+/** Fails while a deploy holds the stage's lease. */
+export const checkLease = async (input) => {
+  const lease = await currentLease(input);
+  if (lease !== undefined) checkIdleLease(lease, input.now);
+};
+
+// Used inside an apply. Renewals may change the generation. The original
+// holder must still own the unexpired lease. Only the Alchemy store can
+// establish that this holder is our run, just before it permits a write.
+export const requireSameLease = async (input) => {
+  const original = await currentLease(input);
+  if (!holding(original, Date.now)) return fail("state-changing");
+  return async () => {
+    const current = await currentLease(input);
+    if (!holding(current, Date.now) || current.token !== original.token) return fail("state-changing");
+  };
 };
 
 /** Require a settled top-level resource in the live stage, without adoption markers. */

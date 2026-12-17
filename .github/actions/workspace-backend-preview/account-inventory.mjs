@@ -110,7 +110,8 @@ export const verifyLiveAccount = async ({ desired, request, accessToken }, role,
   checkLiveAccount(account, { email, uniqueId, marker: ownershipMarker(state.stage, logicalId) });
 };
 
-const readAccount = async ({ role, desired, accessToken, request }) => {
+// One role's settled row and live identity, for `readStableRows`.
+export const readAccountRow = async ({ role, desired, accessToken, request }) => {
   const { state } = desired.resources;
   const logicalId = previewAccountLogicalIds[role];
   const email = desired.resources.service_accounts[role];
@@ -147,7 +148,7 @@ export const readPreviewAccountIdentities = async (options) => {
     if (!reader) return undefined;
     const accounts = reader.desired.resources.service_accounts;
     if (Object.keys(accounts).sort().join() !== [...roles].sort().join()) return undefined;
-    return await readStableRoleIdentities(reader, roles, readAccount, (account) => account.uniqueId);
+    return await readStableRoleIdentities(reader, roles, readAccountRow, (account) => account.uniqueId);
   } catch {
     return undefined;
   }

@@ -63,6 +63,16 @@ const readServicePolicy = async ({ request, accessToken }, { grant, bindings }) 
     request, accessToken, `${runApi}/${grant.name}:getIamPolicy?options.requestedPolicyVersion=3`, { reason }
   );
   if (policy === undefined) return fail(reason);
+  return exactPolicyEtag(policy, bindings);
+};
+
+/**
+ * The etag of a service's direct policy that holds exactly `bindings`,
+ * unconditional, or fails. An empty list also matches Google's omitted
+ * `bindings`.
+ */
+export const exactPolicyEtag = (policy, bindings) => {
+  if (!isObject(policy)) return fail(reason);
   const { version, ...rules } = policy;
   const etag = policyEtag(policy.etag, reason);
   const spellings = bindings.length === 0 ? [{ etag }, { etag, bindings }] : [{ etag, bindings }];

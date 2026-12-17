@@ -9,7 +9,7 @@ import {
   previewServiceInvokerLogicalIds, previewServiceLogicalIds, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { observePreviewServices, observeRetiringServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
-import { readInitialDatabaseVersion } from "./database-version.mjs";
+import { initialVersion, readInitialDatabaseVersion } from "./database-version.mjs";
 import { matchesSettledStage, readDrainingFoundation, readServingFoundation, readPostDrainFoundation } from "./foundation-inventory.mjs";
 import { readPreviewFrontendAccess } from "./frontend-access.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
@@ -32,13 +32,19 @@ export async function closedDrainTarget({ reader, approval }, build) {
   return targetFrom(reader, approval, build, { ...approval, database_endpoint: api.value.database_endpoint });
 }
 
-async function targetFrom(reader, approval, build, bindingEvidence) {
+// This target is usable only after the caller matches a completed journal
+// chain. After a service is gone there is no approved API to rediscover.
+// The writer is its original fingerprint. Never read a connection string.
+export const deliveryTargetFromHistory = ({ reader, approval }, build, writer, hasSecret) =>
+  targetFrom(reader, approval, build, { ...approval, database_endpoint: writer }, hasSecret);
+
+async function targetFrom(reader, approval, build, bindingEvidence, hasSecret = true) {
   const { desired } = reader;
   const [binding, registry, image, created] = await Promise.all([
     bindingEvidence, observeManagedRegistry(reader), observePreviewImage(reader),
-    readInitialDatabaseVersion(reader),
+    hasSecret ? readInitialDatabaseVersion(reader) : undefined,
   ]);
-  if (!binding || !created || registry.state !== "present" || image.state !== "present" ||
+  if (!binding || (hasSecret && !created) || registry.state !== "present" || image.state !== "present" ||
       binding.vercel_deployment_id !== approval.vercel_deployment_id ||
       binding.neon_project_id !== approval.neon_project_id ||
       binding.neon_branch_id !== approval.neon_branch_id) return;
@@ -52,7 +58,7 @@ async function targetFrom(reader, approval, build, bindingEvidence) {
     writerEndpoint: binding.database_endpoint, deploymentOrigin: binding.deployment_origin };
   const database = {
     secretId: previewEnvironmentSecretId(desired.environment_id, "database"),
-    endpoint: binding.database_endpoint, version: created.version,
+    endpoint: binding.database_endpoint, version: created?.version ?? initialVersion,
     neonProjectId: binding.neon_project_id, neonBranchId: binding.neon_branch_id,
   };
   return { expected, created, bindings: { approval, rollout, database } };
