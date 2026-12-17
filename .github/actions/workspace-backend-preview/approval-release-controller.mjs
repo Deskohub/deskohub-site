@@ -7,12 +7,11 @@ import { retirePreviewApproval } from "./approval-record-write.mjs";
 import { inspectApprovalRelease } from "./approval-release-inventory.mjs";
 import { readApprovalRelease, unusedApprovalRelease, writeApprovalRelease } from "./approval-release-journal.mjs";
 import { approvalReleaseSchema } from "./approval-release-record.mjs";
-import { copyDeploymentDispatch } from "./deployment-retirement-controller.mjs";
-import { accessTokenPattern, unknown } from "./inventory-evidence.mjs";
+import { copyDeploymentDispatch, separateDeploymentAccess } from "./deployment-retirement-controller.mjs";
+import { unknown } from "./inventory-evidence.mjs";
 
 const refused = () => unknown("approval-release-unverified");
 const status = (result) => result?.state === "alert" || result?.state === "wait" ? result : refused();
-const valid = (value) => typeof value === "string" && accessTokenPattern.test(value);
 const source = ({env,request,approvalReleaseAccessToken}) => ({
   prNumber:env.PR_NUMBER,headSha:env.HEAD_SHA,request,accessToken:approvalReleaseAccessToken,
 });
@@ -21,7 +20,7 @@ function dispatch(input) {
   const context = copyDeploymentDispatch(input);
   requireTrustedContext(context.env);
   const {readBranchSettings, verifyExternalCleanup, approvalReleaseAccessToken} = input;
-  if (!valid(approvalReleaseAccessToken) ||
+  if (!separateDeploymentAccess(context, approvalReleaseAccessToken) ||
       ![readBranchSettings, verifyExternalCleanup,context.verifyFrontendUnused,context.verifyRegistryUnused,
         context.verifyPublishersStopped].every((fn)=>typeof fn==="function")) return;
   return {...context,readBranchSettings,verifyExternalCleanup,approvalReleaseAccessToken};
@@ -48,7 +47,9 @@ const unchanged = (before,after) => !!after?.permission &&
 
 async function confirmed(context,seal) {
   const sample = await inspectApprovalRelease(context,seal);
-  if (!sample?.permission) return status(sample);
+  // A seal may already have consumed the ledger write. A pending
+  // integration is only meaningful before a release has begun.
+  if (!sample?.permission) return sample?.state === "alert" ? sample : refused();
   if (Date.parse(seal.createdAt)>Date.now() || Date.parse(seal.entry.observed_at)<Date.parse(sample.completedAt) ||
       !isDeepStrictEqual(seal.entry,releaseEntry(sample,seal.entry)) ||
       !isDeepStrictEqual(seal,await readApprovalRelease(source(context)))) return refused();
@@ -70,14 +71,15 @@ export async function releasePreviewApproval(input) {
   try {
     const context = dispatch(input);
     const {approvalRetirementAccessToken:accessToken,authorizeApprovalRelease:authorize} = input;
-    if (!context || !valid(accessToken) || typeof authorize !== "function" ||
-        [context.approvalAccessToken,context.approvalReleaseAccessToken].includes(accessToken)) return refused();
+    if (!context || typeof authorize !== "function" ||
+        !separateDeploymentAccess(context, context.approvalReleaseAccessToken, accessToken)) return refused();
     const journal = source(context);
     const before = await inspectApprovalRelease(context);
     if (!before?.permission) return status(before);
     if (!await unusedApprovalRelease(journal) || await authorize(before.permission) !== true) return refused();
     const recheck = async () => unchanged(before, await inspectApprovalRelease(context)) &&
-      await authorize(before.permission) === true && await before.scope.stillCurrent();
+      await authorize(before.permission) === true && unchanged(before, await inspectApprovalRelease(context)) &&
+      await before.scope.stillCurrent();
     const entry = releaseEntry(before);
     if (Date.parse(entry.observed_at) < Date.parse(before.completedAt)) return refused();
     const result = await writeApprovalRelease({...journal,entry,authorize:recheck});

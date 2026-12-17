@@ -351,3 +351,37 @@ test("an empty terminal inventory needs independent proof, a sealed plan and unc
   expect(deleted).toEqual([]);
   expect(writes).toHaveLength(1);
 }, 60000);
+
+test("a change after deployment intent blocks deletion and never permits a replay", async () => {
+  const { frontend } = await closedFrontend();
+  for (const drift of ["lease", "branch", "deployment"]) {
+    const { options, events, earlier, record, deleted, writes, current, add } =
+      frontend();
+    const lease = structuredClone(current.run.lease);
+    const retired = current.capture.retired;
+    let changed = false;
+    events.idle = () => {
+      if (record(earlier).live && !changed) {
+        changed = true;
+        if (drift === "lease") current.run.lease.run_id = "77";
+        if (drift === "branch") current.capture.retired = !retired;
+        if (drift === "deployment") add("dpl_surprise", "7".repeat(40), 1000);
+      }
+      return true;
+    };
+    try {
+      expect(await retireNextPreviewDeployment(options), drift).toEqual(
+        refused
+      );
+      expect(changed).toBe(true);
+      expect(deleted).toEqual([]);
+      expect(record(earlier).live).toBeDefined();
+    } finally {
+      Object.assign(current.run.lease, lease);
+      current.capture.retired = retired;
+    }
+    expect(await retireNextPreviewDeployment(options)).toEqual(refused);
+    expect(writes).toHaveLength(2);
+    expect(deleted).toEqual([]);
+  }
+}, 120000);

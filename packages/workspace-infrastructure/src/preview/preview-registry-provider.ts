@@ -38,6 +38,7 @@ import {
   type PreviewProviderInput,
   previewProviderHttp,
 } from "./preview-provider-http";
+import { providerTimestampPattern } from "./preview-provider-time";
 
 /** Artifact Registry's global host, as the installed provider calls it. */
 export const artifactRegistryOrigin = "https://artifactregistry.googleapis.com";
@@ -47,7 +48,6 @@ const maxOperationPolls = 150;
 
 const repositoryType =
   "type.googleapis.com/google.devtools.artifactregistry.v1.Repository";
-const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const operationName = new RegExp(
   `^projects/(?:${previewSandboxProject}|${previewSandboxProjectNumber})/locations/${previewSandboxRegion}/operations/[A-Za-z0-9_-]{1,128}$`
 );
@@ -246,7 +246,8 @@ export const previewRegistryProvider = (
     readonly labels: Readonly<Record<string, string>>;
     readonly createTime: string;
   }) =>
-    sameLabels(value.labels, target.labels) && rfc3339.test(value.createTime)
+    sameLabels(value.labels, target.labels) &&
+    providerTimestampPattern.test(value.createTime)
       ? Option.some(value.createTime)
       : Option.none();
 

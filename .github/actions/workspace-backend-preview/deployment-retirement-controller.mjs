@@ -4,6 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { readClosedDeploymentInventory } from "./closed-deployment-inventory.mjs";
 import { deploymentMetadataToken } from "./closed-vercel.mjs";
+import { separateRetirementAccess } from "./delivery-controller.mjs";
 import { sampleClosedDrain } from "./closure-controller.mjs";
 import {
   deploymentIntent, deploymentJournal, deploymentPlan, deploymentProgress,
@@ -54,8 +55,12 @@ async function current({ cloud,metadata,progress,permission }, pending) {
   const {context,scope} = cloud;
   if (!await allowed(context,permission) || !await sameCloud(cloud)) return false;
   const fresh = await readProgress(cloud,metadata,pending);
-  return isDeepStrictEqual(progress,fresh) && await allowed(context,permission) &&
-    await unused(context,permission) && await scope.stillCurrent();
+  if (!isDeepStrictEqual(progress,fresh) || !await allowed(context,permission) ||
+      !await unused(context,permission)) return false;
+  // Check again after the final decision. A deployment can appear or
+  // the database can disappear while a reviewer is answering.
+  return await sameCloud(cloud) && isDeepStrictEqual(progress, await readProgress(cloud,metadata,pending)) &&
+    await scope.stillCurrent();
 }
 
 async function sealInventory(before) {
@@ -124,16 +129,21 @@ async function completed({cloud,metadata,progress,permission}) {
 }
 
 async function inspect(context, snapshot) {
-  if (!validToken(context.deploymentJournalAccessToken) || typeof context.verifyFrontendUnused !== "function") return;
+  if (!separateDeploymentAccess(context) || typeof context.verifyFrontendUnused !== "function") return;
   const cloud = await verifiedCloudRemoval(context,snapshot);
   if (!cloud) return;
   return inspectDeploymentProgress(cloud);
 }
 
+export function separateDeploymentAccess(context, ...additional) {
+  const removal = context.vercelRemovalAccessToken === undefined ? [] : [context.vercelRemovalAccessToken];
+  return separateRetirementAccess(context, context.deploymentJournalAccessToken, ...removal, ...additional);
+}
+
 export async function inspectDeploymentProgress(cloud) {
   const { context } = cloud;
   const accessToken = await deploymentMetadataToken(context.credentials,context.request);
-  if (!accessToken || accessToken === context.vercelRemovalAccessToken) return;
+  if (!separateDeploymentAccess(context, accessToken)) return;
   const {scope} = cloud;
   const metadata = { desired:scope.reader.desired, approval:scope.approval, accessToken, request:context.request };
   const progress = await readProgress(cloud,metadata);

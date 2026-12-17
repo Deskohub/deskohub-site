@@ -35,9 +35,9 @@ import * as Option from "effect/Option";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import { unboundProviders } from "../stack-registration";
-
 import { previewAccountIds } from "./preview-environment-accounts";
 import { declarePreviewEnvironmentDatabase } from "./preview-environment-database";
+import { providerTimestampPattern } from "./preview-provider-time";
 
 /** IAM's global host, as the installed ServiceAccount provider calls it. */
 const iamOrigin = "https://iam.googleapis.com";
@@ -65,7 +65,6 @@ export interface PreviewFoundationIdentity {
 }
 
 const exact = { onExcessProperty: "error" } as const;
-const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const numericId = /^[1-9][0-9]{0,29}$/;
 const etag = /^[A-Za-z0-9+/="_-]{1,256}$/;
 
@@ -153,7 +152,9 @@ const secretIdentity = (
       Schema.Struct({
         name: Schema.Literals(names),
         replication: regionalReplication,
-        createTime: Schema.String.check(Schema.isPattern(rfc3339)),
+        createTime: Schema.String.check(
+          Schema.isPattern(providerTimestampPattern)
+        ),
         labels: ownershipSchema(ownership),
         etag: Schema.optionalKey(Schema.String.check(Schema.isPattern(etag))),
         annotations: unsetRecord,

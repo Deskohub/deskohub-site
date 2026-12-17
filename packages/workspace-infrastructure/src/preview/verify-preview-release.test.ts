@@ -243,3 +243,87 @@ test("a lost approval write response can only be resolved by a complete independ
   expect(permissions.length).toBe(approved);
   expect(changes).toEqual(["seal", "approval"]);
 }, 120000);
+
+test("the release journal, ledger and cleanup evidence must use separate access", async () => {
+  const closed = await finishedFrontend();
+  const { options, changes, permissions } = releaseFixture(closed);
+  const names = [
+    "approvalAccessToken",
+    "sandboxAccessToken",
+    "receiptAccessToken",
+    "journalAccessToken",
+    "retirementAccessToken",
+    "deploymentJournalAccessToken",
+    "approvalReleaseAccessToken",
+    "approvalRetirementAccessToken",
+  ];
+  for (const [i, left] of names.entries()) {
+    for (const right of names.slice(i + 1)) {
+      let calls = 0;
+      const same = {
+        ...options,
+        [right]: options[left],
+        request: () => {
+          calls++;
+          throw new Error("unexpected request");
+        },
+      };
+      expect(await releasePreviewApproval(same), left + " = " + right).toEqual(
+        refused
+      );
+      if (right !== "approvalRetirementAccessToken")
+        expect(await verifyReleasedPreview(same)).toEqual(refused);
+      expect(calls, left + " = " + right).toBe(0);
+    }
+  }
+  expect(changes).toEqual([]);
+  expect(permissions).toEqual([]);
+}, 120000);
+
+test("check the lease, branch and deployment again after the release decision", async () => {
+  const closed = await finishedFrontend();
+  const { capture, run } = closed.current;
+  const lease = structuredClone(run.lease);
+  for (const drift of ["lease", "branch", "deployment"]) {
+    const { options, seal, ledger, hooks, changes } = releaseFixture(closed);
+    const original = structuredClone(ledger.live());
+    let changed = false;
+    hooks.authorize = () => {
+      if (seal.live && !changed) {
+        changed = true;
+        if (drift === "lease") run.lease.run_id = "77";
+        if (drift === "branch") capture.retired = false;
+        if (drift === "deployment")
+          closed.add("dpl_another", "7".repeat(40), 1000);
+      }
+      return true;
+    };
+    try {
+      expect(await releasePreviewApproval(options), drift).toEqual(refused);
+      expect(changed).toBe(true);
+      expect(changes, drift).toEqual(["seal"]);
+      expect(ledger.live(), drift).toEqual(original);
+      expect(await releasePreviewApproval(options)).toEqual(refused);
+      expect(changes, drift).toEqual(["seal"]);
+    } finally {
+      Object.assign(run.lease, lease);
+      capture.retired = true;
+      closed.entries.delete("dpl_another");
+    }
+  }
+}, 120000);
+
+test("a branch returning after the ledger write is an unverified release, never a pending cleanup", async () => {
+  const closed = await finishedFrontend();
+  const { options, hooks, changes } = releaseFixture(closed);
+  hooks.changed = () => {
+    closed.current.capture.retired = false;
+  };
+  expect(await releasePreviewApproval(options)).toEqual(refused);
+  expect(changes).toEqual(["seal", "approval"]);
+  expect(await verifyReleasedPreview(options)).toEqual(refused);
+  expect(await releasePreviewApproval(options)).toEqual(refused);
+  closed.current.capture.retired = true;
+  expect(await verifyReleasedPreview(options)).toEqual(verified);
+  expect(changes).toEqual(["seal", "approval"]);
+}, 120000);

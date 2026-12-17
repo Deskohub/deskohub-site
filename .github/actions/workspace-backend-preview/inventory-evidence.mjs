@@ -1,6 +1,10 @@
-import { readBoundedBody } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
+import { accessTokenPattern, readBoundedBody } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 
-export { accessTokenPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
+export { accessTokenPattern };
+
+export const distinctAccessTokens = (tokens) =>
+  new Set(tokens).size === tokens.length &&
+  tokens.every((token) => typeof token === "string" && accessTokenPattern.test(token));
 
 export const isObject = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);

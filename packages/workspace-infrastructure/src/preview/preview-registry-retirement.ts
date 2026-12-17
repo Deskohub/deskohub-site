@@ -12,6 +12,7 @@
 // after which the store deletes the row at its `deleting` generation.
 // The repository provider never sends a request of its own: no read,
 // reconcile, delete or retry, and every other provider request is blocked.
+
 import { isDeepStrictEqual } from "node:util";
 import { Providers } from "@alchemy.run/gcp";
 import {
@@ -50,6 +51,7 @@ import {
 import { makePreviewRegistryRetirementState } from "./preview-grant-retirement-state";
 import { removeOnce, selectedLeaf } from "./preview-leaf-retirement";
 import { decodeNotFound, previewProviderHttp } from "./preview-provider-http";
+import { providerTimestampPattern } from "./preview-provider-time";
 import { previewRegistryStage } from "./preview-registry";
 import { artifactRegistryOrigin } from "./preview-registry-provider";
 
@@ -85,9 +87,8 @@ class PreviewRegistryRetirementRefused extends Data.TaggedError(
 const refusal = () => new PreviewRegistryRetirementRefused();
 const refused = () => Effect.fail(refusal());
 
-const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const decodeCreated = Schema.decodeUnknownOption(
-  Schema.String.check(Schema.isPattern(rfc3339))
+  Schema.String.check(Schema.isPattern(providerTimestampPattern))
 );
 
 /** The repository's identity and the attributes its creation recorded. */
@@ -116,7 +117,7 @@ const registryTarget = (prNumber: number, created: string) => {
       ),
       createTime: Schema.Literal(created),
       updateTime: Schema.optionalKey(
-        Schema.String.check(Schema.isPattern(rfc3339))
+        Schema.String.check(Schema.isPattern(providerTimestampPattern))
       ),
     }),
     { onExcessProperty: "error" }

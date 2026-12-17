@@ -8,7 +8,7 @@ import {
   deliveryPolicy, deliveryTarget, expectedDelivery, liveDeliveryStage, readDeliveryStage,
 } from "./delivery-inventory.mjs";
 import { copyDrainDispatch, drainIdentity } from "./drain-controller.mjs";
-import { accessTokenPattern, evidenceDigest, unknown } from "./inventory-evidence.mjs";
+import { distinctAccessTokens, evidenceDigest, unknown } from "./inventory-evidence.mjs";
 import { deletingRow, remainingQueues, removalHistory } from "./queue-removal-history.mjs";
 import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controller.mjs";
 import { retirementCompletion, retirementIntent, retirementProgress } from "./retirement-history.mjs";
@@ -26,11 +26,11 @@ export async function sameHistory({ context, scope, snapshot, source, queues, pr
 
 // The delivery writer must not double as an approval, queue journal,
 // receipt or sandbox reader. Keep all earlier evidence read-only.
-function separateRetirementAccess(context) {
-  const tokens = [context.retirementAccessToken, context.journalAccessToken,
-    context.receiptAccessToken, context.approvalAccessToken, context.sandboxAccessToken];
-  return new Set(tokens).size === tokens.length &&
-    tokens.every((token) => typeof token === "string" && accessTokenPattern.test(token));
+export function separateRetirementAccess(context, ...additional) {
+  return distinctAccessTokens([
+    context.retirementAccessToken, context.journalAccessToken, context.receiptAccessToken,
+    context.approvalAccessToken, context.sandboxAccessToken, ...additional,
+  ]);
 }
 
 export async function verifiedRetirementHistory(context, snapshot) {
