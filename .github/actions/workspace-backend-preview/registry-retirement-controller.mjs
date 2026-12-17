@@ -24,7 +24,7 @@ import { inspectPreviewSandbox } from "./sandbox-setup.mjs";
 const lastStep = previewDeliverySteps.at(-1).id;
 const unverified = () => unknown("registry-retirement-unverified");
 const alertOrUnknown = (sample) => sample?.state === "alert" ? sample : unverified();
-const contextFor = (input) => ({
+export const copyRegistryDispatch = (input) => ({
   ...copyDrainDispatch(input), journalAccessToken: input.journalAccessToken,
   retirementAccessToken: input.retirementAccessToken,
   authorizeRegistryRemoval: input.authorizeRegistryRemoval, verifyRegistryUnused: input.verifyRegistryUnused,
@@ -107,7 +107,7 @@ async function confirmedGone(before, permission, pending) {
 // The terminal digest commits to the complete intent, including its link
 // to the pre-delete evidence. Reconstruct the surviving checks from that
 // immutable chain without contacting the retired registry for a manifest.
-async function verifiedCloudRemoval(context, snapshot) {
+export async function verifiedCloudRemoval(context, snapshot) {
   const history = await verifiedRetirementHistory(context, snapshot);
   if (!history || history.progress.afterStep !== stepId || history.progress.next !== undefined) return;
   const { scope, progress } = history;
@@ -140,7 +140,7 @@ async function confirmRemoval(before, permission, intent) {
 
 export async function retireRegistry(input, apply) {
   try {
-    const context = contextFor(input);
+    const context = copyRegistryDispatch(input);
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
     const before = await candidate(context, snapshot);
@@ -176,7 +176,7 @@ export async function retireRegistry(input, apply) {
 
 export async function verifyPreviewCloudRemoval(input) {
   try {
-    const context = contextFor(input);
+    const context = copyRegistryDispatch(input);
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
     if (await verifiedCloudRemoval(context, snapshot)) {

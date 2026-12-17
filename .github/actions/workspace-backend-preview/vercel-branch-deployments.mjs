@@ -27,7 +27,7 @@ import {
   teamId,
 } from "./target.mjs";
 
-const pageSize = 100;
+export const pageSize = 100;
 const maxPageBytes = 2 * 1024 * 1024;
 const requestTimeoutMs = 15_000;
 
@@ -62,6 +62,44 @@ const readDeployment = (entry, ref) => {
 };
 
 /**
+ * The first listing page of the exact ref: each entry checked against the
+ * fixed project, repository, ref and preview target, with no repeated ID.
+ * Pagination is returned as listed for the caller to judge. Throws on any
+ * refused, redirected, oversized, malformed or mismatched response.
+ * @param {{ ref: string, accessToken: string, request: typeof fetch }} input
+ * @returns {Promise<{ deployments: readonly object[], pagination: object }>}
+ */
+export async function readBranchDeploymentPage({ ref, accessToken, request }) {
+  const response = await request(listUrl(ref), {
+    method: "GET",
+    headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(requestTimeoutMs),
+  });
+  if (!(response instanceof Response) || response.status !== 200 || response.redirected === true) {
+    await response?.body?.cancel().catch(() => {});
+    fail("vercel-list-unavailable");
+  }
+  const body = parseJson(await readBounded(response, maxPageBytes, "vercel-response-too-large"), "vercel-list-malformed");
+  if (
+    !isObject(body) ||
+    Object.hasOwn(body, "error") ||
+    !Array.isArray(body.deployments) ||
+    body.deployments.length > pageSize ||
+    !isObject(body.pagination)
+  ) {
+    fail("vercel-list-malformed");
+  }
+  const ids = new Set();
+  for (const entry of body.deployments) {
+    const id = readDeployment(entry, ref);
+    if (ids.has(id)) fail("vercel-deployment-repeated");
+    ids.add(id);
+  }
+  return { deployments: body.deployments, pagination: body.pagination };
+}
+
+/**
  * @param {{ desired: unknown, accessToken: string, request: typeof fetch }} input
  * @returns {Promise<"absent" | "present" | "unknown">}
  */
@@ -80,35 +118,10 @@ export async function observeBranchDeployments({ desired, accessToken, request }
     return "unknown";
   }
   try {
-    const response = await request(listUrl(ref), {
-      method: "GET",
-      headers: { Accept: "application/json", Authorization: `Bearer ${accessToken}` },
-      redirect: "error",
-      signal: AbortSignal.timeout(requestTimeoutMs),
-    });
-    if (!(response instanceof Response) || response.status !== 200 || response.redirected === true) {
-      await response?.body?.cancel().catch(() => {});
-      return "unknown";
-    }
-    const body = parseJson(await readBounded(response, maxPageBytes, "vercel-response-too-large"), "vercel-list-malformed");
-    if (
-      !isObject(body) ||
-      Object.hasOwn(body, "error") ||
-      !Array.isArray(body.deployments) ||
-      body.deployments.length > pageSize ||
-      !isObject(body.pagination)
-    ) {
-      return "unknown";
-    }
-    const ids = new Set();
-    for (const entry of body.deployments) {
-      const id = readDeployment(entry, ref);
-      if (ids.has(id)) return "unknown";
-      ids.add(id);
-    }
-    if (ids.size > 0) return "present";
+    const { deployments, pagination } = await readBranchDeploymentPage({ ref, accessToken, request });
+    if (deployments.length > 0) return "present";
     // An empty page proves absence only as the confirmed end of the listing.
-    const { count, next, prev } = body.pagination;
+    const { count, next, prev } = pagination;
     return next === null && prev === null && count === 0 ? "absent" : "unknown";
   } catch {
     return "unknown";

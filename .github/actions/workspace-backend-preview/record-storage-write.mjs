@@ -9,6 +9,14 @@ import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
 import { fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes } from "./drain-record.mjs";
+import {
+  decodeDeploymentPlan,
+  decodeDeploymentRemoval,
+  maxDeploymentPlanBytes,
+  maxDeploymentRemovalBytes,
+  parseDeploymentPlanKey,
+  parseDeploymentRemovalKey,
+} from "./deployment-retirement-record.mjs";
 import { validRecordSource } from "./immutable-record.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
@@ -259,6 +267,16 @@ const retirementTarget = Object.freeze({
   limit: maxRetirementBytes,
   decode: decodeRetirement,
 });
+const deploymentPlanTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
+  limit: maxDeploymentPlanBytes,
+  decode: decodeDeploymentPlan,
+});
+const deploymentRemovalTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseDeploymentRemovalKey(key)),
+  limit: maxDeploymentRemovalBytes,
+  decode: decodeDeploymentRemoval,
+});
 
 // Copy before the first await and reject even a direct, noncanonical write.
 const snapshotImmutableBytes = (bytes, target, scope) => {
@@ -329,3 +347,33 @@ export const createRetirementRecord = (input) =>
  */
 export const readRetirementHistory = (input) =>
   readImmutableHistory(retirementTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical deployment retirement plan as the first and only
+ * generation of its unused key, with the same guards and reasons as
+ * `createDrainRecord`. Never retries and never throws.
+ */
+export const createDeploymentPlanRecord = (input) =>
+  createImmutable(deploymentPlanTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a deployment plan key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDeploymentPlanHistory = (input) =>
+  readImmutableHistory(deploymentPlanTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical deployment removal intent as the first and only
+ * generation of its unused key, with the same guards and reasons as
+ * `createDrainRecord`. Never retries and never throws.
+ */
+export const createDeploymentRemovalRecord = (input) =>
+  createImmutable(deploymentRemovalTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a deployment removal key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDeploymentRemovalHistory = (input) =>
+  readImmutableHistory(deploymentRemovalTarget, isObject(input) ? input : {});

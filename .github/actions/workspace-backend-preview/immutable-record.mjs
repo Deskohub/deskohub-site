@@ -1,5 +1,6 @@
 // Shared shape and storage checks of the write-once records in the per-PR
-// state bucket: drain receipts, queue removal intents and retirement records.
+// state bucket: drain receipts, queue removal intents, retirement records and
+// deployment retirement plans and intents.
 // Each kind keeps its own fields, key, binding and fixed storage writer; this
 // module holds only what they share and never writes by itself.
 import { Buffer } from "node:buffer";
@@ -14,17 +15,46 @@ export const isIsoInstant = (value) =>
 
 /**
  * A copy of `value`, only when it is a plain object of exactly `fields` in
- * that order, each an enumerable string data property read once.
+ * that order, each an enumerable data property read once. Callers check the
+ * copied values.
  */
-export const canonicalFields = (value, fields) => {
+export const orderedDataFields = (value, fields) => {
   if (!isObject(value) || Object.getPrototypeOf(value) !== Object.prototype) return undefined;
   const keys = Reflect.ownKeys(value);
   if (keys.length !== fields.length || fields.some((field, index) => keys[index] !== field)) return undefined;
   const copy = {};
   for (const field of fields) {
     const descriptor = Object.getOwnPropertyDescriptor(value, field);
-    if (!descriptor?.enumerable || !("value" in descriptor) || typeof descriptor.value !== "string") return undefined;
+    if (!descriptor?.enumerable || !("value" in descriptor)) return undefined;
     copy[field] = descriptor.value;
+  }
+  return copy;
+};
+
+/**
+ * A copy of `value`, only when it is a plain object of exactly `fields` in
+ * that order, each an enumerable string data property read once.
+ */
+export const canonicalFields = (value, fields) => {
+  const copy = orderedDataFields(value, fields);
+  return copy && fields.every((field) => typeof copy[field] === "string") ? copy : undefined;
+};
+
+/**
+ * A copy of `value`, only when it is a plain dense array of at most `limit`
+ * enumerable data elements, each read once. Callers check the copied elements.
+ */
+export const denseDataArray = (value, limit) => {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return undefined;
+  const keys = Reflect.ownKeys(value);
+  const length = Object.getOwnPropertyDescriptor(value, "length")?.value;
+  if (!Number.isSafeInteger(length) || length > limit || keys.length !== length + 1) return undefined;
+  const copy = [];
+  for (let index = 0; index < length; index++) {
+    if (keys[index] !== String(index)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(value, keys[index]);
+    if (!descriptor?.enumerable || !("value" in descriptor)) return undefined;
+    copy.push(descriptor.value);
   }
   return copy;
 };
