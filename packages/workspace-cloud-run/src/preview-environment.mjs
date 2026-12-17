@@ -215,7 +215,8 @@ const accountSuffixes = {
 const repositoryIdPattern = /^[1-9][0-9]{0,19}$/;
 const prNumberPattern = /^[1-9][0-9]{0,8}$/;
 const shaPattern = /^[0-9a-f]{40}$/;
-export const environmentIdPattern = /^wp-[0-9a-f]{6}-[1-9][0-9]{0,8}$/;
+const environmentIdSource = "wp-[0-9a-f]{6}-[1-9][0-9]{0,8}";
+export const environmentIdPattern = new RegExp(`^${environmentIdSource}$`);
 const secretPurposePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 // A Cloud Run service's tagged host, `<tag>---<service>-<project number>`, is
 // one DNS label of at most 63 characters, and tags are 18 characters long.
@@ -502,6 +503,35 @@ export const previewDeliveryStep = (id) =>
  */
 export const previewFrontendPrincipal = (deploymentId) =>
   `principal://iam.googleapis.com/${previewFrontendPool}/subject/${requireMatch(previewDeploymentIdPattern, deploymentId, "deployment ID")}`;
+
+// Any name an environment owns: its ID, then `-<suffix>` starting with a letter.
+const environmentResourceSource = `${environmentIdSource}-[a-z][a-z0-9-]*`;
+const environmentServicePattern = new RegExp(`^${environmentResourceSource}$`);
+const environmentServiceHostPattern = new RegExp(
+  `^${environmentResourceSource}-${projectNumber}\\.[a-z0-9-]+\\.run\\.app$`
+);
+const environmentAccountPattern = new RegExp(
+  `^${environmentResourceSource}@${project}\\.iam\\.gserviceaccount\\.com$`
+);
+
+/**
+ * Whether a value names a per-PR environment's resource: a Cloud Run service
+ * name in the reserved namespace, a URL of such a sandbox service or any of
+ * its tags, or such a sandbox service account. Pilot, nightly, production
+ * names and unrelated URLs that merely start with `wp-` never match. Use it to
+ * refuse work, never to approve a destination.
+ * @param {unknown} value
+ */
+export const namesPreviewEnvironmentResource = (value) => {
+  if (typeof value !== "string") return false;
+  const name = value.toLowerCase();
+  if (environmentServicePattern.test(name) || environmentAccountPattern.test(name)) {
+    return true;
+  }
+  // An absolute DNS name can also carry its root label.
+  const hostname = URL.parse(value)?.hostname.replace(/\.$/, "") ?? "";
+  return environmentServiceHostPattern.test(hostname.split("---").at(-1) ?? "");
+};
 
 /**
  * The environment ID of one PR in one repository: `wp-<repository>-<pr>`,

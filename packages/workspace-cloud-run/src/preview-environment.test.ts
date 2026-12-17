@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   desiredPreviewEnvironment,
   environmentIdPattern,
+  namesPreviewEnvironmentResource,
   previewEnvironmentId,
   previewEnvironmentResources,
   previewEnvironmentSecretId,
@@ -20,6 +21,7 @@ import {
   previewAutomationQueues,
   previewBackendBranchTag,
   previewCacheInvalidationQueue,
+  previewServiceOrigin,
   previewTopicQueues,
   taggedCloudRunOrigin,
 } from "./preview-generation";
@@ -287,5 +289,60 @@ describe("preview frontend Workload Identity", () => {
     expect(() => previewFrontendPrincipal(deploymentId)).toThrow(
       "Invalid deployment ID."
     );
+  });
+});
+
+describe("per-PR resource names", () => {
+  const resources = previewEnvironmentResources({ repositoryId, prNumber: 12 });
+  const tasksOrigin = resources.service_origins["tasks-worker"];
+
+  test("recognizes a PR's services, origins, tagged origins and accounts", () => {
+    for (const name of [
+      ...Object.values(resources.services),
+      ...Object.values(resources.service_origins),
+      ...Object.values(resources.service_accounts),
+      taggedCloudRunOrigin(tasksOrigin, "c-0123456789abcdef"),
+      `${tasksOrigin}/api/queues/workspace/paid-fulfillment`,
+      tasksOrigin.toUpperCase(),
+      `${tasksOrigin}.`,
+      `${taggedCloudRunOrigin(tasksOrigin, "c-0123456789abcdef")}./api/queues`,
+      resources.service_accounts["tasks-invoker"].toUpperCase(),
+      `http://${new URL(tasksOrigin).host}`,
+      tasksOrigin.replace("europe-west1", "europe-west3"),
+    ]) {
+      expect(namesPreviewEnvironmentResource(name)).toBe(true);
+    }
+  });
+
+  test("ignores pilot, nightly, production and unrelated names", () => {
+    const pilotOrigin = previewServiceOrigin("tasks-worker");
+    for (const name of [
+      ...manualPreviewRefusedServices,
+      ...Object.values(nightlyWorkerServices),
+      pilotOrigin,
+      taggedCloudRunOrigin(pilotOrigin, "g-0123456789abcdef"),
+      "workspace-api",
+      "https://workspace-tasks-123456789012.europe-west1.run.app",
+      resources.environment_id,
+      "wp-a272a6-12",
+      "wp-a272a6-0-api",
+      "wp-a272a-12-api",
+      "wp-a272a6-12-1api",
+      `https://${resources.services["tasks-worker"]}.example.test`,
+      `https://${resources.services["tasks-worker"]}-123456789012.europe-west1.run.app`,
+      `https://${resources.services["tasks-worker"]}-${"759037106024"}.europe-west1.run.app.example.test`,
+      resources.service_accounts.api.replace(
+        "deskohub-workspace-sandbox",
+        "deskohub-workspace-production"
+      ),
+      "",
+      "not a url",
+      undefined,
+      null,
+      12,
+      new String(resources.services.api),
+    ]) {
+      expect(namesPreviewEnvironmentResource(name)).toBe(false);
+    }
   });
 });

@@ -71,6 +71,8 @@ Keep dispatch inputs in `env`, never in `run`, and keep the resolver free of pro
 
 Each PR owns a disjoint set of sandbox resources named `wp-<repo>-<pr>-<suffix>`. `<repo>` is six hex characters of the repository ID's hash. No pilot, nightly, production or other sandbox resource starts with `wp-`. They all start with `workspace-`, including the occupied `workspace-api-preview` and the pilot's `workspace-api-pilot`. The following names are per PR:
 
+The standard Cloud Tasks publisher refuses every topic on a per-PR Cloud Run service, even with production, nightly or pilot settings. It also refuses a per-PR sandbox audience, worker URL or invoker account on another runtime. Check the explicit automation origin again when selecting the nightly queue. These rules restrict destinations before requesting a token. They never authorize a task. Exercise per-PR delivery only through the dedicated publisher and a verified runtime binding.
+
 - Cloud Run services: `-api`, `-tasks` and `-scheduler`, sized so a revision-tagged host fits one DNS label at a nine-digit PR number.
 - Runtime and invoker service accounts: `-api`, `-worker`, `-front-inv`, `-tasks-inv` and `-sched-inv`.
 - One queue per Cloud Tasks topic.
