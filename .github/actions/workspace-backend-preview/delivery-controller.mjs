@@ -28,9 +28,12 @@ export async function sameHistory({ context, scope, snapshot, source, queues, pr
 // The delivery writer must not double as an approval, queue journal,
 // receipt or sandbox reader. Keep all earlier evidence read-only.
 export function separateRetirementAccess(context, ...additional) {
+  const { changeAccessToken, progressAccessToken } = context;
+  const history = changeAccessToken === undefined && progressAccessToken === undefined
+    ? [] : [changeAccessToken, progressAccessToken];
   return distinctAccessTokens([
     context.retirementAccessToken, context.journalAccessToken, context.receiptAccessToken,
-    context.approvalAccessToken, context.sandboxAccessToken, ...additional,
+    context.approvalAccessToken, context.sandboxAccessToken, ...history, ...additional,
   ]);
 }
 

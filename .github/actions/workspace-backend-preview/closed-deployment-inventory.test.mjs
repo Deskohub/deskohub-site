@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readClosedDeploymentInventory } from "./closed-deployment-inventory.mjs";
+import { readClosedDeploymentInventory, readUpdatedDeploymentInventory } from "./closed-deployment-inventory.mjs";
 import { projectId, repositoryId, teamId } from "./target.mjs";
 
 const accessToken = "stub-vercel-token";
@@ -455,4 +455,60 @@ test("untrusted input is refused without any request", async () => {
   }),undefined);
   assert.equal(accessed,false);
   assert.equal(api.calls.length, 0);
+});
+
+const priorHead = (id = "dpl_before", commit = "b") => ({
+  head_sha: sha(commit), deployment_id: id, image_digest: "sha256:" + "1".repeat(64),
+  database_branch_id: approval.neon_branch_id, writer_endpoint: "d".repeat(64),
+});
+const updated = (api, history) =>
+  readUpdatedDeploymentInventory({ desired, approval, accessToken, request: api.request }, history);
+
+test("an expired historical deployment needs its own direct absence under project protection", async () => {
+  const prior = priorHead();
+  const older = priorHead("dpl_oldest", "c");
+  const api = world([approvedRecord, deployment(prior.deployment_id, { head: prior.head_sha })]);
+  const result = await updated(api, [older, prior]);
+  assert.deepEqual(result, await read(world([approvedRecord, deployment(prior.deployment_id, { head: prior.head_sha })])));
+  assert.ok(result?.deployments.length === 2);
+  assert.deepEqual(api.calls.map(({ url }) => url.pathname), [
+    `/v9/projects/${projectId}`, "/v7/deployments", "/v13/deployments/dpl_approved",
+    "/v13/deployments/dpl_before", "/v13/deployments/dpl_oldest", "/v7/deployments", `/v9/projects/${projectId}`,
+  ]);
+  assert.equal(await updated(world([
+    approvedRecord, deployment(older.deployment_id, { head: older.head_sha }),
+  ], {listing:[approvedId]}), [older]), undefined);
+  const empty = await updated(world([]), [older, prior]);
+  assert.deepEqual(empty, {approved:"absent", deployments:[]});
+  for (const status of [403, 404, 500]) {
+    const override = (url) => url.pathname.endsWith("/" + older.deployment_id)
+      ? () => new Response(null, {status}) : undefined;
+    assert.equal(await updated(world([approvedRecord], {override}), [older]), undefined);
+  }
+});
+
+test("a previous frontend must still be the same approved ready deployment of this PR", async () => {
+  const prior = priorHead();
+  for (const override of [
+    { head: sha("e") }, { state: "ERROR" }, { state: "CANCELED" }, { noPr: true }, { prId: 46 },
+  ]) {
+    const other = deployment(prior.deployment_id, { head: prior.head_sha, ...override });
+    assert.equal(await updated(world([approvedRecord, other]), [prior]), undefined);
+  }
+  const api = world([approvedRecord]);
+  for (const history of [null, undefined, [], {}, [prior, prior], [priorHead(approvedId)],
+    [priorHead("dpl_other", "a")], [{ ...prior, database_branch_id: "br-another" }],
+    [{ ...prior, deployment_id: "dpl_other/another" }]]) {
+    assert.equal(await updated(api, history), undefined);
+  }
+  assert.equal(api.calls.length, 0);
+});
+
+test("the historical IDs and heads are copied before the first metadata request", async () => {
+  const prior = priorHead();
+  const api = world([approvedRecord, deployment(prior.deployment_id, { head: sha("e") })]);
+  const check = updated(api, [prior]);
+  prior.head_sha = sha("e");
+  prior.deployment_id = "dpl_different";
+  assert.equal(await check, undefined);
 });

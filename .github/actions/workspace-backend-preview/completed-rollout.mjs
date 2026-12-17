@@ -5,7 +5,7 @@ import {
   desiredPreviewEnvironment, previewServiceInvokerLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { verifyChangedImages } from "./changed-images.mjs";
-import { accessTokenPattern, evidenceDigest } from "./inventory-evidence.mjs";
+import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
 import { approvalsOf } from "./preview-change-record.mjs";
 import { readRolloutHistory } from "./rollout-ledger.mjs";
 import { readProgress } from "./rollout-progress.mjs";
@@ -30,10 +30,8 @@ export const changedStageDigest = (change, rollout, stage, pins, through = null)
 export function changeReaders(input, desired) {
   const { request, approvalAccessToken, sandboxAccessToken, changeAccessToken, progressAccessToken } = input;
   const tokens = [approvalAccessToken, sandboxAccessToken, changeAccessToken, progressAccessToken,
-    ...[input.receiptAccessToken,input.journalAccessToken,input.retirementAccessToken,
-      input.deploymentJournalAccessToken,input.releaseAccessToken,input.approvalWriterToken].filter(value=>value!==undefined)];
-  if (!tokens.every(token => typeof token === "string" && accessTokenPattern.test(token)) ||
-      new Set(tokens).size !== tokens.length || typeof request !== "function") return;
+    ...[input.receiptAccessToken, input.journalAccessToken, input.retirementAccessToken].filter(value => value !== undefined)];
+  if (!distinctAccessTokens(tokens) || typeof request !== "function") return;
   return {
     changes: { desired, request, accessToken: changeAccessToken },
     progress: { desired, request, accessToken: progressAccessToken },

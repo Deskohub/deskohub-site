@@ -14,6 +14,7 @@ import { deploymentStates } from "./deployment-retirement-record.mjs";
 import { accessTokenPattern, copyDataFields, fail, isObject } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
+import { copyRolloutHistory } from "./rollout-history.mjs";
 import { boundedMetadata } from "./provider-discovery.mjs";
 import {
   canonicalRef,
@@ -198,7 +199,12 @@ const byAgeThenId = (a, b) =>
  *   approved: "present" | "absent",
  * } | undefined>}
  */
-export async function readClosedDeploymentInventory(options) {
+export const readClosedDeploymentInventory = (options) => inventory(options, null);
+
+export const readUpdatedDeploymentInventory = (options, history) =>
+  inventory(options, history ?? undefined);
+
+async function inventory(options, history) {
   try {
     const copy = copyDataFields(options, ["desired", "approval", "accessToken", "request"]);
     if (!copy) return undefined;
@@ -221,7 +227,11 @@ export async function readClosedDeploymentInventory(options) {
       approvedSha: row.head_sha,
     };
 
-    const ids = new Set([scope.approvedId]);
+    const prior = history === null ? [] : copyRolloutHistory(history, scope.approvedSha);
+    if (!prior || prior.some(head => head.database_branch_id !== row.neon_branch_id)) return;
+    const published = new Map(prior.map(head => [head.deployment_id, head.head_sha]));
+    if (published.has(scope.approvedId)) return;
+    const ids = new Set([scope.approvedId, ...published.keys()]);
     const scoped = scopedRequest(request, ref, accessToken, ids);
     const metadata = boundedMetadata(scoped);
     const projectProtected = async () =>
@@ -233,14 +243,17 @@ export async function readClosedDeploymentInventory(options) {
 
     const deployments = [];
     let approved;
-    // Sequential, in a fixed order: the approved ID first, then listed IDs.
-    for (const id of [scope.approvedId, ...[...listing.keys()].filter((id) => id !== scope.approvedId).sort()]) {
+    // A prior approved deployment may already have expired. Confirm its
+    // absence directly, even when it never appeared in the sealed plan.
+    for (const id of [scope.approvedId, ...[...ids].filter((id) => id !== scope.approvedId).sort()]) {
       const record = await readDeploymentRecord(id, accessToken, scoped);
       const listed = listing.get(id);
-      if (record?.state === "absent" && id === scope.approvedId && !listed) {
-        approved = "absent";
+      if (record?.state === "absent" && !listed) {
+        if (id === scope.approvedId) approved = "absent";
       } else if (record?.state === "present" && listed) {
-        deployments.push(ownedDeployment(id, record.body, listed, scope));
+        const deployment = ownedDeployment(id, record.body, listed, scope);
+        if (published.has(id) && (deployment.head !== published.get(id) || deployment.state !== "READY")) return;
+        deployments.push(deployment);
         if (id === scope.approvedId) approved = "present";
       } else {
         return undefined;

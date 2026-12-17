@@ -7,7 +7,13 @@ export const approvalStorage = ({ bucket, key, hooks = {} }) => {
   const state = { versions: [] };
   let nextGeneration = 1700000000000001n;
   const live = () => state.versions.find((version) => version.state === "live");
-  state.put = (bytes, generation = String(nextGeneration++)) => {
+  // A test can seed this ledger with the generation produced by an
+  // earlier dispatch. An ordinary write must still allocate a new one.
+  const allocate = () => {
+    while (state.versions.some((version) => version.generation === String(nextGeneration))) nextGeneration++;
+    return String(nextGeneration++);
+  };
+  state.put = (bytes, generation = allocate()) => {
     for (const version of state.versions) if (version.state === "live") version.state = "noncurrent";
     const version = { generation, bytes, state: "live" };
     state.versions.push(version);

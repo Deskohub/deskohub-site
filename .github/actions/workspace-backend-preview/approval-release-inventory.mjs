@@ -9,6 +9,7 @@ import { readBuildRecord } from "./build-record.mjs";
 import { observePreviewClosure, observeReleasedClosure } from "./closure-inventory.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
+import { publishedScope } from "./completed-rollout.mjs";
 import { readRetirementHistory } from "./delivery-controller.mjs";
 import { inspectDeploymentProgress } from "./deployment-retirement-controller.mjs";
 import { evidenceDigest } from "./inventory-evidence.mjs";
@@ -83,7 +84,8 @@ function decision(scope,snapshot,progress,queues,frontend,archive) {
     revision:archive?.controller_sha ?? claim.workflow_sha, workflow:claim.workflow_id,
   };
   const cleanup = evidenceDigest({owner, approval:scope.approval, build, closure, queues,
-    retirement:progress.completed, plan, intents});
+    retirement:progress.completed, plan, intents,
+    ...(scope.publication ? {publication:scope.publication.digest} : {})});
   return Object.freeze({...scope.stopTarget, ...closure, workflow_id:claim.workflow_id,
     approval_generation:generation, build_generation:build.generation, cloud_generation:progress.previous.generation,
     plan_generation:plan.generation, cleanup_digest:cleanup});
@@ -92,11 +94,11 @@ function decision(scope,snapshot,progress,queues,frontend,archive) {
 export async function inspectApprovalRelease(context,released) {
   const target = await identify(context,released);
   if (!target) return;
-  const {scan,scope} = target;
+  const {scan} = target;
   const observed = await scan();
   if (observed.state === "alert") return observed;
   if (observed.state !== "observed") {
-    if (observed.state === "wait" && observed.reason === "integration-cleanup" && await scope.stillCurrent()) {
+    if (observed.state === "wait" && observed.reason === "integration-cleanup" && await target.scope.stillCurrent()) {
       return observed;
     }
     return;
@@ -105,6 +107,8 @@ export async function inspectApprovalRelease(context,released) {
   const sample = () => readSnapshot(context,target);
   const snapshot = await sample();
   if (!snapshot) return;
+  const scope = await publishedScope(context,target.scope,snapshot.build);
+  if (!scope || !await scope.stillCurrent()) return;
   const cloud = await readRetirementHistory(context,scope,snapshot);
   if (!cloud || !await verifyRemovedAssets(cloud,sample)) return;
   const frontend = await inspectDeploymentProgress(cloud);
