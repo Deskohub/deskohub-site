@@ -23,7 +23,7 @@ export function matchesResult(progress, digest) {
   return !!entry && !!digest && entry.after_digest === observedResult(entry, digest);
 }
 
-function progressEntry({ change, claim, build, image }, previous, step, after, stored) {
+function progressEntry({ change, claim, build, image, identity }, previous, step, after, stored) {
   const entry = {
     schema: rolloutProgressSchema,
     repository_id: change.entry.repository_id,
@@ -44,7 +44,11 @@ function progressEntry({ change, claim, build, image }, previous, step, after, s
     controller_sha: stored?.controller_sha ?? claim.workflow_sha,
     observed_at: stored?.observed_at ?? new Date().toISOString(),
   };
-  if (!stored) entry.after_digest = observedResult(entry, after);
+  if (step === "publishing") {
+    entry.identity_digest = stored?.identity_digest ?? identity;
+    entry.stage_digest = stored?.stage_digest ?? after;
+    entry.after_digest = observedResult(entry, entry.stage_digest);
+  } else if (!stored) entry.after_digest = observedResult(entry, after);
   return entry;
 }
 

@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   previewAdmissionGrants,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { publishedIdentity } from "./completed-rollout.mjs";
 import { rolloutSource } from "./changed-build.mjs";
 import { unknown } from "./inventory-evidence.mjs";
 import { verifyLivePublishingQueues } from "./queue-inventory.mjs";
@@ -93,6 +94,7 @@ async function confirm(run, before, result, allowed, generation) {
   }
   const authority = {
     change, claim: review.claim, build: snapshot.build, image: next.bindings.rollout.image_digest,
+    identity: publishedIdentity(next, sample.stage, sample.services.pins),
   };
   const recorded = await finishProgress(source.progress, progress, authority, sample.digest, async () =>
     (await observe())?.digest === sample.digest && await scope.stillCurrent() &&

@@ -30,5 +30,6 @@ export const progressFor = (desired = incomingFor(), step = "image", overrides =
   run_attempt: "1",
   controller_sha: sha("c"),
   observed_at: "2026-12-16T10:11:12.345Z",
+  ...(step === "publishing" ? {identity_digest:digest("a"),stage_digest:digest("b")} : {}),
   ...overrides,
 });

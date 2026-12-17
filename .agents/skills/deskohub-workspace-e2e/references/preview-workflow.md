@@ -253,6 +253,14 @@ Use the updated retirement adapters only with a fully published service change. 
 
 These are restricted provider and Alchemy operations for synthetic tests. They do not prove that the branch has closed, that the progress records belong to this dispatch, or that it is safe to remove a provider resource. The protected controller must establish those facts separately. No rollout, workflow or command invokes these operations.
 
+#### Stop and confirm the drain of an updated deployment offline
+
+The last publishing record binds both the complete restored stage and the service identities that must survive withdrawal. A later protected dispatch supplies separate read access to change and progress records. Rebuild the approved history from the current ledger. Every handoff must have a complete, consecutive rollout through publishing, with the original build and image leading to the next handoff. Require the exact active build generation and image on the newest head. Never accept a history, a generation count or an updated-mode flag from a request.
+
+Verify every retained image, revision and active service, then withdraw the current frontend and API grants in order. Compare the first withdrawal with the original published stage, including policy etags and row generations. Keep checking the unchanged service pins, database and accounts through every withdrawal. Preserve workers and direct enqueue grants until all tasks have drained under the publisher stop. Retire the direct grants one queue at a time.
+
+Link the verified publication and service pins to the ordinary open-PR drain receipt and independent confirmation. An inspection after closure still needs the exact pair, created strictly before closure, and the same complete rollout history. A changed deployment, missing progress, newer task, stale row or unreadable prior revision blocks further work. A verified drain does not authorize removal by itself. These entry points remain offline.
+
 #### Check pending work before closure
 
 Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. Close API admission before withdrawing queue permissions. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.

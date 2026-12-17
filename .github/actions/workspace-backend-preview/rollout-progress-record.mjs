@@ -45,6 +45,8 @@ const progressFields = Object.freeze([
   "controller_sha",
   "observed_at",
 ]);
+// Only the fully published record needs to outlive its exact IAM graph.
+const publishedFields = Object.freeze([...progressFields, "identity_digest", "stage_digest"]);
 export const maxRolloutProgressBytes = 4 * 1024;
 const progressPrefix = "preview-rollouts/v1/";
 const imageDigestPattern = /^sha256:[0-9a-f]{64}$/;
@@ -87,7 +89,8 @@ export const parseRolloutProgressKey = (key) => {
  *   headSha: string, step: string }} scope
  */
 export const canonicalRolloutProgress = (entry, scope) => {
-  const copy = canonicalFields(entry, progressFields);
+  const final = scope?.step === "publishing";
+  const copy = canonicalFields(entry, final ? publishedFields : progressFields);
   if (!copy || typeof scope?.headSha !== "string" || !isRolloutProgressStep(scope.step)) return undefined;
   const valid =
     copy.schema === rolloutProgressSchema &&
@@ -101,6 +104,7 @@ export const canonicalRolloutProgress = (entry, scope) => {
     (copy.change_generation === copy.previous_generation) === (copy.step === "image") &&
     decimalPattern.test(copy.build_generation) &&
     hexDigestPattern.test(copy.change_digest) &&
+    (!final || (hexDigestPattern.test(copy.identity_digest) && hexDigestPattern.test(copy.stage_digest))) &&
     hexDigestPattern.test(copy.before_digest) &&
     hexDigestPattern.test(copy.after_digest) &&
     copy.before_digest !== copy.after_digest &&

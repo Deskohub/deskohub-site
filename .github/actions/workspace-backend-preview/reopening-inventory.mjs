@@ -5,62 +5,11 @@ import {
   previewAccountLogicalIds, previewAdmissionGrants, previewFrontendGrantLogicalId, previewPublishingDependents,
   previewPublishingLogicalIds, previewQueueEnqueuers, previewQueueTopics,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { changedStageDigest } from "./changed-build.mjs";
-import {
-  readChangedServices, readReopenedServices, verifyLiveChangedServices, verifyLiveReopenedServices,
-} from "./changed-services.mjs";
-import {
-  matchesNewDependents, matchesSettledStage, readDrainingFoundation, readServingFoundation,
-} from "./foundation-inventory.mjs";
-import { readPreviewFrontendAccess } from "./frontend-access.mjs";
-import { verifyUpdatedDependencies } from "./initial-service-inventory.mjs";
-import { assembleStage } from "./queue-retirement-inventory.mjs";
+import { changedStageDigest, publishedIdentity } from "./completed-rollout.mjs";
+import { matchesNewDependents } from "./foundation-inventory.mjs";
+import { liveUpdatedStage, readUpdatedStage } from "./updated-stage.mjs";
 import { matchesResult } from "./rollout-progress.mjs";
 import { liveRollout, readServiceMove, rolloutEvidence } from "./service-rollout.mjs";
-
-// A closed API and an admitted API have deliberately different readers.
-// No caller can admit a partially updated service.
-const apiClosed = { read: readChangedServices, verify: verifyLiveChangedServices };
-const admitted = { read: readReopenedServices, verify: verifyLiveReopenedServices };
-const admissions = new Map([
-  ["api-closed", apiClosed], ["frontend-withdrawn", admitted], ["open", admitted],
-]);
-
-export async function liveUpdatedStage(reader, target, sample, progress = sample.stage.progress) {
-  const { stage, expected, services } = sample;
-  const phase = admissions.get(stage.admission);
-  return !!phase && await verifyUpdatedDependencies(reader, target, { ...stage, progress }) &&
-    await phase.verify(reader, expected, services);
-}
-
-export async function readUpdatedStage(reader, target, snapshot, history, admission, serving = false) {
-  const phase = admissions.get(admission);
-  if (!phase) return;
-  const { rollout, writerEndpoint } = target.expected;
-  const expected = { through: "api", history, rollout, writerEndpoint };
-  const deploymentId = admission === "open" ? rollout.deployment_id : undefined;
-  const publishing = snapshot.plan.remove.map(({ topic }) => topic);
-  if (serving && !isDeepStrictEqual(publishing, previewQueueTopics)) return;
-  const foundation = serving
-    ? await readServingFoundation(reader, target.created, deploymentId)
-    : await readDrainingFoundation(reader, target.created, deploymentId, publishing);
-  if (!foundation) return;
-  const services = await phase.read(reader, expected, foundation.accounts);
-  if (!services) return;
-  const { identities, grants, generations } = services;
-  const frontend = foundation.accountPolicies["frontend-invoker"];
-  const rows = { identities, grants: { ...grants, [previewFrontendGrantLogicalId]: frontend }, generations: { ...generations } };
-  if (deploymentId) {
-    const access = await readPreviewFrontendAccess({ ...reader, deploymentId });
-    if (!access || access.etag !== frontend) return;
-    rows.generations[previewFrontendGrantLogicalId] = access.generation;
-  }
-  const stage = assembleStage(snapshot, foundation, rows, { admission, serving, publishing, remaining: previewQueueTopics });
-  if (!stage) return;
-  const sample = { stage, expected, services };
-  const exact = () => matchesSettledStage(reader, stage.generations, Object.keys(stage.generations));
-  if (await exact() && await liveUpdatedStage(reader, target, sample) && await exact()) return sample;
-}
 
 export const liveRestoration = async (before, progress) => {
   const { evidence } = before;
@@ -86,7 +35,10 @@ export async function settledRestoration(source) {
   if (!evidence) return;
   const { progress } = evidence;
   const sample = await observedStage(evidence, progress.completed.at(-1).entry.step);
-  if (sample && matchesResult(progress, sample.digest)) return sample;
+  if (!sample || !matchesResult(progress, sample.digest)) return;
+  const entry = progress.completed.at(-1).entry;
+  if (entry.step === "publishing" && publishedIdentity(evidence.next, sample.stage, sample.services.pins) !== entry.identity_digest) return;
+  return sample;
 }
 
 function restoreGrant(stage, step, result) {

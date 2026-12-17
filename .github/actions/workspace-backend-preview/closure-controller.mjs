@@ -17,7 +17,8 @@ export function copyClosureDispatch(options) {
     const { env, credentials, request, connectCoordinator, workflowId, neonProjectId,
       approvalAccessToken, sandboxAccessToken, authorizeShutdown, verifyPublishersStopped } = options;
     return { ...structuredClone({ env, credentials }), request, connectCoordinator,
-      workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken, authorizeShutdown, verifyPublishersStopped };
+      workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken, authorizeShutdown, verifyPublishersStopped,
+      changeAccessToken:options.changeAccessToken,progressAccessToken:options.progressAccessToken };
   } catch {
     return undefined;
   }

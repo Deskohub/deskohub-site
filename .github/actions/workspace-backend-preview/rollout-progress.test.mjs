@@ -26,7 +26,7 @@ async function fixture(count = steps.length) {
   const key = (index) => rolloutProgressKey(desired.environment_id, desired.version.head_sha, steps[index]);
   const stored = (index) => store.at(key(index));
   const result = (index) => ({
-    change, image, claim: { run_id: String(800+index), workflow_sha: sha("f") },
+    change, image, identity:digest("b"), claim: { run_id: String(800+index), workflow_sha: sha("f") },
     build: { generation:"730", claim:null },
   });
   const state = (index) => digest(String(index+1));
@@ -94,5 +94,17 @@ test("a gap, an unverified tail, a reused build generation or a future observati
     if(kind==="future")alter(2,{observed_at:"2126-12-16T13:02:01.111Z"});
     if(kind==="change")change.entry.previous_deployment_id="dpl_other";
     assert.equal(!!await read(),false,kind);
+  }
+});
+
+test("the published evidence carries the full original stage and the stable identities for later shutdown",async()=>{
+  for(const field of ["identity_digest","stage_digest","run_id","after_digest"]){
+    const {progress,read,alter,state}=await fixture();
+    const last=steps.length-1;
+    const entry=progress.completed[last].entry;
+    assert.equal(entry.stage_digest,state(last));
+    assert.equal(entry.identity_digest,digest("b"));
+    alter(last,{[field]:field==="run_id"?"89888":digest("e")});
+    assert.equal(await read(),undefined);
   }
 });

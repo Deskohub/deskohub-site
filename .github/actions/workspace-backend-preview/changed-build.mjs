@@ -1,6 +1,7 @@
 // The published-image path for a PR whose previous deployment has been
 // deliberately drained. Do not mask a build claim for ordinary plans or
 // turn an in-flight build into an idle receipt for any other operation.
+import { changedStageDigest } from "./completed-rollout.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { previewFrontendGrantLogicalId } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { isolatedBuildInputs, prepareBuildHandoff } from "./build-inputs.mjs";
@@ -143,8 +144,6 @@ export async function changedCheckpoint(source, phase, receipt) {
   return output ? { state: "verified", phase, output } : unverified();
 }
 
-export const changedStageDigest = (change, rollout, stage, pins, through = null) =>
-  evidenceDigest({ change, rollout, stage, pins, through });
 
 function readyToUpdate({ proof, build, change, image, pins }) {
   const { stage, review } = proof;

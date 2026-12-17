@@ -6,12 +6,12 @@ import {
   copyClosureDispatch, createQueueGrantController, inspectPreviewDrain,
 } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { unknown } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
-import { applyGrantRetirement } from "./preview-grant-retirement.ts";
+import { applyGrantRetirement, applyUpdatedGrantRetirement } from "./preview-grant-retirement.ts";
 
 const unconfirmed = () => unknown("retirement-unconfirmed");
 
 async function finish(options, step) {
-  const result = await applyGrantRetirement({
+  const result = await (step.updated === true ? applyUpdatedGrantRetirement : applyGrantRetirement)({
     action: "queue",
     bindings: step.bindings, publishing: step.publishing, policyEtag: step.policyEtag,
     generations: step.generations, authorize: step.authorize,

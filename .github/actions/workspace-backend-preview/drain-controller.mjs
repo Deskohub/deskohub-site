@@ -6,7 +6,9 @@ import { copyClosureDispatch, sampleClosedDrain, sampleOpenDrain } from "./closu
 import { readConfirmedDrain, recordDrainEvidence } from "./drain-receipt.mjs";
 import { evidenceDigest, unknown } from "./inventory-evidence.mjs";
 import { closedDrainScope, retirementScope } from "./queue-retirement-controller.mjs";
-import { closedDrainTarget, readRetirementStage, retirementTarget } from "./queue-retirement-inventory.mjs";
+import { publishedScope } from "./completed-rollout.mjs";
+import { readRetiringStage } from "./retiring-stage.mjs";
+import { closedDrainTarget, retirementTarget } from "./queue-retirement-inventory.mjs";
 import { drainReceiptSchema } from "./drain-record.mjs";
 
 const unverified = () => unknown("drain-unverified");
@@ -50,7 +52,7 @@ const receiptFor = (claim, identity) => ({
 async function readyToRecord(context, snapshot, scope, target, stage) {
   const fresh = await sampleOpenDrain(context);
   if (!isDeepStrictEqual(fresh, snapshot)) return alertOrUnknown(fresh);
-  const observed = await readRetirementStage(scope.reader, target, fresh, "api-closed", false);
+  const observed = await readRetiringStage(scope, target, fresh, "api-closed", false);
   if (!isDeepStrictEqual(stage, observed) || !await scope.verify(target.expected)) return unverified();
   return { state: "quiet" };
 }
@@ -64,11 +66,11 @@ export async function recordPreviewDrain(input) {
     if (snapshot.state !== "planned") return snapshot;
     const { authorizeDrain } = context;
     if (typeof authorizeDrain !== "function" || snapshot.plan.remove.length !== 0) return unverified();
-    const scope = retirementScope(context, snapshot, "queue");
+    const scope = await publishedScope(context, retirementScope(context, snapshot, "queue"), snapshot.build);
     if (!scope || !await scope.stillCurrent()) return unverified();
     const target = await retirementTarget(scope, snapshot.build);
     if (!target) return unverified();
-    const stage = await readRetirementStage(scope.reader, target, snapshot, "api-closed", false);
+    const stage = await readRetiringStage(scope, target, snapshot, "api-closed", false);
     if (!stage || !await scope.verify(target.expected)) return unverified();
     const receipt = receiptFor(snapshot.claim, drainIdentity(target, stage));
     const verify = () => readyToRecord(context, snapshot, scope, target, stage);
@@ -99,15 +101,16 @@ export function precedesClosure(stored, snapshot) {
 }
 
 async function verifiedClosedSample(context, snapshot) {
-  const scope = closedDrainScope(context, snapshot);
+  const scope = await publishedScope(context, closedDrainScope(context, snapshot), snapshot.build);
   if (!scope || !await scope.stillCurrent()) return;
   const source = drainStorage(context, scope);
   const stored = await readConfirmedDrain(source);
   if (!precedesClosure(stored, snapshot) ||
+      (scope.publication && Date.parse(scope.publication.createdAt) > Date.parse(stored.receipt.observed_at)) ||
       stored.receipt.approval_digest !== evidenceDigest(scope.approval)) return;
   const target = await closedDrainTarget(scope, snapshot.build);
   if (!target) return;
-  const stage = await readRetirementStage(scope.reader, target, snapshot, "api-closed", false);
+  const stage = await readRetiringStage(scope, target, snapshot, "api-closed", false);
   if (!stage) return;
   const identity = drainIdentity(target, stage);
   if (identity.evidence_digest !== stored.receipt.evidence_digest) return;
