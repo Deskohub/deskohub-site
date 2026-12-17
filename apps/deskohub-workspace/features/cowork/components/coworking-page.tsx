@@ -10,6 +10,8 @@ import type { VenuePhoto } from "@/features/gallery/types/venue-photo";
 import { type Locale, m } from "@/features/i18n";
 import { isCoworkPassesPageOpenAfterConnection } from "@/features/passes/backend/cowork-passes-release-gate.server";
 import { PassProductMarks } from "@/features/passes/components/pass-product-marks";
+import type { SharedPriceList } from "@/features/pricing/backend/price-list.server";
+import { PublicPrices } from "@/features/pricing/components/public-prices";
 import { getOfferingSale } from "@/features/pricing/offering-sale";
 import { PublicPageBreadcrumbs } from "@/features/public-pages/components/public-page-breadcrumbs";
 import {
@@ -26,8 +28,7 @@ import {
 } from "../coworking-page-content";
 
 type CoworkingPageProps = {
-  /** The cowork offerings at the prices every visitor shares. */
-  readonly offerings: ReadonlyArray<PublicPriceListOffering>;
+  readonly priceList: SharedPriceList;
   readonly photos: readonly VenuePhoto[];
   readonly locale: Locale;
 };
@@ -37,7 +38,7 @@ const sectionHeading =
 
 /** The coworking landing page: both desks, the space, and how a day goes. */
 export function CoworkingPage({
-  offerings,
+  priceList,
   photos,
   locale,
 }: CoworkingPageProps) {
@@ -46,7 +47,9 @@ export function CoworkingPage({
   return (
     <main className="overflow-x-clip bg-navy-blue text-white">
       <CoworkingHero locale={locale} photo={heroPhoto} />
-      <CoworkingDesks locale={locale} offerings={offerings} />
+      <PublicPrices locale={locale} priceList={priceList} kind="cowork">
+        {(desks) => <CoworkingDesks locale={locale} offerings={desks} />}
+      </PublicPrices>
       <CoworkingAmenities locale={locale} />
       <CoworkingSteps locale={locale} />
       <CoworkingPhotos locale={locale} photos={morePhotos.slice(0, 6)} />

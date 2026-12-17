@@ -19,35 +19,29 @@ import { readSharedSnapshot } from "@/shared/backend/shared-snapshot";
 import { runWorkspaceEffectOrElse } from "@/shared/backend/workspace-effect";
 import { remoteReservationReads } from "@/shared/rpc/reservation-reads-backend";
 import { ReservationReadsBackendLive } from "@/shared/rpc/reservation-reads-transport.server";
-import type { TeamTablePrice } from "../team-table-price";
-import { loadTeamTablePriceList } from "./team-table-price-list.server";
+import {
+  loadTeamTablePriceList,
+  type TeamTablePriceList,
+} from "./team-table-price-list.server";
 
-type PriceList = {
-  readonly offerings: ReadonlyArray<PublicPriceListOffering>;
-  readonly teamTablePrices: ReadonlyArray<TeamTablePrice>;
+export type PriceList = {
+  readonly catalog: {
+    readonly offerings: ReadonlyArray<PublicPriceListOffering>;
+    readonly complete: boolean;
+  };
+  readonly tables: TeamTablePriceList;
 };
+
+// An inventory failure shortens the snapshot's lifetime without invalidating
+// the unrelated desk and room offers it contains.
+const completePriceList = ({ catalog, tables }: PriceList) =>
+  catalog.complete && tables.complete;
 
 /** The price list every visitor gets, and whether a visitor's may differ. */
 export type SharedPriceList = PriceList & {
-  /**
-   * True when a release gate the list reads is decided per visitor, or the
-   * list is incomplete, so a visitor's own list may differ.
-   */
+  /** A gate that's closed in the shared list may open for the visitor. */
   readonly variesByVisitor: boolean;
-  /**
-   * False when an advertised price fell back to the catalog, or the whole
-   * list did, so its prices are right for now but not to keep.
-   */
-  readonly complete: boolean;
 };
-
-/**
- * The life of an incomplete list: revalidated on the next request after a
- * second, so a sale the provider answers again shows at once. Its `stale`
- * and `expire` stay at the five minutes that keep it in the route's App
- * Shell; anything shorter drops it from the shell the page prerenders.
- */
-const incompletePriceListLife = { stale: 300, revalidate: 1, expire: 300 };
 
 /**
  * The gates the shared list reads, each with its value when it is the same
@@ -99,16 +93,18 @@ const loadPriceList = (locale: Locale) =>
     { concurrency: "unbounded" }
   ).pipe(
     Effect.map(({ catalog, tables }) => ({
-      offerings: catalog.offerings,
-      teamTablePrices: tables.prices,
-      complete: catalog.complete && tables.complete,
+      catalog: { offerings: catalog.offerings, complete: catalog.complete },
+      tables,
     })),
     Effect.provide(SharedAvailabilityInventoryLive)
   );
 
 const catalogFallback = (locale: Locale): PriceList => ({
-  offerings: getPublicCatalogOfferings({ locale }),
-  teamTablePrices: [],
+  catalog: {
+    offerings: getPublicCatalogOfferings({ locale }),
+    complete: false,
+  },
+  tables: { prices: [], complete: false },
 });
 
 const loadSharedOfferings = Effect.fn("pricing.loadSharedOfferings")(function* (
@@ -127,7 +123,7 @@ const loadSharedOfferings = Effect.fn("pricing.loadSharedOfferings")(function* (
       )
     )
   );
-  if (priceList.complete) {
+  if (completePriceList(priceList)) {
     const remote = yield* remoteReservationReads.pipe(Effect.option);
     if (Option.exists(remote, Option.isSome)) {
       yield* Effect.sync(() => cacheTag(calendarDiscountSourceTag));
@@ -135,7 +131,7 @@ const loadSharedOfferings = Effect.fn("pricing.loadSharedOfferings")(function* (
   }
   return {
     ...priceList,
-    variesByVisitor: variesByVisitor || !priceList.complete,
+    variesByVisitor,
   } satisfies SharedPriceList;
 });
 
@@ -145,15 +141,22 @@ const loadSharedOfferings = Effect.fn("pricing.loadSharedOfferings")(function* (
  * find every price. Advertised prices read only the anonymous Calendar
  * sales. Team Table reads configured capacities from the shared inventory.
  *
- * `minutes` keeps a complete list in the route's App Shell, which needs a
- * `stale` of at least five minutes, while it still revalidates every minute.
- * An incomplete list is never kept that long. A runtime that cannot start
- * shares the catalog prices without the office, as an incomplete list.
+ * The shell needs five minutes of stale and expire time, even on failure.
+ * Its one-second revalidation still serves the incomplete list once before
+ * refreshing it. PublicPrices then retries under a separate cache key after
+ * connection(). Always expire that retry so an older recovered sale
+ * cannot return on the next outage.
  */
 export async function loadSharedPriceList(
-  locale: Locale
+  locale: Locale,
+  phase: "shell" | "retry" = "shell"
 ): Promise<SharedPriceList> {
   "use cache";
+
+  const fallbackLife =
+    phase === "shell"
+      ? { stale: 300, revalidate: 1, expire: 300 }
+      : { expire: 0 };
 
   return await readSharedSnapshot(
     "pricing.shared-price-list.load",
@@ -161,19 +164,18 @@ export async function loadSharedPriceList(
       Effect.provide(ReservationReadsBackendLive)
     ),
     {
-      complete: { lifetime: "minutes" },
+      complete: { lifetime: phase === "shell" ? "minutes" : { expire: 0 } },
       incomplete: {
-        when: (priceList) => !priceList.complete,
-        lifetime: incompletePriceListLife,
+        when: (priceList) => !completePriceList(priceList),
+        lifetime: fallbackLife,
       },
       failure: {
         failureCode: "pricing.shared_price_list.load_failed",
         fallback: (): SharedPriceList => ({
           ...catalogFallback(locale),
           variesByVisitor: true,
-          complete: false,
         }),
-        lifetime: incompletePriceListLife,
+        lifetime: fallbackLife,
       },
     }
   );
