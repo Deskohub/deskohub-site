@@ -105,6 +105,29 @@ test("refuse a reopened PR, missing authority, stale proof or any unexplained qu
       (await removeNextPreviewQueue({ ...options, [name]: undefined })).state
     ).toBe("unknown");
   }
+  for (const journalAccessToken of [
+    options.receiptAccessToken,
+    options.approvalAccessToken,
+    options.sandboxAccessToken,
+  ]) {
+    let journalReads = 0;
+    const request = async (target: URL, init: RequestInit) => {
+      const url = new URL(target);
+      if (url.searchParams.get("prefix")?.startsWith("preview-queue-removals/"))
+        journalReads++;
+      return options.request(target, init);
+    };
+    expect(
+      (
+        await removeNextPreviewQueue({
+          ...options,
+          journalAccessToken,
+          request,
+        })
+      ).state
+    ).toBe("unknown");
+    expect(journalReads).toBe(0);
+  }
   const old = pr.state;
   pr.state = "open";
   expect((await removeNextPreviewQueue(options)).state).toBe("unknown");
@@ -345,4 +368,80 @@ test("the publisher stop must still hold after the last task read", async () => 
   current.capture.stopped = true;
   expect((await removeNextPreviewQueue(options)).state).toBe("unknown");
   expect(removed).toEqual([]);
+}, 60000);
+
+for (const condition of [
+  "permission",
+  "publisher stop",
+  "permission at the last task read",
+]) {
+  test(`losing ${condition} during the last provider inspection leaves the queue in place`, async () => {
+    const { closed } = queueRemovalFixture();
+    const current = await closed();
+    const { options, removed, hooks, journal } = current;
+    const intent = journal(firstTopic);
+    let allowed = true;
+    let samples = 0;
+    hooks.approve = () => allowed;
+    hooks.intercept = (url: URL) => {
+      if (!intent.live) return;
+      if (url.pathname.endsWith(`/${current.name(firstTopic)}/tasks`))
+        samples++;
+      if (condition === "permission at the last task read") {
+        // The last listing follows the provider's own task check, while
+        // corroborating the journal and the still-live stack under lease.
+        if (samples === 3) allowed = false;
+      } else if (samples >= 2 && url.pathname.endsWith("/approvals")) {
+        if (condition === "permission") allowed = false;
+        else current.capture.stopped = false;
+      }
+    };
+    expect(await removeNextPreviewQueue(options)).toEqual(expectedUnknown);
+    expect(allowed && current.capture.stopped).toBe(false);
+    expect(intent.live).toBeDefined();
+    expect(removed).toEqual([]);
+    allowed = true;
+    current.capture.stopped = true;
+    expect((await removeNextPreviewQueue(options)).state).toBe("unknown");
+    expect(removed).toEqual([]);
+  }, 60000);
+}
+
+test("a marker read with a different body at the same pin cannot authorize deletion", async () => {
+  const { closed, mock } = queueRemovalFixture();
+  const current = await closed();
+  const { options, removed, hooks, journal } = current;
+  const marker = current.row(firstTopic);
+  let changed = false;
+  hooks.intercept = (url: URL) => {
+    if (
+      journal(firstTopic).live &&
+      url.pathname.endsWith(encodeURIComponent(marker)) &&
+      url.searchParams.get("alt") === "media"
+    ) {
+      const row = JSON.parse(mock.storage.objects.get(marker).text);
+      changed = true;
+      return Response.json({ ...row, instanceId: "changed" });
+    }
+  };
+  expect(await removeNextPreviewQueue(options)).toEqual(expectedUnknown);
+  expect(changed).toBe(true);
+  expect(removed).toEqual([]);
+}, 60000);
+
+test("the confirmed removal requires the original intent even after the queue is gone", async () => {
+  const { closed } = queueRemovalFixture();
+  const current = await closed();
+  const { options, hooks, removed, journal } = current;
+  hooks.deleted = () => {
+    const record = journal(firstTopic).live;
+    const original = JSON.parse(new TextDecoder().decode(record.bytes));
+    const replacement = {
+      ...original,
+      run_id: String(Number(original.run_id) + 1),
+    };
+    record.bytes = new TextEncoder().encode(JSON.stringify(replacement));
+  };
+  expect(await removeNextPreviewQueue(options)).toEqual(expectedUnknown);
+  expect(removed).toEqual([firstTopic]);
 }, 60000);

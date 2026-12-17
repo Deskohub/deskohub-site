@@ -45,7 +45,7 @@ const permissionFor = ({ scope, remaining, snapshot }) => Object.freeze({
 
 async function authorizeMarker(context, before, owned, marker, permission, expected) {
   const { scope, target, stage, snapshot, remaining, history } = before;
-  const { authorizeQueueRemoval } = context;
+  const { authorizeQueueRemoval, verifyPublishersStopped } = context;
   if (!await owned() || await authorizeQueueRemoval(permission) !== true) return false;
   const matches = async () => {
     const current = await removalHistory(context, scope, snapshot, expected ? remaining.slice(1) : remaining);
@@ -53,7 +53,10 @@ async function authorizeMarker(context, before, owned, marker, permission, expec
   };
   return await livePostDrainStage(scope.reader, target, stage) &&
     await sameBranch(context, scope, snapshot) && await scope.verify(target.expected, matches) &&
-    isDeepStrictEqual(marker, await removalMarker(scope.reader, remaining[0])) && await owned();
+    isDeepStrictEqual(marker, await removalMarker(scope.reader, remaining[0])) &&
+    // The policy, journal and dispatch checks can outlive either decision.
+    await authorizeQueueRemoval(permission) === true &&
+    await verifyPublishersStopped(scope.stopTarget) === true && await owned();
 }
 
 // Alchemy has already marked the queue deleting and is holding the stage
@@ -94,7 +97,9 @@ export async function removeNextQueue(input, apply) {
     const context = { ...copyDrainDispatch(input), journalAccessToken, authorizeQueueRemoval };
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
-    if (typeof authorizeQueueRemoval !== "function") return unverified();
+    const { approvalAccessToken, receiptAccessToken, sandboxAccessToken } = context;
+    if (typeof authorizeQueueRemoval !== "function" ||
+        [approvalAccessToken, receiptAccessToken, sandboxAccessToken].includes(journalAccessToken)) return unverified();
     const before = await verifiedStage(context, snapshot);
     if (!before) return unverified();
     const { remaining, stage, scope, target } = before;
