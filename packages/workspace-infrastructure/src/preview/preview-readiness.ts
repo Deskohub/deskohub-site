@@ -5,6 +5,7 @@ import {
   type PreviewProvisionPreparation,
   previewInitialProbeBinding,
   previewProbeBinding,
+  previewUpdatedProbeBinding,
 } from "./preview-environment-target";
 
 type FrontendSend = Parameters<typeof exchangePreviewFrontendProbe>[1];
@@ -45,5 +46,16 @@ export const probeInitialPreview = (
 ) =>
   probedGeneration(
     previewInitialProbeBinding(prepared, database, deploymentOrigin),
+    send
+  );
+
+/** The transport sees the protected frontend GET and no other input. */
+export const probeUpdatedPreview = (
+  bindings: Parameters<typeof previewUpdatedProbeBinding>[0],
+  deploymentOrigin: string,
+  send: FrontendSend
+) =>
+  probedGeneration(
+    previewUpdatedProbeBinding(bindings, deploymentOrigin),
     send
   );

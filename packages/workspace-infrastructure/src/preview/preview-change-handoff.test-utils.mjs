@@ -8,8 +8,8 @@ import { changeFixture } from "./preview-change.test-utils.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
 import { closeSupersededApi, withdrawSupersededFrontend, retireSupersededQueue } from "./change-preview-head.mjs";
 
-export const drainedForChange = async ({number=1,queueCount=previewQueueTopics.length}={}) => {
-  const {mock,suite,prepared}=changeFixture();
+export const drainedForChange = async ({number=1,queueCount=previewQueueTopics.length,fixture=changeFixture()}={}) => {
+  const {mock,suite,prepared}=fixture;
   suite.add(number+1,"a".repeat(40),null);
   const current=await prepared(number);
   const {input}=current;
@@ -23,7 +23,7 @@ export const drainedForChange = async ({number=1,queueCount=previewQueueTopics.l
 
 export function handoffFixture(current) {
   const {desired,input}=current;
-  const {journals}=queueRemovalFixture();
+  const journals=current.journals ?? queueRemovalFixture().journals;
   const ledgerHooks={};
   const hooks={};
   const ledger=approvalStorage({bucket,key:approvalRecordKey,hooks:ledgerHooks});

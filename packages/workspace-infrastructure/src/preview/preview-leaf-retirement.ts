@@ -24,16 +24,25 @@ interface DeleteCall {
 }
 const refused = () => Effect.die("Preview leaf removal refused");
 
-export const selectedLeaf = (item: Plan.Delete, contract: Contract) =>
+const matchesSelection = (
+  item: Plan.Delete,
+  contract: Contract,
+  status: "updated" | "created"
+) =>
   item.action === "delete" &&
   item.downstream.length === 0 &&
   item.bindings.length === 0 &&
   item.resource.Type === contract.type &&
   item.resource.LogicalId === contract.id &&
   item.resource.FQN === contract.id &&
-  item.state.status === "created" &&
+  item.state.status === status &&
   isDeepStrictEqual(item.state.props, contract.props) &&
   contract.attributes(item.state.attr);
+
+export const selectedLeaf = (item: Plan.Delete, contract: Contract) =>
+  matchesSelection(item, contract, "created");
+export const selectedUpdatedLeaf = (item: Plan.Delete, contract: Contract) =>
+  matchesSelection(item, contract, "updated");
 
 const matchesCall = (call: DeleteCall, contract: Contract) =>
   call.force === undefined &&

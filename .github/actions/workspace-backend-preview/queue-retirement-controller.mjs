@@ -9,12 +9,14 @@ import { verifyBuildAuthority } from "./build-authority.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyClosedAssets, verifyRolloutSources } from "./foundation-controller.mjs";
+import { publishedScope } from "./completed-rollout.mjs";
+import { liveRetiringStage, readRetiringStage } from "./retiring-stage.mjs";
 import { unknown } from "./inventory-evidence.mjs";
 import { readClosedPreviewPr, readOpenPreviewPr } from "./preview-pr.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
 import {
-  expectedRetirement, liveRetirementStage, readRetirementStage, retirementTarget,
+  expectedRetirement, retirementTarget,
 } from "./queue-retirement-inventory.mjs";
 
 const unverified = () => unknown("retirement-unverified");
@@ -76,7 +78,7 @@ const unchangedAuthority = (before, after) =>
   isDeepStrictEqual(before.build, after.build);
 
 function retirementStep(scope, before, observe, target, stage) {
-  const { action, reader, verify } = scope;
+  const { action, verify } = scope;
   const { bindings, expected } = target;
   const first = stage.publishing[0];
   const input = {
@@ -90,7 +92,7 @@ function retirementStep(scope, before, observe, target, stage) {
   let checking = false;
   let authorized = false;
   return Object.freeze({
-    state: "prepared", ...input,
+    state: "prepared", ...input, ...(scope.publication ? { updated:true } : {}),
     // At this point Alchemy holds its own lease. Its adapter checks every
     // pending row. Read only the live prerequisites and separate registry.
     async authorize() {
@@ -100,8 +102,9 @@ function retirementStep(scope, before, observe, target, stage) {
       }
       checking = true;
       try {
-        authorized = await liveRetirementStage(reader, target, stage) &&
-          await verify(expected) && isDeepStrictEqual(bindings, input.bindings);
+        authorized = await liveRetiringStage(scope, target, stage) &&
+          await verify(expected) && isDeepStrictEqual(bindings, input.bindings) &&
+          (!scope.publication || await scope.stillCurrent());
       } catch {
         authorized = false;
       } finally {
@@ -123,7 +126,7 @@ function retirementStep(scope, before, observe, target, stage) {
         const after = await observe();
         if (after.state !== "planned") return after;
         if (!unchangedAuthority(before, after) ||
-            !isDeepStrictEqual(wanted, await readRetirementStage(reader, target, after, wanted.admission, stage.serving)) ||
+            !isDeepStrictEqual(wanted, await readRetiringStage(scope, target, after, wanted.admission, stage.serving)) ||
             !await verify(expected)) return unverified();
         const final = await observe();
         if (final.state !== "planned") return final;
@@ -141,7 +144,7 @@ function retirementStep(scope, before, observe, target, stage) {
 export async function prepareGrantRetirement(input, before, observe, action) {
   try {
     if (!["frontend", "api", "queue"].includes(action)) return unverified();
-    const scope = retirementScope(input, before, action);
+    const scope = await publishedScope(input, retirementScope(input, before, action), before.build);
     if (!scope) return unverified();
     return await prepareScopedRetirement(scope, before, observe);
   } catch {
@@ -159,7 +162,7 @@ export async function prepareScopedRetirement(scope, before, observe) {
     const target = await retirementTarget(scope, before.build);
     if (!target) return unverified();
     const admission = { frontend: "open", api: "frontend-withdrawn", queue: "api-closed" }[action];
-    const stage = await readRetirementStage(scope.reader, target, before, admission, action !== "queue");
+    const stage = await readRetiringStage(scope, target, before, admission, action !== "queue");
     if (!stage?.publishing.length || !await scope.verify(target.expected)) return unverified();
     const current = await observe();
     if (current.state !== "planned") return current;

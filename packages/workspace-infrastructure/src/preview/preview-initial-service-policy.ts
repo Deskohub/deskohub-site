@@ -74,8 +74,13 @@ const checkResourceNames = (
   }
 };
 
-/** The canonical targets of one PR's first service rollout. */
-const serviceTargets = ({
+/**
+ * The canonical targets of one PR's first service rollout, in policy order:
+ * each service's invoker grant, then the frontend Workload Identity grant.
+ * Each target holds exactly one grant. Throws for an invalid PR or
+ * deployment ID.
+ */
+export const previewInitialServiceTargets = ({
   prNumber,
   deploymentId,
 }: PreviewInitialServicePolicyInput): ReadonlyArray<PreviewDirectGrantTarget> => {
@@ -139,7 +144,7 @@ const serviceTargets = ({
 export const previewInitialServicePolicy = (
   input: PreviewInitialServicePolicyInput
 ): PreviewInitialServicePolicy => {
-  const targets = serviceTargets(input);
+  const targets = previewInitialServiceTargets(input);
   const policy = previewDirectGrantPolicy(targets);
   return {
     prepare: policy.prepare,

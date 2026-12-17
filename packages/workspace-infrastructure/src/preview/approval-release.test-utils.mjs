@@ -1,3 +1,4 @@
+import { accessToken as fixtureToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import assert from "node:assert/strict";
 import {
   approvalRecordBytes, approvalRecordKey,
@@ -50,7 +51,7 @@ export function releaseFixture(closed) {
         assert.equal(url.searchParams.get("name"),releaseKey);
         changes.push("seal");
       }
-      const result=await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+options.journalAccessToken}});
+      const result=await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+fixtureToken}});
       return (await hooks.seal?.(url,init,result))??result;
     }
     const write=auth==="Bearer "+approvalRetirementAccessToken;

@@ -25,8 +25,12 @@ import {
   type PreviewServiceBindings,
   previewEnvironmentTarget,
 } from "./preview-environment-target";
-import { onlyRetainedResources } from "./preview-first-deploy";
 import { interruptedMarkers } from "./preview-grant-retirement-state";
+import type { RetirementRows } from "./preview-retirement-rows";
+import {
+  initialRetirementRows,
+  updatedRetirementRows,
+} from "./preview-retirement-rows";
 import { drainingResources } from "./preview-service-deploy";
 
 const drainedRows = previewDeliverySteps.flatMap(({ rows }) => rows);
@@ -39,18 +43,23 @@ const survivorsAfter = (step: PreviewDeliveryStep) =>
 
 // Apply first commits downstream changes on each parent and only then
 // marks the leaves. Catch a bad leaf before it can change any parent.
-const createdLeaf = (item: Plan.Delete | undefined) =>
+const settledLeaf = (
+  item: Plan.Delete | undefined,
+  status: "updated" | "created"
+) =>
   item?.action === "delete" &&
-  item.state.status === "created" &&
+  item.state.status === status &&
+  !Object.hasOwn(item.state, "old") &&
   item.state.removalPolicy === "destroy" &&
   interruptedMarkers.every((marker) => !Object.hasOwn(item.state, marker)) &&
   item.downstream.length === 0 &&
   item.bindings.length === 0;
 
-export const onlyDeliveryStep = (
+const plannedStep = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
-  step: PreviewDeliveryStep
+  step: PreviewDeliveryStep,
+  rows: RetirementRows
 ) => {
   const keep = new Set(survivorsAfter(step).map((row) => row.logicalId));
   const types = Object.fromEntries(
@@ -58,10 +67,26 @@ export const onlyDeliveryStep = (
   );
   return (
     Object.keys(types).length === keep.size &&
-    onlyRetainedResources(plan, stack, types, step.rows.length) &&
-    step.rows.every(({ logicalId }) => createdLeaf(plan.deletions[logicalId]))
+    rows.retained(plan, stack, types, step.rows.length) &&
+    step.rows.every(({ logicalId }) =>
+      settledLeaf(
+        plan.deletions[logicalId],
+        step.kind === "service" ? rows.serviceStatus : "created"
+      )
+    )
   );
 };
+
+export const onlyDeliveryStep = (
+  plan: Plan.Plan<undefined>,
+  stack: StackSpec<undefined>,
+  step: PreviewDeliveryStep
+) => plannedStep(plan, stack, step, initialRetirementRows);
+export const onlyUpdatedDeliveryStep: typeof onlyDeliveryStep = (
+  plan,
+  stack,
+  step
+) => plannedStep(plan, stack, step, updatedRetirementRows);
 
 type Draft = Pick<StackSpec, "resources" | "bindings" | "actions">;
 

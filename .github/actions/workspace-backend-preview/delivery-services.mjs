@@ -21,10 +21,24 @@
 // caller holds, against a receipt from `readDeliveryServices`, without any
 // state or lease request.
 //
+// `readUpdatedDeliveryServices` and `verifyLiveUpdatedDeliveryServices` do
+// the same for a preview that a later push updated in place: `expected`
+// also carries `history`, the PR's earlier verified heads, oldest first, in
+// `copyRolloutHistory`'s shape. Each surviving service is then at Cloud Run
+// generation `history.length + 1`, serving only the desired head's revision
+// under only its tag at 100%, its settled row `updated` with no `old`, and
+// the regional lists must hold exactly what `verifyChangedRevisions`
+// requires of the surviving roles once every role has moved: each one's
+// historical revisions, each still bound to its head, and its current one.
+// The updated receipt includes one service pin per surviving role. Recheck
+// its exact generation, uid, creation time and etag even under the lease.
+// The first-head pair never accepts a generation other than the first.
+//
 // Both send GETs only through the injected transport, never read an
 // environment value outside the service template checks or a secret
 // payload, and return `undefined` or `false` on any doubt. No provider
 // message, name or payload leaves this module.
+import { isDeepStrictEqual } from "node:util";
 import { deliveryStage } from "./delivery-stage.mjs";
 import {
   previewAdmissionGrants,
@@ -33,30 +47,24 @@ import {
   previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
+import { verifyChangedRevisions } from "./changed-revisions.mjs";
 import { observeDrainedService, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { verifyRunResources } from "./cloud-run-residue.mjs";
 import { readMemberRow } from "./iam-member-state.mjs";
 import {
-  accountUniqueIdPattern, copyDataFields, databaseEndpointPattern, digestPattern, fail, hasExactKeys, isObject,
+  fail, hasExactKeys, isObject, once,
   isString,
 } from "./inventory-evidence.mjs";
-import { listGeneration, previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
+import { listGeneration, previewStateKey, readStableRows } from "./preview-state.mjs";
 import { exactPolicyEtag } from "./service-grants.mjs";
 import { readServiceRow } from "./service-state.mjs";
-import { branchIdPattern, deploymentPattern } from "./target.mjs";
+import { uidPattern } from "./cloud-run-resources.mjs";
+import {
+  bindingOf, historyOf, servicePin, serviceReader, routesOnly, validAccounts,
+} from "./service-rollout-evidence.mjs";
 
 const reason = "delivery-services-unverified";
-const readerKeys = ["desired", "accessToken", "request"];
-const uidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const admissionIds = new Set(Object.values(previewAdmissionGrants).map(({ logicalId }) => logicalId));
-
-/** Exactly the reader options, copied without invoking accessors. */
-const readerOf = (options) => {
-  const keys = isObject(options) && Object.hasOwn(options, "now") ? [...readerKeys, "now"] : readerKeys;
-  const copy = copyDataFields(options, keys);
-  return copy ? previewStageReader(copy) : undefined;
-};
 
 /**
  * Per service role: whether its service and its invoker row survive. The
@@ -76,71 +84,79 @@ const survivorsAfter = (afterStep) => {
   return { roles, accounts, serving: roles.filter(({ service }) => service).map(({ role }) => role) };
 };
 
-/** The approved rollout and writer the services must still be bound to. */
-const validExpected = (desired, expected) => {
-  if (!isObject(expected) || !isObject(expected.rollout)) return false;
-  const { rollout, writerEndpoint } = expected;
-  return rollout.environment_id === desired.environment_id &&
-    rollout.head_sha === desired.version.head_sha &&
-    isString(rollout.deployment_id) && deploymentPattern.test(rollout.deployment_id) &&
-    isString(rollout.database_branch_id) && branchIdPattern.test(rollout.database_branch_id) &&
-    isString(rollout.image_digest) && digestPattern.test(rollout.image_digest) &&
-    rollout.image === `${desired.resources.image_repository}@${rollout.image_digest}` &&
-    isString(writerEndpoint) && databaseEndpointPattern.test(writerEndpoint);
+/**
+ * Everything one read checks against, or undefined: the survivors of
+ * `afterStep`, the bound rollout and the services' expected generation.
+ * The first head has no history and its services their first generation;
+ * an update keeps its history and counts one generation per head.
+ */
+const planOf = (desired, afterStep, expected, updated) => {
+  const stage = survivorsAfter(afterStep);
+  const binding = stage && bindingOf(desired, expected);
+  if (!binding) return;
+  if (!updated) return { ...stage, binding, history: undefined, generation: "1" };
+  const history = historyOf(desired, expected, binding);
+  return history && { ...stage, binding, history, generation: String(history.length + 1) };
 };
-
-/** Exactly the accounts still present, each with a generation and unique ID. */
-const validAccounts = (accounts, roles) =>
-  isObject(accounts) && hasExactKeys(accounts, roles) && roles.every((role) => {
-    const account = accounts[role];
-    return isObject(account) && hasExactKeys(account, ["generation", "uniqueId"]) &&
-      isString(account.generation) && generationPattern.test(account.generation) &&
-      isString(account.uniqueId) && accountUniqueIdPattern.test(account.uniqueId);
-  });
 
 /** The direct policy a surviving service holds: its own invoker, or none. */
 const bindingsFor = (desired, { role, grant }) =>
   grant ? [{ role: "roles/run.invoker", members: [previewServiceGrantProps(desired.resources, role).member] }] : [];
 
 /**
- * One surviving service, live: healthy, at its first generation and first
- * database secret version, bound to the expected rollout and writer, with
- * exactly the policy its step allows. Returns its observed value and
- * policy etag, or fails.
+ * One surviving service, live: healthy, at the plan's generation and the
+ * first database secret version, bound to the expected rollout and writer,
+ * with exactly the policy its step allows. An updated service must also
+ * request and report only the desired head's tag at 100%. Returns its
+ * observed value and policy etag, or fails.
  */
-const observeSurvivor = async (reader, expected, entry) => {
+const observeSurvivor = async (reader, plan, entry) => {
   const { desired, accessToken, request } = reader;
-  const { rollout, writerEndpoint } = expected;
+  const { binding } = plan;
   const observed = await observeDrainedService({ desired, role: entry.role, accessToken, request });
   if (!observed) return fail(reason);
-  const { value, healthy, policy } = observed;
+  const { value, healthy, policy, service } = observed;
+  const serviceName = desired.resources.services[entry.role];
+  const { revision_tag: tag } = desired.version;
   if (
     healthy !== true ||
-    value.name !== desired.resources.services[entry.role] ||
-    value.service_generation !== "1" ||
+    value.name !== serviceName ||
+    value.service_generation !== plan.generation ||
     value.database_version !== "1" ||
     !isString(value.service_uid) || !uidPattern.test(value.service_uid) ||
-    value.commit_sha !== rollout.head_sha ||
-    value.image_digest !== rollout.image_digest ||
-    value.deployment_id !== rollout.deployment_id ||
-    value.database_branch_id !== rollout.database_branch_id ||
+    value.commit_sha !== binding.head_sha ||
+    value.image_digest !== binding.image_digest ||
+    value.deployment_id !== binding.deployment_id ||
+    value.database_branch_id !== binding.database_branch_id ||
     value.branch_tag !== desired.branch.backend_branch_tag ||
-    value.database_endpoint !== writerEndpoint
+    value.database_endpoint !== binding.writer_endpoint ||
+    (plan.history && (
+      !routesOnly(service.traffic, desired, serviceName, tag) ||
+      !routesOnly(service.trafficStatuses, desired, serviceName, tag)
+    ))
   ) return fail(reason);
-  return { value, etag: exactPolicyEtag(policy, bindingsFor(desired, entry)) };
+  const pin = plan.history ? servicePin(value, service) : undefined;
+  if (plan.history && !pin) return fail(reason);
+  return { value, pin, etag: exactPolicyEtag(policy, bindingsFor(desired, entry)) };
 };
+
+/**
+ * Whether both regional lists hold exactly the survivors and their
+ * revisions: the current ones for the first head; for an update, also every
+ * historical head's, each still bound to that head.
+ */
+const runResourcesHold = ({ desired, accessToken, request }, plan) => plan.history
+  ? verifyChangedRevisions({
+    desired, accessToken, request, history: plan.history, through: "api", roles: [...plan.serving],
+  })
+  : verifyRunResources({ desired, accessToken, request }, plan.serving);
 
 /** Only Google's own NOT_FOUND for the exact service counts as gone. */
 const requireDeparted = async ({ desired, accessToken, request }, { role }) => {
   if (await observeDrainedService({ desired, role, accessToken, request }) !== undefined) fail(reason);
 };
 
-const once = (run) => {
-  let result;
-  return () => (result ??= run());
-};
-
-const readItem = async (reader, expected, accounts, listed, { kind, entry, key }) => {
+const readItem = async (reader, plan, accounts, listed, { kind, entry, key }) => {
   const { desired, accessToken, request } = reader;
   const { bucket } = desired.resources.state;
   if (kind === "grant") {
@@ -159,12 +175,13 @@ const readItem = async (reader, expected, accounts, listed, { kind, entry, key }
     if (!(await listed())) fail(reason);
     return { key, identity: { generation: undefined } };
   }
-  const { value, etag } = await observeSurvivor(reader, expected, entry);
+  const { value, etag, pin } = await observeSurvivor(reader, plan, entry);
   const row = await readServiceRow({ role: entry.role, desired, accessToken, request, value });
   const runtime = accounts[previewServiceAccounts[entry.role].runtime];
   if (row.key !== key || row.identity.runtimeUniqueId !== runtime?.uniqueId) fail(reason);
+  if (plan.history && (row.status !== "updated" || row.hasOld !== false)) fail(reason);
   if (!(await listed())) fail(reason);
-  return { key, identity: { generation: row.identity.generation, uid: row.identity.uid, etag } };
+  return { key, identity: { generation: row.identity.generation, uid: row.identity.uid, etag, pin } };
 };
 
 /**
@@ -199,32 +216,58 @@ const readItem = async (reader, expected, accounts, listed, { kind, entry, key }
  * @returns {Promise<{ identities: Record<string, string>, grants: Record<string, string>,
  *   generations: Record<string, string> } | undefined>}
  */
-export const readDeliveryServices = async (options, afterStep, expected, accounts) => {
+export const readDeliveryServices = (options, afterStep, expected, accounts) =>
+  readServices(options, afterStep, expected, accounts, false);
+
+/**
+ * `readDeliveryServices` for a preview a later push updated in place, with
+ * a pin for each surviving role. `expected.history` lists the PR's earlier verified
+ * heads, oldest first, as `copyRolloutHistory` takes them for the desired
+ * head; the rollout's deployment must be none of theirs and its branch and
+ * writer theirs. Each surviving service must be at Cloud Run generation
+ * `history.length + 1`, request and report only the desired head's tag at
+ * 100% and have its settled row `updated` with no `old`; the regional lists
+ * must hold exactly what `verifyChangedRevisions` requires of the surviving
+ * roles once every role has moved, its revision checks included, even with
+ * no role left. Returns `undefined` on any doubt. Never throws.
+ * @param {Parameters<typeof readDeliveryServices>[0]} options
+ * @param {string | null} afterStep
+ * @param {Parameters<typeof readDeliveryServices>[2] & {
+ *   history: readonly { head_sha: string, deployment_id: string, image_digest: string, database_branch_id: string,
+ *     writer_endpoint: string }[] }} expected
+ * @param {Parameters<typeof readDeliveryServices>[3]} accounts
+ * @returns {Promise<{ identities: Record<string, string>, grants: Record<string, string>,
+ *   generations: Record<string, string>, pins: Record<string, {uid:string,createTime:string,generation:string,etag:string}> } | undefined>}
+ */
+export const readUpdatedDeliveryServices = (options, afterStep, expected, accounts) =>
+  readServices(options, afterStep, expected, accounts, true);
+
+const readServices = async (options, afterStep, expected, accounts, updated) => {
   try {
-    const reader = readerOf(options);
-    const plan = survivorsAfter(afterStep);
-    if (!reader || !plan || !validExpected(reader.desired, expected) || !validAccounts(accounts, plan.accounts)) {
-      return undefined;
-    }
+    const reader = serviceReader(options);
+    const plan = reader && planOf(reader.desired, afterStep, expected, updated);
+    if (!plan || !validAccounts(accounts, plan.accounts)) return undefined;
     const environmentId = reader.desired.environment_id;
     const items = plan.roles.flatMap((entry) => [
       { kind: "service", entry, key: previewStateKey(environmentId, entry.serviceId) },
       { kind: "grant", entry, key: previewStateKey(environmentId, entry.invokerId) },
     ]);
-    const listed = once(() => verifyRunResources(reader, plan.serving));
+    const listed = once(() => runResourcesHold(reader, plan));
     const present = (item) => item.kind === "service" ? item.entry.service : item.entry.grant;
     const identities = await readStableRows(
       reader, items,
-      (item) => readItem(reader, expected, accounts, listed, item),
+      (item) => readItem(reader, plan, accounts, listed, item),
       (values) => values.every((value, index) => isObject(value) && (value.generation !== undefined) === present(items[index]))
     );
     if (!identities) return undefined;
     const receipt = { identities: {}, grants: {}, generations: {} };
+    if (updated) receipt.pins = {};
     items.forEach((item, index) => {
       const identity = identities[index];
       if (!present(item)) return;
       receipt.generations[item.kind === "service" ? item.entry.serviceId : item.entry.invokerId] = identity.generation;
       if (item.kind !== "service") return;
+      if (updated) receipt.pins[item.entry.role] = identity.pin;
       receipt.identities[item.entry.serviceId] = identity.uid;
       receipt.grants[item.entry.invokerId] = identity.etag;
     });
@@ -260,22 +303,39 @@ const validReceipt = (receipt, roles) => {
  * @param {{ identities: Record<string, string>, grants: Record<string, string> }} receipt
  * @returns {Promise<boolean>}
  */
-export const verifyLiveDeliveryServices = async (options, afterStep, expected, receipt) => {
+export const verifyLiveDeliveryServices = (options, afterStep, expected, receipt) =>
+  verifyLiveServices(options, afterStep, expected, receipt, false);
+
+/**
+ * `verifyLiveDeliveryServices` against a receipt from
+ * `readUpdatedDeliveryServices` for the same `expected`, under that
+ * function's Cloud Run checks. Sends no state or lease request. Returns
+ * false on any doubt. Never throws.
+ * @param {Parameters<typeof readUpdatedDeliveryServices>[0]} options
+ * @param {string | null} afterStep
+ * @param {Parameters<typeof readUpdatedDeliveryServices>[2]} expected
+ * @param {NonNullable<Awaited<ReturnType<typeof readUpdatedDeliveryServices>>>} receipt
+ * @returns {Promise<boolean>}
+ */
+export const verifyLiveUpdatedDeliveryServices = (options, afterStep, expected, receipt) =>
+  verifyLiveServices(options, afterStep, expected, receipt, true);
+
+const verifyLiveServices = async (options, afterStep, expected, receipt, updated) => {
   try {
-    const reader = readerOf(options);
-    const plan = survivorsAfter(afterStep);
-    if (!reader || !plan || !validExpected(reader.desired, expected) || !validReceipt(receipt, plan.roles)) {
-      return false;
-    }
+    const reader = serviceReader(options);
+    const plan = reader && planOf(reader.desired, afterStep, expected, updated);
+    if (!plan || !validReceipt(receipt, plan.roles)) return false;
+    if (updated && (!isObject(receipt.pins) || !hasExactKeys(receipt.pins, [...plan.serving]))) return false;
     const checks = plan.roles.map(async (entry) => {
       if (!entry.service) {
         await requireDeparted(reader, entry);
         return true;
       }
-      const { value, etag } = await observeSurvivor(reader, expected, entry);
-      return value.service_uid === receipt.identities[entry.serviceId] && etag === receipt.grants[entry.invokerId];
+      const { value, etag, pin } = await observeSurvivor(reader, plan, entry);
+      return value.service_uid === receipt.identities[entry.serviceId] && etag === receipt.grants[entry.invokerId] &&
+        (!updated || isDeepStrictEqual(receipt.pins[entry.role], pin));
     });
-    const results = await Promise.allSettled([...checks, verifyRunResources(reader, plan.serving)]);
+    const results = await Promise.allSettled([...checks, runResourcesHold(reader, plan)]);
     return results.every(({ status, value }) => status === "fulfilled" && value === true);
   } catch {
     return false;

@@ -35,3 +35,11 @@ export const copyRolloutHistory = (history, incoming) => {
   }
   return records;
 };
+
+// Test the entire prefix before closing access and again before committing
+// the handoff. No new deployment may reclaim a retained revision tag or ID.
+export function extendRolloutHistory(history, outgoing, nextApproval) {
+  const prior = copyRolloutHistory([...history, outgoing], nextApproval.head_sha);
+  if (!prior || prior.some(head => head.deployment_id === nextApproval.vercel_deployment_id)) return;
+  return prior;
+}

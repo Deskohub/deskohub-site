@@ -5,7 +5,7 @@ import {
   copyClosureDispatch, inspectPreviewDrain, prepareAdmissionWithdrawal,
 } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { unknown } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
-import { applyGrantRetirement } from "./preview-grant-retirement.ts";
+import { applyGrantRetirement, applyUpdatedGrantRetirement } from "./preview-grant-retirement.ts";
 
 const unconfirmed = () => unknown("admission-unconfirmed");
 
@@ -14,7 +14,7 @@ async function withdraw(input, action) {
     const options = copyClosureDispatch(input);
     const step = await prepareAdmissionWithdrawal(options, action);
     if (step.state !== "prepared") return step;
-    const result = await applyGrantRetirement({
+    const result = await (step.updated === true ? applyUpdatedGrantRetirement : applyGrantRetirement)({
       action, bindings: step.bindings, publishing: step.publishing, policyEtag: step.policyEtag,
       generations: step.generations, authorize: step.authorize,
       accessToken: Redacted.make(options.sandboxAccessToken), request: options.request,

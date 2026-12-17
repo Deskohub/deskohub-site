@@ -4,11 +4,13 @@
 import { isDeepStrictEqual } from "node:util";
 import { observeBuildAttempt } from "./build-attempt.mjs";
 import { sampleClosedDrain, sampleInterruptedQueue } from "./closure-controller.mjs";
+import { publishedScope } from "./completed-rollout.mjs";
+import { readRemainingStage, liveDrainedStage } from "./retiring-stage.mjs";
 import { copyDrainDispatch } from "./drain-controller.mjs";
 import { unknown } from "./inventory-evidence.mjs";
 import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controller.mjs";
 import {
-  afterQueueRemoval, closedDrainTarget, livePostDrainStage, readPostDrainStage,
+  afterQueueRemoval, closedDrainTarget,
 } from "./queue-retirement-inventory.mjs";
 import { readQueueRemoval, writeQueueRemoval } from "./queue-removal-journal.mjs";
 import {
@@ -18,18 +20,18 @@ import {
 const unverified = () => unknown("queue-removal-unverified");
 const alertOrUnknown = (snapshot) => snapshot?.state === "alert" ? snapshot : unverified();
 
-const separateJournal = ({approvalAccessToken, receiptAccessToken, sandboxAccessToken, journalAccessToken}) =>
-  ![approvalAccessToken, receiptAccessToken, sandboxAccessToken].includes(journalAccessToken);
+const separateJournal = ({approvalAccessToken, receiptAccessToken, sandboxAccessToken, journalAccessToken,changeAccessToken,progressAccessToken}) =>
+  ![approvalAccessToken, receiptAccessToken, sandboxAccessToken,changeAccessToken,progressAccessToken].includes(journalAccessToken);
 
 async function verifiedStage(context, snapshot) {
-  const scope = closedDrainScope(context, snapshot);
+  const scope = await publishedScope(context, closedDrainScope(context, snapshot), snapshot.build);
   const remaining = remainingQueues(snapshot);
   if (!remaining || !scope || !await scope.stillCurrent()) return;
   const history = await removalHistory(context, scope, snapshot, remaining);
   if (!history) return;
   const target = await closedDrainTarget(scope, snapshot.build);
   if (!target) return;
-  const stage = await readPostDrainStage(scope.reader, target, snapshot, remaining);
+  const stage = await readRemainingStage(scope, target, snapshot, remaining);
   if (!stage || !matchesRemovalHistory(history, target, stage)) return;
   const matches = async () => isDeepStrictEqual(history, await removalHistory(context, scope, snapshot, remaining));
   if (await scope.verify(target.expected, matches)) return { scope, target, stage, remaining, history, snapshot };
@@ -46,7 +48,7 @@ async function recheckMarker(context, before, owned, permission, marker, authori
   const { scope, target, stage, snapshot } = before;
   const { verifyPublishersStopped } = context;
   if (!await owned() || await authorize(permission) !== true) return false;
-  return await livePostDrainStage(scope.reader, target, stage) &&
+  return await liveDrainedStage(scope, target, stage) &&
     await sameClosedBranch(context, scope, snapshot) && await verify() &&
     isDeepStrictEqual(marker, await removalMarker(scope.reader, permission.topic)) &&
     await authorize(permission) === true &&
@@ -127,7 +129,7 @@ export async function removeNextQueue(input, apply) {
     const result = await apply({
       bindings: target.bindings, generations: stage.generations, remaining, request: context.request,
       accessToken: scope.reader.accessToken, policyEtag: stage.progress[topic].etag, authorize,
-      recheck: () => recorded?.recheck(),
+      recheck: () => recorded?.recheck(), ...(scope.publication ? {updated:true}:{}),
     });
     if (!recorded || !isDeepStrictEqual(result?.generations, after.generations)) {
       return alertOrUnknown(await sampleClosedDrain(context));
@@ -218,7 +220,7 @@ export async function finishQueueMarker(input, finish) {
       prNumber: Number(scope.reader.desired.resources.pr_number),
       accessToken: scope.reader.accessToken, request: context.request,
       generations: stage.generations, remaining: [marker.topic, ...remaining],
-      markerGeneration: marker.generation, markerDigest: marker.digest, authorize, recheck,
+      markerGeneration: marker.generation, markerDigest: marker.digest, authorize, recheck, ...(scope.publication ? {updated:true}:{}),
     });
     if (!confirmed || !isDeepStrictEqual(result?.generations, stage.generations)) {
       return alertOrUnknown(await sampleClosedDrain(context));

@@ -26,7 +26,7 @@ async function fixture(count = steps.length) {
   const key = (index) => rolloutProgressKey(desired.environment_id, desired.version.head_sha, steps[index]);
   const stored = (index) => store.at(key(index));
   const result = (index) => ({
-    change, image, claim: { run_id: String(800+index), workflow_sha: sha("f") },
+    change, image, identity:digest("b"), claim: { run_id: String(800+index), workflow_sha: sha("f") },
     build: { generation:"730", claim:null },
   });
   const state = (index) => digest(String(index+1));
@@ -85,14 +85,32 @@ test("a replacement of the final writer cannot confirm the same live state",asyn
   assert.equal(matchesResult(await read(),state(1)),false);
 });
 
-test("a gap, an unverified tail, a reused build generation or a future observation blocks progress",async()=>{
-  for(const kind of ["gap","tail","generation","future","change"]){
+test("a gap, an unverified tail or a future observation blocks progress",async()=>{
+  for(const kind of ["gap","tail","future","change"]){
     const {read,change,stored,alter}=await fixture(3);
     if(kind==="gap")stored(1).live=undefined;
     if(kind==="tail")stored(5).softDeleted.push("79");
-    if(kind==="generation")alter(0,{build_generation:change.entry.build_generation});
     if(kind==="future")alter(2,{observed_at:"2126-12-16T13:02:01.111Z"});
     if(kind==="change")change.entry.previous_deployment_id="dpl_other";
     assert.equal(!!await read(),false,kind);
   }
+});
+
+test("the published evidence carries the full original stage and the stable identities for later shutdown",async()=>{
+  for(const field of ["identity_digest","stage_digest","run_id","after_digest"]){
+    const {progress,read,alter,state}=await fixture();
+    const last=steps.length-1;
+    const entry=progress.completed[last].entry;
+    assert.equal(entry.stage_digest,state(last));
+    assert.equal(entry.identity_digest,digest("b"));
+    alter(last,{[field]:field==="run_id"?"89888":digest("e")});
+    assert.equal(await read(),undefined);
+  }
+});
+
+test("even the first published image must use a different build generation from the handoff",async()=>{
+  const {read,change,alter,progress}=await fixture(1);
+  assert.deepEqual(await read(),progress);
+  alter(0,{build_generation:change.entry.build_generation});
+  assert.equal(await read(),undefined);
 });

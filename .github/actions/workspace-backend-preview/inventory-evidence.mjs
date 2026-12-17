@@ -145,3 +145,9 @@ export const parseJson = (bytes, reason) => {
     return fail(reason);
   }
 };
+
+/** Runs `read` once, on first use, and shares its result or failure. */
+export const once = (read) => {
+  let pending;
+  return () => (pending ??= read());
+};

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { removalHistory } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
+import { accessToken as fixtureToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import { retirementProgress } from "../../../../.github/actions/workspace-backend-preview/retirement-history.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
 import { removeNextPreviewQueue } from "./remove-drained-queue.mjs";
@@ -16,7 +17,7 @@ export const afterQueues = async (suite = queueRemovalFixture(), number = 1, mer
   const { options, desired } = current;
   const snapshot = await sampleClosedDrain(options);
   const queues = await removalHistory(options, scope, snapshot, []);
-  const source = { desired, accessToken: options.journalAccessToken, request: options.request };
+  const source = { desired, accessToken: fixtureToken, request: journals.request };
   const progress = await retirementProgress(source, snapshot, queues);
   assert.equal(progress.next, "tasks-worker-invoker");
   const object = (id) => mock.storage.objects.get(current.run.prefix + id + ".json");
@@ -38,7 +39,7 @@ export const deliveryFixture = async (...args) => {
   for (const [name, live] of mock.running) {
     if (!name.includes("/services/" + environment + "-")) continue;
     const suffix=String(owned.size + 1);
-    live.service.etag='"service-' + suffix + '"';
+    if(!scope.publication)live.service.etag='"service-' + suffix + '"';
     live.revision.etag='"revision-' + suffix + '"';
     live.revision.uid='00000000-aaaa-4eee-bf00-00000000000' + suffix;
     owned.set(name,live);
@@ -55,6 +56,9 @@ export const deliveryFixture = async (...args) => {
       assert.deepEqual(live.policy.bindings, []);
       const service={"@type":"type.googleapis.com/google.cloud.run.v2.Service",name,uid:live.service.uid};
       mock.running.delete(name);
+      for(const revision of current.old?.keys()??[]){
+        if(revision.startsWith(name+"/revisions/"))current.old.delete(revision);
+      }
       gone.add(name);
       return Response.json({name:name.split("/services/")[0]+"/operations/retire-service",done:true,metadata:service,response:service});
     }
@@ -105,7 +109,7 @@ export const deliveryFixture = async (...args) => {
       const url = new URL(input);
       const other = await actions.record?.(url,init);
       if(other)return other;
-      const result = await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+options.journalAccessToken}});
+      const result = await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+fixtureToken}});
       return (await actions.persisted?.(url,init,result))??result;
     }
     return options.request(input,init);

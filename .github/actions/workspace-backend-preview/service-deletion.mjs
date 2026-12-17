@@ -16,6 +16,18 @@
 // `etag` and returns a long-running operation), then bounded GETs of that
 // one operation, then requires Google's own NOT_FOUND for the service.
 //
+// `readChangedPreviewService` and `deleteChangedPreviewService` do the same
+// for a drained preview that successive pushes fully updated, given its
+// earlier verified heads as `history` (oldest first, as
+// `copyRolloutHistory` takes them). The service must then be at generation
+// `history.length + 1`, at the desired head's own deployment on the
+// history's database branch and writer, with both its requested and served
+// traffic exactly 100% on the desired head's tag. Each read also requires
+// `verifyChangedRevisions`, through the API, over the roles still deployed:
+// this one and those after it in the canonical removal order of
+// `previewDeliverySteps`. A confirmed delete requires that check again for
+// the roles after it.
+//
 // Neither reads Alchemy state, lists resources, touches another role's
 // service, writes IAM, retries or follows a redirect. Neither throws, and
 // no URL, payload or provider message leaves this module.
@@ -28,14 +40,18 @@
 import { isDeepStrictEqual } from "node:util";
 import { emptyPolicyEtag } from "./iam-policy.mjs";
 import {
+  previewDeliverySteps,
   previewSandboxProject as project,
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { verifyChangedRevisions } from "./changed-revisions.mjs";
 import { observeDrainedService, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { resourceEtagPattern, sandboxRunRegion as region, uidPattern } from "./cloud-run-resources.mjs";
 import { accessTokenPattern, copyDataFields, isObject, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { readProviderJson, readResource } from "./provider-read.mjs";
+import { routesOnly } from "./service-rollout-evidence.mjs";
+import { copyRolloutHistory } from "./rollout-history.mjs";
 
 const runApi = "https://run.googleapis.com/v2";
 const reason = "service-deletion-unverified";
@@ -51,14 +67,22 @@ export const drainedServiceKeys = Object.freeze([
 
 const readerKeys = ["desired", "role", "accessToken", "request"];
 const deleteKeys = [...readerKeys, "service", "authorize"];
+const changedReaderKeys = [...readerKeys, "history"];
+const changedDeleteKeys = [...changedReaderKeys, "service", "authorize"];
+// Retirement removes the services in the order delivery steps name them.
+const removalOrder = previewDeliverySteps.filter(({ kind }) => kind === "service").map(({ target }) => target);
 const serviceIdPattern = /^[a-z](?:[a-z0-9-]{0,47}[a-z0-9])?$/;
 const scope = `projects/(?:${project}|${projectNumber})/locations/${region}`;
 const operationPattern = new RegExp(`^${scope}/operations/[A-Za-z0-9_-]{1,128}$`);
 const operationKeys = new Set(["name", "metadata", "done", "response", "error"]);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The validated, canonical scope of one role's service, or undefined. */
-const scopeOf = (options) => {
+/**
+ * The validated, canonical scope of one role's service, or undefined. With
+ * `changed`, also the validated history and the roles still deployed with
+ * and after this one.
+ */
+const scopeOf = (options, changed = false) => {
   if (!options) return;
   const { desired, role, accessToken, request } = options;
   if (typeof role !== "string" || !previewServiceRoles.includes(role)) return;
@@ -69,11 +93,39 @@ const scopeOf = (options) => {
   const id = canonical.resources.services[role];
   const ids = previewServiceRoles.map((each) => canonical.resources.services[each]);
   if (typeof id !== "string" || !serviceIdPattern.test(id) || ids.filter((each) => each === id).length !== 1) return;
-  return {
+  const target = {
     desired: canonical, role, accessToken, request, id,
     name: `projects/${project}/locations/${region}/services/${id}`,
   };
+  if (!changed) return target;
+  const heads = copyRolloutHistory(options.history, canonical.version.head_sha);
+  const position = removalOrder.indexOf(role);
+  if (!heads || position < 0) return;
+  return { ...target, heads, remaining: removalOrder.slice(position), subsequent: removalOrder.slice(position + 1) };
 };
+
+/**
+ * What a fully updated service adds to the drained checks: an observed
+ * generation spelled exactly as expected, the desired head's own
+ * deployment, distinct from every earlier head's, on their branch and
+ * writer, routed only to its tag as requested and served.
+ */
+const changedServiceHolds = (target, value, service, generation) => {
+  const [first] = target.heads;
+  const tag = target.desired.version.revision_tag;
+  return (
+    service.observedGeneration === generation &&
+    target.heads.every((head) => head.deployment_id !== value.deployment_id) &&
+    value.database_branch_id === first.database_branch_id &&
+    value.database_endpoint === first.writer_endpoint &&
+    routesOnly(service.traffic, target.desired, target.id, tag) &&
+    routesOnly(service.trafficStatuses, target.desired, target.id, tag)
+  );
+};
+
+/** Whether the region holds exactly the PR's fully updated `roles` and their retained revisions. */
+const regionHolds = ({ desired, accessToken, request, heads }, roles) =>
+  verifyChangedRevisions({ desired, accessToken, request, history: heads, through: "api", roles: [...roles] });
 
 /**
  * Everything a guarded delete compares: the evidence a caller pins, and the
@@ -88,10 +140,12 @@ const readSnapshot = async (target) => {
     const serviceEtag = service.etag;
     const { desired } = target;
     const policyEtag = emptyPolicyEtag(policy, reason);
+    // A first deployment is generation 1; each later head adds one.
+    const generation = target.heads ? String(target.heads.length + 1) : "1";
     if (
       healthy !== true || !policyEtag ||
       value.name !== target.id ||
-      value.service_generation !== "1" ||
+      value.service_generation !== generation ||
       value.database_version !== "1" ||
       value.commit_sha !== desired.version.head_sha ||
       value.branch_tag !== desired.branch.backend_branch_tag ||
@@ -99,7 +153,8 @@ const readSnapshot = async (target) => {
       !isUtcTimestamp(value.service_create_time, { fractionalSeconds: true }) ||
       typeof serviceEtag !== "string" || !resourceEtagPattern.test(serviceEtag) ||
       typeof revision.uid !== "string" || !uidPattern.test(revision.uid) ||
-      typeof revision.etag !== "string" || !resourceEtagPattern.test(revision.etag)
+      typeof revision.etag !== "string" || !resourceEtagPattern.test(revision.etag) ||
+      (target.heads && !changedServiceHolds(target, value, service, generation))
     ) return;
     const evidence = {
       uid: value.service_uid,
@@ -117,6 +172,13 @@ const readSnapshot = async (target) => {
   } catch {
     return;
   }
+};
+
+/** The snapshot, and for a changed service only with its surviving region intact. */
+const observe = async (target) => {
+  if (!target.heads) return readSnapshot(target);
+  const [snapshot, region] = await Promise.all([readSnapshot(target), regionHolds(target, target.remaining)]);
+  return region === true ? snapshot : undefined;
 };
 
 /**
@@ -139,6 +201,31 @@ export const readDrainedPreviewService = async (options) => {
   try {
     const target = scopeOf(copyDataFields(options, readerKeys));
     if (target) return (await readSnapshot(target))?.evidence;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Reads one role's service of a drained preview that later heads fully
+ * updated, with the same evidence as `readDrainedPreviewService`. Returns
+ * `undefined` on the same doubts, before any request for a `history`
+ * `copyRolloutHistory` refuses, and also for a generation other than
+ * `history.length + 1`, an earlier head's deployment, another branch or
+ * writer than the history's, traffic requested or served other than only
+ * the desired head's tag at 100%, or a region `verifyChangedRevisions`
+ * refuses for this role and those after it in the removal order. Never
+ * throws.
+ * @param {Parameters<typeof readDrainedPreviewService>[0] & {
+ *   history: readonly { head_sha: string, deployment_id: string, image_digest: string, database_branch_id: string,
+ *     writer_endpoint: string }[],
+ * }} options
+ * @returns {ReturnType<typeof readDrainedPreviewService>}
+ */
+export const readChangedPreviewService = async (options) => {
+  try {
+    const target = scopeOf(copyDataFields(options, changedReaderKeys), true);
+    if (target) return (await observe(target))?.evidence;
   } catch {
     return undefined;
   }
@@ -221,24 +308,43 @@ const validEvidence = (service) =>
  * }} options
  * @returns {Promise<boolean>}
  */
-export const deleteDrainedPreviewService = async (options) => {
+export const deleteDrainedPreviewService = (options) => guardedDelete(options, deleteKeys, false);
+
+/**
+ * Deletes one role's service of a fully updated drained preview, exactly
+ * as `deleteDrainedPreviewService` does, against evidence from
+ * `readChangedPreviewService` with the same `history`, and with that
+ * read's checks on both sides of `authorize()`. Returns true only when,
+ * after Google's NOT_FOUND, `verifyChangedRevisions` also holds for the
+ * roles after this one in the removal order. Never retries. Never throws.
+ * @param {Parameters<typeof readChangedPreviewService>[0] & {
+ *   service: Awaited<ReturnType<typeof readChangedPreviewService>>,
+ *   authorize: () => boolean | Promise<boolean>,
+ *   wait?: (ms: number) => Promise<void>,
+ * }} options
+ * @returns {Promise<boolean>}
+ */
+export const deleteChangedPreviewService = (options) => guardedDelete(options, changedDeleteKeys, true);
+
+const guardedDelete = async (options, optionKeys, changed) => {
   try {
-    const keys = isObject(options) && Object.hasOwn(options, "wait") ? [...deleteKeys, "wait"] : deleteKeys;
+    const keys = isObject(options) && Object.hasOwn(options, "wait") ? [...optionKeys, "wait"] : optionKeys;
     const copy = copyDataFields(options, keys);
     if (!copy) return false;
-    const target = scopeOf(copy);
+    const target = scopeOf(copy, changed);
     const { authorize } = copy;
     const service = copyDataFields(copy.service, drainedServiceKeys);
-    const pause = keys.length > deleteKeys.length ? copy.wait : wait;
+    const pause = keys.length > optionKeys.length ? copy.wait : wait;
     if (!target || typeof authorize !== "function" || typeof pause !== "function" || !validEvidence(service)) {
       return false;
     }
-    const before = await readSnapshot(target);
+    const before = await observe(target);
     if (!before || !isDeepStrictEqual(before.evidence, service)) return false;
     if (await authorize() !== true) return false;
-    const after = await readSnapshot(target);
+    const after = await observe(target);
     if (!after || !isDeepStrictEqual(after, before)) return false;
-    return await deleteService(target, after.evidence, pause);
+    if (!(await deleteService(target, after.evidence, pause))) return false;
+    return !target.heads || await regionHolds(target, target.subsequent) === true;
   } catch {
     return false;
   }

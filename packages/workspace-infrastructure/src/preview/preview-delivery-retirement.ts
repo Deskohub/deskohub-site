@@ -20,6 +20,7 @@ import { FetchHttpClient } from "effect/http";
 import {
   declareAfterPreviewDeliveryStep,
   onlyDeliveryStep,
+  onlyUpdatedDeliveryStep,
 } from "./preview-delivery-declaration";
 import type { PreviewDeliveryTarget } from "./preview-delivery-revocation";
 import { blockedFetch, previewStack } from "./preview-environment-deploy";
@@ -30,10 +31,7 @@ import {
   previewEnvironmentTarget,
 } from "./preview-environment-target";
 import { runPreviewDeploy } from "./preview-first-deploy";
-import {
-  makePreviewDeliveryRetirementState,
-  type PreviewDeliveryRetirementStateOptions,
-} from "./preview-grant-retirement-state";
+import type { PreviewDeliveryRetirementStateOptions } from "./preview-grant-retirement-state";
 import { revokePreviewDelivery } from "./preview-iam-revocation";
 import {
   exactMemberDeletes,
@@ -41,6 +39,11 @@ import {
   retirementProviders,
   retireTogether,
 } from "./preview-member-retirement";
+import {
+  initialRetirementRows,
+  type RetirementRows,
+  updatedRetirementRows,
+} from "./preview-retirement-rows";
 import { serviceProviders } from "./preview-service-deploy";
 
 interface DeliveryInput
@@ -75,11 +78,16 @@ const onlySelected = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
   step: PreviewDeliveryStep,
-  members: PolicyGrants
+  members: PolicyGrants,
+  rows: RetirementRows
 ) =>
   step.rows.length === members.size &&
   step.rows.every((row) => members.has(row.logicalId)) &&
-  onlyDeliveryStep(plan, stack, step) &&
+  (rows === initialRetirementRows ? onlyDeliveryStep : onlyUpdatedDeliveryStep)(
+    plan,
+    stack,
+    step
+  ) &&
   exactMemberDeletes(plan, members);
 
 const selected = ({ stepId, policyEtag, authorize }: DeliveryInput) => {
@@ -102,7 +110,8 @@ const selected = ({ stepId, policyEtag, authorize }: DeliveryInput) => {
 };
 
 const retire = Effect.fn("RetirePreviewDelivery")(function* (
-  input: DeliveryInput
+  input: DeliveryInput,
+  rows: RetirementRows
 ) {
   const copy = { ...input };
   const action = selected(copy);
@@ -116,7 +125,7 @@ const retire = Effect.fn("RetirePreviewDelivery")(function* (
   const prNumber = Number(resources.pr_number);
   const stack = previewStack(prNumber);
   const provider = { prNumber, accessToken, request };
-  const state = yield* makePreviewDeliveryRetirementState({
+  const state = yield* rows.delivery({
     ...provider,
     generations,
     stepId: step.id,
@@ -133,7 +142,7 @@ const retire = Effect.fn("RetirePreviewDelivery")(function* (
   const applied = yield* Effect.gen(function* () {
     yield* declareAfterPreviewDeliveryStep(bindings, step.id);
     const plan = yield* Plan.make(stack);
-    if (!onlySelected(plan, stack, step, members)) return false;
+    if (!onlySelected(plan, stack, step, members, rows)) return false;
     yield* apply(plan);
     return true;
   }).pipe(
@@ -147,12 +156,15 @@ const retire = Effect.fn("RetirePreviewDelivery")(function* (
     Effect.provideService(Stack, stack)
   );
   if (!applied) return;
-  const rows = state.confirmed();
+  const result = state.confirmed();
   const etag = removal.policyEtag();
-  return rows && etag
-    ? Object.freeze({ generations: rows, policyEtag: etag })
+  return result && etag
+    ? Object.freeze({ generations: result, policyEtag: etag })
     : undefined;
 });
 
 export const applyDeliveryRetirement = (input: DeliveryInput) =>
-  runPreviewDeploy(retire(input));
+  runPreviewDeploy(retire(input, initialRetirementRows));
+
+export const applyUpdatedDeliveryRetirement = (input: DeliveryInput) =>
+  runPreviewDeploy(retire(input, updatedRetirementRows));

@@ -2,7 +2,7 @@
 // explicitly scoped credential can reach a single immutable deployment ID
 // only after cloud removal, an independent stop check and a durable intent.
 import { isDeepStrictEqual } from "node:util";
-import { readClosedDeploymentInventory } from "./closed-deployment-inventory.mjs";
+import { readClosedDeploymentInventory, readUpdatedDeploymentInventory } from "./closed-deployment-inventory.mjs";
 import { deploymentMetadataToken } from "./closed-vercel.mjs";
 import { separateRetirementAccess } from "./delivery-controller.mjs";
 import { sampleClosedDrain } from "./closure-controller.mjs";
@@ -46,7 +46,10 @@ const sameCloud = async (before) => {
 };
 
 async function readProgress(cloud, metadata, pending) {
-  const current = await readClosedDeploymentInventory(metadata);
+  const { publication } = cloud.scope;
+  const current = publication
+    ? await readUpdatedDeploymentInventory(metadata, publication.history)
+    : await readClosedDeploymentInventory(metadata);
   if (!current) return;
   return deploymentProgress(cloud,metadata,current.deployments,pending);
 }

@@ -1,3 +1,8 @@
+import {
+  interruptedMarkers,
+  settledAfterUpdate,
+  statusAfterUpdate,
+} from "./preview-settled-rows";
 // Finish one PR's interrupted queue removal in its environment stage, in
 // state only.
 //
@@ -19,6 +24,11 @@
 //    this run's live lease.
 // 3. Read every row again, then delete the marker row once, only at its
 //    pinned generation, after a final listing under the live lease.
+//
+// `finishUpdatedQueueMarker` finishes the same removal after the stage's
+// services were updated: there each service survivor is an `updated`
+// `GCP.Run.Service` row with the `destroy` removal policy and no `old`
+// snapshot, and every other survivor is still `created`.
 //
 // No row is ever written, not even the marker: Alchemy's Apply would
 // rewrite it before deleting. Nothing is retried, and no request leaves the
@@ -44,10 +54,7 @@ import {
   remainingQueueTopics,
 } from "./preview-environment-queues";
 import { previewQueueStateContract } from "./preview-foundation-queues";
-import {
-  interruptedMarkers,
-  postDrainLogicalIds,
-} from "./preview-grant-retirement-state";
+import { postDrainLogicalIds } from "./preview-grant-retirement-state";
 import {
   decodeLease,
   decodeRowObject,
@@ -151,11 +158,37 @@ const markerCheck = (queue: ReturnType<typeof previewQueueStateContract>) => {
   };
 };
 
-/** Whether a surviving row is `created`, settled and independent of `target`. */
-const survivorCheck = (logicalId: string, target: string) => {
+type SurvivorCheck = (
+  logicalId: string
+) => (text: string, value: RowObject) => boolean;
+
+/** Every survivor `created`. */
+const createdSurvivors: SurvivorCheck = (logicalId) => {
   const decode = rowDecoder(logicalId, Schema.Literal("created"));
+  return (text) => Option.isSome(decode(text));
+};
+
+/**
+ * Each service survivor a settled `updated` Cloud Run service row; every
+ * other survivor `created`.
+ */
+const updatedSurvivors: SurvivorCheck = (logicalId) => {
+  if (statusAfterUpdate(logicalId) === "created")
+    return createdSurvivors(logicalId);
+  const decode = rowDecoder(logicalId, Schema.Literal("updated"));
+  return (text, value) =>
+    Option.isSome(decode(text)) && settledAfterUpdate(logicalId, value);
+};
+
+/** Whether a surviving row is settled and independent of `target`. */
+const survivorCheck = (
+  logicalId: string,
+  target: string,
+  settled: SurvivorCheck
+) => {
+  const isSettled = settled(logicalId);
   return (text: string, value: RowObject) =>
-    Option.isSome(decode(text)) &&
+    isSettled(text, value) &&
     Array.isArray(value.bindings) &&
     Array.isArray(value.downstream) &&
     !value.downstream.includes(target) &&
@@ -180,6 +213,7 @@ interface Recovery {
   readonly markerGeneration: string;
   readonly markerDigest: string;
   readonly isMarker: (text: string) => boolean;
+  readonly settled: SurvivorCheck;
 }
 
 /** The stage objects one recovery may touch, and its checks. */
@@ -191,6 +225,7 @@ const recoveryBackend = ({
   markerGeneration,
   markerDigest,
   isMarker,
+  settled,
 }: Recovery) => {
   const stage = makeStageObjects({
     failures,
@@ -217,7 +252,7 @@ const recoveryBackend = ({
         : {
             logicalId,
             pin: survivors.get(logicalId) ?? "",
-            check: survivorCheck(logicalId, target),
+            check: survivorCheck(logicalId, target, settled),
             value: undefined,
             readIn: -1,
           },
@@ -440,7 +475,8 @@ const recover = Effect.fn("PreviewQueueRemovalRecovery.recover")(
 
 /** Every option, read once, or nothing when any is out of shape. */
 const checkedOptions = (
-  options: PreviewQueueMarkerOptions
+  options: PreviewQueueMarkerOptions,
+  settled: SurvivorCheck
 ): Checked | undefined => {
   const {
     prNumber,
@@ -486,6 +522,7 @@ const checkedOptions = (
     target,
     ...marker.value,
     isMarker,
+    settled,
     stageRequest: {
       stack,
       stage: resources.environment_id,
@@ -496,25 +533,16 @@ const checkedOptions = (
   };
 };
 
-/**
- * Deletes the `deleting` row an interrupted removal of `remaining[0]`'s
- * queue left in the PR's environment stage, and nothing else. Resolves to
- * the surviving rows' generations, exactly `generations`, once that row was
- * deleted at `markerGeneration` under this run's lease. Resolves to
- * `undefined`, never rejecting, for invalid options, any stage that is not
- * exactly the survivors at their pins and the marker at its generation and
- * digest, an `authorize` answer other than `true`, and any failed or
- * uncertain request. A failed or uncertain delete may still have removed
- * the row. Sends requests only to the stage's objects, never writes a row
- * and releases the lease before resolving.
- */
-export const finishPreviewQueueMarker = async (
-  options: PreviewQueueMarkerOptions
-): Promise<
-  { readonly generations: Readonly<Record<string, string>> } | undefined
-> => {
+type QueueMarkerResult =
+  | { readonly generations: Readonly<Record<string, string>> }
+  | undefined;
+
+const finishQueueMarker = async (
+  options: PreviewQueueMarkerOptions,
+  settled: SurvivorCheck
+): Promise<QueueMarkerResult> => {
   try {
-    const checked = checkedOptions(options);
+    const checked = checkedOptions(options, settled);
     if (checked === undefined) return;
     const exit = await Effect.runPromiseExit(recover(checked));
     if (!Exit.isSuccess(exit) || exit.value !== true) return;
@@ -525,3 +553,30 @@ export const finishPreviewQueueMarker = async (
     return;
   }
 };
+
+/**
+ * Deletes the `deleting` row an interrupted removal of `remaining[0]`'s
+ * queue left in the PR's environment stage, and nothing else. Resolves to
+ * the surviving rows' generations, exactly `generations`, once that row was
+ * deleted at `markerGeneration` under this run's lease. Resolves to
+ * `undefined`, never rejecting, for invalid options, any stage that is not
+ * exactly the `created` survivors at their pins and the marker at its
+ * generation and digest, an `authorize` answer other than `true`, and any
+ * failed or uncertain request. A failed or uncertain delete may still have
+ * removed the row. Sends requests only to the stage's objects, never writes
+ * a row and releases the lease before resolving.
+ */
+export const finishPreviewQueueMarker = (
+  options: PreviewQueueMarkerOptions
+): Promise<QueueMarkerResult> => finishQueueMarker(options, createdSurvivors);
+
+/**
+ * `finishPreviewQueueMarker` for a stage whose services were updated: each
+ * service survivor must be an `updated` `GCP.Run.Service` row with the
+ * `destroy` removal policy, no interrupted marker and no `old` snapshot,
+ * and every other survivor `created`. Same options, guarantees and
+ * refusals otherwise.
+ */
+export const finishUpdatedQueueMarker = (
+  options: PreviewQueueMarkerOptions
+): Promise<QueueMarkerResult> => finishQueueMarker(options, updatedSurvivors);

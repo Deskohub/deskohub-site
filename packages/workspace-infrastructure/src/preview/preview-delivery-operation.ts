@@ -29,8 +29,8 @@ import * as Schema from "effect/Schema";
 import {
   declareAfterPreviewDeliveryStep,
   onlyDeliveryStep,
+  onlyUpdatedDeliveryStep,
 } from "./preview-delivery-declaration";
-
 import { blockedFetch, previewStack } from "./preview-environment-deploy";
 import { previewEnvironmentServiceProps } from "./preview-environment-service-props";
 import {
@@ -40,13 +40,19 @@ import {
   previewEnvironmentTarget,
 } from "./preview-environment-target";
 import { runPreviewDeploy } from "./preview-first-deploy";
-import {
-  makePreviewDeliveryRetirementState,
-  type PreviewDeliveryRetirementStateOptions,
-} from "./preview-grant-retirement-state";
+import type { PreviewDeliveryRetirementStateOptions } from "./preview-grant-retirement-state";
 import { externalImagesOnly } from "./preview-image-runtime";
-import { removeOnce, selectedLeaf } from "./preview-leaf-retirement";
+import {
+  removeOnce,
+  selectedLeaf,
+  selectedUpdatedLeaf,
+} from "./preview-leaf-retirement";
 import { decodeNotFound, previewProviderHttp } from "./preview-provider-http";
+import {
+  initialRetirementRows,
+  type RetirementRows,
+  updatedRetirementRows,
+} from "./preview-retirement-rows";
 import { serviceProviders } from "./preview-service-deploy";
 
 interface Operation
@@ -60,7 +66,8 @@ const refused = () => Effect.die("Preview resource removal refused");
 const serviceContract = (
   target: PreviewEnvironmentTarget,
   role: string,
-  identity: string
+  identity: string,
+  generation: string
 ) => {
   if (role !== "api" && role !== "tasks-worker" && role !== "scheduler-worker")
     return;
@@ -88,7 +95,7 @@ const serviceContract = (
         managedServiceAccount: Schema.Literal(false),
         reconciling: Schema.Literal(false),
         iamGrants: Schema.Tuple([]),
-        generation: Schema.Literal("1"),
+        generation: Schema.Literal(generation),
         terminalConditionState: Schema.Literal("CONDITION_SUCCEEDED"),
         latestCreatedRevision: revision,
         latestReadyRevision: revision,
@@ -164,11 +171,12 @@ const secretContract = (target: PreviewEnvironmentTarget, identity: string) => {
 const removalContract = (
   step: PreviewDeliveryStep,
   target: PreviewEnvironmentTarget,
-  identity: string
+  identity: string,
+  generation: string
 ) => {
   switch (step.kind) {
     case "service":
-      return serviceContract(target, step.target, identity);
+      return serviceContract(target, step.target, identity, generation);
     case "account":
       return accountContract(target, step.target, identity);
     case "secret":
@@ -217,7 +225,8 @@ const leafOnly = (remove: (call: DeleteCall) => Effect.Effect<void>) => {
 };
 
 const select = Effect.fn("PreviewDelivery.selectLeaf")(function* (
-  input: Operation
+  input: Operation,
+  generation: string
 ) {
   const step = previewDeliveryStep(input.stepId);
   if (
@@ -229,7 +238,7 @@ const select = Effect.fn("PreviewDelivery.selectLeaf")(function* (
   const bindings = structuredClone(input.bindings);
   const scope = yield* previewEnvironmentTarget(bindings);
   if (scope.databaseVersion !== initialDatabaseVersion) return;
-  const contract = removalContract(step, scope, input.identity);
+  const contract = removalContract(step, scope, input.identity, generation);
   if (!contract || contract.id !== step.rows[0]?.logicalId) return;
   return {
     step,
@@ -239,18 +248,26 @@ const select = Effect.fn("PreviewDelivery.selectLeaf")(function* (
   };
 });
 
+const validUpdatedGeneration = Schema.is(
+  Schema.String.check(Schema.isPattern(/^(?:[2-9]|[1-9][0-9]{1,2}|1000)$/))
+);
+
 const retire = Effect.fn("PreviewDelivery.retireLeaf")(function* (
-  input: Operation
+  input: Operation,
+  rows: RetirementRows,
+  generation: string
 ) {
   const copy = { ...input };
-  const action = yield* select(copy);
+  if (rows === updatedRetirementRows && !validUpdatedGeneration(generation))
+    return;
+  const action = yield* select(copy, generation);
   if (!action) return;
   const { step, bindings, contract, prNumber } = action;
   const { accessToken, request, generations, remove } = copy;
   const provider = { prNumber, accessToken, request };
   const http = previewProviderHttp(provider, () => "Removal not verified");
   if (!http) return;
-  const state = yield* makePreviewDeliveryRetirementState({
+  const state = yield* rows.delivery({
     ...provider,
     generations,
     stepId: step.id,
@@ -271,9 +288,17 @@ const retire = Effect.fn("PreviewDelivery.retireLeaf")(function* (
     const plan = yield* Plan.make(stack);
     const item = plan.deletions[contract.id];
     if (
-      !onlyDeliveryStep(plan, stack, step) ||
+      !(
+        rows === initialRetirementRows
+          ? onlyDeliveryStep
+          : onlyUpdatedDeliveryStep
+      )(plan, stack, step) ||
       !item ||
-      !selectedLeaf(item, contract)
+      !(
+        rows === updatedRetirementRows && step.kind === "service"
+          ? selectedUpdatedLeaf
+          : selectedLeaf
+      )(item, contract)
     )
       return false;
     yield* apply(plan);
@@ -287,9 +312,16 @@ const retire = Effect.fn("PreviewDelivery.retireLeaf")(function* (
     Effect.provideService(Stack, stack)
   );
   if (!applied) return;
-  const rows = state.confirmed();
-  return rows ? Object.freeze({ generations: rows }) : undefined;
+  const result = state.confirmed();
+  return result ? Object.freeze({ generations: result }) : undefined;
 });
 
 export const applyDeliveryOperation = (input: Operation) =>
-  runPreviewDeploy(retire(input));
+  runPreviewDeploy(retire(input, initialRetirementRows, "1"));
+
+export const applyUpdatedDeliveryOperation = (
+  input: Operation & { readonly serviceGeneration: string }
+) =>
+  runPreviewDeploy(
+    retire(input, updatedRetirementRows, input.serviceGeneration)
+  );

@@ -1,3 +1,4 @@
+import { isStandingRow, statusAfterUpdate } from "./preview-settled-rows";
 // The create-only Alchemy state store behind a PR's first preview deploys.
 //
 // One store owns one stack's stage of the shared preview state bucket,
@@ -31,8 +32,22 @@
 // this store read it, and only to add all of the spec's downstream edges
 // for that row to an otherwise identical value: the noop commit Alchemy's
 // Apply makes when new dependents appear. Its ownership is never pending.
+//
+// `makePreviewReopeningState` reuses this backend for the three steps that
+// reopen an API-closed, updated preview stage. It takes the same settled
+// rows with the service rows as `updated`, holds every settled and new row
+// to a standing, destroy-policy value, lets each new IAM Member row only
+// progress from `creating` to `created` and adds `ownsReopening()`.
 
 import { isDeepStrictEqual } from "node:util";
+import {
+  previewAdmissionGrants,
+  previewClosedServiceLogicalIds,
+  previewEnvironmentState,
+  previewFoundationLogicalIds,
+  previewPublishingDependents,
+  previewPublishingLogicalIds,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import {
   type BucketObjects,
   makeBucketState,
@@ -47,6 +62,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+
 import {
   byteLength,
   decodeEdges,
@@ -152,6 +168,23 @@ type Cursor =
   | "unwritten"
   | { readonly generation: string; readonly status: string };
 
+/** What a store accepts beyond its fixed keys, conditions and edges. */
+interface RowPolicy {
+  /** The status each settled row holds at its receipt generation. */
+  readonly settledStatus: (logicalId: string) => string;
+  /** Whether a settled row's receipt value may stand in this stage. */
+  readonly settledValue: (value: RowObject) => boolean;
+  /** Whether a new row at `cursor` may be written as `value`. */
+  readonly creates: (cursor: Cursor, value: RowObject) => boolean;
+}
+
+/** The first deploys: every settled row `created`, any new row value. */
+const firstCreatePolicy: RowPolicy = {
+  settledStatus: () => "created",
+  settledValue: () => true,
+  creates: () => true,
+};
+
 interface Settled {
   readonly additions: ReadonlySet<string>;
   /** The row as read at its receipt generation, before this store wrote it. */
@@ -196,7 +229,8 @@ const objectBackend = (
   spec: FirstCreateStateSpec,
   scope: StageKeys,
   { accessToken, request }: Omit<FirstCreateStateOptions, "prNumber">,
-  receipt: ReadonlyMap<string, string>
+  receipt: ReadonlyMap<string, string>,
+  policy: RowPolicy
 ) => {
   const stage = makeStageObjects({
     failures: spec.failures,
@@ -222,12 +256,13 @@ const objectBackend = (
           },
         ];
       }
+      const status = policy.settledStatus(logicalId);
       return [
         key,
         {
           logicalId,
-          decode: rowDecoder(logicalId, Schema.Literal("created")),
-          cursor: { generation, status: "created" },
+          decode: rowDecoder(logicalId, Schema.Literal(status)),
+          cursor: { generation, status },
           writing: false,
           settled: {
             additions: new Set(additions),
@@ -296,7 +331,7 @@ const objectBackend = (
     )
       return true;
     const value = decodeRowObject(text);
-    if (Option.isNone(value)) return false;
+    if (Option.isNone(value) || !policy.settledValue(value.value)) return false;
     settled.baseline = value.value;
     return true;
   };
@@ -323,7 +358,11 @@ const objectBackend = (
     key: string
   ) {
     if (!stage.allowedKey(key)) return yield* failure("scope");
-    const generation = (yield* listStage).get(key);
+    // A changed row closes the store, but BucketState must still be able
+    // to read and conditionally release its own lease. It checks the
+    // holder and the pinned lease generation before deletion.
+    const releasing = key === scope.leaseKey && stage.hasLease();
+    const generation = (yield* releasing ? stage.list : listStage).get(key);
     if (generation === undefined) return undefined;
     const answer = yield* stage.readAt(key, generation);
     const text = yield* checkContents(key, generation, answer);
@@ -353,6 +392,11 @@ const objectBackend = (
     return true;
   };
 
+  const createsRow = (cursor: Cursor, body: string) => {
+    const value = decodeRowObject(body);
+    return Option.isSome(value) && policy.creates(cursor, value.value);
+  };
+
   const writeRow = (
     row: Row,
     key: string,
@@ -374,7 +418,11 @@ const objectBackend = (
         closed = true;
         return Effect.fail(failure(row.writing ? "closed" : "scope"));
       }
-      if (settled && !advanceSettled(settled, cursor, body)) {
+      if (
+        settled
+          ? !advanceSettled(settled, cursor, body)
+          : !createsRow(cursor, body)
+      ) {
         closed = true;
         return Effect.fail(failure("scope"));
       }
@@ -455,6 +503,25 @@ const objectBackend = (
       }).pipe(leaseAccess.withPermits(1), rowAccess.withPermits(rows.size));
     });
 
+  const anyWriting = () => [...rows.values()].some((row) => row.writing);
+
+  /**
+   * Whether no write is in flight or failed and a fresh listing shows every
+   * row where this store accounts for it, under its own unexpired lease.
+   */
+  const ownsStage = Effect.suspend(() => {
+    if (closed || anyWriting() || !stage.hasLease())
+      return Effect.succeed(false);
+    return Effect.gen(function* () {
+      if (closed || anyWriting() || !stage.hasLease()) return false;
+      const current = yield* listStage;
+      const now = yield* Clock.currentTimeMillis;
+      if (closed || anyWriting() || !stage.holdsLease(current, now))
+        return false;
+      return generationsMatch(current);
+    }).pipe(leaseAccess.withPermits(1), rowAccess.withPermits(rows.size));
+  });
+
   const accountedForDependencies = ({
     baseline,
     appended,
@@ -468,7 +535,8 @@ const objectBackend = (
       if (
         writing ||
         cursor === "unwritten" ||
-        cursor.status !== "created" ||
+        cursor.status !==
+          (settled ? policy.settledStatus(logicalId) : "created") ||
         (settled && !accountedForDependencies(settled))
       ) {
         return undefined;
@@ -486,7 +554,8 @@ const objectBackend = (
     listChildren: () => Effect.fail(failure("scope")),
     read,
     write: (key, body, condition) => {
-      if (key === scope.leaseKey) return stage.writeLease(body, condition);
+      if (key === scope.leaseKey && !closed)
+        return stage.writeLease(body, condition);
       const row = rows.get(key);
       if (row) return writeRow(row, key, body, condition);
       // A write of any other key is a row this deploy must not hold.
@@ -499,23 +568,15 @@ const objectBackend = (
         : Effect.fail(failure("scope")),
     deleteMany: () => Effect.fail(failure("scope")),
   };
-  return { objects, ownsPending, confirmed };
+  return { objects, ownsPending, ownsStage, confirmed };
 };
 
-/**
- * Alchemy's bucket state for one PR's stage of `spec.stack`, reached only
- * through `request`. Fails with the spec's fixed scope error for an invalid
- * PR number, a token that is not a redacted bearer token, or a missing
- * transport, before any request. The lease is bound to the ambient scope.
- */
-export const makeFirstCreateState = (
+/** Alchemy's bucket state under `policy`, with every check the backend has. */
+const makeStageState = (
   spec: FirstCreateStateSpec,
-  options: FirstCreateStateOptions | SettledFirstCreateStateOptions
-): Effect.Effect<
-  StateService & FirstCreateChecks,
-  StateStoreError,
-  Scope.Scope | SecureRandom.SecureRandom
-> =>
+  options: FirstCreateStateOptions | SettledFirstCreateStateOptions,
+  policy: RowPolicy
+) =>
   Effect.suspend(() => {
     const scopeFailure = new StateStoreError({
       message: spec.failures.scope,
@@ -535,19 +596,252 @@ export const makeFirstCreateState = (
       catch: () => scopeFailure,
     }).pipe(
       Effect.flatMap((scope) => {
-        const { objects, ownsPending, confirmed } = objectBackend(
+        const { objects, ...checks } = objectBackend(
           spec,
           scope,
           { accessToken, request },
-          receipt
+          receipt,
+          policy
         );
         return makeBucketState({
           id: spec.id,
           label: "Cloud Storage",
           objects: Effect.succeed(objects),
-        }).pipe(
-          Effect.map((service) => ({ ...service, ownsPending, confirmed }))
-        );
+        }).pipe(Effect.map((service) => ({ service, checks })));
       })
+    );
+  });
+
+/**
+ * Alchemy's bucket state for one PR's stage of `spec.stack`, reached only
+ * through `request`. Fails with the spec's fixed scope error for an invalid
+ * PR number, a token that is not a redacted bearer token, or a missing
+ * transport, before any request. The lease is bound to the ambient scope.
+ */
+export const makeFirstCreateState = (
+  spec: FirstCreateStateSpec,
+  options: FirstCreateStateOptions | SettledFirstCreateStateOptions
+): Effect.Effect<
+  StateService & FirstCreateChecks,
+  StateStoreError,
+  Scope.Scope | SecureRandom.SecureRandom
+> =>
+  makeStageState(spec, options, firstCreatePolicy).pipe(
+    Effect.map(({ service, checks: { ownsPending, confirmed } }) => ({
+      ...service,
+      ownsPending,
+      confirmed,
+    }))
+  );
+
+/**
+ * One step of reopening an API-closed preview stage whose three services
+ * were updated: first the API's invocation grant, then the frontend's
+ * workload identity grant, then the enqueue grants.
+ */
+export type PreviewReopeningStep =
+  | "api-access"
+  | "frontend-access"
+  | "publishing";
+
+/**
+ * The PR, the token and transport, the step and its starting stage: exactly
+ * every row the step starts from, each at the generation its receipt names.
+ */
+export interface PreviewReopeningStateOptions
+  extends SettledFirstCreateStateOptions {
+  readonly step: PreviewReopeningStep;
+}
+
+export interface PreviewReopeningChecks extends FirstCreateChecks {
+  /**
+   * Whether no row write is in flight or failed, this store still holds its
+   * live, unexpired lease, and a fresh complete listing shows exactly the
+   * lease, every settled row at its receipt generation or this store's one
+   * append, and each new row unwritten or where this store's own
+   * `creating` or `created` write left it. Check it before each policy write.
+   */
+  readonly ownsReopening: () => Effect.Effect<boolean, StateStoreError>;
+}
+
+const reopeningFailures = {
+  scope:
+    "The preview reopening state store refused an operation outside its PR's environment stage",
+  unreadable: "The preview reopening state could not be read",
+  foreign:
+    "The preview environment stage holds an object the reopening deploy does not own",
+  malformed: "The preview reopening state holds an unexpected object",
+  changing: "The preview reopening state changed outside this deploy",
+  unwritable: "The preview reopening state could not be written",
+  conflict: "A preview reopening row changed outside this deploy",
+  closed:
+    "Preview reopening row writes are closed after a conflicting or uncertain write",
+  undeletable: "The preview reopening lease could not be released",
+} as const satisfies Record<FirstCreateFailure, string>;
+
+/** The fixed message of each failure the reopening store can carry. */
+export const previewReopeningStateFailures: Readonly<
+  Record<FirstCreateFailure, string>
+> = reopeningFailures;
+
+const memberType = "GCP.IAM.Member";
+const reopeningPolicy: RowPolicy = {
+  settledStatus: statusAfterUpdate,
+  settledValue: isStandingRow,
+  // A new IAM Member is checkpointed `creating`, then written `created`
+  // once, with no dependents of its own.
+  creates: (cursor, value) =>
+    (cursor === "unwritten"
+      ? value.status === "creating"
+      : cursor.status === "creating" &&
+        (value.status === "creating" || value.status === "created")) &&
+    value.resourceType === memberType &&
+    isStandingRow(value) &&
+    isDeepStrictEqual(value.downstream, []),
+};
+
+/** Each starting row, with only the edges one admission grant adds. */
+const admissionEdges = (
+  starting: ReadonlyArray<string>,
+  { logicalId, parents }: { logicalId: string; parents: ReadonlyArray<string> }
+) => {
+  if (!parents.every((parent) => starting.includes(parent))) {
+    throw new Error("invalid admission parents");
+  }
+  return Object.freeze(
+    Object.fromEntries(
+      starting.map((id) => [
+        id,
+        Object.freeze(parents.includes(id) ? [logicalId] : []),
+      ])
+    )
+  );
+};
+
+const closedStage = [
+  ...previewFoundationLogicalIds,
+  ...previewClosedServiceLogicalIds,
+];
+const apiOpenStage = [...closedStage, previewAdmissionGrants.api.logicalId];
+const frontendOpenStage = [
+  ...apiOpenStage,
+  previewAdmissionGrants.frontend.logicalId,
+];
+
+const reopeningState = (
+  step: PreviewReopeningStep,
+  logicalIds: ReadonlyArray<string>,
+  settled: Readonly<Record<string, ReadonlyArray<string>>>
+): FirstCreateStateSpec => ({
+  id: `gcs-preview-reopening-${step}`,
+  userAgent: "Deskohub-Workspace-Preview-Reopening-State",
+  failures: reopeningFailures,
+  stack: previewEnvironmentState.stack,
+  logicalIds,
+  settled,
+});
+
+const publishingStage = Object.keys(previewPublishingDependents);
+if (
+  publishingStage.length !== frontendOpenStage.length ||
+  !frontendOpenStage.every((id) => publishingStage.includes(id))
+) {
+  throw new Error("invalid publishing stage");
+}
+
+// A map, not an object: a lookup must never coerce or reach the prototype.
+const reopeningSteps: ReadonlyMap<string, FirstCreateStateSpec> = new Map([
+  [
+    "api-access",
+    reopeningState(
+      "api-access",
+      [previewAdmissionGrants.api.logicalId],
+      admissionEdges(closedStage, previewAdmissionGrants.api)
+    ),
+  ],
+  [
+    "frontend-access",
+    reopeningState(
+      "frontend-access",
+      [previewAdmissionGrants.frontend.logicalId],
+      admissionEdges(apiOpenStage, previewAdmissionGrants.frontend)
+    ),
+  ],
+  [
+    "publishing",
+    reopeningState(
+      "publishing",
+      previewPublishingLogicalIds,
+      previewPublishingDependents
+    ),
+  ],
+]);
+
+const reopeningOptionKeys: ReadonlyArray<PropertyKey> = [
+  "accessToken",
+  "generations",
+  "prNumber",
+  "request",
+  "step",
+];
+
+/** Exactly the five options, as own string keys. */
+const hasReopeningKeys = (options: PreviewReopeningStateOptions) => {
+  const keys = Reflect.ownKeys(options);
+  return (
+    keys.length === reopeningOptionKeys.length &&
+    keys.every((key) => reopeningOptionKeys.includes(key))
+  );
+};
+
+/**
+ * Alchemy's bucket state for one reopening step of one PR's environment
+ * stack, reached only through `request`. Fails with a fixed
+ * `StateStoreError` before any request for options beyond the five, an
+ * unknown step, an invalid PR number, a token that is not a redacted bearer
+ * token, a missing transport, or generations that are not exactly the
+ * step's starting rows at canonical generations. The lease is bound to the
+ * ambient scope.
+ *
+ * - `api-access` starts from the draining foundation, the three `updated`
+ *   services and the two worker invocation grants, and creates only the
+ *   API's invocation grant, recorded on the frontend invoker and the API.
+ * - `frontend-access` also starts from that grant and creates only the
+ *   frontend's grant, recorded on the frontend invoker and all three
+ *   invocation grants.
+ * - `publishing` also starts from that grant and creates only the enqueue
+ *   grants, recorded on their queues and runtime accounts.
+ *
+ * Every other row is `created`. Each settled row must carry no `old`
+ * value, no interrupted marker and the destroy policy, and is written at
+ * most once, only to add its declared edges. `ownsPending` and
+ * `confirmed` hold as for `makePreviewPublishingState`, with the services
+ * confirmed `updated`.
+ */
+export const makePreviewReopeningState = (
+  options: PreviewReopeningStateOptions
+): Effect.Effect<
+  StateService & PreviewReopeningChecks,
+  StateStoreError,
+  Scope.Scope | SecureRandom.SecureRandom
+> =>
+  Effect.suspend(() => {
+    const spec = hasReopeningKeys(options)
+      ? reopeningSteps.get(options.step)
+      : undefined;
+    if (spec === undefined) {
+      return Effect.fail(
+        new StateStoreError({ message: reopeningFailures.scope })
+      );
+    }
+    return makeStageState(spec, options, reopeningPolicy).pipe(
+      Effect.map(
+        ({ service, checks: { ownsPending, ownsStage, confirmed } }) => ({
+          ...service,
+          ownsPending,
+          ownsReopening: () => ownsStage,
+          confirmed,
+        })
+      )
     );
   });

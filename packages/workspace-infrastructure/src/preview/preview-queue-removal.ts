@@ -32,18 +32,19 @@ import {
   type PreviewServiceBindings,
   previewEnvironmentTarget,
 } from "./preview-environment-target";
-import {
-  onlyRetainedResources,
-  runPreviewDeploy,
-} from "./preview-first-deploy";
+import { runPreviewDeploy } from "./preview-first-deploy";
 import { previewQueueStateContract } from "./preview-foundation-queues";
 import {
-  makePreviewQueueRemovalState,
   type PreviewQueueRemovalStateOptions,
   postDrainLogicalIds,
 } from "./preview-grant-retirement-state";
 import { removeOnce, selectedLeaf } from "./preview-leaf-retirement";
 import { decodeNotFound, previewProviderHttp } from "./preview-provider-http";
+import {
+  initialRetirementRows,
+  type RetirementRows,
+  updatedRetirementRows,
+} from "./preview-retirement-rows";
 import { drainingResources, serviceProviders } from "./preview-service-deploy";
 
 interface QueueRemoval
@@ -88,7 +89,8 @@ const queuePlan = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
   remaining: ReadonlyArray<PreviewQueueTopic>,
-  contract: QueueContract
+  contract: QueueContract,
+  rows: RetirementRows
 ) => {
   const retained = new Set(postDrainLogicalIds(remaining));
   const resources = Object.fromEntries(
@@ -97,7 +99,7 @@ const queuePlan = (
   const item = plan.deletions[contract.id];
   return (
     Object.keys(resources).length === retained.size &&
-    onlyRetainedResources(plan, stack, resources, 1) &&
+    rows.retained(plan, stack, resources, 1) &&
     !!item &&
     selectedLeaf(item, contract)
   );
@@ -121,7 +123,10 @@ const queueToRemove = Effect.fn("SelectPreviewQueue")(function* ({
   return { saved, topics, topic, target, contract };
 });
 
-const retire = Effect.fn("RemovePreviewQueue")(function* (input: QueueRemoval) {
+const retire = Effect.fn("RemovePreviewQueue")(function* (
+  input: QueueRemoval,
+  rows: RetirementRows
+) {
   const copy = { ...input };
   const { generations, accessToken, request, remove: withdraw } = copy;
   const selected = yield* queueToRemove(copy);
@@ -130,7 +135,7 @@ const retire = Effect.fn("RemovePreviewQueue")(function* (input: QueueRemoval) {
   const prNumber = Number(target.desired.resources.pr_number);
   const stack = previewStack(prNumber);
   const survivors = topics.slice(1);
-  const state = yield* makePreviewQueueRemovalState({
+  const state = yield* rows.queue({
     prNumber,
     accessToken,
     request,
@@ -159,7 +164,7 @@ const retire = Effect.fn("RemovePreviewQueue")(function* (input: QueueRemoval) {
   const applied = yield* Effect.gen(function* () {
     yield* declareAfterPreviewDrain(saved, survivors);
     const plan = yield* Plan.make(stack);
-    if (!queuePlan(plan, stack, survivors, contract)) return false;
+    if (!queuePlan(plan, stack, survivors, contract, rows)) return false;
     yield* apply(plan);
     return true;
   }).pipe(
@@ -176,4 +181,7 @@ const retire = Effect.fn("RemovePreviewQueue")(function* (input: QueueRemoval) {
 });
 
 export const applyQueueRemovalPlan = (input: QueueRemoval) =>
-  runPreviewDeploy(retire(input));
+  runPreviewDeploy(retire(input, initialRetirementRows));
+
+export const applyUpdatedQueueRemoval = (input: QueueRemoval) =>
+  runPreviewDeploy(retire(input, updatedRetirementRows));

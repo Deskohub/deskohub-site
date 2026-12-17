@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   previewFrontendGrantLogicalId, previewQueueTopics, previewRolloutOrder,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { changedStageDigest } from "./changed-build.mjs";
+import { changedStageDigest } from "./completed-rollout.mjs";
 import { verifyChangedImages } from "./changed-images.mjs";
 import { readChangedServices, verifyLiveChangedServices } from "./changed-services.mjs";
 import { verifyRolloutSources } from "./foundation-controller.mjs";
