@@ -112,9 +112,10 @@ function previousScope(options, review, before, action, inspecting, build) {
   const desired = change.previous;
   const reader = { desired, request, accessToken: sandboxAccessToken };
   const permission = permissionFor(review, before, action);
+  const verifyStopped = async () => await verifyPublishersStopped(permission) === true;
   const allowed = async () =>
     (inspecting || await authorizeChange(permission) === true) &&
-    (action !== "queue" || await verifyPublishersStopped(permission) === true);
+    (action !== "queue" || await verifyStopped());
   // A lease, approval or live target lookup may take time. Neither
   // authorization can be cached across those reads.
   const stillCurrent = async () => await allowed() && await current() && await allowed();
@@ -124,7 +125,7 @@ function previousScope(options, review, before, action, inspecting, build) {
   const verify = (expected) => build
     ? verifyOutgoingAssets(input, expected, build)
     : verifyRolloutSources(input, expected);
-  return { reader, approval, action, discover, verify, stillCurrent };
+  return { reader, approval, action, discover, verify, stillCurrent, verifyStopped };
 }
 
 async function quietStage(scope, before, observe, serving = before.build) {
@@ -137,6 +138,18 @@ async function quietStage(scope, before, observe, serving = before.build) {
       !isDeepStrictEqual(stage, await read()) || !isDeepStrictEqual(before, await observe()) ||
       !await scope.stillCurrent()) return unverified();
   return { state: "quiet", stage, target };
+}
+
+// A movement starts from the transferred approval. It has no authority
+// over the outgoing approval and cannot treat a claimed build as idle.
+export async function inspectRolloutRequest(options, entry) {
+  const review = await transferredChange(options, entry);
+  if (!review) return;
+  const observe = sampler(options, review, "queue");
+  const snapshot = await observe();
+  if (snapshot.state !== "planned" || snapshot.build.claim !== null) return;
+  const scope = previousScope(options, review, snapshot, "queue", true, snapshot.build);
+  return { review, snapshot, scope, observe };
 }
 
 async function inspectStage(options, entry, build) {

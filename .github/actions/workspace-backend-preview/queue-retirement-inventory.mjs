@@ -133,12 +133,9 @@ export function afterQueueRemoval(before, topic) {
   return after;
 }
 
-async function completeStage(reader, target, { plan, queues }, {
-  foundation, admission, serving, publishing, deploymentId, remaining, live, marker,
-}) {
-  if (!foundation) return;
-  const services = await serviceReceipt(reader, deploymentId, foundation, admission);
-  if (!services) return;
+// Join already observed service and foundation rows to their exact queue
+// observations. A caller must still check both complete stage listings.
+export function assembleStage({ plan, queues }, foundation, services, { admission, serving, publishing, remaining }) {
   const generations = { ...foundation.generations, ...services.generations };
   const progress = {};
   for (const topic of previewQueueTopics) {
@@ -156,7 +153,18 @@ async function completeStage(reader, target, { plan, queues }, {
     const queue = plan.remove.find(({topic}) => topic === grant.topic);
     if (queue) generations[grant.logicalId] = queue.grant_generations[grant.account];
   }
-  const stage = { admission, serving, foundation, services, progress, publishing, generations };
+  return { admission, serving, foundation, services, progress, publishing, generations };
+}
+
+async function completeStage(reader, target, { plan, queues }, {
+  foundation, admission, serving, publishing, deploymentId, remaining, live, marker,
+}) {
+  if (!foundation) return;
+  const services = await serviceReceipt(reader, deploymentId, foundation, admission);
+  if (!services) return;
+  const stage = assembleStage({ plan, queues }, foundation, services, { admission, serving, publishing, remaining });
+  if (!stage) return;
+  const { generations } = stage;
   // Only the original marker is extra. It never forms part of the digest
   // of the surviving stage or a receipt for a new apply.
   const listed = marker ? { ...generations, [previewQueueLogicalIds[marker.topic]]: marker.generation } : generations;

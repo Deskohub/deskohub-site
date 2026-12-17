@@ -352,3 +352,58 @@ test("polls only the PATCH operation and rejects a conflicting response before c
     ).toHaveLength(1);
   }
 }, 90000);
+
+test("the runtime and original service are checked before the fresh decision under the update lease", async () => {
+  const { independentChanges } = await import(
+    new URL("./preview-update-deploy.test-utils.mjs", import.meta.url).href
+  );
+  const fresh = await independentChanges();
+  for (const kind of ["missing", "refuse", "truthy", "throw", "lease"]) {
+    const { input, hooks, attempted, requests, status, current } = fresh();
+    let earlier: (() => Promise<boolean>) | undefined;
+    let last: (() => Promise<boolean>) | undefined;
+    let atStart = 0;
+    let observed: unknown;
+    hooks.authorize = async (owns: () => Promise<boolean>) => {
+      earlier = owns;
+      atStart = requests.length;
+      return owns();
+    };
+    if (kind === "missing") delete input.recheck;
+    hooks.recheck = async (owned: () => Promise<boolean>) => {
+      last = owned;
+      const urls = requests
+        .slice(atStart)
+        .filter(
+          ({ url }: { url: URL }) => url.hostname !== "storage.googleapis.com"
+        );
+      observed = {
+        earlier: await earlier?.(),
+        current: await owned(),
+        reads: urls.map(({ url }: { url: URL }) => url.hostname),
+      };
+      if (kind === "lease") {
+        current.mock.storage.objects.delete(
+          `${current.run.prefix}__lease__.json`
+        );
+        return true;
+      }
+      if (kind === "throw") throw new Error("declined");
+      return kind === "truthy" ? 1 : false;
+    };
+    expect(await applyPreviewServiceChange(input), kind).toBeUndefined();
+    expect(attempted(), kind).toBe(0);
+    if (kind === "missing") {
+      expect(observed).toBeUndefined();
+      expect(requests).toEqual([]);
+    } else {
+      expect(observed).toEqual({
+        earlier: false,
+        current: true,
+        reads: ["iam.googleapis.com", "run.googleapis.com"],
+      });
+      expect(await last?.()).toBe(false);
+      expect(status()).toBe("updating");
+    }
+  }
+}, 60000);

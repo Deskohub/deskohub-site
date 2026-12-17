@@ -63,6 +63,7 @@ export async function changing(number=1) {
       accessToken:Redacted.make(input.sandboxAccessToken), request, previous, next, role,
       generations, service:{uid,createTime,generation,etag}, runtimeUniqueId:account,
       authorize:async (owned)=>hooks.authorize?hooks.authorize(owned):true,
+      recheck:async (owned)=>hooks.recheck?hooks.recheck(owned):true,
     };
   };
   return {current,requests:calls,stage,previous,next,proposal,services,live,row,hooks};

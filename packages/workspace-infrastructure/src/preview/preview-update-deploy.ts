@@ -55,6 +55,7 @@ interface Update
     > {
   readonly runtimeUniqueId: string;
   readonly authorize: (owned: () => Promise<boolean>) => Promise<boolean>;
+  readonly recheck: (owned: () => Promise<boolean>) => Promise<boolean>;
 }
 const refusal = () => Effect.die("Preview update unverified");
 const ids = [...previewFoundationLogicalIds, ...previewClosedServiceLogicalIds];
@@ -193,7 +194,7 @@ const changeOnly = (
 const update = Effect.fn("PreviewServiceChange.update")(function* (
   input: Update
 ) {
-  const { request, accessToken, authorize, runtimeUniqueId } = input;
+  const { request, accessToken, authorize, recheck, runtimeUniqueId } = input;
   const { previous, next, role, service, generations } = structuredClone({
     previous: input.previous,
     next: input.next,
@@ -237,7 +238,8 @@ const update = Effect.fn("PreviewServiceChange.update")(function* (
     contract,
     runtimeUniqueId,
     state,
-    authorize
+    authorize,
+    recheck
   );
   if (!transport) return;
   const stack = previewStack(prNumber);

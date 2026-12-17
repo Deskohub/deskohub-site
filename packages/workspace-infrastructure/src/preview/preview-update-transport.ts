@@ -48,7 +48,8 @@ export function serviceUpdateTransport(
   contract: PreviewInitialService,
   uniqueId: string,
   state: PreviewServiceChangeChecks,
-  authorize: Authorize
+  authorize: Authorize,
+  recheck: Authorize
 ) {
   const account = previewFoundationIdentities(provider.prNumber).find(
     (item) => item.logicalId === contract.runtimeAccount.logicalId
@@ -58,6 +59,7 @@ export function serviceUpdateTransport(
     !account ||
     !http ||
     !(authorize instanceof Function) ||
+    !(recheck instanceof Function) ||
     !Schema.is(Schema.String.check(Schema.isPattern(previewAccountIdPattern)))(
       uniqueId
     )
@@ -113,14 +115,17 @@ export function serviceUpdateTransport(
     }
     return yield* result(url);
   });
-  const approve = Effect.fn("PreviewUpdate.approve")(function* () {
+  const decide = Effect.fn("PreviewUpdate.decide")(function* (
+    decision: Authorize
+  ) {
+    const context = yield* Effect.context<never>();
     let active = true;
     const owned = async () => {
       if (!active || closed) return false;
-      const owns = await Effect.runPromise(state.ownsChange());
+      const owns = await Effect.runPromiseWith(context)(state.ownsChange());
       return owns && active && !closed;
     };
-    yield* permission(() => authorize(owned)).pipe(
+    yield* permission(() => decision(owned)).pipe(
       Effect.ensuring(
         Effect.sync(() => {
           active = false;
@@ -128,9 +133,10 @@ export function serviceUpdateTransport(
       )
     );
   });
-  const recheck = Effect.fn("PreviewUpdate.recheck")(function* () {
+  const revalidate = Effect.fn("PreviewUpdate.revalidate")(function* () {
     yield* verifyAccount();
     if (!policy.original(yield* read(policy.readUrl))) return yield* refusal;
+    yield* decide(recheck);
     if (!(yield* state.ownsChange().pipe(Effect.orDie)) || closed)
       return yield* refusal;
   });
@@ -141,8 +147,8 @@ export function serviceUpdateTransport(
     if (!original || attempted || !matchingPatch(contract, policy, url, body))
       return yield* refusal;
     attempted = true;
-    yield* approve();
-    yield* recheck();
+    yield* decide(authorize);
+    yield* revalidate();
     const answer = yield* exchange(
       "PATCH",
       policy.updateUrl,

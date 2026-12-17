@@ -19,16 +19,21 @@ import { finishProgress, matchesResult, readProgress } from "./rollout-progress.
 
 const unverified = () => refuse("change-build-unverified");
 
-export function changedBuildSource(input) {
+export function rolloutSource(input) {
   const change = changeReader(input);
   if (!change) return;
   const { context, journal } = change;
-  const { progressAccessToken, authorizeChangeBuild } = input;
+  const { progressAccessToken } = input;
   if (typeof progressAccessToken !== "string" || !accessTokenPattern.test(progressAccessToken) ||
       [context.approvalAccessToken, context.sandboxAccessToken, journal.accessToken].includes(progressAccessToken)) return;
   const progress = { ...journal, accessToken: progressAccessToken };
   const sandbox = { ...journal, accessToken: context.sandboxAccessToken };
-  return { context, journal, progress, sandbox, authorizeChangeBuild };
+  return { context, journal, progress, sandbox };
+}
+
+export function changedBuildSource(input) {
+  const source = rolloutSource(input);
+  return source && { ...source, authorizeChangeBuild: input.authorizeChangeBuild };
 }
 
 const receiptFor = ({ change, proof, build, pins }) => ({
@@ -138,8 +143,8 @@ export async function changedCheckpoint(source, phase, receipt) {
   return output ? { state: "verified", phase, output } : unverified();
 }
 
-export const changedStageDigest = (change, rollout, stage, pins) =>
-  evidenceDigest({ change, rollout, stage, pins, through: null });
+export const changedStageDigest = (change, rollout, stage, pins, through = null) =>
+  evidenceDigest({ change, rollout, stage, pins, through });
 
 function readyToUpdate({ proof, build, change, image, pins }) {
   const { stage, review } = proof;
