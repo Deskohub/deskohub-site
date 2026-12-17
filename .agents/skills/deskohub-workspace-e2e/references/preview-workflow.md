@@ -261,6 +261,12 @@ Verify every retained image, revision and active service, then withdraw the curr
 
 Link the verified publication and service pins to the ordinary open-PR drain receipt and independent confirmation. An inspection after closure still needs the exact pair, created strictly before closure, and the same complete rollout history. A changed deployment, missing progress, newer task, stale row or unreadable prior revision blocks further work. A verified drain does not authorize removal by itself. These entry points remain offline.
 
+#### Remove the queues of an updated deployment offline
+
+Continue from the same confirmed drain and the complete published rollout. Read the history with separate credentials. Require the exact service identities and pinned revisions, the initial secret version and the same surviving account and grant rows on both sides of each operation. Apply only the next missing-prefix transition in the declared queue order. The protected controller selects the updated state adapter from the verified publication.
+
+Keep the one-intent rule for each topic. An interrupted deletion may finish only its original marker in a new protected run, after verifying the former run, the current services and all retained revisions, the confirmed drain and the exact missing queue. Require the independent recovery decision at both checkpoints. Never send another queue deletion to finish a marker.
+
 #### Check pending work before closure
 
 Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. Close API admission before withdrawing queue permissions. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.

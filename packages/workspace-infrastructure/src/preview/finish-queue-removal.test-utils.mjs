@@ -6,6 +6,10 @@ import { removeNextPreviewQueue } from "./remove-drained-queue.mjs";
 export const interruptedRemoval=async ({start=0, conflict=false, merged=true}={})=>{
   const {mock,suite,journals,closed}=queueRemovalFixture();
   const current=await closed(1,merged);
+  return interruptQueue(current,{mock,suite,journals},start,conflict);
+};
+
+export const interruptQueue=async(current,{mock,suite,journals},start,conflict=false)=>{
   const {options,run,hooks,removed,row}=current;
   for(const topic of previewQueueTopics.slice(0,start)){
     assert.deepEqual(await removeNextPreviewQueue(options),{state:"queue-removed",topic});

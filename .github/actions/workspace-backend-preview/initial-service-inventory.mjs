@@ -192,6 +192,10 @@ async function verifyWorkers(reader, { expected, created }, stage, verifyQueues)
 export const verifyUpdatedDependencies = (reader, { expected, created }, stage) =>
   liveDependencies(reader, expected, created, stage, stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues);
 
+export const verifyUpdatedDrain = (reader, {expected,created}, stage) =>
+  stage.admission === "api-closed" && stage.serving === false && stage.publishing.length === 0 &&
+  liveDependencies(reader, expected, created, stage, verifyPostDrainQueues);
+
 function liveDependencies(reader, expected, created, stage, verifyQueues) {
   const { admission, foundation, services, progress } = stage;
   const deploymentId = admission === "open" ? expected.rollout.deployment_id : undefined;

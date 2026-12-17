@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { previewQueueTopics } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { sampleClosedDrain } from "../../../../.github/actions/workspace-backend-preview/closure-controller.mjs";
 import { removalHistory } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
+import { accessToken as fixtureToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import { retirementProgress } from "../../../../.github/actions/workspace-backend-preview/retirement-history.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
 import { removeNextPreviewQueue } from "./remove-drained-queue.mjs";
@@ -16,7 +17,7 @@ export const afterQueues = async (suite = queueRemovalFixture(), number = 1, mer
   const { options, desired } = current;
   const snapshot = await sampleClosedDrain(options);
   const queues = await removalHistory(options, scope, snapshot, []);
-  const source = { desired, accessToken: options.journalAccessToken, request: options.request };
+  const source = { desired, accessToken: fixtureToken, request: journals.request };
   const progress = await retirementProgress(source, snapshot, queues);
   assert.equal(progress.next, "tasks-worker-invoker");
   const object = (id) => mock.storage.objects.get(current.run.prefix + id + ".json");
@@ -105,7 +106,7 @@ export const deliveryFixture = async (...args) => {
       const url = new URL(input);
       const other = await actions.record?.(url,init);
       if(other)return other;
-      const result = await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+options.journalAccessToken}});
+      const result = await journals.request(input,{...init,headers:{...init.headers,Authorization:"Bearer "+fixtureToken}});
       return (await actions.persisted?.(url,init,result))??result;
     }
     return options.request(input,init);
