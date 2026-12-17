@@ -3,7 +3,11 @@
 // Before a protected controller hands a PR's preview from its outgoing head
 // to the incoming one, it records the change: the incoming head and Vercel
 // deployment, the outgoing head, deployment and image, and the authority it
-// acted on. Each incoming head of an environment keeps at most one change at
+// acted on. A handoff after an earlier completed one also names the digest of
+// the previous change and publishing record, under the successive schema;
+// both forms share the key, so neither can replay or replace the other, and
+// the caller checks which form its history needs. Each incoming head of an
+// environment keeps at most one change at
 // `previewChangeKey(environmentId, headSha)` in the per-PR state bucket. It is
 // written once with `ifGenerationMatch=0`, never replaced and never replayed:
 // an ambiguous upload stays refused, and a later read finds whatever the
@@ -28,10 +32,11 @@ import {
   maxPreviewChangeBytes,
   previewChangeKey,
   previewChangeSchema,
+  successivePreviewChangeSchema,
 } from "./preview-change-record.mjs";
 import { createPreviewChangeRecord, readPreviewChangeHistory } from "./record-storage-write.mjs";
 
-export { previewChangeKey, previewChangeSchema };
+export { previewChangeKey, previewChangeSchema, successivePreviewChangeSchema };
 
 /** The change's bucket, key and binding, only for a canonical desired environment of the incoming head. */
 const changeScope = ({ desired }) => {

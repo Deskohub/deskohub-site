@@ -34,3 +34,13 @@ export const changeFor = (desired = incomingFor(), overrides = {}) => ({
   observed_at: "2026-12-16T10:11:12.345Z",
   ...overrides,
 });
+
+/**
+ * A canonical successive change of `desired`: the original fields under the
+ * successive schema, then the previous publication digest.
+ */
+export const successiveChangeFor = (desired = incomingFor(), overrides = {}) => ({
+  ...changeFor(desired, { schema: "workspace-preview-change/v2" }),
+  previous_publication_digest: digest("5"),
+  ...overrides,
+});

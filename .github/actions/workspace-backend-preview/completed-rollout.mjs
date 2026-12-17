@@ -60,9 +60,14 @@ export async function publishedRollout(input, desired, approval, build) {
   // Bound requests to one prefix at a time. Every publishing record binds
   // its predecessors and the exact immutable change for that incoming head.
   const settled = [];
+  let link;
   for (const [index, change] of chain.records.entries()) {
+    // The first update came from an initial deployment. Each later one
+    // names its immediate predecessor, including the final generation.
+    if (change.entry.previous_publication_digest !== link) return;
     const published = await completedStep(readers.progress, change, chain.records[index + 1], build);
     if (!published) return;
+    link = evidenceDigest({ change, published });
     settled.push(published);
   }
   const last = settled.at(-1);
@@ -70,14 +75,16 @@ export async function publishedRollout(input, desired, approval, build) {
   return {
     history: chain.history, change, image: last.entry.image_digest, writer: change.entry.writer_endpoint,
     identity: last.entry.identity_digest, original: last.entry.stage_digest, createdAt: last.createdAt,
-    digest: evidenceDigest({ chain, settled }),
+    digest: evidenceDigest({ chain, settled }), link,
   };
 }
 
+const matchesPublishedHead = ({ publication }, { expected }) =>
+  expected.rollout.image_digest === publication.image && expected.writerEndpoint === publication.writer;
+
 export async function publishedAssets(scope, target) {
   const { publication, reader } = scope;
-  const { rollout, writerEndpoint } = target.expected;
-  return rollout.image_digest === publication.image && writerEndpoint === publication.writer &&
+  return matchesPublishedHead(scope, target) &&
     await verifyChangedImages({ ...reader, history: publication.history, imageDigest: publication.image });
 }
 
@@ -86,13 +93,22 @@ export async function publishedAssets(scope, target) {
 export async function publishedScope(input, scope, build) {
   if (!scope) return;
   if (input.changeAccessToken === undefined && input.progressAccessToken === undefined) return scope;
+  return verifiedPublication(input, scope, build, publishedAssets);
+}
+
+// The incoming image may now exist. The build or service controller checks
+// the complete repository against both heads at its own pinned phase.
+export const buildingFromPublication = (input, scope, serving) =>
+  verifiedPublication(input, scope, serving, matchesPublishedHead);
+
+async function verifiedPublication(input, scope, build, assets) {
   const { desired } = scope.reader;
   const observe = () => publishedRollout(input, desired, scope.approval, build);
   const publication = await observe();
   if (!publication) return;
   const stillCurrent = async () => isDeepStrictEqual(publication, await observe()) && await scope.stillCurrent();
   const verify = async (expected, ...extra) =>
-    await publishedAssets({ publication, reader: scope.reader }, { expected }) &&
+    await assets({ publication, reader: scope.reader }, { expected }) &&
     await scope.verify(expected, ...extra) && await stillCurrent();
   return { ...scope, publication, stillCurrent, verify };
 }

@@ -23,7 +23,7 @@ export const drainedForChange = async ({number=1,queueCount=previewQueueTopics.l
 
 export function handoffFixture(current) {
   const {desired,input}=current;
-  const {journals}=queueRemovalFixture();
+  const journals=current.journals ?? queueRemovalFixture().journals;
   const ledgerHooks={};
   const hooks={};
   const ledger=approvalStorage({bucket,key:approvalRecordKey,hooks:ledgerHooks});

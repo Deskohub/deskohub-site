@@ -4,14 +4,18 @@
 import { isDeepStrictEqual } from "node:util";
 import { reviewedPreviewRequest } from "./approval-controller.mjs";
 import { proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
+import { buildingFromPublication, publishedScope } from "./completed-rollout.mjs";
 import { copyClosureDispatch } from "./closure-controller.mjs";
 import { observeChangeBuildQueues, observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
 import { verifyOutgoingAssets, verifyRolloutSources } from "./foundation-controller.mjs";
-import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
+import { distinctAccessTokens, isString, unknown } from "./inventory-evidence.mjs";
 import { readPreviewChangeBinding } from "./preview-change-binding.mjs";
 import { readOpenPreviewPr } from "./preview-pr.mjs";
 import { prepareScopedRetirement } from "./queue-retirement-controller.mjs";
-import { readRetirementStage, retirementTarget } from "./queue-retirement-inventory.mjs";
+import { retirementTarget } from "./queue-retirement-inventory.mjs";
+import { readRetiringStage } from "./retiring-stage.mjs";
+import { unusedPreviewChange } from "./preview-change-journal.mjs";
+import { extendRolloutHistory } from "./rollout-history.mjs";
 
 const unverified = () => unknown("previous-preview-unverified");
 
@@ -19,8 +23,12 @@ export function copyChange(input) {
   const { readPr, authorizeChange, output, requested } = input;
   const dispatch = copyClosureDispatch(input);
   const credentials = [dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken];
-  if (!credentials.every((value) => isString(value) && accessTokenPattern.test(value)) ||
-      credentials[0] === credentials[1] || !isString(output)) return;
+  if (dispatch?.changeAccessToken !== undefined) credentials.push(dispatch.changeAccessToken);
+  if (dispatch?.progressAccessToken !== undefined) {
+    if (dispatch.changeAccessToken === undefined) return;
+    credentials.push(dispatch.progressAccessToken);
+  }
+  if (!distinctAccessTokens(credentials) || !isString(output)) return;
   return { ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange };
 }
 
@@ -106,7 +114,7 @@ function sampler(options, review, action, build) {
   };
 }
 
-function previousScope(options, review, before, action, inspecting, build) {
+function changeAuthority(options, review, before, action, inspecting, build) {
   const { change, approval, current } = review;
   const { request, workflowId, sandboxAccessToken, authorizeChange, verifyPublishersStopped } = options;
   const desired = change.previous;
@@ -128,11 +136,44 @@ function previousScope(options, review, before, action, inspecting, build) {
   return { reader, approval, action, discover, verify, stillCurrent, verifyStopped };
 }
 
+// A fresh push must be a possible continuation before withdrawing any
+// permission. Reusing an old revision tag or deployment strands the PR.
+function distinctHead({ change, approval }, publication) {
+  const current = {
+    head_sha: approval.head_sha, deployment_id: approval.vercel_deployment_id,
+    image_digest: publication.image, database_branch_id: approval.neon_branch_id,
+    writer_endpoint: publication.writer,
+  };
+  return !!extendRolloutHistory(publication.history, current, change.nextApproval);
+}
+
+async function previousScope(options, review, before, { action, inspecting, entry, build }) {
+  const scope = changeAuthority(options, review, before, action, inspecting, build);
+  const { changeAccessToken: accessToken, request } = options;
+  // Initial deployments have no handoff. Their independent readers require
+  // generation one and created service rows, even if a reader is omitted.
+  if (accessToken === undefined) return entry ? undefined : scope;
+  const journal = { desired: scope.reader.desired, accessToken, request };
+  if (await unusedPreviewChange(journal)) {
+    if (entry?.previous_publication_digest !== undefined) return;
+    return { ...scope, stillCurrent: async () => await unusedPreviewChange(journal) && await scope.stillCurrent() };
+  }
+  const verified = build
+    ? await buildingFromPublication(options, scope, { generation: entry.build_generation, claim: null })
+    : await publishedScope(options, scope, before.build);
+  const publication = verified?.publication;
+  if (!publication || !distinctHead(review, publication)) return;
+  if (entry && (entry.previous_publication_digest !== publication.link ||
+      entry.previous_image_digest !== publication.image || entry.writer_endpoint !== publication.writer ||
+      Date.parse(entry.observed_at) < Date.parse(publication.createdAt))) return;
+  return verified;
+}
+
 async function quietStage(scope, before, observe, serving = before.build) {
   if (before.plan.remove.length) return { state: "wait", reason: "enqueue-grants-remain" };
   const target = await retirementTarget(scope, serving);
   if (!target) return unverified();
-  const read = () => readRetirementStage(scope.reader, target, before, "api-closed", false);
+  const read = () => readRetiringStage(scope, target, before, "api-closed", false);
   const stage = await read();
   if (!stage || stage.publishing.length || !await scope.verify(target.expected) ||
       !isDeepStrictEqual(stage, await read()) || !isDeepStrictEqual(before, await observe()) ||
@@ -148,7 +189,8 @@ export async function inspectRolloutRequest(options, entry) {
   const observe = sampler(options, review, "queue");
   const snapshot = await observe();
   if (snapshot.state !== "planned" || snapshot.build.claim !== null) return;
-  const scope = previousScope(options, review, snapshot, "queue", true, snapshot.build);
+  const scope = await previousScope(options, review, snapshot, { action: "queue", inspecting: true, entry, build: snapshot.build });
+  if (!scope) return;
   return { review, snapshot, scope, observe };
 }
 
@@ -159,7 +201,8 @@ async function inspectStage(options, entry, build) {
   const observe = sampler(options, review, "queue", build);
   const before = await observe();
   if (before.state !== "planned") return before;
-  const scope = previousScope(options, review, before, "queue", true, build);
+  const scope = await previousScope(options, review, before, { action: "queue", inspecting: true, entry, build });
+  if (!scope) return unverified();
   const serving = build ? { generation: entry.build_generation, claim: null } : before.build;
   const proof = await quietStage(scope, before, observe, serving);
   if (proof.state !== "quiet") return proof;
@@ -188,7 +231,8 @@ async function change(input, action, apply) {
     const before = await observe();
     if (before.state !== "planned") return before;
     const inspecting = !apply || (action === "queue" && !before.plan.remove.length);
-    const scope = previousScope(options, review, before, action, inspecting);
+    const scope = await previousScope(options, review, before, { action, inspecting });
+    if (!scope) return unverified();
     if (inspecting) return await inspectDrain(scope, before, observe, review.desired);
     const step = await prepareScopedRetirement(scope, before, observe);
     if (step.state !== "prepared") return step;

@@ -181,6 +181,14 @@ Use `handoffPreviewApproval` in `preview-change-handoff.mjs` only after a push a
 - Repeat the full checks for the same pair and verify the record again before conditionally replacing only the reviewed PR's approval row. Preserve all sibling rows. Verify the current approval and the outgoing deployment independently after the write. Treat `change-approved` solely as evidence of that handoff. No new service, traffic, publisher or build is authorized by the record.
 - Never repeat an uncertain upload. `verifyPreviewChange` checks the recorded pair and live stage with reads only. A later protected dispatch must hold its own lease and obtain its own reviewed decision for the current approval generation. An intact record with the earlier approval still serving is unresolved. Investigate it before doing any more work.
 
+#### Update the same preview again offline
+
+For every further push, obtain a new review and lease for the incoming head. Supply separate change and progress readers. The controller verifies the current deployment against its publishing record, including the settled Alchemy rows, policy revisions, service identities and idle build. It checks the incoming deployment ID and revision tag against every earlier head before withdrawing any grant. If a reader is missing, a past head is reused or the revision limit would be exceeded, leave the current deployment in place.
+
+The first handoff uses `workspace-preview-change/v1`. Every later handoff uses `workspace-preview-change/v2` at the same per-head key. Its `previous_publication_digest` covers the immediate predecessor's complete change and publishing records, including their storage generations. Each reader follows these links back to the original deployment and verifies all intermediate steps, images, database bindings and retained revisions. A missing, extra, replaced or skipped publication blocks further changes and cleanup. Do not copy records to another key, recreate them or use an open-PR closure receipt for an update.
+
+Use the same shutdown and handoff sequence on every push. The controller determines which checks to use from verified history. It keeps the earlier deployments and revisions through the update. No workflow calls this path.
+
 #### Check retained images and revisions before a preview update offline
 
 The protected handoff checks earlier approvals through `readRolloutHistory`. Start at the exact outgoing approval and walk its change records back to the original deployment. Require an unused key at that first head, including older and soft-deleted history. Read every later record again in order. The repository, PR, branch, Neon project and branch, database writer and workflow must agree throughout. Every deployment and commit must be distinct. Refuse a collision of the shortened revision tags, including with the proposed commit.

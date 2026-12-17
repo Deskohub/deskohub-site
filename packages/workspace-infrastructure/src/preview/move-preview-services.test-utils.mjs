@@ -35,7 +35,7 @@ function moving(scenario,contracts,next) {
   const {run,mock}=prior;
   const {running,storage}=mock;
   const hooks={}, patches=[], permissions=[], mutations=[];
-  const old=new Map();
+  const old=new Map(prior.old);
   const urlOf=role=>contracts.find(item=>item.role===role).readUrl;
   const name=role=>new URL(urlOf(role)).pathname.slice(4);
   const live=role=>running.get(name(role));
@@ -66,8 +66,9 @@ function moving(scenario,contracts,next) {
       const body=JSON.parse(init.body);
       patches.push({role,body});
       if(service.etag!==body.etag)return new Response(null,{status:412});
+      const generation=String(Number(service.generation)+1);
       const updated={...syntheticReadyService(contract),uid:service.uid,createTime:service.createTime,
-        generation:"2",observedGeneration:"2",etag:'"replacement-etag"'};
+        generation,observedGeneration:generation,etag:'"revision-'+generation+'"'};
       old.set(revision.name,revision);
       bound.service=updated;
       bound.revision={...revision,...updated.template,labels:updated.template.labels,name:updated.latestReadyRevision};
