@@ -1442,19 +1442,19 @@ describe("Alchemy access token", () => {
     expect(output).not.toContain("fake-access-token");
   });
 
-  test("takes the inventories even when no token can be verified", () => {
-    for (const phase of ["baseline-inventory", "post-destroy-inventory"]) {
+  test.each(["baseline-inventory", "post-destroy-inventory"])(
+    "takes the %s even when no token can be verified",
+    (phase) => {
       const { exitCode, mints, calls } = run(phase, 0, [...readableLogging]);
       expect({
-        phase,
         exitCode,
         mints,
         listed: calls.includes(
           "gcloud run services list --project=deskohub-workspace-sandbox --region=europe-west1 --format=value(metadata.name)"
         ),
-      }).toEqual({ phase, exitCode: 0, mints: 0, listed: true });
+      }).toEqual({ exitCode: 0, mints: 0, listed: true });
     }
-  });
+  );
 });
 
 // ------------------------------------------- the IAM-private service phases
@@ -1841,7 +1841,7 @@ describe("private access", () => {
     );
   });
 
-  test("fails on any served request, or a refusal of the wrong kind", () => {
+  describe("fails on any served request, or a refusal of the wrong kind", () => {
     for (const [rule, message] of [
       [
         status("workspace-api-[^ ]*/health$", "200"),
@@ -1891,9 +1891,11 @@ describe("private access", () => {
         "unauthenticated GET /health on workspace-webhooks: HTTP 403, expected 200",
       ],
     ] as const) {
-      const { exitCode, output } = access([rule]);
-      expect({ message, exitCode }).toEqual({ message, exitCode: 1 });
-      expect(output).toContain(message);
+      test(message, () => {
+        const { exitCode, output } = access([rule]);
+        expect(exitCode).toBe(1);
+        expect(output).toContain(message);
+      });
     }
   });
 

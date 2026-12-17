@@ -56,77 +56,63 @@ const alchemyCommandLines = (): ReadonlyArray<{
   return [...locked, ...release];
 };
 
-const runAlchemy = (
-  cwd: string,
-  command: string,
-  args: ReadonlyArray<string>
-) => {
-  const result = Bun.spawnSync([command, ...args], {
-    cwd,
-    env: {
-      HOME: cwd,
-      PATH: process.env.PATH ?? "",
-      CI: "1",
-    },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return {
-    exitCode: result.exitCode,
-    output: `${result.stdout.toString()}${result.stderr.toString()}`,
-  };
+const runAlchemy = (command: string, args: ReadonlyArray<string>) => {
+  const cwd = mkdtempSync(join(tmpdir(), "alchemy-cli-contract-"));
+  try {
+    writeFileSync(join(cwd, "alchemy.run.ts"), `process.exit(${accepted});\n`);
+    const result = Bun.spawnSync([command, ...args], {
+      cwd,
+      env: {
+        HOME: cwd,
+        PATH: process.env.PATH ?? "",
+        CI: "1",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return {
+      exitCode: result.exitCode,
+      output: `${result.stdout.toString()}${result.stderr.toString()}`,
+    };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 };
 
 describe("the installed Alchemy CLI", () => {
-  test("accepts every command line the release and the proof run", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "alchemy-cli-contract-"));
-    try {
-      writeFileSync(
-        join(cwd, "alchemy.run.ts"),
-        `process.exit(${accepted});\n`
-      );
-      const lines = alchemyCommandLines();
-      expect(lines.map(({ name }) => name).sort()).toEqual([
-        "destroy",
-        "drift",
-        "release deploy",
-        "release plan",
-        "repair",
-      ]);
-      for (const { name, command, args } of lines) {
-        const { exitCode, output } = runAlchemy(cwd, command, args);
-        expect({
-          name,
-          exitCode,
-          output: exitCode === accepted ? "" : output,
-        }).toEqual({ name, exitCode: accepted, output: "" });
-      }
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+  const lines = alchemyCommandLines();
+  test("covers every command used by the release and the sandbox proof", () => {
+    expect(lines.map(({ name }) => name).sort()).toEqual([
+      "destroy",
+      "drift",
+      "release deploy",
+      "release plan",
+      "repair",
+    ]);
   });
 
+  for (const { name, command, args } of lines) {
+    test(`accepts the ${name} command line`, () => {
+      const { exitCode, output } = runAlchemy(command, args);
+      expect({
+        exitCode,
+        output: exitCode === accepted ? "" : output,
+      }).toEqual({ exitCode: accepted, output: "" });
+    });
+  }
+
   test("rejects the entrypoint as a positional argument to drift", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "alchemy-cli-contract-"));
-    try {
-      writeFileSync(
-        join(cwd, "alchemy.run.ts"),
-        `process.exit(${accepted});\n`
-      );
-      const { command } = lockedStackInvocation("drift", "sandbox");
-      const { exitCode, output } = runAlchemy(cwd, command, [
-        "drift",
-        "alchemy.run.ts",
-        "--stage",
-        "sandbox",
-        "--no-input",
-      ]);
-      expect(exitCode).toBe(1);
-      expect(output).toContain(
-        'Unexpected positional argument: "alchemy.run.ts"'
-      );
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-    }
+    const { command } = lockedStackInvocation("drift", "sandbox");
+    const { exitCode, output } = runAlchemy(command, [
+      "drift",
+      "alchemy.run.ts",
+      "--stage",
+      "sandbox",
+      "--no-input",
+    ]);
+    expect(exitCode).toBe(1);
+    expect(output).toContain(
+      'Unexpected positional argument: "alchemy.run.ts"'
+    );
   });
 });

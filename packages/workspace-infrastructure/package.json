@@ -6,7 +6,7 @@
   "scripts": {
     "lint": "cd ../.. && biome check packages/workspace-infrastructure",
     "release": "bun release.run.ts",
-    "test": "bun test",
+    "test": "bun test --parallel=3",
     "typecheck": "tsc --project tsconfig.json"
   },
   "dependencies": {
