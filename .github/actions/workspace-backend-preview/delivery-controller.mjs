@@ -8,7 +8,7 @@ import {
   deliveryPolicy, deliveryTarget, expectedDelivery, liveDeliveryStage, readDeliveryStage,
 } from "./delivery-inventory.mjs";
 import { copyDrainDispatch, drainIdentity } from "./drain-controller.mjs";
-import { accessTokenPattern, evidenceDigest, unknown } from "./inventory-evidence.mjs";
+import { distinctAccessTokens, evidenceDigest, unknown } from "./inventory-evidence.mjs";
 import { deletingRow, remainingQueues, removalHistory } from "./queue-removal-history.mjs";
 import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controller.mjs";
 import { retirementCompletion, retirementIntent, retirementProgress } from "./retirement-history.mjs";
@@ -19,29 +19,39 @@ import { readDrainedPreviewService } from "./service-deletion.mjs";
 const unverified = () => unknown("delivery-unverified");
 const alertOrUnknown = (sample) => sample?.state === "alert" ? sample : unverified();
 
-async function sameHistory({ context, scope, snapshot, source, queues, progress }, pending) {
+export async function sameHistory({ context, scope, snapshot, source, queues, progress }, pending) {
   return isDeepStrictEqual(queues, await removalHistory(context, scope, snapshot, [])) &&
     isDeepStrictEqual(progress, await retirementProgress(source, snapshot, queues, pending));
 }
 
 // The delivery writer must not double as an approval, queue journal,
 // receipt or sandbox reader. Keep all earlier evidence read-only.
-function separateRetirementAccess(context) {
-  const tokens = [context.retirementAccessToken, context.journalAccessToken,
-    context.receiptAccessToken, context.approvalAccessToken, context.sandboxAccessToken];
-  return new Set(tokens).size === tokens.length &&
-    tokens.every((token) => typeof token === "string" && accessTokenPattern.test(token));
+export function separateRetirementAccess(context, ...additional) {
+  return distinctAccessTokens([
+    context.retirementAccessToken, context.journalAccessToken, context.receiptAccessToken,
+    context.approvalAccessToken, context.sandboxAccessToken, ...additional,
+  ]);
 }
 
-async function verifiedDelivery(context, snapshot) {
+export async function verifiedRetirementHistory(context, snapshot) {
   if (!separateRetirementAccess(context)) return;
   const scope = closedDrainScope(context, snapshot);
   if (!scope || remainingQueues(snapshot)?.length !== 0 || !await scope.stillCurrent()) return;
+  return readRetirementHistory(context, scope, snapshot);
+}
+
+export async function readRetirementHistory(context, scope, snapshot) {
   const queues = await removalHistory(context, scope, snapshot, []);
   if (!queues) return;
   const source = { desired: scope.reader.desired, accessToken: context.retirementAccessToken, request: context.request };
   const progress = await retirementProgress(source, snapshot, queues);
-  if (!progress?.next) return;
+  if (progress) return {context, scope, snapshot, source, queues, progress};
+}
+
+export async function verifiedDelivery(context, snapshot) {
+  const history = await verifiedRetirementHistory(context, snapshot);
+  if (!history?.progress.next) return;
+  const {scope,queues,progress}=history;
   const target = await deliveryTarget(scope, snapshot.build, progress);
   if (!target) return;
   const stage = await readDeliveryStage(scope.reader, target, progress.afterStep);
@@ -50,7 +60,7 @@ async function verifiedDelivery(context, snapshot) {
   if (identity.evidence_digest !== progress.previous.digest ||
       identity.approval_digest !== queues.stored.receipt.approval_digest ||
       identity.build_generation !== queues.stored.receipt.build_generation) return;
-  const before = { context, scope, snapshot, source, queues, progress, target, stage };
+  const before = { ...history, target, stage };
   if (await scope.verify(target.expected, () => sameHistory(before))) return before;
 }
 

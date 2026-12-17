@@ -43,6 +43,29 @@ const matchesCall = (call: DeleteCall, contract: Contract) =>
   isDeepStrictEqual(call.olds, contract.props) &&
   contract.attributes(call.output);
 
+// A provider callback can outlive a controller timeout or be retained by
+// mistake. Its lease check is useful only during this particular attempt.
+const attempt = Effect.fn("PreviewRetirement.attempt")(function* (
+  state: PreviewGrantRetirementChecks,
+  remove: (held: () => Promise<boolean>) => Promise<boolean>
+) {
+  const run = Effect.runPromiseExitWith(yield* Effect.context());
+  let active = true;
+  const held = async () => {
+    if (!active) return false;
+    const check = await run(state.ownsRemoval());
+    return active && Exit.isSuccess(check) && check.value;
+  };
+  return yield* Effect.promise(() => remove(held)).pipe(
+    Effect.timeoutOrElse({ duration: "11 minutes", orElse: refused }),
+    Effect.ensuring(
+      Effect.sync(() => {
+        active = false;
+      })
+    )
+  );
+});
+
 export const removeOnce = (
   contract: Contract,
   state: PreviewGrantRetirementChecks,
@@ -55,13 +78,8 @@ export const removeOnce = (
   ) {
     if (attempted || !matchesCall(call, contract)) return yield* refused();
     attempted = true;
-    const run = Effect.runPromiseExitWith(yield* Effect.context());
-    const held = async () => {
-      const check = await run(state.ownsRemoval());
-      return Exit.isSuccess(check) && check.value;
-    };
     if (!(yield* state.ownsRemoval())) return yield* refused();
-    const removed = yield* Effect.promise(() => remove(held));
+    const removed = yield* attempt(state, remove);
     if (
       removed !== true ||
       !(yield* absent) ||

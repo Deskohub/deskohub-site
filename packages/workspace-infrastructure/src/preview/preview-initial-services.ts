@@ -50,6 +50,7 @@ import {
   type PreviewServiceBindings,
   previewEnvironmentTarget,
 } from "./preview-environment-target";
+import { providerTimestampPattern } from "./preview-provider-time";
 
 /** Cloud Run's global v2 host, as the installed provider calls it. */
 export const cloudRunOrigin = "https://run.googleapis.com";
@@ -124,14 +125,15 @@ class InitialServicesRefused extends Data.TaggedError(
 }
 
 const exactly = { onExcessProperty: "error" } as const;
-const rfc3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const etag = /^[A-Za-z0-9+/="_-]{1,256}$/;
 const principal = /^[A-Za-z0-9._%+-]{1,128}@[A-Za-z0-9.-]{1,253}$/;
 const dnsLabel = /^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const serviceType = "type.googleapis.com/google.cloud.run.v2.Service";
 
-const timestamp = Schema.String.check(Schema.isPattern(rfc3339));
+const timestamp = Schema.String.check(
+  Schema.isPattern(providerTimestampPattern)
+);
 const succeeded = (type: Schema.Codec<string>) =>
   Schema.Struct({
     type,

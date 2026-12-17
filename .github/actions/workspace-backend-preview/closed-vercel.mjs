@@ -10,19 +10,37 @@ import {
 } from "./target.mjs";
 import { observeBranchDeployments } from "./vercel-branch-deployments.mjs";
 
-async function approvedDeployment(desired, id, token, request) {
-  const response = await readWorkspaceDeployment(id, token, request);
-  if (!(response instanceof Response) || response.redirected || ![200, 404].includes(response.status)) {
+const notFound = (body) =>
+  isObject(body) && Object.keys(body).length === 1 && isObject(body.error) && Object.keys(body.error).length === 2 &&
+  body.error.code === "not_found" && isString(body.error.message) && /^deployment not found\.?$/i.test(body.error.message);
+
+/**
+ * One bounded point read of a Workspace deployment by ID: `absent` only for
+ * Vercel's deployment-specific not-found reply, `present` with the parsed
+ * body for a 200 object, otherwise `undefined`. Throws on an unreadable body.
+ */
+export async function readDeploymentRecord(id, token, request) {
+  let requested;
+  const response = await readWorkspaceDeployment(id, token, (url, init) => {
+    requested = String(url);
+    return request(url, init);
+  });
+  if (!(response instanceof Response) || response.redirected || (response.url && response.url !== requested) ||
+      ![200, 404].includes(response.status)) {
     await response?.body?.cancel?.().catch(() => {});
-    return "unknown";
+    return undefined;
   }
   const bytes = await readBounded(response, 2 * 1024 * 1024, "deployment-unreadable");
   const body = parseJson(bytes, "deployment-unreadable");
-  if (response.status === 404) {
-    return isObject(body) && Object.keys(body).length === 1 && isObject(body.error) &&
-      body.error.code === "not_found" && isString(body.error.message) && /^deployment not found\.?$/i.test(body.error.message)
-      ? "absent" : "unknown";
-  }
+  if (response.status === 404) return notFound(body) ? { state: "absent" } : undefined;
+  return isObject(body) ? { state: "present", body } : undefined;
+}
+
+async function approvedDeployment(desired, id, token, request) {
+  const record = await readDeploymentRecord(id, token, request);
+  if (!record) return "unknown";
+  if (record.state === "absent") return "absent";
+  const { body } = record;
   const source = body?.gitSource;
   return body?.id === id && body.projectId === projectId && body.ownerId === teamId &&
     body.target === null && !body.customEnvironment && source?.type === "github" &&
@@ -32,6 +50,15 @@ async function approvedDeployment(desired, id, token, request) {
     ? "present" : "unknown";
 }
 
+// The app credential is read-only. Never pass it to a removal request.
+export async function deploymentMetadataToken(credentials, request) {
+  const { VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET, VERCEL_INSTALLATION_ID } = credentials;
+  const env = { VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET, VERCEL_INSTALLATION_ID };
+  if (!Object.values(env).every((value) => isString(value) && value.trim() === value)) return;
+  const token = await mintVercelToken(env, boundedMetadata(request));
+  if (accessTokenPattern.test(token)) return token;
+}
+
 export async function observeClosedDeployments(options) {
   try {
     const { desired: input, approval, credentials, request } = options;
@@ -39,12 +66,9 @@ export async function observeClosedDeployments(options) {
     if (!desired || !canonicalRef(desired.branch.head_ref) || typeof request !== "function") return "unknown";
     const row = currentBuildApproval([approval], desired);
     if (!row) return "unknown";
-    const { VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET, VERCEL_INSTALLATION_ID } = credentials;
-    const env = { VERCEL_CLIENT_ID, VERCEL_CLIENT_SECRET, VERCEL_INSTALLATION_ID };
-    if (!Object.values(env).every((value) => isString(value) && value.trim() === value)) return "unknown";
+    const accessToken = await deploymentMetadataToken(credentials, request);
+    if (!accessToken) return "unknown";
     const metadata = boundedMetadata(request);
-    const accessToken = await mintVercelToken(env, metadata);
-    if (!accessTokenPattern.test(accessToken)) return "unknown";
     const projectVerified = async () =>
       protectedWorkspaceProject(await (await readWorkspaceProject(accessToken, metadata)).json());
     if (!await projectVerified()) return "unknown";

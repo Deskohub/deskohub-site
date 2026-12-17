@@ -3,11 +3,12 @@
 // own linked, immutable intent. No surviving queue may have any such history.
 import { isDeepStrictEqual } from "node:util";
 import {
-  previewEnvironmentState, previewQueueLogicalIds, previewQueueTopics, remainingPreviewQueues,
+  previewEnvironmentState, previewRegistryLogicalId, previewQueueLogicalIds, previewQueueTopics, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { drainIdentity, drainStorage, precedesClosure } from "./drain-controller.mjs";
 import { readConfirmedDrain } from "./drain-receipt.mjs";
 import { evidenceDigest } from "./inventory-evidence.mjs";
+import { previewRegistryStateKey } from "./registry-state.mjs";
 import { listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
 import { readQueueRemoval, unusedQueueRemoval } from "./queue-removal-journal.mjs";
 import { queueRemovalSchema } from "./queue-removal-record.mjs";
@@ -56,8 +57,13 @@ export const matchesRemovalHistory = (history, target, stage) => {
 // from the original generation, and ownership of the marker and lease.
 export const removalMarker = (reader, topic) => deletingRow(reader, previewQueueLogicalIds[topic]);
 
-export async function deletingRow({ request, desired, accessToken }, id) {
-  const key = previewStateKey(desired.environment_id, id);
+export const deletingRow = (reader, id) =>
+  markedRow(reader, id, previewStateKey(reader.desired.environment_id, id));
+
+export const registryMarker = (reader) =>
+  markedRow(reader, previewRegistryLogicalId, previewRegistryStateKey(reader.desired.environment_id));
+
+async function markedRow({ request, accessToken }, id, key) {
   const args = [request, accessToken, previewEnvironmentState.bucket, key];
   const generation = await listGeneration(...args);
   if (!generation) return;

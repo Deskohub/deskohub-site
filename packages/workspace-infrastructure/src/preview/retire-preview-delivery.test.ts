@@ -330,3 +330,55 @@ test("revoking a worker grant still needs approval after the last review and mar
   expect(await retireNextPreviewDelivery(options)).toEqual(unverified);
   expect(writes).toEqual([]);
 }, 60000);
+
+for (const fault of ["lease", "branch", "completion"] as const) {
+  test("keep the last delivery decision fresh on " + fault, async () => {
+    const { options, object, current, pair, actions, mock, writes } =
+      await deliveryFixture();
+    const intent = pair(first, "intent");
+    const completion = pair(first, "completion");
+    const lease = current.run.prefix + "__lease__.json";
+    const stopped = options.verifyPublishersStopped;
+    const pending = () =>
+      object(member) && JSON.parse(object(member).text).status === "deleting";
+    let atMarker = 0;
+    let atCompletion = 0;
+    let revoked = false;
+    actions.approve = () => {
+      if (!object(member)) {
+        atCompletion++;
+        if (fault === "completion" && atCompletion === 2) {
+          revoked = true;
+          return false;
+        }
+      } else if (pending() && !intent.live) {
+        atMarker++;
+        if (fault === "branch") {
+          current.capture.retired = false;
+          revoked = true;
+        }
+      }
+      return true;
+    };
+    options.verifyPublishersStopped = async () => {
+      const result = await stopped();
+      if (fault === "lease" && pending() && atMarker === 2 && !intent.live) {
+        revoked = mock.storage.objects.delete(lease);
+      }
+      return result;
+    };
+    expect(await retireNextPreviewDelivery(options)).toEqual(unverified);
+    expect(revoked).toBe(true);
+    expect(completion.live).toBeUndefined();
+    if (fault === "completion") {
+      expect(atCompletion).toBe(2);
+      expect(intent.live).toBeDefined();
+      expect(object(member)).toBeUndefined();
+      expect(writes).toHaveLength(1);
+    } else {
+      expect(intent.live).toBeUndefined();
+      expect(pending()).toBe(true);
+      expect(writes).toEqual([]);
+    }
+  }, 60000);
+}
