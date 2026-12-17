@@ -15,6 +15,7 @@
 // invokers and service state are another reader's concern.
 import {
   previewEnvironmentLabels,
+  previewRevisionTag,
   previewSandboxProject,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { checkServiceRevision, previewServiceRoles } from "./cloud-run-inventory.mjs";
@@ -22,6 +23,7 @@ import { holdsExactRunResources } from "./cloud-run-residue.mjs";
 import { sandboxRunRegion } from "./cloud-run-resources.mjs";
 import {
   accessTokenPattern,
+  allInventoryChecksPass,
   copyDataFields,
   denseDataArray,
   isObject,
@@ -33,7 +35,6 @@ import { copyRolloutHistory } from "./rollout-history.mjs";
 /** The order a push moves the PR's services to its incoming head. */
 export const previewRolloutOrder = Object.freeze(["tasks-worker", "scheduler-worker", "api"]);
 
-const parallelReads = 4;
 // Every preview revision pins the database secret's first version.
 const databaseSecretVersion = "1";
 const api = "https://run.googleapis.com/v2";
@@ -71,7 +72,7 @@ const scopeOf = ({ desired, accessToken, request, history, through, roles }) => 
   return { desired: canonical, accessToken, request, heads, moved, surviving };
 };
 
-const revisionId = (desired, role, sha) => `${desired.resources.services[role]}-c-${sha.slice(0, 16)}`;
+const revisionId = (desired, role, sha) => `${desired.resources.services[role]}-${previewRevisionTag(sha)}`;
 
 /**
  * Whether a superseded revision is still exactly the one its approved head
@@ -96,20 +97,6 @@ const supersededRevisionHolds = async ({ desired, accessToken, request }, role, 
     bindings.databaseVersion === databaseSecretVersion &&
     revision.labels[previewEnvironmentLabels.commit] === head.head_sha
   );
-};
-
-/** Whether every check holds, with at most `parallelReads` in flight. */
-const allHold = async (checks) => {
-  let next = 0;
-  let holds = true;
-  const worker = async () => {
-    while (holds && next < checks.length) {
-      const check = checks[next++];
-      if (!(await check().catch(() => false))) holds = false;
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(parallelReads, checks.length) }, worker));
-  return holds;
 };
 
 /**
@@ -154,7 +141,7 @@ export const verifyChangedRevisions = async (options) => {
     const read = { desired, accessToken: scope.accessToken, request: scope.request };
     const [listed, retained] = await Promise.all([
       holdsExactRunResources(read, { services, revisions }).catch(() => false),
-      allHold(superseded),
+      allInventoryChecksPass(superseded),
     ]);
     return listed === true && retained === true;
   } catch {

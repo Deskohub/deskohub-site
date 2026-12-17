@@ -37,7 +37,6 @@ export const canonicalFields = (value, fields) => {
   return copy && fields.every((field) => typeof copy[field] === "string") ? copy : undefined;
 };
 
-export {denseDataArray} from "./inventory-evidence.mjs";
 
 export const canonicalBytes = (record) => new Uint8Array(Buffer.from(JSON.stringify(record)));
 

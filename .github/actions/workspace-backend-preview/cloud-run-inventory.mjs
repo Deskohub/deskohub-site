@@ -24,6 +24,7 @@ import {
   previewEnvironmentLabels,
   previewServiceAccounts,
   previewEnvironmentSecretId,
+  previewRevisionTag,
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -341,7 +342,7 @@ export const checkServiceRevision = (revision, { role, desired, revisionId }) =>
   ) {
     return fail("service-malformed");
   }
-  const commitTag = `c-${bindings.commit.slice(0, 16)}`;
+  const commitTag = previewRevisionTag(bindings.commit);
   // A stale but coherent revision must still point at its own tagged worker.
   if (bindings.workerOrigin !== taggedRevisionOrigin(desired.resources.service_origins["tasks-worker"], commitTag)) {
     return fail("service-conflicting");

@@ -11,6 +11,7 @@ import {
   previewFrontendProvider,
   previewImageRegistry,
   previewRegistryProps,
+  previewRevisionTag,
   sandboxSecretIdFromName,
 } from "./preview-environment.mjs";
 import {
@@ -123,6 +124,25 @@ describe("preview environment identity", () => {
     );
     expect(version.image_tag.length).toBeLessThanOrEqual(128);
     expect(version.revision_tag).toMatch(/^c-[0-9a-f]{16}$/);
+  });
+
+  test("revision tags identify a checked commit prefix across preview updates", () => {
+    const id = previewEnvironmentId({ repositoryId, prNumber: 1878 });
+    const commit = "0123456789abcdef" + "e".repeat(24);
+    const collision = "0123456789abcdef" + "0".repeat(24);
+    expect(previewRevisionTag(commit)).toBe("c-0123456789abcdef");
+    expect(previewEnvironmentVersion(id, commit).revision_tag).toBe(
+      previewRevisionTag(collision)
+    );
+    expect(previewRevisionTag(sha("d"))).not.toBe(previewRevisionTag(commit));
+    for (const invalid of [
+      commit.slice(0, 16),
+      commit.toUpperCase(),
+      commit + "0",
+      "",
+    ]) {
+      expect(() => previewRevisionTag(invalid)).toThrow();
+    }
   });
 
   test("refuses secret purposes that could reach into another PR's names", () => {

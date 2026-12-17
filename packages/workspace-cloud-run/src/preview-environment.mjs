@@ -614,6 +614,14 @@ export const previewRegistryProps = (scope) => {
   };
 };
 
+/** Cloud Run tags and revision names share the same commit prefix.
+ * @param {string} headSha
+ */
+export const previewRevisionTag = (headSha) => {
+  requireMatch(shaPattern, headSha, "head SHA");
+  return `c-${headSha.slice(0, 16)}`;
+};
+
 /**
  * The immutable version of a PR's environment at one head. It depends on the
  * environment and the SHA only, never on flows, labels or the head ref.
@@ -622,11 +630,11 @@ export const previewRegistryProps = (scope) => {
  */
 export const previewEnvironmentVersion = (environmentId, headSha) => {
   requireMatch(environmentIdPattern, environmentId, "environment ID");
-  requireMatch(shaPattern, headSha, "head SHA");
+  const revision = previewRevisionTag(headSha);
   return {
     head_sha: headSha,
     image_tag: `${environmentId}-${headSha}`,
-    revision_tag: `c-${headSha.slice(0, 16)}`,
+    revision_tag: revision,
   };
 };
 

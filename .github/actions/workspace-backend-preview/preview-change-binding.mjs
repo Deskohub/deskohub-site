@@ -22,7 +22,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { approvalKeys, exactApprovalRow } from "./approval-record.mjs";
-import { copyDataFields, hasExactKeys, isObject } from "./inventory-evidence.mjs";
+import { copyDataFields, isObject, isString } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
@@ -30,9 +30,6 @@ import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
 const inputKeys = ["desired", "approval", "credentials", "neonProjectId", "request"];
 const credentialKeys = ["GH_TOKEN", "VERCEL_CLIENT_ID", "VERCEL_CLIENT_SECRET", "VERCEL_INSTALLATION_ID", "NEON_API_KEY"];
 const bindingKeys = ["vercel_deployment_id", "neon_project_id", "neon_branch_id", "database_endpoint", "deployment_origin"];
-
-/** A fresh copy of `value` with exactly `keys`, in that order. */
-const ordered = (value, keys) => Object.fromEntries(keys.map((key) => [key, value[key]]));
 
 /** The canonical desired environment the approval row names, or `undefined`. */
 const approvedDesired = (row) => {
@@ -57,11 +54,10 @@ const isHeadChange = (previous, next) =>
   previous.version.revision_tag !== next.version.revision_tag;
 
 /** A binding with exactly the reader's string fields, or `undefined`. */
-const exactBinding = (binding) =>
-  isObject(binding) && hasExactKeys(binding, bindingKeys) &&
-  bindingKeys.every((key) => typeof binding[key] === "string" && binding[key].length > 0)
-    ? ordered(binding, bindingKeys)
-    : undefined;
+const exactBinding = (binding) => {
+  const copy = copyDataFields(binding, bindingKeys);
+  return copy && bindingKeys.every((key) => isString(copy[key])) ? copy : undefined;
+};
 
 /** Snapshots every input before anything awaits; `undefined` on any doubt. */
 const snapshot = (value) => {
@@ -104,9 +100,8 @@ export async function readPreviewChangeBinding(input) {
     const copy = snapshot(input);
     if (!copy) return undefined;
     const next = canonicalDesired(copy.desired);
-    const row = exactApprovalRow(copy.approval);
-    if (!next || !row || !hasExactKeys(copy.approval, approvalKeys)) return undefined;
-    const approval = ordered(row, approvalKeys);
+    const approval = exactApprovalRow(copy.approval);
+    if (!next || !approval) return undefined;
     const previous = approvedDesired(approval);
     if (
       !previous ||
@@ -157,7 +152,7 @@ export async function readPreviewChangeBinding(input) {
       previous,
       previousBinding,
       nextBinding,
-      nextApproval: ordered(nextApproval, approvalKeys),
+      nextApproval: copyDataFields(nextApproval, approvalKeys),
     });
   } catch {
     return undefined;
