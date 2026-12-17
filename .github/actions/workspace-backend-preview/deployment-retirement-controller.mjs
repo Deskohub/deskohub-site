@@ -129,7 +129,7 @@ async function completed({cloud,metadata,progress,permission}) {
 }
 
 async function inspect(context, snapshot) {
-  if (!separateDeploymentAccess(context) || typeof context.verifyFrontendUnused !== "function") return;
+  if (typeof context.verifyFrontendUnused !== "function") return;
   const cloud = await verifiedCloudRemoval(context,snapshot);
   if (!cloud) return;
   return inspectDeploymentProgress(cloud);
@@ -164,6 +164,7 @@ async function retire(before) {
 async function dispatch(input, write) {
   try {
     const context = write ? copyRemoval(input) : copyDeploymentDispatch(input);
+    if (!separateDeploymentAccess(context)) return unverified();
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
     const before = await inspect(context,snapshot);

@@ -34,6 +34,36 @@ test("record the exact terminal deployments and retire only one immutable ID at 
     record,
     writes,
   } = await closedFrontend({ ready });
+  // Neither the deployment journal nor the Vercel remover can borrow
+  // access from an earlier step, or share access with each other.
+  const credentials = [
+    "approvalAccessToken",
+    "sandboxAccessToken",
+    "receiptAccessToken",
+    "journalAccessToken",
+    "retirementAccessToken",
+  ];
+  for (const key of [
+    "deploymentJournalAccessToken",
+    "vercelRemovalAccessToken",
+  ]) {
+    for (const earlierKey of credentials) {
+      let calls = 0;
+      const shared = {
+        ...options,
+        [key]: options[earlierKey],
+        request: () => {
+          calls++;
+          throw new Error("unexpected provider read");
+        },
+      };
+      expect(await retireNextPreviewDeployment(shared)).toEqual(refused);
+      if (key !== "vercelRemovalAccessToken")
+        expect(await verifyPreviewDeploymentsRemoved(shared)).toEqual(refused);
+      expect(calls, key + " = " + earlierKey).toBe(0);
+    }
+    credentials.push(key);
+  }
   expect((await verifyPreviewDeploymentsRemoved(options)).state).toBe(
     "unknown"
   );
