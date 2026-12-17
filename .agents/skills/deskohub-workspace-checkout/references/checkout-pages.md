@@ -2,9 +2,12 @@
 
 ## Availability
 
-`WorkspaceAvailabilityService.getAvailability` (`features/reservation/backend/workspace-availability.service.ts`) is advisory. It reads `AdvisoryAvailabilityInventory`, whose tables, active Dotypos reservations, and Calendar limitations come from shared `"use cache: remote"` snapshots in `features/reservation/backend/availability-inventory-cache.server.ts`, using the `availabilityTables`, `availabilityCalendar`, and `availabilityReservations` `cacheLife` profiles in `next.config.mjs`.
+`WorkspaceAvailabilityService.getAvailability` (`features/reservation/backend/workspace-availability.service.ts`) is advisory. It reads `AdvisoryAvailabilityInventory`. The host supplies the inventory.
 
-- `ensureAvailable` and table assignment always read the providers directly. Never route them through `AdvisoryAvailabilityInventory`.
+- In the shared API, public availability queries and the Customer API use `ContainerBrowsingInventory`. Each process shares successful Google Calendar closure reads for 30 seconds from completion, keyed by calendar ID and both date bounds. Concurrent reads share one lookup. A failure or cancellation of the last waiter leaves the next read free to retry. Tables, reservations, local claims, and the final decision are read or computed afresh.
+- The Next.js host uses shared `"use cache: remote"` snapshots in `features/reservation/backend/availability-inventory-cache.server.ts`, with the `availabilityTables`, `availabilityCalendar`, and `availabilityReservations` profiles in `next.config.mjs`. Its `ReservationAvailability.calendarLimitations` RPC reads Calendar directly so refreshes never refill that snapshot from the API browsing cache.
+
+- `ensureAvailable`, `getLiveTeamTablePlan`, and pass allocation always read the providers directly. Never route them through `AdvisoryAvailabilityInventory`. Keep checkout and retry on the checkout Calendar client with its own timeout.
 - The expired-hold query always runs live.
 - Cache only the `ReservationRecord` projection (`toReservationRecord`, `features/reservation/backend/reservation-record.ts`), never customer IDs or notes. Key snapshots by the normalized Prague-midnight range.
 - Every Dotypos create, update, or cancel through `WorkspaceDotyposLayer` calls `expireCacheTag` on the availability reservations tag and the [reservation records](#reservation-records) tag. It uses `expire: 1` because `expire: 0` makes a calling Server Action re-render the page. Hold confirmation leaves occupancy unchanged, so it expires only the reservation records tag.

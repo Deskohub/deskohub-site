@@ -1,0 +1,272 @@
+import { describe, expect, test } from "bun:test";
+import { DotyposService, DotyposTableSchema } from "@deskohub/dotypos";
+import { GoogleCalendarAPIError } from "@deskohub/google-calendar";
+import { instantStringSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
+import { Deferred, Effect, Fiber, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import {
+  CalendarResourceConfig,
+  salesCalendarIdSchema,
+  workspaceLimitationsCalendarIdSchema,
+} from "../../../shared/calendar-resource-config";
+import { TeamTableInventory } from "../../team-table/backend/team-table-inventory";
+import { AvailabilityClaims } from "./availability-claims";
+import { AdvisoryAvailabilityInventory } from "./availability-inventory";
+import {
+  GoogleCalendarWorkspaceLimitationsService,
+  type IGoogleCalendarWorkspaceLimitationsService,
+  WorkspaceCalendarLimitation,
+} from "./google-calendar-workspace-limitations.service";
+import {
+  AvailabilityGates,
+  WorkspaceAvailabilityLive,
+  WorkspaceAvailabilityService,
+} from "./workspace-availability.service";
+
+const range = { from: "2027-03-28", to: "2027-03-29" };
+const closure = WorkspaceCalendarLimitation.FullyOccupied({
+  date: range.from,
+  sourceEventId: "closed-for-maintenance",
+});
+
+const calendar = (
+  id: string,
+  listLimitations: IGoogleCalendarWorkspaceLimitationsService["listLimitations"]
+) =>
+  Layer.merge(
+    Layer.succeed(GoogleCalendarWorkspaceLimitationsService, {
+      listLimitations,
+    }),
+    Layer.succeed(CalendarResourceConfig, {
+      workspaceLimitationsCalendarId:
+        workspaceLimitationsCalendarIdSchema.make(id),
+      salesCalendarId: salesCalendarIdSchema.make("sales"),
+    })
+  );
+
+/** Rebuild the inventory for each request, like the API. */
+const read = (
+  id: string,
+  load: IGoogleCalendarWorkspaceLimitationsService["listLimitations"],
+  query = range
+) =>
+  Effect.flatMap(AdvisoryAvailabilityInventory, (inventory) =>
+    inventory.listLimitations(query)
+  ).pipe(
+    Effect.provide(
+      AdvisoryAvailabilityInventory.Browsing.pipe(
+        Layer.provide(
+          Layer.merge(
+            calendar(id, load),
+            Layer.mock(DotyposService, { getTables: () => Effect.succeed([]) })
+          )
+        )
+      )
+    )
+  );
+
+describe("calendar closures while browsing", () => {
+  test("a cached opening never authorizes a booking when the same dates have just closed", async () => {
+    const table = Schema.decodeSync(DotyposTableSchema)({
+      id: "shared-table",
+      _cloudId: "cloud",
+      display: true,
+      enabled: true,
+      name: "Team Table",
+      seats: "4",
+      tags: ["cowork:open-space", "reservation:table"],
+    });
+    const calendarReads: (typeof range)[] = [];
+    let reservations = 0;
+    let tables = 0;
+    let claims = 0;
+    let closed = false;
+    const providers = Layer.merge(
+      calendar("booking", (query) =>
+        Effect.sync(() => {
+          calendarReads.push(query);
+          return closed ? [closure] : [];
+        })
+      ),
+      Layer.mock(DotyposService, {
+        getTables: () =>
+          Effect.sync(() => {
+            tables++;
+            return [table];
+          }),
+        listActiveReservationsOverlapping: () =>
+          Effect.sync(() => {
+            reservations++;
+            return [];
+          }),
+      })
+    );
+    const availability = WorkspaceAvailabilityLive.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          AdvisoryAvailabilityInventory.Browsing,
+          Layer.succeed(AvailabilityGates, {
+            coworkPasses: Effect.succeed(false),
+            teamTable: Effect.succeed(true),
+          }),
+          Layer.succeed(TeamTableInventory, () => Effect.succeed([])),
+          Layer.mock(AvailabilityClaims, {
+            selectPendingPassDayCapacity: () => Effect.succeed([]),
+            selectExpiredHoldDotyposReservationIds: () => Effect.succeed([]),
+            selectLocalTableCapacity: () =>
+              Effect.sync(() => {
+                claims++;
+                return [];
+              }),
+          })
+        )
+      ),
+      Layer.provide(providers)
+    );
+    const reservation = {
+      kind: "table",
+      seats: 4,
+      // The same two Prague dates as the single-day calendar plus its overnight spill.
+      startsAt: instantStringSchema.make("2027-03-28T21:00:00Z"),
+      endsAt: instantStringSchema.make("2027-03-28T23:00:00Z"),
+    } as const;
+    const browse = Effect.flatMap(WorkspaceAvailabilityService, (service) =>
+      service.getAvailability({
+        query: { kind: "table", from: range.from, to: range.from, seats: 4 },
+      })
+    ).pipe(Effect.provide(availability));
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2027-03-22T13:00:00Z"));
+        expect((yield* browse).unavailableDates).toEqual([]);
+        closed = true;
+        expect((yield* browse).unavailableDates).toEqual([]);
+        expect(calendarReads).toEqual([range]);
+        expect({ tables, reservations, claims }).toEqual({
+          tables: 2,
+          reservations: 2,
+          claims: 2,
+        });
+        const service = yield* WorkspaceAvailabilityService.pipe(
+          Effect.provide(availability)
+        );
+        expect(
+          yield* service.getLiveTeamTablePlan(reservation)
+        ).toBeUndefined();
+        expect(
+          (yield* Effect.flip(service.ensureAvailable(reservation)))._tag
+        ).toBe("WorkspaceTableUnavailableError");
+        expect(calendarReads).toEqual([range, range, range]);
+        yield* TestClock.adjust("30 seconds");
+        expect((yield* browse).unavailableDates).toEqual([range.from]);
+        expect(calendarReads).toEqual([range, range, range, range]);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("shares successful reads across requests for 30 seconds without extending freshness on hits", async () => {
+    let reads = 0;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const request = read("expiry", () =>
+          Effect.sync(() => (++reads === 1 ? [] : [closure]))
+        );
+        expect(yield* request).toEqual([]);
+        yield* TestClock.adjust("29999 millis");
+        expect(yield* request).toEqual([]);
+        yield* TestClock.adjust("1 millis");
+        expect(yield* request).toEqual([closure]);
+        expect(yield* request).toEqual([closure]);
+        expect(reads).toBe(2);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("separates calendars and both date bounds and uses the current provider on a miss", async () => {
+    const calls: string[] = [];
+    const request = (id: string, query = range) =>
+      read(
+        id,
+        ({ from, to }) =>
+          Effect.sync(() => {
+            calls.push(id);
+            return from === range.from && to === range.to && id === "closed"
+              ? [closure]
+              : [];
+          }),
+        query
+      );
+    expect(await Effect.runPromise(request("closed"))).toEqual([closure]);
+    expect(await Effect.runPromise(request("open"))).toEqual([]);
+    expect(
+      await Effect.runPromise(request("closed", { ...range, from: range.to }))
+    ).toEqual([]);
+    expect(
+      await Effect.runPromise(request("closed", { ...range, to: "2027-03-30" }))
+    ).toEqual([]);
+    expect(await Effect.runPromise(request("closed", { ...range }))).toEqual([
+      closure,
+    ]);
+    expect(calls).toEqual(["closed", "open", "closed", "closed"]);
+  });
+
+  test("neither caches a failure nor falls back to expired closures", async () => {
+    const failure = new GoogleCalendarAPIError({ operation: "events.list" });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        expect(
+          yield* read("recovery", () => Effect.succeed([closure]))
+        ).toEqual([closure]);
+        yield* TestClock.adjust("30 seconds");
+        expect(
+          yield* Effect.flip(read("recovery", () => Effect.fail(failure)))
+        ).toBe(failure);
+        expect(yield* read("recovery", () => Effect.succeed([]))).toEqual([]);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("keeps a shared lookup alive until the last waiter cancels", async () => {
+    let calls = 0;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const request = read("concurrent", () =>
+          Effect.gen(function* () {
+            calls++;
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            return [closure];
+          })
+        );
+        const first = yield* Effect.forkChild(request);
+        yield* Deferred.await(started);
+        const second = yield* Effect.forkChild(request);
+        yield* TestClock.adjust("1 millis");
+        yield* Fiber.interrupt(first);
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(second)).toEqual([closure]);
+        expect(calls).toBe(1);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("retries after an abandoned read", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const pending = yield* read("cancelled", () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never)
+          )
+        ).pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* Fiber.interrupt(pending);
+        expect(
+          yield* read("cancelled", () => Effect.succeed([closure]))
+        ).toEqual([closure]);
+      })
+    );
+  });
+});
