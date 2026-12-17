@@ -83,7 +83,7 @@ const selectedQueue = (item: Plan.Delete, expected: QueueContract) =>
   item.resource.Type === Queue.Type &&
   item.state.status === "created" &&
   isDeepStrictEqual(item.state.props, expected.props) &&
-  Option.isSome(expected.attributes(item.state.attr));
+  expected.matches(item.state.attr);
 
 const queuePlan = (
   plan: Plan.Plan<undefined>,
@@ -113,7 +113,7 @@ const matchesCall = (
   call.fqn === contract.id &&
   call.bindings.length === 0 &&
   isDeepStrictEqual(call.olds, contract.props) &&
-  Option.isSome(contract.attributes(call.output));
+  contract.matches(call.output);
 
 const deleteOnce = (
   contract: QueueContract,

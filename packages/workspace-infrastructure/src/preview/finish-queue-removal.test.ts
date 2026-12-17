@@ -161,25 +161,37 @@ test("a recovery request cannot trust stale generation, marker content or journa
   expect(mock.storage.objects.get(current.row(topic))).toEqual(saved);
 }, 45000);
 
-test("an unconfirmed delete with a still present queue never permits even marker cleanup", async () => {
-  const { mock, current, again, calls, approvals, topic } =
-    await interruptedRemoval({
-      conflict: true,
-    });
-  const saved = structuredClone(mock.storage.objects);
-  expect((await finishInterruptedPreviewQueue(again)).state).toBe("unknown");
-  current.cloud.tasks.set(current.name(topic), { tasks: [{}] });
-  expect(await finishInterruptedPreviewQueue(again)).toEqual({
-    state: "alert",
-    reason: "database-retired-with-work",
-  });
-  expect(approvals).toEqual([]);
-  expect(mock.storage.objects).toEqual(saved);
-  expect(
-    calls.some(({ method }: { method: string }) => method === "DELETE")
-  ).toBe(false);
-  expect(current.removed).toHaveLength(1);
-}, 30000);
+test.each([
+  { merged: false, state: "wait", reason: "queue-draining" },
+  { merged: true, state: "alert", reason: "database-retired-with-work" },
+])(
+  "a surviving queue with tasks reports $reason and keeps the marker",
+  async ({ merged, state, reason }) => {
+    const { mock, current, again, calls, approvals, topic } =
+      await interruptedRemoval({ conflict: true, merged });
+    const saved = structuredClone(mock.storage.objects);
+    expect((await finishInterruptedPreviewQueue(again)).state).toBe("unknown");
+    current.cloud.tasks.set(current.name(topic), { tasks: [{}] });
+    expect(await finishInterruptedPreviewQueue(again)).toEqual(
+      merged
+        ? { state, reason }
+        : {
+            database: "present",
+            closed_at: current.pr.closed_at,
+            merged,
+            state,
+            reason,
+          }
+    );
+    expect(approvals).toEqual([]);
+    expect(mock.storage.objects).toEqual(saved);
+    expect(
+      calls.some(({ method }: { method: string }) => method === "DELETE")
+    ).toBe(false);
+    expect(current.removed).toHaveLength(1);
+  },
+  30000
+);
 
 test("every authority and all survivors are checked again after acquiring the recovery lease", async () => {
   const { mock, current, topic, marker, again, previous, calls, journals } =

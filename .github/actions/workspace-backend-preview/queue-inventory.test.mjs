@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
+import { evidenceDigest } from "./inventory-evidence.mjs";
 import {
   observeDrainQueues,
+  observeQueuesAfterInterruptedDelete,
   observePreviewQueues,
   observeQueueGrantTargets,
   previewQueueStateKey,
@@ -1523,4 +1525,22 @@ describe("observeQueueGrantTargets", () => {
       assert.ok(!text.includes(leak), leak);
     }
   });
+});
+
+test("an absent queue still needs the same deleting generation after the provider read", async () => {
+  const world = sandbox();
+  const desired = desiredFor(17);
+  world.deploy(desired);
+  const key = previewQueueStateKey(desired.environment_id, cache);
+  const row = { ...rowFor(desired, cache), status: "deleting" };
+  world.putObject(key, row);
+  const marker = { topic: cache, generation: world.objects.get(key).generation, digest: evidenceDigest(row) };
+  const name = queueName(desired, cache);
+  world.queues.delete(name);
+  world.hooks.push(url => {
+    if (url.pathname.endsWith(name)) world.putObject(key, row);
+  });
+  const result = await observeQueuesAfterInterruptedDelete({ desired, accessToken, request: world.request, now }, marker);
+  assert.notEqual(world.objects.get(key).generation, marker.generation);
+  assert.deepEqual(result[cache], { state: "unknown", reason: "state-changing" });
 });

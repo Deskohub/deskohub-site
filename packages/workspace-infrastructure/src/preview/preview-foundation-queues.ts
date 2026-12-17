@@ -14,6 +14,7 @@ import {
   previewQueueTopics,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import type { ResourceState } from "alchemy/State/ResourceState";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -187,5 +188,10 @@ export const previewQueueStateContract = (
     }).check(retryDurations(retryConfig)),
     exactly
   );
-  return { id, readUrl, props: { queueId, location, retryConfig }, attributes };
+  return {
+    id,
+    readUrl,
+    props: { queueId, location, retryConfig },
+    matches: (value: ResourceState["attr"]) => Option.isSome(attributes(value)),
+  };
 };

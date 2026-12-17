@@ -47,20 +47,27 @@ const permissionFor = ({ scope, remaining, snapshot }, topic = remaining[0]) => 
   merged: snapshot.closure.merged, closed_at: snapshot.closure.closed_at,
 });
 
-async function authorizeMarker(context, before, owned, marker, permission, expected) {
-  const { scope, target, stage, snapshot, remaining, history } = before;
-  const { authorizeQueueRemoval, verifyPublishersStopped } = context;
-  if (!await owned() || await authorizeQueueRemoval(permission) !== true) return false;
+// Deleting a queue and finishing an interrupted marker both require fresh
+// permission *after* the final provider and journal observations.
+async function recheckMarker(context, before, owned, permission, marker, authorize, verify) {
+  const { scope, target, stage, snapshot } = before;
+  const { verifyPublishersStopped } = context;
+  if (!await owned() || await authorize(permission) !== true) return false;
+  return await livePostDrainStage(scope.reader, target, stage) &&
+    await sameBranch(context, scope, snapshot) && await verify() &&
+    isDeepStrictEqual(marker, await removalMarker(scope.reader, permission.topic)) &&
+    await authorize(permission) === true &&
+    await verifyPublishersStopped(scope.stopTarget) === true && await owned();
+}
+
+function authorizeMarker(context, before, owned, marker, permission, expected) {
+  const { scope, target, snapshot, remaining, history } = before;
   const matches = async () => {
     const current = await removalHistory(context, scope, snapshot, expected ? remaining.slice(1) : remaining);
     return expected ? appendedIntent(history, current, expected) : isDeepStrictEqual(history, current);
   };
-  return await livePostDrainStage(scope.reader, target, stage) &&
-    await sameBranch(context, scope, snapshot) && await scope.verify(target.expected, matches) &&
-    isDeepStrictEqual(marker, await removalMarker(scope.reader, remaining[0])) &&
-    // The policy, journal and dispatch checks can outlive either decision.
-    await authorizeQueueRemoval(permission) === true &&
-    await verifyPublishersStopped(scope.stopTarget) === true && await owned();
+  return recheckMarker(context, before, owned, permission, marker, context.authorizeQueueRemoval,
+    () => scope.verify(target.expected, matches));
 }
 
 // Alchemy has already marked the queue deleting and is holding the stage
@@ -156,19 +163,12 @@ const previousRunFinished = async (context, sample) => {
   }) === "completed";
 };
 
-async function markerStillOwned(context, before, permission, owned) {
-  const { scope, target, stage, remaining, history, snapshot } = before;
-  const { marker } = snapshot;
-  const { authorizeMarkerCleanup, verifyPublishersStopped } = context;
-  if (!await owned() || await authorizeMarkerCleanup(permission) !== true) return false;
+function markerStillOwned(context, before, permission, owned) {
+  const { scope, target, remaining, history, snapshot } = before;
+  const { generation, digest } = snapshot.marker;
   const matches = async () => isDeepStrictEqual(history, await removalHistory(context, scope, snapshot, remaining));
-  return await livePostDrainStage(scope.reader, target, stage) &&
-    await sameBranch(context, scope, snapshot) && await previousRunFinished(context, before) &&
-    await scope.verify(target.expected, matches) &&
-    isDeepStrictEqual({ generation: marker.generation, digest: marker.digest },
-      await removalMarker(scope.reader, marker.topic)) &&
-    await authorizeMarkerCleanup(permission) === true &&
-    await verifyPublishersStopped(scope.stopTarget) === true && await owned();
+  return recheckMarker(context, before, owned, permission, { generation, digest }, context.authorizeMarkerCleanup,
+    async () => await previousRunFinished(context, before) && await scope.verify(target.expected, matches));
 }
 
 async function confirmMarker(context, before) {

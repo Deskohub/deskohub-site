@@ -134,7 +134,7 @@ const markerCheck = (queue: ReturnType<typeof previewQueueStateContract>) => {
         downstream: Schema.Tuple([]),
         bindings: Schema.Tuple([]),
         props: Schema.Unknown,
-        attr: Schema.Unknown,
+        attr: Schema.Record(Schema.String, Schema.Unknown),
         removalPolicy: Schema.optionalKey(Schema.Literal("destroy")),
         providerMode: Schema.optionalKey(Schema.Literal("live")),
       })
@@ -146,7 +146,7 @@ const markerCheck = (queue: ReturnType<typeof previewQueueStateContract>) => {
     return (
       row !== undefined &&
       isDeepStrictEqual(row.props, queue.props) &&
-      Option.isSome(queue.attributes(row.attr))
+      queue.matches(row.attr)
     );
   };
 };

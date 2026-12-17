@@ -1,17 +1,22 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import {
   previewFoundationLogicalIds as foundationIds,
+  previewEnvironmentResources,
   previewInitialServiceDependents,
   previewQueueEnqueuerLogicalId,
   previewQueueLogicalIds,
   previewQueueTopics,
   previewClosedServiceLogicalIds as serviceIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
+import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { sha256JsonHex } from "@deskohub/workspace-cloud-run/sha256";
 import type { ResourceState } from "alchemy/State/ResourceState";
 import * as Redacted from "effect/Redacted";
 import type { PreviewQueueTopic } from "./preview-environment-queues";
-import { previewFoundationQueues } from "./preview-foundation-queues";
+import {
+  previewFoundationQueues,
+  previewQueueStateContract,
+} from "./preview-foundation-queues";
 import {
   finishPreviewQueueMarker,
   type PreviewQueueMarkerOptions,
@@ -919,3 +924,64 @@ describe("faults", () => {
     expectNoRowChanges(seeded);
   });
 });
+
+test("a queue attribute check never lets a caller opt out of strict decoding", () => {
+  const resources = previewEnvironmentResources({
+    repositoryId: deskohubRepositoryId,
+    prNumber,
+  });
+  const topic = "workspace-cache-invalidation";
+  const { matches } = previewQueueStateContract(resources, topic);
+  const { attr } = queueRow(topic);
+  expect(matches(attr)).toBe(true);
+  expect(
+    Reflect.apply(matches, undefined, [
+      { ...attr, extra: true },
+      { onExcessProperty: "ignore" },
+    ])
+  ).toBe(false);
+});
+
+test.each(["authorize", "recheck"] as const)(
+  "a stalled %s releases the lease without changing any row",
+  async (step) => {
+    const seeded = seed();
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<boolean>();
+    let late: (() => Promise<boolean>) | undefined;
+    const stalled = (owned: () => Promise<boolean>) => {
+      // Scope the fake clock to this decision. Storage uses real asynchronous I/O.
+      jest.useFakeTimers();
+      late = owned;
+      started.resolve();
+      return gate.promise;
+    };
+    try {
+      let done = false;
+      const pending = finish(seeded, {
+        [step]: stalled,
+        request: (input, init) => {
+          if (late) jest.useRealTimers();
+          return seeded.storage.request(input, init);
+        },
+      }).then((value) => {
+        done = true;
+        return value;
+      });
+      await started.promise;
+      jest.advanceTimersByTime(29_999);
+      await Promise.resolve();
+      expect(done).toBe(false);
+      expect(seeded.storage.objects.has(leaseKey)).toBe(true);
+      jest.advanceTimersByTime(1);
+      expect(await pending).toBeUndefined();
+      gate.resolve(true);
+      expect(await late?.()).toBe(false);
+      expectUntouched(seeded);
+      expectNoRowChanges(seeded);
+    } finally {
+      jest.useRealTimers();
+      gate.resolve(false);
+    }
+  }
+);
