@@ -17,7 +17,9 @@ const fullSha = value => typeof value === "string" && shaPattern.test(value);
 function historyScope(input) {
   const { target, workflowId, workflowSha, created, githubToken, request } = input;
   const copy = copyCoverageTarget(target);
+  const now = Date.now();
   if (!copy || !fullSha(workflowSha) || !isSecretCreateTime(created) ||
+      !Number.isSafeInteger(now) || Date.parse(created) > now ||
       typeof workflowId !== "string" || !isPositiveGitHubId(Number(workflowId)) ||
       String(Number(workflowId)) !== workflowId ||
       typeof githubToken !== "string" || !accessTokenPattern.test(githubToken) ||
@@ -28,7 +30,7 @@ function historyScope(input) {
     if (paginated) throw new Error("Incomplete workflow evidence");
     return body;
   };
-  return { target: copy, key: previewRunTargetKey(copy), workflowId, workflowSha, since, read };
+  return { target: copy, key: previewRunTargetKey(copy), workflowId, workflowSha, since, now, read };
 }
 
 const complete = (page, field) => {
@@ -47,7 +49,8 @@ function summary(run, scope) {
       !fullSha(run.head_sha) || typeof run.display_title !== "string" || !run.display_title ||
       !isUtcTimestamp(run.created_at) || run.created_at < scope.since ||
       !isUtcTimestamp(run.run_started_at) || run.run_started_at < run.created_at ||
-      !isUtcTimestamp(run.updated_at) || run.updated_at < run.run_started_at) return;
+      !isUtcTimestamp(run.updated_at) || run.updated_at < run.run_started_at ||
+      Date.parse(run.updated_at) > scope.now) return;
   const claim = {
     run_id: String(run.id), run_attempt: String(run.run_attempt),
     workflow_id: scope.workflowId, workflow_sha: run.head_sha,

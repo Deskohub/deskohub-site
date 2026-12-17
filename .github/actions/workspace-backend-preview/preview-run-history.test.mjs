@@ -236,3 +236,13 @@ test("an older job proof cannot be copied to another deployment, commit, generat
     assert.equal(await readPreviewRunHistory(input),undefined);
   }
 });
+
+test("neither initial creation nor a run can rely on a time that has not occurred", async () => {
+  const {input,make}=runHistory();
+  make().run.updated_at="9999-12-30T00:00:00Z";
+  assert.equal(await readPreviewRunHistory(input),undefined);
+  const empty=runHistory();
+  empty.input.created="9999-12-30T00:00:00Z";
+  assert.equal(await readPreviewRunHistory(empty.input),undefined);
+  assert.deepEqual(empty.calls,[]);
+});

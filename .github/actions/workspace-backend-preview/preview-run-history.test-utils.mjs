@@ -11,9 +11,9 @@ export const coverageTarget = (pr = "51") => ({
 const path = ".github/workflows/workspace-e2e.yml";
 const source = { id: repositoryId, owner: { id: ownerId } };
 export const workflowSha = "d".repeat(40);
-const time = minute => "2026-04-04T15:" + String(minute).padStart(2, "0") + ":12Z";
 
-export function runHistory(target = coverageTarget(), main = workflowSha, token = "synthetic-github") {
+export function runHistory(target = coverageTarget(), main = workflowSha, token = "synthetic-github", date = "2026-04-04") {
+  const time = minute => date + "T15:" + String(minute).padStart(2, "0") + ":12Z";
   const calls = [];
   const hooks = {};
   const records = [];

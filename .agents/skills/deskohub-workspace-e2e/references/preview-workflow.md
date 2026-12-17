@@ -272,6 +272,10 @@ Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOw
 - For each requested flow use the most recent verified verdict. Refuse overlapping completed attempts. Adding a flow can require only that flow, while changing the deployment or generation requires fresh coverage. A label with `none` remains preview only.
 - A GitHub status belongs to a commit. Independently confirm the PR is still eligible and the only open PR at that commit, including drafts in the check for other owners. If another PR shares the commit, keep its preview independent and withhold commit-wide status. Do not treat unreadable ownership as absence.
 
+Exercise `planRequestedPreviewE2E` on protected synthetic inputs. Read demand from the live PR and check the same published deployment on both sides of its frontend probe. A request for no flows and no preview skips before discovery. A label alone requires readiness and no workflow history. The planner needs no migration connections.
+
+For selected flows, confirm exclusive status ownership and compare two independent run histories across a fresh inspection. Recheck ownership, demand and the entire publication, including the lease and approval, before returning the result. A new task, approval edit, changed attempt or lost lease invalidates the plan. A shared commit blocks commit-wide status even with successful runs. Treat `missing`, `covered`, `wait` and `rerun-required` as advisory only. No caller dispatches a workflow or publishes a status here.
+
 Before rollout, verify GitHub's listing completeness, timestamps, retry and job-name behavior. Keep the jobs issuing evidence on protected main, separate from the checkout that runs PR code. Establish independently that the latter cannot publish its own evidence.
 
 #### Exercise removal of an updated stage offline
