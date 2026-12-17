@@ -26,13 +26,12 @@ import {
   previewQueueInvokerGrantLogicalIds,
   previewQueueLogicalIds,
   previewQueueTopics,
-  previewSandboxProject as project,
+  previewQueueGrantProps,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { fail, hasExactKeys, isObject } from "./inventory-evidence.mjs";
 import { listGeneration, previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
 import { readMemberRow } from "./iam-member-state.mjs";
 
-const enqueuerRole = "roles/cloudtasks.enqueuer";
 const enqueuerStates = new Set(["present", "absent"]);
 
 /**
@@ -62,14 +61,6 @@ const expectedGrants = (queues) => {
   );
 };
 
-/** The exact props, and attributes, of one canonical enqueue grant. */
-const canonicalGrant = (desired, topic, enqueuer) => ({
-  kind: "cloudtasks.queue",
-  name: `projects/${project}/locations/${desired.resources.region}/queues/${desired.resources.queues[topic]}`,
-  role: enqueuerRole,
-  member: `serviceAccount:${desired.resources.service_accounts[enqueuer]}`,
-});
-
 // Inspect only the generation for a key that must be absent. readStableRows
 // lists it again with the other keys before releasing the observation.
 const readGrant = async (reader, row) => {
@@ -93,7 +84,7 @@ const readGrants = async (reader, queues) => {
         logicalId,
         key: previewStateKey(desired.environment_id, logicalId),
         required: expected[topic] && previewQueueEnqueuers[topic].includes(enqueuer),
-        grant: canonicalGrant(desired, topic, enqueuer),
+        grant: previewQueueGrantProps(desired.resources, topic, enqueuer),
       };
     })
   );

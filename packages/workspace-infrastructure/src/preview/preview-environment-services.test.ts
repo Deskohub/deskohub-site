@@ -5,6 +5,7 @@ import {
   previewFrontendGrantLogicalId,
   previewFrontendPool,
   previewQueueLogicalIds,
+  previewServiceInvokerLogicalIds,
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { verifyPreviewEnvironmentProof } from "@deskohub/workspace-cloud-run/preview-environment-proof";
@@ -64,7 +65,16 @@ const { desiredFor, sandbox, digest, accessToken, putServiceRow } =
 import { evaluate } from "../stack-evaluation.test-utils";
 
 import type { PreviewQueueMode } from "./preview-environment-queues";
-import { declarePreviewEnvironmentServices } from "./preview-environment-services";
+import {
+  declareClosingPreviewServices,
+  declarePreviewEnvironmentServices,
+  type PreviewClosingAdmission,
+} from "./preview-environment-services";
+import {
+  lostEdges,
+  planGraph,
+  registerPreview,
+} from "./preview-environment-services.test-utils";
 
 const databaseFor = (pr: number, pooled = false) =>
   `postgresql://ep-synthetic-${pr}${pooled ? "-pooler" : ""}.example.neon.tech/neondb`;
@@ -938,4 +948,271 @@ test("the frontend grant waits for all three invokers of this environment", asyn
       ).rejects.toThrow("Unexpected preview service grant");
     }
   }
+});
+
+const modes = ["publishing", "draining"] as const;
+const admissions = ["frontend-withdrawn", "api-closed"] as const;
+const frontendAccount = previewAccountLogicalIds["frontend-invoker"];
+const apiGrant = previewServiceInvokerLogicalIds.api;
+const workerGrants = [
+  previewServiceInvokerLogicalIds["tasks-worker"],
+  previewServiceInvokerLogicalIds["scheduler-worker"],
+];
+const withdrawn = {
+  "frontend-withdrawn": [previewFrontendGrantLogicalId],
+  "api-closed": [previewFrontendGrantLogicalId, apiGrant],
+} satisfies Record<PreviewClosingAdmission, ReadonlyArray<string>>;
+
+const closing = (
+  input: PreviewServiceBindings,
+  pr: number,
+  mode: PreviewQueueMode,
+  admission: PreviewClosingAdmission
+) => registerPreview(declareClosingPreviewServices(input, mode, admission), pr);
+const open = (
+  input: PreviewServiceBindings,
+  pr: number,
+  mode: PreviewQueueMode
+) => registerPreview(declarePreviewEnvironmentServices(input, mode), pr);
+
+/** Every registered resource with its props resolved against the PR's outputs. */
+const resolvedOf = async (
+  resources: Awaited<ReturnType<typeof open>>["resources"],
+  pr: number
+) =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(resources).map(async ([id, entry]) => [
+        id,
+        {
+          Type: entry.Type,
+          FQN: entry.FQN,
+          Adopt: entry.Adopt,
+          Props: await resolve(entry.Props, outputs(pr)),
+        },
+      ])
+    )
+  );
+
+test("a closing admission withdraws only its grants and keeps every other declaration exact", async () => {
+  const input = await inputFor(1878);
+  for (const mode of modes) {
+    const before = await open(input, 1878, mode);
+    expect(before.exit._tag).toBe("Success");
+    const expected = await resolvedOf(before.resources, 1878);
+    const beforeGraph = planGraph(before);
+    // Nothing outside the withdrawn rows depends on them.
+    expect(beforeGraph.downstream.get(previewFrontendGrantLogicalId)).toEqual(
+      []
+    );
+    expect(beforeGraph.downstream.get(apiGrant)).toEqual([
+      previewFrontendGrantLogicalId,
+    ]);
+    for (const admission of admissions) {
+      const after = await closing(input, 1878, mode, admission);
+      expect(after.exit._tag).toBe("Success");
+      const removed = withdrawn[admission];
+      for (const id of removed)
+        expect(expected[id]?.Type).toBe("GCP.IAM.Member");
+      expect(await resolvedOf(after.resources, 1878)).toEqual(
+        Object.fromEntries(
+          Object.entries(expected).filter(([id]) => !removed.includes(id))
+        )
+      );
+      // Worker invocation grants, the tasks invoker account and the mode's
+      // queue permissions all stay.
+      for (const id of [
+        ...workerGrants,
+        previewAccountLogicalIds["tasks-invoker"],
+      ]) {
+        expect(after.resources[id]).toBeDefined();
+      }
+      const enqueuers = Object.values(after.resources).filter(
+        (entry) =>
+          entry.Type === "GCP.IAM.Member" &&
+          expected[entry.FQN]?.Props.role === "roles/cloudtasks.enqueuer"
+      );
+      expect(enqueuers.length > 0).toBe(mode === "publishing");
+      expect(after.bindings).toEqual({});
+      // Plan sees exactly the withdrawn rows' edges disappear.
+      const afterGraph = planGraph(after);
+      expect(lostEdges(afterGraph.upstream, beforeGraph.upstream)).toEqual({});
+      expect(lostEdges(afterGraph.downstream, beforeGraph.downstream)).toEqual(
+        {}
+      );
+      const services = Object.values(previewServiceLogicalIds).map(
+        (id) => `${id}Invoker`
+      );
+      expect(lostEdges(beforeGraph.upstream, afterGraph.upstream)).toEqual(
+        admission === "frontend-withdrawn"
+          ? {
+              [previewFrontendGrantLogicalId]: [
+                frontendAccount,
+                ...services,
+              ].sort(),
+            }
+          : {
+              [previewFrontendGrantLogicalId]: [
+                frontendAccount,
+                ...services,
+              ].sort(),
+              [apiGrant]: [
+                frontendAccount,
+                previewServiceLogicalIds.api,
+              ].sort(),
+            }
+      );
+      expect(lostEdges(beforeGraph.downstream, afterGraph.downstream)).toEqual(
+        admission === "frontend-withdrawn"
+          ? {
+              [frontendAccount]: [previewFrontendGrantLogicalId],
+              ...Object.fromEntries(
+                services.map((id) => [id, [previewFrontendGrantLogicalId]])
+              ),
+            }
+          : {
+              [frontendAccount]: [
+                apiGrant,
+                previewFrontendGrantLogicalId,
+              ].sort(),
+              [previewServiceLogicalIds.api]: [apiGrant],
+              [apiGrant]: [previewFrontendGrantLogicalId],
+              ...Object.fromEntries(
+                workerGrants.map((id) => [id, [previewFrontendGrantLogicalId]])
+              ),
+            }
+      );
+    }
+  }
+});
+
+test("closing declarations never adopt, even under an ambient adopt policy", async () => {
+  const input = await inputFor(1878);
+  for (const mode of modes) {
+    for (const admission of admissions) {
+      const { exit, resources } = await registerPreview(
+        declareClosingPreviewServices(input, mode, admission).pipe(adopt(true)),
+        1878
+      );
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources).sort()).toEqual(
+        Object.keys(
+          (await closing(input, 1878, mode, admission)).resources
+        ).sort()
+      );
+      for (const entry of Object.values(resources))
+        expect(entry.Adopt).toBe(false);
+    }
+  }
+});
+
+test("an unknown admission or invalid bindings refuse before any declaration", async () => {
+  const input = await inputFor(1878);
+  for (const admission of [
+    undefined,
+    null,
+    "",
+    "open",
+    "closed",
+    "API-CLOSED",
+    "frontend-withdrawn ",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    1,
+    {},
+    ["api-closed"],
+  ]) {
+    const { exit, resources } = await registerPreview(
+      declareClosingPreviewServices(
+        input,
+        "draining",
+        JSON.parse(JSON.stringify({ admission })).admission
+      ),
+      1878
+    );
+    expect(exit._tag).toBe("Failure");
+    expect(resources).toEqual({});
+  }
+  const sibling = await inputFor(1879);
+  for (const admission of admissions) {
+    for (const invalid of [
+      { ...input, approval: sibling.approval },
+      { ...input, rollout: { ...input.rollout, deployment_id: "dpl_other" } },
+    ]) {
+      const { exit, resources } = await closing(
+        invalid,
+        1878,
+        "draining",
+        admission
+      );
+      expect(exit._tag).toBe("Failure");
+      expect(resources).toEqual({});
+    }
+  }
+});
+
+test("the open declaration ignores an untyped closing argument", async () => {
+  const input = await inputFor(1878);
+  // Callers without types may pass anything after the queue mode.
+  const untyped = (...args: ReadonlyArray<unknown>) =>
+    Reflect.apply(declarePreviewEnvironmentServices, undefined, args);
+  for (const mode of modes) {
+    const expected = Object.keys(
+      (await open(input, 1878, mode)).resources
+    ).sort();
+    expect(expected).toContain(previewFrontendGrantLogicalId);
+    expect(expected).toContain(apiGrant);
+    for (const extra of [
+      ...admissions,
+      ["api-closed"],
+      previewFrontendGrantLogicalId,
+      [previewFrontendGrantLogicalId, apiGrant],
+    ]) {
+      const { exit, resources } = await registerPreview(
+        untyped(input, mode, extra),
+        1878
+      );
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources).sort()).toEqual(expected);
+    }
+  }
+});
+
+test("closing one PR leaves an independent PR at the same head untouched", async () => {
+  const [first, second] = await Promise.all([inputFor(1878), inputFor(1879)]);
+  if (!first || !second) throw new Error("Missing PR pair");
+  expect(first.approval.head_sha).toBe(second.approval.head_sha);
+  const siblingBefore = await resolvedOf(
+    (await open(second, 1879, "publishing")).resources,
+    1879
+  );
+  const [closed, sibling] = await Promise.all([
+    closing(first, 1878, "draining", "api-closed"),
+    open(second, 1879, "publishing"),
+  ]);
+  expect(closed.exit._tag).toBe("Success");
+  expect(sibling.exit._tag).toBe("Success");
+  expect(await resolvedOf(sibling.resources, 1879)).toEqual(siblingBefore);
+  expect(closed.resources[apiGrant]).toBeUndefined();
+  expect(closed.resources[previewFrontendGrantLogicalId]).toBeUndefined();
+  // The closed PR's remaining grants name only its own services and accounts.
+  for (const id of workerGrants) {
+    const own = await resolve(closed.resources[id]?.Props, outputs(1878));
+    const other = siblingBefore[id]?.Props;
+    expect(own.name).not.toBe(other.name);
+    expect(own.member).not.toBe(other.member);
+  }
+  expect(siblingBefore[previewFrontendGrantLogicalId]?.Props).toEqual(
+    frontendGrant(1879, second.approval.vercel_deployment_id)
+  );
+  // Both PRs closing at once, at different stages, stay independent.
+  const [a, b] = await Promise.all([
+    closing(first, 1878, "draining", "frontend-withdrawn"),
+    closing(second, 1879, "draining", "api-closed"),
+  ]);
+  expect(a.resources[apiGrant]).toBeDefined();
+  expect(b.resources[apiGrant]).toBeUndefined();
+  const ownApi = await resolve(a.resources[apiGrant]?.Props, outputs(1878));
+  expect(ownApi.name).toContain(scope(1878).services.api);
 });

@@ -47,12 +47,14 @@ export const foundationResources = [
   Secret,
   IAM.Member,
 ] as const;
-export const foundationProviders = Layer.mergeAll(
-  IAM.ServiceAccountProvider(),
-  QueueProvider(),
-  SecretProvider(),
-  serialMembers
-);
+export const foundationProvidersWith = (members: typeof serialMembers) =>
+  Layer.mergeAll(
+    IAM.ServiceAccountProvider(),
+    QueueProvider(),
+    SecretProvider(),
+    members
+  );
+export const foundationProviders = foundationProvidersWith(serialMembers);
 export const resourcesOfType = (ids: ReadonlyArray<string>, type: string) =>
   Object.fromEntries(ids.map((id) => [id, type]));
 export const foundationTypes = Object.freeze({

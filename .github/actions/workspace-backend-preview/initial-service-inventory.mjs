@@ -7,12 +7,12 @@ import {
   previewInitialServiceGrantLogicalIds, previewInitialServiceLogicalIds, previewServiceInvokerLogicalIds,
   previewServiceLogicalIds, previewPublishingLogicalIds, previewQueueLogicalIds, previewQueueTopics,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { observePreviewServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
+import { observePreviewServices, observeRetiringServices, previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { verifyFirstRunResources } from "./cloud-run-residue.mjs";
 import { matchesSettledStage, verifyPublishingFoundation, verifySettledFoundation } from "./foundation-inventory.mjs";
 import { readPreviewFrontendAccess } from "./frontend-access.mjs";
 import { hasExactKeys, hasStringFields, isObject } from "./inventory-evidence.mjs";
-import { readPreviewServiceGrants, verifyLiveServiceGrants } from "./service-grants.mjs";
+import { readPreviewServiceGrants, verifyLiveClosedApiGrants, verifyLiveServiceGrants } from "./service-grants.mjs";
 import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-state.mjs";
 import { verifyLiveAccount } from "./account-inventory.mjs";
 import { verifyLiveDatabaseSecret } from "./database-secret.mjs";
@@ -20,25 +20,31 @@ import { confirmInitialDatabaseVersion, readPreviewDatabaseAccess } from "./data
 import { readFoundationAccountPolicies, readInitialServiceAccountPolicies } from "./foundation-account-policies.mjs";
 import { verifyFoundationIdentities } from "./identity-residue.mjs";
 import { previewStageReader } from "./preview-state.mjs";
-import { verifyLiveDrainQueues, verifyLivePublishingQueues } from "./queue-inventory.mjs";
+import { verifyLiveDrainQueues, verifyLivePublishingQueues, verifyLiveServingQueues } from "./queue-inventory.mjs";
 import { readNewlyPublishedQueues } from "./published-queues.mjs";
 
-async function verifyLiveFoundation(options, foundation, created, publishing) {
+// The frontend can be withdrawn independently of queue publishing. Pair
+// each expected policy with the corresponding reader before verification.
+const accountCheck = (foundation, deploymentId, frontend) => deploymentId === undefined
+  ? { expectedPolicies: foundation.accountPolicies, readPolicies: readFoundationAccountPolicies }
+  : {
+      expectedPolicies: { ...foundation.accountPolicies, "frontend-invoker": frontend },
+      readPolicies: (accounts) => readInitialServiceAccountPolicies(accounts, deploymentId),
+    };
+
+async function verifyLiveFoundation(options, foundation, created, phase) {
   try {
     const reader = previewStageReader(options);
     if (!reader) return false;
     const { desired, request, accessToken } = reader;
     const accounts = { desired, request, accessToken };
-    const expectedPolicies = { ...foundation.accountPolicies };
-    if (publishing) expectedPolicies["frontend-invoker"] = publishing.frontend;
+    const { expectedPolicies, readPolicies, verifyQueues, progress } = phase;
     const [identities, policies, access, version, queues] = await Promise.all([
       verifyFoundationIdentities(reader),
-      publishing ? readInitialServiceAccountPolicies(accounts, publishing.deploymentId)
-        : readFoundationAccountPolicies(accounts),
+      readPolicies(accounts),
       readPreviewDatabaseAccess(reader),
       confirmInitialDatabaseVersion(reader, created),
-      publishing ? verifyLivePublishingQueues(reader, publishing.progress)
-        : verifyLiveDrainQueues(reader, foundation.queuePolicies),
+      verifyQueues(reader, progress),
       verifyLiveDatabaseSecret(reader, foundation.database),
       ...Object.keys(previewAccountLogicalIds).map((role) =>
         verifyLiveAccount(reader, role, foundation.accounts[role].uniqueId)),
@@ -51,7 +57,9 @@ async function verifyLiveFoundation(options, foundation, created, publishing) {
 }
 
 export const verifyServicePrerequisites = (options, foundation, created) =>
-  verifyLiveFoundation(options, foundation, created);
+  verifyLiveFoundation(options, foundation, created, {
+    ...accountCheck(foundation), verifyQueues: verifyLiveDrainQueues, progress: foundation.queuePolicies,
+  });
 
 const allRows = Object.freeze([...previewFoundationLogicalIds, ...previewInitialServiceLogicalIds]);
 const serviceIds = Object.values(previewServiceLogicalIds);
@@ -64,8 +72,8 @@ const validEvidence = (proof) =>
   new Set(Object.values(proof.identities)).size === serviceIds.length &&
   hasStringFields(proof.grants, invokerIds);
 
-const matchesService = (role, value, { desired }, { rollout, writerEndpoint }, receipt) =>
-  value?.ready === true &&
+const matchesService = (role, value, { desired }, { rollout, writerEndpoint }, receipt, closed) =>
+  (closed && role === "api" ? value?.closed === true : value?.ready === true) &&
   value.name === desired.resources.services[role] &&
   value.service_uid === receipt.identities[previewServiceLogicalIds[role]] &&
   value.service_generation === "1" &&
@@ -77,14 +85,14 @@ const matchesService = (role, value, { desired }, { rollout, writerEndpoint }, r
   value.database_version === "1" &&
   value.database_endpoint === writerEndpoint;
 
-const readyServices = async (reader, expected, receipt) => {
+const readyServices = async (reader, expected, receipt, closed = false) => {
   const [inventory, exact] = await Promise.all([
-    observePreviewServices(reader),
+    closed ? observeRetiringServices(reader) : observePreviewServices(reader),
     verifyFirstRunResources(reader),
   ]);
   if (!exact || !previewServiceRoles.every((role) =>
     inventory[role]?.state === "present" &&
-    matchesService(role, inventory[role].value, reader, expected, receipt)
+    matchesService(role, inventory[role].value, reader, expected, receipt, closed)
   )) return undefined;
   return inventory;
 };
@@ -150,12 +158,31 @@ export async function readInitialServices({ reader: options, foundation, created
 // before adding each publisher. The state adapter separately pins the rows.
 export async function verifyPublishingPrerequisites({ reader, foundation, created, expected }, services, progress) {
   const { [previewFrontendGrantLogicalId]: frontend, ...grants } = services.grants;
-  const publishing = { frontend, deploymentId: expected.rollout.deployment_id, progress };
+  if (typeof expected.rollout.deployment_id !== "string") return false;
+  const publishing = {
+    ...accountCheck(foundation, expected.rollout.deployment_id, frontend),
+    progress, verifyQueues: verifyLivePublishingQueues,
+  };
   const [accounts, routes] = await Promise.all([
     verifyLiveFoundation(reader, foundation, created, publishing),
     verifyBeforeFrontend(reader, expected, { identities: services.identities, grants }),
   ]);
   return accounts && routes;
+}
+
+// The same service UIDs, tagged revisions and worker invokers must
+// continue to serve deliveries while new requests are being shut off.
+export async function verifyRetirementPrerequisites(reader, { expected, created }, stage) {
+  const { admission, foundation, services, progress, serving } = stage;
+  const verifyInvokers = admission === "api-closed" ? verifyLiveClosedApiGrants : verifyLiveServiceGrants;
+  const deploymentId = admission === "open" ? expected.rollout.deployment_id : undefined;
+  const options = {
+    ...accountCheck(foundation, deploymentId, services.grants[previewFrontendGrantLogicalId]),
+    progress,
+    verifyQueues: serving ? verifyLiveServingQueues : verifyLivePublishingQueues,
+  };
+  return await verifyLiveFoundation(reader, foundation, created, options) &&
+    !!await readyServices(reader, expected, services, admission === "api-closed") && await verifyInvokers(reader, services.grants);
 }
 
 const publishedRows = Object.freeze([...allRows, ...previewPublishingLogicalIds]);

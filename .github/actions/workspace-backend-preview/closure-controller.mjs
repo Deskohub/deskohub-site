@@ -1,4 +1,4 @@
-// Protected, read-only dispatch. The approval record supplies the branch.
+// Protected dispatch. The approval record supplies the branch.
 // A lease sample cannot stop publishers or authorize resource removal.
 import { isDeepStrictEqual } from "node:util";
 import { requireTrustedContext } from "../workspace-e2e-flows/preview-request.mjs";
@@ -6,17 +6,18 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { observePreviewClosure, observePreviewDrain, observeQueueGrantSnapshot } from "./closure-inventory.mjs";
+import { observeAdmissionSnapshot, observePreviewClosure, observePreviewDrain, observeQueueGrantSnapshot } from "./closure-inventory.mjs";
+import { prepareGrantRetirement } from "./queue-retirement-controller.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
 import { projectIdPattern, repository } from "./target.mjs";
 
-function copyDispatch(options) {
+export function copyClosureDispatch(options) {
   try {
     const { env, credentials, request, connectCoordinator, workflowId, neonProjectId,
-      approvalAccessToken, sandboxAccessToken } = options;
+      approvalAccessToken, sandboxAccessToken, authorizeShutdown, verifyPublishersStopped } = options;
     return { ...structuredClone({ env, credentials }), request, connectCoordinator,
-      workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken };
+      workflowId, neonProjectId, approvalAccessToken, sandboxAccessToken, authorizeShutdown, verifyPublishersStopped };
   } catch {
     return undefined;
   }
@@ -67,17 +68,28 @@ async function inspect(context, observe) {
 }
 
 // The caller cannot switch the PR state check through dispatch options.
-export const inspectClosedPreview = (options) => inspect(copyDispatch(options), observePreviewClosure);
-export const inspectPreviewDrain = (options) => inspect(copyDispatch(options), observePreviewDrain);
+export const inspectClosedPreview = (options) => inspect(copyClosureDispatch(options), observePreviewClosure);
+export const inspectPreviewDrain = (options) => inspect(copyClosureDispatch(options), observePreviewDrain);
 export async function planQueueGrantRemoval(options) {
-  const snapshot = await inspect(copyDispatch(options), observeQueueGrantSnapshot);
+  const snapshot = await inspect(copyClosureDispatch(options), observeQueueGrantSnapshot);
   return snapshot.state === "planned" ? snapshot.plan : snapshot;
+}
+
+// A separate protected dispatch authorizes each admission change. These
+// two paths may run with pending tasks but can never revoke a publisher.
+export async function prepareAdmissionWithdrawal(options, action) {
+  if (action !== "frontend" && action !== "api") return unknown("admission-unverified");
+  const context = copyClosureDispatch(options);
+  const observe = () => inspect(context, observeAdmissionSnapshot);
+  const before = await observe();
+  if (before.state !== "planned") return before;
+  return prepareGrantRetirement(context, before, observe, action);
 }
 
 // One protected dispatch. A recheck identifies only the first remaining
 // queue. It neither fences publishers nor performs a policy change.
 export function createQueueGrantController(options) {
-  const context = copyDispatch(options);
+  const context = copyClosureDispatch(options);
   if (!context) return undefined;
   const snapshots = new WeakMap();
   const verifiedTargets = new WeakMap();
@@ -108,6 +120,14 @@ export function createQueueGrantController(options) {
       const verified = { state: "verified", target: structuredClone(target) };
       verifiedTargets.set(verified, current);
       return verified;
+    },
+    // A real removal changes the retained queue row when its downstream
+    // grant edges disappear. Keep that distinct from the read-only check.
+    async prepareQueueRetirement(verified) {
+      const result = await consume(verifiedTargets, verified, "grant-target-unverified");
+      if (result.state !== "planned") return result;
+      if (!isDeepStrictEqual(result.before, result.after)) return unknown("grant-plan-changed");
+      return prepareGrantRetirement(context, result.before, observe, "queue");
     },
     async verifyQueueGrantRemoval(verified) {
       const result = await consume(verifiedTargets, verified, "grant-target-unverified");

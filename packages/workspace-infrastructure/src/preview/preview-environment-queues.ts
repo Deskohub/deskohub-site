@@ -24,6 +24,8 @@ import {
 import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import {
   declarePreviewEnvironmentAccounts,
@@ -36,8 +38,68 @@ export type PreviewQueueTopic = keyof typeof previewEnvironmentQueueTopics;
  * `publishing` grants each topic's runtimes enqueue access on its queue.
  * `draining` stops declaring only those grants, so the queues keep
  * delivering queued work. Publisher shutdown requires separate proof.
+ * `{ publishing: topics }` keeps the enqueue grants of only the named
+ * topics, so the grants can be retired one queue at a time. It names
+ * known topics once each, in `previewQueueTopics` order.
  */
-export type PreviewQueueMode = "publishing" | "draining";
+export type PreviewQueueMode =
+  | "publishing"
+  | "draining"
+  | { readonly publishing: ReadonlyArray<PreviewQueueTopic> };
+
+// Strictly canonical order also rules out repeated topics.
+const PreviewQueueModeSchema = Schema.Union([
+  Schema.Literals(["publishing", "draining"]),
+  Schema.Struct({
+    publishing: Schema.Array(Schema.Literals(previewQueueTopics)).check(
+      Schema.makeFilter((topics) =>
+        topics.every(
+          (topic, index) =>
+            index === 0 ||
+            previewQueueTopics.indexOf(topic) >
+              previewQueueTopics.indexOf(topics[index - 1] ?? topic)
+        )
+      )
+    ),
+  }),
+]);
+
+const decodeMode = Schema.decodeUnknownOption(PreviewQueueModeSchema, {
+  onExcessProperty: "error",
+});
+
+/**
+ * Reads an explicit selection's only own key once, as a data property on a
+ * plain list. Inherited, accessor and extra keys, symbols included, fail.
+ */
+const ownSelection = (mode: PreviewQueueMode) => {
+  if (mode === "publishing" || mode === "draining") return Option.some(mode);
+  const own = Object.getOwnPropertyDescriptor(mode, "publishing");
+  const topics = own && "value" in own ? own.value : undefined;
+  return Reflect.ownKeys(mode).length === 1 &&
+    Array.isArray(topics) &&
+    Reflect.ownKeys(topics).length === topics.length + 1
+    ? Option.some({ publishing: topics })
+    : Option.none();
+};
+
+const modeTopics = (mode: PreviewQueueMode) => {
+  if (mode === "publishing") return previewQueueTopics;
+  if (mode === "draining") return [];
+  return mode.publishing;
+};
+
+/**
+ * The topics whose enqueue grants a mode keeps, decoded from a copy of the
+ * caller's value before any resource is declared.
+ */
+export const publishingTopics = (mode: PreviewQueueMode) =>
+  ownSelection(mode).pipe(
+    Option.flatMap(decodeMode),
+    Option.map(
+      (decoded): ReadonlySet<PreviewQueueTopic> => new Set(modeTopics(decoded))
+    )
+  );
 
 /** The runtimes that publish to the queues and act as the tasks invoker. */
 export type PreviewQueuePublisher = "api" | "worker";
@@ -75,9 +137,10 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
   readonly prNumber: number;
   readonly mode: PreviewQueueMode;
 }) {
-  if (mode !== "publishing" && mode !== "draining") {
-    return yield* Effect.die("Unknown preview queue mode");
-  }
+  const publishing = yield* Option.match(publishingTopics(mode), {
+    onNone: () => Effect.die("Unknown preview queue mode"),
+    onSome: Effect.succeed,
+  });
   const { resources, accounts } =
     yield* declarePreviewEnvironmentAccounts(prNumber);
   // Depend on the actual account resources. Never grant a different identity
@@ -121,24 +184,23 @@ export const declarePreviewEnvironmentQueues = Effect.fn(
     });
   }
 
-  if (mode === "publishing") {
-    for (const { topic, logicalId, enqueuers, queue } of queues) {
-      for (const enqueuer of enqueuers) {
-        yield* IAM.Member(previewQueueEnqueuerLogicalId(logicalId, enqueuer), {
-          kind: "cloudtasks.queue",
-          name: Output.map(queue.name, (name) => {
-            if (
-              name !==
-              `projects/${previewSandboxProject}/locations/${resources.region}/queues/${resources.queues[topic]}`
-            ) {
-              throw new Error("Unexpected preview queue");
-            }
-            return name;
-          }),
-          role: "roles/cloudtasks.enqueuer",
-          member: previewRuntimeMember(resources, accounts, enqueuer),
-        });
-      }
+  for (const { topic, logicalId, enqueuers, queue } of queues) {
+    if (!publishing.has(topic)) continue;
+    for (const enqueuer of enqueuers) {
+      yield* IAM.Member(previewQueueEnqueuerLogicalId(logicalId, enqueuer), {
+        kind: "cloudtasks.queue",
+        name: Output.map(queue.name, (name) => {
+          if (
+            name !==
+            `projects/${previewSandboxProject}/locations/${resources.region}/queues/${resources.queues[topic]}`
+          ) {
+            throw new Error("Unexpected preview queue");
+          }
+          return name;
+        }),
+        role: "roles/cloudtasks.enqueuer",
+        member: previewRuntimeMember(resources, accounts, enqueuer),
+      });
     }
   }
   return {

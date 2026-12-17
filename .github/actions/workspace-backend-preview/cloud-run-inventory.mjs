@@ -284,7 +284,7 @@ const servingOf = (statuses) => {
   return revision;
 };
 
-const observeService = async ({ role, desired, accessToken, request }) => {
+const observeService = async ({ role, desired, accessToken, request }, retiring) => {
   const id = desired.resources.services[role];
   const { project, region } = desired.resources;
   const parent = `projects/${project}/locations/${region}`;
@@ -381,7 +381,7 @@ const observeService = async ({ role, desired, accessToken, request }) => {
   );
   // Conflicting grants must block even when the revision is still settling.
   const hasInvoker = invokerReady(policy, role, desired);
-  const ready =
+  const healthy =
     service.reconciling !== true &&
     sameGeneration(service) &&
     isObject(service.terminalCondition) &&
@@ -391,12 +391,15 @@ const observeService = async ({ role, desired, accessToken, request }) => {
     revision.reconciling !== true &&
     sameGeneration(revision) &&
     readyCondition(revision.conditions) &&
-    tagged &&
-    hasInvoker;
+    tagged;
 
   return present({
     name: id,
-    ready,
+    ready: healthy && hasInvoker,
+    // Losing the invoker must never make this API ready for a normal
+    // request. Shutdown verifies the still-healthy revision and checks
+    // the complete empty policy separately at its pinned etag.
+    ...(retiring && role === "api" ? { closed: healthy && (policy.bindings ?? []).length === 0 } : {}),
     labels,
     service_uid: service.uid,
     service_generation: service.generation,
@@ -421,11 +424,12 @@ const observeService = async ({ role, desired, accessToken, request }) => {
  * }} options
  * @returns {Promise<Record<string, import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>>}
  */
-export const observePreviewServices = async ({
-  desired,
-  accessToken,
-  request = fetch,
-}) => {
+export const observePreviewServices = ({ desired, accessToken, request = fetch }) =>
+  observeServices({ desired, accessToken, request }, false);
+
+export const observeRetiringServices = (options) => observeServices(options, true);
+
+const observeServices = async ({ desired, accessToken, request }, retiring) => {
   const all = (reason) =>
     Object.fromEntries(previewServiceRoles.map((role) => [role, unknown(reason)]));
   const canonical = canonicalDesired(desired);
@@ -439,7 +443,7 @@ export const observePreviewServices = async ({
       try {
         return [
           role,
-          await observeService({ role, desired: canonical, accessToken, request }),
+          await observeService({ role, desired: canonical, accessToken, request }, retiring),
         ];
       } catch (error) {
         return [

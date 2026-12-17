@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   previewFrontendGrantLogicalId as logicalId,
   previewFrontendPool as pool,
-  previewFrontendPrincipal,
+  previewFrontendGrantProps,
   previewFrontendProvider as provider,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { previewDeploymentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
@@ -124,11 +124,9 @@ export async function readPreviewFrontendAccess(options) {
     const reader = previewStageReader(options);
     if (!reader) return undefined;
     const { desired, request, accessToken } = reader;
-    const { project, service_accounts } = desired.resources;
-    const email = service_accounts["frontend-invoker"];
-    const member = previewFrontendPrincipal(options.deploymentId);
-    const role = "roles/iam.workloadIdentityUser";
-    const grant = { kind: "iam.serviceAccount", name: `projects/${project}/serviceAccounts/${email}`, role, member };
+    const email = desired.resources.service_accounts["frontend-invoker"];
+    const grant = previewFrontendGrantProps(desired.resources, options.deploymentId);
+    const { member, role } = grant;
     const key = previewStateKey(desired.environment_id, logicalId);
     const reason = "frontend-access-unverified";
     const rows = await readStableRows(reader, [{ key, logicalId, grant }], async (item) => {
