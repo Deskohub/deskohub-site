@@ -154,7 +154,7 @@ const bucketUrl = (bucket) => `${storageApi}/b/${encodeURIComponent(bucket)}`;
 const objectUrl = (bucket, key) => `${bucketUrl(bucket)}/o/${encodeURIComponent(key)}`;
 
 /** The state bucket is the one named, in the sandbox project. */
-const checkBucket = async (request, accessToken, bucket) => {
+export const checkRecordBucket = async (request, accessToken, bucket) => {
   const metadata = await getJson(
     request,
     accessToken,
@@ -167,11 +167,12 @@ const checkBucket = async (request, accessToken, bucket) => {
 };
 
 /** The live generation of the record. */
-const readGeneration = async (request, accessToken, bucket, key) => {
+const readGeneration = async (request, accessToken, bucket, key, withCreationTime) => {
+  const fields = withCreationTime ? "bucket,name,generation,timeCreated" : "bucket,name,generation";
   const metadata = await getJson(
     request,
     accessToken,
-    `${objectUrl(bucket, key)}?${new URLSearchParams({ fields: "bucket,name,generation" })}`,
+    `${objectUrl(bucket, key)}?${new URLSearchParams({ fields })}`,
     maxMetadataBytes
   );
   if (
@@ -182,10 +183,10 @@ const readGeneration = async (request, accessToken, bucket, key) => {
   ) {
     fail("malformed");
   }
-  return metadata.generation;
+  return { generation: metadata.generation, createdAt: metadata.timeCreated };
 };
 
-/** The object's bytes, only while `generation` is still the live one. */
+/** The object's raw bytes, only while `generation` is still the live one. */
 const readContent = async (request, accessToken, bucket, key, generation, limit) => {
   const response = await get(
     request,
@@ -200,7 +201,20 @@ const readContent = async (request, accessToken, bucket, key, generation, limit)
     await response.body?.cancel().catch(() => {});
     fail("generation-mismatch");
   }
-  return parseJson(await readBounded(response, limit, "unreadable"), "malformed");
+  return readBounded(response, limit, "unreadable");
+};
+
+/**
+ * Reads one object of the sandbox state bucket with GET requests only: the
+ * bucket's project, the object's live generation, then at most `limit` raw
+ * bytes pinned to that generation. A drain also requests the provider's
+ * creation time on that generation. Throws on a write between the reads.
+ */
+export const readPinnedBytes = async ({ request, accessToken, bucket, key, limit, withCreationTime = false }) => {
+  await checkRecordBucket(request, accessToken, bucket);
+  const { generation, createdAt } = await readGeneration(request, accessToken, bucket, key, withCreationTime);
+  const bytes = await readContent(request, accessToken, bucket, key, generation, limit);
+  return { generation, bytes, createdAt };
 };
 
 /**
@@ -209,11 +223,9 @@ const readContent = async (request, accessToken, bucket, key, generation, limit)
  * bytes pinned to that generation. Resolves to `{ generation, body }`; fails
  * with a fixed reason on any doubt, including a write between the reads.
  */
-export const readPinnedObject = async ({ request, accessToken, bucket, key, limit }) => {
-  await checkBucket(request, accessToken, bucket);
-  const generation = await readGeneration(request, accessToken, bucket, key);
-  const body = await readContent(request, accessToken, bucket, key, generation, limit);
-  return { generation, body };
+export const readPinnedObject = async (input) => {
+  const { generation, bytes } = await readPinnedBytes(input);
+  return { generation, body: parseJson(bytes, "malformed") };
 };
 
 /**

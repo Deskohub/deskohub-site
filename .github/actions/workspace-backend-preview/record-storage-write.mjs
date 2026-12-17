@@ -6,8 +6,9 @@ import {
   previewEnvironmentState,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
-import { buildRecordFor, buildRecordKey, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
+import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
 import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
+import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainReceiptBytes } from "./drain-record.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -55,9 +56,11 @@ const uploadRecord = async (request, accessToken, scope, precondition, bytes) =>
 
 /** Uploads verified JSON bytes over the live `generation`; resolves to the new generation. */
 export const replaceStoredRecord = async (request, accessToken, scope, generation, bytes) => {
-  if (scope.bucket !== previewEnvironmentState.bucket ||
+  // Check and use one snapshot. This path can never update an immutable record.
+  const { bucket, key } = scope;
+  if (bucket !== previewEnvironmentState.bucket || !recordTarget(key) ||
       typeof generation !== "string" || !decimalPattern.test(generation)) fail("invalid-scope");
-  return uploadRecord(request, accessToken, scope, generation, bytes);
+  return uploadRecord(request, accessToken, { bucket, key }, generation, bytes);
 };
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
@@ -66,16 +69,22 @@ const bucket = previewEnvironmentState.bucket;
 const maxListResults = 10;
 const itemKeys = ["bucket", "name", "generation"];
 
-const recordTarget = (key) => {
-  if (key === approvalRecordKey) return { limit: maxApprovalRecordBytes };
+/** The PR scope `key` names under `keyFor`, only for this repository. */
+const environmentScope = (key, keyFor) => {
   const prNumber = typeof key === "string" && /-([1-9][0-9]{0,8})\.json$/.exec(key)?.[1];
   if (!prNumber) return undefined;
   const environmentId = previewEnvironmentId({ repositoryId, prNumber });
-  if (key !== buildRecordKey(environmentId)) return undefined;
-  return { limit: maxBuildRecordBytes, scope: { repositoryId: String(repositoryId), prNumber, environmentId } };
+  if (key !== keyFor(environmentId)) return undefined;
+  return { repositoryId: String(repositoryId), prNumber, environmentId };
 };
 
-const validSource = ({ accessToken, request }) =>
+const recordTarget = (key) => {
+  if (key === approvalRecordKey) return { limit: maxApprovalRecordBytes };
+  const scope = environmentScope(key, buildRecordKey);
+  return scope && { limit: maxBuildRecordBytes, scope };
+};
+
+export const validRecordSource = ({ accessToken, request }) =>
   typeof accessToken === "string" &&
   accessTokenPattern.test(accessToken) &&
   typeof request === "function";
@@ -129,7 +138,7 @@ const isUnused = ({ stored, softDeleted }) => stored.length === 0 && softDeleted
 export const unusedRecordKey = async (input) => {
   try {
     const { key, accessToken, request } = input;
-    if (!recordTarget(key) || !validSource({ accessToken, request })) return false;
+    if (!recordTarget(key) || !validRecordSource({ accessToken, request })) return false;
     return isUnused(await readHistories(request, accessToken, key));
   } catch {
     return false;
@@ -162,25 +171,19 @@ export const authorizeRecordWrite = async (authorize) => {
 };
 
 /**
- * Stores `bytes` as the first generation of a qualifying, unused `key`.
+ * Stores the `snapshot` as the first generation of an unused `key`. The
+ * caller has already restricted `key` and copied the bytes.
  * Reasons: `invalid-input`, `unverified`, `history-present`, `unauthorized`,
- * `write-conflict`, `write-unconfirmed`. Never throws.
- * @param {{ key: unknown, accessToken: unknown, request: unknown,
- *   authorize: unknown, bytes: unknown }} input
- * @returns {Promise<{ state: "created", generation: string } |
- *   { state: "refused", reason: string }>}
+ * `write-conflict`, `write-unconfirmed`.
  */
-const create = async (input) => {
-  const { key, accessToken, request, authorize, bytes } = isObject(input) ? input : {};
-  // Copy before the first await, so a caller cannot change what is written.
-  const target = recordTarget(key);
-  const snapshot = target && snapshotBytes(bytes, target);
-  if (!snapshot || !validSource({ accessToken, request }) || typeof authorize !== "function") {
+const createOnce = async ({ key, accessToken, request, authorize }, snapshot, checkProject) => {
+  if (!snapshot || !validRecordSource({ accessToken, request }) || typeof authorize !== "function") {
     return refuse("invalid-input");
   }
 
   try {
     if (!isUnused(await readHistories(request, accessToken, key))) return refuse("history-present");
+    if (checkProject) await checkRecordBucket(request, accessToken, bucket);
   } catch (error) {
     return refuse(error?.reason === "history-present" ? "history-present" : "unverified");
   }
@@ -207,5 +210,74 @@ const create = async (input) => {
   return { state: "created", generation };
 };
 
+/**
+ * Stores `bytes` as the first generation of a qualifying, unused `key`.
+ * Reasons: `invalid-input`, `unverified`, `history-present`, `unauthorized`,
+ * `write-conflict`, `write-unconfirmed`. Never throws.
+ * @param {{ key: unknown, accessToken: unknown, request: unknown,
+ *   authorize: unknown, bytes: unknown }} input
+ * @returns {Promise<{ state: "created", generation: string } |
+ *   { state: "refused", reason: string }>}
+ */
+const create = async (input) => {
+  const { key, accessToken, request, authorize, bytes } = isObject(input) ? input : {};
+  // Copy before the first await, so a caller cannot change what is written.
+  const target = recordTarget(key);
+  return createOnce({ key, accessToken, request, authorize }, target && snapshotBytes(bytes, target));
+};
+
 export const createInitialRecord = (input) =>
   create(input).catch(() => refuse("invalid-input"));
+
+// The only write-once kinds. Each names its own keys and its own canonical
+// decoder; neither reaches the other's keys, and no caller supplies either.
+const drainTarget = Object.freeze({
+  scopeOf: (key) => environmentScope(key, drainReceiptKey),
+  limit: maxDrainReceiptBytes,
+  decode: decodeDrainReceipt,
+});
+const confirmationTarget = Object.freeze({
+  scopeOf: (key) => environmentScope(key, drainConfirmationKey),
+  limit: maxDrainReceiptBytes,
+  decode: decodeDrainConfirmation,
+});
+
+// Copy before the first await and reject even a direct, noncanonical write.
+const snapshotImmutableBytes = (bytes, target, scope) => {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength > target.limit) return undefined;
+  const copy = new Uint8Array(bytes);
+  return target.decode(copy, scope) ? copy : undefined;
+};
+
+const createImmutable = async (target, input) => {
+  const { key, accessToken, request, authorize, bytes } = isObject(input) ? input : {};
+  // Copy before the first await, so a caller cannot change what is written.
+  const scope = target.scopeOf(key);
+  return createOnce({ key, accessToken, request, authorize }, scope && snapshotImmutableBytes(bytes, target, scope), true);
+};
+
+/** Both histories of a write-once `key` of `target`. Fails with a fixed reason on any doubt. */
+const readImmutableHistory = async (target, { key, accessToken, request }) => {
+  if (!target.scopeOf(key) || !validRecordSource({ accessToken, request })) fail("invalid-input");
+  return readHistories(request, accessToken, key);
+};
+
+/**
+ * Stores a canonical drain receipt as the first and only generation of its
+ * unused key, with the same guards and reasons as `createInitialRecord`.
+ * Never retries and never throws.
+ */
+export const createDrainRecord = (input) =>
+  createImmutable(drainTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a drain receipt key: every stored generation, then every
+ * soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDrainHistory = (input) => readImmutableHistory(drainTarget, isObject(input) ? input : {});
+
+export const createDrainConfirmation = (input) =>
+  createImmutable(confirmationTarget, input).catch(() => refuse("invalid-input"));
+
+export const readConfirmationHistory = (input) =>
+  readImmutableHistory(confirmationTarget, isObject(input) ? input : {});

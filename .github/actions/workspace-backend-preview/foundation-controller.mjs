@@ -18,8 +18,10 @@ import { observeManagedRegistry } from "./managed-registry.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { inspectPreviewSandbox } from "./sandbox-setup.mjs";
 
-export const verifyRolloutSources = async ({ context, workflowId, sandbox, discover }, expected) => {
-  const { desired, approval } = context;
+// Closing a PR can retire both integrated providers. Keep all checks of
+// the approved GCP assets even when the deployment is no longer reachable.
+const verifyAssets = async ({ context, workflowId, sandbox }, expected, bindingCheck) => {
+  const { approval } = context;
   const { rollout } = expected;
   if (!isDeepStrictEqual(approval, expected.approval)) return false;
   const owns = async () => {
@@ -29,20 +31,30 @@ export const verifyRolloutSources = async ({ context, workflowId, sandbox, disco
     return record?.claim === null && record.generation === rollout.build_generation;
   };
   if (!await owns()) return false;
-  const [binding, image, setup, grants] = await Promise.all([
-    discover(desired), observePreviewImage(sandbox),
+  const [verified, image, setup, grants] = await Promise.all([
+    bindingCheck(), observePreviewImage(sandbox),
     inspectPreviewSandbox({ accessToken: sandbox.accessToken, request: sandbox.request }),
     observeProjectGrants(sandbox),
   ]);
-  return binding?.deployment_origin === expected.deploymentOrigin &&
-    binding.vercel_deployment_id === rollout.deployment_id &&
-    binding.neon_project_id === approval.neon_project_id &&
-    binding.neon_branch_id === rollout.database_branch_id &&
-    binding.database_endpoint === expected.writerEndpoint &&
+  return verified &&
     image.state === "present" && image.value.digest === rollout.image_digest &&
     setup.state === "verified" && grants === "absent" &&
     await owns() && await context.stillCurrent();
 };
+
+export const verifyRolloutSources = (input, expected) => verifyAssets(input, expected, async () => {
+  const { approval, rollout } = expected;
+  const binding = await input.discover(input.context.desired);
+  return !!binding && binding.deployment_origin === expected.deploymentOrigin &&
+    binding.vercel_deployment_id === rollout.deployment_id &&
+    binding.neon_project_id === approval.neon_project_id &&
+    binding.neon_branch_id === rollout.database_branch_id &&
+    binding.database_endpoint === expected.writerEndpoint;
+});
+
+// The closed controller must independently match the entire drain receipt.
+export const verifyClosedAssets = (input, expected, matchesReceipt) =>
+  verifyAssets(input, expected, matchesReceipt);
 
 const matches = (desired, receipt, evidence) => {
   if (!evidence || evidence.accountPolicies["tasks-invoker"] !== receipt.invoker ||

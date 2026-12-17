@@ -7,9 +7,9 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { verifyBuildAuthority } from "./build-authority.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
-import { verifyRolloutSources } from "./foundation-controller.mjs";
+import { verifyClosedAssets, verifyRolloutSources } from "./foundation-controller.mjs";
 import { unknown } from "./inventory-evidence.mjs";
-import { readOpenPreviewPr } from "./preview-pr.mjs";
+import { readClosedPreviewPr, readOpenPreviewPr } from "./preview-pr.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
 import {
@@ -18,7 +18,7 @@ import {
 
 const unverified = () => unknown("retirement-unverified");
 
-function retirementScope(input, snapshot, action) {
+function retirementAuthority(input, snapshot, action, matchesPr) {
   const { env, request, credentials, workflowId, connectCoordinator, approvalAccessToken,
     sandboxAccessToken, neonProjectId } = input;
   const authorize = action === "queue" ? input.verifyPublishersStopped : input.authorizeShutdown;
@@ -27,8 +27,7 @@ function retirementScope(input, snapshot, action) {
     record, prNumber: env.PR_NUMBER, headSha: env.HEAD_SHA, neonProjectId,
   });
   const readLease = createLeaseReader(connectCoordinator);
-  const discover = previewDeploymentBindingReader(input);
-  if (!desired || !readLease || !discover || typeof authorize !== "function") return;
+  if (!desired || !readLease || typeof authorize !== "function") return;
   const approval = currentBuildApproval(record.approvals, desired);
   if (!approval) return;
   const githubToken = credentials.GH_TOKEN;
@@ -38,15 +37,31 @@ function retirementScope(input, snapshot, action) {
   // The approval record already binds the reviewed provider proposal.
   // As for a build, check the named reviewer of this dispatch separately.
   const stillCurrent = async () =>
-    await readOpenPreviewPr({ desired, githubToken, request }) === true &&
+    await matchesPr({ desired, githubToken, request }) === true &&
     isDeepStrictEqual(record, await readPreviewApprovalRecord({ request, accessToken: approvalAccessToken })) &&
     await authorize(stopTarget) === true &&
     isDeepStrictEqual(claim, await verifyBuildAuthority({
       env, desired, workflowId, githubToken, request, readLease,
     }));
   const context = { approval, desired, stillCurrent };
-  const verify = (expected) => verifyRolloutSources({ context, workflowId, sandbox: reader, discover }, expected);
-  return { action, reader, approval, discover, verify, stillCurrent };
+  return { reader, approval, stillCurrent, stopTarget, sources: { context, workflowId, sandbox: reader } };
+}
+
+export function retirementScope(input, snapshot, action) {
+  const authority = retirementAuthority(input, snapshot, action, readOpenPreviewPr);
+  const discover = previewDeploymentBindingReader(input);
+  if (!authority || !discover) return;
+  const verify = (expected) => verifyRolloutSources({ ...authority.sources, discover }, expected);
+  return { ...authority, action, discover, verify };
+}
+
+export function closedDrainScope(input, snapshot) {
+  const { closed_at, merged } = snapshot.closure;
+  const matches = async (target) => isDeepStrictEqual({ closed_at, merged }, await readClosedPreviewPr(target));
+  const authority = retirementAuthority(input, snapshot, "queue", matches);
+  if (!authority) return;
+  const verify = (expected, matchesReceipt) => verifyClosedAssets(authority.sources, expected, matchesReceipt);
+  return { ...authority, verify };
 }
 
 const unchangedAuthority = (before, after) =>
