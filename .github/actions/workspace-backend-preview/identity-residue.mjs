@@ -102,9 +102,21 @@ export const observeIdentityResidue = async ({ desired, accessToken, request }) 
 // one. Match the entire set of PR-owned names, including unexpected suffixes.
 export const verifyFoundationIdentities = async ({ desired, accessToken, request }) => {
   const canonical = canonicalDesired(desired);
+  if (!canonical) return false;
+  return verifyRemainingIdentities(
+    { desired: canonical, accessToken, request },
+    Object.values(canonical.resources.service_accounts),
+    [previewEnvironmentSecretId(canonical.environment_id, "database")]
+  );
+};
+
+// During teardown only part of the foundation remains. The caller names
+// every account email and secret ID that may still exist; any other
+// PR-owned account or secret, and any missing one, is doubt.
+export const verifyRemainingIdentities = async ({ desired, accessToken, request }, emails, secretIds) => {
+  const canonical = canonicalDesired(desired);
   if (!canonical || typeof request !== "function") return false;
   const [accounts, secrets] = await listed({ desired: canonical, accessToken, request });
-  const expected = Object.values(canonical.resources.service_accounts);
-  return accounts?.size === expected.length && expected.every((email) => accounts.has(email)) &&
-    secrets?.size === 1 && secrets.has(previewEnvironmentSecretId(canonical.environment_id, "database"));
+  const same = (found, expected) => found?.size === new Set(expected).size && expected.every((name) => found.has(name));
+  return same(accounts, emails) && same(secrets, secretIds);
 };

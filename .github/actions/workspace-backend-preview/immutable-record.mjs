@@ -1,9 +1,10 @@
 // Shared shape and storage checks of the write-once records in the per-PR
-// state bucket: drain evidence and queue removal intents. Each kind keeps its
-// own fields, key and binding; this module holds only what they share.
+// state bucket: drain receipts, queue removal intents and retirement records.
+// Each kind keeps its own fields, key, binding and fixed storage writer; this
+// module holds only what they share and never writes by itself.
 import { Buffer } from "node:buffer";
-import { readPinnedBytes } from "./build-record.mjs";
-import { isObject, isUtcTimestamp, parseJson } from "./inventory-evidence.mjs";
+import { checkRecordBucket, readPinnedBytes } from "./build-record.mjs";
+import { accessTokenPattern, isObject, isUtcTimestamp, parseJson, refuse } from "./inventory-evidence.mjs";
 
 export const hexDigestPattern = /^[0-9a-f]{64}$/;
 
@@ -69,3 +70,97 @@ export const createdNoEarlier = (createdAt, observedAt) => Date.parse(createdAt)
 export const confirmsUpload = (read, generation, bytes, observedAt) =>
   read?.generation === generation && Buffer.from(read.bytes).equals(bytes) &&
   createdNoEarlier(read.createdAt, observedAt);
+
+export const validRecordSource = ({ accessToken, request }) =>
+  typeof accessToken === "string" &&
+  accessTokenPattern.test(accessToken) &&
+  typeof request === "function";
+
+/**
+ * The write, read and unused checks of one write-once record kind, bound to
+ * its fixed storage writer and history reader. `scopeOf` maps the caller's
+ * input to `{ bucket, key, ... }` or `undefined`, synchronously; the kind's
+ * `canonicalize` and `decode` bind an entry to that scope. Each operation
+ * copies its whole input before the first await, never retries, never
+ * throws and never returns a provider message, body or credential.
+ * @param {{ scopeOf: (input: Record<string, unknown>) => ({ bucket: string, key: string } | undefined),
+ *   canonicalize: (entry: unknown, scope: any) => (Record<string, string> | undefined),
+ *   decode: (bytes: Uint8Array, scope: any) => (Record<string, string> | undefined),
+ *   limit: number, create: (input: object) => Promise<object>,
+ *   readHistory: (input: object) => Promise<{ stored: string[], softDeleted: string[] }> }} kind
+ */
+export const immutableJournal = ({ scopeOf, canonicalize, decode, limit, create, readHistory }) => {
+  const readSole = (scope, accessToken, request) =>
+    readSoleGeneration({ bucket: scope.bucket, key: scope.key, limit, accessToken, request, readHistory });
+
+  /** Scope and source of a well-formed read input, else `undefined`. */
+  const readTarget = (input) => {
+    const fields = isObject(input) ? input : {};
+    const { accessToken, request } = fields;
+    const scope = scopeOf(fields);
+    return scope && validRecordSource({ accessToken, request }) ? { scope, accessToken, request } : undefined;
+  };
+
+  const write = async (input) => {
+    let scope;
+    let bytes;
+    let observedAt;
+    let source;
+    try {
+      // Copy everything before the first await.
+      const fields = isObject(input) ? input : {};
+      const { accessToken, request, entry, authorize } = fields;
+      scope = scopeOf(fields);
+      const record = scope && canonicalize(entry, scope);
+      if (!record || !validRecordSource({ accessToken, request }) || typeof authorize !== "function") {
+        return refuse("invalid-input");
+      }
+      bytes = canonicalBytes(record);
+      source = { accessToken, request, authorize };
+      observedAt = record.observed_at;
+    } catch {
+      return refuse("invalid-input");
+    }
+
+    const written = await create({ key: scope.key, ...source, bytes });
+    if (written.state !== "created") return refuse(written.reason);
+    try {
+      const read = await readSole(scope, source.accessToken, source.request);
+      if (confirmsUpload(read, written.generation, bytes, observedAt)) {
+        return { state: "created", generation: written.generation };
+      }
+    } catch {
+      // Unconfirmed below.
+    }
+    return refuse("write-unconfirmed");
+  };
+
+  const read = async (input) => {
+    try {
+      const target = readTarget(input);
+      if (!target) return undefined;
+      const sole = await readSole(target.scope, target.accessToken, target.request);
+      if (!sole) return undefined;
+      const entry = decode(sole.bytes, target.scope);
+      if (!entry || !createdNoEarlier(sole.createdAt, entry.observed_at)) return undefined;
+      return { generation: sole.generation, createdAt: sole.createdAt, entry };
+    } catch {
+      return undefined;
+    }
+  };
+
+  const unused = async (input) => {
+    try {
+      const target = readTarget(input);
+      if (!target) return false;
+      const { scope, accessToken, request } = target;
+      await checkRecordBucket(request, accessToken, scope.bucket);
+      const { stored, softDeleted } = await readHistory({ key: scope.key, accessToken, request });
+      return stored.length === 0 && softDeleted.length === 0;
+    } catch {
+      return false;
+    }
+  };
+
+  return Object.freeze({ write, read, unused });
+};

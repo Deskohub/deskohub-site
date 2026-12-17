@@ -79,3 +79,11 @@ export const checkPolicyEnvelope = (policy, reason) => {
     return fail(reason);
   }
 };
+
+// Google may omit empty bindings. For a service or secret, reject a
+// version-zero policy even when it would be valid for an account.
+export const emptyPolicyEtag = (policy, reason) => {
+  checkPolicyEnvelope(policy, reason);
+  if (policy.version === 0 || policy.bindings?.length) return fail(reason);
+  return policyEtag(policy.etag, reason);
+};

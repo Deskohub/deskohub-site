@@ -1,10 +1,10 @@
 // Bounded JSON reads for Google resource inventory and IAM policy lookups.
-import { fail, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { fail, isEmptyRecord, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
 
 const maxBodyBytes = 1024 * 1024;
 const requestTimeoutMs = 15_000;
 
-export const readProviderJson = async (request, accessToken, url, { method = "GET", body, reason, maxBytes = maxBodyBytes }) => {
+const readProvider = async (request, accessToken, url, { method = "GET", body, reason, maxBytes = maxBodyBytes }) => {
   let response;
   try {
     response = await request(url, {
@@ -32,10 +32,22 @@ export const readProviderJson = async (request, accessToken, url, { method = "GE
   }
   try {
     const bytes = await readBounded(response, Math.min(maxBytes, maxBodyBytes), reason);
-    return { status: response.status, body: parseJson(bytes, reason) };
+    return { status: response.status, bytes };
   } catch {
     return fail(reason);
   }
+};
+
+export const readProviderJson = async (request, accessToken, url, options) => {
+  const { status, bytes } = await readProvider(request, accessToken, url, options);
+  return { status, body: parseJson(bytes, options.reason) };
+};
+
+// Only the API for which an empty response is expected uses this read.
+// A body, when present, must still be exactly an empty JSON object.
+export const deleteExpectingEmpty = async (request, accessToken, url, reason) => {
+  const { status, bytes } = await readProvider(request, accessToken, url, { method: "DELETE", reason, maxBytes: 1024 });
+  return status === 200 && (bytes.byteLength === 0 || isEmptyRecord(parseJson(bytes, reason)));
 };
 
 /** A 200 JSON object, or `undefined` for Google's own NOT_FOUND only. */

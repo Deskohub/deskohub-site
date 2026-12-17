@@ -1,14 +1,14 @@
-// Withdraws one direct IAM binding from one canonical preview resource, for
+// Withdraws the direct IAM bindings from one canonical preview resource, for
 // a protected main controller that holds the environment's Alchemy lease.
 //
 // This module alone selects a typed builder for a canonical sandbox policy.
 // Callers cannot supply a URL or binding. One invocation reads the policy,
-// and only when it is exactly that unconditional binding at the etag the
-// caller verified earlier, it asks `authorize` once and writes an empty
-// policy under that etag. The write is never retried. Its answer and an
-// independent readback must both show the empty policy at one new etag. Any
-// doubt returns undefined. Only the new etag from Google leaves
-// this module.
+// and only when it is exactly the target's unconditional bindings at the
+// etag the caller verified earlier, it asks `authorize` once and writes an
+// empty policy under that etag, removing every binding at once. The write
+// is never retried. Its answer and an independent readback must both show
+// the empty policy at one new etag. Any doubt returns undefined. Only the
+// new etag from Google leaves this module.
 
 import { isIamPolicyEtag } from "@deskohub/workspace-cloud-run/preview-provider";
 import * as Data from "effect/Data";
@@ -19,6 +19,10 @@ import {
   admissionTarget,
   type PreviewAdmissionRevocationInput,
 } from "./preview-admission-revocation";
+import {
+  deliveryTarget,
+  type PreviewDeliveryRevocationInput,
+} from "./preview-delivery-revocation";
 import {
   type PreviewProviderInput,
   previewProviderHttp,
@@ -35,8 +39,8 @@ export interface PreviewIamRevocationInput extends PreviewProviderInput {
   readonly authorize: () => Promise<boolean>;
 }
 
-/** One canonical resource and the sole binding its policy must hold. */
-export interface PreviewIamRevocationTarget {
+/** One canonical resource whose direct policy a revocation empties. */
+interface PreviewIamRevocationResource {
   /** The resource's name; one invocation at a time may work on it. */
   readonly resource: string;
   readonly getMethod: "GET" | "POST";
@@ -44,9 +48,35 @@ export interface PreviewIamRevocationTarget {
   /** The exact body of a POST read; a read without one sends none. */
   readonly getBody?: string;
   readonly setUrl: string;
+}
+
+/** One canonical resource and the sole binding its policy must hold. */
+export interface PreviewIamRevocationTarget
+  extends PreviewIamRevocationResource {
   readonly role: string;
   readonly members: ReadonlySet<string>;
 }
+
+/** One canonical resource and every binding its policy must hold. */
+export interface PreviewIamRevocationBindingsTarget
+  extends PreviewIamRevocationResource {
+  /** Each role's exact members; the policy holds one binding per role. */
+  readonly bindings: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+type AnyTarget =
+  | PreviewIamRevocationTarget
+  | PreviewIamRevocationBindingsTarget;
+
+/** Any target as its expected bindings by role. */
+const expectedOf = (target: AnyTarget): PreviewIamRevocationBindingsTarget => {
+  const { resource, getMethod, getUrl, getBody, setUrl } = target;
+  const bindings =
+    "bindings" in target
+      ? target.bindings
+      : new Map([[target.role, target.members]]);
+  return { resource, getMethod, getUrl, getBody, setUrl, bindings };
+};
 
 class RevocationRefused extends Data.TaggedError("RevocationRefused")<{
   readonly message: string;
@@ -87,20 +117,28 @@ const policyOf = (answer: {
     ? Option.getOrUndefined(decodePolicy(answer.text))
     : undefined;
 
-/** True when `policy` is exactly the target's one binding. */
-const isSoleBinding = (
+/**
+ * True when `policy` holds exactly the target's bindings: one binding per
+ * expected role, in any order, each with exactly its members once each.
+ */
+const isExactBindings = (
   policy: Policy,
-  { role, members }: PreviewIamRevocationTarget
+  { bindings: expected }: PreviewIamRevocationBindingsTarget
 ): boolean => {
   const bindings = policy.bindings ?? [];
-  const [binding] = bindings;
+  const roles = new Set(bindings.map(({ role }) => role));
   return (
-    bindings.length === 1 &&
-    binding !== undefined &&
-    binding.role === role &&
-    binding.members.length === members.size &&
-    new Set(binding.members).size === members.size &&
-    binding.members.every((member) => members.has(member))
+    bindings.length === expected.size &&
+    roles.size === expected.size &&
+    bindings.every(({ role, members }) => {
+      const wanted = expected.get(role);
+      return (
+        wanted !== undefined &&
+        members.length === wanted.size &&
+        new Set(members).size === wanted.size &&
+        members.every((member) => wanted.has(member))
+      );
+    })
   );
 };
 
@@ -128,12 +166,17 @@ const emptyPolicyBody = (current: Policy) =>
         : { etag: current.etag, bindings: [], version: current.version },
   });
 
-const isValidTarget = (target: PreviewIamRevocationTarget) =>
+const isValidTarget = (target: PreviewIamRevocationBindingsTarget) =>
   target.resource.length > 0 &&
   target.getUrl.length > 0 &&
   target.setUrl.length > 0 &&
-  target.role.length > 0 &&
-  target.members.size > 0 &&
+  target.bindings.size > 0 &&
+  [...target.bindings].every(
+    ([role, members]) =>
+      role.length > 0 &&
+      members.size > 0 &&
+      [...members].every((member) => member.length > 0)
+  ) &&
   (target.getBody === undefined ||
     (target.getBody.length > 0 && target.getMethod === "POST"));
 
@@ -142,10 +185,11 @@ const inflight = new Set<string>();
 
 const prepare = <I extends PreviewIamRevocationInput>(
   input: I,
-  targetOf: (input: I) => PreviewIamRevocationTarget | undefined
+  targetOf: (input: I) => AnyTarget | undefined
 ) => {
   const { policyEtag, authorize } = input;
-  const target = targetOf(input);
+  const named = targetOf(input);
+  const target = named === undefined ? undefined : expectedOf(named);
   const http = previewProviderHttp(input, refused);
   if (
     target === undefined ||
@@ -176,7 +220,7 @@ const revoke = Effect.fn("PreviewIamRevocation.revoke")(function* ({
   if (
     current === undefined ||
     current.etag !== policyEtag ||
-    !isSoleBinding(current, target)
+    !isExactBindings(current, target)
   ) {
     return yield* refuse;
   }
@@ -192,8 +236,8 @@ const revoke = Effect.fn("PreviewIamRevocation.revoke")(function* ({
 });
 
 /**
- * Removes the target's whole binding, conditioned on `policyEtag`, from the
- * resource `targetOf` names for `input`; `targetOf` may throw or return
+ * Removes all of the target's bindings in one write, conditioned on
+ * `policyEtag`, from the resource `targetOf` names for `input`; `targetOf` may throw or return
  * undefined to refuse. Returns the resource's new, read-back policy etag,
  * or undefined when anything about the input, the policy, permission or
  * Google's answers is in doubt, or while another invocation in this
@@ -203,7 +247,7 @@ const revoke = Effect.fn("PreviewIamRevocation.revoke")(function* ({
  */
 const revokePreviewIamBinding = async <I extends PreviewIamRevocationInput>(
   input: I,
-  targetOf: (input: I) => PreviewIamRevocationTarget | undefined
+  targetOf: (input: I) => AnyTarget | undefined
 ): Promise<string | undefined> => {
   let claimed: string | undefined;
   try {
@@ -250,3 +294,22 @@ export const revokePreviewAdmission = (
 export const revokePreviewQueueGrants = (
   input: PreviewQueueRevocationInput
 ): Promise<string | undefined> => revokePreviewIamBinding(input, queueTarget);
+
+/**
+ * Removes every direct grant that delivers work to the PR's preview from one
+ * canonical resource in one write, conditioned on `policyEtag`:
+ * `tasks-worker` and `scheduler-worker` drop their own invoker's sole
+ * `roles/run.invoker` binding on the worker service; `database` drops both
+ * runtimes' accessor grants on the database secret; `tasks-invoker` drops
+ * both runtimes' `roles/iam.serviceAccountUser` grants and the Cloud Tasks
+ * service agent's `roles/iam.serviceAccountTokenCreator` grant on the tasks
+ * invoker. The policy must hold exactly those bindings. Returns the
+ * resource's new, read-back policy etag, or undefined when anything about
+ * the input, the policy, permission or Google's answers is in doubt. Never
+ * throws and never retries; an undefined result after authorization means
+ * the outcome is unknown and the caller must read the policy again.
+ */
+export const revokePreviewDelivery = (
+  input: PreviewDeliveryRevocationInput
+): Promise<string | undefined> =>
+  revokePreviewIamBinding(input, deliveryTarget);

@@ -445,3 +445,38 @@ test("the confirmed removal requires the original intent even after the queue is
   expect(await removeNextPreviewQueue(options)).toEqual(expectedUnknown);
   expect(removed).toEqual([firstTopic]);
 }, 60000);
+
+test("the lease must still belong to this run after the last publisher check before writing the intent", async () => {
+  const { closed, mock, journals } = queueRemovalFixture();
+  const current = await closed();
+  const { options, hooks, removed, run } = current;
+  const lease = `${run.prefix}__lease__.json`;
+  const queue = current.row(firstTopic);
+  let underLease = 0;
+  let lost = false;
+  hooks.approve = () => {
+    if (
+      JSON.parse(mock.storage.objects.get(queue).text).status === "deleting"
+    ) {
+      underLease++;
+    }
+    return true;
+  };
+  const stopped = options.verifyPublishersStopped;
+  const result = await removeNextPreviewQueue({
+    ...options,
+    async verifyPublishersStopped(
+      permission: Readonly<Record<string, string>>
+    ) {
+      const confirmed = await stopped(permission);
+      if (confirmed && underLease === 2 && !lost) {
+        lost = mock.storage.objects.delete(lease);
+      }
+      return confirmed;
+    },
+  });
+  expect(lost).toBe(true);
+  expect(result).toEqual(expectedUnknown);
+  expect(journals.uploads()).toHaveLength(0);
+  expect(removed).toEqual([]);
+}, 60000);

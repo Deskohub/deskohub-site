@@ -16,22 +16,20 @@
 // only as exactly its canonical bytes. No provider message, body or credential
 // leaves this module.
 import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { buildRecordScope, checkRecordBucket } from "./build-record.mjs";
-import { confirmsUpload, createdNoEarlier, readSoleGeneration } from "./immutable-record.mjs";
-import { isObject, refuse } from "./inventory-evidence.mjs";
+import { buildRecordScope } from "./build-record.mjs";
+import { immutableJournal } from "./immutable-record.mjs";
 import {
   canonicalQueueRemoval,
   decodeQueueRemoval,
   maxQueueRemovalBytes,
-  queueRemovalBytes,
   queueRemovalKey,
 } from "./queue-removal-record.mjs";
-import { createQueueRemovalRecord, readQueueRemovalHistory, validRecordSource } from "./record-storage-write.mjs";
+import { createQueueRemovalRecord, readQueueRemovalHistory } from "./record-storage-write.mjs";
 
 export { queueRemovalKey };
 
 /** The intent's bucket, key and binding, only for a canonical desired environment and a known topic. */
-const queueRemovalScope = (desired, topic) => {
+const queueRemovalScope = ({ desired, topic }) => {
   if (typeof topic !== "string" || !previewQueueTopics.includes(topic)) return undefined;
   const scope = buildRecordScope(desired);
   if (!scope) return undefined;
@@ -46,16 +44,14 @@ const queueRemovalScope = (desired, topic) => {
   };
 };
 
-/** The intent's raw bytes as the sole original generation of its key. */
-const readSole = (scope, accessToken, request) =>
-  readSoleGeneration({
-    bucket: scope.bucket,
-    key: scope.key,
-    limit: maxQueueRemovalBytes,
-    accessToken,
-    request,
-    readHistory: readQueueRemovalHistory,
-  });
+const journal = immutableJournal({
+  scopeOf: queueRemovalScope,
+  canonicalize: canonicalQueueRemoval,
+  decode: decodeQueueRemoval,
+  limit: maxQueueRemovalBytes,
+  create: createQueueRemovalRecord,
+  readHistory: readQueueRemovalHistory,
+});
 
 /**
  * Records one queue's removal intent as the first and only generation of its
@@ -69,38 +65,7 @@ const readSole = (scope, accessToken, request) =>
  * @returns {Promise<{ state: "created", generation: string } |
  *   { state: "refused", reason: string }>}
  */
-export const writeQueueRemoval = async (input) => {
-  let scope;
-  let bytes;
-  let observedAt;
-  let source;
-  try {
-    // Copy everything before the first await.
-    const { desired, topic, accessToken, request, entry, authorize } = isObject(input) ? input : {};
-    scope = queueRemovalScope(desired, topic);
-    const record = scope && canonicalQueueRemoval(entry, scope);
-    if (!record || !validRecordSource({ accessToken, request }) || typeof authorize !== "function") {
-      return refuse("invalid-input");
-    }
-    bytes = queueRemovalBytes(record);
-    source = { accessToken, request, authorize };
-    observedAt = record.observed_at;
-  } catch {
-    return refuse("invalid-input");
-  }
-
-  const written = await createQueueRemovalRecord({ key: scope.key, ...source, bytes });
-  if (written.state !== "created") return refuse(written.reason);
-  try {
-    const read = await readSole(scope, source.accessToken, source.request);
-    if (confirmsUpload(read, written.generation, bytes, observedAt)) {
-      return { state: "created", generation: written.generation };
-    }
-  } catch {
-    // Unconfirmed below.
-  }
-  return refuse("write-unconfirmed");
-};
+export const writeQueueRemoval = (input) => journal.write(input);
 
 /**
  * Reads one queue's removal intent. Resolves to `{ generation, createdAt, entry }`
@@ -110,20 +75,7 @@ export const writeQueueRemoval = async (input) => {
  * @param {{ desired: unknown, topic: unknown, accessToken: unknown, request: unknown }} input
  * @returns {Promise<{ generation: string, createdAt: string, entry: Record<string, string> } | undefined>}
  */
-export const readQueueRemoval = async (input) => {
-  try {
-    const { desired, topic, accessToken, request } = isObject(input) ? input : {};
-    const scope = queueRemovalScope(desired, topic);
-    if (!scope || !validRecordSource({ accessToken, request })) return undefined;
-    const read = await readSole(scope, accessToken, request);
-    if (!read) return undefined;
-    const entry = decodeQueueRemoval(read.bytes, scope);
-    if (!entry || !createdNoEarlier(read.createdAt, entry.observed_at)) return undefined;
-    return { generation: read.generation, createdAt: read.createdAt, entry };
-  } catch {
-    return undefined;
-  }
-};
+export const readQueueRemoval = (input) => journal.read(input);
 
 /**
  * Whether the state bucket, verified in the sandbox project, positively
@@ -133,15 +85,4 @@ export const readQueueRemoval = async (input) => {
  * @param {{ desired: unknown, topic: unknown, accessToken: unknown, request: unknown }} input
  * @returns {Promise<boolean>}
  */
-export const unusedQueueRemoval = async (input) => {
-  try {
-    const { desired, topic, accessToken, request } = isObject(input) ? input : {};
-    const scope = queueRemovalScope(desired, topic);
-    if (!scope || !validRecordSource({ accessToken, request })) return false;
-    await checkRecordBucket(request, accessToken, scope.bucket);
-    const { stored, softDeleted } = await readQueueRemovalHistory({ key: scope.key, accessToken, request });
-    return stored.length === 0 && softDeleted.length === 0;
-  } catch {
-    return false;
-  }
-};
+export const unusedQueueRemoval = (input) => journal.unused(input);

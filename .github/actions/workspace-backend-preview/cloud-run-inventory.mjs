@@ -284,7 +284,7 @@ const servingOf = (statuses) => {
   return revision;
 };
 
-const observeService = async ({ role, desired, accessToken, request }, retiring) => {
+const observeService = async ({ role, desired, accessToken, request }, mode) => {
   const id = desired.resources.services[role];
   const { project, region } = desired.resources;
   const parent = `projects/${project}/locations/${region}`;
@@ -393,13 +393,13 @@ const observeService = async ({ role, desired, accessToken, request }, retiring)
     readyCondition(revision.conditions) &&
     tagged;
 
-  return present({
+  const value = {
     name: id,
     ready: healthy && hasInvoker,
     // Losing the invoker must never make this API ready for a normal
     // request. Shutdown verifies the still-healthy revision and checks
     // the complete empty policy separately at its pinned etag.
-    ...(retiring && role === "api" ? { closed: healthy && (policy.bindings ?? []).length === 0 } : {}),
+    ...(mode === "retiring" && role === "api" ? { closed: healthy && (policy.bindings ?? []).length === 0 } : {}),
     labels,
     service_uid: service.uid,
     service_generation: service.generation,
@@ -411,7 +411,17 @@ const observeService = async ({ role, desired, accessToken, request }, retiring)
     branch_tag: bindings.branchTag,
     database_version: bindings.databaseVersion,
     database_endpoint: bindings.databaseEndpoint,
-  });
+  };
+  if (mode !== "drained") return present(value);
+  // A guarded delete pins the complete resources too, and checks the
+  // spelling of their identity itself.
+  return {
+    value,
+    healthy,
+    service: structuredClone(service),
+    revision: structuredClone(revision),
+    policy: structuredClone(policy),
+  };
 };
 
 /**
@@ -425,11 +435,26 @@ const observeService = async ({ role, desired, accessToken, request }, retiring)
  * @returns {Promise<Record<string, import("../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs").Evidence>>}
  */
 export const observePreviewServices = ({ desired, accessToken, request = fetch }) =>
-  observeServices({ desired, accessToken, request }, false);
+  observeServices({ desired, accessToken, request }, "serving");
 
-export const observeRetiringServices = (options) => observeServices(options, true);
+export const observeRetiringServices = (options) => observeServices(options, "retiring");
 
-const observeServices = async ({ desired, accessToken, request }, retiring) => {
+/**
+ * One role's service under every check above, with what a guarded delete
+ * pins: `value` as `present` would report it, `healthy` for a routed,
+ * tagged, ready revision regardless of its invokers, and copies of the
+ * service, its serving revision and its direct policy as Cloud Run returned
+ * them. Throws `Unknown` with a fixed reason on any doubt and returns
+ * `undefined` only for Google's own NOT_FOUND. The caller passes a
+ * canonical `desired` and a validated role, token and transport.
+ * @param {{ desired: object, role: string, accessToken: string, request: typeof fetch }} options
+ */
+export const observeDrainedService = async ({ desired, role, accessToken, request }) => {
+  const observed = await observeService({ role, desired, accessToken, request }, "drained");
+  return observed.state === "absent" ? undefined : observed;
+};
+
+const observeServices = async ({ desired, accessToken, request }, mode) => {
   const all = (reason) =>
     Object.fromEntries(previewServiceRoles.map((role) => [role, unknown(reason)]));
   const canonical = canonicalDesired(desired);
@@ -443,7 +468,7 @@ const observeServices = async ({ desired, accessToken, request }, retiring) => {
       try {
         return [
           role,
-          await observeService({ role, desired: canonical, accessToken, request }, retiring),
+          await observeService({ role, desired: canonical, accessToken, request }, mode),
         ];
       } catch (error) {
         return [

@@ -233,6 +233,7 @@ const expectNoRowChanges = (
 /** Every row stands as seeded, and no lease remains. */
 const expectUntouched = (seeded: Seeded) => {
   const { storage, generations, target, markerGeneration } = seeded;
+  expect(storage.objects.has(leaseKey)).toBe(false);
   for (const [id, generation] of Object.entries(generations)) {
     expect(storage.objects.get(rowKeyOf(id))?.generation).toBe(generation);
   }

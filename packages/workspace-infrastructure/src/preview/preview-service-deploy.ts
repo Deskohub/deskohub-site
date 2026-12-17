@@ -30,18 +30,14 @@ import { externalImagesOnly } from "./preview-image-runtime";
 
 export const serviceProviders = (
   accessToken: Redacted.Redacted<string>,
-  foundation = foundationProviders
+  foundation = foundationProviders,
+  services = ServiceProvider().pipe(Layer.provide(externalImagesOnly))
 ) =>
   Layer.effect(
     Providers,
     Provider.collection([...foundationResources, Service])
   ).pipe(
-    Layer.provideMerge(
-      Layer.mergeAll(
-        foundation,
-        ServiceProvider().pipe(Layer.provide(externalImagesOnly))
-      )
-    ),
+    Layer.provideMerge(Layer.mergeAll(foundation, services)),
     Layer.provideMerge(previewGcpRuntime(accessToken))
   );
 

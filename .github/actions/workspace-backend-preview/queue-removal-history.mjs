@@ -54,8 +54,9 @@ export const matchesRemovalHistory = (history, target, stage) => {
 
 // The stage store additionally checks the full row body, the exact change
 // from the original generation, and ownership of the marker and lease.
-export async function removalMarker({ request, desired, accessToken }, topic) {
-  const id = previewQueueLogicalIds[topic];
+export const removalMarker = (reader, topic) => deletingRow(reader, previewQueueLogicalIds[topic]);
+
+export async function deletingRow({ request, desired, accessToken }, id) {
   const key = previewStateKey(desired.environment_id, id);
   const args = [request, accessToken, previewEnvironmentState.bucket, key];
   const generation = await listGeneration(...args);
