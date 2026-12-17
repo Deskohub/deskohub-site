@@ -7,9 +7,11 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
-import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
+import { fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes } from "./drain-record.mjs";
+import { validRecordSource } from "./immutable-record.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
+import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -85,10 +87,7 @@ const recordTarget = (key) => {
   return scope && { limit: maxBuildRecordBytes, scope };
 };
 
-export const validRecordSource = ({ accessToken, request }) =>
-  typeof accessToken === "string" &&
-  accessTokenPattern.test(accessToken) &&
-  typeof request === "function";
+export { validRecordSource };
 
 /**
  * Every generation one exact-key listing reports, as decimal strings.
@@ -230,16 +229,15 @@ const create = async (input) => {
 export const createInitialRecord = (input) =>
   create(input).catch(() => refuse("invalid-input"));
 
-/** The PR scope and topic of exactly a queue removal key, only for this repository. */
-const queueRemovalScope = (key) => {
-  const parsed = parseQueueRemovalKey(key);
+/** The PR scope and the rest of a parsed write-once key, only for this repository. */
+const parsedScope = (parsed) => {
   const prNumber = parsed && /-([1-9][0-9]{0,8})$/.exec(parsed.environmentId)?.[1];
   if (!prNumber || previewEnvironmentId({ repositoryId, prNumber }) !== parsed.environmentId) return undefined;
-  return { repositoryId: String(repositoryId), prNumber, environmentId: parsed.environmentId, topic: parsed.topic };
+  return { repositoryId: String(repositoryId), prNumber, ...parsed };
 };
 
 // The only write-once kinds. Each names its own keys and its own canonical
-// decoder; none reaches another kind's keys, and no caller supplies either.
+// decoder; none reaches another's keys, and no caller supplies either.
 const drainTarget = Object.freeze({
   scopeOf: (key) => environmentScope(key, drainReceiptKey),
   limit: maxDrainReceiptBytes,
@@ -252,9 +250,14 @@ const confirmationTarget = Object.freeze({
 });
 
 const queueRemovalTarget = Object.freeze({
-  scopeOf: queueRemovalScope,
+  scopeOf: (key) => parsedScope(parseQueueRemovalKey(key)),
   limit: maxQueueRemovalBytes,
   decode: decodeQueueRemoval,
+});
+const retirementTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseRetirementKey(key)),
+  limit: maxRetirementBytes,
+  decode: decodeRetirement,
 });
 
 // Copy before the first await and reject even a direct, noncanonical write.
@@ -311,3 +314,18 @@ export const createQueueRemovalRecord = (input) =>
  */
 export const readQueueRemovalHistory = (input) =>
   readImmutableHistory(queueRemovalTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical retirement intent or completion as the first and only
+ * generation of its unused key, with the same guards and reasons as
+ * `createDrainRecord`. Never retries and never throws.
+ */
+export const createRetirementRecord = (input) =>
+  createImmutable(retirementTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a retirement key: every stored generation, then every
+ * soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readRetirementHistory = (input) =>
+  readImmutableHistory(retirementTarget, isObject(input) ? input : {});

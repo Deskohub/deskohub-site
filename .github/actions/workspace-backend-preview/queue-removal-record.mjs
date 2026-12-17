@@ -8,7 +8,7 @@ import {
 import { decimalPattern } from "./build-record.mjs";
 // Without fractional seconds this is a whole-second UTC instant, as GitHub reports.
 import { isUtcTimestamp } from "./inventory-evidence.mjs";
-import { canonicalBytes, canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
+import { canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
 import { shaPattern } from "./target.mjs";
 
 // An intent is written once and never replaced; only
@@ -98,8 +98,6 @@ export const canonicalQueueRemoval = (entry, scope) => {
     Date.parse(copy.observed_at) >= Date.parse(copy.closed_at);
   return valid ? copy : undefined;
 };
-
-export const queueRemovalBytes = canonicalBytes;
 
 export const decodeQueueRemoval = (bytes, scope) =>
   decodeCanonical(bytes, maxQueueRemovalBytes, (entry) => canonicalQueueRemoval(entry, scope));

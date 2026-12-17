@@ -30,7 +30,8 @@ import { previewStageReader, previewStateKey, readStableRows } from "./preview-s
 
 const runtimes = ["api", "worker"];
 
-const foundationGrants = ({ resources }) => {
+// Each foundation grant row's logical ID and every exact grant it may hold.
+export const foundationGrants = ({ resources }) => {
   const numbered = previewDeliveryGrantProps(resources, projectNumber);
   const named = new Map(previewDeliveryGrantProps(resources, project).map(({ logicalId, props }) => [logicalId, props]));
   return numbered.map(({ logicalId, props }) => ({

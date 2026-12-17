@@ -1,6 +1,7 @@
 // A reviewed dispatch authorizes one specific frontend or API withdrawal.
 // Only after both, and separately proving publishers have stopped, may
 // another dispatch remove a queue's grants. All three are offline only.
+import { observeApprovedPreviewBranch } from "./discover-neon.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { previewAdmissionGrants } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
@@ -54,6 +55,12 @@ export function retirementScope(input, snapshot, action) {
   const verify = (expected) => verifyRolloutSources({ ...authority.sources, discover }, expected);
   return { ...authority, action, discover, verify };
 }
+
+export const sameClosedBranch = async (context, scope, snapshot) =>
+  await observeApprovedPreviewBranch({
+    desired: scope.reader.desired, projectId: context.neonProjectId, branchId: scope.approval.neon_branch_id,
+    accessToken: context.credentials.NEON_API_KEY, request: context.request,
+  }) === snapshot.closure.database;
 
 export function closedDrainScope(input, snapshot) {
   const { closed_at, merged } = snapshot.closure;

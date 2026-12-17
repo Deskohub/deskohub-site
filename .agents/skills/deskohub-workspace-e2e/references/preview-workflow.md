@@ -240,6 +240,18 @@ Use only synthetic resources. The removal modules have no workflow, CLI or defau
 
 No live step is authorized. Verify the provider response shapes, exclusive control over each resource, propagation of revoked access and the absence of other callers or references separately before any live trial. Continue to require evidence that the Neon integration completed cleanup.
 
+#### Retire delivery after the last queue offline
+
+Use only synthetic requests. No workflow or operator command invokes `retireNextPreviewDelivery` in `packages/workspace-infrastructure/src/preview/retire-preview-delivery.mjs`. Leave `WORKSPACE_PREVIEW_MODE` unset.
+
+- Start with a new protected dispatch and the same closed PR, idle build, current approval, named reviewer, live coordinator lease and independent publisher stop. Require both original drain records and the exact sequence of queue intents. Each missing queue needs a confirmed absence. The first inspection must reproduce the final queue result, including the remaining worker and database permissions.
+- Use separate access for the retirement records under `preview-retirements/v1/<environment_id>/<step>/<phase>.json`. Keep the original receipts and queue journals read-only. Verify the bucket project, sole generation, original bytes and absence of replaced or soft-deleted history. Never replace or delete these records.
+- Determine the next step from the completed prefix of the declaration. Reject any later history or incomplete pair. Only a separate `authorizeRetirement` decision for this deployment, closure, step and prior digest can permit a change. After rereading all markers, recheck that decision and the publisher stop before any provider mutation. Require both again after the completion checks before sealing the result.
+- After Alchemy records the exact markers under its lease, create a single `intent` conditional on an unused key. Bind it to the original drain, previous confirmed result, build, approval, ordered operation, marker digest, protected run and closure. Store only fingerprints for the image and database endpoint. Verify the intent, provider identities, lease and markers again before acting.
+- After the lease is released, reconstruct the surviving stage and check every expected absence. Require the exact new policy etag and changed parent generations where applicable. Keep the image, original writer fingerprint and other service identities pinned even after the API is gone. Check the first secret version only while the container exists. Create a separate `completion` linked to the exact intent generation and verified result. Read the entire chain and stage again.
+- Stop on an unknown result. A fresh dispatch can recognize an intact completed pair after a lost response. An intent without a matching completion requires investigation, even if the resource has disappeared. Never replay a possibly sent operation.
+- The terminal `delivery-removed` observation still requires an intact image repository. Confirm registry retirement, Vercel cleanup and the integration's branch deletion independently. A retained Neon branch is never a reason to delete it directly.
+
 #### Inspect a closed preview
 
 Use `inspectClosedPreview` in `closure-controller.mjs` only for read-only diagnostics from the protected preview request workflow on main. Supply the exact PR and head SHA in the dispatch environment, protected workflow ID and Neon project, separate approval and sandbox read tokens, provider credentials, an explicit HTTP transport and the dedicated coordinator connector. Never run PR code here. No workflow invokes this controller yet.

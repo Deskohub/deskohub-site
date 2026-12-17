@@ -4,10 +4,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { observeBuildAttempt } from "./build-attempt.mjs";
 import { sampleClosedDrain, sampleInterruptedQueue } from "./closure-controller.mjs";
-import { observeApprovedPreviewBranch } from "./discover-neon.mjs";
 import { copyDrainDispatch } from "./drain-controller.mjs";
 import { unknown } from "./inventory-evidence.mjs";
-import { closedDrainScope } from "./queue-retirement-controller.mjs";
+import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controller.mjs";
 import {
   afterQueueRemoval, closedDrainTarget, livePostDrainStage, readPostDrainStage,
 } from "./queue-retirement-inventory.mjs";
@@ -21,12 +20,6 @@ const alertOrUnknown = (snapshot) => snapshot?.state === "alert" ? snapshot : un
 
 const separateJournal = ({approvalAccessToken, receiptAccessToken, sandboxAccessToken, journalAccessToken}) =>
   ![approvalAccessToken, receiptAccessToken, sandboxAccessToken].includes(journalAccessToken);
-
-const sameBranch = async (context, scope, snapshot) =>
-  await observeApprovedPreviewBranch({
-    desired: scope.reader.desired, projectId: context.neonProjectId, branchId: scope.approval.neon_branch_id,
-    accessToken: context.credentials.NEON_API_KEY, request: context.request,
-  }) === snapshot.closure.database;
 
 async function verifiedStage(context, snapshot) {
   const scope = closedDrainScope(context, snapshot);
@@ -54,7 +47,7 @@ async function recheckMarker(context, before, owned, permission, marker, authori
   const { verifyPublishersStopped } = context;
   if (!await owned() || await authorize(permission) !== true) return false;
   return await livePostDrainStage(scope.reader, target, stage) &&
-    await sameBranch(context, scope, snapshot) && await verify() &&
+    await sameClosedBranch(context, scope, snapshot) && await verify() &&
     isDeepStrictEqual(marker, await removalMarker(scope.reader, permission.topic)) &&
     await authorize(permission) === true &&
     await verifyPublishersStopped(scope.stopTarget) === true && await owned();

@@ -72,7 +72,10 @@ export const previewServiceStateKey = (environmentId, role) =>
 /** The live identity the inventory observed for one role, or a failure. */
 const observedIdentity = (services, role, serviceId) => {
   const entry = services[role];
-  const value = isObject(entry) && entry.state === "present" ? entry.value : undefined;
+  return identityOf(isObject(entry) && entry.state === "present" ? entry.value : undefined, serviceId);
+};
+
+const identityOf = (value, serviceId) => {
   if (
     !isObject(value) ||
     value.name !== serviceId ||
@@ -149,6 +152,20 @@ const readService = async ({ role, desired, accessToken, request, observed }) =>
   });
   return { key, identity: { generation, ...observed, runtimeUniqueId: row.attr.serviceAccountUniqueId } };
 };
+
+/**
+ * One role's settled service row against the `value` of a live observation
+ * of that same service, as `readService` reads it for reuse: `{ key,
+ * identity }`, the identity adding the row's generation and the runtime's
+ * recorded unique ID to the observed `uid`, generation and creation time.
+ * Throws on any doubt, including a missing row. Call it inside
+ * `readStableRows` with a canonical stage reader.
+ */
+export const readServiceRow = ({ role, desired, accessToken, request, value }) =>
+  readService({
+    role, desired, accessToken, request,
+    observed: identityOf(value, desired.resources.services[role]),
+  });
 
 // A new principal may reuse a deleted runtime's email. The service row
 // records the account the provider actually resolved during deployment.

@@ -27,6 +27,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
+import { previewServiceRoles } from "./cloud-run-inventory.mjs";
 import { regionalRunResources, sandboxRunRegion } from "./cloud-run-resources.mjs";
 
 /** Labels are absent or a map of strings; anything else is malformed. */
@@ -105,16 +106,34 @@ export const observeCloudRunResidue = async ({ desired, accessToken, request }) 
 
 // The first rollout has no predecessor. Require the exact service set
 // and only its current revisions, including over all regional result pages.
-export const verifyFirstRunResources = async ({ desired, accessToken, request }) => {
-  const canonical = canonicalDesired(desired);
-  if (!canonical || typeof request !== "function" ||
-      typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return false;
-  const read = { desired: canonical, request, accessToken };
-  const names = Object.values(canonical.resources.services);
-  const revisions = names.map((id) => id + "/" + id + "-" + canonical.version.revision_tag);
-  const results = await Promise.all([
-    observeCollection({ ...read, collection: "services" }, new Set(names)),
-    observeCollection({ ...read, collection: "revisions" }, new Set(revisions)),
-  ]);
-  return results.every((value) => value === "present");
+export const verifyFirstRunResources = (options) => verifyRunResources(options, previewServiceRoles);
+
+/**
+ * Whether the region holds exactly the PR's services of `roles` and only
+ * their current revisions at the desired head, over every page of both
+ * regional lists, and nothing else of the PR or claiming to be. With no
+ * roles, the PR must have no service and no revision left. False on any
+ * doubt. Never throws.
+ * @param {{ desired: object, accessToken: string, request: typeof fetch }} options
+ * @param {readonly string[]} roles
+ */
+export const verifyRunResources = async ({ desired, accessToken, request }, roles) => {
+  try {
+    const canonical = canonicalDesired(desired);
+    if (!canonical || typeof request !== "function" || !Array.isArray(roles) ||
+        typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return false;
+    const { services } = canonical.resources;
+    if (!roles.every((role) => typeof role === "string" && Object.hasOwn(services, role)) ||
+        new Set(roles).size !== roles.length) return false;
+    const read = { desired: canonical, request, accessToken };
+    const names = roles.map((role) => services[role]);
+    const revisions = names.map((id) => id + "/" + id + "-" + canonical.version.revision_tag);
+    const results = await Promise.all([
+      observeCollection({ ...read, collection: "services" }, new Set(names)),
+      observeCollection({ ...read, collection: "revisions" }, new Set(revisions)),
+    ]);
+    return results.every((value) => value === (roles.length ? "present" : "absent"));
+  } catch {
+    return false;
+  }
 };
