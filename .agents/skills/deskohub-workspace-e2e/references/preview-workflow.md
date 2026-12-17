@@ -223,6 +223,15 @@ Use `applyPreviewServiceChange` in the infrastructure package only from a protec
 
 Before live use, verify the provider's actual request mask, etag conflicts, generation increments, operation and traffic responses, retained revisions and the time needed for IAM changes to take effect. Test migrations and callbacks for both versions under the same branch lease.
 
+#### Restore grants on the updated stack offline
+
+Use `applyPreviewReopening` only with synthetic requests from the protected controller. The first-deployment operations still refuse any updated service. Keep the updated environment closed until the complete rollout history, both deployments, all live identities, the quiet stage and the decision for this step are verified. No workflow or operator command invokes the grant restoration.
+
+1. `api-access` adds the frontend invoker account to the API's previously empty policy. `frontend-access` adds only the incoming deployment's principal on that account. The outgoing principal must already be absent. Do not replace a member or admit both deployments, even temporarily.
+2. Keep the queues empty and every enqueuer absent until an independent frontend proof succeeds. `publishing` may then restore only the original producer grants. Reject other roles, targets, extra members, replaced identities or an unexpected policy etag.
+3. At each step, plan the full stack against its pinned stage. Require updated service rows, created survivors and only fresh member creations. Every policy write needs a fresh decision under the live Alchemy lease with the member marked as creating. Recheck all policies, identities, frozen evidence and the publisher stop during the operation. Only the exact dependency edges and grant rows may be added.
+4. A stale plan cannot hold a lease after refusal when its own lease can be identified and released. Never release another writer's lease. Never replay a grant after an unclear result. Confirm the whole stage independently after the lease ends before recording progress.
+
 #### Check pending work before closure
 
 Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. Close API admission before withdrawing queue permissions. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.
