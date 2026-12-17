@@ -40,7 +40,7 @@ const policyEndpoint = (url: URL) =>
 export const firstCreateTransport = (
   input: FirstCreateRequest,
   ids: ReadonlyArray<string>,
-  phase: "foundation" | "services"
+  phase: "foundation" | "services" | "publishing"
 ) => {
   const refused = () =>
     new CreationRefused({ message: `Preview ${phase} request refused` });

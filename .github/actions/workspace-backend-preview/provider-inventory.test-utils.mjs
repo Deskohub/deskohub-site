@@ -4,6 +4,7 @@ import { putServiceGrants } from "./service-grants.test-utils.mjs";
 import { deployFrontendGrant, frontendFederation } from "./frontend-access.test-utils.mjs";
 import { putServiceRow, sandbox as cloudRunSandbox } from "./cloud-run.test-utils.mjs";
 import { sandbox as queueSandbox } from "./queue.test-utils.mjs";
+import { deployQueueGrants } from "./published-queues.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
 import { digestOf, image, immutableRepository, labelsFor, registry, registryKey, registryStateRead } from "./registry.test-utils.mjs";
@@ -526,6 +527,8 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       deployment: prior ? "dpl_previous" : suite.approvals[pr - 1].vercel_deployment_id,
     });
     const { accounts, secret, foundation, accessPolicy } = deployFoundationResources(queues, desired);
+    // A serving preview publishes to every queue through direct enqueue grants.
+    const queueGrants = deployQueueGrants(queues, desired);
     const accountReads = [];
     const { options, lease } = rollout(suite, candidate);
     const metadata = {
@@ -565,7 +568,7 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
       }
       return original(input, init);
     };
-    return { desired, deployed, serviceRows, invokers, frontend, digest, foundation, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
+    return { desired, deployed, serviceRows, invokers, frontend, digest, foundation, queueGrants, accounts, accountReads, secret, metadata, versionReads, accessPolicy, policyReads, options, lease, candidate, controller: createPreviewBuildController(options) };
   });
   const plans = () => Promise.all(runs.map(({ controller }) => controller.planRollout()));
   return { suite, services, queues, runs, plans, serve };

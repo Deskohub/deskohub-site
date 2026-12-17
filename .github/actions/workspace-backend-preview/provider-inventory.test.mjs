@@ -1,6 +1,9 @@
 import { immutableRepository, registryKey } from "./registry.test-utils.mjs";
 import { discoverPreviewBranch } from "./discover-neon.mjs";
 import { queueName } from "./queue.test-utils.mjs";
+import { previewQueueStateKey } from "./queue-inventory.mjs";
+import { deployQueueGrants, enqueueGrantFor, enqueueGrantKey } from "./published-queues.test-utils.mjs";
+import { memberRow } from "./foundation-grants.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
 import { prepareDiscoveredApproval, preparePreviewApproval, recordPreparedApproval, recordPreviewApproval } from "./approval-controller.mjs";
@@ -1519,6 +1522,100 @@ describe("per-PR build ownership across sandbox reads", () => {
     });
   }
 
+  // Every change a deploy or an operator can make to a published queue.
+  const queueChanges = {
+    "queue policy etag": [({ desired }, queues) => {
+      queues.queuePolicies.get(queueName(desired, "workspace-paid-fulfillment")).etag = "CAk=";
+    }, "rollout-changed"],
+    "queue row": [({ desired }, queues) => {
+      const key = previewQueueStateKey(desired.environment_id, "workspace-email-automation-unit");
+      queues.putObject(key, queues.objects.get(key).body);
+    }, "rollout-changed"],
+    "enqueue grant row": [({ queueGrants }, queues) => {
+      const key = queueGrants["workspace-late-payment-recovery"].worker;
+      queues.putObject(key, queues.objects.get(key).body);
+    }, "rollout-changed"],
+    "missing enqueue grant": [({ queueGrants }, queues) => {
+      queues.objects.delete(queueGrants["workspace-cache-invalidation"].api);
+    }, "published-queues-unverified"],
+    "foreign enqueue grant": [({ queueGrants, desired }, queues, sibling) => {
+      const topic = "workspace-cache-invalidation";
+      const { logicalId } = enqueueGrantKey(desired, topic, "worker");
+      queues.putObject(queueGrants[topic].worker, memberRow(logicalId, enqueueGrantFor(sibling.desired, topic, "worker")));
+    }, "published-queues-unverified"],
+    "stray hold cleanup worker grant": [({ desired }, queues) => {
+      const topic = "workspace-reservation-hold-cleanup";
+      const { logicalId, key } = enqueueGrantKey(desired, topic, "worker");
+      queues.putObject(key, memberRow(logicalId, enqueueGrantFor(desired, topic, "worker")));
+    }, "published-queues-unverified"],
+    "unpublished queue": [({ desired, queueGrants }, queues) => {
+      const topic = "workspace-reservation-hold-cleanup";
+      queues.queuePolicies.get(queueName(desired, topic)).bindings = [];
+      for (const key of Object.values(queueGrants[topic])) queues.objects.delete(key);
+    // The planner's own queue observation refuses an empty policy first.
+    }, "evidence-unknown"],
+  };
+
+  for (const [change, [apply, reason]] of Object.entries(queueChanges)) {
+    test("a same-head sibling keeps its probe while the other preview's " + change + " changes", async () => {
+      const { suite, runs: [own, sibling], plans, queues } = concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+      const [first, second] = await plans();
+      const probe = await own.controller.prepareProbe(first);
+      assert.equal(probe.state, "prepared");
+      for (const etag of [...queues.queuePolicies.values()].map((policy) => policy.etag)) {
+        assert.equal(JSON.stringify(probe).includes(etag), false);
+      }
+      apply(own, queues, sibling);
+      const [result, other] = await Promise.all([
+        own.controller.recheckProbe(probe), sibling.controller.prepareProbe(second),
+      ]);
+      assert.deepEqual(result, { state: "refused", reason });
+      assert.equal(other.state, "prepared");
+      assert.equal(Object.hasOwn(other, "publishedQueues"), false);
+      // A fresh plan pins the new evidence; refused evidence stays refused.
+      const fresh = await own.controller.planRollout();
+      if (reason === "rollout-changed") {
+        assert.equal(fresh.action, "reuse");
+        const again = await own.controller.prepareProbe(fresh);
+        assert.deepEqual(await own.controller.recheckProbe(again), { state: "unchanged" });
+      } else {
+        assert.deepEqual(fresh, { state: "refused", reason });
+      }
+      assert.deepEqual(suite.writes, []);
+    });
+  }
+
+  test("pending tasks on a published queue keep a serving preview's probe", async () => {
+    const { runs: [own], queues } = concurrentPreviews();
+    const probe = await own.controller.prepareProbe(await own.controller.planRollout());
+    for (const topic of Object.keys(previewEnvironmentQueueTopics)) {
+      queues.tasks.set(queueName(own.desired, topic), { tasks: [{}] });
+    }
+    assert.deepEqual(await own.controller.recheckProbe(probe), { state: "unchanged" });
+  });
+
+  test("a serving preview without recorded enqueue grants cannot reuse or update", async () => {
+    for (const updating of [false, true]) {
+      const { runs: [own, sibling], queues, plans } = concurrentPreviews(undefined, updating);
+      for (const keys of Object.values(own.queueGrants)) {
+        for (const key of Object.values(keys)) queues.objects.delete(key);
+      }
+      const [plan, other] = await plans();
+      if (updating) {
+        assert.equal(plan.action, "provision");
+        assert.deepEqual(await own.controller.inspectUpdate(plan),
+          { state: "refused", reason: "published-queues-unverified" });
+      } else {
+        assert.deepEqual(plan, { state: "refused", reason: "published-queues-unverified" });
+      }
+      assert.equal((await sibling.controller.prepareProbe(other)).state, "prepared");
+      // Recording the grants again restores the same evidence path.
+      deployQueueGrants(queues, own.desired);
+      const restored = await own.controller.planRollout();
+      assert.equal(restored.action, updating ? "provision" : "reuse");
+    }
+  });
+
   test("a changed serving generation invalidates even the same public update plan", async () => {
     const { runs: [own] } = concurrentPreviews(undefined, true);
     const plan = await own.controller.planRollout();
@@ -1578,6 +1675,9 @@ describe("per-PR build ownership across sandbox reads", () => {
     ["new tasks", "queue-draining", (own, queues) => {
       queues.tasks.set(queueName(own.desired, "workspace-cache-invalidation"), { tasks: [{}] });
     }],
+    ["queue policy etag", "rollout-changed", (own, queues) => queueChanges["queue policy etag"][0](own, queues)],
+    ["queue row", "rollout-changed", (own, queues) => queueChanges["queue row"][0](own, queues)],
+    ["enqueue grant row", "rollout-changed", (own, queues) => queueChanges["enqueue grant row"][0](own, queues)],
     ["lost lease", "controller-unverified", (_, __, lease) => { lease.acquired = false; }],
   ]) {
     test("update inspection rechecks " + name + " without affecting a sibling", async () => {

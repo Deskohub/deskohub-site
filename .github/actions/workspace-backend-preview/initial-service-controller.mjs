@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   previewFrontendGrantLogicalId, previewInitialServiceLogicalIds,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { publishingCheckpoint } from "./publishing-controller.mjs";
 import { firstWritePermissions } from "./first-write-permissions.mjs";
 import {
   readInitialServices, verifyBeforeFrontend, verifyServicePrerequisites,
@@ -48,16 +49,20 @@ export function initialServiceCheckpoint(context) {
 // before the first await so simultaneous callers cannot share a result.
 function serviceProbe(context, receipt, first, stillCurrent) {
   let consumed = false;
+  const recheck = async () => {
+    if (consumed) return false;
+    consumed = true;
+    try {
+      return isDeepStrictEqual(first, await readInitialServices(context, receipt)) && await stillCurrent();
+    } catch {
+      return false;
+    }
+  };
   return Object.freeze({
     deploymentOrigin: context.expected.deploymentOrigin,
-    async recheck() {
-      if (consumed) return false;
-      consumed = true;
-      try {
-        return isDeepStrictEqual(first, await readInitialServices(context, receipt)) && await stillCurrent();
-      } catch {
-        return false;
-      }
+    recheck,
+    async beginPublishing() {
+      if (await recheck()) return publishingCheckpoint(context, receipt, first, stillCurrent);
     },
   });
 }

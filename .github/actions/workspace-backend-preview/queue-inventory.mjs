@@ -36,6 +36,8 @@
 // base64, and its present value adds that etag and the generation of the
 // state row it pinned, so a caller can tie a later policy write to exactly
 // what it observed.
+import { isDeepStrictEqual } from "node:util";
+import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import {
   previewQueueTopics,
   previewCloudTasksAgent,
@@ -44,8 +46,8 @@ import {
   previewQueueRetryConfigs,
   previewSandboxProject as project,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { absent, accessTokenPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
-import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStateKey, readObject } from "./preview-state.mjs";
+import { absent, accessTokenPattern, fail, hasExactKeys, hasStringFields, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
 import { checkPolicyEnvelope, checkPolicyGrants, policyEtag, readServiceAccountPolicy } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
 
@@ -131,6 +133,11 @@ const checkDrainQueuePolicy = (policy, topic, desired) => {
     }
   }
   checkQueuePolicy(policy, topic, desired);
+  // A set comparison alone would silently combine repeated bindings or members.
+  const [binding] = bindings;
+  if (bindings.length !== 1 || new Set(binding.members).size !== binding.members.length) {
+    return fail("queue-unreadable");
+  }
   return "present";
 };
 
@@ -192,7 +199,9 @@ const readPending = async (request, accessToken, fullName) => {
   const page = await readResource(request, accessToken, `${tasksApi}/${fullName}/tasks?${query}`, {
     reason: "tasks-unreadable",
   });
-  if (page === undefined) return fail("tasks-unreadable");
+  if (!isObject(page) || !Object.keys(page).every((key) => key === "tasks" || key === "nextPageToken")) {
+    return fail("tasks-unreadable");
+  }
   const { tasks = [], nextPageToken: token = "" } = page;
   if (!Array.isArray(tasks) || !tasks.every(isObject) || typeof token !== "string") {
     return fail("tasks-unreadable");
@@ -207,23 +216,59 @@ const readQueuePolicy = (request, accessToken, fullName) =>
     reason: "queue-iam-unreadable",
   });
 
-// With the stage lease held, the trusted state adapter separately checks
-// the generations. Verify the live queues directly against the receipt.
-export const verifyLiveDrainQueues = async ({ desired, request, accessToken }, policies) => {
-  const verified = await Promise.all(previewQueueTopics.map(async (topic) => {
-    const fullName = `projects/${project}/locations/${region}/queues/${desired.resources.queues[topic]}`;
-    const [queue, policy] = await Promise.all([
-      readResource(request, accessToken, `${tasksApi}/${fullName}`, { reason: "queue-unreadable" }),
-      readQueuePolicy(request, accessToken, fullName),
-    ]);
-    if (!queue || !policy) return false;
-    checkQueue(queue, topic, fullName);
-    const { enqueuers, policyEtag } = grantTargetMode.checkQueuePolicy(policy, topic, desired);
-    return enqueuers === "absent" && policyEtag === policies[topic] &&
-      !await readPending(request, accessToken, fullName);
-  }));
-  return verified.every(Boolean);
+// A deployment can see a partially granted queue only at a known step of
+// the protected first grant sequence. Never infer progress from live IAM.
+const validProgress = (topic, value) =>
+  isObject(value) && hasExactKeys(value, ["etag", "enqueuers"]) &&
+  isIamPolicyEtag(value.etag) && Array.isArray(value.enqueuers) &&
+  isDeepStrictEqual(value.enqueuers, previewQueueEnqueuers[topic].filter((role) => value.enqueuers.includes(role)));
+
+const matchesPublishingPolicy = (policy, desired, { etag, enqueuers }) => {
+  checkPolicyEnvelope(policy, "queue-unreadable");
+  if (policy.etag !== etag) return false;
+  const bindings = policy.bindings ?? [];
+  if (enqueuers.length === 0) return bindings.length === 0;
+  const [binding] = bindings;
+  return bindings.length === 1 && isObject(binding) && hasExactKeys(binding, ["role", "members"]) &&
+    binding.role === "roles/cloudtasks.enqueuer" && Array.isArray(binding.members) &&
+    binding.members.length === enqueuers.length &&
+    enqueuers.every((role) => binding.members.includes(accountMember(desired, role)));
 };
+
+const verifyQueueProgress = async ({ desired, request, accessToken }, topic, expected) => {
+  const fullName = `projects/${project}/locations/${region}/queues/${desired.resources.queues[topic]}`;
+  const [queue, policy] = await Promise.all([
+    readResource(request, accessToken, `${tasksApi}/${fullName}`, { reason: "queue-unreadable" }),
+    readQueuePolicy(request, accessToken, fullName),
+  ]);
+  if (!queue || !policy) return false;
+  checkQueue(queue, topic, fullName);
+  return matchesPublishingPolicy(policy, desired, expected) && !await readPending(request, accessToken, fullName);
+};
+
+// The Alchemy state adapter checks the lease and object generations during
+// apply. Before each mutation also verify every queue, policy and empty task
+// list against a single snapshot of what this process has written so far.
+export async function verifyLivePublishingQueues(options, policies) {
+  try {
+    const reader = previewStageReader(options);
+    if (!reader || !isObject(policies) || !hasExactKeys(policies, previewQueueTopics)) return false;
+    const saved = structuredClone(policies);
+    if (!previewQueueTopics.every((topic) => validProgress(topic, saved[topic]))) return false;
+    const results = await Promise.all(
+      previewQueueTopics.map((topic) => verifyQueueProgress(reader, topic, saved[topic]))
+    );
+    return results.every(Boolean) && isDeepStrictEqual(policies, saved);
+  } catch {
+    return false;
+  }
+}
+
+export const verifyLiveDrainQueues = async (reader, policies) =>
+  hasStringFields(policies, previewQueueTopics) &&
+  verifyLivePublishingQueues(reader, Object.fromEntries(
+    previewQueueTopics.map((topic) => [topic, { etag: policies[topic], enqueuers: [] }])
+  ));
 
 const observeQueue = async ({ topic, desired, accessToken, request, invokerPolicy, mode }) => {
   const queueId = desired.resources.queues[topic];
