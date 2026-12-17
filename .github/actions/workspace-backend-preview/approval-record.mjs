@@ -144,3 +144,10 @@ export const proposedApprovalRecord = (current, row) => {
   approvals[index === -1 ? approvals.length : index] = row;
   return { approvals, bytes: approvalRecordBytes(approvals) };
 };
+
+// The retirement writer removes one validated row by index and keeps every
+// other row, in order, under the same reader validation and size limit.
+export const retiredApprovalRecord = (current, index) => {
+  const approvals = current.filter((_, other) => other !== index);
+  return { approvals, bytes: approvalRecordBytes(approvals) };
+};

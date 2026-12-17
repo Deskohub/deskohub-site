@@ -17,13 +17,13 @@ import { deploymentPattern, teamId } from "./target.mjs";
 
 const unverified = () => unknown("deployment-retirement-unverified");
 const validToken = (token) => typeof token === "string" && accessTokenPattern.test(token);
-const copyDispatch = (input) => ({
+export const copyDeploymentDispatch = (input) => ({
   ...copyRegistryDispatch(input), deploymentJournalAccessToken: input.deploymentJournalAccessToken,
   verifyFrontendUnused: input.verifyFrontendUnused,
 });
 
 const copyRemoval = (input) => ({
-  ...copyDispatch(input), vercelRemovalAccessToken: input.vercelRemovalAccessToken,
+  ...copyDeploymentDispatch(input), vercelRemovalAccessToken: input.vercelRemovalAccessToken,
   authorizeDeploymentRemoval: input.authorizeDeploymentRemoval,
 });
 
@@ -127,6 +127,11 @@ async function inspect(context, snapshot) {
   if (!validToken(context.deploymentJournalAccessToken) || typeof context.verifyFrontendUnused !== "function") return;
   const cloud = await verifiedCloudRemoval(context,snapshot);
   if (!cloud) return;
+  return inspectDeploymentProgress(cloud);
+}
+
+export async function inspectDeploymentProgress(cloud) {
+  const { context } = cloud;
   const accessToken = await deploymentMetadataToken(context.credentials,context.request);
   if (!accessToken || accessToken === context.vercelRemovalAccessToken) return;
   const {scope} = cloud;
@@ -148,7 +153,7 @@ async function retire(before) {
 
 async function dispatch(input, write) {
   try {
-    const context = write ? copyRemoval(input) : copyDispatch(input);
+    const context = write ? copyRemoval(input) : copyDeploymentDispatch(input);
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
     const before = await inspect(context,snapshot);

@@ -93,7 +93,7 @@ async function recordIntent(before, permission, owned) {
 }
 
 const removedDigest = (intent) => evidenceDigest({ state: "cloud-removed", intent });
-async function confirmedGone(before, permission, pending) {
+async function confirmedGone(before, permission, pending, sample = sampleClosedDrain) {
   const { context, scope, snapshot } = before;
   const reader = scope.reader;
   const absent = async () => (await observeManagedRegistry(reader)).state === "absent";
@@ -101,7 +101,7 @@ async function confirmedGone(before, permission, pending) {
   return await unused(context, permission) && await absent() &&
     await completeDelivery(before) && await sameHistory(before, pending) &&
     (await observeRunImageReferences({ ...reader, tags })) === "absent" &&
-    await absent() && isDeepStrictEqual(snapshot, await sampleClosedDrain(context)) && await scope.stillCurrent();
+    await absent() && isDeepStrictEqual(snapshot, await sample(context)) && await scope.stillCurrent();
 }
 
 // The terminal digest commits to the complete intent, including its link
@@ -109,7 +109,12 @@ async function confirmedGone(before, permission, pending) {
 // immutable chain without contacting the retired registry for a manifest.
 export async function verifiedCloudRemoval(context, snapshot) {
   const history = await verifiedRetirementHistory(context, snapshot);
-  if (!history || history.progress.afterStep !== stepId || history.progress.next !== undefined) return;
+  if (history && await verifyRemovedAssets(history, sampleClosedDrain)) return history;
+}
+
+export async function verifyRemovedAssets(history, sample) {
+  const { snapshot } = history;
+  if (history.progress.afterStep !== stepId || history.progress.next !== undefined) return;
   const { scope, progress } = history;
   const { intent, completion } = progress.completed.at(-1);
   if (completion.entry.after_digest !== removedDigest(intent) ||
@@ -118,7 +123,7 @@ export async function verifiedCloudRemoval(context, snapshot) {
   const target = { expected: { rollout, writerEndpoint: intent.entry.writer_endpoint } };
   const before = { ...history, target };
   const permission = Object.freeze({ ...permissionFor(before), before_digest: intent.entry.before_digest });
-  if (await confirmedGone(before, permission)) return history;
+  return confirmedGone(before, permission, undefined, sample);
 }
 
 async function confirmRemoval(before, permission, intent) {

@@ -26,21 +26,56 @@
 // have changed, so nothing is retried or recovered. No provider message, body
 // or credential leaves this module, and no default transport exists: the
 // caller injects `request`.
+//
+// `retirePreviewApproval` removes one exact approval row from the same
+// record, again only from the generation the caller verified. It copies its
+// input synchronously and accepts only plain objects of exactly the declared
+// own data properties. It requires the PR's recorded row to equal the given
+// row in all seven fields, never selecting a row by PR or branch alone, and
+// never creates, repairs or upserts anything. Every other row keeps its place
+// and values; an empty set remains a valid record. It asks `authorize` once,
+// then makes one conditional upload confirmed by readback like the approval
+// writer. Nothing is deleted, retried or recovered.
 import { isDeepStrictEqual } from "node:util";
 import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import {
+  approvalKeys,
   proposedApprovalRecord,
   approvalRecordKey,
   exactApprovalRow,
   readPreviewApprovalRecord,
+  retiredApprovalRecord,
 } from "./approval-record.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { accessTokenPattern } from "./inventory-evidence.mjs";
+import { accessTokenPattern, copyDataFields } from "./inventory-evidence.mjs";
 import { authorizeRecordWrite, replaceStoredRecord } from "./record-storage-write.mjs";
 
 const scope = { bucket: previewEnvironmentState.bucket, key: approvalRecordKey };
 
 const refused = (reason) => ({ state: "refused", reason });
+
+/**
+ * One conditional replacement of the record at `generation` with the verified
+ * `bytes` of `approvals`. Resolves to the new generation only after a fresh
+ * read finds exactly `approvals` there; otherwise to a refusal.
+ */
+const replaceApprovals = async (source, generation, approvals, bytes) => {
+  let written;
+  try {
+    written = await replaceStoredRecord(source.request, source.accessToken, scope, generation, bytes);
+  } catch (error) {
+    return refused(error?.reason === "write-conflict" ? "write-conflict" : "write-unconfirmed");
+  }
+
+  // The upload's own answer is not enough: confirm the live object holds
+  // exactly the written set, at the generation the upload returned.
+  const after = await readPreviewApprovalRecord(source);
+  if (!after || after.generation !== written || written === generation ||
+      !isDeepStrictEqual(after.approvals, approvals)) {
+    return refused("write-unconfirmed");
+  }
+  return { generation: written };
+};
 
 /**
  * Approves one PR's preview with a conditional write of the approval record.
@@ -83,18 +118,75 @@ export const writePreviewApproval = async ({ approval, generation, accessToken, 
 
   if (!(await authorizeRecordWrite(authorize))) return refused("unauthorized");
 
-  let written;
-  try {
-    written = await replaceStoredRecord(request, accessToken, scope, generation, bytes);
-  } catch (error) {
-    return refused(error?.reason === "write-conflict" ? "write-conflict" : "write-unconfirmed");
-  }
+  const replaced = await replaceApprovals(source, generation, approvals, bytes);
+  return replaced.state ? replaced : { state: "approved", generation: replaced.generation };
+};
 
-  // The upload's own answer is not enough: confirm the live object holds
-  // exactly the written set, at the generation the upload returned.
-  const after = await readPreviewApprovalRecord(source);
-  if (!after || after.generation !== written || !isDeepStrictEqual(after.approvals, approvals)) {
+const retirementInputKeys = ["approval", "generation", "accessToken", "request", "authorize"];
+
+const ownDataFields = (value, names) => {
+  try {
+    return copyDataFields(value, names);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The retirement input, copied before any await, or a refusal. */
+const readRetirement = (input) => {
+  const fields = ownDataFields(input, retirementInputKeys);
+  if (!fields) return refused("invalid-input");
+  const { approval, generation, accessToken, request, authorize } = fields;
+  if (typeof request !== "function" || typeof authorize !== "function") return refused("invalid-input");
+  if (typeof accessToken !== "string" || !accessTokenPattern.test(accessToken)) return refused("invalid-input");
+  if (typeof generation !== "string" || !decimalPattern.test(generation)) return refused("invalid-input");
+  const copied = ownDataFields(approval, approvalKeys);
+  const row = copied && exactApprovalRow(copied);
+  if (!row) return refused("invalid-approval");
+  return { row, generation, source: { accessToken, request }, authorize };
+};
+
+/**
+ * Retires one PR's exact approval with a conditional write of the approval
+ * record. Reasons: `invalid-input`, `invalid-approval`, `record-unverified`,
+ * `record-changed`, `approval-absent`, `approval-changed`, `unauthorized`,
+ * `write-conflict`, `write-unconfirmed`. Never throws.
+ * @param {{
+ *   approval: unknown,
+ *   generation: unknown,
+ *   accessToken: unknown,
+ *   request: typeof fetch,
+ *   authorize: () => boolean | Promise<boolean>,
+ * }} input
+ * @returns {Promise<
+ *   | { state: "retired", generation: string }
+ *   | { state: "refused", reason: string }>}
+ */
+export const retirePreviewApproval = async (input) => {
+  try {
+    // Everything the call uses is copied here, before the first await.
+    const retirement = readRetirement(input);
+    if (retirement.state) return retirement;
+    const { row, generation, source, authorize } = retirement;
+
+    const before = await readPreviewApprovalRecord(source);
+    if (!before) return refused("record-unverified");
+    if (before.generation !== generation) return refused("record-changed");
+
+    // The reader guarantees at most one row per PR; that row must be the
+    // given approval in every field.
+    const index = before.approvals.findIndex((other) => other.pr_number === row.pr_number);
+    if (index === -1) return refused("approval-absent");
+    if (!isDeepStrictEqual(before.approvals[index], row)) return refused("approval-changed");
+
+    const { approvals, bytes } = retiredApprovalRecord(before.approvals, index);
+    if (!bytes) return refused("record-unverified");
+
+    if (!(await authorizeRecordWrite(authorize))) return refused("unauthorized");
+
+    const replaced = await replaceApprovals(source, generation, approvals, bytes);
+    return replaced.state ? replaced : { state: "retired", generation: replaced.generation };
+  } catch {
     return refused("write-unconfirmed");
   }
-  return { state: "approved", generation: written };
 };

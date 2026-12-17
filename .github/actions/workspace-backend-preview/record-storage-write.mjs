@@ -6,6 +6,7 @@ import {
   previewEnvironmentState,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
+import { approvalReleaseKey, decodeApprovalRelease, maxApprovalReleaseBytes } from "./approval-release-record.mjs";
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
 import { fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes } from "./drain-record.mjs";
@@ -257,6 +258,12 @@ const confirmationTarget = Object.freeze({
   decode: decodeDrainConfirmation,
 });
 
+const approvalReleaseTarget = Object.freeze({
+  scopeOf: (key) => environmentScope(key, approvalReleaseKey),
+  limit: maxApprovalReleaseBytes,
+  decode: decodeApprovalRelease,
+});
+
 const queueRemovalTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseQueueRemovalKey(key)),
   limit: maxQueueRemovalBytes,
@@ -377,3 +384,18 @@ export const createDeploymentRemovalRecord = (input) =>
  */
 export const readDeploymentRemovalHistory = (input) =>
   readImmutableHistory(deploymentRemovalTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical approval release as the first and only generation of its
+ * unused key, with the same guards and reasons as `createDrainRecord`. Never
+ * retries and never throws; never reaches the approval ledger.
+ */
+export const createApprovalReleaseRecord = (input) =>
+  createImmutable(approvalReleaseTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an approval release key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readApprovalReleaseHistory = (input) =>
+  readImmutableHistory(approvalReleaseTarget, isObject(input) ? input : {});

@@ -2,7 +2,7 @@
 // or proves that publishers have stopped or that teardown is complete.
 import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { readPreviewApprovalRecord } from "./approval-record.mjs";
+import { approvalRecordBytes, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { decimalPattern, readBuildRecord } from "./build-record.mjs";
 import { readClosedPreviewPr, readOpenPreviewPr } from "./preview-pr.mjs";
 import { observeClosedDeployments } from "./closed-vercel.mjs";
@@ -111,7 +111,7 @@ const observePreviewImages = async (scope) => {
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
   neonProjectId, workflowId, request, vercelCredentials, expectedRecord, approvalAccessToken = sandboxAccessToken,
-}, phase, marker) => {
+}, phase, marker, released) => {
   const desired = canonicalDesired(input);
   if (!desired || !canonicalRef(desired.branch.head_ref) ||
       typeof request !== "function" ||
@@ -130,7 +130,12 @@ const inspect = async ({
   const approvals = () => readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
   const record = await approvals();
   if (expectedRecord !== undefined && !isDeepStrictEqual(record, expectedRecord)) return unknown("approval-changed");
-  const approval = record && currentBuildApproval(record.approvals, desired);
+  // A retired row can supply the identity only to the separate, read-only
+  // residue scan. The complete live ledger must still be valid and disjoint.
+  if (released && (!record || !approvalRecordBytes([...record.approvals, released]))) {
+    return unknown("approval-changed");
+  }
+  const approval = record && currentBuildApproval(released ? [released] : record.approvals, desired);
   if (!approval || approval.neon_project_id !== neonProjectId) return unknown("approval-unverified");
 
   // Keep checking for stranded tasks even when a build is still claimed.
@@ -247,6 +252,17 @@ export async function observePreviewClosure(options) {
   } catch {
     return unknown("closure-unverified");
   }
+}
+
+// Repeat the residue checks after a conditional release. This phase can
+// never produce a plan or supply authority to an open or closing preview.
+export async function observeReleasedClosure(options, released) {
+  try {
+    if (released) return await inspect(options, closed, undefined, released);
+  } catch {
+    return unknown("closure-unverified");
+  }
+  return unknown("closure-unverified");
 }
 
 // A quiet sample is not a publisher fence or permission to close the PR.

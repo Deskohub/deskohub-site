@@ -37,6 +37,10 @@ export async function verifiedRetirementHistory(context, snapshot) {
   if (!separateRetirementAccess(context)) return;
   const scope = closedDrainScope(context, snapshot);
   if (!scope || remainingQueues(snapshot)?.length !== 0 || !await scope.stillCurrent()) return;
+  return readRetirementHistory(context, scope, snapshot);
+}
+
+export async function readRetirementHistory(context, scope, snapshot) {
   const queues = await removalHistory(context, scope, snapshot, []);
   if (!queues) return;
   const source = { desired: scope.reader.desired, accessToken: context.retirementAccessToken, request: context.request };
