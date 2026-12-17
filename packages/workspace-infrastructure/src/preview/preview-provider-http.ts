@@ -120,7 +120,7 @@ export const previewProviderHttp = <E>(
   });
   /** Sends one request to Google and reads its bounded answer. */
   const exchange = (
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "PATCH",
     url: string,
     body?: string
   ): Effect.Effect<{ readonly status: number; readonly text: string }, E> =>

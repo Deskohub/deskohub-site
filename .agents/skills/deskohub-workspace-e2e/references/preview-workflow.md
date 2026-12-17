@@ -190,6 +190,17 @@ The protected handoff checks earlier approvals through `readRolloutHistory`. Sta
 - Verify both histories before recording the handoff, before moving the approval and after the write. A missing, extra or unreadable item stops the change. The reader allows at most 999 prior heads to leave room for the incoming revision. An ambiguous history or a platform retention change requires investigation.
 - The separate repository retirement check for changed heads requires the latest digest too. It checks every tag and rejects remaining Cloud Run references. Existing first-deployment operations still require the original single-head inventory. No workflow or CLI invokes a change or deletes an image through this path.
 
+#### Apply one closed preview service change offline
+
+Use `applyPreviewServiceChange` in the infrastructure package only from a protected controller with an independently verified handoff, the next immutable image and the exact quiet stage. It needs both approved bindings, the service's UID, creation time, generation and etag, the runtime's unique ID, all stage generations, and a fresh authority check. The database, environment and branch must stay the same. Keep both API admission grants and every queue producer grant withdrawn. This operation has no workflow or CLI caller.
+
+1. Declare the full drained stack at the next step. Move the tasks worker first, then the scheduler worker, then the API. Require exactly one in-place service update. Reject changes to a retained resource, dependency, grant or account. The first generation must still be recorded as created. Every later one must be recorded as updated. Only services moved by an earlier step may already have the next generation.
+2. Before asking for authorization, write only the selected service's updating marker under its Alchemy lease with the complete original row attached. Require a live runtime identity, the healthy original service and a literal `true` decision. The controller must recheck the branch lease, publisher stop, both deployments, all live resources, approval and remaining work before allowing a change.
+3. Recheck the runtime, original service and stage ownership. Permit one update of labels, traffic and template at the pinned etag. Never create a missing service. Check the operation identity, then read the ready service with the same UID and creation time, one higher observed generation, a new etag and only the incoming traffic tag.
+4. Save only that service's updated row at the marker generation. An interruption, timeout or lost answer stops the operation. Do not retry an uncertain update. Keep old images and revisions for independent verification. A successful result grants no authority to open admission or restore publishers.
+
+Before live use, verify the provider's actual request mask, etag conflicts, generation increments, operation and traffic responses, retained revisions and the time needed for IAM changes to take effect. Test migrations and callbacks for both versions under the same branch lease.
+
 #### Check pending work before closure
 
 Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. Close API admission before withdrawing queue permissions. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.

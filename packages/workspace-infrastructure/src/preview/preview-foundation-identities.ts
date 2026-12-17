@@ -65,7 +65,7 @@ export interface PreviewFoundationIdentity {
 }
 
 const exact = { onExcessProperty: "error" } as const;
-const numericId = /^[1-9][0-9]{0,29}$/;
+export const previewAccountIdPattern = /^[1-9][0-9]{0,29}$/;
 const etag = /^[A-Za-z0-9+/="_-]{1,256}$/;
 
 type Ownership = Readonly<Record<string, string>>;
@@ -112,12 +112,14 @@ const accountIdentity = (
       Schema.Struct({
         name: Schema.Literal(name),
         projectId: Schema.Literal(previewSandboxProject),
-        uniqueId: Schema.String.check(Schema.isPattern(numericId)),
+        uniqueId: Schema.String.check(
+          Schema.isPattern(previewAccountIdPattern)
+        ),
         email: Schema.Literal(email),
         description: Schema.Literal(description),
         displayName: Schema.optionalKey(Schema.Literal("")),
         oauth2ClientId: Schema.optionalKey(
-          Schema.String.check(Schema.isPattern(numericId))
+          Schema.String.check(Schema.isPattern(previewAccountIdPattern))
         ),
         etag: Schema.optionalKey(Schema.String.check(Schema.isPattern(etag))),
         disabled: Schema.optionalKey(Schema.Literal(false)),

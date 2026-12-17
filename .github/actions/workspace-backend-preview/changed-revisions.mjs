@@ -16,6 +16,7 @@
 import {
   previewEnvironmentLabels,
   previewRevisionTag,
+  previewRolloutOrder,
   previewSandboxProject,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { checkServiceRevision, previewServiceRoles } from "./cloud-run-inventory.mjs";
@@ -33,7 +34,7 @@ import { readResource } from "./provider-read.mjs";
 import { copyRolloutHistory } from "./rollout-history.mjs";
 
 /** The order a push moves the PR's services to its incoming head. */
-export const previewRolloutOrder = Object.freeze(["tasks-worker", "scheduler-worker", "api"]);
+export { previewRolloutOrder };
 
 // Every preview revision pins the database secret's first version.
 const databaseSecretVersion = "1";

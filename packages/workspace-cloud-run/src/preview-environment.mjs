@@ -86,6 +86,9 @@ const pascal = (suffix) =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join("");
 
+/** Update the task destination before its producers and the public API. */
+export const previewRolloutOrder = Object.freeze(/** @type {const} */ (["tasks-worker", "scheduler-worker", "api"]));
+
 /** Top-level Alchemy service IDs by preview role. */
 export const previewServiceLogicalIds = Object.freeze({
   api: "PreviewEnvironmentApi",
