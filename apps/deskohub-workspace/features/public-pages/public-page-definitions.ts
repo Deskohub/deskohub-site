@@ -76,7 +76,7 @@ export const publicPageDefinitions: Readonly<
   "/coworking": {
     title: m.coworkingMetadataTitle,
     description: m.coworkingMetadataDescription,
-    contentDate: "2026-12-01",
+    contentDate: "2026-12-17",
   },
   "/contact": {
     title: m.contactMetadataTitle,
@@ -107,12 +107,12 @@ export const publicPageDefinitions: Readonly<
   "/pricing": {
     title: m.pricingMetadataTitle,
     description: m.pricingMetadataDescription,
-    contentDate: "2026-12-02",
+    contentDate: "2026-12-17",
   },
   "/meeting-room": {
     title: m.meetingRoomMetadataTitle,
     description: m.meetingRoomMetadataDescription,
-    contentDate: "2026-11-18",
+    contentDate: "2026-12-17",
     releaseGate: "meeting-room-page",
   },
   "/team": {

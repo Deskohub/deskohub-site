@@ -16,7 +16,7 @@ import { TeamTableReleaseGate } from "@/features/team-table/backend/team-table-r
 import { currentInstant } from "@/shared/utils/temporal";
 import type { TeamTablePrice } from "../team-table-price";
 
-type TeamTablePriceList = {
+export type TeamTablePriceList = {
   readonly prices: ReadonlyArray<TeamTablePrice>;
   readonly complete: boolean;
 };

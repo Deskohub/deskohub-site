@@ -9,9 +9,11 @@ import {
 import { TeamTableOffersStructuredData } from "./team-table-offers-structured-data";
 
 export function TeamTablePrices({
+  complete,
   locale,
   prices,
 }: {
+  readonly complete: boolean;
   readonly locale: Locale;
   readonly prices: ReadonlyArray<TeamTablePrice>;
 }) {
@@ -53,7 +55,9 @@ export function TeamTablePrices({
           {m.landingOfferingTeamTableBookingLink({}, { locale })}
         </Link>
       </Button>
-      <TeamTableOffersStructuredData locale={locale} prices={prices} />
+      {complete && (
+        <TeamTableOffersStructuredData locale={locale} prices={prices} />
+      )}
     </section>
   );
 }

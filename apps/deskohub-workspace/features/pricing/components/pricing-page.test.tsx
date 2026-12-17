@@ -72,20 +72,28 @@ type PriceListLoad = (
   | Promise<ReadonlyArray<PublicPriceListOffering>>;
 
 let sharedPriceList: PriceListLoad;
+let sharedComplete = true;
+let tablesComplete = true;
+let retryPriceList: PriceListLoad | undefined;
 let variesByVisitor = false;
 let visitorPriceList: PriceListLoad;
+let visitorTablesComplete = true;
 let teamTablePrices: ReadonlyArray<TeamTablePrice> = [];
 let visitorTeamTablePrices: ReadonlyArray<TeamTablePrice> = [];
 const loadVisitorPriceList = mock(async (locale: Locale) => ({
-  offerings: await visitorPriceList(locale),
-  teamTablePrices: visitorTeamTablePrices,
+  catalog: { offerings: await visitorPriceList(locale), complete: true },
+  tables: { prices: visitorTeamTablePrices, complete: visitorTablesComplete },
 }));
 mock.module("@/features/pricing/backend/price-list.server", () => ({
-  loadSharedPriceList: async (locale: Locale) => ({
-    offerings: await sharedPriceList(locale),
-    teamTablePrices,
+  loadSharedPriceList: async (locale: Locale, phase?: "retry") => ({
+    catalog: {
+      offerings: await (phase === "retry" && retryPriceList
+        ? retryPriceList
+        : sharedPriceList)(locale),
+      complete: sharedComplete || (phase === "retry" && !!retryPriceList),
+    },
+    tables: { prices: teamTablePrices, complete: tablesComplete },
     variesByVisitor,
-    complete: true,
   }),
   loadVisitorPriceList,
 }));
@@ -168,14 +176,172 @@ beforeEach(() => {
   isCoworkPassesPageOpenAfterConnection.mockReset();
   isCoworkPassesPageOpenAfterConnection.mockResolvedValue(false);
   sharedPriceList = saleOnOpenSpace;
+  sharedComplete = true;
+  tablesComplete = true;
+  retryPriceList = undefined;
   variesByVisitor = false;
   visitorPriceList = saleOnOpenSpace;
+  visitorTablesComplete = true;
   teamTablePrices = [];
   visitorTeamTablePrices = [];
   loadVisitorPriceList.mockClear();
 });
 
 describe("PricingPage", () => {
+  test("keeps the catalog and purchase links available while a failed sale lookup retries", async () => {
+    sharedPriceList = (locale) => getPublicCatalogOfferings({ locale });
+    sharedComplete = false;
+    retryPriceList = () => new Promise(() => {});
+    passesRelease = "on";
+
+    const html = await renderPage("uk-UA", AbortSignal.timeout(100));
+    const links = visibleLinks(html);
+    expect(visibleText(html)).toContain(
+      formatMoney(currencyCZK(29_000), "uk-UA")
+    );
+    expect(links).toContain("/uk-UA/reservation/cowork?entryTier=open-space");
+    expect(
+      links.some((link) => link?.includes("/uk-UA/passes/entry-pack"))
+    ).toBe(true);
+    expect(
+      links.some((link) => link?.includes("/uk-UA/passes/unlimited"))
+    ).toBe(true);
+    expect(loadVisitorPriceList).not.toHaveBeenCalled();
+  });
+
+  test("omits unverified offers without suppressing the independent pass catalog", async () => {
+    sharedPriceList = (locale) => getPublicCatalogOfferings({ locale });
+    sharedComplete = false;
+    tablesComplete = false;
+    teamTablePrices = [{ seats: 4, base: currencyCZK(40_000) }];
+    passesRelease = "on";
+
+    const html = await renderPage("en-US");
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const records = [
+      ...document.querySelectorAll('script[type="application/ld+json"]'),
+    ].flatMap((script) => {
+      const data = JSON.parse(script.textContent ?? "{}");
+      return data["@graph"] ?? [data];
+    });
+    expect(loadVisitorPriceList).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      formatMoney(currencyCZK(29_000), "en-US")
+    );
+    expect(records.filter((item) => item["@type"] === "Service")).toEqual([]);
+    expect(passOffers(html)).toHaveLength(9);
+  });
+
+  test("respects the visitor's office gate even when both anonymous reads fail", async () => {
+    sharedPriceList = mock((locale) => getPublicCatalogOfferings({ locale }));
+    sharedComplete = false;
+    variesByVisitor = true;
+    const html = await renderPage("en-US");
+    const document = new DOMParser().parseFromString(html, "text/html");
+    expect(sharedPriceList).toHaveBeenCalledTimes(2);
+    expect(loadVisitorPriceList).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("#pricing-office-title")).not.toBeNull();
+    expect(
+      document.querySelector('script[type="application/ld+json"]')
+    ).toBeNull();
+  });
+
+  test("keeps confirmed catalog offers in the visible shell while Team Table retries", async () => {
+    tablesComplete = false;
+    retryPriceList = () => new Promise(() => {});
+    const html = await renderPage("en-US", AbortSignal.timeout(100));
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const services = [
+      ...document.querySelectorAll('script[type="application/ld+json"]'),
+    ].flatMap(
+      (script) => JSON.parse(script.textContent ?? "{}")["@graph"] ?? []
+    );
+    expect(services.map((service) => service.offers.price)).toEqual([
+      232, 410, 350, 980, 1820, 530,
+    ]);
+    expect(visibleText(html)).toContain(
+      formatMoney(currencyCZK(23_200), "en-US")
+    );
+    expect(loadVisitorPriceList).not.toHaveBeenCalled();
+  });
+
+  test("keeps confirmed Team Table offers when the reservation catalog fails", async () => {
+    sharedComplete = false;
+    teamTablePrices = [{ seats: 4, base: currencyCZK(40_000) }];
+    const document = new DOMParser().parseFromString(
+      await renderPage("en-US"),
+      "text/html"
+    );
+    const records = [
+      ...document.querySelectorAll('script[type="application/ld+json"]'),
+    ].map((script) => JSON.parse(script.textContent ?? "{}"));
+    expect(records.map((record) => record.name)).toEqual(["Team Table"]);
+  });
+
+  test("recovers both the displayed sale and the public offers on the first request after a failed shell", async () => {
+    passesRelease = "on";
+    sharedPriceList = (locale) => getPublicCatalogOfferings({ locale });
+    sharedComplete = false;
+    const recover = mock(saleOnOpenSpace);
+    retryPriceList = recover;
+    const html = await renderPage("en-US");
+    const document = new DOMParser().parseFromString(html, "text/html");
+    expect(document.body.textContent).toContain(
+      formatMoney(currencyCZK(23_200), "en-US")
+    );
+    const services = [
+      ...document.querySelectorAll('script[type="application/ld+json"]'),
+    ].flatMap(
+      (script) => JSON.parse(script.textContent ?? "{}")["@graph"] ?? []
+    );
+    expect(
+      services
+        .filter((service) => service["@type"] === "Service")
+        .map((service) => service.offers?.price)
+    ).toEqual([232, 410, 350, 980, 1820, 530]);
+    expect(passOffers(html)).toHaveLength(9);
+    expect(recover.mock.calls).toEqual([["en-US"]]);
+    expect(loadVisitorPriceList).not.toHaveBeenCalled();
+  });
+
+  test("keeps a visitor-only discount and the gated office out of recovered public offers", async () => {
+    sharedPriceList = (locale) => getPublicCatalogOfferings({ locale });
+    sharedComplete = false;
+    variesByVisitor = true;
+    retryPriceList = sharedPriceList;
+    const html = await renderPage("en-US");
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const prices = [
+      ...document.querySelectorAll('script[type="application/ld+json"]'),
+    ]
+      .flatMap(
+        (script) => JSON.parse(script.textContent ?? "{}")["@graph"] ?? []
+      )
+      .map((service) => service.offers.price);
+    expect(prices).toEqual([290, 410, 350, 980, 1820]);
+    expect(document.body.textContent).toContain(
+      formatMoney(currencyCZK(23_200), "en-US")
+    );
+    expect(document.querySelector("#pricing-office-title")).not.toBeNull();
+    expect(loadVisitorPriceList).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps an unconfirmed Team Table price visible without publishing its offer", async () => {
+    variesByVisitor = true;
+    visitorTablesComplete = false;
+    visitorTeamTablePrices = [{ seats: 4, base: currencyCZK(40_000) }];
+    const document = new DOMParser().parseFromString(
+      await renderPage("en-US"),
+      "text/html"
+    );
+    expect(document.querySelector("#pricing-team-table-title")).not.toBeNull();
+    const offers = [
+      ...document.querySelectorAll('script[type="application/ld+json"]'),
+    ].map((script) => JSON.parse(script.textContent ?? "{}"));
+    expect(offers.some((offer) => offer.name === "Team Table")).toBe(false);
+    expect(offers.some((offer) => offer["@graph"]?.length)).toBe(true);
+  });
+
   test("shows configured Team Table rates and a sale in server HTML and JSON-LD", async () => {
     teamTablePrices = [
       {
