@@ -262,6 +262,18 @@ Use `verifyPreviewMigration` only with synthetic connections and injected reader
 
 The PostgreSQL test uses disposable local databases with incompatible schemas, synthetic provider responses and the actual coordinator query. Prove real integration ownership, connection issuance and isolation with approved concurrent previews before enabling this path.
 
+#### Identify which preview flows have run offline
+
+Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOwner` with synthetic GitHub responses only. The existing E2E workflow does not emit this evidence. Keep scheduling, the pilot, required checks and nightly behavior unchanged.
+
+- Bind evidence to this repository's environment, PR number, full commit, approved deployment and runtime generation. Use the reviewed numeric ID and active file for `workspace-e2e.yml`. Read all main dispatches since this preview's original database version was created, rounded down to a whole second. Require one complete page and stable workflow and run listings. A partial response, a redirect or unclear ordering blocks selection.
+- A reserved title of `Workspace preview E2E <target digest> <canonical selection>` only locates candidate attempts. Read the pinned attempt, its jobs and the current attempt. A matching active attempt makes the planner wait. Only completed attempts at the trusted workflow commit can count. A prior main revision needs fresh evidence.
+- Require distinct successful verification, execution and confirmation jobs in that order. The job names bind the target digest, selected flows, workflow ID and commit, run ID and attempt. A verified execution failure requires an explicit rerun. Supersession requires separate proof and supplies no coverage. Never infer evidence from a commit status, PR comment, dispatch payload, carried result or shared tree.
+- For each requested flow use the most recent verified verdict. Refuse overlapping completed attempts. Adding a flow can require only that flow, while changing the deployment or generation requires fresh coverage. A label with `none` remains preview only.
+- A GitHub status belongs to a commit. Independently confirm the PR is still eligible and the only open PR at that commit, including drafts in the check for other owners. If another PR shares the commit, keep its preview independent and withhold commit-wide status. Do not treat unreadable ownership as absence.
+
+Before rollout, verify GitHub's listing completeness, timestamps, retry and job-name behavior. Keep the jobs issuing evidence on protected main, separate from the checkout that runs PR code. Establish independently that the latter cannot publish its own evidence.
+
 #### Exercise removal of an updated stage offline
 
 Use the updated retirement adapters only with a fully published service change. The ordinary first-deployment adapters still accept only the original service generation and rows. No caller-supplied mode switches those paths.

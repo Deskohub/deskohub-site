@@ -38,7 +38,7 @@ const ownerLogin = "Deskohub";
  * The PR the canonical desired environment names, with its two read paths, or
  * undefined when the inputs cannot be trusted. Runs before any read.
  */
-const previewPrTarget = ({ desired, githubToken, request }) => {
+export const previewPrTarget = ({ desired, githubToken, request }) => {
   if (typeof request !== "function" || typeof githubToken !== "string" || !accessTokenPattern.test(githubToken)) {
     return undefined;
   }
@@ -49,7 +49,7 @@ const previewPrTarget = ({ desired, githubToken, request }) => {
   const headSha = canonical.version.head_sha;
   if (!Number.isSafeInteger(number) || !shaPattern.test(headSha) || !canonicalRef(headRef)) return undefined;
   const openQuery = new URLSearchParams({ state: "open", head: `${ownerLogin}:${headRef}`, per_page: "1" });
-  return { number, headRef, headSha, prUrl: `pulls/${number}`, openUrl: `pulls?${openQuery}` };
+  return { desired: canonical, number, headRef, headSha, prUrl: `pulls/${number}`, openUrl: `pulls?${openQuery}` };
 };
 
 /** Whether the PR is the target's: same number, internal main base, internal head at its ref and SHA. */
@@ -118,28 +118,42 @@ export async function readClosedPreviewPr(input = {}) {
  * @param {{ desired: unknown, githubToken: unknown, request: typeof fetch }} input
  * @returns {Promise<true | undefined>}
  */
-export async function readOpenPreviewPr(input = {}) {
+export const readOpenPreviewPr = (input = {}) => readOpen(input, () => true);
+
+// Status publication requires a ready PR even on the last point read.
+// Closure and inspection may also observe a draft.
+const readyForPreviewStatus = pr =>
+  pr.draft === false && isObject(pr.user) && pr.user.type === "User" &&
+  typeof pr.user.login === "string" && pr.user.login.trim() !== "" &&
+  !pr.user.login.toLowerCase().endsWith("[bot]") && !pr.head.ref.startsWith("dependabot/");
+
+export const isStatusPreviewPr = (pr, target) =>
+  openAt(pr, target, { listed: true }) && readyForPreviewStatus(pr);
+
+export const readStatusPreviewPr = (input = {}) => readOpen(input, readyForPreviewStatus);
+
+async function readOpen(input, eligible) {
   try {
     const target = previewPrTarget(input);
     if (!target) return undefined;
     const { request, githubToken } = input;
 
     const first = await readGitHubEvidence(request, githubToken, target.prUrl);
-    if (!openAt(first.body, target, { listed: false })) return undefined;
+    if (!openAt(first.body, target, { listed: false }) || !eligible(first.body)) return undefined;
 
     const open = await readGitHubEvidence(request, githubToken, target.openUrl);
     if (
       !Array.isArray(open.body) ||
       open.body.length !== 1 ||
       open.paginated ||
-      !openAt(open.body[0], target, { listed: true })
+      !openAt(open.body[0], target, { listed: true }) || !eligible(open.body[0])
     ) {
       return undefined;
     }
 
     // Read after the open list: a close, merge or new push since shows here.
     const again = await readGitHubEvidence(request, githubToken, target.prUrl);
-    if (!openAt(again.body, target, { listed: false })) return undefined;
+    if (!openAt(again.body, target, { listed: false }) || !eligible(again.body)) return undefined;
     return true;
   } catch {
     return undefined;

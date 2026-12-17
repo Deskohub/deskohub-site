@@ -25,24 +25,11 @@
 import { claimKeys } from "./inventory-scope.mjs";
 import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessTokenPattern, isObject } from "./inventory-evidence.mjs";
-import { readGitHubEvidence } from "./github-evidence.mjs";
-import { fromRepository, repositoryId, shaPattern } from "./target.mjs";
+import { protectedDispatchState, readGitHubEvidence } from "./github-evidence.mjs";
+import { repositoryId, shaPattern } from "./target.mjs";
 
 const workflowPath = /^\.github\/workflows\/workspace-preview-request\.yml(?:@(?:refs\/heads\/)?main)?$/;
 const integer = /^[1-9][0-9]{0,14}$/;
-
-const activeStatuses = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
-const conclusions = new Set([
-  "success",
-  "failure",
-  "cancelled",
-  "timed_out",
-  "neutral",
-  "skipped",
-  "stale",
-  "action_required",
-  "startup_failure",
-]);
 
 const validClaim = (claim) =>
   isObject(claim) &&
@@ -56,28 +43,7 @@ const validClaim = (claim) =>
   integer.test(claim.pr_number) &&
   claim.repository_id === String(repositoryId);
 
-/** The run's state when it is the claimed run of the trusted workflow, else undefined. */
-const runState = (run, claim) => {
-  if (
-    !isObject(run) ||
-    !Number.isSafeInteger(run.id) ||
-    String(run.id) !== claim.run_id ||
-    !Number.isSafeInteger(run.run_attempt) ||
-    String(run.run_attempt) !== claim.run_attempt ||
-    !Number.isSafeInteger(run.workflow_id) ||
-    String(run.workflow_id) !== claim.workflow_id ||
-    typeof run.path !== "string" ||
-    !workflowPath.test(run.path) ||
-    run.event !== "workflow_dispatch" ||
-    run.head_branch !== "main" ||
-    run.head_sha !== claim.workflow_sha ||
-    !fromRepository(run.repository) ||
-    !fromRepository(run.head_repository)
-  ) return undefined;
-  if (activeStatuses.has(run.status) && run.conclusion === null) return "active";
-  if (run.status === "completed" && conclusions.has(run.conclusion)) return `completed:${run.conclusion}`;
-  return undefined;
-};
+const runState = (run, claim) => protectedDispatchState(run, claim, workflowPath);
 
 /**
  * @param {{ claim: Record<string, string>, githubToken: string, request?: typeof fetch }} input
