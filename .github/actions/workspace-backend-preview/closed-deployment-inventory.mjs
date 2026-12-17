@@ -4,10 +4,10 @@
 //
 // Every read is bounded metadata on the fixed Workspace project and team:
 // the project before and after, the first `/v7/deployments` page of the exact
-// branch twice, and a `/v13` point read of every listed ID plus the approved
-// ID. Ownership comes only from each deployment's own Git source: this PR's
-// explicit PR ID, or, for the approved ID at the approved head alone, no PR ID.
-// A branch match never proves ownership. Any doubt yields `undefined`.
+// branch twice, and a `/v13` point read of every listed or approved ID.
+// A PR number may be absent only for the exact ID and commit in the current
+// approval or in the verified publication history. A branch match never
+// proves ownership. Any doubt yields `undefined`.
 import { isDeepStrictEqual } from "node:util";
 import { readDeploymentRecord } from "./closed-vercel.mjs";
 import { deploymentStates } from "./deployment-retirement-record.mjs";
@@ -134,13 +134,12 @@ const listedSourceAgrees = (listed, source, pr) =>
  * One owned, terminal, protected GitHub preview of this PR's exact ref, read
  * by ID and cross-checked against its listing entry. Fails on any doubt.
  */
-const ownedDeployment = (id, body, listed, scope) => {
+const ownedDeployment = (id, body, listed, scope, approvedHead) => {
   const source = body.gitSource;
   const explicitPr = isObject(source) && Object.hasOwn(source, "prId") && !isAbsent(source.prId);
   const ownedBySource = explicitPr
     ? Number.isSafeInteger(source.prId) && source.prId === scope.prNumber
-    // Prior authority attested the approved ID at the approved head only.
-    : id === scope.approvedId && source?.sha === scope.approvedSha;
+    : approvedHead !== undefined;
   const gitRepo = body.gitRepo;
   if (
     body.id !== id || !deploymentPattern.test(id) ||
@@ -157,8 +156,8 @@ const ownedDeployment = (id, body, listed, scope) => {
     source.ref !== scope.ref ||
     typeof source.sha !== "string" || !shaPattern.test(source.sha) ||
     !ownedBySource ||
-    // The approved ID was attested at the approved head and nowhere else.
-    (id === scope.approvedId && source.sha !== scope.approvedSha) ||
+    // Even an explicit PR number cannot move an approved ID to another commit.
+    (approvedHead !== undefined && source.sha !== approvedHead) ||
     !optional(body, "meta", (meta) => metaAgrees(meta, source, scope.ref, scope.prNumber)) ||
     !optional(body, "gitRepo", () =>
       isObject(gitRepo) &&
@@ -229,9 +228,10 @@ async function inventory(options, history) {
 
     const prior = history === null ? [] : copyRolloutHistory(history, scope.approvedSha);
     if (!prior || prior.some(head => head.database_branch_id !== row.neon_branch_id)) return;
-    const published = new Map(prior.map(head => [head.deployment_id, head.head_sha]));
-    if (published.has(scope.approvedId)) return;
-    const ids = new Set([scope.approvedId, ...published.keys()]);
+    const approvedHeads = new Map(prior.map(head => [head.deployment_id, head.head_sha]));
+    if (approvedHeads.has(scope.approvedId)) return;
+    approvedHeads.set(scope.approvedId, scope.approvedSha);
+    const ids = new Set(approvedHeads.keys());
     const scoped = scopedRequest(request, ref, accessToken, ids);
     const metadata = boundedMetadata(scoped);
     const projectProtected = async () =>
@@ -251,8 +251,9 @@ async function inventory(options, history) {
       if (record?.state === "absent" && !listed) {
         if (id === scope.approvedId) approved = "absent";
       } else if (record?.state === "present" && listed) {
-        const deployment = ownedDeployment(id, record.body, listed, scope);
-        if (published.has(id) && (deployment.head !== published.get(id) || deployment.state !== "READY")) return;
+        const head = approvedHeads.get(id);
+        const deployment = ownedDeployment(id, record.body, listed, scope, head);
+        if (head !== undefined && id !== scope.approvedId && deployment.state !== "READY") return;
         deployments.push(deployment);
         if (id === scope.approvedId) approved = "present";
       } else {

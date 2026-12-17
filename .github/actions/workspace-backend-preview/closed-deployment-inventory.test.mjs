@@ -487,10 +487,33 @@ test("an expired historical deployment needs its own direct absence under projec
   }
 });
 
+test("a deployment created before the PR keeps its original approval across later pushes", async () => {
+  const prior = priorHead();
+  const older = priorHead("dpl_oldest", "c");
+  const history = [older, prior];
+  const known = history.map(head => deployment(head.deployment_id, { head: head.head_sha, noPr: true }));
+  known[1].gitSource.prId = null;
+  const records = [deployment(approvedId, { noPr: true }), ...known];
+  const result = await updated(world(records), history);
+  assert.deepEqual(result?.deployments.map(({ id, head }) => [id, head]), [
+    [approvedId, approval.head_sha], [prior.deployment_id, prior.head_sha], [older.deployment_id, older.head_sha],
+  ]);
+  for (const other of [
+    deployment("dpl_other", { head: older.head_sha, noPr: true }),
+    deployment("dpl_other", { head: prior.head_sha, noPr: true }),
+  ]) assert.equal(await updated(world([...records, other]), history), undefined);
+  for (const head of [prior.head_sha, approval.head_sha, sha("e")]) {
+    const switched = deployment(older.deployment_id, { head, noPr: true });
+    assert.equal(await updated(world([approvedRecord, switched]), history), undefined);
+  }
+  known[0].meta.githubPrId = "46";
+  assert.equal(await updated(world(records), history), undefined);
+});
+
 test("a previous frontend must still be the same approved ready deployment of this PR", async () => {
   const prior = priorHead();
   for (const override of [
-    { head: sha("e") }, { state: "ERROR" }, { state: "CANCELED" }, { noPr: true }, { prId: 46 },
+    { head: sha("e") }, { state: "ERROR" }, { state: "CANCELED" }, { noPr: true, state: "ERROR" }, { prId: 46 },
   ]) {
     const other = deployment(prior.deployment_id, { head: prior.head_sha, ...override });
     assert.equal(await updated(world([approvedRecord, other]), [prior]), undefined);

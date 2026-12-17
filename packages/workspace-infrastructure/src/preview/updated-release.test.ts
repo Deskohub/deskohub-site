@@ -79,6 +79,16 @@ test.each(["merge", "close"])(
         : undefined;
     await withheld();
     events.read = undefined;
+    // A deployment created before the PR exists can have no PR number
+    // in either its Git source or its listing. Only its approved pair
+    // of deployment ID and commit survives that omission.
+    if (!merged) {
+      Reflect.deleteProperty(historical.deployment.gitSource, "prId");
+      Reflect.deleteProperty(historical.deployment.meta, "githubPrId");
+      Reflect.deleteProperty(historical.listed.meta, "githubPrId");
+      expect(historical.deployment.gitSource.prId).toBeUndefined();
+      expect(historical.listed.meta.githubPrId).toBeUndefined();
+    }
     entries.set(id, historical);
     for (const deployment of [id, earlier, approved]) {
       expect(await retireNextPreviewDeployment(options)).toEqual({
