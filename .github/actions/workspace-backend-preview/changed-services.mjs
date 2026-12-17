@@ -71,7 +71,7 @@ const readerOf = (options) => {
  * deployment; every head shares one branch and writer; `through` is null or
  * a role in `previewRolloutOrder`.
  */
-const planOf = (desired, expected) => {
+const planOf = (desired, expected, admitted = false) => {
   const copy = copyDataFields(expected, expectedKeys);
   if (!copy || !isObject(copy.rollout)) return;
   const { history, through, rollout, writerEndpoint } = copy;
@@ -98,17 +98,18 @@ const planOf = (desired, expected) => {
     database_branch_id: rollout.database_branch_id,
     writer_endpoint: writerEndpoint,
   };
-  return servicePlan(heads, through, desired, incoming);
+  if (admitted && through !== "api") return;
+  return servicePlan(heads, through, desired, incoming, admitted);
 };
 
 // A build has no incoming image yet. Every service still serves the
 // last approved generation and can be verified without inventing a digest.
-const servicePlan = (heads, through, desired, incoming) => {
+const servicePlan = (heads, through, desired, incoming, admitted = false) => {
   const outgoing = heads.at(-1);
   const moved = through === null ? [] : previewRolloutOrder.slice(0, previewRolloutOrder.indexOf(through) + 1);
   const entries = previewServiceRoles.map((role) => {
     const isMoved = moved.includes(role);
-    const bindings = role === "api"
+    const bindings = role === "api" && !admitted
       ? []
       : [{ role: invoker, members: [previewServiceGrantProps(desired.resources, role).member] }];
     return {
@@ -203,7 +204,7 @@ const once = (run) => {
 const readItem = async (reader, plan, accounts, revisions, { kind, entry, key }) => {
   const { desired, accessToken, request } = reader;
   if (kind === "grant") {
-    if (entry.role === "api") {
+    if (entry.bindings.length === 0) {
       if (await listGeneration(request, accessToken, desired.resources.state.bucket, key) !== undefined) fail(reason);
       return { key, identity: { generation: undefined } };
     }
@@ -266,6 +267,10 @@ const readItem = async (reader, plan, accounts, revisions, { kind, entry, key })
 export const readChangedServices = (options, expected, accounts) =>
   readStage(options, accounts, (desired) => planOf(desired, expected));
 
+// An API invoker can be present again only after all services moved.
+export const readReopenedServices = (options, expected, accounts) =>
+  readStage(options, accounts, (desired) => planOf(desired, expected, true));
+
 export const readOutgoingServices = (options, history, accounts) =>
   readStage(options, accounts, (desired) => {
     const heads = copyRolloutHistory(history, desired.version.head_sha);
@@ -283,7 +288,7 @@ const readStage = async (options, accounts, planFor) => {
       { kind: "grant", entry, key: previewStateKey(environmentId, entry.invokerId) },
     ]);
     const revisions = once(() => revisionsHold(reader, plan));
-    const present = (item) => item.kind === "service" || item.entry.role !== "api";
+    const present = (item) => item.kind === "service" || item.entry.bindings.length > 0;
     const identities = await readStableRows(
       reader, items,
       (item) => readItem(reader, plan, accounts, revisions, item),
@@ -345,10 +350,16 @@ const receiptOf = (receipt, plan) => {
  * @param {NonNullable<Awaited<ReturnType<typeof readChangedServices>>>} receipt
  * @returns {Promise<boolean>}
  */
-export const verifyLiveChangedServices = async (options, expected, receipt) => {
+export const verifyLiveChangedServices = (options, expected, receipt) =>
+  verifyLive(options, expected, receipt, false);
+
+export const verifyLiveReopenedServices = (options, expected, receipt) =>
+  verifyLive(options, expected, receipt, true);
+
+const verifyLive = async (options, expected, receipt, admitted) => {
   try {
     const reader = readerOf(options);
-    const plan = reader && planOf(reader.desired, expected);
+    const plan = reader && planOf(reader.desired, expected, admitted);
     const pinned = plan && receiptOf(receipt, plan);
     if (!pinned) return false;
     const checks = plan.entries.map(async (entry) => {

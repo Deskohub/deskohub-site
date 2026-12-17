@@ -181,16 +181,26 @@ export const livePostDrainStage = (reader, target, stage) =>
   verifyWorkers(reader, target, stage, verifyPostDrainQueues);
 
 async function verifyWorkers(reader, { expected, created }, stage, verifyQueues) {
-  const { admission, foundation, services, progress } = stage;
+  const { admission, services } = stage;
   const verifyInvokers = admission === "api-closed" ? verifyLiveClosedApiGrants : verifyLiveServiceGrants;
+  return await liveDependencies(reader, expected, created, stage, verifyQueues) &&
+    !!await readyServices(reader, expected, services, admission === "api-closed") && await verifyInvokers(reader, services.grants);
+}
+
+// A service that has been updated has a different generation check and
+// retains its prior revisions. Share all foundation and queue checks.
+export const verifyUpdatedDependencies = (reader, { expected, created }, stage) =>
+  liveDependencies(reader, expected, created, stage, stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues);
+
+function liveDependencies(reader, expected, created, stage, verifyQueues) {
+  const { admission, foundation, services, progress } = stage;
   const deploymentId = admission === "open" ? expected.rollout.deployment_id : undefined;
   const options = {
     ...accountCheck(foundation, deploymentId, services.grants[previewFrontendGrantLogicalId]),
     progress,
     verifyQueues,
   };
-  return await verifyLiveFoundation(reader, foundation, created, options) &&
-    !!await readyServices(reader, expected, services, admission === "api-closed") && await verifyInvokers(reader, services.grants);
+  return verifyLiveFoundation(reader, foundation, created, options);
 }
 
 const publishedRows = Object.freeze([...allRows, ...previewPublishingLogicalIds]);

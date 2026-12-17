@@ -232,6 +232,17 @@ Use `applyPreviewReopening` only with synthetic requests from the protected cont
 3. At each step, plan the full stack against its pinned stage. Require updated service rows, created survivors and only fresh member creations. Every policy write needs a fresh decision under the live Alchemy lease with the member marked as creating. Recheck all policies, identities, frozen evidence and the publisher stop during the operation. Only the exact dependency edges and grant rows may be added.
 4. A stale plan cannot hold a lease after refusal when its own lease can be identified and released. Never release another writer's lease. Never replay a grant after an unclear result. Confirm the whole stage independently after the lease ends before recording progress.
 
+#### Check access through the new deployment offline
+
+Exercise `reopenUpdatedPreview` with synthetic transports after all services are confirmed. The protected caller supplies no role, principal, policy, probe result or stage selector. The next step is derived from the exact rollout records. Repeat the checks at the current PR head through both live deployments, every retained revision, the approval ledger, the idle build generation, the branch lease and the current protected review.
+
+- Before restoring API access, independently prove that the outgoing deployment cannot still use a cached identity. Require `verifyPreviousAccessExpired` and `authorizeReopening` to return literal true for the bound step and for each policy change. Keep the external publisher stop in force. Recheck tasks after the authority lookup and recheck the Alchemy lease before each grant.
+- Verify API access before granting the incoming frontend principal. Require its immutable deployment to reach the new API and prove the matching generation before recording frontend access. The frontend receives only the ordinary protected probe request.
+- Probe again before restoring publishers. Recheck the exact set of already confirmed enqueuers and all policy revisions for each member. Confirm every new dependency edge and the same frontend generation afterwards. An unknown write, stale proof or partial policy cannot be replayed as a new grant.
+- Each step appends its own single-generation progress object. `verifyUpdatedPreview` is read-only. It requires the complete chain, an unchanged settled stage, unchanged grants and a new probe, including the final checks under the branch lease. An `updated` result is evidence for this simulation only. It never authorizes an E2E run or changes a PR status.
+
+No workflow or operator command calls these operations. Confirm live token expiry, propagation, callback isolation and the timing of the final decision before activation. Keep write-once storage and its retained generation history protected throughout the preview lifetime. Once provider history is permanently purged, a reader cannot distinguish an identical replacement from an original final record by content alone.
+
 #### Check pending work before closure
 
 Before merging, closing or deleting a preview branch, stop new publishers and run `inspectPreviewDrain` from the protected controller with the same dispatch and read credentials described below. Keep the Git branch and database available while tasks finish. Close API admission before withdrawing queue permissions. This diagnostic applies even when the preview label or E2E selection has been removed. No workflow invokes it yet.

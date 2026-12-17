@@ -16,8 +16,10 @@ const advanced = (previous, next, topic) =>
   hasStringFields(next, previewQueueTopics) &&
   previewQueueTopics.every((key) => (previous[key] !== next[key]) === (key === topic));
 
-export function publishingCheckpoint(context, services, original, stillCurrent) {
-  const { queuePolicies } = context.foundation;
+// Both the first install and a reviewed update use the same member
+// sequence. Neither can skip a policy or accept a stale write receipt.
+export function publishingSequence(queuePolicies, verify) {
+
   let previous = queuePolicies;
   const issued = new Set();
   let last;
@@ -39,8 +41,7 @@ export function publishingCheckpoint(context, services, original, stillCurrent) 
       policies[topic] = saved[topic].etag;
     }
     if (!advanced(previous, policies, last) ||
-        !await verifyPublishingPrerequisites(context, services, saved) ||
-        !await stillCurrent() || !isDeepStrictEqual(saved, progress)) return false;
+        !await verify(saved) || !isDeepStrictEqual(saved, progress)) return false;
     previous = policies;
     issued.add(id);
     last = target.topic;
@@ -48,8 +49,6 @@ export function publishingCheckpoint(context, services, original, stillCurrent) 
   };
 
   return Object.freeze({
-    generations: Object.freeze({ ...services.generations }),
-    queuePolicies: Object.freeze({ ...queuePolicies }),
     async beforeWrite(id, progress) {
       if (closed || pending) {
         closed = true;
@@ -65,13 +64,30 @@ export function publishingCheckpoint(context, services, original, stillCurrent) 
       }
       return !closed;
     },
-    async prepareProbe(result) {
-      if (closed) return;
+
+    complete(receipt) {
+      if (closed) return false;
       closed = true;
-      if (pending || issued.size !== grants.size) return;
+      return !pending && issued.size === grants.size && advanced(previous, receipt.queuePolicies, last);
+    },
+  });
+}
+
+export function publishingCheckpoint(context, services, original, stillCurrent) {
+  const { queuePolicies } = context.foundation;
+  const sequence = publishingSequence(queuePolicies, async (saved) =>
+    await verifyPublishingPrerequisites(context, services, saved) && await stillCurrent());
+  let consumed=false;
+  return Object.freeze({
+    generations: Object.freeze({ ...services.generations }),
+    queuePolicies: Object.freeze({ ...queuePolicies }),
+    beforeWrite: async (id, progress) => !consumed && await sequence.beforeWrite(id, progress),
+    async prepareProbe(result) {
+      if (consumed) return;
+      consumed=true;
       try {
         const receipt = structuredClone(result);
-        if (!advanced(previous, receipt.queuePolicies, last)) return;
+        if (!sequence.complete(receipt)) return;
         const verified = async () =>
           isDeepStrictEqual(original, await readPublishingServices(context, services, receipt)) &&
           await stillCurrent() && isDeepStrictEqual(receipt, result);
