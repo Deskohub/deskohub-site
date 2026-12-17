@@ -6,7 +6,10 @@ import {
   getWorkspaceDate,
 } from "@deskohub/workspace-domain/features/reservation/reservation-date";
 import type { ReservationInterval } from "@deskohub/workspace-domain/features/reservation/reservation-interval";
-import { tableReservationSlotMinutes } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
+import {
+  tableDurationMinutesSchema,
+  tableReservationSlotMinutes,
+} from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { isTableReservationBookable } from "@deskohub/workspace-domain/features/reservation/table-reservation-time";
 import type { TableSlotsAvailability } from "@deskohub/workspace-domain/features/reservation/workspace-availability";
 import { workspaceSiteConstants } from "@deskohub/workspace-domain/shared/utils/site-constants";
@@ -15,7 +18,7 @@ import {
   localTimeSchema,
   plainDateSpanToInstants,
 } from "@deskohub/workspace-domain/shared/utils/temporal";
-import { Option, Result } from "effect";
+import { Option, Result, Schema } from "effect";
 import {
   createTeamTableAvailabilityChecker,
   planTeamTable,
@@ -59,17 +62,47 @@ const getDaySlotTimes = (): readonly LocalTime[] => {
   return cachedDaySlotTimes;
 };
 
-const resolveDaySlots = (date: Temporal.PlainDate) =>
-  Array.from({ length: slotsPerDay }, (_, index) => {
-    const minutes = index * tableReservationSlotMinutes;
-    const local = date.toPlainDateTime(
-      new Temporal.PlainTime(Math.floor(minutes / 60), minutes % 60)
-    );
-    return {
-      local,
-      instant: Option.getOrUndefined(resolveLocalInstant(local)),
-    };
-  });
+const resolveSlot = (
+  date: Temporal.PlainDate,
+  index: number,
+  now: Temporal.Instant,
+  cutoff?: Temporal.PlainDateTime
+) => {
+  const minutes = index * tableReservationSlotMinutes;
+  const local = date.toPlainDateTime(
+    new Temporal.PlainTime(Math.floor(minutes / 60), minutes % 60)
+  );
+  const instant = Option.getOrUndefined(resolveLocalInstant(local));
+  // A rejected wall time is cached as null. Only an unvisited index is undefined.
+  if (!instant) return null;
+  return {
+    instant,
+    epochMilliseconds: instant.epochMilliseconds,
+    canEnd:
+      Temporal.Instant.compare(instant, now) > 0 &&
+      (!cutoff || Temporal.PlainDateTime.compare(local, cutoff) <= 0),
+  };
+};
+
+// The calendar usually needs just two boundaries. A full slot list reuses
+// each boundary many times, including missing or ambiguous Prague times.
+const createSlotLookup = (
+  date: Temporal.PlainDate,
+  now: Temporal.Instant,
+  { nextDate, nextCutoff }: ReturnType<typeof getSlotBounds>
+) => {
+  const slots: ReturnType<typeof resolveSlot>[] = [];
+  return (index: number) => {
+    const cached = slots[index];
+    if (cached !== undefined) return cached;
+    const slot =
+      index < slotsPerDay
+        ? resolveSlot(date, index, now)
+        : resolveSlot(nextDate, index - slotsPerDay, now, nextCutoff);
+    slots[index] = slot;
+    return slot;
+  };
+};
 
 export const planAvailableTeamTable = (
   inventory: Inventory,
@@ -91,6 +124,77 @@ export const planAvailableTeamTable = (
   return planTeamTable({ ...inventory, window, seats });
 };
 
+const serviceDayCutoff = (date: Temporal.PlainDate) => {
+  const cutoff = Temporal.PlainDateTime.from(
+    getOpenSpaceServiceDay(date).endsAt
+  );
+  return cutoff.toPlainDate().equals(date) ? cutoff : undefined;
+};
+
+const canBookOnDate = (inventory: Inventory, date: Temporal.PlainDate) => {
+  const today = getWorkspaceDate(inventory.now);
+  return (
+    Temporal.PlainDate.compare(date, today) >= 0 &&
+    Temporal.PlainDate.compare(date, today.add({ months: 6 })) <= 0 &&
+    !inventory.fullyOccupiedDates.has(date.toString())
+  );
+};
+
+const getSlotBounds = (
+  inventory: Inventory,
+  date: Temporal.PlainDate,
+  cutoff: Temporal.PlainDateTime | undefined
+) => {
+  const nextDate = date.add({ days: 1 });
+  const lastMinute = cutoff ? cutoff.hour * 60 + cutoff.minute : dayMinutes;
+  const allowOvernight =
+    !cutoff && !inventory.fullyOccupiedDates.has(nextDate.toString());
+  return {
+    lastSlotIndex: Math.floor(lastMinute / tableReservationSlotMinutes),
+    nextDate,
+    allowOvernight,
+    nextCutoff: allowOvernight ? serviceDayCutoff(nextDate) : undefined,
+    inventoryThrough: cutoff ? date : nextDate,
+  };
+};
+
+const createDayChecker = (
+  inventory: Inventory,
+  seats: number,
+  startsOn: Temporal.PlainDate,
+  endsOn: Temporal.PlainDate
+) => {
+  const { startsAt, endsAt } = plainDateSpanToInstants({
+    startsOn,
+    endsOn,
+    timeZone: workspaceSiteConstants.location.timeZone,
+  });
+  // Keep each overlapping record's full interval for repack destination checks.
+  const bookings = inventory.bookings.filter(
+    ({ interval }) =>
+      !interval ||
+      (Temporal.Instant.compare(interval.startsAt, endsAt) < 0 &&
+        Temporal.Instant.compare(interval.endsAt, startsAt) > 0)
+  );
+  return createTeamTableAvailabilityChecker({
+    tables: inventory.tables,
+    bookings,
+    seats,
+    now: inventory.now,
+  });
+};
+
+const isSlotDuration = Schema.is(tableDurationMinutesSchema);
+
+const bookableEndInstant = (
+  startMilliseconds: number,
+  end: ReturnType<typeof resolveSlot>
+) => {
+  if (!end?.canEnd) return;
+  const minutes = (end.epochMilliseconds - startMilliseconds) / 60_000;
+  return isSlotDuration(minutes) ? end.instant : undefined;
+};
+
 export const evaluateTeamTableDay = (
   inventory: Inventory,
   date: Temporal.PlainDate,
@@ -103,119 +207,57 @@ export const evaluateTeamTableDay = (
   >,
   InvalidDotyposTableSeats
 > => {
-  const serviceDay = getOpenSpaceServiceDay(date);
-  const cutoff = Temporal.PlainDateTime.from(serviceDay.endsAt);
-  const usableUntil = cutoff.toPlainDate().equals(date)
-    ? localTimeSchema.make(
-        cutoff.toPlainTime().toString({ smallestUnit: "minute" })
-      )
-    : null;
-  const response: {
-    usableFrom: LocalTime;
-    usableUntil: LocalTime | null;
-    availableStarts: LocalTime[];
-    availableEndsByStart: { startTime: LocalTime; endTimes: LocalTime[] }[];
-  } = {
+  const cutoff = serviceDayCutoff(date);
+  const availableStarts: LocalTime[] = [];
+  const availableEndsByStart: {
+    startTime: LocalTime;
+    endTimes: LocalTime[];
+  }[] = [];
+  const response = {
     usableFrom: localTimeSchema.make("00:00"),
-    usableUntil,
-    availableStarts: [],
-    availableEndsByStart: [],
+    usableUntil: cutoff
+      ? localTimeSchema.make(
+          cutoff.toPlainTime().toString({ smallestUnit: "minute" })
+        )
+      : null,
+    availableStarts,
+    availableEndsByStart,
   };
-  const today = getWorkspaceDate(inventory.now);
-  if (
-    Temporal.PlainDate.compare(date, today) < 0 ||
-    Temporal.PlainDate.compare(date, today.add({ months: 6 })) > 0 ||
-    inventory.fullyOccupiedDates.has(date.toString())
-  )
-    return Result.succeed(response);
+  if (!canBookOnDate(inventory, date)) return Result.succeed(response);
 
-  const nextDate = date.add({ days: 1 });
-  const { startsAt, endsAt } = plainDateSpanToInstants({
-    startsOn: date,
-    endsOn: usableUntil ? date : nextDate,
-    timeZone: workspaceSiteConstants.location.timeZone,
-  });
-  // Keep each overlapping record's full interval for repack destination checks.
-  const bookings = inventory.bookings.filter(
-    ({ interval }) =>
-      !interval ||
-      (Temporal.Instant.compare(interval.startsAt, endsAt) < 0 &&
-        Temporal.Instant.compare(interval.endsAt, startsAt) > 0)
-  );
-  const checker = createTeamTableAvailabilityChecker({
-    tables: inventory.tables,
-    bookings,
+  const bounds = getSlotBounds(inventory, date, cutoff);
+  const checker = createDayChecker(
+    inventory,
     seats,
-    now: inventory.now,
-  });
-  if (Result.isFailure(checker)) return Result.fail(checker.failure);
-  const canPlan = checker.success;
-
-  const lastMinute = usableUntil
-    ? cutoff.hour * 60 + cutoff.minute
-    : dayMinutes;
-  const lastSlotIndex = Math.floor(lastMinute / tableReservationSlotMinutes);
-  const daySlotTimes = getDaySlotTimes();
-  const dateSlots = resolveDaySlots(date);
-  const nextDateSlots = usableUntil ? undefined : resolveDaySlots(nextDate);
-  const nextDateOccupied = inventory.fullyOccupiedDates.has(
-    nextDate.toString()
+    date,
+    bounds.inventoryThrough
   );
-  const nextCutoff = usableUntil
-    ? undefined
-    : Temporal.PlainDateTime.from(getOpenSpaceServiceDay(nextDate).endsAt);
-  const nextCutoffApplies = nextCutoff?.toPlainDate().equals(nextDate) ?? false;
+  if (Result.isFailure(checker)) return Result.fail(checker.failure);
 
-  for (let startIndex = 0; startIndex < lastSlotIndex; startIndex += 1) {
-    const startBoundary = dateSlots[startIndex];
-    if (!startBoundary?.instant) continue;
-
-    const startTime = daySlotTimes[startIndex];
-    if (!startTime) continue;
-
+  const canPlan = checker.success;
+  const { lastSlotIndex, allowOvernight } = bounds;
+  const slotAt = createSlotLookup(date, inventory.now, bounds);
+  const daySlotTimes = getDaySlotTimes();
+  const endTimesFor = (startIndex: number) => {
     const endTimes: LocalTime[] = [];
-    const maxEndIndex = usableUntil ? lastSlotIndex : startIndex + slotsPerDay;
+    const start = slotAt(startIndex);
+    if (!start) return Result.succeed(endTimes);
+    // An exclusive end at midnight does not occupy the following date.
+    const maxEndIndex = allowOvernight
+      ? startIndex + slotsPerDay
+      : lastSlotIndex;
     for (
       let endIndex = startIndex + 1;
       endIndex <= maxEndIndex;
       endIndex += 1
     ) {
-      const endBoundary =
-        endIndex < slotsPerDay
-          ? dateSlots[endIndex]
-          : nextDateSlots?.[endIndex - slotsPerDay];
-      if (!endBoundary?.instant) continue;
+      const endsAt = bookableEndInstant(
+        start.epochMilliseconds,
+        slotAt(endIndex)
+      );
+      if (!endsAt) continue;
 
-      const durationMinutes =
-        (endBoundary.instant.epochMilliseconds -
-          startBoundary.instant.epochMilliseconds) /
-        60_000;
-      if (
-        !Number.isInteger(durationMinutes) ||
-        durationMinutes < tableReservationSlotMinutes ||
-        durationMinutes > dayMinutes ||
-        durationMinutes % tableReservationSlotMinutes !== 0
-      )
-        continue;
-
-      const touchesNextDate = endIndex > slotsPerDay;
-      if (
-        touchesNextDate &&
-        nextCutoffApplies &&
-        nextCutoff &&
-        Temporal.PlainDateTime.compare(endBoundary.local, nextCutoff) > 0
-      )
-        continue;
-
-      if (Temporal.Instant.compare(endBoundary.instant, inventory.now) <= 0)
-        continue;
-
-      if (touchesNextDate && nextDateOccupied) break;
-
-      const available = canPlan({
-        startsAt: startBoundary.instant,
-        endsAt: endBoundary.instant,
-      });
+      const available = canPlan({ startsAt: start.instant, endsAt });
       if (Result.isFailure(available)) return Result.fail(available.failure);
       // Extending the same start only adds occupancy and move constraints.
       if (!available.success) break;
@@ -224,9 +266,18 @@ export const evaluateTeamTableDay = (
       if (endTime) endTimes.push(endTime);
       if (firstAvailableSlotOnly) break;
     }
-    if (endTimes.length === 0) continue;
-    response.availableStarts.push(startTime);
-    response.availableEndsByStart.push({ startTime, endTimes });
+    return Result.succeed(endTimes);
+  };
+
+  for (let startIndex = 0; startIndex < lastSlotIndex; startIndex += 1) {
+    const startTime = daySlotTimes[startIndex];
+    if (!startTime) continue;
+    const ends = endTimesFor(startIndex);
+    if (Result.isFailure(ends)) return Result.fail(ends.failure);
+    if (ends.success.length === 0) continue;
+
+    availableStarts.push(startTime);
+    availableEndsByStart.push({ startTime, endTimes: ends.success });
     if (firstAvailableSlotOnly) break;
   }
   return Result.succeed(response);

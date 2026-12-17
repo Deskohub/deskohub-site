@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import "@/shared/testing/workspace-test-env";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import {
   DotyposReservationIdSchema,
   type DotyposReservationInterval,
@@ -39,6 +39,7 @@ import {
 } from "@/shared/utils/temporal";
 import {
   getMeetingRoomSelectionAvailabilityQuery,
+  getTableAvailabilityQuery,
   parseWorkspaceAvailabilityQuery,
 } from "../workspace-availability";
 import {
@@ -239,6 +240,53 @@ const runWithInventory = async <A>(
     Effect.runPromise
   );
 };
+
+test("the six-month Team Table calendar stops resolving times once a date has an opening", async () => {
+  const { WorkspaceAvailabilityService } = await import(
+    "./workspace-availability.service"
+  );
+  const query = getTableAvailabilityQuery({ today: "2027-01-11", seats: 4 });
+  const calendar = Effect.gen(function* () {
+    yield* TestClock.setTime(
+      Temporal.Instant.from("2027-01-10T23:00:00Z").epochMilliseconds
+    );
+    const service = yield* WorkspaceAvailabilityService;
+    return yield* service.getAvailability({ query });
+  }).pipe(Effect.provide(TestClock.layer()));
+
+  // Count conversions because production Node uses a slower Temporal polyfill.
+  using conversions = spyOn(
+    Temporal.PlainDateTime.prototype,
+    "toZonedDateTime"
+  );
+  const result = await runWithInventory(calendar, {
+    teamTableOpen: true,
+    tables: [
+      makeTable({
+        id: "table-4",
+        seats: "4",
+        tags: ["cowork:open-space", "reservation:table"],
+      }),
+    ],
+    reservations: [
+      makeReservation({
+        id: "spring-forward",
+        tableId: "table-4",
+        status: "CONFIRMED",
+        // The entire 23-hour Prague day.
+        startDate: "2027-03-27T23:00:00Z",
+        endDate: "2027-03-28T22:00:00Z",
+      }),
+    ],
+  });
+  expect(result.unavailableDates).toEqual(["2027-03-28"]);
+  const days = getPlainDatesBetween(
+    Temporal.PlainDate.from(query.from),
+    Temporal.PlainDate.from(query.to)
+  );
+  // Two boundaries per open day, with room to search the occupied day.
+  expect(conversions.mock.calls.length).toBeLessThan(days.length * 4);
+});
 
 test("Team Table slots require an exact empty table through the 24/7 day", async () => {
   const { WorkspaceAvailabilityService } = await import(
