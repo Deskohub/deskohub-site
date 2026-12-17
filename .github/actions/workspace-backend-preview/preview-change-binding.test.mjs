@@ -116,6 +116,18 @@ describe("readPreviewChangeBinding", () => {
     const hostile = { approval, credentials, neonProjectId, request: transport(state).request };
     Object.defineProperty(hostile, "desired", { enumerable: true, get() { throw new Error("boom"); } });
     assert.equal(await readPreviewChangeBinding(hostile), undefined);
+    for(const level of ["options", "approval"]){
+      const {request,calls}=transport(state);
+      const input={desired:desiredAt(shaB),approval:{...approval},credentials,neonProjectId,request};
+      const source=level==="options"?input:input.approval;
+      const key=level==="options"?"desired":"head_ref";
+      const field=source[key];
+      let accessed=false;
+      Object.defineProperty(source,key,{enumerable:true,get(){accessed=true;return field;}});
+      assert.equal(await readPreviewChangeBinding(input),undefined);
+      assert.equal(accessed,false);
+      assert.deepEqual(calls,[]);
+    }
   });
 
   test("refuses when the live providers no longer match the approval or the change", async () => {

@@ -10,6 +10,10 @@
 // through the Artifact Registry v1 `packages.tags.list` collection.
 // `observeRepositoryImages` lists every Docker image of the whole repository
 // through `dockerImages.list` and cross-checks it against that tags listing.
+// It accepts exactly one tag per image, as the first rollout publishes.
+// `observeChangedRepositoryImages` reads the same listings for a preview that
+// has moved to newer heads, where reproducible builds may give one image
+// several of this PR's head tags. Each tag still names exactly one image.
 //
 // Both read all pages. Every failure, including a 404, a partial listing, a
 // duplicate or any malformed or foreign name, is `unknown` with a fixed
@@ -88,18 +92,10 @@ const evidenceOf = (tags) => {
 };
 
 /**
- * Observes every image in one PR's repository and never throws:
- * - `present` when the complete `dockerImages` listing holds only `backend`
- *   images, each with exactly one canonical head tag of this PR, and the
- *   complete tags listing holds exactly those tags at those digests;
- * - `absent` when the complete `dockerImages` listing is empty. The backend
- *   package need not exist; the caller checks the repository itself;
- * - `unknown` with a fixed reason otherwise, including untagged images,
- *   other packages, duplicates and any disagreement between the listings.
- * Has no default transport: the caller passes `request`.
- * @param {{ desired: unknown, accessToken: unknown, request: unknown }} input
+ * Lists every image of the repository and cross-checks the tags listing.
+ * `sharedDigests` lets one image carry several canonical head tags.
  */
-export const observeRepositoryImages = async (input) => {
+const observeImages = async (input, { sharedDigests }) => {
   try {
     const scope = readInput(input);
     if (scope.failure) return scope.failure;
@@ -113,12 +109,19 @@ export const observeRepositoryImages = async (input) => {
       const { name, uri, tags } = item;
       const digest = digestAfter(name, namePrefix, "image-malformed");
       if (uri !== `${uriPrefix}${digest}`) fail("image-malformed");
-      if (!Array.isArray(tags) || tags.length !== 1 || !isHeadTag(environmentId, tags[0])) {
+      if (
+        !Array.isArray(tags) ||
+        tags.length === 0 ||
+        (!sharedDigests && tags.length !== 1) ||
+        !tags.every((tag) => isHeadTag(environmentId, tag))
+      ) {
         fail("image-malformed");
       }
-      if (digests.has(digest) || images.has(tags[0])) fail("image-duplicate");
+      if (digests.has(digest) || new Set(tags).size !== tags.length || tags.some((tag) => images.has(tag))) {
+        fail("image-duplicate");
+      }
       digests.add(digest);
-      images.set(tags[0], digest);
+      for (const tag of tags) images.set(tag, digest);
     }
     if (images.size === 0) return absent();
     const tags = await readTags(scope);
@@ -130,3 +133,26 @@ export const observeRepositoryImages = async (input) => {
     return unknown(error instanceof Unknown ? error.reason : "images-unreadable");
   }
 };
+
+/**
+ * Observes every image in one PR's repository and never throws:
+ * - `present` when the complete `dockerImages` listing holds only `backend`
+ *   images, each with exactly one canonical head tag of this PR, and the
+ *   complete tags listing holds exactly those tags at those digests;
+ * - `absent` when the complete `dockerImages` listing is empty. The backend
+ *   package need not exist; the caller checks the repository itself;
+ * - `unknown` with a fixed reason otherwise, including untagged images,
+ *   other packages, duplicates and any disagreement between the listings.
+ * Has no default transport: the caller passes `request`.
+ * @param {{ desired: unknown, accessToken: unknown, request: unknown }} input
+ */
+export const observeRepositoryImages = (input) => observeImages(input, { sharedDigests: false });
+
+/**
+ * As `observeRepositoryImages`, except that one image may carry several
+ * distinct canonical head tags of this PR. Every tag still belongs to exactly
+ * one image, and the tags listing must name each at that image's digest.
+ * The evidence lists every tag, so two tags may share a digest.
+ * @param {{ desired: unknown, accessToken: unknown, request: unknown }} input
+ */
+export const observeChangedRepositoryImages = (input) => observeImages(input, { sharedDigests: true });

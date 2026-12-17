@@ -64,7 +64,13 @@ const observeCollection = async ({ collection, desired, accessToken, request }, 
       const relation = classify(ids, item.labels, desired);
       if (relation === "conflicting") return "unknown";
       if (relation === "owned") {
-        if (expected && !expected.delete(ids.join("/"))) return "unknown";
+        // An expected item may also pin the commit its labels must name.
+        const key = ids.join("/");
+        if (expected && (!expected.has(key) ||
+            (expected.get(key) !== undefined && item.labels[previewEnvironmentLabels.commit] !== expected.get(key)))) {
+          return "unknown";
+        }
+        expected?.delete(key);
         state = "present";
       }
     }
@@ -125,15 +131,31 @@ export const verifyRunResources = async ({ desired, accessToken, request }, role
     const { services } = canonical.resources;
     if (!roles.every((role) => typeof role === "string" && Object.hasOwn(services, role)) ||
         new Set(roles).size !== roles.length) return false;
-    const read = { desired: canonical, request, accessToken };
     const names = roles.map((role) => services[role]);
-    const revisions = names.map((id) => id + "/" + id + "-" + canonical.version.revision_tag);
-    const results = await Promise.all([
-      observeCollection({ ...read, collection: "services" }, new Set(names)),
-      observeCollection({ ...read, collection: "revisions" }, new Set(revisions)),
-    ]);
-    return results.every((value) => value === (roles.length ? "present" : "absent"));
+    return await holdsExactRunResources({ desired: canonical, request, accessToken }, {
+      services: new Map(names.map((id) => [id, undefined])),
+      revisions: new Map(names.map((id) => [`${id}/${id}-${canonical.version.revision_tag}`, undefined])),
+    });
   } catch {
     return false;
   }
+};
+
+/**
+ * Whether both regional lists, over every page, hold exactly the expected
+ * items of the PR and nothing else of it or claiming to be. Keys are
+ * `<service>` and `<service>/<revision>`; a defined value is the commit the
+ * item's labels must name. An empty map expects none. Throws or returns
+ * false on any doubt. The caller passes a canonical `desired` and a
+ * validated token and transport; both maps are consumed.
+ * @param {{ desired: object, accessToken: string, request: typeof fetch }} read
+ * @param {{ services: Map<string, string | undefined>, revisions: Map<string, string | undefined> }} expected
+ */
+export const holdsExactRunResources = async (read, { services, revisions }) => {
+  const wanted = [services, revisions].map((items) => (items.size ? "present" : "absent"));
+  const results = await Promise.all([
+    observeCollection({ ...read, collection: "services" }, services),
+    observeCollection({ ...read, collection: "revisions" }, revisions),
+  ]);
+  return results.every((value, index) => value === wanted[index]);
 };

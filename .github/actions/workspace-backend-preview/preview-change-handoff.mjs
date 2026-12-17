@@ -12,6 +12,11 @@ import {
   previewChangeSchema, readPreviewChange, unusedPreviewChange, writePreviewChange,
 } from "./preview-change-journal.mjs";
 
+import { verifyChangedImages } from "./changed-images.mjs";
+import { previewRolloutOrder, verifyChangedRevisions } from "./changed-revisions.mjs";
+import { copyRolloutHistory } from "./rollout-history.mjs";
+import { outgoingHead, readRolloutHistory } from "./rollout-ledger.mjs";
+
 const unverified = () => unknown("change-handoff-unverified");
 const resultFor = (proof) => proof?.state === "alert" || proof?.state === "wait" ? proof : unverified();
 
@@ -61,13 +66,33 @@ function handoffEntry({ review, target, stage }, stored) {
 const matches = (entry, proof) =>
   proof?.state === "quiet" && isDeepStrictEqual(entry, handoffEntry(proof, entry));
 
+// A push cannot reuse a historical revision tag or implicitly adopt a
+// previously published incoming tag. Both live inventories must describe
+// the same predecessors as the protected records on both sides of the CAS.
+async function previousAssets(journal, proof, entry) {
+  const { scope } = proof;
+  const source = { ...journal, desired: scope.reader.desired };
+  const chain = await readRolloutHistory(source, scope.approval, entry.workflow_id);
+  if (!chain) return false;
+  const history = copyRolloutHistory([...chain.history, outgoingHead(entry)], entry.head_sha);
+  if (!history || history.some(({deployment_id}) => deployment_id === entry.vercel_deployment_id)) return false;
+  const {accessToken, request} = scope.reader;
+  const reader = { desired: journal.desired, accessToken, request, history };
+  const [images, revisions] = await Promise.all([
+    verifyChangedImages({...reader, imageDigest:null}),
+    verifyChangedRevisions({...reader, roles:previewRolloutOrder, through:null}),
+  ]);
+  return images && revisions && isDeepStrictEqual(chain,
+    await readRolloutHistory(source, scope.approval, entry.workflow_id));
+}
+
 async function verify({ context, journal }, expected) {
   const stored = await readPreviewChange(journal);
   if (!stored || Date.parse(stored.createdAt) > Date.now() ||
       (expected && !isDeepStrictEqual(expected, stored))) return unverified();
   const { entry } = stored;
   const proof = await inspectChangeStage(context, entry);
-  if (!matches(entry, proof)) return resultFor(proof);
+  if (!matches(entry, proof) || !await previousAssets(journal,proof,entry)) return resultFor(proof);
   if (!isDeepStrictEqual(stored, await readPreviewChange(journal)) ||
       !await proof.scope.stillCurrent()) return unverified();
   return { state: "change-approved", environment_id: entry.environment_id, head_sha: entry.head_sha };
@@ -92,12 +117,13 @@ export async function handoffPreviewApproval(input) {
     if (before.state !== "quiet") return resultFor(before);
     if (!await unusedPreviewChange(journal)) return unverified();
     const entry = Object.freeze(handoffEntry(before));
+    if (!await previousAssets(journal,before,entry)) return unverified();
     const authorized = async () => await before.scope.stillCurrent() && await authorizeHandoff(entry) === true;
     const recheck = async () => {
       if (await authorizeHandoff(entry) !== true) return false;
       const fresh = await inspectChangeStage(context);
       return matches(entry, fresh) && isDeepStrictEqual(before.review.record, fresh.review.record) &&
-        await authorized();
+        await previousAssets(journal,fresh,entry) && await authorized();
     };
     const result = await writePreviewChange({ ...journal, entry, authorize: recheck });
     if (result.state !== "created") return unverified();

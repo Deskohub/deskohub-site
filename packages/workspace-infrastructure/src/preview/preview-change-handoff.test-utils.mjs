@@ -74,7 +74,7 @@ export function handoffFixture(current) {
   };
   const options={...input,request,approvalWriterToken,changeAccessToken:accessToken,authorizeHandoff};
   const readOnly={...options,authorizeHandoff:undefined,approvalWriterToken:undefined};
-  return {current,options,readOnly,hooks,ledgerHooks,ledger,journal,changes,approvals};
+  return {current,options,readOnly,hooks,ledgerHooks,ledger,journal,journals,changes,approvals};
 }
 
 // A later protected dispatch must use its own approved decision about

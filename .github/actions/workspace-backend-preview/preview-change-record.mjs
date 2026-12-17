@@ -77,7 +77,7 @@ const isExactApproval = (approval) => {
 };
 
 /** The incoming and outgoing approvals a change names, as seven-field rows. */
-const approvalsOf = (copy) => {
+export const approvalsOf = (copy) => {
   const shared = {
     repository_id: copy.repository_id,
     pr_number: copy.pr_number,

@@ -44,6 +44,39 @@ export const immutableRepository = (desired) => ({
   createTime: "2026-12-01T10:00:00Z",
 });
 
+// A Docker image can have several tags. Derive both lists from the
+// manifests the synthetic repository received, including prior heads.
+export function imageCollections(repo, images) {
+  const groups = new Map();
+  const tags = [];
+  for (const { tag, digest } of images) {
+    if (!groups.has(digest)) groups.set(digest, []);
+    groups.get(digest).push(tag);
+    tags.push({ name: repo.packageName + "/tags/" + tag, version: repo.packageName + "/versions/" + digest });
+  }
+  const dockerImages = [...groups].map(([digest, names]) => ({
+    name: repo.name + "/dockerImages/backend@" + digest,
+    uri: repo.image + "@" + digest, tags: names,
+  }));
+  return { dockerImages, tags };
+}
+
+export function publishedCollection(url, repositories, images) {
+  const parts = /^(.*)\/(dockerImages|packages\/backend\/tags)$/.exec(url.pathname);
+  const repository = parts && repositories.get(parts[1]);
+  if (!repository) return;
+  const environment = repository.labels["alchemy-stage"];
+  const repo = {
+    name: repository.name, image: "europe-west1-docker.pkg.dev/deskohub-workspace-sandbox/" + environment + "-images/backend",
+    packageName: repository.name + "/packages/backend",
+  };
+  const entries = Object.entries(images)
+    .filter(([tag]) => environmentIdOfTag(tag) === environment)
+    .map(([tag, artifact]) => ({ tag, digest: digestOf(artifact.manifest) }));
+  const key = parts[2] === "dockerImages" ? "dockerImages" : "tags";
+  return Response.json({ [key]: imageCollections(repo, entries)[key] });
+}
+
 /** An image config and the manifest that names it. */
 const image = ({
   labels,

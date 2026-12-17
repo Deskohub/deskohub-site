@@ -22,7 +22,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { approvalKeys, exactApprovalRow } from "./approval-record.mjs";
-import { hasExactKeys, isObject } from "./inventory-evidence.mjs";
+import { copyDataFields, hasExactKeys, isObject } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
 import { previewDeploymentBindingReader } from "./provider-discovery.mjs";
@@ -64,13 +64,15 @@ const exactBinding = (binding) =>
     : undefined;
 
 /** Snapshots every input before anything awaits; `undefined` on any doubt. */
-const snapshot = (input) => {
-  if (!isObject(input) || !hasExactKeys(input, inputKeys)) return undefined;
+const snapshot = (value) => {
+  const input = copyDataFields(value, inputKeys);
+  if (!input || typeof input.request !== "function") return;
   const { request } = input;
-  if (typeof request !== "function") return undefined;
+  const approval = copyDataFields(input.approval, approvalKeys);
+  if (!approval) return;
   const copy = structuredClone({
     desired: input.desired,
-    approval: input.approval,
+    approval,
     neonProjectId: input.neonProjectId,
     credentials: isObject(input.credentials)
       ? Object.fromEntries(credentialKeys.map((key) => [key, input.credentials[key]]))
