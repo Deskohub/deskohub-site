@@ -142,7 +142,20 @@ export async function prepareGrantRetirement(input, before, observe, action) {
   try {
     if (!["frontend", "api", "queue"].includes(action)) return unverified();
     const scope = retirementScope(input, before, action);
-    if (!scope || !await scope.stillCurrent()) return unverified();
+    if (!scope) return unverified();
+    return await prepareScopedRetirement(scope, before, observe);
+  } catch {
+    return unverified();
+  }
+}
+
+// The caller establishes the two distinct sources of authority. Ordinary
+// shutdown reviews one serving head. A change reviews the incoming head
+// while inventory and all Alchemy operations stay on the original one.
+export async function prepareScopedRetirement(scope, before, observe) {
+  try {
+    const { action } = scope;
+    if (!["frontend", "api", "queue"].includes(action) || !await scope.stillCurrent()) return unverified();
     const target = await retirementTarget(scope, before.build);
     if (!target) return unverified();
     const admission = { frontend: "open", api: "frontend-withdrawn", queue: "api-closed" }[action];

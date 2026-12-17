@@ -705,6 +705,24 @@ describe("per-PR build ownership across sandbox reads", () => {
           assert.doesNotMatch(JSON.stringify(init), /stub-writer/);
           return options.request(input, init);
         }
+        if (init.headers.Authorization === "Bearer " + options.sandboxAccessToken) {
+          assert.equal(init.method, "GET");
+          if (url.pathname === root + "/o") {
+            const prefix = url.searchParams.get("prefix");
+            if (prefix === candidate.entry.name) {
+              if (store.noHistory) return Response.json({});
+              return Response.json({ items: [{ bucket, name: prefix, generation: candidate.entry.generation }] });
+            }
+            const { state } = requested.environment.resources;
+            assert.equal(prefix, state.stack + "/" + state.stage + "/");
+            store.stageReads = (store.stageReads ?? 0) + 1;
+            return store.stage?.(prefix, store.stageReads) ?? Response.json({});
+          }
+          if (store.noHistory && url.pathname === root + "/o/" + encodeURIComponent(candidate.entry.name)) {
+            return new Response(null, { status: 404 });
+          }
+          return options.request(input, init);
+        }
         assert.equal(init.headers.Authorization, "Bearer " + approvalWriterToken);
         if (init.method === "POST") {
           store.writes++;
@@ -724,7 +742,7 @@ describe("per-PR build ownership across sandbox reads", () => {
         return Response.json({ name, bucket, generation: store.generation });
       },
     };
-    return { input, store, decision, lease, run, rows, review, world: suite.world };
+    return { input, store, decision, lease, run, rows, review, world: suite.world, build: candidate.entry };
   };
 
   const prepareFixture = (suite, candidate) => {
@@ -943,6 +961,47 @@ describe("per-PR build ownership across sandbox reads", () => {
     assert.equal((await recordPreviewApproval(input)).reason, "approval-unverified");
     review.comment = previewApprovalProposal(decision).comment;
     assert.deepEqual(await recordPreviewApproval(input), { state: "unchanged", generation: "988" });
+    assert.equal(store.writes, 1);
+  });
+
+  for (const [name, change] of Object.entries({
+    "only a deploy lease": ({ store }) => { store.stage = (prefix) => Response.json({ items: [{ name: prefix + ".lock" }] }); },
+    "a service row on the second read": ({ store }) => {
+      store.stage = (prefix, count) => count === 1 ? Response.json({}) :
+        Response.json({ items: [{ name: prefix + "PreviewEnvironmentApi.json" }] });
+    },
+    "a failed listing": ({ store }) => { store.stage = () => new Response(null, {status: 403}); },
+    "a busy build": ({ build }) => { build.record.owner = {
+      run_id: "501", run_attempt: "1", workflow_sha: sha("f"), head_sha: sha("c"),
+    }; },
+    "an unreadable build with history": ({ build }) => { build.unavailable = true; },
+    "a missing sandbox reader": ({ input }) => { delete input.sandboxAccessToken; },
+    "a shared writer identity": ({ input }) => { input.sandboxAccessToken = input.approvalWriterToken; },
+    "a build generation change": ({ build, store }) => {
+      store.stage = () => { build.generation = String(Number(build.generation) + 1); return Response.json({}); };
+    },
+  })) {
+    test("a reviewed push cannot displace a serving approval with " + name, async () => {
+      const fixture = writerFixture();
+      const { input, store, world } = fixture;
+      const previous = integrationReady(world, 1, sha("c"));
+      store.record.approvals.push({ ...previous, repository_id: String(repositoryId), pr_number: "1" });
+      const original = structuredClone(store.record);
+      change(fixture);
+      assert.equal((await recordPreviewApproval(input)).state, "refused");
+      assert.deepEqual(store.record, original);
+      assert.equal(store.writes, 0);
+    });
+  }
+
+  test("an unused preview may receive a new approval before its first build", async () => {
+    const { input, store, rows, world } = writerFixture();
+    const previous = integrationReady(world, 1, sha("c"));
+    store.record.approvals.push({ ...previous, repository_id: String(repositoryId), pr_number: "1" });
+    store.noHistory = true;
+    assert.deepEqual(await recordPreviewApproval(input), { state: "approved", generation: "988" });
+    assert.deepEqual(store.record.approvals, [rows[1], rows[0]]);
+    assert.equal(store.stageReads, 2);
     assert.equal(store.writes, 1);
   });
 

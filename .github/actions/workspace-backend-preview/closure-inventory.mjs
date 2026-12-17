@@ -111,7 +111,7 @@ const observePreviewImages = async (scope) => {
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
   neonProjectId, workflowId, request, vercelCredentials, expectedRecord, approvalAccessToken = sandboxAccessToken,
-}, phase, marker, released) => {
+}, phase, { marker, released, incoming } = {}) => {
   const desired = canonicalDesired(input);
   if (!desired || !canonicalRef(desired.branch.head_ref) ||
       typeof request !== "function" ||
@@ -122,7 +122,7 @@ const inspect = async ({
       )) return unknown("configuration-invalid");
 
   const { readPr } = phase;
-  const readIdentity = () => readPr({ desired, githubToken, request });
+  const readIdentity = () => readPr({ desired: incoming ?? desired, githubToken, request });
   const initial = await readIdentity();
   if (!initial) return unknown(phase.unverified);
 
@@ -258,7 +258,7 @@ export async function observePreviewClosure(options) {
 // never produce a plan or supply authority to an open or closing preview.
 export async function observeReleasedClosure(options, released) {
   try {
-    if (released) return await inspect(options, closed, undefined, released);
+    if (released) return await inspect(options, closed, { released });
   } catch {
     return unknown("closure-unverified");
   }
@@ -310,9 +310,26 @@ export async function observeInterruptedQueueSnapshot(options, accessToken) {
     const marker = {
       topic, generation: intent.entry.marker_generation, digest: intent.entry.marker_digest,
     };
-    const result = await inspect(options, closedDrain, marker);
+    const result = await inspect(options, closedDrain, { marker });
     return result.state === "planned" ? { ...result, marker } : result;
   }
   const ordinary = await inspect(options, closedDrain);
   return ordinary.state === "alert" ? ordinary : unknown("marker-unverified");
+}
+
+// Only this view checks the open PR at a newer head. All inventory,
+// including the recorded binding and build generation, stays on the
+// serving head. Neither ordinary drain nor closure accepts this shortcut.
+export async function observeSupersededPreview(options, next, action) {
+  try {
+    const incoming = canonicalDesired(next);
+    const previous = canonicalDesired(options.desired);
+    if (!incoming || !previous || !isDeepStrictEqual(previous.resources, incoming.resources) ||
+        !isDeepStrictEqual(previous.branch, incoming.branch) ||
+        previous.version.revision_tag === incoming.version.revision_tag ||
+        !["frontend", "api", "queue"].includes(action)) return unknown("change-unverified");
+    return await inspect(options, action === "queue" ? grantRemoval : admission, { incoming });
+  } catch {
+    return unknown("change-unverified");
+  }
 }

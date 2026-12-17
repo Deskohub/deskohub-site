@@ -5,6 +5,9 @@ import { isDeepStrictEqual } from "node:util";
 import { prepareApprovalHandoff, readApprovalHandoff } from "./approval-handoff.mjs";
 import { exactApprovalRow, proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { writePreviewApproval } from "./approval-record-write.mjs";
+import { buildRecordKey, readBuildRecord } from "./build-record.mjs";
+import { isEmptyPreviewStage } from "./preview-state.mjs";
+import { unusedRecordKey } from "./record-storage-write.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { preparePreviewBuild, prepareReviewRequest } from "./build-controller.mjs";
 import { previewApprovalProposal } from "./approval-proposal.mjs";
@@ -12,17 +15,7 @@ import { accessTokenPattern, hasStringFields, refuse } from "./inventory-evidenc
 import { boundedMetadata, previewBindingReader } from "./provider-discovery.mjs";
 import { previewProviderInventory } from "./provider-inventory.mjs";
 
-async function record({
-  env, requested, credentials, workflowId, request, connectCoordinator, readPr, readDecision, approvalWriterToken, neonProjectId,
-}) {
-  const discover = previewBindingReader({ credentials, neonProjectId, request });
-  if (!discover) return refuse("discovery-unconfigured");
-  const readLease = createLeaseReader(connectCoordinator);
-  if (!readLease || typeof readDecision !== "function" ||
-      typeof approvalWriterToken !== "string" || !accessTokenPattern.test(approvalWriterToken)) {
-    return refuse("writer-unconfigured");
-  }
-
+async function reviewedDecision({env, requested, credentials, workflowId, request, readPr, readDecision, readLease}) {
   // Read only after protected-context, named reviewer, lease and live PR
   // checks. Pin the entire decision, including the reviewed generation,
   // across both reads. No stored approval can substitute for a decision.
@@ -45,16 +38,75 @@ async function record({
     env, requested, credentials, workflowId, request, readPr, readApprovals, checkReview,
     readLease,
   });
-  if (context.refusal) return context.refusal;
+  if (context.refusal) return context;
   if (!isDeepStrictEqual(decision.claim, context.claim) ||
-      !isDeepStrictEqual(decision.approval, context.approval)) return refuse("decision-mismatch");
+      !isDeepStrictEqual(decision.approval, context.approval)) return { refusal: refuse("decision-mismatch") };
 
+  return { context, decision };
+}
+
+// A change of head needs the exact same independent review as recording
+// the incoming approval. The previous row must remain intact while it
+// shuts down, so this check has no writer identity.
+export async function reviewedPreviewRequest({
+  env, requested, credentials, workflowId, request, connectCoordinator, readPr, output,
+}) {
+  const readLease = createLeaseReader(connectCoordinator);
+  if (!readLease) return;
+  const readDecision = (runId) => readApprovalHandoff(output, runId);
+  const review = await reviewedDecision({
+    env, requested, credentials, workflowId, request, readPr, readDecision, readLease,
+  });
+  if (!review.refusal) return review;
+}
+
+// Before the first service stack exists a push may supersede an unused
+// approval. A live or interrupted stack needs the outgoing approval to
+// identify its workers and drain their tasks. Never erase it here.
+async function replaceable(context, writer, sandboxAccessToken, generation, workflowId) {
+  const { desired, approval } = context;
+  const record = await readPreviewApprovalRecord(writer);
+  if (!record || record.generation !== generation) return false;
+  const old = record.approvals.find((row) => row.pr_number === approval.pr_number);
+  if (!old || isDeepStrictEqual(approval, old)) return true;
+  if (typeof sandboxAccessToken !== "string" || !accessTokenPattern.test(sandboxAccessToken) ||
+      sandboxAccessToken === writer.accessToken) return false;
+  const source = { request: writer.request, accessToken: sandboxAccessToken };
+  const sandbox = { ...source, desired };
+  const build = async () => {
+    const record = await readBuildRecord({ ...sandbox, workflowId });
+    if (record) return record.claim === null ? record.generation : undefined;
+    const unused = await unusedRecordKey({ ...source, key: buildRecordKey(desired.environment_id) });
+    return unused ? "unused" : undefined;
+  };
+  const before = await build();
+  return !!before && await isEmptyPreviewStage(sandbox) && await context.stillCurrent() &&
+    await isEmptyPreviewStage(sandbox) && before === await build();
+}
+
+async function record({
+  env, requested, credentials, workflowId, request, connectCoordinator, readPr, readDecision, approvalWriterToken, sandboxAccessToken, neonProjectId,
+}) {
+  const discover = previewBindingReader({ credentials, neonProjectId, request });
+  if (!discover) return refuse("discovery-unconfigured");
+  const readLease = createLeaseReader(connectCoordinator);
+  if (!readLease || typeof readDecision !== "function" ||
+      typeof approvalWriterToken !== "string" || !accessTokenPattern.test(approvalWriterToken)) {
+    return refuse("writer-unconfigured");
+  }
+
+  const review = await reviewedDecision({
+    env, requested, credentials, workflowId, request, readPr, readDecision, readLease,
+  });
+  if (review.refusal) return review.refusal;
+  const { context, decision } = review;
   return writePreviewApproval({
     approval: context.approval, generation: decision.generation, accessToken: approvalWriterToken, request,
     authorize: async () => {
       const current = await discover(context.desired);
       return !!current && bindingKeys.every((key) => current[key] === context.approval[key]) &&
-        await context.stillCurrent();
+        await replaceable(context, { accessToken: approvalWriterToken, request },
+          sandboxAccessToken, decision.generation, workflowId) && await context.stillCurrent();
     },
   });
 }
