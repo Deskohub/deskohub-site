@@ -1442,19 +1442,19 @@ describe("Alchemy access token", () => {
     expect(output).not.toContain("fake-access-token");
   });
 
-  test("takes the inventories even when no token can be verified", () => {
-    for (const phase of ["baseline-inventory", "post-destroy-inventory"]) {
+  test.each(["baseline-inventory", "post-destroy-inventory"])(
+    "takes the %s even when no token can be verified",
+    (phase) => {
       const { exitCode, mints, calls } = run(phase, 0, [...readableLogging]);
       expect({
-        phase,
         exitCode,
         mints,
         listed: calls.includes(
           "gcloud run services list --project=deskohub-workspace-sandbox --region=europe-west1 --format=value(metadata.name)"
         ),
-      }).toEqual({ phase, exitCode: 0, mints: 0, listed: true });
+      }).toEqual({ exitCode: 0, mints: 0, listed: true });
     }
-  });
+  );
 });
 
 // ------------------------------------------- the IAM-private service phases
