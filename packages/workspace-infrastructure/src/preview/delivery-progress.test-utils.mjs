@@ -39,7 +39,7 @@ export const deliveryFixture = async (...args) => {
   for (const [name, live] of mock.running) {
     if (!name.includes("/services/" + environment + "-")) continue;
     const suffix=String(owned.size + 1);
-    live.service.etag='"service-' + suffix + '"';
+    if(!scope.publication)live.service.etag='"service-' + suffix + '"';
     live.revision.etag='"revision-' + suffix + '"';
     live.revision.uid='00000000-aaaa-4eee-bf00-00000000000' + suffix;
     owned.set(name,live);
@@ -56,6 +56,9 @@ export const deliveryFixture = async (...args) => {
       assert.deepEqual(live.policy.bindings, []);
       const service={"@type":"type.googleapis.com/google.cloud.run.v2.Service",name,uid:live.service.uid};
       mock.running.delete(name);
+      for(const revision of current.old?.keys()??[]){
+        if(revision.startsWith(name+"/revisions/"))current.old.delete(revision);
+      }
       gone.add(name);
       return Response.json({name:name.split("/services/")[0]+"/operations/retire-service",done:true,metadata:service,response:service});
     }

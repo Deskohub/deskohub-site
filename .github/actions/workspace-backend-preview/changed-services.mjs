@@ -28,7 +28,6 @@
 // grant, state listings, the foundation, builds and images are the
 // caller's concern. No provider message, name or payload leaves this
 // module.
-import { resourceEtagPattern, uidPattern } from "./cloud-run-resources.mjs";
 import {
   previewRevisionTag,
   previewServiceAccounts,
@@ -42,14 +41,14 @@ import { deliveryStage } from "./delivery-stage.mjs";
 import { readMemberRow } from "./iam-member-state.mjs";
 import {
   copyDataFields, fail, hasExactKeys, isObject, once,
-  isString, isUtcTimestamp,
+  isString,
 } from "./inventory-evidence.mjs";
 import { listGeneration, previewStateKey, readStableRows } from "./preview-state.mjs";
 import { copyRolloutHistory } from "./rollout-history.mjs";
 import { exactPolicyEtag } from "./service-grants.mjs";
 import { readServiceRow } from "./service-state.mjs";
 import {
-  bindingOf, historyOf, serviceReader, routesOnly, validAccounts,
+  bindingOf, historyOf, servicePin, serviceReader, routesOnly, validAccounts,
 } from "./service-rollout-evidence.mjs";
 
 const reason = "changed-services-unverified";
@@ -113,6 +112,7 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
   const observed = await observeDrainedService({ desired, role: entry.role, accessToken, request });
   if (!observed) return fail(reason);
   const { value, healthy, service, policy } = observed;
+  const pin = servicePin(value, service);
   const { head } = entry;
   const serviceName = desired.resources.services[entry.role];
   const tag = previewRevisionTag(head.head_sha);
@@ -121,9 +121,7 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
     value.name !== serviceName ||
     value.service_generation !== entry.generation ||
     value.database_version !== "1" ||
-    !isString(value.service_uid) || !uidPattern.test(value.service_uid) ||
-    !isUtcTimestamp(value.service_create_time, { fractionalSeconds: true }) ||
-    !isString(service.etag) || !resourceEtagPattern.test(service.etag) ||
+    !pin ||
     value.commit_sha !== head.head_sha ||
     value.image_digest !== head.image_digest ||
     value.deployment_id !== head.deployment_id ||
@@ -136,12 +134,7 @@ const observeRole = async ({ desired, accessToken, request }, entry) => {
   return {
     value,
     tag,
-    pin: {
-      uid: value.service_uid,
-      createTime: value.service_create_time,
-      generation: value.service_generation,
-      etag: service.etag,
-    },
+    pin,
     etag: exactPolicyEtag(policy, entry.bindings),
   };
 };

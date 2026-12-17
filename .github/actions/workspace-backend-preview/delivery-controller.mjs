@@ -3,6 +3,7 @@
 // progress blocks a new dispatch, even if a resource is now missing.
 import { isDeepStrictEqual } from "node:util";
 import { previewDeliveryStep, previewServiceLogicalIds } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { publishedScope } from "./completed-rollout.mjs";
 import { sampleClosedDrain } from "./closure-controller.mjs";
 import {
   deliveryPolicy, deliveryTarget, expectedDelivery, liveDeliveryStage, readDeliveryStage,
@@ -14,7 +15,7 @@ import { closedDrainScope, sameClosedBranch } from "./queue-retirement-controlle
 import { retirementCompletion, retirementIntent, retirementProgress } from "./retirement-history.mjs";
 import { readRetirementRecord, writeRetirementRecord } from "./retirement-journal.mjs";
 import { imageRepositoryStepId } from "./retirement-record.mjs";
-import { readDrainedPreviewService } from "./service-deletion.mjs";
+import { readChangedPreviewService, readDrainedPreviewService } from "./service-deletion.mjs";
 
 const unverified = () => unknown("delivery-unverified");
 const alertOrUnknown = (sample) => sample?.state === "alert" ? sample : unverified();
@@ -35,7 +36,7 @@ export function separateRetirementAccess(context, ...additional) {
 
 export async function verifiedRetirementHistory(context, snapshot) {
   if (!separateRetirementAccess(context)) return;
-  const scope = closedDrainScope(context, snapshot);
+  const scope = await publishedScope(context,closedDrainScope(context,snapshot),snapshot.build);
   if (!scope || remainingQueues(snapshot)?.length !== 0 || !await scope.stillCurrent()) return;
   return readRetirementHistory(context, scope, snapshot);
 }
@@ -54,7 +55,7 @@ export async function verifiedDelivery(context, snapshot) {
   const {scope,queues,progress}=history;
   const target = await deliveryTarget(scope, snapshot.build, progress);
   if (!target) return;
-  const stage = await readDeliveryStage(scope.reader, target, progress.afterStep);
+  const stage = await readDeliveryStage(scope.reader, target, progress.afterStep, scope.publication);
   if (!stage) return;
   const identity = drainIdentity(target, stage);
   if (identity.evidence_digest !== progress.previous.digest ||
@@ -97,7 +98,7 @@ async function recordIntent(before, step, permission, owned) {
   if (!marked) return;
   const check = async (stored) =>
     await allowed(before, permission) &&
-    await liveDeliveryStage(scope.reader, target, progress.afterStep, stage) &&
+    await liveDeliveryStage(scope.reader, target, progress.afterStep, stage, scope.publication) &&
     await sameClosedBranch(context, scope, snapshot) &&
     await scope.verify(target.expected, () => sameHistory(before, stored)) &&
     isDeepStrictEqual(marked, await markers(before, step)) &&
@@ -116,7 +117,12 @@ async function leafIdentity({ scope, stage, target }, step) {
   if (step.kind === "secret") return { identity: stage.foundation.database.etag, version: target.created };
   if (step.kind === "account") return { identity: stage.foundation.accounts[step.target].uniqueId };
   if (step.kind === "service") {
-    const service = await readDrainedPreviewService({ ...scope.reader, role: step.target });
+    const reader = { ...scope.reader, role: step.target };
+    const service = scope.publication
+      ? await readChangedPreviewService({...reader,history:scope.publication.history})
+      : await readDrainedPreviewService(reader);
+    if (scope.publication && (!service || service.etag !== stage.pins[step.target].etag ||
+        service.createTime !== stage.pins[step.target].createTime)) return;
     if (!service || service.uid !== stage.services.identities[previewServiceLogicalIds[step.target]] ||
         service.policyEtag !== deliveryPolicy(stage, step) || service.commitSha !== target.expected.rollout.head_sha ||
         service.imageDigest !== target.expected.rollout.image_digest ||
@@ -143,6 +149,7 @@ async function applyStep(before, step, permission, apply) {
     ...scope.reader, ...evidence, step, bindings: target.bindings, generations: stage.generations,
     policyEtag: deliveryPolicy(stage, step), authorize, database: stage.foundation.database,
     recheck: () => recorded?.recheck(),
+    ...(scope.publication ? {history:scope.publication.history} : {}),
   });
   const after = recorded && expectedDelivery(stage, result, step);
   if (after) return { after, intent: recorded.stored };
@@ -155,7 +162,7 @@ async function confirmStep(before, step, permission, { after, intent }) {
   const confirmed = async () => {
     const current = await sampleClosedDrain(context);
     return isDeepStrictEqual(snapshot, current) &&
-      isDeepStrictEqual(after, await readDeliveryStage(scope.reader, projected, step.id)) &&
+      isDeepStrictEqual(after, await readDeliveryStage(scope.reader, projected, step.id, scope.publication)) &&
       await scope.verify(target.expected, () => sameHistory(before, intent));
   };
   if (!await confirmed()) return;

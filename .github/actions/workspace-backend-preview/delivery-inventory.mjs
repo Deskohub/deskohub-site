@@ -10,7 +10,9 @@ import {
 import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { readDeliveryFoundation, verifyLiveDeliveryFoundation } from "./delivery-foundation.mjs";
-import { readDeliveryServices, verifyLiveDeliveryServices } from "./delivery-services.mjs";
+import {
+  readDeliveryServices, readUpdatedDeliveryServices, verifyLiveDeliveryServices, verifyLiveUpdatedDeliveryServices,
+} from "./delivery-services.mjs";
 import { matchesSettledStage } from "./foundation-inventory.mjs";
 import { hasExactKeys, isObject } from "./inventory-evidence.mjs";
 import { observeProjectGrants, observeProjectQueueEnqueuers } from "./project-grants.mjs";
@@ -26,10 +28,14 @@ export async function deliveryTarget(scope, build, progress) {
 }
 
 // Live-only checks can run inside the restricted Alchemy lease.
-export async function liveDeliveryStage(reader, target, afterStep, stage) {
+export async function liveDeliveryStage(reader, target, afterStep, stage, publication) {
+  const verifyServices = publication
+    ? verifyLiveUpdatedDeliveryServices(reader,afterStep,{...target.expected,history:publication.history},
+        {...stage.services,pins:stage.pins})
+    : verifyLiveDeliveryServices(reader,afterStep,target.expected,stage.services);
   const [accounts, services, queues, project, publishers] = await Promise.all([
     verifyLiveDeliveryFoundation(reader, afterStep, target.created, stage.foundation),
-    verifyLiveDeliveryServices(reader, afterStep, target.expected, stage.services),
+    verifyServices,
     verifyPostDrainQueues(reader, {}),
     observeProjectGrants(reader),
     observeProjectQueueEnqueuers(reader),
@@ -37,19 +43,23 @@ export async function liveDeliveryStage(reader, target, afterStep, stage) {
   return accounts && services && queues && project === "absent" && publishers === "absent";
 }
 
-export async function readDeliveryStage(reader, target, afterStep) {
+export async function readDeliveryStage(reader, target, afterStep, publication) {
   const foundation = await readDeliveryFoundation(reader, afterStep, target.created);
   if (!foundation) return;
-  const services = await readDeliveryServices(reader, afterStep, target.expected, foundation.accounts);
-  if (!services) return;
+  const observed = publication
+    ? await readUpdatedDeliveryServices(reader,afterStep,{...target.expected,history:publication.history},foundation.accounts)
+    : await readDeliveryServices(reader, afterStep, target.expected, foundation.accounts);
+  if (!observed) return;
+  const {pins,...services}=observed;
   const frontend = foundation.accountPolicies["frontend-invoker"];
   if (frontend) services.grants[previewFrontendGrantLogicalId] = frontend;
   const generations = { ...foundation.generations, ...services.generations };
   const stage = {
     admission: "api-closed", serving: false, foundation, services, progress: {}, publishing: [], generations,
+    ...(publication ? {publication:publication.digest,pins} : {}),
   };
   const exact = () => matchesSettledStage(reader, generations, deliveryStage(afterStep).remaining);
-  if (await exact() && await liveDeliveryStage(reader, target, afterStep, stage) && await exact()) return stage;
+  if (await exact() && await liveDeliveryStage(reader, target, afterStep, stage, publication) && await exact()) return stage;
 }
 
 export const deliveryPolicy = ({ foundation, services }, step) => {
@@ -94,6 +104,7 @@ export function expectedDelivery(stage, result, step) {
     delete foundation.generations[logicalId];
     delete services.generations[logicalId];
   }
+  if (step.kind === "service" && next.pins) delete next.pins[step.target];
   removeEvidence(next, step, result.policyEtag);
   const parents = new Set(step.rows.flatMap(({ parents }) => parents));
   for (const id of parents) {

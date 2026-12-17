@@ -1,12 +1,24 @@
 // State and live checks use the same service identity before, during and
 // after a rollout. The caller still determines which services survive.
+import { resourceEtagPattern, uidPattern } from "./cloud-run-resources.mjs";
 import { generationPattern } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import {
-  accountUniqueIdPattern, copyDataFields, databaseEndpointPattern, digestPattern, hasExactKeys, isObject, isString,
+  accountUniqueIdPattern, copyDataFields, databaseEndpointPattern, digestPattern, hasExactKeys, isObject, isString, isUtcTimestamp,
 } from "./inventory-evidence.mjs";
 import { previewStageReader } from "./preview-state.mjs";
 import { copyRolloutHistory } from "./rollout-history.mjs";
 import { branchIdPattern, deploymentPattern } from "./target.mjs";
+
+// Service policy changes must never be treated as a new deployment.
+// Retain the service identity independently from the direct policy etag.
+export function servicePin(value, service) {
+  const { service_uid: uid, service_create_time: createTime, service_generation: generation } = value;
+  const { etag, observedGeneration } = service;
+  if (isString(uid) && uidPattern.test(uid) && isUtcTimestamp(createTime, { fractionalSeconds: true }) &&
+      generation === observedGeneration && isString(etag) && resourceEtagPattern.test(etag)) {
+    return { uid, createTime, generation, etag };
+  }
+}
 
 const readerKeys = ["desired", "accessToken", "request"];
 

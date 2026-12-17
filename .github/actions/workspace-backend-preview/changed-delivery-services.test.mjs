@@ -57,6 +57,10 @@ const hasObjectRead = (world) => world.calls.some(({ url }) => new URL(url).orig
 const receiptOf = (world, afterStep) => {
   const { services, grants } = survivors(afterStep);
   return {
+    pins: Object.fromEntries(services.map(role=>{
+      const {uid,createTime,generation,etag}=world.live[role].service;
+      return [role,{uid,createTime,generation,etag}];
+    })),
     identities: Object.fromEntries(services.map((role) => [ids[role], world.live[role].service.uid])),
     grants: Object.fromEntries(services.map((role) => [
       invokers[role], grants.includes(role) ? grantedEtag : emptyEtags[role],
@@ -104,7 +108,7 @@ describe("readUpdatedDeliveryServices", () => {
 
   test("after the API service every map is empty and both lists must be too", async () => {
     const world = at(2, "api-service");
-    assert.deepEqual(await read(world, "api-service"), { identities: {}, grants: {}, generations: {} });
+    assert.deepEqual(await read(world, "api-service"), { identities: {}, grants: {}, generations: {}, pins:{} });
     world.extra.revisions.push(structuredClone(revisionAt(17, "api", world.history[0])));
     assert.equal(await read(world, "api-service"), undefined);
   });
@@ -250,6 +254,7 @@ describe("readUpdatedDeliveryServices", () => {
       "a generation behind the history": (world) => {
         Object.assign(world.live.api.service, { generation: "2", observedGeneration: "2" });
       },
+      "a numeric observed generation": (world) => { world.live.api.service.observedGeneration = 3; },
       "an observed generation behind": (world) => { world.live.api.service.observedGeneration = "2"; },
       "a requested extra tag": (world) => {
         const [current] = world.live.api.service.traffic;
@@ -499,4 +504,26 @@ describe("verifyLiveUpdatedDeliveryServices", () => {
     expected.history.shift();
     assert.equal(await verify(world, null, receipt, { expected }), false);
   });
+});
+
+test("an updated service must keep its exact etag and creation time even after its invoker is retired", async () => {
+  const step = "tasks-worker-invoker";
+  const world = at(3, step);
+  const receipt = await read(world, step);
+  assert.ok(receipt && await verify(world, step, receipt));
+  const service = world.live["tasks-worker"].service;
+  for (const [field, value] of [["etag", '"another"'], ["createTime","2026-03-19T13:00:00Z"]]) {
+    const original = service[field];
+    service[field] = value;
+    assert.equal(await verify(world, step, receipt), false);
+    service[field] = original;
+  }
+  for(const field of ["etag","createTime","uid","generation"]){
+    const stale=structuredClone(receipt);
+    delete stale.pins["tasks-worker"][field];
+    assert.equal(await verify(world, step, stale),false);
+  }
+  const extra=structuredClone(receipt);
+  extra.pins.other=extra.pins["api"];
+  assert.equal(await verify(world, step, extra),false);
 });
