@@ -38,6 +38,13 @@ export async function closedDrainTarget({ reader, approval }, build) {
 export const deliveryTargetFromHistory = ({ reader, approval }, build, writer, hasSecret) =>
   targetFrom(reader, approval, build, { ...approval, database_endpoint: writer }, hasSecret);
 
+export const approvedRollout = (desired, build, binding, digest) => ({
+    state: "planned", action: "provision", environment_id: desired.environment_id,
+    head_sha: desired.version.head_sha, build_generation: build.generation,
+    deployment_id: binding.vercel_deployment_id, database_branch_id: binding.neon_branch_id,
+    image_digest: digest, image: desired.resources.image_repository + "@" + digest,
+  });
+
 async function targetFrom(reader, approval, build, bindingEvidence, hasSecret = true) {
   const { desired } = reader;
   const [binding, registry, image, created] = await Promise.all([
@@ -48,12 +55,7 @@ async function targetFrom(reader, approval, build, bindingEvidence, hasSecret = 
       binding.vercel_deployment_id !== approval.vercel_deployment_id ||
       binding.neon_project_id !== approval.neon_project_id ||
       binding.neon_branch_id !== approval.neon_branch_id) return;
-  const rollout = {
-    state: "planned", action: "provision", environment_id: desired.environment_id,
-    head_sha: desired.version.head_sha, build_generation: build.generation,
-    deployment_id: binding.vercel_deployment_id, database_branch_id: binding.neon_branch_id,
-    image_digest: image.value.digest, image: desired.resources.image_repository + "@" + image.value.digest,
-  };
+  const rollout = approvedRollout(desired, build, binding, image.value.digest);
   const expected = { approval, rollout, repository: registry.value,
     writerEndpoint: binding.database_endpoint, deploymentOrigin: binding.deployment_origin };
   const database = {

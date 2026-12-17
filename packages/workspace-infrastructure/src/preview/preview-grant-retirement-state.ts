@@ -32,6 +32,11 @@
 // each of the step's rows, which must each be a `created` leaf with no
 // bindings, no interrupted marker and the `destroy` removal policy.
 //
+// Registry retirement uses the same row policy on the separate registry
+// stack's PR stage, `${previewRegistryStack}/${environmentId}/`. Its only
+// row is the image repository's, retired as a leaf without parents, so
+// nothing survives it.
+//
 // Every other row stays at its receipt generation. Stack outputs, other
 // keys, the parent folder, the bucket, its IAM policy and other stacks are
 // never touched, and no stage is ever deleted. Any listing that shows a row
@@ -54,6 +59,8 @@ import {
   previewPublishingLogicalIds,
   previewQueueLogicalIds,
   previewQueueTopics,
+  previewRegistryLogicalId,
+  previewRegistryStack,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
   type BucketObjects,
@@ -185,6 +192,8 @@ const closedResources = [
 ];
 
 interface Retirement {
+  /** The stack whose PR stage holds the rows; the environment stack by default. */
+  readonly stack?: string;
   readonly logicalIds: ReadonlyArray<string>;
   readonly retired: ReadonlySet<string>;
   readonly removals: ReadonlyMap<string, ReadonlySet<string>>;
@@ -312,6 +321,19 @@ const deliveryRetirementOf = (stepId: string): Retirement | undefined => {
   const removals = deliveryEdges(step, surviving);
   if (!removals) return;
   return { logicalIds, retired, removals, leaves: true, destroys: true };
+};
+
+/**
+ * The registry stage holds only the image repository's row: a `created`
+ * leaf with no parents, the `destroy` removal policy and no survivors.
+ */
+const registryRetirement: Retirement = {
+  stack: previewRegistryStack,
+  logicalIds: [previewRegistryLogicalId],
+  retired: new Set([previewRegistryLogicalId]),
+  removals: new Map(),
+  leaves: true,
+  destroys: true,
 };
 
 /**
@@ -794,7 +816,11 @@ const retirementState = (
   if (receipt === undefined) return Effect.fail(scopeFailure);
   return Effect.try({
     try: () =>
-      stageKeys(previewEnvironmentState.stack, retirement.logicalIds, prNumber),
+      stageKeys(
+        retirement.stack ?? previewEnvironmentState.stack,
+        retirement.logicalIds,
+        prNumber
+      ),
     catch: () => scopeFailure,
   }).pipe(
     Effect.flatMap((scope) => {
@@ -874,13 +900,14 @@ export const makePreviewQueueRemovalState = (
     );
   });
 
-const deliveryOptionKeys = new Set<PropertyKey>([
-  "prNumber",
-  "accessToken",
-  "request",
-  "generations",
-  "stepId",
-]);
+const stageOptionKeys = ["prNumber", "accessToken", "request", "generations"];
+const deliveryOptionKeys = new Set<PropertyKey>([...stageOptionKeys, "stepId"]);
+const registryOptionKeys = new Set<PropertyKey>(stageOptionKeys);
+
+/** Valid stage access and no option beyond `keys`, symbols included. */
+const onlyOptions = (options: StageAccess, keys: ReadonlySet<PropertyKey>) =>
+  isStageAccess(options) &&
+  Reflect.ownKeys(options).every((key) => keys.has(key));
 
 /**
  * Alchemy's bucket state for retiring one step of a closed, drained PR's
@@ -902,17 +929,48 @@ export const makePreviewDeliveryRetirementState = (
   options: PreviewDeliveryRetirementStateOptions
 ): RetirementState =>
   Effect.suspend(() => {
-    if (
-      !isStageAccess(options) ||
-      !Reflect.ownKeys(options).every((key) => deliveryOptionKeys.has(key))
-    ) {
-      return refuseScope();
-    }
+    if (!onlyOptions(options, deliveryOptionKeys)) return refuseScope();
     const { generations, stepId } = options;
     return retirementState(
       "gcs-preview-delivery-retirement",
       options,
       generations,
       deliveryRetirementOf(stepId)
+    );
+  });
+
+export interface PreviewRegistryRetirementStateOptions extends StageAccess {
+  /**
+   * The image repository's row at the verified generation from the
+   * controller: exactly `{ [previewRegistryLogicalId]: generation }`.
+   */
+  readonly generations: Readonly<Record<string, string>>;
+}
+
+/**
+ * Alchemy's bucket state for removing one PR's image repository from its
+ * registry stack, `${previewRegistryStack}/${environmentId}/`. The stage
+ * holds only the repository's row, which must be read at its receipt
+ * generation as a `created` leaf with no bindings, no interrupted marker
+ * and the `destroy` removal policy. It may be written once as `deleting`,
+ * otherwise identical, and deleted at that generation only after
+ * `confirmRemoval()`, under this store's unexpired lease and a fresh
+ * listing. Nothing survives: `confirmed()` answers an empty record once the
+ * row is gone. No stage delete, no other key, no stack output. Fails with a
+ * fixed `StateStoreError` before any request for an invalid PR number, a
+ * token that is not a redacted bearer token, a missing transport, any
+ * other option, or generations that are not exactly the repository's row
+ * at one canonical generation. The lease is bound to the ambient scope.
+ */
+export const makePreviewRegistryRetirementState = (
+  options: PreviewRegistryRetirementStateOptions
+): RetirementState =>
+  Effect.suspend(() => {
+    if (!onlyOptions(options, registryOptionKeys)) return refuseScope();
+    return retirementState(
+      "gcs-preview-registry-retirement",
+      options,
+      options.generations,
+      registryRetirement
     );
   });

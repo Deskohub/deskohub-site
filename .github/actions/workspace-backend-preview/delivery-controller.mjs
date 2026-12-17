@@ -19,7 +19,7 @@ import { readDrainedPreviewService } from "./service-deletion.mjs";
 const unverified = () => unknown("delivery-unverified");
 const alertOrUnknown = (sample) => sample?.state === "alert" ? sample : unverified();
 
-async function sameHistory({ context, scope, snapshot, source, queues, progress }, pending) {
+export async function sameHistory({ context, scope, snapshot, source, queues, progress }, pending) {
   return isDeepStrictEqual(queues, await removalHistory(context, scope, snapshot, [])) &&
     isDeepStrictEqual(progress, await retirementProgress(source, snapshot, queues, pending));
 }
@@ -33,7 +33,7 @@ function separateRetirementAccess(context) {
     tokens.every((token) => typeof token === "string" && accessTokenPattern.test(token));
 }
 
-async function verifiedDelivery(context, snapshot) {
+export async function verifiedRetirementHistory(context, snapshot) {
   if (!separateRetirementAccess(context)) return;
   const scope = closedDrainScope(context, snapshot);
   if (!scope || remainingQueues(snapshot)?.length !== 0 || !await scope.stillCurrent()) return;
@@ -41,7 +41,13 @@ async function verifiedDelivery(context, snapshot) {
   if (!queues) return;
   const source = { desired: scope.reader.desired, accessToken: context.retirementAccessToken, request: context.request };
   const progress = await retirementProgress(source, snapshot, queues);
-  if (!progress?.next) return;
+  if (progress) return {context, scope, snapshot, source, queues, progress};
+}
+
+export async function verifiedDelivery(context, snapshot) {
+  const history = await verifiedRetirementHistory(context, snapshot);
+  if (!history?.progress.next) return;
+  const {scope,queues,progress}=history;
   const target = await deliveryTarget(scope, snapshot.build, progress);
   if (!target) return;
   const stage = await readDeliveryStage(scope.reader, target, progress.afterStep);
@@ -50,7 +56,7 @@ async function verifiedDelivery(context, snapshot) {
   if (identity.evidence_digest !== progress.previous.digest ||
       identity.approval_digest !== queues.stored.receipt.approval_digest ||
       identity.build_generation !== queues.stored.receipt.build_generation) return;
-  const before = { context, scope, snapshot, source, queues, progress, target, stage };
+  const before = { ...history, target, stage };
   if (await scope.verify(target.expected, () => sameHistory(before))) return before;
 }
 
