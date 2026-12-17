@@ -1,0 +1,188 @@
+// A push changes which PR head can authorize a dispatch. It does not
+// change the identity of the services, tasks or approval still in use.
+// Keep both sides pinned until the old worker has finished its work.
+import { isDeepStrictEqual } from "node:util";
+import { reviewedPreviewRequest } from "./approval-controller.mjs";
+import { proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
+import { copyClosureDispatch } from "./closure-controller.mjs";
+import { observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
+import { verifyRolloutSources } from "./foundation-controller.mjs";
+import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
+import { readPreviewChangeBinding } from "./preview-change-binding.mjs";
+import { readOpenPreviewPr } from "./preview-pr.mjs";
+import { prepareScopedRetirement } from "./queue-retirement-controller.mjs";
+import { readRetirementStage, retirementTarget } from "./queue-retirement-inventory.mjs";
+
+const unverified = () => unknown("previous-preview-unverified");
+
+export function copyChange(input) {
+  const { readPr, authorizeChange, output, requested } = input;
+  const dispatch = copyClosureDispatch(input);
+  const credentials = [dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken];
+  if (!credentials.every((value) => isString(value) && accessTokenPattern.test(value)) ||
+      credentials[0] === credentials[1] || !isString(output)) return;
+  return { ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange };
+}
+
+async function verifiedChange(options) {
+  const review = await reviewedPreviewRequest(options);
+  if (!review) return;
+  const { request, approvalAccessToken } = options;
+  const { context, decision } = review;
+  const { claim } = context;
+  const ledger = () => readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
+  const record = await ledger();
+  if (record?.generation !== decision.generation ||
+      !proposedApprovalRecord(record.approvals, decision.approval).bytes) return;
+  const approval = record.approvals.find((row) => row.pr_number === claim.pr_number);
+  if (!approval) return;
+  return matchChange(options, review, record, approval, ledger, false);
+}
+
+// A stored handoff can recover only the read-only proof after a ledger
+// write. The ordinary shutdown path above never consults an archive.
+async function transferredChange(options, entry) {
+  const review = await reviewedPreviewRequest(options);
+  if (!review) return;
+  const { request, approvalAccessToken } = options;
+  const { context, decision } = review;
+  const ledger = () => readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
+  const record = await ledger();
+  if (!record || record.generation === entry.approval_generation ||
+      entry.workflow_id !== context.claim.workflow_id) return;
+  const sameRun = context.claim.run_id === entry.run_id;
+  if (sameRun && (context.claim.workflow_sha !== entry.controller_sha ||
+      decision.generation !== entry.approval_generation)) return;
+  if (!sameRun && decision.generation !== record.generation) return;
+  const installed = record.approvals.find((row) => row.pr_number === context.claim.pr_number);
+  if (!isDeepStrictEqual(installed, decision.approval)) return;
+  const approval = { ...installed, head_sha: entry.previous_head_sha, vercel_deployment_id: entry.previous_deployment_id };
+  if (!proposedApprovalRecord(record.approvals, approval).bytes) return;
+  return matchChange(options, review, record, approval, ledger, true);
+}
+
+async function matchChange(options, review, record, approval, ledger, transferred) {
+  const { request, credentials, neonProjectId } = options;
+  const { context, decision } = review;
+  const { desired, claim } = context;
+  const rediscover = () => readPreviewChangeBinding({ desired, approval, credentials, neonProjectId, request });
+  const change = await rediscover();
+  if (!change || !isDeepStrictEqual(change.nextApproval, decision.approval)) return;
+  const current = async () =>
+    isDeepStrictEqual(change, await rediscover()) &&
+    await readOpenPreviewPr({ desired, githubToken: credentials.GH_TOKEN, request }) === true &&
+    isDeepStrictEqual(record, await ledger()) && await context.stillCurrent();
+  return { desired, claim, approval, record, change, current, transferred };
+}
+
+const permissionFor = ({ desired, change, record, claim, approval }, before, action) =>
+  Object.freeze({
+    action,
+    environment_id: desired.environment_id, head_sha: desired.version.head_sha,
+    deployment_id: change.nextApproval.vercel_deployment_id,
+    previous_head_sha: approval.head_sha, previous_deployment_id: approval.vercel_deployment_id,
+    approval_generation: record.generation, build_generation: before.build.generation,
+    run_id: claim.run_id, controller_sha: claim.workflow_sha,
+    ...(action === "queue" && before.plan.remove.length ? { topic: before.plan.remove[0].topic } : {}),
+  });
+
+// Observe at the incoming head, but sample both sides of the database
+// and queue checks against the previous head's actual approval row.
+function sampler(options, review, action) {
+  const { request, credentials, approvalAccessToken, sandboxAccessToken, neonProjectId, workflowId } = options;
+  const { claim, change, record, desired } = review;
+  const source = {
+    desired: change.previous, githubToken: credentials.GH_TOKEN, neonAccessToken: credentials.NEON_API_KEY,
+    approvalAccessToken, sandboxAccessToken, neonProjectId, workflowId, request, expectedRecord: record,
+  };
+  return async () => {
+    const sample = review.transferred
+      ? await observeQueueGrantSnapshot({ ...source, desired })
+      : await observeSupersededPreview(source, desired, action);
+    if (sample.state !== "planned") return sample;
+    return { ...sample, claim };
+  };
+}
+
+function previousScope(options, review, before, action, inspecting) {
+  const { change, approval, current } = review;
+  const { request, workflowId, sandboxAccessToken, authorizeChange, verifyPublishersStopped } = options;
+  const desired = change.previous;
+  const reader = { desired, request, accessToken: sandboxAccessToken };
+  const permission = permissionFor(review, before, action);
+  const allowed = async () =>
+    (inspecting || await authorizeChange(permission) === true) &&
+    (action !== "queue" || await verifyPublishersStopped(permission) === true);
+  // A lease, approval or live target lookup may take time. Neither
+  // authorization can be cached across those reads.
+  const stillCurrent = async () => await allowed() && await current() && await allowed();
+  const context = { approval, desired, stillCurrent };
+  const discover = async () => change.previousBinding;
+  const verify = (expected) => verifyRolloutSources({ context, workflowId, sandbox: reader, discover }, expected);
+  return { reader, approval, action, discover, verify, stillCurrent };
+}
+
+async function quietStage(scope, before, observe) {
+  if (before.plan.remove.length) return { state: "wait", reason: "enqueue-grants-remain" };
+  const target = await retirementTarget(scope, before.build);
+  if (!target) return unverified();
+  const read = () => readRetirementStage(scope.reader, target, before, "api-closed", false);
+  const stage = await read();
+  if (!stage || stage.publishing.length || !await scope.verify(target.expected) ||
+      !isDeepStrictEqual(stage, await read()) || !isDeepStrictEqual(before, await observe()) ||
+      !await scope.stillCurrent()) return unverified();
+  return { state: "quiet", stage, target };
+}
+
+export async function inspectChangeStage(options, entry) {
+  const review = entry ? await transferredChange(options, entry) : await verifiedChange(options);
+  if (!review) return unverified();
+  const observe = sampler(options, review, "queue");
+  const before = await observe();
+  if (before.state !== "planned") return before;
+  const scope = previousScope(options, review, before, "queue", true);
+  const proof = await quietStage(scope, before, observe);
+  if (proof.state !== "quiet") return proof;
+  return { ...proof, review, scope };
+}
+
+async function inspectDrain(scope, before, observe, desired) {
+  const proof = await quietStage(scope, before, observe);
+  if (proof.state !== "quiet") return proof;
+  return { state: "previous-drained", environment_id: desired.environment_id,
+    head_sha: desired.version.head_sha, previous_head_sha: scope.approval.head_sha };
+}
+
+async function change(input, action, apply) {
+  try {
+    const options = copyChange(input);
+    if (!options || (apply && typeof options.authorizeChange !== "function") ||
+        (action === "queue" && typeof options.verifyPublishersStopped !== "function")) return unverified();
+    const review = await verifiedChange(options);
+    if (!review) return unverified();
+    const observe = sampler(options, review, action);
+    const before = await observe();
+    if (before.state !== "planned") return before;
+    const inspecting = !apply || (action === "queue" && !before.plan.remove.length);
+    const scope = previousScope(options, review, before, action, inspecting);
+    if (inspecting) return await inspectDrain(scope, before, observe, review.desired);
+    const step = await prepareScopedRetirement(scope, before, observe);
+    if (step.state !== "prepared") return step;
+    const result = await apply(options, action, step);
+    const confirmed = result && await step.confirm(result);
+    if (confirmed?.state === "alert") return confirmed;
+    if (action === "frontend" && confirmed?.state === "frontend-withdrawn") return confirmed;
+    if (action === "api" && confirmed?.state === "api-closed") return confirmed;
+    if (action === "queue" && confirmed?.state === "observed" &&
+        confirmed.topic === before.plan.remove[0].topic) return { state: "enqueue-revoked", topic: confirmed.topic };
+    const after = await observe();
+    return after.state === "alert" ? after : unverified();
+  } catch {
+    return unverified();
+  }
+}
+
+export const inspectSupersededPreview = (input) => change(input, "queue");
+export const retireForPreviewChange = (input, action, apply) =>
+  ["frontend", "api", "queue"].includes(action) && typeof apply === "function"
+    ? change(input, action, apply) : Promise.resolve(unverified());

@@ -284,37 +284,26 @@ const servingOf = (statuses) => {
   return revision;
 };
 
-const observeService = async ({ role, desired, accessToken, request }, mode) => {
+const taggedRevisionOrigin = (base, commitTag) => base.replace("https://", `https://${commitTag}---`);
+
+/**
+ * One revision of the PR's `role` service named `revisionId`, checked as a
+ * revision of this environment: its exact name and service, ownership
+ * labels, a single container from the PR's own image repository at a
+ * digest, only the PR's own secrets and volumes, the role's runtime
+ * identity, well-formed bindings to its own commit, branch and tagged
+ * worker, and a revision ID and commit label at that commit. Returns the
+ * bindings, image digest and commit tag. Throws `Unknown` on any doubt.
+ * The caller passes a canonical `desired` and a validated role.
+ * @param {object} revision
+ * @param {{ role: string, desired: object, revisionId: string }} scope
+ */
+export const checkServiceRevision = (revision, { role, desired, revisionId }) => {
   const id = desired.resources.services[role];
   const { project, region } = desired.resources;
-  const parent = `projects/${project}/locations/${region}`;
-  const fullName = `${parent}/services/${id}`;
-  const service = await read(request, accessToken, fullName);
-  if (service === undefined) return absent();
-  if (service.name !== fullName) return fail("service-conflicting");
-  if (service.deleteTime) return fail("service-not-serving");
-  if (!ownedBy(service.labels, desired)) return fail("service-foreign");
-  if (service.invokerIamDisabled === true) return fail("service-public");
-  const origin = desired.resources.service_origins[role];
-  if (service.uri !== origin && !(Array.isArray(service.urls) && service.urls.includes(origin))) {
-    return fail("service-conflicting");
-  }
-
-  const statuses = service.trafficStatuses;
-  const serving = servingOf(statuses);
-  const revisionId = lastSegment(serving, `${fullName}/revisions`);
-  const prefix = `${id}-c-`;
-  if (!revisionId?.startsWith(prefix) || !/^[0-9a-f]{16}$/.test(revisionId.slice(prefix.length))) {
-    return fail("service-conflicting");
-  }
-
-  const [revision, policy] = await Promise.all([
-    read(request, accessToken, `${fullName}/revisions/${revisionId}`),
-    read(request, accessToken, `${fullName}:getIamPolicy?options.requestedPolicyVersion=3`),
-  ]);
-  if (revision === undefined || revision.deleteTime) return fail("service-not-serving");
-  if (policy === undefined) return fail("iam-unreadable");
+  const fullName = `projects/${project}/locations/${region}/services/${id}`;
   if (
+    !isObject(revision) ||
     revision.name !== `${fullName}/revisions/${revisionId}` ||
     (revision.service !== id && revision.service !== fullName)
   ) {
@@ -354,24 +343,59 @@ const observeService = async ({ role, desired, accessToken, request }, mode) => 
   }
   const commitTag = `c-${bindings.commit.slice(0, 16)}`;
   // A stale but coherent revision must still point at its own tagged worker.
-  const revisionOrigin = (base) => base.replace("https://", `https://${commitTag}---`);
-  if (bindings.workerOrigin !== revisionOrigin(desired.resources.service_origins["tasks-worker"])) {
+  if (bindings.workerOrigin !== taggedRevisionOrigin(desired.resources.service_origins["tasks-worker"], commitTag)) {
     return fail("service-conflicting");
   }
-  const labels = ownedLabels(service.labels);
   if (
     bindings.role !== role ||
     bindings.stage !== "preview" ||
     revisionId !== `${id}-${commitTag}` ||
-    service.labels[previewEnvironmentLabels.commit] !== bindings.commit ||
     revision.labels[previewEnvironmentLabels.commit] !== bindings.commit
   ) {
     return fail("service-conflicting");
   }
+  return { bindings, digest, commitTag };
+};
+
+const observeService = async ({ role, desired, accessToken, request }, mode) => {
+  const id = desired.resources.services[role];
+  const { project, region } = desired.resources;
+  const parent = `projects/${project}/locations/${region}`;
+  const fullName = `${parent}/services/${id}`;
+  const service = await read(request, accessToken, fullName);
+  if (service === undefined) return absent();
+  if (service.name !== fullName) return fail("service-conflicting");
+  if (service.deleteTime) return fail("service-not-serving");
+  if (!ownedBy(service.labels, desired)) return fail("service-foreign");
+  if (service.invokerIamDisabled === true) return fail("service-public");
+  const origin = desired.resources.service_origins[role];
+  if (service.uri !== origin && !(Array.isArray(service.urls) && service.urls.includes(origin))) {
+    return fail("service-conflicting");
+  }
+
+  const statuses = service.trafficStatuses;
+  const serving = servingOf(statuses);
+  const revisionId = lastSegment(serving, `${fullName}/revisions`);
+  const prefix = `${id}-c-`;
+  if (!revisionId?.startsWith(prefix) || !/^[0-9a-f]{16}$/.test(revisionId.slice(prefix.length))) {
+    return fail("service-conflicting");
+  }
+
+  const [revision, policy] = await Promise.all([
+    read(request, accessToken, `${fullName}/revisions/${revisionId}`),
+    read(request, accessToken, `${fullName}:getIamPolicy?options.requestedPolicyVersion=3`),
+  ]);
+  if (revision === undefined || revision.deleteTime) return fail("service-not-serving");
+  if (policy === undefined) return fail("iam-unreadable");
+  const { bindings, digest, commitTag } = checkServiceRevision(revision, { role, desired, revisionId });
+  if (service.labels[previewEnvironmentLabels.commit] !== bindings.commit) {
+    return fail("service-conflicting");
+  }
+  const labels = ownedLabels(service.labels);
 
   const latestReady = lastSegment(service.latestReadyRevision, `${fullName}/revisions`);
   const latestCreated = lastSegment(service.latestCreatedRevision, `${fullName}/revisions`);
-  const taggedOrigin = revisionOrigin(origin);
+  const taggedOrigin = taggedRevisionOrigin(origin, commitTag);
   const tagged = statuses.some(
     (entry) =>
       isObject(entry) &&

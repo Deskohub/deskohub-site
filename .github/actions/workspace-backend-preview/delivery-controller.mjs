@@ -181,6 +181,7 @@ export async function retireDelivery(input, apply) {
   try {
     const { journalAccessToken, retirementAccessToken, authorizeRetirement } = input;
     const context = { ...copyDrainDispatch(input), journalAccessToken, retirementAccessToken, authorizeRetirement };
+    if (!separateRetirementAccess(context)) return unverified();
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
     if (typeof authorizeRetirement !== "function") return unverified();

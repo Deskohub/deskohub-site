@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { previewDeliverySteps, previewRegistryLogicalId } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readBuildRecord } from "./build-record.mjs";
 import { sampleClosedDrain } from "./closure-controller.mjs";
-import { sameHistory, verifiedDelivery, verifiedRetirementHistory } from "./delivery-controller.mjs";
+import { sameHistory, separateRetirementAccess, verifiedDelivery, verifiedRetirementHistory } from "./delivery-controller.mjs";
 import { readDeliveryStage } from "./delivery-inventory.mjs";
 import { copyDrainDispatch } from "./drain-controller.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
@@ -146,6 +146,7 @@ async function confirmRemoval(before, permission, intent) {
 export async function retireRegistry(input, apply) {
   try {
     const context = copyRegistryDispatch(input);
+    if (!separateRetirementAccess(context)) return unverified();
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
     const before = await candidate(context, snapshot);
@@ -182,6 +183,7 @@ export async function retireRegistry(input, apply) {
 export async function verifyPreviewCloudRemoval(input) {
   try {
     const context = copyRegistryDispatch(input);
+    if (!separateRetirementAccess(context)) return unverified();
     const snapshot = await sampleClosedDrain(context);
     if (snapshot.state !== "planned") return snapshot;
     if (await verifiedCloudRemoval(context, snapshot)) {

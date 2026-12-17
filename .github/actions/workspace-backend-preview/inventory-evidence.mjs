@@ -23,6 +23,25 @@ export const copyDataFields = (value, names) => {
   return Object.fromEntries(names.map((name) => [name, fields[name].value]));
 };
 
+/**
+ * A copy of `value`, only when it is a plain dense array of at most `limit`
+ * enumerable data elements, each read once. Callers check the copied elements.
+ */
+export const denseDataArray = (value, limit) => {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) return undefined;
+  const keys = Reflect.ownKeys(value);
+  const length = Object.getOwnPropertyDescriptor(value, "length")?.value;
+  if (!Number.isSafeInteger(length) || length > limit || keys.length !== length + 1) return undefined;
+  const copy = [];
+  for (let index = 0; index < length; index++) {
+    if (keys[index] !== String(index)) return undefined;
+    const descriptor = Object.getOwnPropertyDescriptor(value, keys[index]);
+    if (!descriptor?.enumerable || !("value" in descriptor)) return undefined;
+    copy.push(descriptor.value);
+  }
+  return copy;
+};
+
 export { sha256JsonHex as evidenceDigest } from "../../../packages/workspace-cloud-run/src/sha256.mjs";
 
 // GitHub reports whole seconds. Google timestamps may include nanoseconds.

@@ -1,0 +1,36 @@
+// Both the immutable images and the retained Cloud Run revisions must
+// represent the same successive approvals for one PR and database.
+import { copyDataFields, databaseEndpointPattern, denseDataArray, digestPattern } from "./inventory-evidence.mjs";
+import { branchIdPattern, deploymentPattern, shaPattern } from "./target.mjs";
+
+// A bounded scan reserves one additional revision for the incoming head.
+export const maxChangedHeads = 999;
+
+const recordPatterns = Object.freeze({
+  head_sha: shaPattern,
+  deployment_id: deploymentPattern,
+  image_digest: digestPattern,
+  database_branch_id: branchIdPattern,
+  writer_endpoint: databaseEndpointPattern,
+});
+const recordKeys = Object.keys(recordPatterns);
+
+export const copyRolloutHistory = (history, incoming) => {
+  const prior = denseDataArray(history, maxChangedHeads);
+  if (!prior?.length) return;
+  const tags = new Set([incoming.slice(0, 16)]);
+  const deployments = new Set();
+  const records = [];
+  for (const candidate of prior) {
+    const head = copyDataFields(candidate, recordKeys);
+    if (!head || !recordKeys.every((key) => typeof head[key] === "string" && recordPatterns[key].test(head[key]))) return;
+    const tag = head.head_sha.slice(0, 16);
+    if (tags.has(tag) || deployments.has(head.deployment_id)) return;
+    if (records.length && (head.database_branch_id !== records[0].database_branch_id ||
+        head.writer_endpoint !== records[0].writer_endpoint)) return;
+    tags.add(tag);
+    deployments.add(head.deployment_id);
+    records.push(head);
+  }
+  return records;
+};

@@ -7,7 +7,7 @@ import { sandbox as queueSandbox } from "./queue.test-utils.mjs";
 import { deployQueueGrants } from "./published-queues.test-utils.mjs";
 import { coordinatorConnector } from "./coordinator.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
-import { digestOf, image, immutableRepository, labelsFor, registry, registryKey, registryStateRead } from "./registry.test-utils.mjs";
+import { digestOf, image, immutableRepository, labelsFor, publishedCollection, registry, registryKey, registryStateRead } from "./registry.test-utils.mjs";
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import assert from "node:assert/strict";
 import {
@@ -308,7 +308,7 @@ export const setup = () => {
     if (url.hostname === "artifactregistry.googleapis.com") {
       assert.equal(options.method, "GET");
       const repository = repositories.get(url.pathname);
-      return repository ? Response.json(repository) : missingResources(url);
+      return repository ? Response.json(repository) : publishedCollection(url, repositories, images) ?? missingResources(url);
     }
     const environment = { name: "workspace-backend-preview", id: 33 };
     const user = { type: "User", id: 11 };
@@ -444,6 +444,8 @@ export const rollout = (suite, candidate, onPolicy = () => {}) => {
     assert.equal(init.method, "GET");
     assert.equal(init.headers.Authorization, "Bearer " + options.sandboxAccessToken);
     const policy = immutableRepository(candidate.requested.environment);
+    if (url.pathname === "/v1/" + policy.name + "/dockerImages" ||
+        url.pathname === "/v1/" + policy.name + "/packages/backend/tags") return request(input, init);
     assert.equal(url.pathname, "/v1/" + policy.name);
     onPolicy(++policies, policy, lease);
     return Response.json(policy);

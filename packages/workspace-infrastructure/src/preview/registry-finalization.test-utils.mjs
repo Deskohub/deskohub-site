@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   previewDeliverySteps, previewQueueTopics,
 } from "../../../workspace-cloud-run/src/preview-environment.mjs";
+import { imageCollections } from "../../../../.github/actions/workspace-backend-preview/registry.test-utils.mjs";
 import { done, notFound } from "../../../../.github/actions/workspace-backend-preview/registry-deletion.test-utils.mjs";
 import { queueRemovalFixture } from "./preview-queue-removal.test-utils.mjs";
 import { deliveryFixture } from "./delivery-progress.test-utils.mjs";
@@ -71,17 +72,10 @@ export const registryFixture = async ({number=1,merged=true,ready,steps=previewD
       assert.ok(registry.forget(number));
       return (await hooks.deleted?.())??Response.json(done());
     }
-    if(path===endpoint+"/dockerImages"){
+    if(path===endpoint+"/dockerImages" || path===endpoint+"/packages/backend/tags"){
       if(isGone())return notFound();
-      return Response.json({dockerImages:images.map(({digest,tag})=>({
-        name:repo.name+"/dockerImages/backend@"+digest,uri:repo.image+"@"+digest,tags:[tag],
-      }))});
-    }
-    if(path===endpoint+"/packages/backend/tags"){
-      if(isGone())return notFound();
-      return Response.json({tags:images.map(({digest,tag})=>({
-        name:repo.packageName+"/tags/"+tag,version:repo.packageName+"/versions/"+digest,
-      }))});
+      const key=path.endsWith("/dockerImages")?"dockerImages":"tags";
+      return Response.json({[key]:imageCollections(repo,images)[key]});
     }
     if(url.hostname==="run.googleapis.com" && url.searchParams.get("fields")?.includes("containers")){
       if(path.endsWith("/services"))return Response.json({services:otherRefs.services});
