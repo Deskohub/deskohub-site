@@ -1,4 +1,4 @@
-import { ProxyTracerProvider, trace } from "@opentelemetry/api";
+import { trace } from "@opentelemetry/api";
 import type { LoggerProvider } from "@opentelemetry/sdk-logs";
 import { Data, Effect, Layer, Logger, Predicate, References } from "effect";
 import { env } from "@/env";
@@ -207,13 +207,15 @@ export const flushWorkspaceLogs: Effect.Effect<void> = Effect.suspend(() => {
 });
 
 /**
- * Exports the spans the registered tracer provider still batches, for a
- * container's shutdown. Resolves at once when no SDK provider is registered.
+ * Drain queued spans after a response or at shutdown. The instrumentation
+ * and page bundles can have different copies of the OpenTelemetry API, so
+ * identify the global proxy by its public method across module boundaries.
  */
 export const flushWorkspaceTraces = (): Promise<void> => {
   const registered = trace.getTracerProvider();
   const provider: object =
-    registered instanceof ProxyTracerProvider
+    Predicate.hasProperty(registered, "getDelegate") &&
+    Predicate.isFunction(registered.getDelegate)
       ? registered.getDelegate()
       : registered;
   return Predicate.hasProperty(provider, "forceFlush") &&

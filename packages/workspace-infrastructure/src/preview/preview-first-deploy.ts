@@ -61,8 +61,8 @@ export const freshCreation = (
     ? item.deferredAdoption?.adopt === false
     : item.deferredAdoption === undefined);
 
-// An existing resource may only acquire downstream edges in the state
-// store. No cloud changes, renames or repair operations are allowed.
+// An existing resource may only change the downstream edges the state
+// store permits. No cloud changes, renames or repair operations are allowed.
 export const unchangedResource = (
   resource: Pick<ResourceLike, "Adopt">,
   item: OwnershipChange & {
@@ -73,14 +73,15 @@ export const unchangedResource = (
 const fullDeployment = (
   plan: Plan.Plan<undefined>,
   stack: StackSpec<undefined>,
-  count: number
+  count: number,
+  removed = 0
 ) =>
   plan.selectedFqns === undefined &&
   Object.keys(stack.resources).length === count &&
   Object.keys(plan.resources).length === count &&
   Object.keys(plan.actions).length === 0 &&
   Object.keys(plan.actionDeletions).length === 0 &&
-  Object.keys(plan.deletions).length === 0 &&
+  Object.keys(plan.deletions).length === removed &&
   !plan.destroy &&
   plan.output === undefined;
 
@@ -102,6 +103,18 @@ const matchesPlan = (
       ? item.action === "create" && freshCreation(resource, item, ownership)
       : item.action === "noop" && unchangedResource(resource, item);
   });
+
+// A removal still needs every retained resource declared and unchanged.
+// Check each delete node against the exact former member separately.
+export const onlyRetainedResources = (
+  plan: Plan.Plan<undefined>,
+  stack: StackSpec<undefined>,
+  settled: ResourceTypes,
+  removed: number
+) =>
+  removed > 0 &&
+  fullDeployment(plan, stack, Object.keys(settled).length, removed) &&
+  matchesPlan(plan, stack, settled, "noop");
 
 // Match every earlier declaration and allow only the named new resources.
 export const onlyNewResources = (

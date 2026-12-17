@@ -8,7 +8,7 @@ import {
   previewFrontendGrantLogicalId,
   previewInitialServiceDependents,
   previewPublishingDependents,
-  previewQueueLogicalIds,
+  previewQueueLogicalIds, previewQueueTopics,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { observeCloudRunResidue } from "./cloud-run-residue.mjs";
@@ -37,7 +37,7 @@ export const matchesSettledStage = async ({ desired, request, accessToken }, rec
     expected.get(item.name) === item.generation && expected.delete(item.name));
 };
 
-const observe = async (reader, verifyDatabase, deploymentId, enqueuerState = "absent") => {
+const observe = async (reader, verifyDatabase, deploymentId, publishing = [], serving = false) => {
   const { desired, accessToken, request } = reader;
   const [
     identities, accounts, accountPolicies, grants, database, access, versionMatches, queues, project, enqueuers,
@@ -65,8 +65,8 @@ const observe = async (reader, verifyDatabase, deploymentId, enqueuerState = "ab
   const queuePolicies = {};
   for (const [topic, id] of Object.entries(previewQueueLogicalIds)) {
     const target = queues[topic];
-    if (target?.state !== "present" || target.value.enqueuers !== enqueuerState ||
-        target.value.pending !== false) return undefined;
+    if (target?.state !== "present" || target.value.enqueuers !== (publishing.includes(topic) ? "present" : "absent") ||
+        !(target.value.pending === false || (serving && target.value.pending === true))) return undefined;
     generations[id] = target.value.state_generation;
     queuePolicies[topic] = target.value.policy_etag;
   }
@@ -101,6 +101,14 @@ export const readPreviewFoundation = (options) => readFoundation(options, isEmpt
 export const readPinnedPreviewFoundation = (options, created) =>
   readFoundation(options, (reader) => confirmInitialDatabaseVersion(reader, created));
 
+// A drain can begin with only part of the environment still publishing.
+// Each queue must have its complete canonical policy or no enqueuers.
+export const readServingFoundation = (reader, created, deploymentId) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, previewQueueTopics, true);
+
+export const readDrainingFoundation = (reader, created, deploymentId, publishing) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, publishing);
+
 // Each apply may change exactly those previous rows which gained downstream
 // dependencies. A matching latest receipt alone cannot establish that fact.
 export const matchesNewDependents = (before, after, dependencies) =>
@@ -108,27 +116,31 @@ export const matchesNewDependents = (before, after, dependencies) =>
     typeof before[id] === "string" && typeof after[id] === "string" &&
     (after[id] !== before[id]) === (added.length > 0));
 
-const verifyServingFoundation = async (reader, foundation, created, services, deploymentId, publishing) => {
+const verifyServingFoundation = async (reader, foundation, created, services, deploymentId, phase) => {
   if (typeof deploymentId !== "string" ||
       !matchesNewDependents(foundation.generations, services.generations, previewInitialServiceDependents)) return false;
-  if (publishing && !matchesNewDependents(services.generations, publishing.generations, previewPublishingDependents)) return false;
   const actual = await observe(
-    reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, publishing ? "present" : "absent"
+    reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, phase.topics
   );
   if (!actual) return false;
   const expected = structuredClone(foundation);
-  const latest = publishing ?? services;
-  for (const id of previewFoundationLogicalIds) expected.generations[id] = latest.generations[id];
+  for (const id of previewFoundationLogicalIds) expected.generations[id] = phase.generations[id];
   for (const [role, id] of Object.entries(previewAccountLogicalIds)) {
     expected.accounts[role].generation = expected.generations[id];
   }
   expected.accountPolicies["frontend-invoker"] = services.grants[previewFrontendGrantLogicalId];
-  if (publishing) expected.queuePolicies = publishing.queuePolicies;
+  expected.queuePolicies = phase.queuePolicies;
   return isDeepStrictEqual(actual, expected);
 };
 
 export const verifySettledFoundation = (reader, foundation, created, services, deploymentId) =>
-  verifyServingFoundation(reader, foundation, created, services, deploymentId);
+  verifyServingFoundation(reader, foundation, created, services, deploymentId, {
+    topics: [], generations: services.generations, queuePolicies: foundation.queuePolicies,
+  });
 
-export const verifyPublishingFoundation = ({ reader, foundation, created, expected }, services, publishing) =>
-  verifyServingFoundation(reader, foundation, created, services, expected.rollout.deployment_id, publishing);
+export const verifyPublishingFoundation = async ({ reader, foundation, created, expected }, services, publishing) => {
+  if (!matchesNewDependents(services.generations, publishing.generations, previewPublishingDependents)) return false;
+  return verifyServingFoundation(reader, foundation, created, services, expected.rollout.deployment_id, {
+    topics: previewQueueTopics, generations: publishing.generations, queuePolicies: publishing.queuePolicies,
+  });
+};

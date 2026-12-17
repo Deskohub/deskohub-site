@@ -34,16 +34,6 @@
 
 import { isDeepStrictEqual } from "node:util";
 import {
-  previewEnvironmentResources,
-  previewEnvironmentState,
-} from "@deskohub/workspace-cloud-run/preview-environment";
-import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
-import {
-  accessTokenPattern,
-  generationPattern,
-  readBoundedBody,
-} from "@deskohub/workspace-cloud-run/preview-provider";
-import {
   type BucketObjects,
   makeBucketState,
   type WriteCondition,
@@ -51,37 +41,36 @@ import {
 import { type StateService, StateStoreError } from "alchemy/State/State";
 import * as Clock from "effect/Clock";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import {
+  byteLength,
+  decodeEdges,
+  decodeLease,
+  decodeRowObject,
+  isStageAccess,
+  makeStageObjects,
+  maxRowBytes,
+  type RowObject,
+  receiptGenerations,
+  rowDecoder,
+  type StageAccess,
+  type StageFailure,
+  type StageKeys,
+  type StageRequest,
+  stageKeys,
+} from "./preview-stage-objects";
 
 /** Sends one request; the store builds every URL and option. */
-export type FirstCreateStateRequest = (
-  url: string,
-  init: RequestInit
-) => Promise<Response>;
+export type FirstCreateStateRequest = StageRequest;
 
-export interface FirstCreateStateOptions {
-  readonly prNumber: number;
-  readonly accessToken: Redacted.Redacted<string>;
-  readonly request: FirstCreateStateRequest;
-}
+export type FirstCreateStateOptions = StageAccess;
 
-export type FirstCreateFailure =
-  | "scope"
-  | "unreadable"
-  | "foreign"
-  | "malformed"
-  | "changing"
-  | "unwritable"
-  | "conflict"
-  | "closed"
-  | "undeletable";
+export type FirstCreateFailure = StageFailure;
 
 /** What one store owns, fixed by its module rather than by its caller. */
 export interface FirstCreateStateSpec {
@@ -126,63 +115,6 @@ export interface FirstCreateChecks {
   readonly confirmed: () => Readonly<Record<string, string>> | undefined;
 }
 
-const storageApi = "https://storage.googleapis.com/storage/v1";
-const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
-
-/** One request, body included; the lease lives 60 s and renews every 20 s. */
-const requestTimeout = Duration.seconds(15);
-
-const maxListingBytes = 16 * 1024;
-const maxMetadataBytes = 4 * 1024;
-const maxLeaseBytes = 1024;
-const maxRowBytes = 256 * 1024;
-
-/** A top-level Alchemy ID: its key needs no FQN encoding. */
-const logicalIdPattern = /^[A-Z][A-Za-z0-9]{0,127}$/;
-
-const Generation = Schema.String.check(Schema.isPattern(generationPattern));
-const strict = { onExcessProperty: "error" } as const;
-
-const decodeListing = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({
-      items: Schema.optionalKey(
-        Schema.Array(
-          Schema.Struct({ name: Schema.String, generation: Generation })
-        )
-      ),
-    })
-  ),
-  strict
-);
-
-const decodeLease = Schema.decodeUnknownOption(
-  Schema.fromJsonString(
-    Schema.Struct({ token: Schema.NonEmptyString, expiresAt: Schema.Finite })
-  ),
-  strict
-);
-
-const rowDecoder = (
-  logicalId: string,
-  status: Schema.Codec<string> = Schema.String
-) =>
-  Schema.decodeUnknownOption(
-    Schema.fromJsonString(
-      Schema.Struct({
-        status,
-        fqn: Schema.Literal(logicalId),
-        logicalId: Schema.Literal(logicalId),
-      })
-    )
-  );
-
-/** A row's whole JSON value, for comparing one value with another. */
-const RowObject = Schema.fromJsonString(Schema.JsonObject);
-type RowObject = typeof RowObject.Type;
-const decodeRowObject = Schema.decodeUnknownOption(RowObject);
-const decodeEdges = Schema.decodeUnknownOption(Schema.Array(Schema.String));
-
 /**
  * Whether `next` adds exactly the declared dependents to `previous`.
  * Preserve every previous dependent and every other field.
@@ -216,38 +148,6 @@ const appendsDownstream = (
   );
 };
 
-const decodeObjectMetadata = (bucket: string, name: string) =>
-  Schema.decodeUnknownOption(
-    Schema.fromJsonString(
-      Schema.Struct({
-        bucket: Schema.Literal(bucket),
-        name: Schema.Literal(name),
-        generation: Generation,
-      })
-    ),
-    strict
-  );
-
-const utf8 = new TextDecoder("utf-8", { fatal: true });
-const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
-
-interface Answer {
-  readonly status: number;
-  readonly generation: string | null;
-  readonly text: string | undefined;
-}
-
-/** A new generation, or the status of a refused write. */
-type UploadResult = { readonly written: string } | { readonly status: number };
-
-interface Exchange {
-  readonly method: "GET" | "POST" | "DELETE";
-  readonly url: string;
-  readonly body?: string;
-  readonly maxBytes: number;
-  readonly reason: FirstCreateFailure;
-}
-
 type Cursor =
   | "unwritten"
   | { readonly generation: string; readonly status: string };
@@ -278,13 +178,9 @@ const stageScope = (
   { stack, logicalIds, settled = {} }: FirstCreateStateSpec,
   prNumber: number
 ) => {
-  const settledIds = Object.keys(settled);
-  const allIds = [...logicalIds, ...settledIds];
   const created = new Set(logicalIds);
   if (
     logicalIds.length === 0 ||
-    new Set(allIds).size !== allIds.length ||
-    !allIds.every((id) => logicalIdPattern.test(id)) ||
     !Object.values(settled).every(
       (additions) =>
         new Set(additions).size === additions.length &&
@@ -293,100 +189,23 @@ const stageScope = (
   ) {
     throw new Error("invalid logical IDs");
   }
-  const { environment_id: stage } = previewEnvironmentResources({
-    repositoryId: deskohubRepositoryId,
-    prNumber,
-  });
-  const prefix = `${stack}/${stage}/`;
-  return {
-    bucket: previewEnvironmentState.bucket,
-    prefix,
-    leaseKey: `${prefix}__lease__.json`,
-    rowKeys: new Map(
-      allIds.map((logicalId) => [logicalId, `${prefix}${logicalId}.json`])
-    ),
-  };
+  return stageKeys(stack, [...logicalIds, ...Object.keys(settled)], prNumber);
 };
-
-/** Exactly the settled IDs, each at a canonical generation, or nothing. */
-const receiptGenerations = (
-  settled: Readonly<Record<string, ReadonlyArray<string>>>,
-  generations: Readonly<Record<string, string>> | undefined
-) => {
-  const decoded = Schema.decodeUnknownOption(
-    Schema.Struct(
-      Object.fromEntries(Object.keys(settled).map((id) => [id, Generation]))
-    ),
-    strict
-  )(generations);
-  if (Option.isNone(decoded)) return;
-  // Symbol keys escape the struct's excess-property check.
-  if (Reflect.ownKeys(generations ?? {}).length !== Object.keys(settled).length)
-    return;
-  return new Map(Object.entries(decoded.value));
-};
-
-type StageScope = ReturnType<typeof stageScope>;
 
 const objectBackend = (
   spec: FirstCreateStateSpec,
-  scope: StageScope,
+  scope: StageKeys,
   { accessToken, request }: Omit<FirstCreateStateOptions, "prNumber">,
   receipt: ReadonlyMap<string, string>
 ) => {
-  const failure = (reason: FirstCreateFailure) =>
-    new StateStoreError({ message: spec.failures[reason] });
-  const bucketPath = `b/${encodeURIComponent(scope.bucket)}/o`;
-  const objectUrl = (key: string, query: URLSearchParams) =>
-    `${storageApi}/${bucketPath}/${encodeURIComponent(key)}?${query}`;
-
-  /** One bounded, redirect-free request. Any doubt fails with `reason`. */
-  const exchange = ({ method, url, body, maxBytes, reason }: Exchange) =>
-    Effect.tryPromise({
-      try: async (signal) => {
-        const headers = new Headers({
-          Authorization: `Bearer ${Redacted.value(accessToken)}`,
-          "User-Agent": spec.userAgent,
-        });
-        const init: RequestInit = {
-          method,
-          headers,
-          redirect: "error",
-          signal,
-        };
-        if (body !== undefined) {
-          headers.set("Content-Type", "application/json");
-          init.body = body;
-        }
-        const response = await request(url, init);
-        if (
-          !(response instanceof Response) ||
-          response.redirected ||
-          (response.status >= 300 && response.status < 400)
-        ) {
-          await response?.body?.cancel().catch(() => undefined);
-          throw new Error("redirected");
-        }
-        const bytes = await readBoundedBody(response, maxBytes, signal);
-        let text: string | undefined;
-        try {
-          text = utf8.decode(bytes);
-        } catch {
-          text = undefined;
-        }
-        return {
-          status: response.status,
-          generation: response.headers.get("x-goog-generation"),
-          text,
-        } satisfies Answer;
-      },
-      catch: () => failure(reason),
-    }).pipe(
-      Effect.timeoutOrElse({
-        duration: requestTimeout,
-        orElse: () => Effect.fail(failure(reason)),
-      })
-    );
+  const stage = makeStageObjects({
+    failures: spec.failures,
+    userAgent: spec.userAgent,
+    keys: scope,
+    accessToken,
+    request,
+  });
+  const { failure, leaseAccess } = stage;
 
   const rows = new Map<string, Row>(
     [...scope.rowKeys].map(([logicalId, key]): [string, Row] => {
@@ -420,7 +239,6 @@ const objectBackend = (
       ];
     })
   );
-  const allowedKey = (key: string) => key === scope.leaseKey || rows.has(key);
   /** With settled rows, every listing must show the stage as this store left it. */
   const accounting = receipt.size > 0;
 
@@ -429,22 +247,6 @@ const objectBackend = (
 
   const cursorGeneration = (cursor: Cursor) =>
     cursor === "unwritten" ? undefined : cursor.generation;
-
-  const stageObjects = Effect.fn("PreviewFirstCreateState.stageObjects")(
-    function* (answer: Answer) {
-      // A continued listing, or any field beyond the items, is not the whole stage.
-      const listing =
-        answer.status === 200 ? decodeListing(answer.text) : Option.none();
-      if (Option.isNone(listing)) return yield* failure("unreadable");
-      const objects = new Map<string, string>();
-      for (const { name, generation } of listing.value.items ?? []) {
-        if (!allowedKey(name)) return yield* failure("foreign");
-        if (objects.has(name)) return yield* failure("unreadable");
-        objects.set(name, generation);
-      }
-      return objects;
-    }
-  );
 
   // Listings can race a row upload, including a complete upload between
   // dispatch and receipt. No in-flight allowance extends to ownsPending:
@@ -478,49 +280,13 @@ const objectBackend = (
         { generation: cursorGeneration(row.cursor), writing: row.writing },
       ])
     );
-    const query = new URLSearchParams({
-      prefix: scope.prefix,
-      // Leave space beyond all rows and the lease. A valid stage must
-      // never fill the page, even on a provider that paginates at capacity.
-      maxResults: String(rows.size + 2),
-      fields: "items(name,generation),nextPageToken",
-    });
-    const answer = yield* exchange({
-      method: "GET",
-      url: `${storageApi}/${bucketPath}?${query}`,
-      maxBytes: maxListingBytes,
-      reason: "unreadable",
-    });
-    const objects = yield* stageObjects(answer);
+    const objects = yield* stage.list;
     if (accounting && !accountedFor(before, objects)) {
       closed = true;
       return yield* failure("changing");
     }
     return objects;
   });
-
-  const upload = (key: string, body: string, ifGenerationMatch: string) =>
-    exchange({
-      method: "POST",
-      url: `${uploadApi}/${bucketPath}?${new URLSearchParams({
-        uploadType: "media",
-        name: key,
-        ifGenerationMatch,
-        fields: "bucket,name,generation",
-      })}`,
-      body,
-      maxBytes: maxMetadataBytes,
-      reason: "unwritable",
-    }).pipe(
-      Effect.flatMap((answer): Effect.Effect<UploadResult, StateStoreError> => {
-        if (answer.status !== 200)
-          return Effect.succeed({ status: answer.status });
-        const metadata = decodeObjectMetadata(scope.bucket, key)(answer.text);
-        return Option.isSome(metadata)
-          ? Effect.succeed({ written: metadata.value.generation })
-          : Effect.fail(failure("unwritable"));
-      })
-    );
 
   const pinBaseline = (settled: Settled, generation: string, text: string) => {
     if (
@@ -556,56 +322,12 @@ const objectBackend = (
   const read = Effect.fn("PreviewFirstCreateState.read")(function* (
     key: string
   ) {
-    if (!allowedKey(key)) return yield* failure("scope");
+    if (!stage.allowedKey(key)) return yield* failure("scope");
     const generation = (yield* listStage).get(key);
     if (generation === undefined) return undefined;
-    const answer = yield* exchange({
-      method: "GET",
-      url: objectUrl(key, new URLSearchParams({ alt: "media", generation })),
-      maxBytes: key === scope.leaseKey ? maxLeaseBytes : maxRowBytes,
-      reason: "unreadable",
-    });
-    // The listing named this generation; losing it means the stage moved.
-    if (answer.status === 404) return yield* failure("changing");
-    if (answer.status !== 200) return yield* failure("unreadable");
-    if (answer.generation !== generation) return yield* failure("changing");
-    const text = yield* checkContents(key, generation, answer.text);
+    const answer = yield* stage.readAt(key, generation);
+    const text = yield* checkContents(key, generation, answer);
     return { text, version: generation };
-  });
-
-  // Separate from the row lock. A lease renewal can proceed during row
-  // uploads, but must settle before a provider uses its generation.
-  const leaseAccess = Semaphore.makeUnsafe(1);
-  let lease: { generation: string; expiresAt: number } | undefined;
-  const writeLease = Effect.fn("PreviewFirstCreateState.writeLease")(function* (
-    body: string,
-    condition: WriteCondition | undefined
-  ) {
-    if (condition === undefined) return yield* failure("scope");
-    const decoded = decodeLease(body);
-    const ifGenerationMatch =
-      "ifAbsent" in condition ? "0" : condition.ifVersion;
-    if (
-      !("ifAbsent" in condition
-        ? condition.ifAbsent === true
-        : generationPattern.test(ifGenerationMatch)) ||
-      byteLength(body) > maxLeaseBytes ||
-      Option.isNone(decoded)
-    ) {
-      return yield* failure("scope");
-    }
-    lease = undefined;
-    const result = yield* upload(scope.leaseKey, body, ifGenerationMatch);
-    if ("written" in result) {
-      lease = {
-        generation: result.written,
-        expiresAt: decoded.value.expiresAt,
-      };
-      return result.written;
-    }
-    // Another deploy holds or moved the lease: BucketState decides.
-    if (result.status === 412) return undefined;
-    return yield* failure("unwritable");
   });
 
   // Distinct row uploads may overlap. An ownership check needs every
@@ -660,7 +382,11 @@ const objectBackend = (
       return Effect.suspend(() =>
         closed
           ? Effect.fail(failure("closed"))
-          : upload(key, body, cursor === "unwritten" ? "0" : cursor.generation)
+          : stage.upload(
+              key,
+              body,
+              cursor === "unwritten" ? "0" : cursor.generation
+            )
       ).pipe(
         Effect.flatMap((result) =>
           "written" in result
@@ -699,11 +425,6 @@ const objectBackend = (
     return true;
   };
 
-  const holdsLease = (current: ReadonlyMap<string, string>, now: number) =>
-    lease !== undefined &&
-    current.get(scope.leaseKey) === lease.generation &&
-    lease.expiresAt > now;
-
   const ownsPending = (logicalId: string) =>
     Effect.suspend(() => {
       const key = scope.rowKeys.get(logicalId);
@@ -719,11 +440,17 @@ const objectBackend = (
         return Effect.succeed(false);
       }
       return Effect.gen(function* () {
-        if (closed || !lease || target.writing || target.cursor !== cursor)
+        if (
+          closed ||
+          !stage.hasLease() ||
+          target.writing ||
+          target.cursor !== cursor
+        )
           return false;
         const current = yield* listStage;
         const now = yield* Clock.currentTimeMillis;
-        if (closed || target.writing || !holdsLease(current, now)) return false;
+        if (closed || target.writing || !stage.holdsLease(current, now))
+          return false;
         return generationsMatch(current);
       }).pipe(leaseAccess.withPermits(1), rowAccess.withPermits(rows.size));
     });
@@ -759,41 +486,17 @@ const objectBackend = (
     listChildren: () => Effect.fail(failure("scope")),
     read,
     write: (key, body, condition) => {
-      if (key === scope.leaseKey)
-        return writeLease(body, condition).pipe(leaseAccess.withPermits(1));
+      if (key === scope.leaseKey) return stage.writeLease(body, condition);
       const row = rows.get(key);
       if (row) return writeRow(row, key, body, condition);
       // A write of any other key is a row this deploy must not hold.
       closed = true;
       return Effect.fail(failure("scope"));
     },
-    delete: Effect.fn("PreviewFirstCreateState.deleteLease")(function* (
-      key: string,
-      ifVersion?: string
-    ) {
-      // Only the lease is ever deleted, and only at the generation held.
-      if (
-        key !== scope.leaseKey ||
-        ifVersion === undefined ||
-        !generationPattern.test(ifVersion)
-      ) {
-        return yield* failure("scope");
-      }
-      lease = undefined;
-      const answer = yield* exchange({
-        method: "DELETE",
-        url: objectUrl(
-          key,
-          new URLSearchParams({ ifGenerationMatch: ifVersion })
-        ),
-        maxBytes: maxMetadataBytes,
-        reason: "undeletable",
-      });
-      // Gone already, or another generation: BucketState's contract is to succeed.
-      if (![200, 204, 404, 412].includes(answer.status)) {
-        return yield* failure("undeletable");
-      }
-    }, leaseAccess.withPermits(1)),
+    delete: (key, ifVersion) =>
+      key === scope.leaseKey
+        ? stage.deleteLease(ifVersion)
+        : Effect.fail(failure("scope")),
     deleteMany: () => Effect.fail(failure("scope")),
   };
   return { objects, ownsPending, confirmed };
@@ -818,20 +521,12 @@ export const makeFirstCreateState = (
       message: spec.failures.scope,
     });
     const { prNumber, accessToken, request } = options;
-    if (
-      !Number.isSafeInteger(prNumber) ||
-      prNumber <= 0 ||
-      !Redacted.isRedacted(accessToken) ||
-      !accessTokenPattern.test(String(Redacted.value(accessToken))) ||
-      !(request instanceof Function)
-    ) {
-      return Effect.fail(scopeFailure);
-    }
+    if (!isStageAccess(options)) return Effect.fail(scopeFailure);
     const receipt =
       spec.settled === undefined
         ? new Map<string, string>()
         : receiptGenerations(
-            spec.settled,
+            Object.keys(spec.settled),
             "generations" in options ? options.generations : undefined
           );
     if (receipt === undefined) return Effect.fail(scopeFailure);

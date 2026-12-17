@@ -235,7 +235,7 @@ const matchesPublishingPolicy = (policy, desired, { etag, enqueuers }) => {
     enqueuers.every((role) => binding.members.includes(accountMember(desired, role)));
 };
 
-const verifyQueueProgress = async ({ desired, request, accessToken }, topic, expected) => {
+const verifyQueueProgress = async ({ desired, request, accessToken }, topic, expected, serving) => {
   const fullName = `projects/${project}/locations/${region}/queues/${desired.resources.queues[topic]}`;
   const [queue, policy] = await Promise.all([
     readResource(request, accessToken, `${tasksApi}/${fullName}`, { reason: "queue-unreadable" }),
@@ -243,26 +243,36 @@ const verifyQueueProgress = async ({ desired, request, accessToken }, topic, exp
   ]);
   if (!queue || !policy) return false;
   checkQueue(queue, topic, fullName);
-  return matchesPublishingPolicy(policy, desired, expected) && !await readPending(request, accessToken, fullName);
+  if (!matchesPublishingPolicy(policy, desired, expected)) return false;
+  const pending = await readPending(request, accessToken, fullName);
+  return serving || !pending;
 };
 
 // The Alchemy state adapter checks the lease and object generations during
 // apply. Before each mutation also verify every queue, policy and empty task
 // list against a single snapshot of what this process has written so far.
-export async function verifyLivePublishingQueues(options, policies) {
+async function verifyLiveQueues(options, policies, serving) {
   try {
     const reader = previewStageReader(options);
     if (!reader || !isObject(policies) || !hasExactKeys(policies, previewQueueTopics)) return false;
     const saved = structuredClone(policies);
     if (!previewQueueTopics.every((topic) => validProgress(topic, saved[topic]))) return false;
+    if (serving && !previewQueueTopics.every((topic) =>
+      isDeepStrictEqual(saved[topic].enqueuers, previewQueueEnqueuers[topic]))) return false;
     const results = await Promise.all(
-      previewQueueTopics.map((topic) => verifyQueueProgress(reader, topic, saved[topic]))
+      previewQueueTopics.map((topic) => verifyQueueProgress(reader, topic, saved[topic], serving))
     );
     return results.every(Boolean) && isDeepStrictEqual(policies, saved);
   } catch {
     return false;
   }
 }
+
+export const verifyLivePublishingQueues = (reader, policies) => verifyLiveQueues(reader, policies, false);
+
+// Only the two admission changes run with tasks still in flight. All
+// publishers must remain exactly as declared while that happens.
+export const verifyLiveServingQueues = (reader, policies) => verifyLiveQueues(reader, policies, true);
 
 export const verifyLiveDrainQueues = async (reader, policies) =>
   hasStringFields(policies, previewQueueTopics) &&

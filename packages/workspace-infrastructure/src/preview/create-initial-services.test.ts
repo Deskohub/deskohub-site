@@ -7,11 +7,18 @@ import {
   previewServiceLogicalIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewProbePath } from "@deskohub/workspace-cloud-run/preview-generation";
+import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { previewAction } from "./preview-environment.test-utils";
+import { previewStack } from "./preview-environment-deploy";
+import { previewInitialServicesTarget } from "./preview-environment-target";
+import { runPreviewDeploy } from "./preview-first-deploy";
 import { createPreviewFoundation } from "./preview-foundation-creation";
 import { createInitialPreviewServices } from "./preview-initial-service-creation";
 import { createInitialPublishers } from "./preview-publishing-creation";
+import { previewPublishingProvider } from "./preview-publishing-provider";
+import { makePreviewPublishingState } from "./preview-publishing-state";
+import { applyPreviewServices } from "./preview-service-deploy";
 
 const { createRequestedInitialServices, createRequestedFoundationAndDatabase } =
   await import(
@@ -659,6 +666,68 @@ async function publishersReady() {
   );
   return { publishers, result, mock, deploy, progress };
 }
+
+test("a publishing plan without proof of empty policies releases its lease before applying anything", async () => {
+  const { publishers, mock, deploy } = await publishersReady();
+  const { accessToken, request, prepared, database } = deploy;
+  const scope = { prNumber: 1, accessToken, request };
+  const writes = mock.writes.length;
+  const stored = structuredClone(mock.storage.objects);
+  const position = mock.storage.calls.length;
+  let planned = false;
+  let permitted = false;
+  const answer = await runPreviewDeploy(
+    Effect.gen(function* () {
+      const { bindings } = yield* previewInitialServicesTarget(
+        prepared,
+        database
+      );
+      const state = yield* makePreviewPublishingState({
+        ...scope,
+        generations: publishers.generations,
+      });
+      const provider = previewPublishingProvider({
+        ...scope,
+        queuePolicies: publishers.queuePolicies,
+        authorize: async () => {
+          permitted = true;
+          return true;
+        },
+      });
+      if (!provider) return;
+      return yield* applyPreviewServices({
+        stack: previewStack(scope.prNumber),
+        bindings,
+        mode: "publishing",
+        state,
+        accessToken,
+        fetch: provider.fetch,
+        planned: () => {
+          planned = provider.planned();
+          return false;
+        },
+      });
+    })
+  );
+  expect(planned).toBe(true);
+  expect(answer).toBe(false);
+  expect(permitted).toBe(false);
+  expect(mock.writes).toHaveLength(writes);
+  const changes = mock.storage.calls
+    .slice(position)
+    .filter(({ method }: { method: string }) => method !== "GET")
+    .map(({ method, url }: { method: string; url: URL }) => [
+      method,
+      (url.searchParams.get("name") ?? decodeURIComponent(url.pathname))
+        .split("/")
+        .at(-1),
+    ]);
+  expect(changes).toEqual([
+    ["POST", "__lease__.json"],
+    ["DELETE", "__lease__.json"],
+  ]);
+  expect(mock.storage.objects).toEqual(stored);
+});
 
 for (const why of [
   "concurrent checks",

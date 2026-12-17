@@ -6,7 +6,7 @@ import {
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
-import { observePreviewServices } from "./cloud-run-inventory.mjs";
+import { observePreviewServices, observeRetiringServices } from "./cloud-run-inventory.mjs";
 
 import {
   accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName,
@@ -782,5 +782,50 @@ describe("observePreviewServices", () => {
     });
     assert.equal(refused.action, "refuse");
     assert.deepEqual(refused.unknown, [{ component: "api", reason: "service-public" }]);
+  });
+});
+
+describe("closed API inventory", () => {
+  test("a healthy API that has lost its only grant stays unready to ordinary callers", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("b"));
+    world.putAll(desired);
+    const { policy } = world.put(desired, "api");
+    const options = { desired, accessToken, request: world.request };
+    const before = await observeRetiringServices(options);
+    assert.equal(before.api.value.closed, false);
+    assert.equal(before.api.value.ready, true);
+    for (const bindings of [undefined, []]) {
+      policy.bindings = bindings;
+      const verified = await observeRetiringServices(options);
+      assert.equal(verified.api.value.closed, true);
+      assert.equal(verified.api.value.ready, false);
+      for (const role of ["tasks-worker", "scheduler-worker"]) {
+        assert.equal(verified[role].value.ready, true);
+        assert.equal(Object.hasOwn(verified[role].value, "closed"), false);
+      }
+      const ordinary = await observePreviewServices({ ...options, closed: true }, true);
+      assert.equal(ordinary.api.value.ready, false);
+      assert.equal(Object.hasOwn(ordinary.api.value, "closed"), false);
+    }
+    const noTransport = await observeRetiringServices({ desired, accessToken });
+    assert.equal(noTransport.api.state, "unknown");
+  });
+  test("losing a route or keeping any direct binding cannot prove a healthy closed API", async () => {
+    for (const change of [
+      ({ service }) => { service.reconciling = true; },
+      ({ revision }) => { revision.reconciling = true; },
+      ({ service }) => { for (const status of service.trafficStatuses) delete status.tag; },
+      ({ policy }) => { policy.bindings = [{ role: "roles/run.viewer", members: ["user:someone@example.invalid"] }]; },
+    ]) {
+      const world = sandbox();
+      const desired = desiredFor(17, sha("b"));
+      world.putAll(desired);
+      const live = world.put(desired, "api");
+      live.policy.bindings = [];
+      change(live);
+      const observed = await observeRetiringServices({ desired, accessToken, request: world.request });
+      assert.notEqual(observed.api.value?.closed, true);
+    }
   });
 });
