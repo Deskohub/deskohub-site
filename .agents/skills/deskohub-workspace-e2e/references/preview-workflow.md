@@ -228,6 +228,18 @@ Use only simulated providers and a new protected dispatch. If the original delet
 - Under a fresh Alchemy lease, verify the marker, surviving rows, authority and provider evidence again. Reread every row at its pin, then recheck the original run, journal, live providers, cleanup permission and publisher stop under the same lease. Use separate access for the journal, approval ledger, receipt and sandbox. Delete only the original marker at its exact generation. Never write a new journal, change a policy or send a provider delete. Require `queue-marker-removed` only after a fresh inspection with the lease released. A subsequent queue needs a separate normal removal step.
 - A lost storage reply can leave no marker at all. In that case run the normal closed inspection first. A completed step needs the original journal, provider absence and the expected surviving stage. Never invent a marker, replay the delete or silently discard a mismatched row.
 
+#### Check delivery removal plans offline
+
+Use only synthetic resources. The removal modules have no workflow, CLI or default provider transport. The planner, the state store and the provider tests exercise distinct checks. A successful test does not authorize removal of live resources.
+
+- Start with a closed preview after all queue removals, with the original database version and the approved service declaration. Keep the image repository separate.
+- Derive the next declaration from `previewDeliverySteps`. Withdraw each worker's invocation grant before removing the workers. Remove the API before withdrawing both database accessors. Remove the secret, then the tasks invoker's direct grants, then the runtime and invoker accounts. Only the exact remaining resources can be unchanged. All selected rows must be created leaves with a destroy policy.
+- Require the Alchemy stage lease. Only the declared parents can lose the selected edges. Commit each parent once under its original generation. Mark all selected rows before asking permission. For a shared policy, issue one change under the original etag only when every expected member has reached its delete callback. Check the empty policy at a new etag.
+- A service delete must name the verified service at its etag, wait for that exact operation and confirm absence. For a secret, verify the deleting marker, original secret, version metadata and empty policy without accessing the payload. Delete with the recorded secret etag. For an account use only its recorded numeric ID, rechecking the canonical email and empty direct policy. Require the exact provider absence response again under lease before dropping each marker at the generation this run wrote.
+- On a missing or different resource, provider conflict, lost reply, lease loss or any unconfirmed result, stop for inspection. Never repeat a possibly sent operation or destroy the whole stage. Release only this deploy's lease. A changed receipt must still leave all other runs' leases alone.
+
+No live step is authorized. Verify the provider response shapes, exclusive control over each resource, propagation of revoked access and the absence of other callers or references separately before any live trial. Continue to require evidence that the Neon integration completed cleanup.
+
 #### Inspect a closed preview
 
 Use `inspectClosedPreview` in `closure-controller.mjs` only for read-only diagnostics from the protected preview request workflow on main. Supply the exact PR and head SHA in the dispatch environment, protected workflow ID and Neon project, separate approval and sandbox read tokens, provider credentials, an explicit HTTP transport and the dedicated coordinator connector. Never run PR code here. No workflow invokes this controller yet.

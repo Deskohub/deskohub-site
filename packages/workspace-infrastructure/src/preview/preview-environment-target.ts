@@ -351,7 +351,7 @@ export const previewProvisionTarget = Effect.fn(
 );
 
 // The first secret version a new environment's database receives.
-const initialDatabaseVersion = "1";
+export const initialDatabaseVersion = "1";
 
 // A complete first rollout at version `1` of its database secret, pinned at
 // the writer the controller rediscovered.

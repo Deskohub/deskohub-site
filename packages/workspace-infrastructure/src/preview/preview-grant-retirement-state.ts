@@ -25,6 +25,13 @@
 // remaining queue is its only retired row; its receipt row must have no
 // dependents, no bindings and no marker of an interrupted change.
 //
+// Delivery retirement retires one step of `previewDeliverySteps` once the
+// last queue is gone. Its stage holds exactly the rows of that step and of
+// every later step. As for grants, the noop commits first drop only the
+// step's declared edges from their parents; garbage collection then marks
+// each of the step's rows, which must each be a `created` leaf with no
+// bindings, no interrupted marker and the `destroy` removal policy.
+//
 // Every other row stays at its receipt generation. Stack outputs, other
 // keys, the parent folder, the bucket, its IAM policy and other stacks are
 // never touched, and no stage is ever deleted. Any listing that shows a row
@@ -39,6 +46,8 @@ import {
   previewAccountLogicalIds,
   previewAdmissionGrants,
   previewClosedServiceLogicalIds,
+  previewDeliveryStep,
+  previewDeliverySteps,
   previewEnvironmentState,
   previewFoundationLogicalIds,
   previewPublishingGrants,
@@ -112,6 +121,17 @@ export interface PreviewQueueRemovalStateOptions extends StageAccess {
   readonly remaining: ReadonlyArray<PreviewQueueTopic>;
 }
 
+export interface PreviewDeliveryRetirementStateOptions extends StageAccess {
+  /**
+   * The exact set of surviving logical IDs before this change, each
+   * at the verified generation from the controller: the rows of the step
+   * and of every later step.
+   */
+  readonly generations: Readonly<Record<string, string>>;
+  /** The `id` of one step in `previewDeliverySteps`, the one that retires. */
+  readonly stepId: string;
+}
+
 export interface PreviewGrantRetirementChecks {
   /**
    * Whether every retained row already dropped its retired edges, every
@@ -173,6 +193,8 @@ interface Retirement {
    * interrupted marker.
    */
   readonly leaves: boolean;
+  /** Whether each retired row must carry the `destroy` removal policy. */
+  readonly destroys?: boolean;
 }
 
 const admissionRetirement = (action: keyof typeof previewAdmissionGrants) => {
@@ -253,6 +275,43 @@ const queueRemovalOf = (
     removals: new Map(),
     leaves: true,
   };
+};
+
+/** The rows of `step` and of every later step, in that order. */
+const deliveryLogicalIds = (index: number) =>
+  previewDeliverySteps
+    .slice(index)
+    .flatMap(({ rows }) => rows.map(({ logicalId }) => logicalId));
+
+const deliveryEdges = (
+  step: (typeof previewDeliverySteps)[number],
+  surviving: ReadonlySet<string>
+) => {
+  const removals = new Map<string, Set<string>>();
+  for (const { logicalId, parents } of step.rows) {
+    for (const parent of parents) {
+      if (!surviving.has(parent)) return;
+      const edges = removals.get(parent) ?? new Set<string>();
+      if (edges.has(logicalId)) return;
+      edges.add(logicalId);
+      removals.set(parent, edges);
+    }
+  }
+  return removals;
+};
+
+// Only a canonical step: its rows retire, and only their declared edges
+// leave their parents, which all survive in a later step.
+const deliveryRetirementOf = (stepId: string): Retirement | undefined => {
+  const step = previewDeliveryStep(stepId);
+  const index = step === undefined ? -1 : previewDeliverySteps.indexOf(step);
+  if (step === undefined || index < 0 || step.rows.length === 0) return;
+  const logicalIds = deliveryLogicalIds(index);
+  const surviving = new Set(deliveryLogicalIds(index + 1));
+  const retired = new Set(step.rows.map(({ logicalId }) => logicalId));
+  const removals = deliveryEdges(step, surviving);
+  if (!removals) return;
+  return { logicalIds, retired, removals, leaves: true, destroys: true };
 };
 
 /**
@@ -372,7 +431,7 @@ const objectBackend = (
   scope: StageKeys,
   { accessToken, request }: Omit<StageAccess, "prNumber">,
   receipt: ReadonlyMap<string, string>,
-  { retired, removals, leaves }: Retirement
+  { retired, removals, leaves, destroys = false }: Retirement
 ) => {
   const stage = makeStageObjects({
     failures: failureMessages,
@@ -486,7 +545,10 @@ const objectBackend = (
     key: string
   ) {
     if (!stage.allowedKey(key)) return yield* failure("scope");
-    const generation = (yield* listStage).get(key);
+    // BucketState rereads its own lease to release it, even after a
+    // conflict. Row drift must still stop every other operation.
+    const releasing = key === scope.leaseKey && stage.hasLease();
+    const generation = (yield* releasing ? stage.list : listStage).get(key);
     if (generation === undefined) return undefined;
     const text = yield* stage.readAt(key, generation);
     const row = rows.get(key);
@@ -513,6 +575,10 @@ const objectBackend = (
         row.role.kind !== "retained" || (row.phase === "committed" && !row.busy)
     );
 
+  const canRetire = (baseline: RowObject) =>
+    (!leaves || isLeaf(baseline)) &&
+    (!destroys || baseline.removalPolicy === "destroy");
+
   /** Whether `value` is the one write this row may get, at its receipt. */
   const allowedWrite = (row: Row, value: RowObject) => {
     const { baseline, role } = row;
@@ -523,7 +589,7 @@ const objectBackend = (
       case "retired":
         return (
           retainedCommitted() &&
-          (!leaves || isLeaf(baseline)) &&
+          canRetire(baseline) &&
           marksDeleting(baseline, value)
         );
       case "stable":
@@ -690,7 +756,8 @@ const objectBackend = (
     listChildren: () => Effect.fail(failure("scope")),
     read,
     write: (key, body, condition) => {
-      if (key === scope.leaseKey) return stage.writeLease(body, condition);
+      if (key === scope.leaseKey && !closed)
+        return stage.writeLease(body, condition);
       const row = rows.get(key);
       if (row) return writeRow(row, key, body, condition);
       // A write of any other key is a row this deploy must not hold.
@@ -804,5 +871,48 @@ export const makePreviewQueueRemovalState = (
       options,
       generations,
       queueRemovalOf(remaining)
+    );
+  });
+
+const deliveryOptionKeys = new Set<PropertyKey>([
+  "prNumber",
+  "accessToken",
+  "request",
+  "generations",
+  "stepId",
+]);
+
+/**
+ * Alchemy's bucket state for retiring one step of a closed, drained PR's
+ * delivery stack after its last queue is gone. The canonical step ID
+ * determines every surviving logical ID: the step's rows and every later
+ * step's rows. Only the declared edges to the step's rows may leave their
+ * immediate parents, each parent written once at its receipt generation,
+ * before each of the step's rows, a `created` leaf with no bindings, no
+ * interrupted marker and the `destroy` removal policy, may be written once
+ * as `deleting` and deleted after `confirmRemoval()`. Every other row stays
+ * at its receipt generation. Fails with a fixed `StateStoreError` before
+ * any request for an invalid PR number, a token that is not a redacted
+ * bearer token, a missing transport, a step ID that is not one of
+ * `previewDeliverySteps`, any other option, or generations that are not
+ * exactly the receipt's logical IDs at canonical generations. The lease is
+ * bound to the ambient scope.
+ */
+export const makePreviewDeliveryRetirementState = (
+  options: PreviewDeliveryRetirementStateOptions
+): RetirementState =>
+  Effect.suspend(() => {
+    if (
+      !isStageAccess(options) ||
+      !Reflect.ownKeys(options).every((key) => deliveryOptionKeys.has(key))
+    ) {
+      return refuseScope();
+    }
+    const { generations, stepId } = options;
+    return retirementState(
+      "gcs-preview-delivery-retirement",
+      options,
+      generations,
+      deliveryRetirementOf(stepId)
     );
   });

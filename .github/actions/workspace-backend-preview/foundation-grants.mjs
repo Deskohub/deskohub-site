@@ -19,10 +19,8 @@
 // transport: no live policy, secret, version or payload. It never writes and
 // no provider message or payload leaves it.
 import {
-  previewCloudTasksAgent,
+  previewDeliveryGrantProps,
   previewDatabaseSecretLogicalIds,
-  previewEnvironmentSecretId,
-  previewQueueInvokerGrantLogicalIds,
   previewSandboxProject as project,
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -31,49 +29,14 @@ import { readMemberRow } from "./iam-member-state.mjs";
 import { previewStageReader, previewStateKey, readStableRows } from "./preview-state.mjs";
 
 const runtimes = ["api", "worker"];
-const runtimeMember = (desired, runtime) => `serviceAccount:${desired.resources.service_accounts[runtime]}`;
 
-/** The secret names the provider may resolve for the PR's database secret. */
-const secretNames = (desired) => {
-  const secretId = previewEnvironmentSecretId(desired.environment_id, "database");
-  return [projectNumber, project].map((parent) => `projects/${parent}/secrets/${secretId}`);
-};
-
-/**
- * The five foundation grants in a fixed order: logical ID, and every exact
- * grant its row may hold.
- */
-const foundationGrants = (desired) => {
-  const invoker = `projects/${project}/serviceAccounts/${desired.resources.service_accounts["tasks-invoker"]}`;
-  return [
-    ...runtimes.map((runtime) => ({
-      logicalId: previewDatabaseSecretLogicalIds.accessors[runtime],
-      grants: secretNames(desired).map((name) => ({
-        kind: "secretmanager.secret",
-        name,
-        role: "roles/secretmanager.secretAccessor",
-        member: runtimeMember(desired, runtime),
-      })),
-    })),
-    {
-      logicalId: previewQueueInvokerGrantLogicalIds.tokenCreator,
-      grants: [{
-        kind: "iam.serviceAccount",
-        name: invoker,
-        role: "roles/iam.serviceAccountTokenCreator",
-        member: previewCloudTasksAgent,
-      }],
-    },
-    ...runtimes.map((runtime) => ({
-      logicalId: previewQueueInvokerGrantLogicalIds.actAs[runtime],
-      grants: [{
-        kind: "iam.serviceAccount",
-        name: invoker,
-        role: "roles/iam.serviceAccountUser",
-        member: runtimeMember(desired, runtime),
-      }],
-    })),
-  ];
+const foundationGrants = ({ resources }) => {
+  const numbered = previewDeliveryGrantProps(resources, projectNumber);
+  const named = new Map(previewDeliveryGrantProps(resources, project).map(({ logicalId, props }) => [logicalId, props]));
+  return numbered.map(({ logicalId, props }) => ({
+    logicalId,
+    grants: props.kind === "secretmanager.secret" ? [props, named.get(logicalId)] : [props],
+  }));
 };
 
 const readGrants = async (reader) => {

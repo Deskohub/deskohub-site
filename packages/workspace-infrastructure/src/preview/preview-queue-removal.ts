@@ -2,7 +2,6 @@
 // Never let the stock provider suppress a missing queue or retry a delete.
 // It supplies only the diff for survivors. The selected queue's deletion
 // requires a separate, one-use authorization under this stage's lease.
-import { isDeepStrictEqual } from "node:util";
 import { Queue, QueueProvider } from "@alchemy.run/gcp/CloudTasks";
 import * as IAM from "@alchemy.run/gcp/IAM";
 import { isIamPolicyEtag } from "@deskohub/workspace-cloud-run/preview-provider";
@@ -14,7 +13,6 @@ import { Stack, type StackSpec } from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
 import { State } from "alchemy/State";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -29,6 +27,7 @@ import {
 } from "./preview-environment-queues";
 import { declareAfterPreviewDrain } from "./preview-environment-services";
 import {
+  initialDatabaseVersion,
   type PreviewEnvironmentTarget,
   type PreviewServiceBindings,
   previewEnvironmentTarget,
@@ -40,10 +39,10 @@ import {
 import { previewQueueStateContract } from "./preview-foundation-queues";
 import {
   makePreviewQueueRemovalState,
-  type PreviewGrantRetirementChecks,
   type PreviewQueueRemovalStateOptions,
   postDrainLogicalIds,
 } from "./preview-grant-retirement-state";
+import { removeOnce, selectedLeaf } from "./preview-leaf-retirement";
 import { decodeNotFound, previewProviderHttp } from "./preview-provider-http";
 import { drainingResources, serviceProviders } from "./preview-service-deploy";
 
@@ -72,18 +71,18 @@ const queueOnly = (remove: QueueDelete) =>
     ).pipe(Layer.provide(QueueProvider()))
   );
 
-type QueueContract = ReturnType<typeof previewQueueStateContract>;
-
-const selectedQueue = (item: Plan.Delete, expected: QueueContract) =>
-  item.action === "delete" &&
-  item.downstream.length === 0 &&
-  item.bindings.length === 0 &&
-  item.resource.LogicalId === expected.id &&
-  item.resource.FQN === expected.id &&
-  item.resource.Type === Queue.Type &&
-  item.state.status === "created" &&
-  isDeepStrictEqual(item.state.props, expected.props) &&
-  expected.matches(item.state.attr);
+const queueLeaf = (
+  target: PreviewEnvironmentTarget,
+  topic: PreviewQueueTopic
+) => {
+  const queue = previewQueueStateContract(target.desired.resources, topic);
+  return {
+    ...queue,
+    type: Queue.Type,
+    attributes: queue.matches,
+  };
+};
+type QueueContract = ReturnType<typeof queueLeaf>;
 
 const queuePlan = (
   plan: Plan.Plan<undefined>,
@@ -100,43 +99,8 @@ const queuePlan = (
     Object.keys(resources).length === retained.size &&
     onlyRetainedResources(plan, stack, resources, 1) &&
     !!item &&
-    selectedQueue(item, contract)
+    selectedLeaf(item, contract)
   );
-};
-
-const matchesCall = (
-  call: Parameters<QueueDelete>[0],
-  contract: QueueContract
-) =>
-  call.force === undefined &&
-  call.id === contract.id &&
-  call.fqn === contract.id &&
-  call.bindings.length === 0 &&
-  isDeepStrictEqual(call.olds, contract.props) &&
-  contract.matches(call.output);
-
-const deleteOnce = (
-  contract: QueueContract,
-  state: PreviewGrantRetirementChecks,
-  remove: (held: () => Promise<boolean>) => Promise<boolean>,
-  absent: Effect.Effect<boolean>
-): QueueDelete => {
-  let attempted = false;
-  return Effect.fn("PreviewQueueRemoval.remove")(function* (
-    call: Parameters<QueueDelete>[0]
-  ) {
-    if (attempted || !matchesCall(call, contract)) return yield* refused();
-    attempted = true;
-    const run = Effect.runPromiseExitWith(yield* Effect.context());
-    const held = async () => {
-      const check = await run(state.ownsRemoval());
-      return Exit.isSuccess(check) && check.value;
-    };
-    if (!(yield* state.ownsRemoval())) return yield* refused();
-    const gone = yield* Effect.promise(() => remove(held));
-    if (gone !== true || !(yield* absent) || !(yield* state.confirmRemoval()))
-      return yield* refused();
-  }, Effect.orDie);
 };
 
 const queueToRemove = Effect.fn("SelectPreviewQueue")(function* ({
@@ -152,8 +116,8 @@ const queueToRemove = Effect.fn("SelectPreviewQueue")(function* ({
   if (!topic) return;
   const saved = structuredClone(bindings);
   const target = yield* previewEnvironmentTarget(saved);
-  if (target.databaseVersion !== "1") return;
-  const contract = previewQueueStateContract(target.desired.resources, topic);
+  if (target.databaseVersion !== initialDatabaseVersion) return;
+  const contract = queueLeaf(target, topic);
   return { saved, topics, topic, target, contract };
 });
 
@@ -180,7 +144,7 @@ const retire = Effect.fn("RemovePreviewQueue")(function* (input: QueueRemoval) {
   if (!http) return;
   // A positive callback alone cannot let the store forget a queue. Independently
   // check its absence after the conditional dispatch has returned.
-  const remove = deleteOnce(
+  const remove = removeOnce(
     contract,
     state,
     (held) => withdraw(target.desired, topic, held),

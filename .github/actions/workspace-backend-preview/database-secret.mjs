@@ -31,7 +31,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./database-version.mjs";
 import { fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
+import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject, requireSameLease } from "./preview-state.mjs";
 import { readResource } from "./provider-read.mjs";
 
 const region = "europe-west1";
@@ -134,16 +134,18 @@ export const verifyLiveDatabaseSecret = async ({ desired, request, accessToken }
   checkLiveSecret(secret, { name: secret.name, ...recorded }, ownershipLabels(state.stage));
 };
 
-const readSecret = async ({ desired, accessToken, request, now }) => {
+const readSecret = async ({ desired, accessToken, request }, marked = false) => {
   const { state } = desired.resources;
   const secretId = previewEnvironmentSecretId(desired.environment_id, "database");
   const key = previewDatabaseSecretStateKey(desired.environment_id);
-  await checkLease({ request, accessToken, state, now });
 
   const generation = await listGeneration(request, accessToken, state.bucket, key);
   if (generation === undefined) return fail("state-missing");
   const row = await readObject(request, accessToken, state.bucket, key, generation);
-  checkResourceRow(row, { logicalId, resourceType });
+  if (marked && (row.status !== "deleting" || !Array.isArray(row.downstream) || row.downstream.length !== 0)) {
+    return fail("state-changing");
+  }
+  checkResourceRow(marked ? { ...row, status: "created" } : row, { logicalId, resourceType });
   const recorded = checkSecretRow(row, { secretId });
 
   await verifyLiveDatabaseSecret({ desired, request, accessToken }, recorded);
@@ -151,7 +153,6 @@ const readSecret = async ({ desired, accessToken, request, now }) => {
   if ((await listGeneration(request, accessToken, state.bucket, key)) !== generation) {
     return fail("state-changing");
   }
-  await checkLease({ request, accessToken, state, now });
   return { generation, createTime: recorded.createTime, etag: recorded.etag };
 };
 
@@ -174,8 +175,24 @@ export const readPreviewDatabaseSecret = async (options) => {
   try {
     const reader = previewStageReader(options);
     if (!reader) return undefined;
-    return await readSecret(reader);
+    const scope = { ...reader, state: reader.desired.resources.state };
+    await checkLease(scope);
+    const secret = await readSecret(reader);
+    await checkLease(scope);
+    return secret;
   } catch {
     return undefined;
   }
+};
+
+// The idle reader above must never accept a marker. A single removal can
+// instead check the marked leaf on both sides of its authorization, under
+// the same lease. This returns no payload or lease contents.
+export const markedDatabaseSecret = async (reader) => {
+  const held = await requireSameLease({ ...reader, state: reader.desired.resources.state });
+  return async () => {
+    const secret = await readSecret(reader, true);
+    await held();
+    return secret;
+  };
 };
