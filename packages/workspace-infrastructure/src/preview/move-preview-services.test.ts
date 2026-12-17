@@ -152,6 +152,7 @@ test("neither a lost stop nor changed evidence can move the tasks worker", async
     expect(changed, kind).toBe(true);
     expect(result.state, kind).toBe("unknown");
     expect(patches, kind).toEqual([]);
+    if (!kind.startsWith("late-")) expect(mutations, kind).toEqual([]);
     expect(progress("tasks-worker").live, kind).toBeUndefined();
   }
 }, 120000);
@@ -336,3 +337,38 @@ test("a later protected run needs its own review before moving the next role", a
     previewRolloutOrder
   );
 }, 90000);
+
+test("the tasks worker must still match its update after the row and progress writes", async () => {
+  const [{ moveNextPreviewService }, { independentMoves }] = await load();
+  const fresh = await independentMoves();
+  for (const boundary of ["service", "progress"]) {
+    const { options, live, patches, mutations, progress } = fresh();
+    let changed = false;
+    const request = async (target: string, init: RequestInit) => {
+      const response = await options.request(target, init);
+      if (changed || init.method !== "POST" || !response.ok) return response;
+      const name = new URL(target).searchParams.get("name");
+      if (
+        boundary === "service"
+          ? mutations.length === 2 && mutations.at(-1) === name
+          : name?.endsWith("/tasks-worker.json")
+      ) {
+        const { service } = live("tasks-worker");
+        service.etag = '"independent-edit"';
+        changed = true;
+      }
+      return response;
+    };
+    const result = await moveNextPreviewService({ ...options, request });
+    expect(changed, boundary).toBe(true);
+    expect(result.state, boundary).toBe("unknown");
+    expect(Boolean(progress("tasks-worker").live), boundary).toBe(
+      boundary === "progress"
+    );
+    expect(patches, boundary).toHaveLength(1);
+    expect((await moveNextPreviewService(options)).state, boundary).toBe(
+      "unknown"
+    );
+    expect(patches, boundary).toHaveLength(1);
+  }
+}, 120000);
