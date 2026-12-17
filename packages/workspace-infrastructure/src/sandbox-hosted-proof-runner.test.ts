@@ -1841,7 +1841,7 @@ describe("private access", () => {
     );
   });
 
-  test("fails on any served request, or a refusal of the wrong kind", () => {
+  describe("fails on any served request, or a refusal of the wrong kind", () => {
     for (const [rule, message] of [
       [
         status("workspace-api-[^ ]*/health$", "200"),
@@ -1891,9 +1891,11 @@ describe("private access", () => {
         "unauthenticated GET /health on workspace-webhooks: HTTP 403, expected 200",
       ],
     ] as const) {
-      const { exitCode, output } = access([rule]);
-      expect({ message, exitCode }).toEqual({ message, exitCode: 1 });
-      expect(output).toContain(message);
+      test(message, () => {
+        const { exitCode, output } = access([rule]);
+        expect(exitCode).toBe(1);
+        expect(output).toContain(message);
+      });
     }
   });
 
