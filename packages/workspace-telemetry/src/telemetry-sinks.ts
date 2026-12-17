@@ -1,18 +1,22 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { CloudinarySignatureRedactor } from "@deskohub/cloudinary/telemetry";
 import * as OtelTracer from "@effect/opentelemetry/OtelTracer";
 import * as OtelResource from "@effect/opentelemetry/Resource";
-import type { TracerProvider } from "@opentelemetry/api";
+import { context, type TracerProvider } from "@opentelemetry/api";
+import type { Logger } from "@opentelemetry/api-logs";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
   BatchLogRecordProcessor,
+  type ForceFlushOptions,
   LoggerProvider,
   type LogRecordExporter,
 } from "@opentelemetry/sdk-logs";
 import {
   BasicTracerProvider,
   BatchSpanProcessor,
+  type ReadableSpan,
   type SpanExporter,
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
@@ -185,6 +189,14 @@ const postHogEndpoint = (posthogHost: string, path: string) =>
 const postHogExportTimeoutMs = 2_000;
 
 /**
+ * Capture the server module's context before the first render. A provider
+ * can be built lazily inside a prerender, so capturing its creation context
+ * would retain that page for every batch. Enter here before the SDK sets
+ * up its timers and suppresses tracing of the export request itself.
+ */
+const runOutsideRender = AsyncLocalStorage.snapshot();
+
+/**
  * A batch span processor whose flush also waits for the exports already in
  * flight. The SDK's flush exports the queued spans only, so it can resolve
  * while a batch its timer started is still sending, and a container that
@@ -201,9 +213,21 @@ class DrainingBatchSpanProcessor extends BatchSpanProcessor {
     this.#exporter = exporter;
   }
 
-  override async forceFlush(): Promise<void> {
-    await super.forceFlush();
-    await this.#exporter.forceFlush?.();
+  override onEnd(span: ReadableSpan) {
+    // A full batch exports here. A smaller one starts the retry clock
+    // later, on a timer that inherits this context.
+    runOutsideRender(() => super.onEnd(span));
+  }
+
+  override forceFlush() {
+    return runOutsideRender(async () => {
+      await super.forceFlush();
+      await this.#exporter.forceFlush?.();
+    });
+  }
+
+  override shutdown() {
+    return runOutsideRender(() => super.shutdown());
   }
 }
 
@@ -263,14 +287,40 @@ interface PostHogSinkOptions extends TelemetryIdentity {
 const logAttributeValueLengthLimit = 4_096;
 
 /**
+ * The SDK reads the clock when it creates a log record as well as when it
+ * exports a batch. Pass the caller's trace explicitly across that boundary
+ * so the record still links to its span.
+ */
+class WorkspaceLoggerProvider extends LoggerProvider {
+  override getLogger(...args: Parameters<LoggerProvider["getLogger"]>): Logger {
+    const logger = super.getLogger(...args);
+    return {
+      enabled: (options) => logger.enabled(options),
+      emit: (record) => {
+        const parent = record.context ?? context.active();
+        runOutsideRender(() => logger.emit({ ...record, context: parent }));
+      },
+    };
+  }
+
+  override forceFlush(options?: ForceFlushOptions) {
+    return runOutsideRender(() => super.forceFlush(options));
+  }
+
+  override shutdown() {
+    return runOutsideRender(() => super.shutdown());
+  }
+}
+
+/**
  * The provider that batches log records into `exporter` under `identity`,
  * with attribute values bounded. Tests pass the SDK's in-memory exporter.
  */
 export const createWorkspaceLoggerProvider = (
   exporter: LogRecordExporter,
   identity: TelemetryIdentity
-) =>
-  new LoggerProvider({
+): LoggerProvider =>
+  new WorkspaceLoggerProvider({
     resource: identityResource(identity),
     logRecordLimits: {
       attributeValueLengthLimit: logAttributeValueLengthLimit,

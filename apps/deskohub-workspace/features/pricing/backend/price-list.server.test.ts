@@ -87,6 +87,15 @@ mock.module(
   () => ({ ...pricing, CheckoutPricingService: TestCheckoutPricingService })
 );
 
+mock.module(
+  "@deskohub/workspace-backend/features/team-table/backend/team-table-advisory-capacity",
+  () => ({
+    loadAdvisoryTeamTableSeatCapacities: Effect.fail(
+      new Error("Team Table inventory unavailable")
+    ),
+  })
+);
+
 const { loadSharedPriceList } = await import("./price-list.server");
 
 const kinds = (offerings: ReadonlyArray<{ readonly kind: string }>) =>
@@ -108,6 +117,25 @@ beforeEach(() => {
 });
 
 describe("loadSharedPriceList", () => {
+  test("keeps the confirmed catalog separate from an unavailable Team Table inventory", async () => {
+    constantFlags = {
+      office_page: false,
+      team_table_page: true,
+      calendar_sales: true,
+      customer_discounts: false,
+      discount_codes: false,
+    };
+    const { catalog, tables } = await loadSharedPriceList("en-US");
+
+    expect(catalog.complete).toBe(true);
+    expect(discounted(catalog.offerings)).toHaveLength(5);
+    expect(tables).toEqual({ complete: false, prices: [] });
+    expect(entryCalls()).toEqual([
+      { cacheLife: { stale: 300, revalidate: 1, expire: 300 } },
+    ]);
+    expect(headers).not.toHaveBeenCalled();
+  });
+
   test("lists the office and prices sales under gates that are the same for every visitor", async () => {
     constantFlags = {
       office_page: true,
@@ -117,7 +145,10 @@ describe("loadSharedPriceList", () => {
       discount_codes: false,
     };
 
-    const { offerings, variesByVisitor } = await loadSharedPriceList("en-US");
+    const {
+      catalog: { offerings },
+      variesByVisitor,
+    } = await loadSharedPriceList("en-US");
 
     expect(kinds(offerings)).toEqual(
       new Set(["cowork", "meeting-room", "office"])
@@ -130,7 +161,7 @@ describe("loadSharedPriceList", () => {
     expect(headers).not.toHaveBeenCalled();
   });
 
-  test("never keeps catalog fallback prices as long as advertised ones, and advertises the sale once the Calendar answers again", async () => {
+  test("expires an incomplete retry immediately and keeps both reads anonymous", async () => {
     constantFlags = {
       office_page: true,
       team_table_page: false,
@@ -142,46 +173,51 @@ describe("loadSharedPriceList", () => {
 
     const failed = await loadSharedPriceList("en-US");
 
-    expect(kinds(failed.offerings)).toEqual(
+    expect(kinds(failed.catalog.offerings)).toEqual(
       new Set(["cowork", "meeting-room", "office"])
     );
-    expect(discounted(failed.offerings)).toEqual([]);
-    expect(failed.complete).toBe(false);
-    // The page streams a fresh list over the fallback one.
-    expect(failed.variesByVisitor).toBe(true);
-    // Revalidated on the next request, yet still in the App Shell.
+    expect(discounted(failed.catalog.offerings)).toEqual([]);
+    expect(failed.catalog.complete).toBe(false);
+    expect(failed.variesByVisitor).toBe(false);
     expect(entryCalls()).toEqual([
       { cacheLife: { stale: 300, revalidate: 1, expire: 300 } },
     ]);
+    expect((await loadSharedPriceList("en-US", "retry")).catalog.complete).toBe(
+      false
+    );
+    expect(entryCalls()).toEqual([{ cacheLife: { expire: 0 } }]);
 
     calendarDown = false;
     nextCache.clear();
 
-    const recovered = await loadSharedPriceList("en-US");
+    const recovered = await loadSharedPriceList("en-US", "retry");
 
-    expect(discounted(recovered.offerings)).toHaveLength(
-      recovered.offerings.length
+    expect(discounted(recovered.catalog.offerings)).toHaveLength(
+      recovered.catalog.offerings.length
     );
-    expect(recovered.complete).toBe(true);
+    expect(recovered.catalog.complete).toBe(true);
     expect(recovered.variesByVisitor).toBe(false);
-    expect(entryCalls()).toEqual([{ cacheLife: "minutes" }]);
+    expect(headers).not.toHaveBeenCalled();
+    expect(entryCalls()).toEqual([{ cacheLife: { expire: 0 } }]);
   });
 
-  test("shares the catalog prices as an incomplete list when the load fails", async () => {
+  test("keeps a failed retry out of the cache and unknown gates closed", async () => {
     constantFlags = { office_page: true, calendar_sales: true };
     pricingDefect = new Error("synthetic pricing defect");
 
     const fallback = await loadSharedPriceList("en-US");
 
-    expect(kinds(fallback.offerings)).toEqual(
+    expect(kinds(fallback.catalog.offerings)).toEqual(
       new Set(["cowork", "meeting-room"])
     );
-    expect(discounted(fallback.offerings)).toEqual([]);
-    expect(fallback.complete).toBe(false);
+    expect(discounted(fallback.catalog.offerings)).toEqual([]);
+    expect(fallback.catalog.complete).toBe(false);
     expect(fallback.variesByVisitor).toBe(true);
     expect(entryCalls()).toEqual([
       { cacheLife: { stale: 300, revalidate: 1, expire: 300 } },
     ]);
+    expect(await loadSharedPriceList("en-US", "retry")).toEqual(fallback);
+    expect(entryCalls()).toEqual([{ cacheLife: { expire: 0 } }]);
   });
 
   test("keeps a gate decided per visitor closed without reading the request", async () => {
@@ -191,7 +227,10 @@ describe("loadSharedPriceList", () => {
       discount_codes: false,
     };
 
-    const { offerings, variesByVisitor } = await loadSharedPriceList("cs-CZ");
+    const {
+      catalog: { offerings },
+      variesByVisitor,
+    } = await loadSharedPriceList("cs-CZ");
 
     expect(kinds(offerings)).toEqual(new Set(["cowork", "meeting-room"]));
     expect(variesByVisitor).toBe(true);
@@ -205,7 +244,10 @@ describe("loadSharedPriceList", () => {
       discount_codes: false,
     };
 
-    const { offerings, variesByVisitor } = await loadSharedPriceList("en-US");
+    const {
+      catalog: { offerings },
+      variesByVisitor,
+    } = await loadSharedPriceList("en-US");
 
     expect(kinds(offerings)).toEqual(new Set(["cowork", "meeting-room"]));
     expect(pricedUnder).toEqual([

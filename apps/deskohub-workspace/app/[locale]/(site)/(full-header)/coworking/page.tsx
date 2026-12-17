@@ -1,4 +1,3 @@
-import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
 import { CoworkingPage } from "@/features/cowork/components/coworking-page";
 import { loadVenuePhotos } from "@/features/gallery/backend/load-venue-photos.server";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
@@ -15,15 +14,8 @@ export default async function LocalizedCoworkingPage() {
       loadVenuePhotos("coworking", locale),
       loadSharedPriceList(locale),
     ]);
-    const offerings = priceList.offerings.filter(
-      ({ kind }) => kind === "cowork"
-    );
-
     return (
-      <>
-        <PublicOfferingsStructuredData locale={locale} offerings={offerings} />
-        <CoworkingPage locale={locale} offerings={offerings} photos={photos} />
-      </>
+      <CoworkingPage locale={locale} photos={photos} priceList={priceList} />
     );
   });
 }

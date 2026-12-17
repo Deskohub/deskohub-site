@@ -4,8 +4,6 @@ import {
 } from "@deskohub/workspace-domain/features/checkout/public-offerings";
 import { getSelectionPath } from "@deskohub/workspace-domain/features/reservation/selection-path";
 import { Match } from "effect";
-import { connection } from "next/server";
-import { Fragment, Suspense } from "react";
 import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
 import { GlobalReleaseGate } from "@/features/feature-flags/components/global-release-gate";
 import { type Locale, m } from "@/features/i18n";
@@ -24,6 +22,7 @@ import { getOfferingSale } from "../offering-sale";
 import { getPriceFamilies } from "../price-family";
 import { EntryPackPrices } from "./entry-pack-prices";
 import { PassPricesStructuredData } from "./pass-prices-structured-data";
+import { priceSections } from "./public-prices";
 import { TeamTablePrices } from "./team-table-prices";
 import { UnlimitedPassPrices } from "./unlimited-pass-prices";
 
@@ -80,45 +79,52 @@ export function PricingPage({ locale }: PricingPageProps) {
   );
 }
 
-/**
- * The price list every visitor shares, prerendered outside any Suspense
- * boundary: React would put a resolved boundary's content in a hidden
- * container, which text extraction drops. Only while a release gate is
- * decided per visitor, or a shared price fell back to the catalog, does the
- * visitor's own list stream in its place.
- */
 async function PriceLists({ locale }: PricingPageProps) {
-  const { offerings, teamTablePrices, variesByVisitor } =
-    await loadSharedPriceList(locale);
-  const shared = (
-    <>
-      <PriceList locale={locale} offerings={offerings} />
-      <TeamTablePrices locale={locale} prices={teamTablePrices} />
-    </>
-  );
-
+  const priceList = await loadSharedPriceList(locale);
+  const renderPrices = priceSections({
+    locale,
+    priceList,
+    visitorPrices: loadVisitorPriceList,
+  });
   return (
     <>
-      <PublicOfferingsStructuredData locale={locale} offerings={offerings} />
-      {variesByVisitor ? (
-        <Suspense fallback={shared}>
-          <VisitorPriceList locale={locale} />
-        </Suspense>
-      ) : (
-        shared
+      {priceList.catalog.complete && (
+        <PublicOfferingsStructuredData
+          locale={locale}
+          offerings={priceList.catalog.offerings}
+        />
       )}
-    </>
-  );
-}
-
-async function VisitorPriceList({ locale }: PricingPageProps) {
-  await connection();
-  const { offerings, teamTablePrices } = await loadVisitorPriceList(locale);
-
-  return (
-    <>
-      <PriceList locale={locale} offerings={offerings} />
-      <TeamTablePrices locale={locale} prices={teamTablePrices} />
+      {renderPrices("catalog", ({ offerings }, shared) => (
+        <>
+          {!priceList.catalog.complete && shared.complete && (
+            <PublicOfferingsStructuredData
+              locale={locale}
+              offerings={shared.offerings}
+            />
+          )}
+          <PriceList
+            locale={locale}
+            offerings={offerings.filter(({ kind }) => kind === "cowork")}
+          />
+        </>
+      ))}
+      <GlobalReleaseGate
+        flag="cowork_passes"
+        isEnabled={isCoworkPassesPageOpenAfterConnection}
+      >
+        <EntryPackPrices locale={locale} />
+        <UnlimitedPassPrices locale={locale} />
+        <PassPricesStructuredData locale={locale} />
+      </GlobalReleaseGate>
+      {renderPrices("catalog", ({ offerings }) => (
+        <PriceList
+          locale={locale}
+          offerings={offerings.filter(({ kind }) => kind !== "cowork")}
+        />
+      ))}
+      {renderPrices("tables", (tables) => (
+        <TeamTablePrices locale={locale} {...tables} />
+      ))}
     </>
   );
 }
@@ -137,8 +143,12 @@ function PriceList({
           ? rows[0]?.usage
           : undefined;
 
-      const section = (
-        <section aria-labelledby={`pricing-${kind}-title`} className="mt-14">
+      return (
+        <section
+          key={kind}
+          aria-labelledby={`pricing-${kind}-title`}
+          className="mt-14"
+        >
           <h2 id={`pricing-${kind}-title`} className="text-2xl sm:text-3xl">
             {title}
           </h2>
@@ -196,22 +206,6 @@ function PriceList({
             })}
           </ul>
         </section>
-      );
-
-      return (
-        <Fragment key={kind}>
-          {section}
-          {kind === "cowork" && (
-            <GlobalReleaseGate
-              flag="cowork_passes"
-              isEnabled={isCoworkPassesPageOpenAfterConnection}
-            >
-              <EntryPackPrices locale={locale} />
-              <UnlimitedPassPrices locale={locale} />
-              <PassPricesStructuredData locale={locale} />
-            </GlobalReleaseGate>
-          )}
-        </Fragment>
       );
     }
   );

@@ -1,8 +1,8 @@
-import { PublicOfferingsStructuredData } from "@/features/checkout/components/public-offerings-structured-data";
 import { loadVenuePhotos } from "@/features/gallery/backend/load-venue-photos.server";
 import { runWithRequestLocale } from "@/features/i18n/server/request-locale";
 import { MeetingRoomPage } from "@/features/meeting-room/components/meeting-room-page";
 import { loadSharedPriceList } from "@/features/pricing/backend/price-list.server";
+import { PublicPrices } from "@/features/pricing/components/public-prices";
 import {
   publicPageMetadata,
   requirePublishedPublicPage,
@@ -23,11 +23,10 @@ export default async function LocalizedMeetingRoomPage() {
 
     return (
       <>
-        <PublicOfferingsStructuredData
+        <PublicPrices
           locale={locale}
-          offerings={priceList.offerings.filter(
-            ({ kind }) => kind === "meeting-room"
-          )}
+          priceList={priceList}
+          kind="meeting-room"
         />
         <MeetingRoomPage
           galleryImages={galleryImages}

@@ -1,10 +1,16 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { trace } from "@opentelemetry/api";
 import {
   BatchLogRecordProcessor,
   LoggerProvider,
   type LogRecordExporter,
   type ReadableLogRecord,
 } from "@opentelemetry/sdk-logs";
+import {
+  BasicTracerProvider,
+  BatchSpanProcessor,
+  InMemorySpanExporter,
+} from "@opentelemetry/sdk-trace-base";
 import { Effect } from "effect";
 
 // A synthetic project token and the opt-in turn PostHog logging on in the
@@ -51,8 +57,53 @@ describe("workspaceOTelRegistration", () => {
     expect(serviceName).toBe("deskohub-workspace");
     expect(attributes).toEqual({ "service.namespace": "deskohub" });
     expect(spanProcessors.at(-1)).toBe("auto");
-    expect(spanProcessors.indexOf("auto")).toBe(spanProcessors.length - 1);
+    expect(
+      spanProcessors.filter((processor) => processor === "auto")
+    ).toHaveLength(1);
   });
+});
+
+describe("flushWorkspaceTraces", () => {
+  test("resolves without a registered SDK", async () => {
+    await expect(appInstance.flushWorkspaceTraces()).resolves.toBeUndefined();
+  });
+
+  test.each([
+    ["the SDK directly", false],
+    ["a proxy from another bundle", true],
+  ] as const)(
+    "flushes spans through %s before the batch timer fires",
+    async (_, throughProxy) => {
+      const exporter = new InMemorySpanExporter();
+      const provider = new BasicTracerProvider({
+        spanProcessors: [
+          new BatchSpanProcessor(exporter, { scheduledDelayMillis: 60_000 }),
+        ],
+      });
+      // The global proxy was created by a different copy of the OTel API.
+      const proxy = {
+        getTracer: provider.getTracer.bind(provider),
+        getDelegate: () => provider,
+      };
+      const registered = spyOn(trace, "getTracerProvider").mockReturnValue(
+        throughProxy ? proxy : provider
+      );
+      try {
+        const span = trace.getTracer("test").startSpan("workspace.probe");
+        span.end();
+        expect(exporter.getFinishedSpans()).toHaveLength(0);
+
+        await appInstance.flushWorkspaceTraces();
+
+        expect(
+          exporter.getFinishedSpans().map((item) => item.spanContext().spanId)
+        ).toEqual([span.spanContext().spanId]);
+      } finally {
+        registered.mockRestore();
+        await provider.shutdown();
+      }
+    }
+  );
 });
 
 describe("flushWorkspaceLogs", () => {
@@ -98,6 +149,7 @@ describe("flushWorkspaceLogs", () => {
         // 0 is the SDK's success result code.
         exportReleased.then(() => done({ code: 0 }));
       },
+      forceFlush: () => exportReleased,
       shutdown: () => Promise.resolve(),
     };
     const loggerProvider = new LoggerProvider({

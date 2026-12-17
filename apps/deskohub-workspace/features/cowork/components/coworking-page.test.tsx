@@ -90,7 +90,15 @@ const renderPage = async (
 ) => {
   const renderErrors: unknown[] = [];
   const { prelude } = await prerender(
-    <CoworkingPage locale={locale} offerings={offerings} photos={[]} />,
+    <CoworkingPage
+      locale={locale}
+      priceList={{
+        catalog: { offerings, complete: true },
+        variesByVisitor: false,
+        tables: { prices: [], complete: true },
+      }}
+      photos={[]}
+    />,
     {
       signal,
       onError(error) {
