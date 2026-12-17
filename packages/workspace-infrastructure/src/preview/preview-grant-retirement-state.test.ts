@@ -3,8 +3,6 @@ import {
   previewFoundationLogicalIds as foundationIds,
   previewAccountLogicalIds,
   previewAdmissionGrants,
-  previewEnvironmentResources,
-  previewEnvironmentState,
   previewInitialServiceDependents,
   previewQueueEnqueuerLogicalId,
   previewQueueEnqueuers,
@@ -12,16 +10,10 @@ import {
   previewQueueTopics,
   previewClosedServiceLogicalIds as serviceIds,
 } from "@deskohub/workspace-cloud-run/preview-environment";
-import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import { resolveUpstream } from "alchemy/Output";
-import type {
-  DeletingResourceState,
-  ResourceState,
-  UpdatedResourceState,
-} from "alchemy/State/ResourceState";
-import { type StateService, StateStoreError } from "alchemy/State/State";
-import * as Cause from "effect/Cause";
+import type { ResourceState } from "alchemy/State/ResourceState";
+import type { StateService, StateStoreError } from "alchemy/State/State";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -40,29 +32,34 @@ import {
   type PreviewGrantRetirementStateOptions,
 } from "./preview-grant-retirement-state";
 import {
-  type SyntheticCall,
   type SyntheticStorage,
   syntheticStorage,
   syntheticToken,
 } from "./preview-registry-state.test-utils";
+import {
+  bucket,
+  expectConfined,
+  failureOf,
+  finished,
+  leaseKey,
+  planRows,
+  prefixOf,
+  prNumber,
+  type Rows,
+  rowDeletes,
+  rowKeyOf,
+  rowOf,
+  rowRequest,
+  rowUploads,
+  rowValue,
+  stack,
+  stageRequest,
+  untyped,
+  withStatus,
+} from "./preview-retirement-state.test-utils";
 
-const prNumber = 1878;
-const bucket = previewEnvironmentState.bucket;
-const stack = previewEnvironmentState.stack;
 const accountApi = previewAccountLogicalIds.api;
 const accountWorker = previewAccountLogicalIds.worker;
-
-const stageOf = (pr: number) =>
-  previewEnvironmentResources({
-    repositoryId: deskohubRepositoryId,
-    prNumber: pr,
-  }).environment_id;
-const prefixOf = (pr = prNumber) => `${stack}/${stageOf(pr)}/`;
-const rowKeyOf = (logicalId: string, pr = prNumber) =>
-  `${prefixOf(pr)}${logicalId}.json`;
-const leaseKey = `${prefixOf()}__lease__.json`;
-const stageRequest = { stack, stage: stageOf(prNumber) };
-const rowRequest = (logicalId: string) => ({ ...stageRequest, fqn: logicalId });
 
 const grantsOf = (topic: PreviewQueueTopic) =>
   previewQueueEnqueuers[topic].map((enqueuer) =>
@@ -112,26 +109,6 @@ const downstreamOf = (
     .filter((grant) => grantUpstream.get(grant)?.includes(id)),
 ];
 
-/** A `created` row as Alchemy's Apply persists it. */
-const rowValue = (
-  logicalId: string,
-  downstream: ReadonlyArray<string>
-): ResourceState => ({
-  status: "created",
-  namespace: undefined,
-  fqn: logicalId,
-  logicalId,
-  instanceId: `synthetic-${logicalId}`,
-  resourceType: "Synthetic.Preview",
-  providerVersion: 0,
-  downstream: [...downstream],
-  bindings: [],
-  props: { note: logicalId },
-  attr: { note: logicalId },
-  removalPolicy: "destroy",
-  providerMode: "live",
-});
-
 const seed = (
   storage: SyntheticStorage,
   publishing: ReadonlyArray<PreviewQueueTopic> = all,
@@ -170,65 +147,6 @@ const run = <A>(
     Effect.provide(SecureRandom.layerWebCrypto),
     Effect.runPromiseExit
   );
-
-const finished = <A, E>(exit: Exit.Exit<A, E>) => {
-  if (!Exit.isSuccess(exit)) {
-    throw new Error(`Expected the run to finish: ${Cause.pretty(exit.cause)}`);
-  }
-  return exit.value;
-};
-
-const failureOf = <A, E>(exit: Exit.Exit<A, E> | undefined) => {
-  if (exit === undefined || !Exit.isFailure(exit)) {
-    throw new Error("Expected a failure");
-  }
-  const error = Cause.findErrorOption(exit.cause);
-  if (error._tag !== "Some" || !(error.value instanceof StateStoreError)) {
-    throw new Error("Expected a state store failure");
-  }
-  return error.value;
-};
-
-/** Reads every receipt row, as Alchemy's plan does. */
-const planRows = (state: StateService, ids: ReadonlyArray<string>) =>
-  Effect.forEach(ids, (id) => state.get(rowRequest(id)), {
-    concurrency: "unbounded",
-  }).pipe(
-    Effect.map(
-      (rows) =>
-        new Map(
-          rows.flatMap((row) =>
-            row && row.kind !== "action" ? [[row.logicalId, row] as const] : []
-          )
-        )
-    )
-  );
-
-type Rows = ReadonlyMap<string, ResourceState>;
-
-const rowOf = (rows: Rows, id: string) => {
-  const row = rows.get(id);
-  if (!row) throw new Error(`missing row ${id}`);
-  return row;
-};
-
-/** `row`, a `created` row, in another status and otherwise unchanged. */
-const withStatus = (
-  row: ResourceState,
-  status: "deleting" | "updated"
-): ResourceState => {
-  if (row.status !== "created") throw new Error("expected a created row");
-  const { status: _, ...rest } = row;
-  if (status === "updated") {
-    const updated: UpdatedResourceState = { ...rest, status };
-    return updated;
-  }
-  const deleting: DeletingResourceState = { ...rest, status };
-  return deleting;
-};
-
-/** A value outside its declared type, as a corrupted caller could send it. */
-const untyped = <A>(json: string): A => JSON.parse(json);
 
 /** The rows whose `downstream` loses a retired grant. */
 const retainedOf = (retired: ReadonlyArray<string>, rows: Rows) =>
@@ -276,57 +194,6 @@ const deleteRows = (state: StateService, retired: ReadonlyArray<string>) =>
     concurrency: "unbounded",
     discard: true,
   });
-
-const rowUploads = (calls: ReadonlyArray<SyntheticCall>, id: string) =>
-  calls
-    .filter(
-      (call) =>
-        call.method === "POST" &&
-        call.url.searchParams.get("name") === rowKeyOf(id)
-    )
-    .map((call) => call.url.searchParams.get("ifGenerationMatch"));
-
-const rowDeletes = (calls: ReadonlyArray<SyntheticCall>) =>
-  calls.filter(
-    (call) =>
-      call.method === "DELETE" &&
-      !decodeURIComponent(call.url.pathname).endsWith("__lease__.json")
-  );
-
-/** Every request stays inside the PR's stage, authorized and conditional. */
-const expectConfined = (
-  calls: ReadonlyArray<SyntheticCall>,
-  ids: ReadonlyArray<string>
-) => {
-  const objectPath = `/storage/v1/b/${bucket}/o`;
-  const keys = [...ids.map((id) => rowKeyOf(id)), leaseKey];
-  for (const { method, url, init } of calls) {
-    expect(url.origin).toBe("https://storage.googleapis.com");
-    expect(new Headers(init.headers).get("authorization")).toBe(
-      `Bearer ${syntheticToken}`
-    );
-    expect(init.redirect).toBe("error");
-    if (method === "GET" && url.pathname === objectPath) {
-      expect(url.searchParams.get("prefix")).toBe(prefixOf());
-      expect(url.searchParams.get("maxResults")).toBe(String(ids.length + 2));
-    } else if (method === "POST") {
-      expect(url.pathname).toBe(`/upload${objectPath}`);
-      expect(keys).toContain(url.searchParams.get("name") ?? "");
-      expect(url.searchParams.get("ifGenerationMatch")).toMatch(
-        /^(0|[1-9][0-9]*)$/
-      );
-    } else {
-      expect(["GET", "DELETE"]).toContain(method);
-      const key = decodeURIComponent(url.pathname.slice(objectPath.length + 1));
-      expect(keys).toContain(key);
-      expect(
-        url.searchParams.get(
-          method === "DELETE" ? "ifGenerationMatch" : "generation"
-        )
-      ).toMatch(/^[1-9][0-9]*$/);
-    }
-  }
-};
 
 /** Plans, commits the retained edges and marks the retired rows. */
 const prepare = (

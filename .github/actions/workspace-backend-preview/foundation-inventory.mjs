@@ -37,7 +37,9 @@ export const matchesSettledStage = async ({ desired, request, accessToken }, rec
     expected.get(item.name) === item.generation && expected.delete(item.name));
 };
 
-const observe = async (reader, verifyDatabase, deploymentId, publishing = [], serving = false) => {
+const observe = async (reader, verifyDatabase, deploymentId, {
+  publishing = [], serving = false, remaining = previewQueueTopics,
+} = {}) => {
   const { desired, accessToken, request } = reader;
   const [
     identities, accounts, accountPolicies, grants, database, access, versionMatches, queues, project, enqueuers,
@@ -65,6 +67,10 @@ const observe = async (reader, verifyDatabase, deploymentId, publishing = [], se
   const queuePolicies = {};
   for (const [topic, id] of Object.entries(previewQueueLogicalIds)) {
     const target = queues[topic];
+    if (!remaining.includes(topic)) {
+      if (target?.state !== "absent") return;
+      continue;
+    }
     if (target?.state !== "present" || target.value.enqueuers !== (publishing.includes(topic) ? "present" : "absent") ||
         !(target.value.pending === false || (serving && target.value.pending === true))) return undefined;
     generations[id] = target.value.state_generation;
@@ -104,10 +110,13 @@ export const readPinnedPreviewFoundation = (options, created) =>
 // A drain can begin with only part of the environment still publishing.
 // Each queue must have its complete canonical policy or no enqueuers.
 export const readServingFoundation = (reader, created, deploymentId) =>
-  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, previewQueueTopics, true);
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing: previewQueueTopics, serving: true });
 
 export const readDrainingFoundation = (reader, created, deploymentId, publishing) =>
-  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, publishing);
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing });
+
+export const readPostDrainFoundation = (reader, created, remaining) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), undefined, { remaining });
 
 // Each apply may change exactly those previous rows which gained downstream
 // dependencies. A matching latest receipt alone cannot establish that fact.
@@ -120,7 +129,7 @@ const verifyServingFoundation = async (reader, foundation, created, services, de
   if (typeof deploymentId !== "string" ||
       !matchesNewDependents(foundation.generations, services.generations, previewInitialServiceDependents)) return false;
   const actual = await observe(
-    reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, phase.topics
+    reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing: phase.topics }
   );
   if (!actual) return false;
   const expected = structuredClone(foundation);

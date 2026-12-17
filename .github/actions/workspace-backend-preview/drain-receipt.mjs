@@ -18,9 +18,9 @@ import { isDeepStrictEqual } from "node:util";
 import { buildRecordScope } from "./build-record.mjs";
 import {
   canonicalReceipt, decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainConfirmationSchema,
-  drainReceiptKey, maxDrainReceiptBytes, receiptBytes,
+  drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes,
 } from "./drain-record.mjs";
-import { confirmsUpload, createdNoEarlier, readSoleGeneration } from "./immutable-record.mjs";
+import { canonicalBytes, confirmsUpload, createdNoEarlier, readSoleGeneration } from "./immutable-record.mjs";
 import { evidenceDigest, isObject, refuse } from "./inventory-evidence.mjs";
 import {
   createDrainConfirmation, createDrainRecord, readConfirmationHistory, readDrainHistory, validRecordSource,
@@ -78,7 +78,7 @@ export const writeDrainReceipt = async (input) => {
     if (!record || !validRecordSource({ accessToken, request }) || typeof authorize !== "function") {
       return refuse("invalid-input");
     }
-    bytes = receiptBytes(record);
+    bytes = canonicalBytes(record);
     source = { accessToken, request, authorize };
     observedAt = record.observed_at;
   } catch {
@@ -137,7 +137,7 @@ const confirmationOf = async (source, stored, upload) => {
   const { desired, accessToken, request } = source;
   const scope = drainScope(desired);
   const read = await readSoleGeneration({
-    bucket: scope.bucket, key: drainConfirmationKey(scope.environmentId), limit: maxDrainReceiptBytes,
+    bucket: scope.bucket, key: drainConfirmationKey(scope.environmentId), limit: maxDrainConfirmationBytes,
     accessToken, request, readHistory: readConfirmationHistory,
   });
   if (upload && !confirmsUpload(read, upload.generation, upload.bytes, upload.observedAt)) return;
@@ -148,21 +148,37 @@ const confirmationOf = async (source, stored, upload) => {
   return { ...stored, confirmationGeneration: read.generation, confirmedAt: read.createdAt };
 };
 
-// Never resume a previous run's receipt. The open controller must have
-// created exactly this generation, reread it, and verified the PR again.
-export async function confirmDrainReceipt(source, generation, receipt, authorize) {
+// A caller can start a fresh first write, never nominate a generation to
+// confirm. Losing the first response or failing the second inspection
+// leaves an unusable receipt, even if a later run finds the queues empty.
+export async function recordDrainEvidence(source, input, authorize, recheck) {
+  try {
+    const { desired, request, accessToken } = source;
+    const scope = buildRecordScope(desired);
+    if (!scope || typeof recheck !== "function") return false;
+    const copy = { desired: scope.canonical, request, accessToken };
+    const receipt = canonicalReceipt(input, drainScope(scope.canonical));
+    if (!receipt) return false;
+    const written = await writeDrainReceipt({ ...copy, receipt, authorize });
+    return written.state === "created" && await confirmDrainReceipt(copy, written.generation, receipt, recheck);
+  } catch {
+    return false;
+  }
+}
+
+async function confirmDrainReceipt(source, generation, receipt, recheck) {
   const stored = await readDrainReceipt(source);
   if (!stored || stored.generation !== generation || !isDeepStrictEqual(stored.receipt, receipt)) return false;
   const entry = confirmationFor(stored, new Date().toISOString());
   if (!createdNoEarlier(entry.observed_at, stored.createdAt)) return false;
-  const bytes = receiptBytes(entry);
+  const bytes = canonicalBytes(entry);
+  const unchanged = async () => isDeepStrictEqual(stored, await readDrainReceipt(source));
   const result = await createDrainConfirmation({
     key: drainConfirmationKey(receipt.environment_id), request: source.request,
     accessToken: source.accessToken, bytes,
-    authorize: async () => isDeepStrictEqual(stored, await readDrainReceipt(source)) && await authorize() === true,
+    authorize: async () => await unchanged() && await recheck() === true && await unchanged(),
   });
-  if (result.state !== "created") return false;
-  if (!isDeepStrictEqual(stored, await readDrainReceipt(source))) return false;
+  if (result.state !== "created" || !await unchanged()) return false;
   const read = await confirmationOf(source, stored, {
     generation: result.generation, bytes, observedAt: entry.observed_at,
   });

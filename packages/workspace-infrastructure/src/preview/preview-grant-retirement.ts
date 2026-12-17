@@ -26,6 +26,7 @@ import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import {
+  blockedFetch,
   foundationProvidersWith,
   previewStack,
   resourcesOfType,
@@ -65,13 +66,6 @@ interface RetirementInput extends Omit<PreviewIamRevocationInput, "prNumber"> {
 
 type PolicyGrants = ReadonlyMap<string, IAM.MemberProps>;
 const refused = () => Effect.die("Preview grant retirement refused");
-
-const blockedFetch = Object.assign(
-  async () => {
-    throw new Error("Unplanned preview request");
-  },
-  { preconnect: () => undefined }
-);
 
 const queueMembers = (
   target: PreviewEnvironmentTarget,

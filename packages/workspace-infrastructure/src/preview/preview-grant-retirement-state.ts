@@ -1,6 +1,7 @@
 // Retire one PR's frontend grant, its API invocation grant or the direct
 // publishers of its first remaining topic, in that order. Each apply drops
-// the grants for just one policy.
+// the grants for just one policy. Once no topic publishes, the same store
+// removes the first remaining queue, one queue per apply.
 //
 // The stage lives in the shared preview state bucket at
 // `${previewEnvironmentState.stack}/${environmentId}/` and may hold only the
@@ -18,6 +19,11 @@
 //    provider delete.
 // 3. Only after `confirmRemoval()` may it delete those rows, each only at
 //    the `deleting` generation this store wrote.
+//
+// Queue removal has no step 1: its stage holds the foundation's
+// non-queue rows, the closed services and the remaining queues. The first
+// remaining queue is its only retired row; its receipt row must have no
+// dependents, no bindings and no marker of an interrupted change.
 //
 // Every other row stays at its receipt generation. Stack outputs, other
 // keys, the parent folder, the bucket, its IAM policy and other stacks are
@@ -56,6 +62,7 @@ import * as Semaphore from "effect/Semaphore";
 import {
   type PreviewQueueTopic,
   publishingTopics,
+  remainingQueueTopics,
 } from "./preview-environment-queues";
 import {
   byteLength,
@@ -90,6 +97,19 @@ export interface PreviewGrantRetirementStateOptions extends StageAccess {
    */
   readonly publishing: ReadonlyArray<PreviewQueueTopic>;
   readonly action: PreviewRetirementAction;
+}
+
+export interface PreviewQueueRemovalStateOptions extends StageAccess {
+  /**
+   * The exact set of surviving logical IDs before this change, each
+   * at the verified generation from the controller.
+   */
+  readonly generations: Readonly<Record<string, string>>;
+  /**
+   * The queues that still exist, a nonempty suffix of
+   * `previewQueueTopics`. The first one is removed.
+   */
+  readonly remaining: ReadonlyArray<PreviewQueueTopic>;
 }
 
 export interface PreviewGrantRetirementChecks {
@@ -144,6 +164,17 @@ const closedResources = [
   ...previewClosedServiceLogicalIds,
 ];
 
+interface Retirement {
+  readonly logicalIds: ReadonlyArray<string>;
+  readonly retired: ReadonlySet<string>;
+  readonly removals: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * Whether each retired row must have no dependents, no bindings and no
+   * interrupted marker.
+   */
+  readonly leaves: boolean;
+}
+
 const admissionRetirement = (action: keyof typeof previewAdmissionGrants) => {
   const grant = previewAdmissionGrants[action];
   const retired = new Set([grant.logicalId]);
@@ -155,14 +186,14 @@ const admissionRetirement = (action: keyof typeof previewAdmissionGrants) => {
   ];
   if (action === "frontend")
     logicalIds.push(previewAdmissionGrants.frontend.logicalId);
-  return { logicalIds, retired, removals };
+  return { logicalIds, retired, removals, leaves: false };
 };
 
 // Use the very same topic selection and grant IDs as the declaration.
 const retirementOf = (
   publishing: ReadonlyArray<PreviewQueueTopic>,
   action: PreviewRetirementAction
-) => {
+): Retirement | undefined => {
   const topics = publishingTopics({ publishing });
   if (Option.isNone(topics)) return;
   if (action === "frontend" || action === "api") {
@@ -192,10 +223,37 @@ const retirementOf = (
     ],
     retired,
     removals,
+    leaves: false,
   };
 };
 
-type Retirement = NonNullable<ReturnType<typeof retirementOf>>;
+const queueIds = new Set(Object.values(previewQueueLogicalIds));
+const unqueuedResources = closedResources.filter((id) => !queueIds.has(id));
+
+/** The delivery stack keeps its workers and secret until all queues are gone. */
+export const postDrainLogicalIds = (
+  queues: ReadonlyArray<PreviewQueueTopic>
+) => [
+  ...unqueuedResources,
+  ...queues.map((topic) => previewQueueLogicalIds[topic]),
+];
+
+// The same topic decoding as the declaration; only a suffix remains.
+const queueRemovalOf = (
+  remaining: ReadonlyArray<PreviewQueueTopic>
+): Retirement | undefined => {
+  const topics = remainingQueueTopics(remaining);
+  if (Option.isNone(topics)) return;
+  const queues = topics.value;
+  const [removing] = queues;
+  if (removing === undefined) return;
+  return {
+    logicalIds: postDrainLogicalIds(queues),
+    retired: new Set([previewQueueLogicalIds[removing]]),
+    removals: new Map(),
+    leaves: true,
+  };
+};
 
 /**
  * Whether `next` drops exactly `removals` from `previous`'s dependents,
@@ -227,6 +285,17 @@ const dropsDownstream = (
     edges.value.every((edge) => kept.has(edge))
   );
 };
+
+// Markers Alchemy leaves on a row an interrupted create or adoption wrote.
+const interruptedMarkers = ["adopting", "adoptionBlocked", "propsIncomplete"];
+
+/** Whether a row has no dependents, no bindings and no interrupted marker. */
+const isLeaf = (row: RowObject) =>
+  Array.isArray(row.downstream) &&
+  row.downstream.length === 0 &&
+  Array.isArray(row.bindings) &&
+  row.bindings.length === 0 &&
+  interruptedMarkers.every((marker) => !Object.hasOwn(row, marker));
 
 /** Whether `next` is `previous`, `created`, written as `deleting`. */
 const marksDeleting = (previous: RowObject, next: RowObject) => {
@@ -299,7 +368,7 @@ const objectBackend = (
   scope: StageKeys,
   { accessToken, request }: Omit<StageAccess, "prNumber">,
   receipt: ReadonlyMap<string, string>,
-  { retired, removals }: Retirement
+  { retired, removals, leaves }: Retirement
 ) => {
   const stage = makeStageObjects({
     failures: failureMessages,
@@ -448,7 +517,11 @@ const objectBackend = (
       case "retained":
         return dropsDownstream(baseline, value, role.removals);
       case "retired":
-        return retainedCommitted() && marksDeleting(baseline, value);
+        return (
+          retainedCommitted() &&
+          (!leaves || isLeaf(baseline)) &&
+          marksDeleting(baseline, value)
+        );
       case "stable":
         return false;
     }
@@ -631,6 +704,54 @@ const objectBackend = (
   return { objects, ownsRemoval, confirmRemoval, confirmed };
 };
 
+type RetirementState = Effect.Effect<
+  StateService & PreviewGrantRetirementChecks,
+  StateStoreError,
+  Scope.Scope | SecureRandom.SecureRandom
+>;
+
+/** The store for `retirement`, which only this module derives. */
+const retirementState = (
+  id: string,
+  { prNumber, accessToken, request }: StageAccess,
+  generations: Readonly<Record<string, string>>,
+  retirement: Retirement | undefined
+): RetirementState => {
+  const scopeFailure = new StateStoreError({ message: failureMessages.scope });
+  if (retirement === undefined) return Effect.fail(scopeFailure);
+  const receipt = receiptGenerations(retirement.logicalIds, generations);
+  if (receipt === undefined) return Effect.fail(scopeFailure);
+  return Effect.try({
+    try: () =>
+      stageKeys(previewEnvironmentState.stack, retirement.logicalIds, prNumber),
+    catch: () => scopeFailure,
+  }).pipe(
+    Effect.flatMap((scope) => {
+      const { objects, ownsRemoval, confirmRemoval, confirmed } = objectBackend(
+        scope,
+        { accessToken, request },
+        receipt,
+        retirement
+      );
+      return makeBucketState({
+        id,
+        label: "Cloud Storage",
+        objects: Effect.succeed(objects),
+      }).pipe(
+        Effect.map((service) => ({
+          ...service,
+          ownsRemoval,
+          confirmRemoval,
+          confirmed,
+        }))
+      );
+    })
+  );
+};
+
+const refuseScope = () =>
+  Effect.fail(new StateStoreError({ message: failureMessages.scope }));
+
 /**
  * Alchemy's bucket state for withdrawing one direct grant group from
  * a PR's environment stage. The action and the current set of publishers
@@ -643,45 +764,41 @@ const objectBackend = (
  */
 export const makePreviewGrantRetirementState = (
   options: PreviewGrantRetirementStateOptions
-): Effect.Effect<
-  StateService & PreviewGrantRetirementChecks,
-  StateStoreError,
-  Scope.Scope | SecureRandom.SecureRandom
-> =>
+): RetirementState =>
   Effect.suspend(() => {
-    const scopeFailure = new StateStoreError({
-      message: failureMessages.scope,
-    });
-    if (!isStageAccess(options)) return Effect.fail(scopeFailure);
-    const { prNumber, accessToken, request, generations, publishing } = options;
-    const retirement = retirementOf(publishing, options.action);
-    if (retirement === undefined) return Effect.fail(scopeFailure);
-    const receipt = receiptGenerations(retirement.logicalIds, generations);
-    if (receipt === undefined) return Effect.fail(scopeFailure);
-    return Effect.try({
-      try: () =>
-        stageKeys(
-          previewEnvironmentState.stack,
-          retirement.logicalIds,
-          prNumber
-        ),
-      catch: () => scopeFailure,
-    }).pipe(
-      Effect.flatMap((scope) => {
-        const { objects, ownsRemoval, confirmRemoval, confirmed } =
-          objectBackend(scope, { accessToken, request }, receipt, retirement);
-        return makeBucketState({
-          id: "gcs-preview-grant-retirement",
-          label: "Cloud Storage",
-          objects: Effect.succeed(objects),
-        }).pipe(
-          Effect.map((service) => ({
-            ...service,
-            ownsRemoval,
-            confirmRemoval,
-            confirmed,
-          }))
-        );
-      })
+    if (!isStageAccess(options)) return refuseScope();
+    const { generations, publishing, action } = options;
+    return retirementState(
+      "gcs-preview-grant-retirement",
+      options,
+      generations,
+      retirementOf(publishing, action)
+    );
+  });
+
+/**
+ * Alchemy's bucket state for removing the first remaining queue of a PR's
+ * environment stage once no topic publishes. The remaining queues
+ * determine every surviving logical ID: the foundation's and closed
+ * services' other rows and those queues. Only the first remaining queue's
+ * row may be written, once, as `deleting`, and deleted after
+ * `confirmRemoval()`; every other row stays at its receipt generation.
+ * Fails with a fixed `StateStoreError` before any request for an invalid PR
+ * number, a token that is not a redacted bearer token, a missing transport,
+ * a `remaining` list that is not a nonempty suffix of `previewQueueTopics`,
+ * or generations that are not exactly the receipt's logical IDs at
+ * canonical generations. The lease is bound to the ambient scope.
+ */
+export const makePreviewQueueRemovalState = (
+  options: PreviewQueueRemovalStateOptions
+): RetirementState =>
+  Effect.suspend(() => {
+    if (!isStageAccess(options)) return refuseScope();
+    const { generations, remaining } = options;
+    return retirementState(
+      "gcs-preview-queue-removal",
+      options,
+      generations,
+      queueRemovalOf(remaining)
     );
   });

@@ -329,6 +329,14 @@ test("only the confirmation of the original receipt before closure can establish
   }
   capture.confirmed = confirmed;
   expect(await verifyClosedPreviewDrain(options)).toEqual(planned(true));
+  confirmation.versions.push({
+    state: "soft-deleted",
+    generation: "441",
+    bytes: saved,
+  });
+  await refused();
+  confirmation.versions.pop();
+  expect(await verifyClosedPreviewDrain(options)).toEqual(planned(true));
   const name = queueName(run.desired, previewQueueTopics[0]);
   const get = candidate.record.object;
   let media = 0;

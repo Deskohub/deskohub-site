@@ -2,7 +2,7 @@
 // The key identifies a PR. The controller also pins its approved head.
 import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { canonicalBytes, canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
+import { canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
 import { shaPattern } from "./target.mjs";
 
 // A drain receipt is written once and never replaced; only `createDrainRecord`
@@ -67,13 +67,12 @@ export const canonicalReceipt = (receipt, scope) => {
   return valid ? copy : undefined;
 };
 
-export const receiptBytes = canonicalBytes;
-
 export const decodeDrainReceipt = (bytes, scope) =>
   decodeCanonical(bytes, maxDrainReceiptBytes, (receipt) => canonicalReceipt(receipt, scope));
 
 // A receipt records the first observation. This separate write is allowed
 // only after the open controller verifies the observation again.
+export const maxDrainConfirmationBytes = 4 * 1024;
 export const drainConfirmationSchema = "workspace-preview-drain-confirmation/v1";
 const confirmationFields = Object.freeze([
   "schema", "repository_id", "pr_number", "environment_id", "head_sha",
@@ -81,7 +80,7 @@ const confirmationFields = Object.freeze([
 ]);
 
 export const decodeDrainConfirmation = (bytes, scope) =>
-  decodeCanonical(bytes, maxDrainReceiptBytes, (value) => {
+  decodeCanonical(bytes, maxDrainConfirmationBytes, (value) => {
     const copy = canonicalFields(value, confirmationFields);
     return copy && copy.schema === drainConfirmationSchema && matchesEnvironment(copy, scope) &&
       decimalPattern.test(copy.receipt_generation) && hexDigestPattern.test(copy.receipt_digest) &&

@@ -44,7 +44,7 @@ import {
   previewQueueLogicalIds,
   previewQueueEnqueuers,
   previewQueueRetryConfigs,
-  previewSandboxProject as project,
+  previewSandboxProject as project, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { absent, accessTokenPattern, fail, hasExactKeys, hasStringFields, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
@@ -52,7 +52,7 @@ import { checkPolicyEnvelope, checkPolicyGrants, policyEtag, readServiceAccountP
 import { readResource } from "./provider-read.mjs";
 
 const region = "europe-west1";
-const tasksApi = "https://cloudtasks.googleapis.com/v2";
+export const tasksApi = "https://cloudtasks.googleapis.com/v2";
 
 /** The state object that holds one topic's queue row. */
 export const previewQueueStateKey = (environmentId, topic) =>
@@ -248,6 +248,10 @@ const verifyQueueProgress = async ({ desired, request, accessToken }, topic, exp
   return serving || !pending;
 };
 
+// Only an empty queue with an unchanged, empty policy may be removed.
+export const verifyDrainedQueue = (reader, topic, etag) =>
+  verifyQueueProgress(reader, topic, { etag, enqueuers: [] }, false);
+
 // The Alchemy state adapter checks the lease and object generations during
 // apply. Before each mutation also verify every queue, policy and empty task
 // list against a single snapshot of what this process has written so far.
@@ -279,6 +283,31 @@ export const verifyLiveDrainQueues = async (reader, policies) =>
   verifyLivePublishingQueues(reader, Object.fromEntries(
     previewQueueTopics.map((topic) => [topic, { etag: policies[topic], enqueuers: [] }])
   ));
+
+// During teardown the state store already holds the lease. Verify the
+// remaining queues by their original policy etag and read back a precise
+// NOT_FOUND for every earlier topic. No retired name may be reused.
+export async function verifyPostDrainQueues(options, progress) {
+  try {
+    const reader = previewStageReader(options);
+    if (!reader || !isObject(progress)) return false;
+    const remaining = remainingPreviewQueues(Object.keys(progress));
+    if (!remaining || !hasExactKeys(progress, remaining)) return false;
+    const checks = await Promise.all(previewQueueTopics.map(async (topic) => {
+      if (remaining.includes(topic)) {
+        const expected = progress[topic];
+        return validProgress(topic, expected) && expected.enqueuers.length === 0 &&
+          await verifyDrainedQueue(reader, topic, expected.etag);
+      }
+      const queue = reader.desired.resources.queues[topic];
+      const url = `${tasksApi}/projects/${project}/locations/${region}/queues/${queue}`;
+      return await readResource(reader.request, reader.accessToken, url, { reason: "queue-unreadable" }) === undefined;
+    }));
+    return checks.every(Boolean);
+  } catch {
+    return false;
+  }
+}
 
 const observeQueue = async ({ topic, desired, accessToken, request, invokerPolicy, mode }) => {
   const queueId = desired.resources.queues[topic];
