@@ -1,9 +1,8 @@
 // The storage boundary and the controller use the same canonical receipt.
 // The key identifies a PR. The controller also pins its approved head.
-import { Buffer } from "node:buffer";
 import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { isObject, isUtcTimestamp, parseJson } from "./inventory-evidence.mjs";
+import { canonicalBytes, canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
 import { shaPattern } from "./target.mjs";
 
 // A drain receipt is written once and never replaced; only `createDrainRecord`
@@ -32,42 +31,31 @@ const drainReceiptPrefix = "preview-drains/v1/";
  * record and outside every Alchemy stack prefix.
  * @param {string} environmentId
  */
-export const drainReceiptKey = (environmentId) => {
+const drainKey = (prefix, environmentId) => {
   if (typeof environmentId !== "string" || !environmentIdPattern.test(environmentId)) {
     throw new TypeError("Invalid environment ID.");
   }
-  return `${drainReceiptPrefix}${environmentId}.json`;
+  return `${prefix}${environmentId}.json`;
 };
 
-const hexDigestPattern = /^[0-9a-f]{64}$/;
+export const drainReceiptKey = (environmentId) => drainKey(drainReceiptPrefix, environmentId);
+export const drainConfirmationKey = (environmentId) => drainKey("preview-drain-confirmations/v1/", environmentId);
 
-const isIsoInstant = (value) => {
-  const date = new Date(value);
-  return isUtcTimestamp(value, { fractionalSeconds: true }) && date.toISOString() === value;
-};
+const matchesEnvironment = (copy, scope) =>
+  copy.repository_id === scope.repositoryId && copy.pr_number === scope.prNumber &&
+  copy.environment_id === scope.environmentId && shaPattern.test(copy.head_sha) &&
+  (scope.headSha === undefined || copy.head_sha === scope.headSha);
 
 /**
  * A copy of `receipt`, only when it is a plain object of exactly the canonical
  * string fields in canonical order, each read once, bound to `scope`.
  */
 export const canonicalReceipt = (receipt, scope) => {
-  if (!isObject(receipt) || Object.getPrototypeOf(receipt) !== Object.prototype) return undefined;
-  const keys = Reflect.ownKeys(receipt);
-  if (keys.length !== drainReceiptFields.length || drainReceiptFields.some((field, index) => keys[index] !== field)) {
-    return undefined;
-  }
-  const copy = {};
-  for (const field of drainReceiptFields) {
-    const descriptor = Object.getOwnPropertyDescriptor(receipt, field);
-    if (!descriptor?.enumerable || !("value" in descriptor) || typeof descriptor.value !== "string") return undefined;
-    copy[field] = descriptor.value;
-  }
+  const copy = canonicalFields(receipt, drainReceiptFields);
+  if (!copy) return undefined;
   const valid =
     copy.schema === drainReceiptSchema &&
-    copy.repository_id === scope.repositoryId &&
-    copy.pr_number === scope.prNumber &&
-    copy.environment_id === scope.environmentId &&
-    shaPattern.test(copy.head_sha) && (scope.headSha === undefined || copy.head_sha === scope.headSha) &&
+    matchesEnvironment(copy, scope) &&
     hexDigestPattern.test(copy.approval_digest) &&
     decimalPattern.test(copy.build_generation) &&
     hexDigestPattern.test(copy.evidence_digest) &&
@@ -79,11 +67,23 @@ export const canonicalReceipt = (receipt, scope) => {
   return valid ? copy : undefined;
 };
 
-export const receiptBytes = (receipt) => new Uint8Array(Buffer.from(JSON.stringify(receipt)));
+export const receiptBytes = canonicalBytes;
 
-// Every byte matters. Text decoding alone would also accept a UTF-8 BOM.
-export const decodeDrainReceipt = (bytes, scope) => {
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength === 0 || bytes.byteLength > maxDrainReceiptBytes) return;
-  const receipt = canonicalReceipt(parseJson(bytes, "malformed"), scope);
-  if (receipt && Buffer.from(bytes).equals(receiptBytes(receipt))) return receipt;
-};
+export const decodeDrainReceipt = (bytes, scope) =>
+  decodeCanonical(bytes, maxDrainReceiptBytes, (receipt) => canonicalReceipt(receipt, scope));
+
+// A receipt records the first observation. This separate write is allowed
+// only after the open controller verifies the observation again.
+export const drainConfirmationSchema = "workspace-preview-drain-confirmation/v1";
+const confirmationFields = Object.freeze([
+  "schema", "repository_id", "pr_number", "environment_id", "head_sha",
+  "receipt_generation", "receipt_digest", "observed_at",
+]);
+
+export const decodeDrainConfirmation = (bytes, scope) =>
+  decodeCanonical(bytes, maxDrainReceiptBytes, (value) => {
+    const copy = canonicalFields(value, confirmationFields);
+    return copy && copy.schema === drainConfirmationSchema && matchesEnvironment(copy, scope) &&
+      decimalPattern.test(copy.receipt_generation) && hexDigestPattern.test(copy.receipt_digest) &&
+      isIsoInstant(copy.observed_at) ? copy : undefined;
+  });

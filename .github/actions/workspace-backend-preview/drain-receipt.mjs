@@ -14,13 +14,17 @@
 // soft-deleted generation, pinned across metadata, content and listing, and
 // only as exactly its canonical bytes. No provider message, body or credential
 // leaves this module.
-import { Buffer } from "node:buffer";
-import { buildRecordScope, readPinnedBytes } from "./build-record.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { buildRecordScope } from "./build-record.mjs";
 import {
-  canonicalReceipt, decodeDrainReceipt, drainReceiptKey, maxDrainReceiptBytes, receiptBytes,
+  canonicalReceipt, decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainConfirmationSchema,
+  drainReceiptKey, maxDrainReceiptBytes, receiptBytes,
 } from "./drain-record.mjs";
-import { isObject, isUtcTimestamp, refuse } from "./inventory-evidence.mjs";
-import { createDrainRecord, readDrainHistory, validRecordSource } from "./record-storage-write.mjs";
+import { confirmsUpload, createdNoEarlier, readSoleGeneration } from "./immutable-record.mjs";
+import { evidenceDigest, isObject, refuse } from "./inventory-evidence.mjs";
+import {
+  createDrainConfirmation, createDrainRecord, readConfirmationHistory, readDrainHistory, validRecordSource,
+} from "./record-storage-write.mjs";
 
 export { drainReceiptKey };
 
@@ -38,25 +42,16 @@ const drainScope = (desired) => {
   };
 };
 
-/**
- * The receipt's raw bytes as the sole original generation: content pinned to
- * the live generation, then a listing that names only that generation and
- * nothing soft-deleted. Fails on any doubt.
- */
-const readSole = async (scope, accessToken, request) => {
-  const { generation, bytes, createdAt } = await readPinnedBytes({
-    request,
-    accessToken,
+/** The receipt's raw bytes as the sole original generation of its key. */
+const readSole = (scope, accessToken, request) =>
+  readSoleGeneration({
     bucket: scope.bucket,
     key: scope.key,
     limit: maxDrainReceiptBytes,
-    withCreationTime: true,
+    accessToken,
+    request,
+    readHistory: readDrainHistory,
   });
-  const { stored, softDeleted } = await readDrainHistory({ key: scope.key, accessToken, request });
-  if (stored.length !== 1 || stored[0] !== generation || softDeleted.length !== 0) return undefined;
-  if (!isUtcTimestamp(createdAt, { fractionalSeconds: true })) return undefined;
-  return { generation, bytes, createdAt };
-};
 
 /**
  * Records one environment's drain receipt as the first and only generation of
@@ -94,8 +89,7 @@ export const writeDrainReceipt = async (input) => {
   if (written.state !== "created") return refuse(written.reason);
   try {
     const read = await readSole(scope, source.accessToken, source.request);
-    if (read?.generation === written.generation && Buffer.from(read.bytes).equals(bytes) &&
-        Date.parse(read.createdAt) >= Date.parse(observedAt)) {
+    if (confirmsUpload(read, written.generation, bytes, observedAt)) {
       return { state: "created", generation: written.generation };
     }
   } catch {
@@ -121,9 +115,67 @@ export const readDrainReceipt = async (input) => {
     if (!read) return undefined;
     const receipt = decodeDrainReceipt(read.bytes, scope);
     if (!receipt) return undefined;
-    if (Date.parse(read.createdAt) < Date.parse(receipt.observed_at)) return undefined;
+    if (!createdNoEarlier(read.createdAt, receipt.observed_at)) return undefined;
     return { generation: read.generation, createdAt: read.createdAt, receipt };
   } catch {
     return undefined;
   }
 };
+
+const confirmationFor = ({ receipt, generation }, observedAt) => ({
+  schema: drainConfirmationSchema,
+  repository_id: receipt.repository_id,
+  pr_number: receipt.pr_number,
+  environment_id: receipt.environment_id,
+  head_sha: receipt.head_sha,
+  receipt_generation: generation,
+  receipt_digest: evidenceDigest(receipt),
+  observed_at: observedAt,
+});
+
+const confirmationOf = async (source, stored, upload) => {
+  const { desired, accessToken, request } = source;
+  const scope = drainScope(desired);
+  const read = await readSoleGeneration({
+    bucket: scope.bucket, key: drainConfirmationKey(scope.environmentId), limit: maxDrainReceiptBytes,
+    accessToken, request, readHistory: readConfirmationHistory,
+  });
+  if (upload && !confirmsUpload(read, upload.generation, upload.bytes, upload.observedAt)) return;
+  const entry = read && decodeDrainConfirmation(read.bytes, scope);
+  if (!entry || !isDeepStrictEqual(entry, confirmationFor(stored, entry.observed_at)) ||
+      !createdNoEarlier(entry.observed_at, stored.createdAt) ||
+      !createdNoEarlier(read.createdAt, entry.observed_at)) return;
+  return { ...stored, confirmationGeneration: read.generation, confirmedAt: read.createdAt };
+};
+
+// Never resume a previous run's receipt. The open controller must have
+// created exactly this generation, reread it, and verified the PR again.
+export async function confirmDrainReceipt(source, generation, receipt, authorize) {
+  const stored = await readDrainReceipt(source);
+  if (!stored || stored.generation !== generation || !isDeepStrictEqual(stored.receipt, receipt)) return false;
+  const entry = confirmationFor(stored, new Date().toISOString());
+  if (!createdNoEarlier(entry.observed_at, stored.createdAt)) return false;
+  const bytes = receiptBytes(entry);
+  const result = await createDrainConfirmation({
+    key: drainConfirmationKey(receipt.environment_id), request: source.request,
+    accessToken: source.accessToken, bytes,
+    authorize: async () => isDeepStrictEqual(stored, await readDrainReceipt(source)) && await authorize() === true,
+  });
+  if (result.state !== "created") return false;
+  if (!isDeepStrictEqual(stored, await readDrainReceipt(source))) return false;
+  const read = await confirmationOf(source, stored, {
+    generation: result.generation, bytes, observedAt: entry.observed_at,
+  });
+  return read !== undefined;
+}
+
+// Only this paired read is evidence for a closed PR. A lone receipt
+// cannot say whether the post-upload inspection failed or ever ran.
+export async function readConfirmedDrain(source) {
+  try {
+    const stored = await readDrainReceipt(source);
+    if (stored) return await confirmationOf(source, stored);
+  } catch {
+    return undefined;
+  }
+}

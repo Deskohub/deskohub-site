@@ -35,6 +35,7 @@ test("two same-head previews hand off distinct drains across a merge and a close
   expect(results).toEqual([recorded, recorded]);
   for (const candidate of [first, sibling]) {
     expect(candidate.capture.uploads).toBe(1);
+    expect(candidate.capture.confirmations).toBe(1);
     expect(candidate.capture.approvals.length).toBeGreaterThan(0);
     const row = JSON.parse(candidate.record.live().bytes);
     expect(row.pr_number).toBe(String(candidate.pr.number));
@@ -179,6 +180,9 @@ test("recording needs current authority and quiet evidence before and after the 
   expect(capture.uploads).toBe(1);
   expect((await recordPreviewDrain(options)).state).toBe("unknown");
   expect(capture.uploads).toBe(1);
+  expect(capture.confirmations).toBe(0);
+  candidate.close();
+  expect((await verifyClosedPreviewDrain(options)).state).toBe("unknown");
   expect(mock.writes).toHaveLength(before);
 }, 30000);
 
@@ -252,7 +256,7 @@ test("the stored snapshot must precede closure and agree with both fresh inspect
   expect(capture.uploads).toBe(1);
 }, 45000);
 
-test("a missing upload reply can only be resolved by a new read of the original evidence", async () => {
+test("a lost receipt reply never authorizes closure, even after the queues empty", async () => {
   const { mock, forPr } = drainFixture();
   const candidate = forPr(1);
   const { options, capture, run, hooks } = candidate;
@@ -269,11 +273,63 @@ test("a missing upload reply can only be resolved by a new read of the original 
   expect((await recordPreviewDrain(options)).state).toBe("unknown");
   expect(capture.uploads).toBe(1);
   candidate.close();
-  expect(await verifyClosedPreviewDrain(options)).toEqual(planned(true));
+  expect(capture.confirmations).toBe(0);
+  expect((await verifyClosedPreviewDrain(options)).state).toBe("unknown");
   const name = queueName(run.desired, previewQueueTopics[0]);
   mock.sandbox.queues.tasks.set(name, { tasks: [{}] });
   expect(await verifyClosedPreviewDrain(options)).toEqual(alert);
   mock.sandbox.queues.tasks.delete(name);
+  expect(mock.writes).toHaveLength(from);
+  expect(capture.uploads).toBe(1);
+}, 30000);
+
+test("a remaining publisher prevents even the first receipt upload", async () => {
+  const { forPr } = drainFixture();
+  const candidate = forPr(1);
+  await candidate.drain(previewQueueTopics.length - 1);
+  expect((await recordPreviewDrain(candidate.options)).state).toBe("unknown");
+  expect(candidate.capture.approvals).toHaveLength(0);
+  expect(candidate.capture.uploads).toBe(0);
+  expect(candidate.capture.confirmations).toBe(0);
+}, 30000);
+
+test("only the confirmation of the original receipt before closure can establish a verified drain", async () => {
+  const { mock, forPr } = drainFixture();
+  const candidate = forPr(1);
+  const { confirmation, options, record, capture, pr, run } = candidate;
+  await candidate.drain();
+  expect(await recordPreviewDrain(options)).toEqual(recorded);
+  expect(capture.confirmations).toBe(1);
+  candidate.close();
+  const saved = confirmation.live().bytes;
+  const row = JSON.parse(saved);
+  expect(row.receipt_generation).toBe(record.live().generation);
+  expect(row.receipt_digest).toMatch(/^[a-f0-9]{64}$/);
+  const refused = async () =>
+    expect((await verifyClosedPreviewDrain(options)).state).toBe("unknown");
+  for (const change of [
+    { receipt_generation: "9873245" },
+    { receipt_digest: "4".repeat(64) },
+    { head_sha: "e".repeat(40) },
+    { environment_id: forPr(2).desired.environment_id },
+    { extra: "field" },
+  ]) {
+    confirmation.live().bytes = JSON.stringify({ ...row, ...change });
+    await refused();
+  }
+  confirmation.live().bytes = saved;
+  const confirmed = capture.confirmed;
+  for (const when of [
+    pr.closed_at,
+    new Date(Date.parse(capture.creation) - 1).toISOString(),
+    undefined,
+  ]) {
+    capture.confirmed = when;
+    await refused();
+  }
+  capture.confirmed = confirmed;
+  expect(await verifyClosedPreviewDrain(options)).toEqual(planned(true));
+  const name = queueName(run.desired, previewQueueTopics[0]);
   const get = candidate.record.object;
   let media = 0;
   candidate.record.object = (url: URL) => {
@@ -283,6 +339,26 @@ test("a missing upload reply can only be resolved by a new read of the original 
     return get(url);
   };
   expect(await verifyClosedPreviewDrain(options)).toEqual(alert);
-  expect(mock.writes).toHaveLength(from);
+
+  mock.sandbox.queues.tasks.delete(name);
+  confirmation.put(saved);
+  await refused();
+  expect(capture.confirmations).toBe(1);
+}, 45000);
+
+test("a lost confirmation reply stays uncertain and cannot trigger another write", async () => {
+  const { forPr } = drainFixture();
+  const candidate = forPr(1);
+  const { options, confirmationHooks, capture } = candidate;
+  await candidate.drain();
+  confirmationHooks.upload = ({ apply }: { apply: () => unknown }) => {
+    apply();
+    throw new Error("private provider details");
+  };
+  expect((await recordPreviewDrain(options)).state).toBe("unknown");
+  expect((await recordPreviewDrain(options)).state).toBe("unknown");
   expect(capture.uploads).toBe(1);
+  expect(capture.confirmations).toBe(1);
+  candidate.close(false);
+  expect(await verifyClosedPreviewDrain(options)).toEqual(planned(false));
 }, 30000);

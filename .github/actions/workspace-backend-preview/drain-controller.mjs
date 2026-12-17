@@ -3,7 +3,7 @@
 // open-PR observation to its first stored generation before closing the PR.
 import { isDeepStrictEqual } from "node:util";
 import { copyClosureDispatch, sampleClosedDrain, sampleOpenDrain } from "./closure-controller.mjs";
-import { readDrainReceipt, writeDrainReceipt } from "./drain-receipt.mjs";
+import { confirmDrainReceipt, readConfirmedDrain, writeDrainReceipt } from "./drain-receipt.mjs";
 import { evidenceDigest, unknown } from "./inventory-evidence.mjs";
 import { closedDrainScope, retirementScope } from "./queue-retirement-controller.mjs";
 import { closedDrainTarget, readRetirementStage, retirementTarget } from "./queue-retirement-inventory.mjs";
@@ -78,11 +78,14 @@ export async function recordPreviewDrain(input) {
       status = await verify();
       return status.state === "quiet";
     };
-    const written = await writeDrainReceipt({ ...storage(context, scope), receipt, authorize });
+    const source = storage(context, scope);
+    const written = await writeDrainReceipt({ ...source, receipt, authorize });
     if (written.state !== "created") return alertOrUnknown(status);
-    const result = await verify();
-    if (result.state !== "quiet") return result;
-    return { state: "drain-recorded" };
+    const confirmed = await confirmDrainReceipt(source, written.generation, receipt, async () => {
+      status = await verify();
+      return status.state === "quiet";
+    });
+    return confirmed ? { state: "drain-recorded" } : alertOrUnknown(status);
   } catch {
     return unverified();
   }
@@ -94,14 +97,14 @@ function precedesClosure(stored, snapshot) {
   const closed = Date.parse(snapshot.closure.closed_at);
   return stored?.receipt.workflow_id === snapshot.claim.workflow_id &&
     stored.receipt.build_generation === snapshot.build.generation &&
-    Date.parse(stored.createdAt) < closed && Date.parse(stored.createdAt) <= Date.now();
+    Date.parse(stored.confirmedAt) < closed && Date.parse(stored.confirmedAt) <= Date.now();
 }
 
 async function verifiedClosedSample(context, snapshot) {
   const scope = closedDrainScope(context, snapshot);
   if (!scope || !await scope.stillCurrent()) return;
   const source = storage(context, scope);
-  const stored = await readDrainReceipt(source);
+  const stored = await readConfirmedDrain(source);
   if (!precedesClosure(stored, snapshot) ||
       stored.receipt.approval_digest !== evidenceDigest(scope.approval)) return;
   const target = await closedDrainTarget(scope, snapshot.build);
@@ -110,7 +113,7 @@ async function verifiedClosedSample(context, snapshot) {
   if (!stage) return;
   const identity = identityOf(target, stage);
   if (identity.evidence_digest !== stored.receipt.evidence_digest) return;
-  const stillStored = async () => isDeepStrictEqual(stored, await readDrainReceipt(source));
+  const stillStored = async () => isDeepStrictEqual(stored, await readConfirmedDrain(source));
   if (!await scope.verify(target.expected, stillStored)) return;
   return { stored, identity };
 }

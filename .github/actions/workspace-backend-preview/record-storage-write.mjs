@@ -8,7 +8,7 @@ import {
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
 import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
-import { decodeDrainReceipt, drainReceiptKey, maxDrainReceiptBytes } from "./drain-record.mjs";
+import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainReceiptBytes } from "./drain-record.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -229,18 +229,37 @@ const create = async (input) => {
 export const createInitialRecord = (input) =>
   create(input).catch(() => refuse("invalid-input"));
 
+// The only write-once kinds. Each names its own keys and its own canonical
+// decoder; neither reaches the other's keys, and no caller supplies either.
+const drainTarget = Object.freeze({
+  scopeOf: (key) => environmentScope(key, drainReceiptKey),
+  limit: maxDrainReceiptBytes,
+  decode: decodeDrainReceipt,
+});
+const confirmationTarget = Object.freeze({
+  scopeOf: (key) => environmentScope(key, drainConfirmationKey),
+  limit: maxDrainReceiptBytes,
+  decode: decodeDrainConfirmation,
+});
+
 // Copy before the first await and reject even a direct, noncanonical write.
-const snapshotDrainBytes = (bytes, scope) => {
-  if (!(bytes instanceof Uint8Array) || bytes.byteLength > maxDrainReceiptBytes) return;
+const snapshotImmutableBytes = (bytes, target, scope) => {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength > target.limit) return undefined;
   const copy = new Uint8Array(bytes);
-  if (decodeDrainReceipt(copy, scope)) return copy;
+  return target.decode(copy, scope) ? copy : undefined;
 };
 
-const createDrain = async (input) => {
+const createImmutable = async (target, input) => {
   const { key, accessToken, request, authorize, bytes } = isObject(input) ? input : {};
   // Copy before the first await, so a caller cannot change what is written.
-  const scope = environmentScope(key, drainReceiptKey);
-  return createOnce({ key, accessToken, request, authorize }, scope && snapshotDrainBytes(bytes, scope), true);
+  const scope = target.scopeOf(key);
+  return createOnce({ key, accessToken, request, authorize }, scope && snapshotImmutableBytes(bytes, target, scope), true);
+};
+
+/** Both histories of a write-once `key` of `target`. Fails with a fixed reason on any doubt. */
+const readImmutableHistory = async (target, { key, accessToken, request }) => {
+  if (!target.scopeOf(key) || !validRecordSource({ accessToken, request })) fail("invalid-input");
+  return readHistories(request, accessToken, key);
 };
 
 /**
@@ -249,13 +268,16 @@ const createDrain = async (input) => {
  * Never retries and never throws.
  */
 export const createDrainRecord = (input) =>
-  createDrain(input).catch(() => refuse("invalid-input"));
+  createImmutable(drainTarget, input).catch(() => refuse("invalid-input"));
 
 /**
  * Both histories of a drain receipt key: every stored generation, then every
  * soft-deleted one. Fails with a fixed reason on any doubt.
  */
-export const readDrainHistory = async ({ key, accessToken, request }) => {
-  if (!environmentScope(key, drainReceiptKey) || !validRecordSource({ accessToken, request })) fail("invalid-input");
-  return readHistories(request, accessToken, key);
-};
+export const readDrainHistory = (input) => readImmutableHistory(drainTarget, isObject(input) ? input : {});
+
+export const createDrainConfirmation = (input) =>
+  createImmutable(confirmationTarget, input).catch(() => refuse("invalid-input"));
+
+export const readConfirmationHistory = (input) =>
+  readImmutableHistory(confirmationTarget, isObject(input) ? input : {});

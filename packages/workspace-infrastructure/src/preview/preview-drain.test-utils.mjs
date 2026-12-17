@@ -21,8 +21,11 @@ export const drainFixture = () => {
     const receiptAccessToken = "synthetic-drain-writer-" + number;
     const hooks = {};
     const record = approvalStorage({ bucket, key, hooks });
+    const confirmationKey = "preview-drain-confirmations/v1/" + desired.environment_id + ".json";
+    const confirmationHooks = {};
+    const confirmation = approvalStorage({ bucket, key: confirmationKey, hooks: confirmationHooks });
     const calls = [];
-    const capture = { retired: false, stopped: true, approvals: [], uploads: 0 };
+    const capture = { retired: false, stopped: true, approvals: [], uploads: 0, confirmations: 0 };
     const close = (merged = true) => {
       const closed = new Date(Date.now() + 2_000).toISOString().replace(/\.\d+Z$/, "Z");
       Object.assign(pr, { state: "closed", closed_at: closed, merged, merged_at: merged ? closed : null });
@@ -35,22 +38,31 @@ export const drainFixture = () => {
         assert.equal(url.host, "storage.googleapis.com");
         const root = "/storage/v1/b/" + bucket;
         if (url.pathname === root && init.method === "GET") return Response.json({ name: bucket, projectNumber: "759037106024" });
+        const path = url.searchParams.get("prefix") ?? url.searchParams.get("name");
+        const confirming = path === confirmationKey || url.pathname === root + "/o/" + encodeURIComponent(confirmationKey);
+        const object = confirming ? confirmation : record;
+        const expected = confirming ? confirmationKey : key;
         if (url.pathname === root + "/o" && init.method === "GET") {
-          assert.equal(url.searchParams.get("prefix"), key);
-          return record.listing(url);
+          assert.equal(url.searchParams.get("prefix"), expected);
+          return object.listing(url);
         }
         if (url.pathname === "/upload" + root + "/o" && init.method === "POST") {
-          capture.creation = new Date().toISOString();
-          capture.uploads++;
+          if (confirming) {
+            capture.confirmed = new Date().toISOString();
+            capture.confirmations++;
+          } else {
+            capture.creation = new Date().toISOString();
+            capture.uploads++;
+          }
           assert.equal(url.searchParams.get("ifGenerationMatch"), "0");
-          return record.upload(url, init);
+          return object.upload(url, init);
         }
         assert.equal(init.method, "GET");
-        assert.equal(url.pathname, root + "/o/" + encodeURIComponent(key));
-        const result = record.object(url);
+        assert.equal(url.pathname, root + "/o/" + encodeURIComponent(expected));
+        const result = object.object(url);
         if (result.ok && !url.searchParams.has("alt")) {
           assert.equal(url.searchParams.get("fields"), "bucket,name,generation,timeCreated");
-          return Response.json({ ...await result.json(), timeCreated: capture.creation });
+          return Response.json({ ...await result.json(), timeCreated: confirming ? capture.confirmed : capture.creation });
         }
         return result;
       }
@@ -67,14 +79,14 @@ export const drainFixture = () => {
       },
       verifyPublishersStopped: async () => capture.stopped,
     };
-    const drain = async () => {
+    const drain = async (count = previewQueueTopics.length) => {
       await publishForDrain(run);
       await stopForDrain(run);
-      for (const topic of previewQueueTopics) {
+      for (const topic of previewQueueTopics.slice(0, count)) {
         assert.deepEqual(await retirePreviewQueue(options), { state: "enqueue-revoked", topic });
       }
     };
-    return { run, pr, desired, options, key, record, hooks, calls, capture, close, drain };
+    return { run, pr, desired, options, key, record, hooks, calls, capture, close, drain, confirmation, confirmationKey, confirmationHooks };
   };
   return { mock, suite, forPr };
 };
