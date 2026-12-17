@@ -2,8 +2,9 @@
 // Only the stack chooses the topic, from the first surviving declaration.
 import { previewRemovalRequest } from "./preview-removal-request.mjs";
 import * as Redacted from "effect/Redacted";
-import { removeNextQueue } from "../../../../.github/actions/workspace-backend-preview/queue-removal-controller.mjs";
+import { removeNextQueue, finishQueueMarker } from "../../../../.github/actions/workspace-backend-preview/queue-removal-controller.mjs";
 import { deleteDrainedPreviewQueue } from "../../../../.github/actions/workspace-backend-preview/queue-deletion.mjs";
+import { finishPreviewQueueMarker } from "./preview-queue-removal-recovery.ts";
 import { applyQueueRemovalPlan } from "./preview-queue-removal.ts";
 
 export async function applyQueueRemoval(input) {
@@ -27,3 +28,8 @@ export const removeNextPreviewQueue = (input) =>
   removeNextQueue(input, ({accessToken, ...plan}) => applyQueueRemoval({
     ...plan, accessToken: Redacted.make(accessToken),
   }));
+
+// A separate, state-only completion. Never enter the provider delete adapter.
+export const finishInterruptedPreviewQueue = (input) =>
+  finishQueueMarker(input, ({ accessToken, ...step }) =>
+    finishPreviewQueueMarker({ ...step, accessToken: Redacted.make(accessToken) }));

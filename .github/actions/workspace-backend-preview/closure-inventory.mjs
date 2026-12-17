@@ -18,7 +18,8 @@ import { observePreviewStage } from "./preview-state.mjs";
 import { observeProjectGrants } from "./project-grants.mjs";
 import { currentBuildApproval } from "./provider-inventory.mjs";
 import { readQueueGrantState } from "./queue-grant-state.mjs";
-import { observeDrainQueues, observeQueueGrantTargets } from "./queue-inventory.mjs";
+import { readQueueRemoval } from "./queue-removal-journal.mjs";
+import { observeDrainQueues, observeQueueGrantTargets, observeQueuesAfterInterruptedDelete } from "./queue-inventory.mjs";
 import { canonicalRef, projectIdPattern } from "./target.mjs";
 
 const open = {
@@ -110,7 +111,7 @@ const observePreviewImages = async (scope) => {
 const inspect = async ({
   desired: input, githubToken, sandboxAccessToken, neonAccessToken,
   neonProjectId, workflowId, request, vercelCredentials, expectedRecord, approvalAccessToken = sandboxAccessToken,
-}, phase) => {
+}, phase, marker) => {
   const desired = canonicalDesired(input);
   if (!desired || !canonicalRef(desired.branch.head_ref) ||
       typeof request !== "function" ||
@@ -136,7 +137,9 @@ const inspect = async ({
   // A claim on an older head blocks just as a claim on this head does.
   const build = () => readBuildRecord({ ...sandbox, desired, workflowId });
   const before = await build();
-  const queues = () => phase.queues({ ...sandbox, desired });
+  const queues = () => marker
+    ? observeQueuesAfterInterruptedDelete({ ...sandbox, desired }, marker)
+    : phase.queues({ ...sandbox, desired });
   const first = await queues();
   // Check recorded members only for grant planning. A failed read must
   // still allow the second task sample and any stranded-work alert.
@@ -278,4 +281,22 @@ export async function observeClosedDrainSnapshot(options) {
   } catch {
     return unknown("drain-unverified");
   }
+}
+
+// Discover the only possible outstanding marker from protected storage.
+// A missing or unreadable intent never authorizes recovery. The caller
+// checks the complete chain and exact remaining stage independently.
+export async function observeInterruptedQueueSnapshot(options, accessToken) {
+  const { desired, request } = options;
+  for (const topic of previewQueueTopics.toReversed()) {
+    const intent = await readQueueRemoval({ desired, accessToken, request, topic });
+    if (!intent) continue;
+    const marker = {
+      topic, generation: intent.entry.marker_generation, digest: intent.entry.marker_digest,
+    };
+    const result = await inspect(options, closedDrain, marker);
+    return result.state === "planned" ? { ...result, marker } : result;
+  }
+  const ordinary = await inspect(options, closedDrain);
+  return ordinary.state === "alert" ? ordinary : unknown("marker-unverified");
 }

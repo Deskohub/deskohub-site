@@ -5,10 +5,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { Queue, QueueProvider } from "@alchemy.run/gcp/CloudTasks";
 import * as IAM from "@alchemy.run/gcp/IAM";
-import {
-  previewQueueLogicalIds,
-  previewQueueRetryConfigs,
-} from "@deskohub/workspace-cloud-run/preview-environment";
 import { isIamPolicyEtag } from "@deskohub/workspace-cloud-run/preview-provider";
 import * as GcpRetry from "@distilled.cloud/gcp/Retry";
 import { apply } from "alchemy/Apply";
@@ -22,7 +18,6 @@ import * as Exit from "effect/Exit";
 import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import {
   blockedFetch,
   foundationProvidersWith,
@@ -42,7 +37,7 @@ import {
   onlyRetainedResources,
   runPreviewDeploy,
 } from "./preview-first-deploy";
-import { previewFoundationQueues } from "./preview-foundation-queues";
+import { previewQueueStateContract } from "./preview-foundation-queues";
 import {
   makePreviewQueueRemovalState,
   type PreviewGrantRetirementChecks,
@@ -77,47 +72,7 @@ const queueOnly = (remove: QueueDelete) =>
     ).pipe(Layer.provide(QueueProvider()))
   );
 
-const queueContract = (
-  target: PreviewEnvironmentTarget,
-  topic: PreviewQueueTopic
-) => {
-  const { resources } = target.desired;
-  const id = previewQueueLogicalIds[topic];
-  const contract = previewFoundationQueues(Number(resources.pr_number)).find(
-    (item) => item.logicalId === id
-  );
-  if (!contract) return;
-  const queueId = resources.queues[topic];
-  const { region: location, project } = resources;
-  const props = {
-    queueId,
-    location,
-    retryConfig: previewQueueRetryConfigs[topic],
-  };
-  const decode = Schema.decodeUnknownOption(
-    Schema.Record(Schema.String, Schema.Unknown)
-  );
-  const matches = (
-    value: Plan.Delete["state"]["attr"] | Queue["Attributes"]
-  ) => {
-    const fields = decode(value);
-    if (Option.isNone(fields)) return false;
-    const {
-      queueId: queue,
-      location: region,
-      project: owner,
-      ...observed
-    } = fields.value;
-    return (
-      queue === queueId &&
-      region === location &&
-      owner === project &&
-      contract.identity(JSON.stringify(observed)) === contract.body.name
-    );
-  };
-  return { id, props, matches, readUrl: contract.readUrl };
-};
-type QueueContract = NonNullable<ReturnType<typeof queueContract>>;
+type QueueContract = ReturnType<typeof previewQueueStateContract>;
 
 const selectedQueue = (item: Plan.Delete, expected: QueueContract) =>
   item.action === "delete" &&
@@ -128,7 +83,7 @@ const selectedQueue = (item: Plan.Delete, expected: QueueContract) =>
   item.resource.Type === Queue.Type &&
   item.state.status === "created" &&
   isDeepStrictEqual(item.state.props, expected.props) &&
-  expected.matches(item.state.attr);
+  Option.isSome(expected.attributes(item.state.attr));
 
 const queuePlan = (
   plan: Plan.Plan<undefined>,
@@ -158,7 +113,7 @@ const matchesCall = (
   call.fqn === contract.id &&
   call.bindings.length === 0 &&
   isDeepStrictEqual(call.olds, contract.props) &&
-  contract.matches(call.output);
+  Option.isSome(contract.attributes(call.output));
 
 const deleteOnce = (
   contract: QueueContract,
@@ -198,8 +153,7 @@ const queueToRemove = Effect.fn("SelectPreviewQueue")(function* ({
   const saved = structuredClone(bindings);
   const target = yield* previewEnvironmentTarget(saved);
   if (target.databaseVersion !== "1") return;
-  const contract = queueContract(target, topic);
-  if (!contract) return;
+  const contract = previewQueueStateContract(target.desired.resources, topic);
   return { saved, topics, topic, target, contract };
 });
 

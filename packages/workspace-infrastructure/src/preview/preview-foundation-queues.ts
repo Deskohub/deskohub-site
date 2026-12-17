@@ -99,6 +99,16 @@ const answeredQueue = (
 
 const exactly = { onExcessProperty: "error" } as const;
 
+const retryDurations = (retry: PreviewFoundationQueue["body"]["retryConfig"]) =>
+  Schema.makeFilter<{
+    readonly retryConfig: PreviewFoundationQueue["body"]["retryConfig"];
+  }>(
+    ({ retryConfig }) =>
+      sameDuration(retryConfig.maxRetryDuration, retry.maxRetryDuration) &&
+      sameDuration(retryConfig.minBackoff, retry.minBackoff) &&
+      sameDuration(retryConfig.maxBackoff, retry.maxBackoff)
+  );
+
 const foundationQueue = (
   resources: ReturnType<typeof previewEnvironmentResources>,
   topic: (typeof previewQueueTopics)[number]
@@ -115,7 +125,11 @@ const foundationQueue = (
   };
   const decode = Schema.decodeUnknownOption(
     Schema.fromJsonString(
-      answeredQueue(name, retryConfig.maxAttempts, retryConfig.maxDoublings)
+      answeredQueue(
+        name,
+        retryConfig.maxAttempts,
+        retryConfig.maxDoublings
+      ).check(retryDurations(retryConfig))
     )
   );
   return Object.freeze({
@@ -125,17 +139,7 @@ const foundationQueue = (
     body: Object.freeze({ name, retryConfig: Object.freeze(retryConfig) }),
     identity: (text: string) => {
       const queue = Option.getOrUndefined(decode(text, exactly));
-      if (
-        queue === undefined ||
-        !sameDuration(
-          queue.retryConfig.maxRetryDuration,
-          retryConfig.maxRetryDuration
-        ) ||
-        !sameDuration(queue.retryConfig.minBackoff, retryConfig.minBackoff) ||
-        !sameDuration(queue.retryConfig.maxBackoff, retryConfig.maxBackoff)
-      ) {
-        return undefined;
-      }
+      if (!queue) return;
       return queue.name;
     },
     readAfterCreate: true,
@@ -157,4 +161,31 @@ export const previewFoundationQueues = (
   return Object.freeze(
     previewQueueTopics.map((topic) => foundationQueue(resources, topic))
   );
+};
+
+/**
+ * A persisted queue has the creation props and the same Google response,
+ * plus Alchemy's project, location and queue ID. Check both the deletion
+ * plan and any interrupted marker against this single contract.
+ */
+export const previewQueueStateContract = (
+  resources: ReturnType<typeof previewEnvironmentResources>,
+  topic: (typeof previewQueueTopics)[number]
+) => {
+  const { logicalId: id, body, readUrl } = foundationQueue(resources, topic);
+  const { region: location, project } = resources;
+  const queueId = resources.queues[topic];
+  const retryConfig = body.retryConfig;
+  const { name } = body;
+  const attributes = Schema.decodeUnknownOption(
+    Schema.Struct({
+      ...answeredQueue(name, retryConfig.maxAttempts, retryConfig.maxDoublings)
+        .fields,
+      project: Schema.Literal(project),
+      location: Schema.Literal(location),
+      queueId: Schema.Literal(queueId),
+    }).check(retryDurations(retryConfig)),
+    exactly
+  );
+  return { id, readUrl, props: { queueId, location, retryConfig }, attributes };
 };

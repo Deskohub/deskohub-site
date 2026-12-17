@@ -6,7 +6,7 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyPreviewRun } from "./build-authority.mjs";
 import { decimalPattern } from "./build-record.mjs";
-import { observeAdmissionSnapshot, observeClosedDrainSnapshot, observePreviewClosure, observePreviewDrain, observeQueueGrantSnapshot } from "./closure-inventory.mjs";
+import { observeAdmissionSnapshot, observeClosedDrainSnapshot, observeInterruptedQueueSnapshot, observePreviewClosure, observePreviewDrain, observeQueueGrantSnapshot } from "./closure-inventory.mjs";
 import { prepareGrantRetirement } from "./queue-retirement-controller.mjs";
 import { resolveClosureTarget } from "./closure-target.mjs";
 import { accessTokenPattern, isString, unknown } from "./inventory-evidence.mjs";
@@ -71,6 +71,8 @@ async function inspect(context, observe) {
 // generation and queue details out of the public closure results.
 export const sampleOpenDrain = (context) => inspect(context, observeQueueGrantSnapshot);
 export const sampleClosedDrain = (context) => inspect(context, observeClosedDrainSnapshot);
+export const sampleInterruptedQueue = (context) =>
+  inspect(context, (options) => observeInterruptedQueueSnapshot(options, context.journalAccessToken));
 
 // The caller cannot switch the PR state check through dispatch options.
 export const inspectClosedPreview = (options) => inspect(copyClosureDispatch(options), observePreviewClosure);

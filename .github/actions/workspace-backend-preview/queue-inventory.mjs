@@ -46,7 +46,7 @@ import {
   previewQueueRetryConfigs,
   previewSandboxProject as project, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { absent, accessTokenPattern, fail, hasExactKeys, hasStringFields, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { absent, accessTokenPattern, evidenceDigest, fail, hasExactKeys, hasStringFields, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalPreviewStage, checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject } from "./preview-state.mjs";
 import { checkPolicyEnvelope, checkPolicyGrants, policyEtag, readServiceAccountPolicy } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
@@ -323,13 +323,25 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
       : readObject(request, accessToken, state.bucket, key, generation),
     readResource(request, accessToken, `${tasksApi}/${fullName}`, { reason: "queue-unreadable" }),
   ]);
+  // Only the journaled deleting marker can accompany confirmed absence.
+  // If the queue still exists, check for work that lost its database.
+  const interrupted = mode.marker?.topic === topic;
+  if (interrupted) {
+    if (!generation || generation !== mode.marker.generation ||
+        row?.status !== "deleting" || evidenceDigest(row) !== mode.marker.digest) return fail("state-interrupted");
+    checkRow({ ...row, status: "created" }, { logicalId, queueId, fullName });
+    if (queue === undefined) {
+      if (generation !== await listGeneration(request, accessToken, state.bucket, key)) return fail("state-changing");
+      return absent();
+    }
+  }
   if (generation === undefined) {
     // A queue the stage does not record is never adopted as the PR's own.
     if (queue !== undefined) return fail("queue-unowned");
     const after = await listGeneration(request, accessToken, state.bucket, key);
     return after === undefined ? absent() : fail("state-changing");
   }
-  checkRow(row, { logicalId, queueId, fullName });
+  if (!interrupted) checkRow(row, { logicalId, queueId, fullName });
   if (queue === undefined) return fail("state-stale");
   checkQueue(queue, topic, fullName);
 
@@ -346,6 +358,7 @@ const observeQueue = async ({ topic, desired, accessToken, request, invokerPolic
   const after = await listGeneration(request, accessToken, state.bucket, key);
   if (after !== generation) return fail("state-changing");
 
+  if (interrupted && !pending) return fail("state-interrupted");
   return present(mode.value({ queueId, desired, pending, policyFacts, generation }));
 };
 
@@ -460,3 +473,8 @@ export const observeQueueGrantTargets = async (options) => {
   const { desired, accessToken, request, now = Date.now } = options ?? {};
   return observeQueues({ desired, accessToken, request, now, mode: grantTargetMode });
 };
+
+// A separate entry point so a marker supplied by an ordinary caller
+// cannot change the meaning of the existing queue or closure reads.
+export const observeQueuesAfterInterruptedDelete = ({ desired, accessToken, request, now = Date.now }, marker) =>
+  observeQueues({ desired, accessToken, request, now, mode: { ...grantTargetMode, marker } });

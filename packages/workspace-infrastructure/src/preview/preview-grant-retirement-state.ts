@@ -286,8 +286,12 @@ const dropsDownstream = (
   );
 };
 
-// Markers Alchemy leaves on a row an interrupted create or adoption wrote.
-const interruptedMarkers = ["adopting", "adoptionBlocked", "propsIncomplete"];
+/** Markers Alchemy leaves on a row an interrupted create or adoption wrote. */
+export const interruptedMarkers: ReadonlyArray<string> = [
+  "adopting",
+  "adoptionBlocked",
+  "propsIncomplete",
+];
 
 /** Whether a row has no dependents, no bindings and no interrupted marker. */
 const isLeaf = (row: RowObject) =>
