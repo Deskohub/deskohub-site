@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   DotyposCloudIdSchema,
   type DotyposTable,
@@ -8,6 +8,7 @@ import {
   workspaceCoworkOpenSpaceTableTag,
   workspaceTableReservationTableTag,
 } from "@deskohub/workspace-backend/features/checkout/backend/reservation/workspace-table-selection";
+import { tableReservationSlotMinutes } from "@deskohub/workspace-domain/features/reservation/table-reservation-product";
 import { getTableReservationInterval } from "@deskohub/workspace-domain/features/reservation/table-reservation-time";
 import { localTimeSchema } from "@deskohub/workspace-domain/shared/utils/temporal";
 import { Result } from "effect";
@@ -85,6 +86,54 @@ const makeProductionLikeInventory = (
 };
 
 describe("evaluateTeamTableDay", () => {
+  it.each([
+    ["2026-03-29", "2026-03-28T23:00:00Z", "2026-03-29T00:45:00Z"],
+    ["2026-10-25", "2026-10-24T22:00:00Z", "2026-10-24T23:45:00Z"],
+  ])(
+    "finds the first valid end across the Prague clock change on %s",
+    (day, midnight, quarterToTwo) => {
+      const date = Temporal.PlainDate.from(day);
+      const table = makeTable(1, 4);
+      const inventory = {
+        tables: [table],
+        bookings: [
+          {
+            tableId: table.id,
+            kind: "team-table" as const,
+            interval: {
+              startsAt: Temporal.Instant.from(midnight),
+              endsAt: Temporal.Instant.from(quarterToTwo),
+            },
+          },
+        ],
+        fullyOccupiedDates: new Set<string>(),
+        now: Temporal.Instant.from(midnight),
+      };
+
+      // The local times from 02:00 through 02:45 are missing or ambiguous.
+      const first = Result.getOrThrow(
+        evaluateTeamTableDay(inventory, date, 4, true)
+      );
+      using conversions = spyOn(
+        Temporal.PlainDateTime.prototype,
+        "toZonedDateTime"
+      );
+      const all = Result.getOrThrow(evaluateTeamTableDay(inventory, date, 4));
+      const startTime = localTimeSchema.make("01:45");
+      const endTime = localTimeSchema.make("03:00");
+      expect(first.availableStarts).toEqual([startTime]);
+      expect(first.availableEndsByStart).toEqual([
+        { startTime, endTimes: [endTime] },
+      ]);
+      expect(all.availableStarts.slice(0, 2)).toEqual([startTime, endTime]);
+      expect(all.availableEndsByStart[0]?.endTimes[0]).toBe(endTime);
+      // Reuse even rejected boundaries across every possible start.
+      expect(conversions.mock.calls.length).toBeLessThanOrEqual(
+        (2 * 24 * 60) / tableReservationSlotMinutes
+      );
+    }
+  );
+
   it("matches planAvailableTeamTable across normal, DST spring-forward, and DST fall-back days", () => {
     const cases = [
       {
