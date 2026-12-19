@@ -1,47 +1,65 @@
-// Advice only. No status, dispatch or migration, even when everything is ready.
-// The caller supplies protected readers, never coverage or a serialized target.
+// Plan and dispatch both start with a new probe under the controller's
+// branch lease. No operation accepts an earlier plan or an event's URL.
 import { isDeepStrictEqual } from "node:util";
-import { unknown } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { planPreviewCoverage } from "../../../../.github/actions/workspace-backend-preview/preview-flow-coverage.mjs";
-import { readPreviewRunHistory } from "../../../../.github/actions/workspace-backend-preview/preview-run-history.mjs";
+import { readPreviewCoverageHistory } from "../../../../.github/actions/workspace-backend-preview/preview-run-history.mjs";
 import { readPreviewStatusOwner } from "../../../../.github/actions/workspace-backend-preview/preview-status-owner.mjs";
+import { dispatchMissingFlows } from "../../../../.github/actions/workspace-backend-preview/preview-dispatch-controller.mjs";
 import { readProbedPreview } from "./probed-preview.mjs";
 
-const unverified = () => unknown("coverage-unverified");
-
-async function inspectCoverage(proof, workflowId) {
-  const { generation, demand, context, publication, stillPublished } = proof;
-  const { requested, scope, stillRequested } = demand;
-  const { request, credentials } = context;
-  const githubToken = credentials.GH_TOKEN;
-  const owner = () => readPreviewStatusOwner({ desired: scope.desired, request, githubToken });
-  const first = await owner();
-  if (!first || !stillRequested()) return;
-  if (first === "shared") return { state: "blocked", reason: "shared-head" };
-  const target = {
-    environment_id: publication.claim.environment_id, pr_number: String(requested.pr_number),
-    head_sha: requested.head_sha, deployment_id: publication.target.expected.rollout.deployment_id,
-    generation,
+function coverageReader(proof, workflowId) {
+  const { publication, context, demand, generation, stillPublished } = proof;
+  const { credentials, request } = context;
+  const { desired } = demand.scope;
+  const { claim, target: { expected } } = publication;
+  const { pr_number, environment_id, head_sha } = claim;
+  const target = { pr_number, environment_id, head_sha, deployment_id:expected.rollout.deployment_id, generation };
+  const git = { githubToken: credentials.GH_TOKEN, request };
+  const owner = () => readPreviewStatusOwner({ desired, ...git });
+  const history = () => readPreviewCoverageHistory({ target, workflowId, ...git,
+    workflowSha:claim.workflow_sha, created:publication.target.created.createTime });
+  const sample = async () => {
+    const current = await history();
+    if (current && await owner() === "unique" && demand.stillRequested()) return current;
   };
-  const read = () => readPreviewRunHistory({
-    target, workflowId, workflowSha: publication.claim.workflow_sha,
-    created: publication.target.created.createTime, githubToken, request,
-  });
-  const runs = await read();
-  if (!runs || !await stillPublished() || !isDeepStrictEqual(runs, await read()) ||
-      await owner() !== "unique" || !stillRequested() || !await stillPublished()) return;
-  return planPreviewCoverage({ target, flows: requested.flows, runs });
+  return { proof, target, workflowId, owner, history, sample, stillPublished };
 }
 
-export async function planRequestedPreviewE2E(input) {
+async function coverage(input, write) {
   try {
     const { e2eWorkflowId } = input;
     const proof = await readProbedPreview(input);
-    if (!proof || proof.state === "skipped") return proof ?? unverified();
-    if (!proof.demand.requested.run_e2e) return { state: "preview-only" };
-    const plan = await inspectCoverage(proof, e2eWorkflowId);
-    return plan && plan.state !== "unknown" ? plan : unverified();
+    if (!proof || proof.state === "skipped") return proof;
+    const { requested } = proof.demand;
+    if (!requested.run_e2e) return { state: "preview-only" };
+    const reader = coverageReader(proof, e2eWorkflowId);
+    const owner = await reader.owner();
+    if (!proof.demand.stillRequested()) return;
+    if (owner === "shared") return { state:"blocked", reason:"shared-head" };
+    if (owner !== "unique") return;
+    const history = await reader.history();
+    if (!history || !await reader.stillPublished() ||
+        !isDeepStrictEqual(history, await reader.sample()) || !await reader.stillPublished()) return;
+    const plan = planPreviewCoverage({ target:reader.target, flows:requested.flows, runs:history.runs });
+    if (plan.state === "unknown") return;
+    if (write && plan.state === "missing") return await dispatchMissingFlows(reader, history, plan.flows, write);
+    return plan;
   } catch {
-    return unverified();
+    return undefined;
   }
+}
+
+export async function planRequestedPreviewE2E(input) {
+  return await coverage(input) ?? { state:"unknown", reason:"coverage-unverified" };
+}
+
+export async function dispatchRequestedPreviewE2E(input) {
+  try {
+    const { dispatchToken, dispatchJournalToken, authorizeDispatch } = input;
+    const result = await coverage(input, { dispatchToken, dispatchJournalToken, authorizeDispatch });
+    if (result) return result;
+  } catch {
+    // All uncertain results require inspection of the original intent.
+  }
+  return { state:"unknown", reason:"dispatch-unverified" };
 }

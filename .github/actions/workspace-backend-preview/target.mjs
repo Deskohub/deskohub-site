@@ -465,6 +465,11 @@ async function readProtectedDeployment(
 export const isPositiveGitHubId = (value) =>
   Number.isSafeInteger(value) && value > 0;
 
+// GitHub sends numeric IDs on reads, but dispatch records encode them as
+// canonical decimal strings. Storage generations have a separate contract.
+export const isGitHubIdString = value =>
+  typeof value === "string" && /^[1-9][0-9]{0,15}$/.test(value) && isPositiveGitHubId(Number(value));
+
 // Returns the Git source of the protected Workspace preview at an immutable
 // origin. The caller brackets this read with its own GitHub validation.
 export async function readProtectedPreviewSource(

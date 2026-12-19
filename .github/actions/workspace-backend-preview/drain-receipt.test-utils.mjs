@@ -136,3 +136,18 @@ export const world = ({ objects = {}, hooks = {} } = {}) => {
   const uploads = () => calls.filter(({ url }) => url.href.startsWith(uploadBase));
   return { request, calls, at, write, uploads };
 };
+
+// Synthetic immutable journals whose observation time comes from the
+// controller clock. Keep each upload time stable on subsequent reads.
+export function timedRecordWorld() {
+  const creation = new Map();
+  return world({ hooks: {
+    afterUpload({ key }) { creation.set(key, new Date().toISOString()); },
+    metadata({ url }, entry) {
+      const name = decodeURIComponent(url.pathname.split("/o/")[1]);
+      if (entry.live && creation.has(name)) return Response.json({
+        name, bucket, generation: entry.live.generation, timeCreated: creation.get(name),
+      });
+    },
+  } });
+}

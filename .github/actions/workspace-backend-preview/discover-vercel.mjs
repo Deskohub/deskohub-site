@@ -52,7 +52,7 @@ const immutableHost = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.vercel\.app$/;
  * The exact immutable `https://<deployment>.vercel.app` origin, or a doubt.
  * Vercel's status URL may carry one trailing slash; the origin never does.
  */
-const immutableOrigin = (environmentUrl) => {
+export const immutableOrigin = (environmentUrl) => {
   if (typeof environmentUrl !== "string" || !URL.canParse(environmentUrl)) fail("invalid-origin");
   const url = new URL(environmentUrl);
   const origin = `https://${url.hostname}`;

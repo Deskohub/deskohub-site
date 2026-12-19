@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { deploymentRequestKey } from "./deployment-request-journal.mjs";
-import { accessToken, bucket, world as recordWorld } from "./drain-receipt.test-utils.mjs";
+import { accessToken, timedRecordWorld } from "./drain-receipt.test-utils.mjs";
 import { mintedToken, protectedRun, setup, sha } from "./provider-inventory.test-utils.mjs";
 import { ownerId, projectId, repositoryId, teamId } from "./target.mjs";
 
@@ -33,16 +33,7 @@ export function frontendTransport(suite, options, desired, ledger, empty = false
   const reviews = [];
   const list = [];
   const hooks = {};
-  const creation = new Map();
-  const storage = ledger ?? recordWorld({ hooks: {
-    afterUpload({ key }) { creation.set(key, new Date().toISOString()); },
-    metadata({ url }, entry) {
-      const name = decodeURIComponent(url.pathname.split("/o/")[1]);
-      if (entry.live && creation.has(name)) return Response.json({
-        name, bucket, generation: entry.live.generation, timeCreated: creation.get(name),
-      });
-    },
-  } });
+  const storage = ledger ?? timedRecordWorld();
   const key = deploymentRequestKey(desired.environment_id, desired.version.head_sha);
   const optionsForReview = {
     changeAccessToken: "stub-change", progressAccessToken: "stub-progress", ...options,

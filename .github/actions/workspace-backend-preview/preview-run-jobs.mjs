@@ -4,7 +4,15 @@
 import { evidenceDigest, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { isPositiveGitHubId } from "./target.mjs";
 
-const prefix = " Workspace preview E2E ";
+export const previewWorkflow = "workspace-e2e.yml";
+export const previewWorkflowPath = /^\.github\/workflows\/workspace-e2e\.yml(?:@(?:refs\/heads\/)?main)?$/;
+
+export const activePreviewWorkflow = (body, workflowId) =>
+  body?.id === Number(workflowId) && body.path === ".github/workflows/" + previewWorkflow &&
+  body.state === "active";
+
+export const previewRunName = "Workspace preview E2E";
+const prefix = " " + previewRunName + " ";
 
 export const previewRunTargetKey = target => evidenceDigest(["workspace-preview-e2e/v1", target]);
 

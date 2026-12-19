@@ -21,6 +21,7 @@ import {
 } from "./deployment-retirement-record.mjs";
 import { validRecordSource } from "./immutable-record.mjs";
 import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } from "./preview-change-record.mjs";
+import { decodePreviewDispatch, maxPreviewDispatchBytes, parsePreviewDispatchKey } from "./preview-dispatch-record.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
@@ -258,6 +259,14 @@ const deploymentRequestTarget = Object.freeze({
   limit: maxDeploymentRequestBytes,
   decode: decodeDeploymentRequest,
 });
+// An E2E dispatch intent binds its PR, head, runtime generation and observed
+// history through the key itself, so even a direct call stores only an intent
+// for the history its key names.
+const previewDispatchTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewDispatchKey(key)),
+  limit: maxPreviewDispatchBytes,
+  decode: decodePreviewDispatch,
+});
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
   limit: maxDeploymentPlanBytes,
@@ -432,3 +441,20 @@ export const createDeploymentRequestRecord = (input) =>
  */
 export const readDeploymentRequestHistory = (input) =>
   readImmutableHistory(deploymentRequestTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E dispatch intent as the first and only generation of
+ * its unused key, with the same guards and reasons as `createDrainRecord`.
+ * The intent must name the PR, head, runtime generation and history its key
+ * names. Never retries and never throws; never reaches the approval ledger or
+ * any other record.
+ */
+export const createPreviewDispatchRecord = (input) =>
+  createImmutable(previewDispatchTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E dispatch intent key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewDispatchHistory = (input) =>
+  readImmutableHistory(previewDispatchTarget, isObject(input) ? input : {});

@@ -304,6 +304,17 @@ For selected flows, confirm exclusive status ownership and compare two independe
 
 Before rollout, verify GitHub's listing completeness, timestamps, retry and job-name behavior. Keep the jobs issuing evidence on protected main, separate from the checkout that runs PR code. Establish independently that the latter cannot publish its own evidence.
 
+#### Exercise a request for missing flows offline
+
+Run `dispatchRequestedPreviewE2E` only with synthetic inputs and an injected transport. It repeats the live selection, probe and ownership checks. A label alone never dispatches. If another PR shares the head, retain the separate deployments and block a commit-wide verdict. Wait for active runs and leave failures for an explicit rerun. Dispatch only a verified missing subset.
+
+1. Give the controller separate access to read GitHub evidence, record the intent and request the workflow. Require a fresh decision for this deployment, generation, publication, approval, branch, selection and protected controller attempt.
+2. Before sending, create one immutable record under `preview-e2e-dispatches/v1/<environment>/<head>/<generation>/<history>.json`. Bind the history digest to the target and the sorted IDs of its runs, including runs on earlier main revisions. A selection edit, retry or change to main alone cannot create a new opportunity to send. Reject competing records, changed generations and any earlier version, including a soft-deleted one.
+3. Read back the original intent around the final check of coverage, ownership and the running preview. Recheck permission, reviewer, branch lease, current demand and protected main. Send one request to the approved numeric workflow ID on main. The workflow reference and the PR commit have different roles. Only the isolated test job may check out the PR commit.
+4. Require the exact returned run and repository URLs, a matching active first attempt, and that run alone added to the previous history. Verify the publication and saved intent again. A lost reply, late change, or uncertain readback leaves the intent for inspection. Never replay it. A dispatch result confirms a start only.
+
+No workflow invokes this operation. Before activation, verify the dispatch response, visibility delays, workflow inputs, reserved run title and proof jobs in a protected trial. Confirm that edits and cancellation cannot let one attempt claim another's work. Keep live scheduling and status writes disabled until that proof.
+
 #### Exercise removal of an updated stage offline
 
 Use the updated retirement adapters only with a fully published service change. The ordinary first-deployment adapters still accept only the original service generation and rows. No caller-supplied mode switches those paths.
