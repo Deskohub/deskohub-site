@@ -3,6 +3,10 @@
 // title from a pull request cannot grant permission or prove completion.
 import { isDeepStrictEqual } from "node:util";
 import { verifyBuildAuthority } from "./build-authority.mjs";
+import { confirmedPreviewRun } from "./confirmed-preview-run.mjs";
+import {
+  previewRunStartSchema, unusedPreviewRunStart, writePreviewRunStart,
+} from "./preview-run-start-journal.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
 import {
@@ -50,17 +54,39 @@ async function recordPermission(journal, permission, authorize) {
 
 // The API reply and the current attempt must agree. Keep the original run
 // set intact, including older main versions that no longer supply coverage.
-function startedOnly(before, after, run, intent, target) {
+function startedOnly(before, after, run, { entry: intent, createdAt }, target) {
   if (!after || after.started.size !== before.started.size + 1) return false;
   const { run_id } = run;
   const created = after.started.get(run_id);
   if (!created || run_id === intent.run_id || before.started.has(run_id) ||
-      created < intent.observed_at.slice(0, 19) + "Z") return false;
+      created < createdAt.slice(0, 19) + "Z") return false;
   for (const [id, time] of before.started) {
     if (after.started.get(id) !== time) return false;
   }
   const expected = { target, run_id, run_attempt: "1", flows: intent.flows, state: "running" };
   return isDeepStrictEqual(after.runs, [expected, ...before.runs]);
+}
+
+// Only the operation that received this new run ID can record its start.
+// An ambiguous response never takes the confirmation path on a later call.
+async function confirmRun(journal, requested, run, recheck) {
+  const { desired, target, request, accessToken } = journal;
+  const source = { desired, target, request, accessToken, runId: run.run_id };
+  if (!await unusedPreviewRunStart(source)) return false;
+  const intent = requested.entry;
+  const entry = {
+    schema: previewRunStartSchema, repository_id: intent.repository_id, pr_number: intent.pr_number,
+    environment_id: intent.environment_id, head_sha: intent.head_sha, deployment_id: intent.deployment_id,
+    generation: intent.generation, e2e_run_id: run.run_id, history_digest: intent.history_digest,
+    intent_generation: requested.generation, intent_digest: evidenceDigest(intent),
+    observed_at: new Date().toISOString(),
+  };
+  if (Date.parse(entry.observed_at) < Date.parse(requested.createdAt)) return false;
+  const result = await writePreviewRunStart({ ...source, entry, authorize: recheck });
+  if (result?.state !== "created" || !await recheck()) return false;
+  const proof = await confirmedPreviewRun(source);
+  return !!proof && result.generation === proof.started.generation &&
+    isDeepStrictEqual(proof.started.entry, entry) && isDeepStrictEqual(proof.requested, requested);
 }
 
 export async function dispatchMissingFlows(reader, history, flows, write) {
@@ -83,9 +109,11 @@ export async function dispatchMissingFlows(reader, history, flows, write) {
     dispatchToken: write.dispatchToken, request,
     authorize: async () => await original() && await current() && await original() && await allowed(),
   });
-  if (run && await reader.stillPublished() &&
-      startedOnly(history, await reader.sample(), run, stored.entry, target) &&
-      await original() && await reader.stillPublished()) {
+  if (!run) return;
+  const recheck = async () => await original() && await reader.stillPublished() &&
+    startedOnly(history, await reader.sample(), run, stored, target) &&
+    await original() && await allowed();
+  if (await recheck() && await confirmRun(journal, stored, run, recheck)) {
     return { state: "dispatched", run_id: run.run_id, flows };
   }
 }

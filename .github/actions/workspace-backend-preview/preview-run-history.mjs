@@ -119,12 +119,15 @@ async function matchingAttempts(scope, entries) {
 // Titles only locate a candidate. The job proofs decide actual coverage.
 // Keep the dispatch key stable across a flow edit, main change, retry and
 // status update. None of those proves a previously lost dispatch arrived.
+export const previewHistoryDigest = (key, ids) =>
+  evidenceDigest(["workspace-preview-run-history/v1", key, [...ids].sort()]);
+
 function coverageHistory(scope, entries, runs) {
   const started = new Map();
   for (const entry of entries.values()) {
     if (entry.flows) started.set(entry.claim.run_id, entry.created);
   }
-  const historyDigest = evidenceDigest(["workspace-preview-run-history/v1", scope.key, [...started.keys()].sort()]);
+  const historyDigest = previewHistoryDigest(scope.key, started.keys());
   return { runs, historyDigest, started };
 }
 

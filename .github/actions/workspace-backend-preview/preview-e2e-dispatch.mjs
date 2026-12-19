@@ -37,11 +37,16 @@ const strictOrigin = (value) => {
   }
 };
 
-/** The validated, copied dispatch, or `undefined`. Synchronous: no await before the copy. */
-function dispatchScope(input) {
-  if (types.isProxy(input)) return undefined;
-  const copy = copyDataFields(input, inputFields);
-  if (!copy) return undefined;
+const selectionFields = Object.freeze([
+  "target", "headRef", "origin", "flows", "workflowId", "workflowSha", "historyDigest", "intentGeneration",
+]);
+
+/**
+ * The validated E2E selection of a copied record and the exact workflow
+ * inputs and run title a dispatch carries, or `undefined`. Pure: the caller
+ * passes values already copied from plain own data fields.
+ */
+export function previewDispatchSelection(copy) {
   const target = copyCoverageTarget(copy.target);
   const selection = canonicalCoverageFlows(copy.flows);
   const { headRef, origin, flows, workflowId, workflowSha, historyDigest, intentGeneration } = copy;
@@ -58,50 +63,70 @@ function dispatchScope(input) {
     workflowSha === target.head_sha ||
     typeof historyDigest !== "string" ||
     !hexDigestPattern.test(historyDigest) ||
-    typeof intentGeneration !== "string" || !decimalPattern.test(intentGeneration) ||
+    typeof intentGeneration !== "string" || !decimalPattern.test(intentGeneration)
+  ) {
+    return undefined;
+  }
+  const key = previewRunTargetKey(target);
+  return Object.freeze({
+    ...Object.fromEntries(selectionFields.map((field) => [field, copy[field]])),
+    target,
+    title: `${previewRunName} ${key} ${flows}`,
+    inputs: Object.freeze({
+      sha: target.head_sha,
+      url: origin,
+      ref: headRef,
+      flows,
+      preview_pr: target.pr_number,
+      preview_deployment: target.deployment_id,
+      preview_generation: target.generation,
+      preview_target: key,
+      preview_history: historyDigest,
+      preview_intent: intentGeneration,
+    }),
+  });
+}
+
+/** The validated, copied dispatch, or `undefined`. Synchronous: no await before the copy. */
+function dispatchScope(input) {
+  if (types.isProxy(input)) return undefined;
+  const copy = copyDataFields(input, inputFields);
+  if (!copy) return undefined;
+  const selection = previewDispatchSelection(copy);
+  if (
+    !selection ||
     !distinctAccessTokens([copy.githubToken, copy.dispatchToken]) ||
     typeof copy.request !== "function" ||
     typeof copy.authorize !== "function"
   ) {
     return undefined;
   }
-  const key = previewRunTargetKey(target);
   return Object.freeze({
     ...copy,
-    target,
-    title: `${previewRunName} ${key} ${flows}`,
-    body: JSON.stringify({
-      ref: "main",
-      inputs: {
-        sha: target.head_sha,
-        url: origin,
-        ref: headRef,
-        flows,
-        preview_pr: target.pr_number,
-        preview_deployment: target.deployment_id,
-        preview_generation: target.generation,
-        preview_target: key,
-        preview_history: historyDigest,
-        preview_intent: intentGeneration,
-      },
-    }),
+    ...selection,
+    body: JSON.stringify({ ref: "main", inputs: selection.inputs }),
   });
 }
 
-/** One complete, unpaginated GitHub read with the read-only token. */
-const read = async (scope, path) => {
-  const { body, paginated } = await readGitHubEvidence(scope.request, scope.githubToken, path);
+/** One complete, unpaginated GitHub read with a read-only token, or `undefined`. */
+export const readCompleteGitHubEvidence = async (request, githubToken, path) => {
+  const { body, paginated } = await readGitHubEvidence(request, githubToken, path);
   return paginated ? undefined : body;
 };
 
-/** Whether the reviewed workflow is active and protected main is at the reviewed SHA. */
-async function trustedWorkflow(scope) {
-  const workflow = await read(scope, "actions/workflows/" + previewWorkflow);
-  if (!activePreviewWorkflow(workflow, scope.workflowId)) return false;
-  const branch = await read(scope, "branches/main");
+const read = (scope, path) => readCompleteGitHubEvidence(scope.request, scope.githubToken, path);
+
+/** Whether the reviewed workflow is active and protected main is at the reviewed SHA. Throws on a failed read. */
+export async function trustedPreviewWorkflow(request, githubToken, workflowId, workflowSha) {
+  const workflow = await readCompleteGitHubEvidence(request, githubToken, "actions/workflows/" + previewWorkflow);
+  if (!activePreviewWorkflow(workflow, workflowId)) return false;
+  const branch = await readCompleteGitHubEvidence(request, githubToken, "branches/main");
   return isObject(branch) && branch.name === "main" && branch.protected === true &&
-    isObject(branch.commit) && branch.commit.sha === scope.workflowSha;
+    isObject(branch.commit) && branch.commit.sha === workflowSha;
 }
+
+const trustedWorkflow = (scope) =>
+  trustedPreviewWorkflow(scope.request, scope.githubToken, scope.workflowId, scope.workflowSha);
 
 /** The run ID GitHub's dispatch reply names, or `undefined`. */
 async function dispatch(scope) {

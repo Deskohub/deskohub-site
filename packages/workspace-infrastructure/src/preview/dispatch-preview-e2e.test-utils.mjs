@@ -12,6 +12,10 @@ export async function dispatchFixture(coverage, journal = timedRecordWorld()) {
   const { input, history, target } = sample;
   const branch = { name: "main", protected: true, commit: { sha: input.env.GITHUB_WORKFLOW_SHA } };
   const hooks = {};
+  const view = prefix => ({ ...journal,
+    uploads: () => journal.uploads().filter(call => call.url.searchParams.get("name").startsWith(prefix)),
+  });
+  const intents = view("preview-e2e-dispatches/"), starts = view("preview-e2e-starts/");
   const decisions = [];
   const posts = [];
   const approval = async decision => {
@@ -25,10 +29,16 @@ export async function dispatchFixture(coverage, journal = timedRecordWorld()) {
     if (auth === "Bearer " + dispatchJournalToken) {
       assert.equal(url.host, "storage.googleapis.com");
       const name = url.searchParams.get("prefix") ?? url.searchParams.get("name");
-      if (name) assert.ok(name.startsWith("preview-e2e-dispatches/"));
+      const key = name ?? decodeURIComponent(url.pathname.split("/o/")[1] ?? "");
+      const starting = key.startsWith("preview-e2e-starts/");
+      if (key) assert.ok(starting || key.startsWith("preview-e2e-dispatches/"));
       const answer = await journal.request(target,{
         ...init, headers: { ...init.headers, Authorization: "Bearer " + accessToken },
       });
+      if (starting) {
+        if (init.method === "POST") return await hooks.started?.() ?? answer;
+        return await hooks.startRead?.(url) ?? answer;
+      }
       if (init.method === "POST") return await hooks.stored?.() ?? answer;
       return await hooks.journalRead?.(url) ?? answer;
     }
@@ -53,10 +63,11 @@ export async function dispatchFixture(coverage, journal = timedRecordWorld()) {
     });
   };
   const options = { ...input, request, dispatchToken, dispatchJournalToken, authorizeDispatch:approval };
-  const record = (index = 0) => {
-    const name = journal.uploads()[index].url.searchParams.get("name");
+  const saved = records => (index = 0) => {
+    const name = records.uploads()[index].url.searchParams.get("name");
     const stored = journal.at(name);
     return { name, stored, entry: JSON.parse(new TextDecoder().decode(stored.live.bytes)) };
   };
-  return { ...sample, options, target, branch, dispatchHooks:hooks, journal, decisions, posts, record };
+  return { ...sample, options, target, branch, dispatchHooks:hooks, journal: intents, starts,
+    decisions, posts, record: saved(intents), started: saved(starts) };
 }

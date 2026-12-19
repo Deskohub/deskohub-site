@@ -7,14 +7,17 @@ import { readProbedPreview } from "./probed-preview.mjs";
 
 const unverified = () => unknown("migration-unverified");
 
+export function previewWriterCheck({ direct, pooled }) {
+  return Redacted.isRedacted(direct) && Redacted.isRedacted(pooled)
+    ? databaseEndpoint => isPreviewConnectionPair({
+        direct: Redacted.value(direct), pooled: Redacted.value(pooled), databaseEndpoint,
+      })
+    : null;
+}
+
 export async function verifyPreviewMigration(input) {
   try {
-    const { direct, pooled } = input;
-    const matches = Redacted.isRedacted(direct) && Redacted.isRedacted(pooled)
-      ? databaseEndpoint => isPreviewConnectionPair({
-          direct: Redacted.value(direct), pooled: Redacted.value(pooled), databaseEndpoint,
-        })
-      : null;
+    const matches = previewWriterCheck(input);
     const proof = await readProbedPreview(input, matches);
     if (!proof || proof.state === "skipped") return proof ?? unverified();
     const { generation, publication, demand } = proof;

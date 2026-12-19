@@ -315,6 +315,19 @@ Run `dispatchRequestedPreviewE2E` only with synthetic inputs and an injected tra
 
 No workflow invokes this operation. Before activation, verify the dispatch response, visibility delays, workflow inputs, reserved run title and proof jobs in a protected trial. Confirm that edits and cancellation cannot let one attempt claim another's work. Keep live scheduling and status writes disabled until that proof.
 
+#### Verify the E2E run that GitHub started offline
+
+Only the controller that just received and verified GitHub’s run ID may record that start. Under `preview-e2e-starts/v1/<environment>/<head>/<generation>/<run-id>.json`, bind the run to the original intent generation and digest and to the preceding history. Recheck the operation before and after the write. A missing, conflicting or uncertain reply stops the operation. Never reconstruct a missing start from a title or a later listing.
+
+Exercise `verifyPreviewE2ERun` with synthetic data before migration and on both sides of the test job. The controller must have completed successfully with the original first-attempt approval. The E2E run must hold the branch lease under its own ID and current attempt. A retry needs a new lease and produces a different proof.
+
+1. Match the protected main workflow, numeric IDs, commit and exact dispatch inputs against the recorded selection. Look up both the pinned and latest attempts. Check exclusive ownership of the head and the current PR description again.
+2. Check that the run was created between the request and its confirmation, allowing GitHub’s second precision. Removing only its ID must reproduce the recorded history. Recompute which flows the other verified attempts still leave uncovered.
+3. At the pinned approval generation, inspect the published deployment, prior revisions, worker queues, database and grants. Verify the pooled and direct connections against the same writer. Probe the immutable deployment and repeat the inspection, coverage, approval, demand and lease checks.
+4. Only the matching attempt can yield a job proof. Keep approval, journal, coordinator and provider credentials in protected jobs. Never forward them to a checkout running PR code. The returned proof carries no authority for a later invocation.
+
+The adapters have no workflow caller. Before rollout, verify GitHub’s run metadata and timing, the transfer of the branch lease, job isolation, actual migrations, Vercel routing and delivery to the intended generation. Check both simultaneous PRs and an update to only one.
+
 #### Exercise removal of an updated stage offline
 
 Use the updated retirement adapters only with a fully published service change. The ordinary first-deployment adapters still accept only the original service generation and rows. No caller-supplied mode switches those paths.

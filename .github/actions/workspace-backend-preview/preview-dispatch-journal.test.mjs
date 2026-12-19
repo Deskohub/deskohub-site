@@ -1,3 +1,4 @@
+import { previewRunStartKey } from "./preview-run-start-journal.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { approvalRecordKey } from "./approval-record.mjs";
@@ -86,6 +87,7 @@ const media = (entryState, generation = entryState.live.generation, bytes = entr
 
 // One valid key of every other write-once and ordinary record kind.
 const otherKeys = [
+  previewRunStartKey(environmentId, dispatchedHead, runtimeGeneration, "1351"),
   approvalRecordKey,
   buildRecordKey(environmentId),
   drainReceiptKey(environmentId),

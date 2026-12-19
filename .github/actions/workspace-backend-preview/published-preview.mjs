@@ -7,7 +7,9 @@ import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { preparePreviewBuild } from "./build-controller.mjs";
 import { verifyFirstRunResources } from "./cloud-run-residue.mjs";
 import { sampleOpenDrain } from "./closure-controller.mjs";
-import { observeSupersededPreview } from "./closure-inventory.mjs";
+import { observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
+import { currentBuildApproval } from "./provider-inventory.mjs";
+import { resolveClosureTarget } from "./closure-target.mjs";
 import { publishedScope } from "./completed-rollout.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { verifyRolloutSources } from "./foundation-controller.mjs";
@@ -85,6 +87,29 @@ async function verifiedStack(input, context, reader, snapshot) {
   if (stage && await verifyPreviewFrontendFederation(scope.reader) && await scope.verify(target.expected)) {
     return { scope, target, stage };
   }
+}
+
+// Read the same serving resources under the E2E run's own lease. The
+// preview-request attempt must already have finished and cannot stand in
+// for the new lease holder. This path supplies no build or change authority.
+export async function inspectRunPublication(input, desired, generation, stillCurrent) {
+  const { approvalAccessToken, sandboxAccessToken, credentials, neonProjectId, request, workflowId } = input;
+  const reader = { desired, request, accessToken: sandboxAccessToken };
+  const record = await readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
+  if (record?.generation !== generation || !isDeepStrictEqual(desired, resolveClosureTarget({
+    record, prNumber: desired.resources.pr_number, headSha: desired.version.head_sha, neonProjectId,
+  }))) return;
+  const approval = currentBuildApproval(record.approvals, desired);
+  const read = () => observeQueueGrantSnapshot({
+    desired, request, workflowId, neonProjectId, expectedRecord: record, approvalAccessToken, sandboxAccessToken,
+    githubToken: credentials.GH_TOKEN, neonAccessToken: credentials.NEON_API_KEY, vercelCredentials: credentials,
+  });
+  const snapshot = await read();
+  if (snapshot.state !== "planned" || snapshot.plan.remove.length !== previewQueueTopics.length) return;
+  const checked = await verifiedStack(input, { desired, approval, stillCurrent }, reader, snapshot);
+  if (!checked || !isDeepStrictEqual(snapshot, await read()) ||
+      !await checked.scope.stillCurrent() || !await stillCurrent()) return;
+  return { target: checked.target, stage: checked.stage };
 }
 
 // The GitHub head has moved, but the outgoing approval and deployment must

@@ -22,6 +22,7 @@ import {
 import { validRecordSource } from "./immutable-record.mjs";
 import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } from "./preview-change-record.mjs";
 import { decodePreviewDispatch, maxPreviewDispatchBytes, parsePreviewDispatchKey } from "./preview-dispatch-record.mjs";
+import { decodePreviewRunStart, maxPreviewRunStartBytes, parsePreviewRunStartKey } from "./preview-run-start-record.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
@@ -267,6 +268,14 @@ const previewDispatchTarget = Object.freeze({
   limit: maxPreviewDispatchBytes,
   decode: decodePreviewDispatch,
 });
+// An E2E run start binds its PR, head, runtime generation and run through the
+// key itself, so even a direct call stores only a start of the run its key
+// names.
+const previewRunStartTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewRunStartKey(key)),
+  limit: maxPreviewRunStartBytes,
+  decode: decodePreviewRunStart,
+});
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
   limit: maxDeploymentPlanBytes,
@@ -458,3 +467,20 @@ export const createPreviewDispatchRecord = (input) =>
  */
 export const readPreviewDispatchHistory = (input) =>
   readImmutableHistory(previewDispatchTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E run start as the first and only generation of its
+ * unused key, with the same guards and reasons as `createDrainRecord`. The
+ * start must name the PR, head, runtime generation and run its key names.
+ * Never retries and never throws; never reaches the approval ledger or any
+ * other record.
+ */
+export const createPreviewRunStartRecord = (input) =>
+  createImmutable(previewRunStartTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E run start key: every stored generation, then every
+ * soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewRunStartHistory = (input) =>
+  readImmutableHistory(previewRunStartTarget, isObject(input) ? input : {});

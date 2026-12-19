@@ -39,9 +39,12 @@ function completedJobs(jobs, run, proof) {
   return proofs;
 }
 
+export const previewJobProof = (key, flows, run) =>
+  evidenceDigest([key, flows, run.workflow_id, run.head_sha, run.id, run.run_attempt]);
+
 /** Only an ordered, complete proof of this attempt can yield a result. */
 export function previewRunOutcome(jobs, run, key, flows) {
-  const proof = evidenceDigest([key, flows, run.workflow_id, run.head_sha, run.id, run.run_attempt]);
+  const proof = previewJobProof(key, flows, run);
   const phases = completedJobs(jobs, run, proof);
   if (!phases) return;
   if (phases.has("Supersede")) {
