@@ -11,6 +11,19 @@ import {
   previewProofIdentity,
 } from "./preview-proof-target";
 
+const refusedTypes = new Set(["error", "opaque", "opaqueredirect"]);
+
+// An in-process Response has no URL. A transport that reports a URL must
+// have reached the exact deployment and path originally requested.
+export const isDirectPreviewResponse = (response: Response, url: string) =>
+  response instanceof Response &&
+  Object.getPrototypeOf(response) === Response.prototype &&
+  Reflect.ownKeys(response).length === 0 &&
+  !response.redirected &&
+  !refusedTypes.has(response.type) &&
+  (!response.url || response.url === url) &&
+  !response.bodyUsed;
+
 export const previewCacheHeaders = Object.freeze({
   "cache-control": "private, no-store",
 });

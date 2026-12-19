@@ -12,18 +12,23 @@ import {
   workspaceQueueTopics,
 } from "./workspace-queue-topics";
 
-/** What a task delivered to this PR's tasks worker must carry. */
-interface PreviewTaskRoute {
+/**
+ * What a task delivered to this PR's tasks worker must carry, and the Google
+ * account and audience this PR's queue signs its OIDC token as.
+ */
+export interface PreviewTaskRoute {
   readonly path: string;
   readonly queueId: string;
   readonly generation: string;
+  readonly invoker: { readonly email: string; readonly audience: string };
 }
 
 /**
  * Verify the tasks worker once and keep only what a delivery is checked
- * against, so later changes to `input` cannot reach the route.
+ * against, so later changes to `input` cannot reach the route. Offline;
+ * returns undefined for any mismatch and never throws.
  */
-const previewTaskRoute = (
+export const previewTaskRoute = (
   input: Omit<PreviewEnvironmentProofInput, "role">,
   topic: WorkspaceQueueTopic
 ): PreviewTaskRoute | undefined => {
@@ -40,6 +45,10 @@ const previewTaskRoute = (
       path: workspaceQueueTopics[topic],
       queueId: verified.resources.queues[topic],
       generation: verified.proof.generation,
+      invoker: Object.freeze({
+        email: verified.resources.service_accounts["tasks-invoker"],
+        audience: verified.resources.service_origins["tasks-worker"],
+      }),
     });
   } catch {
     return undefined;
@@ -51,7 +60,10 @@ const previewTaskRoute = (
  * queue header is the short queue ID Cloud Tasks sends; a repeated header
  * reads as a comma-joined value and never matches.
  */
-const isRouted = (request: Request, route: PreviewTaskRoute) => {
+export const isPreviewTaskRouted = (
+  request: Request,
+  route: PreviewTaskRoute
+) => {
   try {
     const url = new URL(request.url);
     return (
@@ -88,7 +100,7 @@ export const previewTaskDelivery = (
 ): ((request: Request) => Effect.Effect<Response>) => {
   const route = previewTaskRoute(input, topic);
   return (request) =>
-    route && isRouted(request, route)
+    route && isPreviewTaskRouted(request, route)
       ? deliverCloudTask(request, topic, consume, "preview")
       : Effect.sync(unavailable);
 };

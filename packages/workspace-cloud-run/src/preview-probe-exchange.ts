@@ -7,6 +7,7 @@ import {
   previewRpcPath,
 } from "./preview-generation";
 import {
+  isDirectPreviewResponse,
   previewRevisionHeaders,
   verifyPreviewProbeResponse,
 } from "./preview-probe-response";
@@ -40,8 +41,6 @@ const jsonContentType =
 const decodeJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Unknown)
 );
-
-const refusedTypes = new Set(["error", "opaque", "opaqueredirect"]);
 
 export class PreviewProbeTransportService extends Context.Service<
   PreviewProbeTransportService,
@@ -246,19 +245,10 @@ const verifyReply = ({
 };
 
 const validateReply = (response: Response, url: string) => {
-  if (
-    !(response instanceof Response) ||
-    Object.getPrototypeOf(response) !== Response.prototype ||
-    Reflect.ownKeys(response).length > 0
-  )
-    return false;
+  if (!isDirectPreviewResponse(response, url)) return false;
   const declared = response.headers.get("content-length");
   return (
     response.status === 200 &&
-    !response.redirected &&
-    !refusedTypes.has(response.type) &&
-    (!response.url || response.url === url) &&
-    !response.bodyUsed &&
     response.body !== null &&
     jsonContentType.test(response.headers.get("content-type") ?? "") &&
     (declared === null ||

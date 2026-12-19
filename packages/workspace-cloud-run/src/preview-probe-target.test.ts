@@ -102,3 +102,42 @@ test("refuses missing, inherited, stale and foreign Vercel settings", () => {
     ).toBeUndefined();
   }
 });
+
+test("reads each Vercel setting once, so a drifting getter cannot pass", () => {
+  const reads = new Map<string, number>();
+  const drifting = Object.defineProperties(
+    {},
+    Object.fromEntries(
+      Object.entries(env).map(([key, good]) => [
+        key,
+        {
+          enumerable: true,
+          get: () => {
+            const count = (reads.get(key) ?? 0) + 1;
+            reads.set(key, count);
+            return count === 1 ? good : "workspace-git-main.vercel.app";
+          },
+        },
+      ])
+    )
+  );
+  expect(previewProbeTarget({ ...input, env: drifting })).toEqual(
+    previewProbeTarget(input)
+  );
+  expect([...reads.values()].every((count) => count === 1)).toBe(true);
+});
+
+test("fails closed when a reader throws", () => {
+  const throwing = Object.defineProperty({ ...env }, "VERCEL_URL", {
+    enumerable: true,
+    get: () => {
+      throw new Error("broken reader");
+    },
+  });
+  expect(previewProbeTarget({ ...input, env: throwing })).toBeUndefined();
+  expect(
+    Reflect.apply(previewProbeTarget, undefined, [
+      { ...input, databaseUrl: direct },
+    ])
+  ).toBeUndefined();
+});

@@ -1,3 +1,4 @@
+import { namesPreviewEnvironmentResource } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
   isManualPreviewServiceUrl,
   isPreviewQueueTopic,
@@ -82,7 +83,13 @@ const approvedAutomationQueue = (
   if (queueId === manual && isManualPreviewDestination(settings)) {
     return manual;
   }
-  if (queueId === nightly && !isManualPreviewPublisher(settings)) {
+  // This explicit automation origin can differ from the default origin
+  // checked when the publisher first read its settings.
+  if (
+    queueId === nightly &&
+    !isManualPreviewPublisher(settings) &&
+    !namesPreviewEnvironmentResource(settings.workerUrl)
+  ) {
     return nightly;
   }
   return undefined;
@@ -158,6 +165,23 @@ const previewTaskDestination = Effect.fn("workspace.previewTaskDestination")(
   }
 );
 
+/**
+ * Whether this runtime is one PR's preview service. Cloud Run names it, so
+ * the name decides even when the stage or task settings say otherwise.
+ */
+const isPreviewEnvironmentRuntime = Config.String("K_SERVICE").pipe(
+  Config.withDefault(""),
+  Config.map(namesPreviewEnvironmentResource)
+);
+
+/** Whether a task setting names a PR's worker, audience or invoker. */
+const namesPreviewEnvironmentDestination = (settings: CloudTasksSettings) =>
+  [
+    settings.audience,
+    settings.workerUrl,
+    settings.invokerServiceAccountEmail,
+  ].some(namesPreviewEnvironmentResource);
+
 /** The queue and worker a topic's tasks go to, where it differs from the default. */
 const taskDestination = Effect.fn("workspace.taskDestination")(function* (
   topic: string,
@@ -178,8 +202,18 @@ const taskDestination = Effect.fn("workspace.taskDestination")(function* (
   return {};
 });
 
+/**
+ * Publishes through the deployment's Cloud Tasks settings. Only the dedicated
+ * per-PR publisher may reach a PR's preview environment: a PR runtime refuses
+ * every topic here, and no other runtime may name a PR's destination.
+ */
 export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
   publish: Effect.fn("workspace.publishCloudTask")(function* (publication) {
+    if (
+      yield* isPreviewEnvironmentRuntime.pipe(Effect.orElseSucceed(() => true))
+    ) {
+      return yield* new QueueMessageSendError({ topic: publication.topic });
+    }
     const settings = yield* Config.all({
       projectId: Config.String("WORKSPACE_TASKS_PROJECT_ID"),
       location: Config.String("WORKSPACE_TASKS_LOCATION"),
@@ -195,6 +229,9 @@ export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
         () => new QueueMessageSendError({ topic: publication.topic })
       )
     );
+    if (namesPreviewEnvironmentDestination(settings)) {
+      return yield* new QueueMessageSendError({ topic: publication.topic });
+    }
     const destination = yield* taskDestination(
       publication.topic,
       settings
