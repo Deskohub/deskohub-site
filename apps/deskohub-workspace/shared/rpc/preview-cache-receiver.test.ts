@@ -16,6 +16,7 @@ import {
   previewTarget,
   receiverInput,
   recordingExpiry,
+  syntheticDatabaseUrl,
   workerEmailOf,
 } from "./preview-cache-receiver.test-utils";
 
@@ -544,6 +545,10 @@ describe("previewCacheReceiver", () => {
       untypedReceiver(receiverInput(own), { googleIdentityKeys, expirePath }),
       untypedReceiver(receiverInput(own), { googleIdentityKeys, expireTag }),
       untypedReceiver(receiverInput(own), throwing),
+      untypedReceiver(
+        { ...receiverInput(own), databaseUrl: syntheticDatabaseUrl },
+        { googleIdentityKeys, expireTag, expirePath }
+      ),
       untypedReceiver(null, { googleIdentityKeys, expireTag, expirePath }),
       untypedReceiver(receiverInput(own)),
     ];
