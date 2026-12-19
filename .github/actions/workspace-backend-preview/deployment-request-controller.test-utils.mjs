@@ -65,7 +65,8 @@ export function frontendTransport(suite, options, desired, ledger, empty = false
       }
       if (url.hostname === "storage.googleapis.com" && (empty
           ? init.headers.Authorization !== "Bearer " + options.approvalAccessToken
-          : init.headers.Authorization === "Bearer " + deploymentRequestToken)) {
+          : init.headers.Authorization === "Bearer " + deploymentRequestToken ||
+            init.headers.Authorization === "Bearer " + options.receiptAccessToken)) {
         const name = url.searchParams.get("name") ?? url.searchParams.get("prefix") ?? "";
         if (url.searchParams.get("maxResults") === "1" && !url.searchParams.has("versions") &&
             !url.searchParams.has("softDeleted")) return await event("stage") ?? Response.json({});

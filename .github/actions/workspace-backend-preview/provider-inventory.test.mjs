@@ -702,7 +702,8 @@ describe("per-PR build ownership across sandbox reads", () => {
           return Response.json([review]);
         }
         if (url.host !== "storage.googleapis.com" ||
-            init.headers?.Authorization === "Bearer " + options.deploymentRequestToken) {
+            init.headers?.Authorization === "Bearer " + options.deploymentRequestToken ||
+            init.headers?.Authorization === "Bearer " + options.receiptAccessToken) {
           assert.doesNotMatch(JSON.stringify(init), /stub-writer/);
           return options.request(input, init);
         }

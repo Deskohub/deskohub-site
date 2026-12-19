@@ -29,7 +29,10 @@ function dispatch(input, write) {
   const approvalWriterToken = write ? input.approvalWriterToken : undefined;
   const authorizeHandoff = write ? input.authorizeHandoff : undefined;
   if (!desired || (write && typeof authorizeHandoff !== "function")) return;
-  const tokens = [context.approvalAccessToken, context.sandboxAccessToken, changeAccessToken];
+  const tokens = [
+    context.approvalAccessToken, context.sandboxAccessToken, changeAccessToken,
+    context.receiptAccessToken, context.deploymentRequestToken,
+  ];
   if (progressAccessToken !== undefined) tokens.push(progressAccessToken);
   if (write) tokens.push(approvalWriterToken);
   if (!distinctAccessTokens(tokens)) return;

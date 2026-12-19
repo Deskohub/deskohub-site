@@ -3,6 +3,7 @@
 // which created it. No restart or retry adopts an earlier intent.
 import { isDeepStrictEqual } from "node:util";
 import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
+import { unusedClosureDrain } from "./drain-receipt.mjs";
 import { deploymentMetadataToken } from "./closed-vercel.mjs";
 import { recordCreatedDeployment, unusedDeployment } from "./confirmed-deployment.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
@@ -52,11 +53,11 @@ function intent(decision) {
 }
 
 async function prepare(input, demand, writing) {
-  const { request, env, credentials, workflowId, connectCoordinator, deploymentRequestToken,
+  const { request, env, credentials, workflowId, connectCoordinator, deploymentRequestToken, receiptAccessToken,
     approvalAccessToken, sandboxAccessToken, progressAccessToken, changeAccessToken, vercelCreateToken } = input;
   const { requested, stillRequested } = demand;
   const desired = requested.environment;
-  const tokens = [approvalAccessToken, sandboxAccessToken, deploymentRequestToken, progressAccessToken,
+  const tokens = [approvalAccessToken, sandboxAccessToken, receiptAccessToken, deploymentRequestToken, progressAccessToken,
     changeAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY];
   if (writing) tokens.push(vercelCreateToken);
   const readLease = createLeaseReader(connectCoordinator);
@@ -73,7 +74,8 @@ async function prepare(input, demand, writing) {
   const verify = () => writing ? verifyBuildAuthority({ ...run, checkReview }) : verifyPreviewRun(run);
   const claim = await verify();
   if (!claim || claim.workflow_sha === claim.head_sha || !stillRequested()) return;
-  const authorized = async () => isDeepStrictEqual(claim, await verify()) && stillRequested();
+  const authorized = async () => await unusedClosureDrain({ desired, request, accessToken: receiptAccessToken }) &&
+    isDeepStrictEqual(claim, await verify()) && stillRequested();
   const journal = { desired, request, accessToken: deploymentRequestToken };
   if (!await unusedDeployment(journal)) return;
   const metadataToken = await deploymentMetadataToken(credentials, request);

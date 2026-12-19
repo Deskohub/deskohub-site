@@ -7,6 +7,7 @@ import {
   writeDeploymentConfirmation,
 } from "./deployment-confirmation-journal.mjs";
 import { readDeploymentRequest, unusedDeploymentRequest } from "./deployment-request-journal.mjs";
+import { unusedClosureDrain } from "./drain-receipt.mjs";
 import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
 
 export async function confirmedDeployment(journal, workflowId) {
@@ -44,13 +45,18 @@ export async function recordCreatedDeployment(journal, requested, created, curre
 // positive evidence that neither record ever existed before accepting it.
 // Otherwise pin both records and the exact returned ID across provider reads.
 export async function deploymentSource(options, desired, approval) {
-  const { deploymentRequestToken: accessToken, request, workflowId, credentials } = options;
+  const { deploymentRequestToken: accessToken, receiptAccessToken, request, workflowId, credentials } = options;
   const journal = { desired, request, accessToken };
-  if (!distinctAccessTokens([accessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY]) ||
-      [credentials.VERCEL_CLIENT_SECRET, options.approvalAccessToken, options.approvalWriterToken,
-        options.sandboxAccessToken, options.changeAccessToken, options.progressAccessToken].includes(accessToken)) return;
-  if (await unusedDeployment(journal)) return () => unusedDeployment(journal);
+  const occupied = [credentials.VERCEL_CLIENT_SECRET, options.approvalAccessToken, options.approvalWriterToken,
+    options.sandboxAccessToken, options.changeAccessToken, options.progressAccessToken];
+  if (!distinctAccessTokens([accessToken, receiptAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY]) ||
+      occupied.includes(accessToken) || occupied.includes(receiptAccessToken)) return;
+  // Closure consumes this environment across every commit, even if the PR
+  // is reopened or only one of its two drain records made it to storage.
+  const open = () => unusedClosureDrain({ desired, request, accessToken: receiptAccessToken });
+  if (!await open()) return;
+  if (await unusedDeployment(journal)) return async () => await unusedDeployment(journal) && await open();
   const proof = await confirmedDeployment(journal, workflowId);
   if (!proof || proof.confirmed.entry.deployment_id !== approval.vercel_deployment_id) return;
-  return async () => isDeepStrictEqual(proof, await confirmedDeployment(journal, workflowId));
+  return async () => isDeepStrictEqual(proof, await confirmedDeployment(journal, workflowId)) && await open();
 }

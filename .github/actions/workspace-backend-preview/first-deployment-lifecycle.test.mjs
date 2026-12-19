@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { drainReceiptKey, drainConfirmationKey } from "./drain-record.mjs";
 import {
   firstDeploymentWorld, integrationParts, readyFirstDeployment,
 } from "./first-deployment-lifecycle.test-utils.mjs";
@@ -180,5 +181,22 @@ test("omitting or sharing access to request history never selects an unchecked a
     journey.discovered.deploymentRequestToken = journey.options[field];
     assert.equal((await journey.approve()).prepared.state, "refused", field);
     assert.deepEqual(journey.approvals().approvals, []);
+  }
+});
+
+test("a closed preview cannot be approved again even if the integration is ready", async () => {
+  for (const key of [drainReceiptKey, drainConfirmationKey]) {
+    const journey = await readyFirstDeployment();
+    const { desired, journal } = journey;
+    const { recorded } = await journey.approve({
+      comment(result) {
+        journal.at(key(desired.environment_id)).softDeleted.push("919");
+        return JSON.parse(result.output).comment;
+      },
+    });
+    assert.equal(recorded?.state, "refused");
+    assert.equal((await journey.approve()).prepared.state, "refused");
+    assert.deepEqual(journey.approvals().approvals, []);
+    absentBuild(journey);
   }
 });

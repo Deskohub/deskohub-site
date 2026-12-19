@@ -13,8 +13,8 @@ async function processRequest(input, operation) {
     const dispatch = copyClosureDispatch(input);
     if (!dispatch) return unverified();
     if (dispatch.env?.WORKSPACE_PREVIEW_MODE !== "on-demand") return { state: "refused", reason: "mode-off" };
-    const { readPr, deploymentRequestToken } = input;
-    const context = { ...dispatch, readPr, deploymentRequestToken };
+    const { readPr, deploymentRequestToken, receiptAccessToken } = input;
+    const context = { ...dispatch, readPr, deploymentRequestToken, receiptAccessToken };
     if (operation === submitDeployment) {
       context.vercelCreateToken = input.vercelCreateToken;
       context.authorizeDeployment = input.authorizeDeployment;

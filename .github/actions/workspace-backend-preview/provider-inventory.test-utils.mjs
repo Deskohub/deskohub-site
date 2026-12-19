@@ -402,11 +402,12 @@ export const protectedRun = (suite, candidate) => {
   const name = "preview-approvals/v1/1015951989.json";
   const root = "/storage/v1/b/" + bucket;
   const deploymentRequestToken = "stub-deployment-reader";
+  const receiptAccessToken = "stub-closure-reader";
   const approvalAccessToken = "stub-approval-reader";
   const reads = { leases: 0, approvals: 0 };
   const record = { generation: "987" };
   const options = {
-    ...original, approvalAccessToken, deploymentRequestToken, neonProjectId: neonProject,
+    ...original, approvalAccessToken, deploymentRequestToken, receiptAccessToken, neonProjectId: neonProject,
     readLease: assert.fail, readApprovals: assert.fail,
     query: assert.fail,
     connectCoordinator: coordinatorConnector(async (_, [pool, ref]) => {
@@ -416,6 +417,13 @@ export const protectedRun = (suite, candidate) => {
     }),
     request: async (input, init) => {
       const url = new URL(input);
+      if (init.headers?.Authorization === "Bearer " + receiptAccessToken) {
+        assert.equal(url.host, "storage.googleapis.com");
+        assert.equal(init.method, "GET");
+        assert.equal(url.pathname, root + "/o");
+        assert.match(url.searchParams.get("prefix"), /^preview-drain(s|-confirmations)\/v1\//);
+        return Response.json({});
+      }
       if (init.headers?.Authorization === "Bearer " + deploymentRequestToken) {
         assert.equal(url.host, "storage.googleapis.com");
         assert.equal(init.method, "GET");

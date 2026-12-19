@@ -52,7 +52,8 @@ export function firstDeploymentWorld(number = 1) {
   const state = { requested: undefined, binding: undefined };
 
   const deploymentReader = (read) => (input, init) =>
-    init.headers?.Authorization === "Bearer " + transport.options.deploymentRequestToken
+    init.headers?.Authorization === "Bearer " + transport.options.deploymentRequestToken ||
+    init.headers?.Authorization === "Bearer " + transport.options.receiptAccessToken
       ? transport.options.request(input, init)
       : read(input, init);
   const discovered = {

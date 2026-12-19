@@ -4,6 +4,7 @@ import {
   prepareFrontendRequest, createRequestedFrontend,
 } from "../../../packages/workspace-infrastructure/src/preview/request-preview-deployment.mjs";
 import { frontendSandbox } from "./deployment-request-controller.test-utils.mjs";
+import { drainReceiptKey, drainConfirmationKey } from "./drain-record.mjs";
 
 async function review(run) {
   const proposal = await prepareFrontendRequest(run.options);
@@ -351,4 +352,41 @@ test("orphaned or soft-deleted deployment confirmations never permit a fresh req
       at.live = undefined;
     }
   }
+});
+
+test("the PR's closure history permanently blocks a new deployment, even between approvals", async () => {
+  for (const key of [drainReceiptKey, drainConfirmationKey]) {
+    const run = frontendSandbox();
+    const sibling = frontendSandbox(2, run.storage);
+    run.storage.at(key(sibling.desired.environment_id)).softDeleted.push("99");
+    await review(run);
+    run.storage.at(key(run.desired.environment_id)).softDeleted.push("98");
+    assert.equal((await prepareFrontendRequest(run.options)).state, "unknown");
+    assert.equal((await createRequestedFrontend(run.submit)).state, "unknown");
+    assert.deepEqual(run.posts, []);
+    assert.deepEqual(run.storage.uploads(), []);
+  }
+});
+
+test("writing the request intent cannot outlive a new closure drain", async () => {
+  const run = frontendSandbox();
+  await review(run);
+  run.hooks.stored = () => {
+    run.storage.at(drainReceiptKey(run.desired.environment_id)).noncurrent.push({ generation: "93" });
+  };
+  assert.equal((await createRequestedFrontend(run.submit)).state, "unknown");
+  assert.deepEqual(run.posts, []);
+  assert.equal(run.storage.uploads().length, 1);
+});
+
+test("a missing or shared closure reader cannot authorize deployment", async () => {
+  const run = frontendSandbox();
+  await review(run);
+  for (const name of ["missing", "deploymentRequestToken", "approvalAccessToken", "changeAccessToken",
+    "sandboxAccessToken", "progressAccessToken", "vercelCreateToken"]) {
+    const receiptAccessToken = run.submit[name];
+    assert.equal((await createRequestedFrontend({ ...run.submit, receiptAccessToken })).state, "unknown", name);
+  }
+  assert.deepEqual(run.posts, []);
+  assert.deepEqual(run.storage.uploads(), []);
 });

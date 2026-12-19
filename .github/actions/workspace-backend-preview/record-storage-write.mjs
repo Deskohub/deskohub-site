@@ -31,7 +31,7 @@ import { decodePreviewRunStart, maxPreviewRunStartBytes, parsePreviewRunStartKey
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
-import { readHistories } from "./record-storage-history.mjs";
+import { isUnused, readHistories } from "./record-storage-history.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -104,8 +104,6 @@ const recordTarget = (key) => {
 };
 
 export { validRecordSource };
-
-const isUnused = ({ stored, softDeleted }) => stored.length === 0 && softDeleted.length === 0;
 
 /**
  * Whether Cloud Storage positively reports no live, noncurrent or

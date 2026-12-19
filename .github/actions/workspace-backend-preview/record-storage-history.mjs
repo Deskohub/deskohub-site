@@ -49,6 +49,8 @@ export const readHistories = async (request, accessToken, key) => ({
   softDeleted: await listHistory(request, accessToken, key, "softDeleted"),
 });
 
+export const isUnused = ({ stored, softDeleted }) => stored.length === 0 && softDeleted.length === 0;
+
 // One outstanding request on a different commit could still create a
 // deployment and a database for this branch. Account for the whole PR.
 async function deploymentVersions(request, accessToken, environmentId, records) {

@@ -21,16 +21,21 @@ import { extendRolloutHistory } from "./rollout-history.mjs";
 const unverified = () => unknown("previous-preview-unverified");
 
 export function copyChange(input) {
-  const { readPr, authorizeChange, output, requested, deploymentRequestToken } = input;
+  const { readPr, authorizeChange, output, requested, deploymentRequestToken, receiptAccessToken } = input;
   const dispatch = copyClosureDispatch(input);
-  const credentials = [dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken, deploymentRequestToken];
+  const credentials = [
+    dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken, deploymentRequestToken, receiptAccessToken,
+  ];
   if (dispatch?.changeAccessToken !== undefined) credentials.push(dispatch.changeAccessToken);
   if (dispatch?.progressAccessToken !== undefined) {
     if (dispatch.changeAccessToken === undefined) return;
     credentials.push(dispatch.progressAccessToken);
   }
   if (!distinctAccessTokens(credentials) || !isString(output)) return;
-  return { ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange, deploymentRequestToken };
+  return {
+    ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange,
+    deploymentRequestToken, receiptAccessToken,
+  };
 }
 
 async function verifiedChange(options) {
