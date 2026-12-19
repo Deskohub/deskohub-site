@@ -5,7 +5,7 @@ import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run
 import { describePreviewRequest, revalidatePreviewRequest } from "../workspace-e2e-flows/preview-request.mjs";
 import { previewRunEvent, verifyActivePreviewRun } from "./active-preview-run.mjs";
 import { ownsPreviewLease, successfulApprovedRequest } from "./controller-evidence.mjs";
-import { confirmedPreviewRun } from "./confirmed-preview-run.mjs";
+import { confirmedPreviewRun, requestRunClaim, startedInTime } from "./confirmed-preview-run.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
 import { planPreviewCoverage } from "./preview-flow-coverage.mjs";
@@ -56,9 +56,7 @@ function requestClaim(scope, requested) {
       entry.controller_sha !== env.GITHUB_WORKFLOW_SHA ||
       entry.e2e_workflow_id !== e2eWorkflowId || entry.flows !== inputs.flows ||
       entry.history_digest !== inputs.preview_history || requested.generation !== inputs.preview_intent) return;
-  const { repository_id, environment_id, pr_number, workflow_id, run_id, run_attempt, head_sha } = entry;
-  return { repository_id, environment_id, pr_number, workflow_id, run_id, run_attempt, head_sha,
-    workflow_sha: entry.controller_sha };
+  return requestRunClaim(entry);
 }
 
 function selected({ env, readPr }, entry) {
@@ -81,15 +79,12 @@ async function stillEligible(scope, confirmation, claim) {
 // Remove only this active run. The same earlier run set must still justify
 // exactly the missing selection that the approved controller sent.
 async function currentCoverage(scope, publication, confirmation) {
-  const { entry, createdAt } = confirmation.requested;
+  const { entry } = confirmation.requested;
   const { inputs, journal: { target, runId }, env } = scope;
   const history = await readPreviewCoverageHistory({ target, workflowId: scope.e2eWorkflowId, ...scope.git,
     workflowSha: entry.controller_sha, created: publication.target.created.createTime });
   const created = history?.started.get(runId);
-  // GitHub timestamps have second precision. A rerun may start later
-  // but the run itself must fall between the intent and its confirmation.
-  if (!created || created < createdAt.slice(0, 19) + "Z" ||
-      created > confirmation.started.entry.observed_at.slice(0, 19) + "Z") return;
+  if (!startedInTime(confirmation, created)) return;
   const ids = [...history.started.keys()].filter(id => id !== runId);
   if (previewHistoryDigest(inputs.preview_target, ids) !== entry.history_digest) return;
   const current = history.runs.find(run => run.run_id === runId);

@@ -5,6 +5,7 @@ import { planPreviewCoverage } from "../../../../.github/actions/workspace-backe
 import { readPreviewCoverageHistory } from "../../../../.github/actions/workspace-backend-preview/preview-run-history.mjs";
 import { readPreviewStatusOwner } from "../../../../.github/actions/workspace-backend-preview/preview-status-owner.mjs";
 import { dispatchMissingFlows } from "../../../../.github/actions/workspace-backend-preview/preview-dispatch-controller.mjs";
+import { publishVerifiedStatus } from "../../../../.github/actions/workspace-backend-preview/preview-status-controller.mjs";
 import { readProbedPreview } from "./probed-preview.mjs";
 
 function coverageReader(proof, workflowId) {
@@ -25,13 +26,13 @@ function coverageReader(proof, workflowId) {
   return { proof, target, workflowId, owner, history, sample, stillPublished };
 }
 
-async function coverage(input, write) {
+async function coverage(input, write, status) {
   try {
     const { e2eWorkflowId } = input;
     const proof = await readProbedPreview(input);
     if (!proof || proof.state === "skipped") return proof;
     const { requested } = proof.demand;
-    if (!requested.run_e2e) return { state: "preview-only" };
+    if (!requested.run_e2e && !status) return { state: "preview-only" };
     const reader = coverageReader(proof, e2eWorkflowId);
     const owner = await reader.owner();
     if (!proof.demand.stillRequested()) return;
@@ -42,6 +43,9 @@ async function coverage(input, write) {
         !isDeepStrictEqual(history, await reader.sample()) || !await reader.stillPublished()) return;
     const plan = planPreviewCoverage({ target:reader.target, flows:requested.flows, runs:history.runs });
     if (plan.state === "unknown") return;
+    if (status && ["covered", "rerun-required", "preview-only"].includes(plan.state)) {
+      return await publishVerifiedStatus(reader, history, plan, status);
+    }
     if (write && plan.state === "missing") return await dispatchMissingFlows(reader, history, plan.flows, write);
     return plan;
   } catch {
@@ -62,4 +66,17 @@ export async function dispatchRequestedPreviewE2E(input) {
     // All uncertain results require inspection of the original intent.
   }
   return { state:"unknown", reason:"dispatch-unverified" };
+}
+
+// Protected controller only. Never infer a pass from the commit status,
+// the event payload or a matching GitHub run title.
+export async function publishPreviewE2EStatus(input) {
+  try {
+    const { statusToken, dispatchJournalToken, authorizeStatus } = input;
+    const result = await coverage(input, undefined, { statusToken, dispatchJournalToken, authorizeStatus });
+    if (result) return result;
+  } catch {
+    // All uncertain results require a fresh inspection.
+  }
+  return { state: "unknown", reason: "status-unverified" };
 }

@@ -6,8 +6,8 @@ import { dispatchRequestedPreviewE2E } from "./plan-preview-e2e.mjs";
 import { connectionsFor } from "./verify-preview-migration.test-utils.mjs";
 import { dispatchFixture } from "./dispatch-preview-e2e.test-utils.mjs";
 
-export async function activeRun(coverage) {
-  const dispatched = await dispatchFixture(coverage);
+export async function activeRun(coverage, journal) {
+  const dispatched = await dispatchFixture(coverage, journal);
   const { options, history, target, posts, sample } = dispatched;
   const { dispatchToken, authorizeDispatch, ...readers } = options;
   assert.equal((await dispatchRequestedPreviewE2E(options)).state, "dispatched");

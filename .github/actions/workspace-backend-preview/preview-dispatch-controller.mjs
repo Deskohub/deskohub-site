@@ -2,45 +2,16 @@
 // protected entry point owns all readers. A plan, commit status or workflow
 // title from a pull request cannot grant permission or prove completion.
 import { isDeepStrictEqual } from "node:util";
-import { verifyBuildAuthority } from "./build-authority.mjs";
+import { previewRunAuthority, previewRunPermission } from "./preview-run-permission.mjs";
 import { confirmedPreviewRun } from "./confirmed-preview-run.mjs";
 import {
   previewRunStartSchema, unusedPreviewRunStart, writePreviewRunStart,
 } from "./preview-run-start-journal.mjs";
-import { createLeaseReader } from "./coordinator-reader.mjs";
-import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
+import { evidenceDigest } from "./inventory-evidence.mjs";
 import {
   previewDispatchSchema, readPreviewDispatch, unusedPreviewDispatch, writePreviewDispatch,
 } from "./preview-dispatch-journal.mjs";
 import { dispatchPreviewE2E } from "./preview-e2e-dispatch.mjs";
-
-function dispatchPermission(reader, history, flows) {
-  const { proof: { publication, demand }, workflowId, target } = reader;
-  const { claim, approvalGeneration } = publication;
-  return Object.freeze({
-    repository_id: claim.repository_id, pr_number: target.pr_number, environment_id: target.environment_id,
-    head_ref: demand.requested.head_ref, head_sha: target.head_sha,
-    deployment_id: target.deployment_id, generation: target.generation,
-    approval_generation: approvalGeneration, workflow_id: claim.workflow_id, controller_sha: claim.workflow_sha,
-    run_id: claim.run_id, run_attempt: claim.run_attempt, e2e_workflow_id: workflowId,
-    requested_flows: demand.requested.flows, flows, history_digest: history.historyDigest,
-    publication_digest: evidenceDigest({ target: publication.target, stage: publication.stage }),
-  });
-}
-
-function dispatchAuthority({ context, publication, demand }, write, permission) {
-  const { workflowId, env, request, credentials, connectCoordinator } = context;
-  const { dispatchToken, dispatchJournalToken, authorizeDispatch } = write;
-  const tokens = [context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
-    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, dispatchToken, dispatchJournalToken];
-  if (!distinctAccessTokens(tokens) || tokens.includes(credentials.VERCEL_CLIENT_SECRET) ||
-      typeof authorizeDispatch !== "function" || permission.e2e_workflow_id === workflowId ||
-      permission.controller_sha === permission.head_sha) return;
-  const run = { workflowId, env, request, githubToken: credentials.GH_TOKEN, desired: demand.scope.desired,
-    readLease: createLeaseReader(connectCoordinator) };
-  return async () => await authorizeDispatch(permission) === true &&
-    isDeepStrictEqual(publication.claim, await verifyBuildAuthority(run)) && demand.stillRequested();
-}
 
 async function recordPermission(journal, permission, authorize) {
   if (!await unusedPreviewDispatch(journal)) return;
@@ -91,8 +62,9 @@ async function confirmRun(journal, requested, run, recheck) {
 
 export async function dispatchMissingFlows(reader, history, flows, write) {
   const { target, proof: { demand, context, publication } } = reader;
-  const permission = dispatchPermission(reader, history, flows);
-  const allowed = dispatchAuthority(reader.proof, write, permission);
+  const permission = previewRunPermission(reader, history, flows);
+  const allowed = previewRunAuthority(reader.proof, permission,
+    write.dispatchJournalToken, write.dispatchToken, write.authorizeDispatch);
   if (!allowed) return;
   const { request } = context;
   const journal = { desired: demand.scope.desired, target, request,

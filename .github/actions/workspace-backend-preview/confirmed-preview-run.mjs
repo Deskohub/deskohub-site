@@ -17,3 +17,17 @@ export async function confirmedPreviewRun(journal) {
       Date.parse(requested.createdAt) > Date.parse(entry.observed_at)) return;
   if (isDeepStrictEqual(started, await readPreviewRunStart(journal))) return { requested, started };
 }
+
+export function requestRunClaim(entry) {
+  const { repository_id, environment_id, pr_number, workflow_id, run_id, run_attempt, head_sha } = entry;
+  return { repository_id, environment_id, pr_number, workflow_id, run_id, run_attempt, head_sha,
+    workflow_sha: entry.controller_sha };
+}
+
+export function startedInTime(confirmation, created) {
+  const { createdAt } = confirmation.requested;
+  // GitHub timestamps have second precision. A rerun may start later
+  // but the run itself must fall between the intent and its confirmation.
+  return !!created && created >= createdAt.slice(0, 19) + "Z" &&
+    created <= confirmation.started.entry.observed_at.slice(0, 19) + "Z";
+}

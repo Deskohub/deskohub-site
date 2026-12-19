@@ -328,6 +328,16 @@ Exercise `verifyPreviewE2ERun` with synthetic data before migration and on both 
 
 The adapters have no workflow caller. Before rollout, verify GitHub’s run metadata and timing, the transfer of the branch lease, job isolation, actual migrations, Vercel routing and delivery to the intended generation. Check both simultaneous PRs and an update to only one.
 
+#### Check a preview verdict offline
+
+Exercise `publishPreviewE2EStatus` with an injected transport in a fresh protected controller attempt. Give the controller separate read, journal and status credentials. Leave status writes disabled in the live workflow.
+
+1. Recheck the PR demand, unique ownership of the commit, approval, branch lease, deployed generation and frontend probe. A shared head blocks a commit-wide verdict. An active run waits. Missing coverage remains the dispatch controller’s responsibility.
+2. For every run supplying evidence, match its original start and dispatch records, exact workflow and successful reviewed controller. Confirm the same application deployment, approval generation, publication, selected subset and prior run IDs. Even an earlier run on a different main revision must agree with the recorded history. Refuse ambiguous timing. A rerun keeps its original start.
+3. Publish success only for a fully covered selection. A verified failure names the failed subset and requires an explicit rerun. A label with `none` can clear a preview request once the preview is ready. Preserve outstanding tests and failures. With no demand, leave intentional absence to PR sync.
+4. Use only a complete, stable status history. Commit statuses never supply coverage. Require explicit permission for the observed verdict and history. Recheck both before sending a single simulated status, pointing to this controller’s run. Confirm the reply, the new history and the same authority after the write. A matching verdict and run need no new write.
+5. On a lost response, changed head or ambiguous history, inspect the exercise before any further action. GitHub does not provide an atomic condition on the previous status. Verify exclusive status ownership and separation from PR code before any live trial.
+
 #### Exercise removal of an updated stage offline
 
 Use the updated retirement adapters only with a fully published service change. The ordinary first-deployment adapters still accept only the original service generation and rows. No caller-supplied mode switches those paths.

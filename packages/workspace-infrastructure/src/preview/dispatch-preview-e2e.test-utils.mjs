@@ -68,6 +68,6 @@ export async function dispatchFixture(coverage, journal = timedRecordWorld()) {
     const stored = journal.at(name);
     return { name, stored, entry: JSON.parse(new TextDecoder().decode(stored.live.bytes)) };
   };
-  return { ...sample, options, target, branch, dispatchHooks:hooks, journal: intents, starts,
+  return { ...sample, options, target, branch, dispatchHooks:hooks, journal: intents, starts, journalStore: journal,
     decisions, posts, record: saved(intents), started: saved(starts) };
 }
