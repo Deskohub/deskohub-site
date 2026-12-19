@@ -8,7 +8,7 @@ import type {
   GoogleCalendarError,
   GoogleCalendarEventQuery,
 } from "@deskohub/google-calendar";
-import { Cache, Context, Data, Effect, Exit, Layer } from "effect";
+import { Cache, Context, Data, Effect, Layer, Option } from "effect";
 import {
   CalendarResourceConfig,
   type WorkspaceLimitationsCalendarId,
@@ -65,34 +65,49 @@ export const makeProviderInventory = Effect.gen(function* () {
   } satisfies AvailabilityInventory;
 });
 
-class ClosureRange extends Data.Class<
+class LimitationRange extends Data.Class<
   GoogleCalendarEventQuery & {
     readonly calendarId: WorkspaceLimitationsCalendarId;
   }
 > {}
 
-const makeClosureSnapshots = Cache.makeWith(
-  ({ from, to }: ClosureRange) =>
-    Effect.flatMap(GoogleCalendarWorkspaceLimitationsService, (calendar) =>
-      calendar.listLimitations({ from, to })
-    ),
-  {
+const makeLimitationSnapshots = Effect.gen(function* () {
+  const completed = yield* Cache.make({
     capacity: 128,
     requireServicesAt: "lookup",
-    timeToLive: (exit) => (Exit.isSuccess(exit) ? "30 seconds" : 0),
-  }
-).pipe(
+    timeToLive: "30 seconds",
+    lookup: ({ from, to }: LimitationRange) =>
+      Effect.flatMap(GoogleCalendarWorkspaceLimitationsService, (calendar) =>
+        calendar.listLimitations({ from, to })
+      ),
+  });
+
+  // Effect's capacity limit can evict a pending lookup. Share active reads
+  // separately and remove each one as soon as it settles or loses its last waiter.
+  return yield* Cache.make({
+    capacity: Number.POSITIVE_INFINITY,
+    requireServicesAt: "lookup",
+    timeToLive: 0,
+    lookup: Effect.fnUntraced(function* (range: LimitationRange) {
+      const snapshot = yield* Cache.getSuccess(completed, range);
+      if (Option.isSome(snapshot)) return snapshot.value;
+      const limitations = yield* completed.lookup(range);
+      yield* Cache.set(completed, range, limitations);
+      return limitations;
+    }),
+  });
+}).pipe(
   // Cache captures its construction context. Keep the first request out of
   // the process cache and supply the current calendar only on a lookup.
   Effect.updateContext((_: Context.Context<never>) => Context.empty())
 );
 
-class ClosureSnapshots extends Context.Service<
-  ClosureSnapshots,
-  Effect.Success<typeof makeClosureSnapshots>
->()("@deskohub-workspace/reservation/ClosureSnapshots") {
+class LimitationSnapshots extends Context.Service<
+  LimitationSnapshots,
+  Effect.Success<typeof makeLimitationSnapshots>
+>()("@deskohub-workspace/reservation/LimitationSnapshots") {
   static Default = shareAcrossRequests(
-    Layer.effect(this, makeClosureSnapshots)
+    Layer.effect(this, makeLimitationSnapshots)
   );
 }
 
@@ -106,7 +121,7 @@ export class AdvisoryAvailabilityInventory extends Context.Service<
 >()("@deskohub-workspace/reservation/AdvisoryAvailabilityInventory") {
   static Provider = Layer.effect(this, makeProviderInventory);
 
-  /** API browsing shares only successful closure reads, never occupancy. */
+  /** API browsing shares Calendar limitations. Reservation and table reads stay live. */
   static Browsing = Layer.effect(
     this,
     Effect.gen(function* () {
@@ -114,11 +129,14 @@ export class AdvisoryAvailabilityInventory extends Context.Service<
       const calendar = yield* GoogleCalendarWorkspaceLimitationsService;
       const { workspaceLimitationsCalendarId: calendarId } =
         yield* CalendarResourceConfig;
-      const snapshots = yield* ClosureSnapshots;
+      const snapshots = yield* LimitationSnapshots;
       return {
         ...inventory,
         listLimitations: ({ from, to }) =>
-          Cache.get(snapshots, new ClosureRange({ calendarId, from, to })).pipe(
+          Cache.get(
+            snapshots,
+            new LimitationRange({ calendarId, from, to })
+          ).pipe(
             Effect.provideService(
               GoogleCalendarWorkspaceLimitationsService,
               calendar
@@ -126,5 +144,5 @@ export class AdvisoryAvailabilityInventory extends Context.Service<
           ),
       } satisfies AvailabilityInventory;
     })
-  ).pipe(Layer.provide(ClosureSnapshots.Default));
+  ).pipe(Layer.provide(LimitationSnapshots.Default));
 }

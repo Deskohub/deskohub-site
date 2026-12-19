@@ -169,15 +169,70 @@ describe("calendar closures while browsing", () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const request = read("expiry", () =>
-          Effect.sync(() => (++reads === 1 ? [] : [closure]))
+          Effect.gen(function* () {
+            if (++reads !== 1) return [closure];
+            yield* Effect.sleep("10 seconds");
+            return [];
+          })
         );
-        expect(yield* request).toEqual([]);
+        const first = yield* Effect.forkChild(request);
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* Fiber.join(first)).toEqual([]);
         yield* TestClock.adjust("29999 millis");
         expect(yield* request).toEqual([]);
         yield* TestClock.adjust("1 millis");
         expect(yield* request).toEqual([closure]);
         expect(yield* request).toEqual([closure]);
         expect(reads).toBe(2);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("evicts only completed snapshots while a slower date lookup is shared", async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let slowReads = 0;
+        let otherReads = 0;
+        const slow = read("capacity", () =>
+          Effect.gen(function* () {
+            if (++slowReads !== 1) return [closure];
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+            return [];
+          })
+        );
+        const other = (days: number) => {
+          const date = Temporal.PlainDate.from(range.to)
+            .add({ days })
+            .toString();
+          return read(
+            "capacity",
+            () =>
+              Effect.sync(() => {
+                otherReads++;
+                return [];
+              }),
+            { from: date, to: date }
+          );
+        };
+        const first = yield* Effect.forkChild(slow);
+        yield* Deferred.await(started);
+        // Let the first lookup suspend before filling the cache.
+        yield* TestClock.adjust("1 millis");
+        for (let days = 0; days < 128; days++) yield* other(days);
+        const second = yield* Effect.forkChild(slow);
+        yield* TestClock.adjust("1 millis");
+        yield* Deferred.succeed(release, undefined);
+        expect(yield* Fiber.join(first)).toEqual([]);
+        expect(yield* Fiber.join(second)).toEqual([]);
+        expect(yield* slow).toEqual([]);
+        expect(slowReads).toBe(1);
+        yield* other(127);
+        expect(otherReads).toBe(128);
+        yield* other(0);
+        expect(otherReads).toBe(129);
       }).pipe(Effect.provide(TestClock.layer()))
     );
   });
@@ -248,6 +303,33 @@ describe("calendar closures while browsing", () => {
         yield* Deferred.succeed(release, undefined);
         expect(yield* Fiber.join(second)).toEqual([closure]);
         expect(calls).toBe(1);
+      }).pipe(Effect.provide(TestClock.layer()))
+    );
+  });
+
+  test("concurrent waiters see the same failure and the next request retries", async () => {
+    const failure = new GoogleCalendarAPIError({ operation: "events.list" });
+    let calls = 0;
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const request = read("shared-failure", () =>
+          Effect.gen(function* () {
+            if (++calls === 1) {
+              yield* Effect.sleep("1 second");
+              return yield* Effect.fail(failure);
+            }
+            return [closure];
+          })
+        );
+        const pending = yield* Effect.all(
+          [Effect.flip(request), Effect.flip(request)],
+          { concurrency: "unbounded" }
+        ).pipe(Effect.forkChild);
+        yield* TestClock.adjust("1 second");
+        expect(yield* Fiber.join(pending)).toEqual([failure, failure]);
+        expect(calls).toBe(1);
+        expect(yield* request).toEqual([closure]);
+        expect(calls).toBe(2);
       }).pipe(Effect.provide(TestClock.layer()))
     );
   });
