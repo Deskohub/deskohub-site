@@ -56,10 +56,11 @@ export function firstDeploymentWorld(number = 1) {
     init.headers?.Authorization === "Bearer " + transport.options.receiptAccessToken
       ? transport.options.request(input, init)
       : read(input, init);
-  const discovered = {
+  const options = {
     ...run.options, deploymentRequestToken: transport.options.deploymentRequestToken,
     request: deploymentReader(run.options.request),
   };
+  const discovered = { ...options };
 
   /** Show the reviewer the request proposal, then submit it as reviewed. */
   async function request() {
@@ -125,7 +126,7 @@ export function firstDeploymentWorld(number = 1) {
     return { prepared, recorded };
   }
 
-  const controller = () => createPreviewBuildController(run.options);
+  const controller = () => createPreviewBuildController(options);
   const initializeBuild = () => controller().initializeBuild();
   const approvals = () => {
     const live = ledger.live();
@@ -134,7 +135,7 @@ export function firstDeploymentWorld(number = 1) {
 
   return {
     suite, world, pr, desired, ledger, journal, transport, state,
-    discovered, options: run.options, slot: run.slot, candidate: run.candidate, registryRow: run.row,
+    discovered, options, slot: run.slot, candidate: run.candidate, registryRow: run.row,
     initializeLedger, request, integrate, approve, controller, initializeBuild, approvals,
   };
 }

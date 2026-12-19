@@ -382,3 +382,75 @@ for (const fault of [
     expect(mock.writes).toHaveLength(previewFoundationLogicalIds.length);
   });
 }
+
+test("refuse foundation creation on missing/duplicate provenance tokens, closure history, mid-apply drift or readback drift", async () => {
+  const softDeleted = (name: string) =>
+    Response.json({
+      items: [
+        {
+          bucket: "deskohub-workspace-sandbox-preview-environments-state",
+          name,
+          generation: "919",
+        },
+      ],
+    });
+
+  for (const kind of [
+    "missing-request-token",
+    "missing-receipt-token",
+    "duplicate-tokens",
+    "soft-deleted-confirmation",
+    "soft-deleted-drain-confirmation",
+    "mid-apply-drift",
+    "readback-drift",
+  ]) {
+    const mock = foundationProvider();
+    const suite = setup();
+    let drift = false;
+    const run = mock.forPr(suite, 1, (call: Call) => {
+      if (kind === "mid-apply-drift" && grant(call)) drift = true;
+      if (kind === "readback-drift" && isLeaseRelease(call)) drift = true;
+    });
+    const baseRequest = run.options.request;
+    const options = {
+      ...run.options,
+      ...(kind === "missing-request-token" && {
+        deploymentRequestToken: undefined,
+      }),
+      ...(kind === "missing-receipt-token" && {
+        receiptAccessToken: undefined,
+      }),
+      ...(kind === "duplicate-tokens" && {
+        receiptAccessToken: run.options.sandboxAccessToken,
+      }),
+      request: async (input: string, init: RequestInit) => {
+        const url = new URL(input);
+        const prefix = url.searchParams.get("prefix") ?? "";
+        if (
+          url.host === "storage.googleapis.com" &&
+          url.searchParams.get("softDeleted") === "true" &&
+          ((kind === "soft-deleted-confirmation" &&
+            prefix.startsWith("preview-deployment-confirmations/v1/")) ||
+            ((kind === "soft-deleted-drain-confirmation" || drift) &&
+              prefix.startsWith("preview-drain-confirmations/v1/")))
+        ) {
+          return softDeleted(prefix);
+        }
+        return baseRequest(input, init);
+      },
+    };
+    const result = await createRequestedFoundation(options);
+    expect(result.state).toBe("refused");
+    if (kind === "mid-apply-drift") {
+      expect(mock.writes.filter(grant).length).toBeLessThan(5);
+    } else if (kind === "readback-drift") {
+      expect(result).toEqual(refused);
+    } else {
+      expect(mock.writes).toEqual([]);
+      expect(
+        mock.storage.calls.every((call: Call) => call.method === "GET")
+      ).toBe(true);
+    }
+    expect(suite.writes).toEqual([]);
+  }
+});

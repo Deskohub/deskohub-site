@@ -303,10 +303,27 @@ export const setup = () => {
     runs.set(String(runId), run);
     return { requested, entry, run };
   };
+  const deploymentRequestToken = "stub-deployment-reader";
+  const receiptAccessToken = "stub-closure-reader";
   const writes = [];
   const images = {};
   const requestFor = (onImageRead) => async (input, options) => {
     const url = new URL(input);
+    if (options?.headers?.Authorization === "Bearer " + receiptAccessToken) {
+      assert.equal(url.host, "storage.googleapis.com");
+      assert.equal(options.method, "GET");
+      assert.equal(url.pathname, root + "/o");
+      assert.match(url.searchParams.get("prefix"), /^preview-drain(s|-confirmations)\/v1\//);
+      return Response.json({});
+    }
+    if (options?.headers?.Authorization === "Bearer " + deploymentRequestToken) {
+      assert.equal(url.host, "storage.googleapis.com");
+      assert.equal(options.method, "GET");
+      if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+      assert.equal(url.pathname, root + "/o");
+      assert.match(url.searchParams.get("prefix"), /^preview-deployment-(requests|confirmations)\/v1\//);
+      return Response.json({});
+    }
     if (registryStateRead(url)) return registryState.request(input, options);
     if (url.href === projectPolicyUrl) return projectPolicyResponse(options, projectPolicy);
     if (url.hostname === "artifactregistry.googleapis.com") {
@@ -379,6 +396,7 @@ export const setup = () => {
       WORKSPACE_PREVIEW_MODE: "on-demand",
     },
     workflowId, requested, credentials, sandboxAccessToken: "sandbox-stub",
+    deploymentRequestToken, receiptAccessToken,
     readPr: (number) => world.prs.get(Number(number)),
     readApprovals: async () => approvals,
     readLease: async () => ({
@@ -577,7 +595,9 @@ export const concurrentPreviews = (onVersion = () => {}, updating = false, heads
     const original = options.request;
     options.request = (input, init) => {
       const url = new URL(input);
-      if (registryStateRead(url) || url.pathname.includes("/workloadIdentityPools/")) return original(input, init);
+      const auth = init?.headers?.Authorization;
+      if (auth === "Bearer " + options.deploymentRequestToken || auth === "Bearer " + options.receiptAccessToken ||
+          registryStateRead(url) || url.pathname.includes("/workloadIdentityPools/")) return original(input, init);
       if (url.host === "iam.googleapis.com" && init.method === "GET") {
         const name = decodeURIComponent(url.pathname.slice("/v1/".length));
         accountReads.push(name);

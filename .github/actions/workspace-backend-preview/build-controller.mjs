@@ -12,6 +12,7 @@ import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-
 import { readPreviewAccountIdentities } from "./account-inventory.mjs";
 import { readFoundationGrantState } from "./foundation-grants.mjs";
 import { readPublishedQueues } from "./published-queues.mjs";
+import { deploymentSource } from "./confirmed-deployment.mjs";
 import { foundationCheckpoint } from "./foundation-controller.mjs";
 import { readPreviewDatabaseSecret } from "./database-secret.mjs";
 import { readPreviewDatabaseAccess, readPreviewDatabaseVersion } from "./database-version.mjs";
@@ -96,6 +97,34 @@ export async function preparePreviewBuild(options) {
   return { ...rest, desired, approvals, approval, stillCurrent };
 }
 
+/**
+ * First-build preparation over `preparePreviewBuild`: requires distinct
+ * read-only deployment-request and closure-receipt access, pins either
+ * unused deployment history or the exact confirmed deployment matching the
+ * approval plus positive absence of closure drain history, and folds that
+ * recheck into `stillCurrent`.
+ */
+async function prepareFirstBuild(options) {
+  const {
+    deploymentRequestToken, receiptAccessToken, approvalAccessToken, approvalWriterToken,
+    sandboxAccessToken, changeAccessToken, progressAccessToken, request, workflowId,
+  } = options ?? {};
+  const context = await preparePreviewBuild(options);
+  if (context.refusal) return context;
+  const { desired, approval, stillCurrent } = context;
+  const sameDeployment = await deploymentSource({
+    deploymentRequestToken, receiptAccessToken, approvalAccessToken, approvalWriterToken,
+    sandboxAccessToken, changeAccessToken, progressAccessToken, request, workflowId,
+    credentials: context.credentials,
+  }, desired, approval);
+  if (!sameDeployment) return { refusal: refuse("deployment-unverified") };
+  return {
+    ...context,
+    sameDeployment,
+    stillCurrent: async () => await sameDeployment() && await stillCurrent(),
+  };
+}
+
 /** The receipt this run's claim produced, bound to the current approval. */
 const ownsReceipt = (receipt, claim, approval) =>
   isObject(receipt) && !Object.hasOwn(receipt, "changeGeneration") &&
@@ -113,7 +142,7 @@ const sameRepository = async (sandbox, identity) => {
 
 async function transition(operation, options) {
   const { workflowId, request, sandboxAccessToken, publishedDigest } = options;
-  const context = await preparePreviewBuild(options);
+  const context = await prepareFirstBuild(options);
   if (context.refusal) return context.refusal;
   const { requested, credentials, receipt, desired, claim, initial, approvals, approval } = context;
 
@@ -155,8 +184,10 @@ async function transition(operation, options) {
     authorize: async () => await sameRepository(sandbox, repositoryIdentity) && await context.stillCurrent(),
   });
   if (result.state === "claimed") {
+    if (!await context.sameDeployment()) return refuse("deployment-unverified");
     return { state: "claimed", receipt: { claim, generation: result.generation, approval, repositoryIdentity } };
   }
+  if (result.state === "released" && !await context.sameDeployment()) return refuse("deployment-unverified");
   return result;
 }
 
@@ -182,7 +213,7 @@ const asOwnSlot = (observed, claim, generation) => {
 async function verify(options) {
   const { phase, workflowId, request, sandboxAccessToken } = options;
   if (phase !== "build" && phase !== "publish") return refuse("controller-unconfigured");
-  const context = await preparePreviewBuild(options);
+  const context = await prepareFirstBuild(options);
   if (context.refusal) return context.refusal;
   const { requested, credentials, receipt, desired, claim, initial, approvals, approval } = context;
   if (!ownsReceipt(receipt, claim, approval)) return refuse("receipt-unverified");
@@ -247,7 +278,7 @@ async function rolloutContext(options, neonProjectId) {
   const { request, workflowId, sandboxAccessToken: accessToken } = options;
   const discover = previewDeploymentBindingReader({ credentials: options.credentials, neonProjectId, request });
   if (!discover) return refuse("discovery-unconfigured");
-  const context = await preparePreviewBuild(options);
+  const context = await prepareFirstBuild(options);
   if (context.refusal) return context.refusal;
   const { desired, approval } = context;
   if (approval.neon_project_id !== neonProjectId) return refuse("approval-unverified");
@@ -265,8 +296,17 @@ export async function beginFoundation(options, neonProjectId, expected, intact) 
   if (input.state !== "verified") return input;
   if (input.repository.state !== "present" ||
       !isDeepStrictEqual(input.repository.value, expected.repository) ||
-      !isDeepStrictEqual(input.context.approval, expected.approval) || !intact()) return refuse("rollout-changed");
-  return foundationCheckpoint(input, expected, intact);
+      !isDeepStrictEqual(input.context.approval, expected.approval) ||
+      typeof expected.sameDeployment !== "function" ||
+      !await expected.sameDeployment() || !intact()) return refuse("rollout-changed");
+  const { stillCurrent } = input.context;
+  return foundationCheckpoint({
+    ...input,
+    context: {
+      ...input.context,
+      stillCurrent: async () => await expected.sameDeployment() && await stillCurrent(),
+    },
+  }, expected, intact);
 }
 
 const beforeRegistry = async (options, neonProjectId, action) => {
@@ -323,7 +363,10 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   const record = await readBuildRecord({ ...sandbox, workflowId });
   if (record?.claim !== null || record.generation !== plan.build_generation) return refuse("build-changed");
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
-  return { ...observation, ...identities, repository: repository.value, approval, deploymentOrigin: current.deployment_origin };
+  return {
+    ...observation, ...identities, repository: repository.value, approval,
+    deploymentOrigin: current.deployment_origin, sameDeployment: context.sameDeployment,
+  };
 }
 
 // The same account email can name a different principal after recreation.
