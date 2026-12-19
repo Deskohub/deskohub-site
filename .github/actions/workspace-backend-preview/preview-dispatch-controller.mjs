@@ -2,7 +2,7 @@
 // protected entry point owns all readers. A plan, commit status or workflow
 // title from a pull request cannot grant permission or prove completion.
 import { isDeepStrictEqual } from "node:util";
-import { previewRunAuthority, previewRunPermission } from "./preview-run-permission.mjs";
+import { previewRunAuthority, previewRunPermission, recordRunPermission } from "./preview-run-permission.mjs";
 import { confirmedPreviewRun } from "./confirmed-preview-run.mjs";
 import {
   previewRunStartSchema, unusedPreviewRunStart, writePreviewRunStart,
@@ -13,15 +13,6 @@ import {
 } from "./preview-dispatch-journal.mjs";
 import { dispatchPreviewE2E } from "./preview-e2e-dispatch.mjs";
 
-async function recordPermission(journal, permission, authorize) {
-  if (!await unusedPreviewDispatch(journal)) return;
-  const entry = { schema: previewDispatchSchema, ...permission, observed_at: new Date().toISOString() };
-  const written = await writePreviewDispatch({ ...journal, entry, authorize });
-  if (written.state !== "created") return;
-  const stored = await readPreviewDispatch(journal);
-  if (stored?.generation === written.generation && isDeepStrictEqual(stored.entry, entry) &&
-      Date.parse(stored.createdAt) <= Date.now()) return stored;
-}
 
 // The API reply and the current attempt must agree. Keep the original run
 // set intact, including older main versions that no longer supply coverage.
@@ -71,7 +62,9 @@ export async function dispatchMissingFlows(reader, history, flows, write) {
     historyDigest: history.historyDigest, accessToken: write.dispatchJournalToken };
   const current = async () => await allowed() && await reader.stillPublished() &&
     isDeepStrictEqual(history, await reader.sample());
-  const stored = await recordPermission(journal, permission, async () => await current() && await allowed());
+  const stored = await recordRunPermission(journal, permission, async () => await current() && await allowed(), {
+    schema: previewDispatchSchema, unused: unusedPreviewDispatch, write: writePreviewDispatch, read: readPreviewDispatch,
+  });
   if (!stored) return;
   const original = async () => isDeepStrictEqual(stored, await readPreviewDispatch(journal));
   const run = await dispatchPreviewE2E({

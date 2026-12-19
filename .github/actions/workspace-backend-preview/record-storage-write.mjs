@@ -28,6 +28,7 @@ import { validRecordSource } from "./immutable-record.mjs";
 import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } from "./preview-change-record.mjs";
 import { decodePreviewDispatch, maxPreviewDispatchBytes, parsePreviewDispatchKey } from "./preview-dispatch-record.mjs";
 import { decodePreviewRunStart, maxPreviewRunStartBytes, parsePreviewRunStartKey } from "./preview-run-start-record.mjs";
+import { decodePreviewStatus, maxPreviewStatusBytes, parsePreviewStatusKey } from "./preview-status-record.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
@@ -286,6 +287,14 @@ const previewRunStartTarget = Object.freeze({
   limit: maxPreviewRunStartBytes,
   decode: decodePreviewRunStart,
 });
+// An E2E status intent binds its PR, head and pre-POST commit status history
+// through the key itself, so even a direct call stores only an intent for the
+// status history its key names.
+const previewStatusTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewStatusKey(key)),
+  limit: maxPreviewStatusBytes,
+  decode: decodePreviewStatus,
+});
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
   limit: maxDeploymentPlanBytes,
@@ -511,3 +520,20 @@ export const createPreviewRunStartRecord = (input) =>
  */
 export const readPreviewRunStartHistory = (input) =>
   readImmutableHistory(previewRunStartTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E status intent as the first and only generation of its
+ * unused key, with the same guards and reasons as `createDrainRecord`. The
+ * intent must name the PR, head and pre-POST status history its key names.
+ * Never retries and never throws; never reaches the approval ledger or any
+ * other record.
+ */
+export const createPreviewStatusRecord = (input) =>
+  createImmutable(previewStatusTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E status intent key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewStatusHistory = (input) =>
+  readImmutableHistory(previewStatusTarget, isObject(input) ? input : {});

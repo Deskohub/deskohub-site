@@ -19,10 +19,22 @@ export function previewRunPermission(reader, history, flows) {
   });
 }
 
-export function previewRunAuthority({ context, publication, demand }, selection, dispatchJournalToken, writer, approve) {
+// A failed authorization or lost reply never makes a stored intent
+// reusable. Only this call's own confirmed generation may unlock a send.
+export async function recordRunPermission(journal, permission, authorize, { schema, unused, write, read }) {
+  if (!await unused(journal)) return;
+  const entry = { schema, ...permission, observed_at: new Date().toISOString() };
+  const written = await write({ ...journal, entry, authorize });
+  if (written.state !== "created") return;
+  const stored = await read(journal);
+  if (stored?.generation === written.generation && isDeepStrictEqual(stored.entry, entry) &&
+      Date.parse(stored.createdAt) <= Date.now()) return stored;
+}
+
+export function previewRunAuthority({ context, publication, demand }, selection, dispatchJournalToken, writer, approve, ...additionalWriters) {
   const { workflowId, env, request, credentials, connectCoordinator } = context;
   const tokens = [context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
-    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, writer, dispatchJournalToken];
+    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, writer, dispatchJournalToken, ...additionalWriters];
   if (!distinctAccessTokens(tokens) || tokens.includes(credentials.VERCEL_CLIENT_SECRET) ||
       typeof approve !== "function" || selection.e2e_workflow_id === workflowId ||
       selection.controller_sha === selection.head_sha) return;

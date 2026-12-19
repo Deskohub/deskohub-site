@@ -72,8 +72,8 @@ export async function dispatchRequestedPreviewE2E(input) {
 // the event payload or a matching GitHub run title.
 export async function publishPreviewE2EStatus(input) {
   try {
-    const { statusToken, dispatchJournalToken, authorizeStatus } = input;
-    const result = await coverage(input, undefined, { statusToken, dispatchJournalToken, authorizeStatus });
+    const { statusToken, dispatchJournalToken, statusJournalToken, authorizeStatus } = input;
+    const result = await coverage(input, undefined, { statusToken, dispatchJournalToken, statusJournalToken, authorizeStatus });
     if (result) return result;
   } catch {
     // All uncertain results require a fresh inspection.

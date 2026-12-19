@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { previewEnvironmentState } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { approvalRecordKey, approvalRecordBytes, readPreviewApprovalRecord } from "../../../../.github/actions/workspace-backend-preview/approval-record.mjs";
 import { approvalStorage } from "../../../../.github/actions/workspace-backend-preview/approval-storage.test-utils.mjs";
+import { accessToken } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
 import { repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
 import { statusFixture, statusToken, statusesUrl } from "../../../../.github/actions/workspace-backend-preview/preview-commit-status.test-utils.mjs";
 import { activeRun } from "./verify-preview-e2e-run.test-utils.mjs";
@@ -13,6 +14,10 @@ export function attachStatusPublisher(f,controller) {
   const { posts, calls, state, hooks, writeInput: {request:statusRequest} } = statusFixture();
   const sha=f.pr.head.sha;
   const root="https://api.github.com/repos/"+repository+"/";
+  const statusJournalToken = "synthetic-status-journal";
+  const intents = () => f.journalStore.uploads().filter(({ url }) =>
+    url.searchParams.get("name")?.startsWith("preview-e2e-statuses/v1/"));
+  const intent = () => JSON.parse(new TextDecoder().decode(intents()[0].bytes));
   state.statuses=[];
   const decisions=[];
   const decisionsForStatus={};
@@ -26,6 +31,17 @@ export function attachStatusPublisher(f,controller) {
   f.sample.run.lease.run_attempt="1";
   const request = async (target,init)=>{
     const url=new URL(target);
+    if (init.headers?.Authorization === "Bearer " + statusJournalToken) {
+      assert.equal(url.host, "storage.googleapis.com");
+      const key = url.searchParams.get("prefix") ?? url.searchParams.get("name") ??
+        decodeURIComponent(url.pathname.split("/o/")[1] ?? "");
+      if (key) assert.ok(key.startsWith("preview-e2e-statuses/v1/"));
+      const answer = await f.journalStore.request(target, {
+        ...init, headers: { ...init.headers, Authorization: "Bearer " + accessToken },
+      });
+      if (init.method === "POST") return await hooks.stored?.(key, f.journalStore.at(key)) ?? answer;
+      return await hooks.intentRead?.(url) ?? answer;
+    }
     if(url.href===root+"commits/"+sha+"/statuses?per_page=100") {
       assert.equal(init.headers.Authorization,"Bearer "+options.credentials.GH_TOKEN);
       return statusRequest(statusesUrl,init);
@@ -42,8 +58,8 @@ export function attachStatusPublisher(f,controller) {
     }
     return options.request(target,init);
   };
-  return {...f, activeController:controller, writer:{...options,env,request,statusToken,authorizeStatus},
-    decisionsForStatus, status:{posts,calls,state,hooks,decisions}};
+  return {...f, activeController:controller, writer:{...options,env,request,statusToken,statusJournalToken,authorizeStatus},
+    decisionsForStatus, status:{posts,calls,state,hooks,decisions,intents,intent}};
 }
 
 // Feed the same versioned approval store to live checks and pinned history

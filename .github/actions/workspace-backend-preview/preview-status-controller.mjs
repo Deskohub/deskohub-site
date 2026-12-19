@@ -10,7 +10,10 @@ import { evidenceDigest } from "./inventory-evidence.mjs";
 import { previewStatusRunUrl, readPreviewStatusEvidence, writePreviewCommitStatus } from "./preview-commit-status.mjs";
 import { previewHistoryDigest } from "./preview-run-history.mjs";
 import { previewRunTargetKey } from "./preview-run-jobs.mjs";
-import { previewRunAuthority, previewRunPermission } from "./preview-run-permission.mjs";
+import {
+  previewStatusSchema, readPreviewStatusIntent, unusedPreviewStatusIntent, writePreviewStatusIntent,
+} from "./preview-status-journal.mjs";
+import { previewRunAuthority, previewRunPermission, recordRunPermission } from "./preview-run-permission.mjs";
 
 function verdict(plan, requested) {
   if (plan.state === "covered") return { kind: "passed", flows: requested.flows };
@@ -66,13 +69,14 @@ async function outcomeEvidence(reader, history, permission, accessToken) {
 export async function publishVerifiedStatus(reader, history, plan, write) {
   const { proof: { demand, context } } = reader;
   const { credentials, request } = context;
-  const { statusToken, dispatchJournalToken, authorizeStatus } = write;
+  const { statusToken, dispatchJournalToken, statusJournalToken, authorizeStatus } = write;
   const result = verdict(plan, demand.requested);
   if (!result) return;
   const selection = previewRunPermission(reader, history, result.flows);
   const scope = { desired: demand.scope.desired, githubToken: credentials.GH_TOKEN, request };
   const expected = Object.freeze({ ...selection, kind: result.kind });
-  const validate = previewRunAuthority(reader.proof, expected, dispatchJournalToken, statusToken, authorizeStatus);
+  const validate = previewRunAuthority(reader.proof, expected, dispatchJournalToken, statusToken, authorizeStatus,
+    statusJournalToken);
   if (!validate) return;
   const evidence = () => outcomeEvidence(reader, history, expected, dispatchJournalToken);
   const digest = await evidence();
@@ -93,12 +97,26 @@ export async function publishVerifiedStatus(reader, history, plan, write) {
     }
     return;
   }
-  const recheck = async () => await valid() && await sameSource() &&
+  // Competing controllers at the same head and unchanged GitHub status
+  // history consume the same key, even if the request or run ID changed.
+  const journal = { desired: scope.desired, target: reader.target, request,
+    beforeDigest: source.digest, accessToken: statusJournalToken };
+  const current = async () => await valid() && await sameSource() &&
     await reader.owner() === "unique" && await allowed();
+  let stored;
+  const original = async () => !!stored && isDeepStrictEqual(stored, await readPreviewStatusIntent(journal));
+  const recheck = async () => {
+    stored = await recordRunPermission(journal, decision, current, {
+      schema: previewStatusSchema, unused: unusedPreviewStatusIntent,
+      write: writePreviewStatusIntent, read: readPreviewStatusIntent,
+    });
+    return !!stored && await current() && await original() && await allowed();
+  };
   const status = await writePreviewCommitStatus({
     ...scope, before, runId: decision.run_id, statusToken, authorize: valid, recheck, ...result,
   });
-  if (status && await valid() && isDeepStrictEqual(status, (await readPreviewStatusEvidence(scope))?.before) && await allowed()) {
+  if (status && await valid() && isDeepStrictEqual(status, (await readPreviewStatusEvidence(scope))?.before) &&
+      await original() && await allowed()) {
     return { state: "published", ...result };
   }
 }

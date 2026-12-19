@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 
-const { publishFixture, changeOtherApproval } = await import(
-  new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
-);
+const { publishFixture, changeOtherApproval, attachStatusPublisher } =
+  await import(
+    new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
+  );
 const { publishPreviewE2EStatus: publish, dispatchRequestedPreviewE2E } =
   await import(new URL("./plan-preview-e2e.mjs", import.meta.url).href);
 const refused = { state: "unknown", reason: "status-unverified" };
@@ -59,7 +60,14 @@ for (const [result, kind, verdict, description] of [
       flows,
       run_id: writer.env.GITHUB_RUN_ID,
     });
+    expect(f.status.intents()).toHaveLength(1);
+    expect(f.status.intent()).toEqual({
+      schema: "workspace-preview-status/v1",
+      ...decisions[0],
+      observed_at: expect.any(String),
+    });
     expect(await publish(writer)).toEqual({ state: "unchanged", kind, flows });
+    expect(f.status.intents()).toHaveLength(1);
     expect(posts).toHaveLength(1);
   }, 90000);
 }
@@ -84,9 +92,7 @@ test("a sibling approval leaves the confirmed verdict usable without a repeat di
 }, 90000);
 
 for (const interruption of ["removed", "replaced", "unreadable"]) {
-  test("a restored ledger row cannot cover " +
-    interruption +
-    " approval history", async () => {
+  test(`a restored ledger row cannot cover ${interruption} approval history`, async () => {
     const f = await publishFixture();
     await changeOtherApproval(f, interruption);
     expect(await publish(f.writer)).toEqual(refused);
@@ -203,6 +209,16 @@ test("a separate writer and review must be available before reading private conf
   };
   for (const change of [
     { authorizeStatus: null },
+    { statusJournalToken: undefined },
+    { statusJournalToken: writer.statusToken },
+    { statusJournalToken: writer.dispatchJournalToken },
+    { statusJournalToken: writer.credentials.GH_TOKEN },
+    { statusJournalToken: writer.credentials.VERCEL_CLIENT_SECRET },
+    { statusJournalToken: writer.changeAccessToken },
+    { statusJournalToken: writer.progressAccessToken },
+    { statusJournalToken: writer.sandboxAccessToken },
+    { statusJournalToken: writer.approvalAccessToken },
+    { statusJournalToken: writer.credentials.NEON_API_KEY },
     { statusToken: writer.dispatchJournalToken },
     { statusToken: writer.credentials.GH_TOKEN },
     { statusToken: writer.credentials.VERCEL_CLIENT_SECRET },
@@ -329,23 +345,128 @@ test("authority on both sides of the last status read is still required", async 
   }
 }, 90000);
 
-test("an uncertain upload gets one attempt and no success on failed readback", async () => {
+test("an uncertain upload gets one attempt even while the accepted status remains invisible", async () => {
   const f = await publishFixture("failure");
   const {
     writer,
-    status: { posts, hooks },
+    status: { posts, hooks, intents },
   } = f;
   hooks.post = () => {
     throw new Error("lost reply");
   };
   expect(await publish(writer)).toEqual(refused);
   expect(posts).toHaveLength(1);
-  hooks.post = () => {
+  hooks.post = undefined;
+  expect(await publish(writer)).toEqual(refused);
+  expect(posts).toHaveLength(1);
+  expect(intents()).toHaveLength(1);
+  f.pr.body = "## E2E flows\n- all\n";
+  expect(await publish(writer)).toEqual(refused);
+  expect(intents()).toHaveLength(1);
+  expect(posts).toHaveLength(1);
+}, 90000);
+
+test("a new controller cannot retry an invisible write, even after the decision changes", async () => {
+  const first = await publishFixture();
+  first.status.hooks.post = () => {
+    throw new Error("status accepted but not visible");
+  };
+  expect(await publish(first.writer)).toEqual(refused);
+  expect(first.status.posts).toHaveLength(1);
+  const later = attachStatusPublisher(first, {
+    ...first.activeController,
+    id: first.activeController.id + 1,
+  });
+  expect(await publish(later.writer)).toEqual(refused);
+  expect(later.status.decisions[0].run_id).toBe(later.writer.env.GITHUB_RUN_ID);
+  expect(later.status.intents()).toHaveLength(1);
+  expect(later.status.posts).toBeEmpty();
+}, 90000);
+
+test("a changed GitHub history during journal upload blocks the protected send", async () => {
+  const f = await publishFixture();
+  const { status } = await import(
+    new URL(
+      "../../../../.github/actions/workspace-backend-preview/preview-commit-status.test-utils.mjs",
+      import.meta.url
+    ).href
+  );
+  f.status.hooks.stored = () => {
+    f.status.state.statuses = [status(62, "2026-12-01T10:01:00Z")];
+  };
+  expect(await publish(f.writer)).toEqual(refused);
+  expect(f.status.intents()).toHaveLength(1);
+  expect(f.status.posts).toBeEmpty();
+  f.status.state.statuses = [];
+  f.status.hooks.stored = undefined;
+  expect(await publish(f.writer)).toEqual(refused);
+  expect(f.status.intents()).toHaveLength(1);
+  expect(f.status.posts).toBeEmpty();
+}, 90000);
+
+test("a late journal change prevents a successful result after GitHub accepts the status", async () => {
+  const f = await publishFixture();
+  f.status.hooks.post = () => {
+    const key = f.status.intents()[0].url.searchParams.get("name");
+    f.journalStore.write(key, f.journalStore.at(key).live.bytes);
+  };
+  expect(await publish(f.writer)).toEqual(refused);
+  expect(f.status.posts).toHaveLength(1);
+  expect(f.status.intents()).toHaveLength(1);
+}, 60000);
+
+test("losing the lease after posting cannot claim a confirmed status", async () => {
+  const f = await publishFixture("failure");
+  f.status.hooks.post = () => {
     f.lease.run_id = "987654";
   };
-  expect(await publish(writer)).toEqual(refused);
-  expect(posts).toHaveLength(2);
+  expect(await publish(f.writer)).toEqual(refused);
+  expect(f.status.posts).toHaveLength(1);
+  expect(f.status.intents()).toHaveLength(1);
 }, 60000);
+
+for (const failure of [
+  "lost reply",
+  "replaced intent",
+  "soft-deleted intent",
+  "lost approval",
+  "shared head",
+  "changed demand",
+]) {
+  test(`a consumed intent refuses publication after ${failure}`, async () => {
+    const f = await publishFixture("label");
+    const {
+      writer,
+      status: { hooks, intents, posts },
+    } = f;
+    const body = f.pr.body;
+    hooks.stored = (key: string) => {
+      const row = f.journalStore.at(key);
+      if (failure === "lost reply") throw new Error("upload result unknown");
+      if (failure === "replaced intent")
+        f.journalStore.write(key, row.live.bytes);
+      if (failure === "soft-deleted intent") {
+        row.softDeleted.push({ generation: row.live.generation });
+        row.live = undefined;
+      }
+      if (failure === "lost approval") f.decisionsForStatus.allow = () => false;
+      if (failure === "shared head")
+        f.owners.push({ ...structuredClone(f.pr), number: 419 });
+      if (failure === "changed demand")
+        f.pr.body = "## E2E flows\n- payments\n";
+    };
+    expect(await publish(writer)).toEqual(refused);
+    expect(intents()).toHaveLength(1);
+    expect(posts).toBeEmpty();
+    f.pr.body = body;
+    f.owners.splice(1);
+    f.decisionsForStatus.allow = () => true;
+    hooks.stored = undefined;
+    expect(await publish(writer)).toEqual(refused);
+    expect(intents()).toHaveLength(1);
+    expect(posts).toBeEmpty();
+  }, 90000);
+}
 
 test("a failed check is confined to the requested failed flows despite a wider selection", async () => {
   const f = await publishFixture("failure");

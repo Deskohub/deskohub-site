@@ -341,13 +341,14 @@ A change to another PR advances the shared ledger. When reading a running E2E at
 
 #### Check a preview verdict offline
 
-Exercise `publishPreviewE2EStatus` with an injected transport in a fresh protected controller attempt. Give the controller separate read, journal and status credentials. Leave status writes disabled in the live workflow.
+Exercise `publishPreviewE2EStatus` with an injected transport in a fresh protected controller attempt. Use separate credentials for provider reads, the dispatch journal, the status intent journal (`statusJournalToken`) and the GitHub status writer. Leave status writes disabled in the live workflow.
 
 1. Recheck the PR demand, unique ownership of the commit, approval, branch lease, deployed generation and frontend probe. A shared head blocks a commit-wide verdict. An active run waits. Missing coverage remains the dispatch controller’s responsibility.
 2. For every run supplying evidence, match its original start and dispatch records, exact workflow and successful reviewed controller. Confirm the same application deployment, uninterrupted approval, publication, selected subset and prior run IDs. Even an earlier run on a different main revision must agree with the recorded history. Refuse ambiguous timing. A rerun keeps its original start.
 3. Publish success only for a fully covered selection. A verified failure names the failed subset and requires an explicit rerun. A label with `none` can clear a preview request once the preview is ready. Preserve outstanding tests and failures. With no demand, leave intentional absence to PR sync.
-4. Use only a complete, stable status history. Commit statuses never supply coverage. Require explicit permission for the observed verdict and history. Recheck both before sending a single simulated status, pointing to this controller’s run. Confirm the reply, the new history and the same authority after the write. A matching verdict and run need no new write.
-5. On a lost response, changed head or ambiguous history, inspect the exercise before any further action. GitHub does not provide an atomic condition on the previous status. Verify exclusive status ownership and separation from PR code before any live trial.
+4. Use only a complete, stable status history. Commit statuses never supply coverage. A matching verdict and run need no new write. Otherwise require explicit permission for this verdict, deployment, approval, controller and history.
+5. Before posting, consume the decision by creating one immutable intent at `preview-e2e-statuses/v1/<environment_id>/<head_sha>/<before_digest>.json`. The digest covers all prior Workspace E2E statuses in order. A different controller, deployment generation, ledger edit or flow selection cannot bypass an intent for the same PR, commit and history. Require the exact new generation on readback. Repeat the ownership, demand, evidence, approval, history and lease checks before sending the status. Confirm the reply, the new history, the stored intent and the same authority afterwards.
+6. On a lost response, changed head or ambiguous history, stop. Retain the intent and reconcile it manually against the protected run and the actual GitHub status history before taking further action. Never replay a consumed intent, even if the status is still invisible. GitHub does not provide an atomic condition on the previous status. Verify exclusive status ownership and separation from PR code before any live trial.
 
 #### Exercise removal of an updated stage offline
 
