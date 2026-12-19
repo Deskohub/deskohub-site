@@ -326,17 +326,25 @@ Exercise `verifyPreviewE2ERun` with synthetic data before migration and on both 
 
 1. Match the protected main workflow, numeric IDs, commit and exact dispatch inputs against the recorded selection. Look up both the pinned and latest attempts. Check exclusive ownership of the head and the current PR description again.
 2. Check that the run was created between the request and its confirmation, allowing GitHub’s second precision. Removing only its ID must reproduce the recorded history. Recompute which flows the other verified attempts still leave uncovered.
-3. At the pinned approval generation, inspect the published deployment, prior revisions, worker queues, database and grants. Verify the pooled and direct connections against the same writer. Probe the immutable deployment and repeat the inspection, coverage, approval, demand and lease checks.
+3. At the pinned current generation, prove continuity with the dispatch approval and inspect the published deployment, prior revisions, worker queues, database and grants. Verify the pooled and direct connections against the same writer. Probe the immutable deployment and repeat the inspection, coverage, approval, demand and lease checks.
 4. Only the matching attempt can yield a job proof. Keep approval, journal, coordinator and provider credentials in protected jobs. Never forward them to a checkout running PR code. The returned proof carries no authority for a later invocation.
 
 The adapters have no workflow caller. Before rollout, verify GitHub’s run metadata and timing, the transfer of the branch lease, job isolation, actual migrations, Vercel routing and delivery to the intended generation. Check both simultaneous PRs and an update to only one.
+
+#### Verify a previous approval across unrelated ledger edits
+
+A change to another PR advances the shared ledger. When reading a running E2E attempt or a completed run, keep the current ledger generation fixed throughout the observation. If the stored proof names an older generation, require the same complete approval row in every intervening version, including both ends.
+
+- List the original key's versions and soft deletes twice. Pin each historical read to its generation. Require uninterrupted replacement times from the recorded version through the live one. Never infer order from generation numbers.
+- Refuse a missing or rewritten row even if it later returns, ambiguous timestamps, gaps, soft deletes, unreadable versions, a full page or a changed listing. An unrelated PR edit cannot renew an expired approval.
+- Never extend permission to write across a ledger change during a decision. A new decision needs the current generation. Read access to historical versions and the provider's replacement timestamps still need verification before live use.
 
 #### Check a preview verdict offline
 
 Exercise `publishPreviewE2EStatus` with an injected transport in a fresh protected controller attempt. Give the controller separate read, journal and status credentials. Leave status writes disabled in the live workflow.
 
 1. Recheck the PR demand, unique ownership of the commit, approval, branch lease, deployed generation and frontend probe. A shared head blocks a commit-wide verdict. An active run waits. Missing coverage remains the dispatch controller’s responsibility.
-2. For every run supplying evidence, match its original start and dispatch records, exact workflow and successful reviewed controller. Confirm the same application deployment, approval generation, publication, selected subset and prior run IDs. Even an earlier run on a different main revision must agree with the recorded history. Refuse ambiguous timing. A rerun keeps its original start.
+2. For every run supplying evidence, match its original start and dispatch records, exact workflow and successful reviewed controller. Confirm the same application deployment, uninterrupted approval, publication, selected subset and prior run IDs. Even an earlier run on a different main revision must agree with the recorded history. Refuse ambiguous timing. A rerun keeps its original start.
 3. Publish success only for a fully covered selection. A verified failure names the failed subset and requires an explicit rerun. A label with `none` can clear a preview request once the preview is ready. Preserve outstanding tests and failures. With no demand, leave intentional absence to PR sync.
 4. Use only a complete, stable status history. Commit statuses never supply coverage. Require explicit permission for the observed verdict and history. Recheck both before sending a single simulated status, pointing to this controller’s run. Confirm the reply, the new history and the same authority after the write. A matching verdict and run need no new write.
 5. On a lost response, changed head or ambiguous history, inspect the exercise before any further action. GitHub does not provide an atomic condition on the previous status. Verify exclusive status ownership and separation from PR code before any live trial.

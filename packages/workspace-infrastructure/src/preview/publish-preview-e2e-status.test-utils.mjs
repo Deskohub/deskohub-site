@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { previewEnvironmentState } from "../../../workspace-cloud-run/src/preview-environment.mjs";
+import { approvalRecordKey, approvalRecordBytes, readPreviewApprovalRecord } from "../../../../.github/actions/workspace-backend-preview/approval-record.mjs";
+import { approvalStorage } from "../../../../.github/actions/workspace-backend-preview/approval-storage.test-utils.mjs";
 import { repository } from "../../../../.github/actions/workspace-backend-preview/target.mjs";
 import { statusFixture, statusToken, statusesUrl } from "../../../../.github/actions/workspace-backend-preview/preview-commit-status.test-utils.mjs";
 import { activeRun } from "./verify-preview-e2e-run.test-utils.mjs";
@@ -41,6 +44,40 @@ export function attachStatusPublisher(f,controller) {
   };
   return {...f, activeController:controller, writer:{...options,env,request,statusToken,authorizeStatus},
     decisionsForStatus, status:{posts,calls,state,hooks,decisions}};
+}
+
+// Feed the same versioned approval store to live checks and pinned history
+// reads. Only the sibling's row may change without invalidating this run.
+export async function changeOtherApproval(fixture, interruption) {
+  const { writer, sample } = fixture;
+  const before = await readPreviewApprovalRecord({ request: writer.request, accessToken: writer.approvalAccessToken });
+  assert.equal(before.generation, fixture.record().entry.approval_generation);
+  assert.equal(before.approvals.length, 1);
+  const [own] = before.approvals;
+  const sibling = {
+    ...own, pr_number: "222", head_ref: "synthetic-sibling", head_sha: "b".repeat(40),
+    vercel_deployment_id: "dpl_syntheticsibling", neon_branch_id: "br-synthetic-sibling",
+  };
+  const ledger = approvalStorage({ bucket: previewEnvironmentState.bucket, key: approvalRecordKey });
+  const put = (rows, generation) => {
+    const bytes = approvalRecordBytes(rows);
+    assert.ok(bytes);
+    return ledger.put(bytes, generation);
+  };
+  put([own], before.generation);
+  if (interruption === "removed") put([sibling]);
+  if (interruption === "replaced") put([{ ...own, vercel_deployment_id: "dpl_otherdeployment" }]);
+  const after = put([own, sibling]);
+  if (interruption === "unreadable") ledger.versions[0].state = "soft-deleted";
+  const prior = sample.hooks.read;
+  sample.hooks.read = (url, init) => {
+    if (url.hostname === "storage.googleapis.com") {
+      if (url.pathname.endsWith("/o/" + encodeURIComponent(approvalRecordKey))) return ledger.object(url);
+      if (url.searchParams.get("prefix") === approvalRecordKey) return ledger.listing(url);
+    }
+    return prior?.(url, init);
+  };
+  return { ledger, after };
 }
 
 export async function publishFixture(result="success", coverage, journal) {

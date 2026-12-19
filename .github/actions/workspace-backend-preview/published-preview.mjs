@@ -1,6 +1,7 @@
 // A serving preview must still be the entire deployment the controller
 // approved. Keep its credentials, origins and row identities inside the
 // protected process. This observation alone authorizes no operation.
+import { publishedApprovalCovers } from "./publication-approval.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { previewQueueTopics } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
@@ -96,10 +97,11 @@ export async function inspectRunPublication(input, desired, generation, stillCur
   const { approvalAccessToken, sandboxAccessToken, credentials, neonProjectId, request, workflowId } = input;
   const reader = { desired, request, accessToken: sandboxAccessToken };
   const record = await readPreviewApprovalRecord({ request, accessToken: approvalAccessToken });
-  if (record?.generation !== generation || !isDeepStrictEqual(desired, resolveClosureTarget({
+  if (!record || !isDeepStrictEqual(desired, resolveClosureTarget({
     record, prNumber: desired.resources.pr_number, headSha: desired.version.head_sha, neonProjectId,
   }))) return;
   const approval = currentBuildApproval(record.approvals, desired);
+  if (!await publishedApprovalCovers(input, approval, generation, record.generation)) return;
   const read = () => observeQueueGrantSnapshot({
     desired, request, workflowId, neonProjectId, expectedRecord: record, approvalAccessToken, sandboxAccessToken,
     githubToken: credentials.GH_TOKEN, neonAccessToken: credentials.NEON_API_KEY, vercelCredentials: credentials,
@@ -109,7 +111,7 @@ export async function inspectRunPublication(input, desired, generation, stillCur
   const checked = await verifiedStack(input, { desired, approval, stillCurrent }, reader, snapshot);
   if (!checked || !isDeepStrictEqual(snapshot, await read()) ||
       !await checked.scope.stillCurrent() || !await stillCurrent()) return;
-  return { target: checked.target, stage: checked.stage };
+  return { target: checked.target, stage: checked.stage, approvalGeneration: record.generation };
 }
 
 // The GitHub head has moved, but the outgoing approval and deployment must

@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 
-const { publishFixture } = await import(
+const { publishFixture, changeOtherApproval } = await import(
   new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
 );
-const { publishPreviewE2EStatus: publish } = await import(
-  new URL("./plan-preview-e2e.mjs", import.meta.url).href
-);
+const { publishPreviewE2EStatus: publish, dispatchRequestedPreviewE2E } =
+  await import(new URL("./plan-preview-e2e.mjs", import.meta.url).href);
 const refused = { state: "unknown", reason: "status-unverified" };
 
 for (const [result, kind, verdict, description] of [
@@ -62,6 +61,37 @@ for (const [result, kind, verdict, description] of [
     });
     expect(await publish(writer)).toEqual({ state: "unchanged", kind, flows });
     expect(posts).toHaveLength(1);
+  }, 90000);
+}
+
+test("a sibling approval leaves the confirmed verdict usable without a repeat dispatch", async () => {
+  const f = await publishFixture();
+  const { after } = await changeOtherApproval(f);
+  expect(
+    await dispatchRequestedPreviewE2E({
+      ...f.writer,
+      dispatchToken: f.options.dispatchToken,
+      authorizeDispatch: f.options.authorizeDispatch,
+    })
+  ).toEqual({ state: "covered" });
+  expect(await publish(f.writer)).toEqual({
+    state: "published",
+    kind: "passed",
+    flows: "admin",
+  });
+  expect(f.status.decisions[0].approval_generation).toBe(after.generation);
+  expect(f.status.posts).toHaveLength(1);
+}, 90000);
+
+for (const interruption of ["removed", "replaced", "unreadable"]) {
+  test("a restored ledger row cannot cover " +
+    interruption +
+    " approval history", async () => {
+    const f = await publishFixture();
+    await changeOtherApproval(f, interruption);
+    expect(await publish(f.writer)).toEqual(refused);
+    expect(f.status.posts).toHaveLength(0);
+    expect(f.status.decisions).toEqual([]);
   }, 90000);
 }
 

@@ -108,7 +108,7 @@ export async function readPreviewRun(input) {
   const inspect = async () => {
     if (!await eligible()) return;
     const publication = await inspectRunPublication(readers, journal.desired, entry.approval_generation, eligible);
-    if (!publication || evidenceDigest(publication) !== entry.publication_digest ||
+    if (!publication || evidenceDigest({ target: publication.target, stage: publication.stage }) !== entry.publication_digest ||
         publication.target.expected.deploymentOrigin !== inputs.url) return;
     const coverage = await currentCoverage(scope, publication, confirmed);
     if (coverage && await eligible()) return { publication, coverage };

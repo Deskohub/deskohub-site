@@ -1,6 +1,7 @@
 // An active protected controller collects proof from completed, separately
 // authorized runs. No workflow calls this adapter. Status history can block
 // a write, but can never count as coverage.
+import { publishedApprovalCovers } from "./publication-approval.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { formatE2EStatusDescription } from "../workspace-e2e-flows/flows.mjs";
 import { confirmedPreviewRun, requestRunClaim, startedInTime } from "./confirmed-preview-run.mjs";
@@ -51,8 +52,9 @@ async function outcomeEvidence(reader, history, permission, accessToken) {
     const { entry } = proof.requested;
     if (entry.run_id === permission.run_id || entry.e2e_workflow_id !== reader.workflowId ||
         entry.workflow_id !== permission.workflow_id || entry.controller_sha !== permission.controller_sha ||
-        entry.approval_generation !== permission.approval_generation ||
         entry.publication_digest !== permission.publication_digest || entry.flows !== run.flows ||
+        !await publishedApprovalCovers(context, reader.proof.publication.target.expected.approval,
+          entry.approval_generation, permission.approval_generation) ||
         !await successfulApprovedRequest({
           claim: requestRunClaim(entry), githubToken: credentials.GH_TOKEN, request,
         })) return;

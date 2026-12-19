@@ -59,8 +59,12 @@ export const exactApprovalRow = (row) => {
 /** Whether no two rows share a value that `identity` derives. */
 const unique = (rows, identity) => new Set(rows.map(identity)).size === rows.length;
 
-/** The validated approvals of a record body, or `undefined`. */
-const readApprovals = (body) => {
+/**
+ * The validated approvals of a parsed record body, or `undefined`: the exact
+ * record shape, every row valid, and no shared PR, head ref, deployment or
+ * Neon branch. Shared by every reader of a stored ledger version.
+ */
+export const decodeApprovalRecord = (body) => {
   if (
     !isObject(body) ||
     !hasExactKeys(body, recordKeys) ||
@@ -93,7 +97,7 @@ const readApprovals = (body) => {
  */
 export const approvalRecordBytes = (approvals) => {
   const record = { schema: approvalRecordSchema, repository_id: repository, approvals };
-  if (!readApprovals(record)) return undefined;
+  if (!decodeApprovalRecord(record)) return undefined;
   const bytes = JSON.stringify(record);
   return new TextEncoder().encode(bytes).byteLength <= maxApprovalRecordBytes ? bytes : undefined;
 };
@@ -120,7 +124,7 @@ export const readPreviewApprovalRecord = async ({ accessToken, request } = {}) =
       key: approvalRecordKey,
       limit: maxApprovalRecordBytes,
     });
-    const approvals = readApprovals(body);
+    const approvals = decodeApprovalRecord(body);
     return approvals && { generation, approvals };
   } catch {
     return undefined;
