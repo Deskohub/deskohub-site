@@ -2,7 +2,7 @@
 // unexpected field can never establish that an operation is safe to start.
 import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { decimalPattern, maxMetadataBytes, storageRequest } from "./build-record.mjs";
-import { deploymentRequestPrefix, parseDeploymentRequestKey } from "./deployment-request-record.mjs";
+import { deploymentRequests, deploymentConfirmations } from "./deployment-record-scope.mjs";
 import { fail, hasExactKeys, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
@@ -51,16 +51,22 @@ export const readHistories = async (request, accessToken, key) => ({
 
 // One outstanding request on a different commit could still create a
 // deployment and a database for this branch. Account for the whole PR.
-export async function deploymentRequestVersions(request, accessToken, environmentId) {
-  const prefix = deploymentRequestPrefix(environmentId);
+async function deploymentVersions(request, accessToken, environmentId, records) {
+  const prefix = records.prefix(environmentId);
   const versions = flag => listVersions(request, accessToken, prefix, flag, 1000, 256 * 1024);
   const stored = await versions("versions");
   if ((await versions("softDeleted")).length) return;
   const heads = new Map();
   for (const { name, generation } of stored) {
-    const key = parseDeploymentRequestKey(name);
+    const key = records.parse(name);
     if (!key || key.environmentId !== environmentId || heads.has(key.headSha)) return;
     heads.set(key.headSha, generation);
   }
   return heads;
 }
+
+export const deploymentRequestVersions = (request, accessToken, environmentId) =>
+  deploymentVersions(request, accessToken, environmentId, deploymentRequests);
+
+export const deploymentConfirmationVersions = (request, accessToken, environmentId) =>
+  deploymentVersions(request, accessToken, environmentId, deploymentConfirmations);

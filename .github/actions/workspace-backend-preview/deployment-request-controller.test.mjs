@@ -26,7 +26,13 @@ test("only the approved PR can request its own absent deployment and inspect the
   assert.deepEqual(run.posts[0].gitSource, {
     type: "github", repoId: run.pr.head.repo.id, ref: run.pr.head.ref, sha: run.pr.head.sha,
   });
-  assert.equal(run.storage.uploads().length, 1);
+  assert.equal(run.storage.uploads().length, 2);
+  const confirmed = run.storage.at(run.confirmation).live;
+  const entry = JSON.parse(new TextDecoder().decode(confirmed.bytes));
+  assert.equal(entry.deployment_id, answer.deployment_id);
+  assert.equal(entry.intent_generation, run.storage.at(run.key).live.generation);
+  assert.equal(entry.deployment_created_at,
+    new Date(run.suite.world.deployments.get(answer.deployment_id).createdAt).toISOString());
   assert.equal(run.posts.length, 1);
   assert.ok(run.events.indexOf("stored") < run.events.indexOf("create"));
   assert.ok(run.events.indexOf("readback") > run.events.indexOf("create"));
@@ -290,4 +296,59 @@ test("after creation the readback has to be the requested id at the original ins
   assert.equal((await createRequestedFrontend(run.submit)).state, "unknown");
   assert.equal(run.posts.length, 1);
   assert.equal(run.storage.uploads().length, 1);
+});
+
+test("the verified confirmation is written once and never reconstructed from a later discovery", async () => {
+  for (const phase of ["lost", "not-sent", "became-draft", "mutated", "withdrawn", "unreadable"]) {
+    const run = frontendSandbox();
+    await review(run);
+    let allowed = true;
+    run.hooks.authorize = () => allowed;
+    const confirmed = () => run.storage.at(run.confirmation).live;
+    run.hooks.journal = url => {
+      if (phase === "not-sent" && url.searchParams.get("name") === run.confirmation) return new Response(null, {status: 412});
+    };
+    run.hooks.readback = () => {
+      if (phase === "became-draft") run.pr.draft = true;
+      if (phase === "withdrawn") allowed = false;
+    };
+    run.hooks.stored = () => {
+      if (!confirmed()) return;
+      if (phase === "lost") throw new Error("storage reply uncertain");
+      if (phase === "unreadable") {
+        run.hooks.history = () => new Response(null, { status: 503 });
+      }
+      if (phase === "mutated") {
+        const entry = JSON.parse(new TextDecoder().decode(confirmed().bytes));
+        entry.deployment_id = "dpl_other";
+        confirmed().bytes = new TextEncoder().encode(JSON.stringify(entry));
+      }
+    };
+    assert.equal((await createRequestedFrontend(run.submit)).state, "unknown", phase);
+    assert.ok(run.storage.at(run.key).live);
+    assert.equal(Boolean(confirmed()), ["lost", "mutated", "unreadable"].includes(phase), phase);
+    run.pr.draft = false;
+    allowed = true;
+    delete run.hooks.history;
+    delete run.hooks.stored;
+    assert.equal((await createRequestedFrontend(run.submit)).state, "unknown", phase);
+    assert.equal(run.posts.length, 1);
+    assert.equal(run.storage.uploads().length, confirmed() ? 2 : 1);
+  }
+});
+
+test("orphaned or soft-deleted deployment confirmations never permit a fresh request", async () => {
+  for (const same of [true, false]) {
+    const run = frontendSandbox();
+    const key = same ? run.confirmation : run.confirmation.replace(run.pr.head.sha, "9".repeat(40));
+    const at = run.storage.at(key);
+    for (const kind of ["live", "softDeleted"]) {
+      if (kind === "live") at.live = { generation: "111" };
+      else at.softDeleted.push("112");
+      assert.equal((await prepareFrontendRequest(run.options)).state, "unknown", kind);
+      assert.deepEqual(run.posts, []);
+      assert.deepEqual(run.storage.uploads(), []);
+      at.live = undefined;
+    }
+  }
 });

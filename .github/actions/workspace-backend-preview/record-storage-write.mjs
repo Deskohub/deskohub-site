@@ -10,6 +10,11 @@ import { approvalReleaseKey, decodeApprovalRelease, maxApprovalReleaseBytes } fr
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
 import { fail, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes } from "./drain-record.mjs";
+import {
+  decodeDeploymentConfirmation,
+  maxDeploymentConfirmationBytes,
+  parseDeploymentConfirmationKey,
+} from "./deployment-confirmation-record.mjs";
 import { decodeDeploymentRequest, maxDeploymentRequestBytes, parseDeploymentRequestKey } from "./deployment-request-record.mjs";
 import {
   decodeDeploymentPlan,
@@ -260,6 +265,13 @@ const deploymentRequestTarget = Object.freeze({
   limit: maxDeploymentRequestBytes,
   decode: decodeDeploymentRequest,
 });
+// A deployment confirmation binds its requested head through the key itself,
+// so even a direct call stores only a confirmation for the head its key names.
+const deploymentConfirmationTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseDeploymentConfirmationKey(key)),
+  limit: maxDeploymentConfirmationBytes,
+  decode: decodeDeploymentConfirmation,
+});
 // An E2E dispatch intent binds its PR, head, runtime generation and observed
 // history through the key itself, so even a direct call stores only an intent
 // for the history its key names.
@@ -450,6 +462,23 @@ export const createDeploymentRequestRecord = (input) =>
  */
 export const readDeploymentRequestHistory = (input) =>
   readImmutableHistory(deploymentRequestTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical deployment confirmation as the first and only generation
+ * of its unused key, with the same guards and reasons as `createDrainRecord`.
+ * The confirmation must name the head its key names. Never retries and never
+ * throws; never reaches the approval ledger, the deployment request or any
+ * other record.
+ */
+export const createDeploymentConfirmationRecord = (input) =>
+  createImmutable(deploymentConfirmationTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a deployment confirmation key: every stored generation,
+ * then every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDeploymentConfirmationHistory = (input) =>
+  readImmutableHistory(deploymentConfirmationTarget, isObject(input) ? input : {});
 
 /**
  * Stores a canonical E2E dispatch intent as the first and only generation of

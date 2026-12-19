@@ -70,6 +70,7 @@ test("only the exact previous publication and a quiet stack allow the request", 
 
 test("the original request can coexist with the push only at its single verified generation", async () => {
   const prior = frontendSandbox();
+  prior.hooks.deploymentId = "dpl_1xaaaaaa";
   const proposal = await prepareFrontendRequest(prior.options);
   expect(proposal.state).toBe("proposed");
   prior.reviews[0] = proposal.comment;
@@ -79,6 +80,23 @@ test("the original request can coexist with the push only at its single verified
   const second = await prepareFrontendRequest(next.options);
   expect(second.state).toBe("proposed");
   next.reviews[0] = second.comment;
+  const confirmed = prior.storage.at(prior.confirmation);
+  const bytes = confirmed.live.bytes;
+  const entry = JSON.parse(new TextDecoder().decode(bytes));
+  for (const drift of [
+    { deployment_id: "dpl_other" },
+    { intent_digest: "0".repeat(64) },
+    { intent_generation: "9008" },
+  ]) {
+    confirmed.live.bytes = new TextEncoder().encode(
+      JSON.stringify({ ...entry, ...drift })
+    );
+    expect(await prepareFrontendRequest(next.options)).toEqual(refused);
+  }
+  confirmed.live.bytes = bytes;
+  confirmed.softDeleted.push("919");
+  expect(await prepareFrontendRequest(next.options)).toEqual(refused);
+  confirmed.softDeleted.length = 0;
   const live = old.live;
   const original = live.bytes;
   const changed = JSON.parse(new TextDecoder().decode(original));

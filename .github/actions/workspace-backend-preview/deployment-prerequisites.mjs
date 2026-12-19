@@ -2,8 +2,8 @@
 // approval or a failed discovery is never evidence that a name is unused.
 import { isDeepStrictEqual } from "node:util";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { readDeploymentRequest } from "./deployment-request-journal.mjs";
-import { deploymentRequestVersions } from "./record-storage-history.mjs";
+import { confirmedDeployment } from "./confirmed-deployment.mjs";
+import { deploymentConfirmationVersions, deploymentRequestVersions } from "./record-storage-history.mjs";
 import { readPreviewApprovalRecord } from "./approval-record.mjs";
 import { buildRecordKey } from "./build-record.mjs";
 import { readClosedDeploymentInventory, readUpdatedDeploymentInventory } from "./closed-deployment-inventory.mjs";
@@ -51,8 +51,11 @@ async function beforePush(input, project, approval, record, stillCurrent) {
   if (inventory?.approved !== "present" || inventory.deployments.length >= pageSize) return;
   const known = new Map(heads.map(head => [head.deployment_id, head.head_sha]));
   if (inventory.deployments.some(item => item.state !== "READY" || known.get(item.id) !== item.head)) return;
-  return { kind: "push", heads: heads.map(head => head.head_sha), previous: outgoing.head_sha, deployment: outgoing.deployment_id,
-    build: rollout.build_generation, verified: evidenceDigest({ serving, inventory }) };
+  return {
+    kind: "push", heads: heads.map(head => [head.head_sha, head.deployment_id]),
+    previous: outgoing.head_sha, deployment: outgoing.deployment_id,
+    build: rollout.build_generation, verified: evidenceDigest({ serving, inventory }),
+  };
 }
 
 // Previously published heads can predate the request journal. Every intent
@@ -66,17 +69,21 @@ async function requestHistory(input, desired, prior, stored) {
     if (versions.get(head) !== stored.generation) return;
     versions.delete(head);
   }
+  const confirmations = await deploymentConfirmationVersions(request, accessToken, desired.environment_id);
+  if (confirmations?.size !== versions.size) return;
+  const known = new Map(prior.heads);
   const confirmed = [];
   for (const [head, generation] of versions) {
-    if (!prior.heads.includes(head)) return;
+    if (!known.has(head) || !confirmations.has(head)) return;
     const previous = desiredPreviewEnvironment({
       repository_id: desired.resources.repository_id, pr_number: desired.resources.pr_number,
       head_ref: desired.branch.head_ref, head_sha: head,
     });
-    const row = await readDeploymentRequest({ desired: previous, request, accessToken });
-    if (row?.generation !== generation || row.entry.workflow_id !== String(workflowId) ||
-        row.entry.controller_sha === head || Date.parse(row.createdAt) > Date.now()) return;
-    confirmed.push([head, generation, evidenceDigest(row)]);
+    const pair = await confirmedDeployment({ desired: previous, request, accessToken }, workflowId);
+    if (pair?.requested.generation !== generation ||
+        pair.confirmed.generation !== confirmations.get(head) ||
+        pair.confirmed.entry.deployment_id !== known.get(head)) return;
+    confirmed.push([head, generation, evidenceDigest(pair)]);
   }
   return confirmed;
 }

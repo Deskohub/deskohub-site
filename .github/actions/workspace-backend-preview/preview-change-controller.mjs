@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { reviewedPreviewRequest } from "./approval-controller.mjs";
 import { proposedApprovalRecord, readPreviewApprovalRecord } from "./approval-record.mjs";
 import { buildingFromPublication, publishedScope } from "./completed-rollout.mjs";
+import { deploymentSource } from "./confirmed-deployment.mjs";
 import { copyClosureDispatch } from "./closure-controller.mjs";
 import { observeChangeBuildQueues, observeQueueGrantSnapshot, observeSupersededPreview } from "./closure-inventory.mjs";
 import { verifyOutgoingAssets, verifyRolloutSources } from "./foundation-controller.mjs";
@@ -20,16 +21,16 @@ import { extendRolloutHistory } from "./rollout-history.mjs";
 const unverified = () => unknown("previous-preview-unverified");
 
 export function copyChange(input) {
-  const { readPr, authorizeChange, output, requested } = input;
+  const { readPr, authorizeChange, output, requested, deploymentRequestToken } = input;
   const dispatch = copyClosureDispatch(input);
-  const credentials = [dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken];
+  const credentials = [dispatch?.approvalAccessToken, dispatch?.sandboxAccessToken, deploymentRequestToken];
   if (dispatch?.changeAccessToken !== undefined) credentials.push(dispatch.changeAccessToken);
   if (dispatch?.progressAccessToken !== undefined) {
     if (dispatch.changeAccessToken === undefined) return;
     credentials.push(dispatch.progressAccessToken);
   }
   if (!distinctAccessTokens(credentials) || !isString(output)) return;
-  return { ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange };
+  return { ...dispatch, requested: structuredClone(requested), output, readPr, authorizeChange, deploymentRequestToken };
 }
 
 async function verifiedChange(options) {
@@ -76,8 +77,10 @@ async function matchChange(options, review, record, approval, ledger, transferre
   const rediscover = () => readPreviewChangeBinding({ desired, approval, credentials, neonProjectId, request });
   const change = await rediscover();
   if (!change || !isDeepStrictEqual(change.nextApproval, decision.approval)) return;
+  const sameDeployment = await deploymentSource(options, desired, decision.approval);
+  if (!sameDeployment) return;
   const current = async () =>
-    isDeepStrictEqual(change, await rediscover()) &&
+    isDeepStrictEqual(change, await rediscover()) && await sameDeployment() &&
     await readOpenPreviewPr({ desired, githubToken: credentials.GH_TOKEN, request }) === true &&
     isDeepStrictEqual(record, await ledger()) && await context.stillCurrent();
   return { desired, claim, approval, record, change, current, transferred };

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { deploymentConfirmationKey } from "./deployment-confirmation-journal.mjs";
 import { deploymentRequestKey } from "./deployment-request-journal.mjs";
 import { accessToken, timedRecordWorld } from "./drain-receipt.test-utils.mjs";
 import { mintedToken, protectedRun, setup, sha } from "./provider-inventory.test-utils.mjs";
@@ -35,6 +36,7 @@ export function frontendTransport(suite, options, desired, ledger, empty = false
   const hooks = {};
   const storage = ledger ?? timedRecordWorld();
   const key = deploymentRequestKey(desired.environment_id, desired.version.head_sha);
+  const confirmation = deploymentConfirmationKey(desired.environment_id, desired.version.head_sha);
   const optionsForReview = {
     changeAccessToken: "stub-change", progressAccessToken: "stub-progress", ...options,
     deploymentRequestToken,
@@ -48,7 +50,7 @@ export function frontendTransport(suite, options, desired, ledger, empty = false
         assert.equal(init.method, "POST");
         posts.push(JSON.parse(init.body));
         const deployment = {
-          id: "dpl_frontend" + number, name: world.project.name, projectId, ownerId: teamId, target: null,
+          id: hooks.deploymentId ?? "dpl_frontend" + number, name: world.project.name, projectId, ownerId: teamId, target: null,
           type: "LAMBDAS", public: false, readyState: "QUEUED", createdAt: Date.now(),
           gitSource: { ...posts.at(-1).gitSource, prId: number },
         };
@@ -103,5 +105,5 @@ export function frontendTransport(suite, options, desired, ledger, empty = false
     },
   };
   return { options: optionsForReview, submit, suite, pr, desired, storage,
-    reviews, events, posts, hooks, list, key };
+    reviews, events, posts, hooks, list, key, confirmation };
 }

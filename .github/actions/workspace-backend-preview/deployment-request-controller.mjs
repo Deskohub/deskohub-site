@@ -4,10 +4,11 @@
 import { isDeepStrictEqual } from "node:util";
 import { verifyBuildAuthority, verifyPreviewRun } from "./build-authority.mjs";
 import { deploymentMetadataToken } from "./closed-vercel.mjs";
+import { recordCreatedDeployment, unusedDeployment } from "./confirmed-deployment.mjs";
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { deploymentPrerequisites } from "./deployment-prerequisites.mjs";
 import {
-  deploymentRequestSchema, readDeploymentRequest, unusedDeploymentRequest, writeDeploymentRequest,
+  deploymentRequestSchema, readDeploymentRequest, writeDeploymentRequest,
 } from "./deployment-request-journal.mjs";
 import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
 import { requestableRef } from "./inventory-scope.mjs";
@@ -74,7 +75,7 @@ async function prepare(input, demand, writing) {
   if (!claim || claim.workflow_sha === claim.head_sha || !stillRequested()) return;
   const authorized = async () => isDeepStrictEqual(claim, await verify()) && stillRequested();
   const journal = { desired, request, accessToken: deploymentRequestToken };
-  if (!await unusedDeploymentRequest(journal)) return;
+  if (!await unusedDeployment(journal)) return;
   const metadataToken = await deploymentMetadataToken(credentials, request);
   if (metadataToken === credentials.VERCEL_CLIENT_SECRET || !distinctAccessTokens([...tokens, metadataToken])) return;
   const read = stored => deploymentPrerequisites(input, desired, metadataToken, authorized, stored);
@@ -91,7 +92,7 @@ async function prepare(input, demand, writing) {
 
 export async function proposeDeployment(input, demand) {
   const verified = await prepare(input, demand, false);
-  if (verified && await verified.matches() && await unusedDeploymentRequest(verified.journal) &&
+  if (verified && await verified.matches() && await unusedDeployment(verified.journal) &&
       await verified.current()) {
     return { state: "proposed", comment: verified.comment, summary: verified.summary };
   }
@@ -118,9 +119,12 @@ export async function submitDeployment(input, demand) {
     authorize: async () => await allowed() && await matches(stored) && await original() &&
       await current() && await allowed(),
   });
-  if (!created || created.createdAt < Date.parse(stored.createdAt) || created.createdAt > Date.now() ||
-      !await confirmRequestedDeployment({ desired, request, metadataToken, created }) ||
-      !await readPreviewDeploymentProject({ desired, request, accessToken: metadataToken }) ||
-      !await original() || !await current()) return;
+  if (!created || created.createdAt < Date.parse(stored.createdAt) || created.createdAt > Date.now()) return;
+  const verifiedReply = async () =>
+    await confirmRequestedDeployment({ desired, request, metadataToken, created }) &&
+    await readPreviewDeploymentProject({ desired, request, accessToken: metadataToken }) &&
+    await original() && await current() && await allowed();
+  if (!await verifiedReply() ||
+      !await recordCreatedDeployment(journal, stored, created, verifiedReply)) return;
   return { state: "requested", deployment_id: created.id };
 }

@@ -701,7 +701,8 @@ describe("per-PR build ownership across sandbox reads", () => {
         if (url.pathname === "/repos/Deskohub/deskohub-site/actions/runs/501/approvals") {
           return Response.json([review]);
         }
-        if (url.host !== "storage.googleapis.com") {
+        if (url.host !== "storage.googleapis.com" ||
+            init.headers?.Authorization === "Bearer " + options.deploymentRequestToken) {
           assert.doesNotMatch(JSON.stringify(init), /stub-writer/);
           return options.request(input, init);
         }

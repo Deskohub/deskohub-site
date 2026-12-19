@@ -19,7 +19,7 @@
 // generation of its key, with no replaced or soft-deleted generation, pinned
 // across metadata, content and listing, and only as exactly its canonical
 // bytes. No provider message, body or credential leaves this module.
-import { buildRecordScope } from "./build-record.mjs";
+import { deploymentRequests } from "./deployment-record-scope.mjs";
 import {
   canonicalDeploymentRequest,
   decodeDeploymentRequest,
@@ -27,32 +27,13 @@ import {
   deploymentRequestSchema,
   maxDeploymentRequestBytes,
 } from "./deployment-request-record.mjs";
-import { requestableRef } from "./inventory-scope.mjs";
 import { immutableJournal } from "./immutable-record.mjs";
 import { createDeploymentRequestRecord, readDeploymentRequestHistory } from "./record-storage-write.mjs";
 
 export { deploymentRequestKey, deploymentRequestSchema };
 
-/** The request's bucket, key and binding, only for a canonical desired environment on a requestable branch. */
-const requestScope = ({ desired }) => {
-  const scope = buildRecordScope(desired);
-  if (!scope) return undefined;
-  const headSha = scope.canonical.version.head_sha;
-  const headRef = scope.canonical.branch.head_ref;
-  if (!requestableRef(headRef)) return undefined;
-  return {
-    bucket: scope.bucket,
-    key: deploymentRequestKey(scope.environmentId, headSha),
-    repositoryId: scope.repositoryId,
-    prNumber: scope.prNumber,
-    environmentId: scope.environmentId,
-    headSha,
-    headRef,
-  };
-};
-
 const journal = immutableJournal({
-  scopeOf: requestScope,
+  scopeOf: deploymentRequests.scopeOf,
   canonicalize: canonicalDeploymentRequest,
   decode: decodeDeploymentRequest,
   limit: maxDeploymentRequestBytes,

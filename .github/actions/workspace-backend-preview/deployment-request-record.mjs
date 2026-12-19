@@ -8,7 +8,7 @@
 // the ledger the controller read, not an approval of this deployment, and only
 // a later operation with fresh authority and a fresh read of every provider
 // can act on it.
-import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { deploymentRequests } from "./deployment-record-scope.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
 import { requestableRef } from "./inventory-scope.mjs";
@@ -35,33 +35,8 @@ const requestFields = Object.freeze([
   "observed_at",
 ]);
 export const maxDeploymentRequestBytes = 4 * 1024;
-const requestPrefix = "preview-deployment-requests/v1/";
-
-export function deploymentRequestPrefix(environmentId) {
-  if (typeof environmentId !== "string" || !environmentIdPattern.test(environmentId)) {
-    throw new TypeError("Invalid environment ID.");
-  }
-  return requestPrefix + environmentId + "/";
-}
-
-/**
- * The object that holds one environment's request for one exact head,
- * outside every other record and Alchemy stack prefix.
- * @param {string} environmentId
- * @param {string} headSha the requested head: a full lowercase commit SHA
- */
-export const deploymentRequestKey = (environmentId, headSha) => {
-  if (typeof headSha !== "string" || !shaPattern.test(headSha)) throw new TypeError("Invalid head SHA.");
-  return deploymentRequestPrefix(environmentId) + headSha + ".json";
-};
-
-/** The environment ID and requested head of exactly a deployment request key, else `undefined`. */
-export const parseDeploymentRequestKey = (key) => {
-  if (typeof key !== "string" || !key.startsWith(requestPrefix) || !key.endsWith(".json")) return undefined;
-  const [environmentId, headSha, ...rest] = key.slice(requestPrefix.length, -".json".length).split("/");
-  if (rest.length !== 0 || !environmentIdPattern.test(environmentId) || !shaPattern.test(headSha ?? "")) return undefined;
-  return deploymentRequestKey(environmentId, headSha) === key ? { environmentId, headSha } : undefined;
-};
+export const deploymentRequestKey = deploymentRequests.key;
+export const parseDeploymentRequestKey = deploymentRequests.parse;
 
 /**
  * A copy of `entry`, only when it is a plain object of exactly the canonical

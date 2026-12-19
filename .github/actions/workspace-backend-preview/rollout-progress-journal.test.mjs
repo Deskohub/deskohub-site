@@ -4,6 +4,7 @@ import { approvalRecordKey } from "./approval-record.mjs";
 import { approvalReleaseKey } from "./approval-release-record.mjs";
 import { releaseFor } from "./approval-release.test-utils.mjs";
 import { buildRecordKey } from "./build-record.mjs";
+import { deploymentConfirmationKey } from "./deployment-confirmation-record.mjs";
 import { deploymentRequestKey } from "./deployment-request-record.mjs";
 import { deploymentPlanKey, deploymentRemovalKey } from "./deployment-retirement-record.mjs";
 import {
@@ -994,6 +995,7 @@ describe("storage keeps rollout progress apart from every other record", () => {
     readApprovalReleaseHistory: approvalReleaseKey(environmentId),
     readPreviewChangeHistory: previewChangeKey(environmentId, incomingHead),
     readDeploymentRequestHistory: deploymentRequestKey(environmentId, incomingHead),
+    readDeploymentConfirmationHistory: deploymentConfirmationKey(environmentId, incomingHead),
     readPreviewDispatchHistory: previewDispatchKey(environmentId, incomingHead, digest("e"), digest("7")),
     readPreviewRunStartHistory: previewRunStartKey(environmentId, incomingHead, digest("e"), "424242"),
     readRolloutProgressHistory: key,

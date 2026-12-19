@@ -401,11 +401,12 @@ export const protectedRun = (suite, candidate) => {
   const bucket = "deskohub-workspace-sandbox-preview-environments-state";
   const name = "preview-approvals/v1/1015951989.json";
   const root = "/storage/v1/b/" + bucket;
+  const deploymentRequestToken = "stub-deployment-reader";
   const approvalAccessToken = "stub-approval-reader";
   const reads = { leases: 0, approvals: 0 };
   const record = { generation: "987" };
   const options = {
-    ...original, approvalAccessToken, neonProjectId: neonProject,
+    ...original, approvalAccessToken, deploymentRequestToken, neonProjectId: neonProject,
     readLease: assert.fail, readApprovals: assert.fail,
     query: assert.fail,
     connectCoordinator: coordinatorConnector(async (_, [pool, ref]) => {
@@ -415,6 +416,14 @@ export const protectedRun = (suite, candidate) => {
     }),
     request: async (input, init) => {
       const url = new URL(input);
+      if (init.headers?.Authorization === "Bearer " + deploymentRequestToken) {
+        assert.equal(url.host, "storage.googleapis.com");
+        assert.equal(init.method, "GET");
+        if (url.pathname === root) return Response.json({ name: bucket, projectNumber: "759037106024" });
+        assert.equal(url.pathname, root + "/o");
+        assert.match(url.searchParams.get("prefix"), /^preview-deployment-(requests|confirmations)\/v1\//);
+        return Response.json({});
+      }
       if (init.headers?.Authorization !== "Bearer " + approvalAccessToken) {
         return original.request(input, init);
       }
