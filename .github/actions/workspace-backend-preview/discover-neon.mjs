@@ -149,6 +149,7 @@ const listBranches = async (get, projectId, search) => {
     const body = parseJson(await get(listUrl(projectId, search, cursor)), "neon-list-malformed");
     if (
       !isObject(body) ||
+      Object.hasOwn(body, "error") ||
       !Array.isArray(body.branches) ||
       body.branches.length > pageSize ||
       (body.pagination !== undefined && !isObject(body.pagination))
@@ -194,6 +195,21 @@ const trustedInput = ({ desired, projectId, accessToken, request }) => {
   }
   return canonical;
 };
+
+// Before the first deployment there is no approved Neon ID to look up.
+// Only an unfiltered, complete project listing can show the name is free.
+export async function verifyUnusedPreviewBranch({ desired, projectId, accessToken, request } = {}) {
+  try {
+    const canonical = trustedInput({ desired, projectId, accessToken, request });
+    if (!canonical) return false;
+    const listed = await listBranches(
+      async url => (await guardedGet(request, accessToken, url, maxPageBytes)).bytes, projectId,
+    );
+    return listed.every(branch => branch.name !== canonical.branch.neon_branch_name);
+  } catch {
+    return false;
+  }
+}
 
 // The database `pooledNeonUrl` connects to.
 const databaseName = "neondb";

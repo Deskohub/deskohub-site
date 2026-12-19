@@ -6,6 +6,7 @@ import {
   discoverPreviewBranch,
   discoverPreviewBranchBinding,
   observeApprovedPreviewBranch,
+  verifyUnusedPreviewBranch,
   verifiedDatabaseEndpoint,
   withPreviewDatabaseConnection,
 } from "./discover-neon.mjs";
@@ -930,5 +931,34 @@ describe("withPreviewDatabaseConnection", () => {
     await discover(fake);
     await discoverPreviewBranchBinding({ desired, projectId, accessToken, request: fake.request });
     assert.ok(!paths(fake).includes(connectionPath));
+  });
+});
+
+describe("an unused integration branch name before the first deployment", () => {
+  const other = branch("br-other-1", exact.name + "-sibling");
+  const check = (fake, overrides) => verifyUnusedPreviewBranch({
+    desired, projectId, accessToken, request: fake.request, ...overrides,
+  });
+
+  test("requires an exhaustive project listing and leaves every branch alone", async () => {
+    const fake = neon({ pages: [[other], [branch("br-main", "main", { default: true })]], search: null });
+    assert.equal(await check(fake), true);
+    assert.equal(fake.calls.length, 2);
+    assert.equal(await check(neon({ pages: [[other], [exact]], search: null })), false);
+    assert.equal(await check(neon({ pages: [[{ ...exact, current_state: "deleting" }]], search: null })), false);
+  });
+
+  test("a failed, inconsistent or ambiguous list never establishes absence", async () => {
+    for (const body of [
+      {}, { branches: [], error: "busy" }, { branches: [], pagination: { next: "cursor" } },
+      { branches: [{ ...other, project_id: "another" }] }, { branches: [other, other] },
+    ]) {
+      assert.equal(await check(neon({ respond: () => json(body) })), false);
+    }
+    const empty = neon({ pages: [[]], search: null });
+    assert.equal(await check(empty, { projectId: "another/project" }), false);
+    assert.equal(await check(empty, { desired: { ...desired, branch: { head_ref: "main" } } }), false);
+    assert.equal(await check(empty, { request: undefined }), false);
+    assert.equal(empty.calls.length, 0);
   });
 });

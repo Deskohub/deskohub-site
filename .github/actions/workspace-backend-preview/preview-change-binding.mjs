@@ -53,6 +53,14 @@ const isHeadChange = (previous, next) =>
   previous.version.head_sha !== next.version.head_sha &&
   previous.version.revision_tag !== next.version.revision_tag;
 
+// A push can request its first incoming deployment before the integration
+// can discover that deployment. Both operations require the same old row.
+export function previousPreview(approval, next, neonProjectId) {
+  const previous = approvedDesired(approval);
+  if (previous && isHeadChange(previous, next) && approval.neon_project_id === neonProjectId &&
+      isDeepStrictEqual(currentBuildApproval([approval], previous), approval)) return previous;
+}
+
 /** A binding with exactly the reader's string fields, or `undefined`. */
 const exactBinding = (binding) => {
   const copy = copyDataFields(binding, bindingKeys);
@@ -102,15 +110,8 @@ export async function readPreviewChangeBinding(input) {
     const next = canonicalDesired(copy.desired);
     const approval = exactApprovalRow(copy.approval);
     if (!next || !approval) return undefined;
-    const previous = approvedDesired(approval);
-    if (
-      !previous ||
-      !isHeadChange(previous, next) ||
-      approval.neon_project_id !== copy.neonProjectId ||
-      !isDeepStrictEqual(currentBuildApproval([approval], previous), approval)
-    ) {
-      return undefined;
-    }
+    const previous = previousPreview(approval, next, copy.neonProjectId);
+    if (!previous) return;
     // The reader snapshots the credentials before returning; nothing is sent yet.
     const read = previewDeploymentBindingReader({
       credentials: copy.credentials,

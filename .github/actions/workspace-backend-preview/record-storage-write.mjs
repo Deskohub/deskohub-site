@@ -8,8 +8,9 @@ import {
 import { approvalRecordBytes, approvalRecordKey, maxApprovalRecordBytes } from "./approval-record.mjs";
 import { approvalReleaseKey, decodeApprovalRelease, maxApprovalReleaseBytes } from "./approval-release-record.mjs";
 import { buildRecordFor, buildRecordKey, checkRecordBucket, decimalPattern, maxBuildRecordBytes, maxMetadataBytes, readClaim, storageRequest } from "./build-record.mjs";
-import { fail, hasExactKeys, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
+import { fail, isObject, parseJson, readBounded, refuse } from "./inventory-evidence.mjs";
 import { decodeDrainConfirmation, decodeDrainReceipt, drainConfirmationKey, drainReceiptKey, maxDrainConfirmationBytes, maxDrainReceiptBytes } from "./drain-record.mjs";
+import { decodeDeploymentRequest, maxDeploymentRequestBytes, parseDeploymentRequestKey } from "./deployment-request-record.mjs";
 import {
   decodeDeploymentPlan,
   decodeDeploymentRemoval,
@@ -23,6 +24,7 @@ import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } fro
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
+import { readHistories } from "./record-storage-history.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -77,11 +79,7 @@ export const replaceStoredRecord = async (request, accessToken, scope, generatio
   return uploadRecord(request, accessToken, { bucket, key }, generation, bytes);
 };
 
-const storageApi = "https://storage.googleapis.com/storage/v1";
 const bucket = previewEnvironmentState.bucket;
-// A complete history page is tiny; anything near this bound is not empty.
-const maxListResults = 10;
-const itemKeys = ["bucket", "name", "generation"];
 
 /** The PR scope `key` names under `keyFor`, only for this repository. */
 const environmentScope = (key, keyFor) => {
@@ -99,43 +97,6 @@ const recordTarget = (key) => {
 };
 
 export { validRecordSource };
-
-/**
- * Every generation one exact-key listing reports, as decimal strings.
- * Fails unless the answer is one complete page of well-formed items.
- */
-const listHistory = async (request, accessToken, key, flag) => {
-  const url = `${storageApi}/b/${encodeURIComponent(bucket)}/o?${new URLSearchParams({
-    prefix: key,
-    [flag]: "true",
-    maxResults: String(maxListResults),
-    projection: "noAcl",
-    fields: "items(bucket,name,generation),nextPageToken",
-  })}`;
-  const response = await storageRequest(request, accessToken, url, { reason: "unverified" });
-  if (response.status !== 200) {
-    await response.body?.cancel().catch(() => {});
-    fail("unverified");
-  }
-  const body = parseJson(await readBounded(response, maxMetadataBytes, "unverified"), "unverified");
-  if (!isObject(body) || Object.keys(body).some((field) => field !== "items")) fail("unverified");
-  const items = body.items ?? [];
-  if (!Array.isArray(items) || items.length >= maxListResults) fail("unverified");
-  return items.map((item) => {
-    if (!isObject(item) || !hasExactKeys(item, itemKeys)) fail("unverified");
-    // A longer name under the same prefix is not this key, but it is not an
-    // empty history either.
-    if (item.bucket !== bucket || item.name !== key) fail("history-present");
-    if (typeof item.generation !== "string" || !decimalPattern.test(item.generation)) fail("unverified");
-    return item.generation;
-  });
-};
-
-/** Both histories of `key`: every stored generation, then every soft-deleted one. */
-const readHistories = async (request, accessToken, key) => ({
-  stored: await listHistory(request, accessToken, key, "versions"),
-  softDeleted: await listHistory(request, accessToken, key, "softDeleted"),
-});
 
 const isUnused = ({ stored, softDeleted }) => stored.length === 0 && softDeleted.length === 0;
 
@@ -289,6 +250,13 @@ const rolloutProgressTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseRolloutProgressKey(key)),
   limit: maxRolloutProgressBytes,
   decode: decodeRolloutProgress,
+});
+// A deployment request binds its requested head through the key itself, so
+// even a direct call stores only a request for the head its key names.
+const deploymentRequestTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parseDeploymentRequestKey(key)),
+  limit: maxDeploymentRequestBytes,
+  decode: decodeDeploymentRequest,
 });
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
@@ -448,3 +416,19 @@ export const createRolloutProgressRecord = (input) =>
  */
 export const readRolloutProgressHistory = (input) =>
   readImmutableHistory(rolloutProgressTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical deployment request as the first and only generation of
+ * its unused key, with the same guards and reasons as `createDrainRecord`. The
+ * request must name the head its key names. Never retries and never throws;
+ * never reaches the approval ledger or any other record.
+ */
+export const createDeploymentRequestRecord = (input) =>
+  createImmutable(deploymentRequestTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of a deployment request key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readDeploymentRequestHistory = (input) =>
+  readImmutableHistory(deploymentRequestTarget, isObject(input) ? input : {});

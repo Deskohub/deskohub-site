@@ -1,0 +1,66 @@
+// Strict projections for immutable record history. A partial page or an
+// unexpected field can never establish that an operation is safe to start.
+import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { decimalPattern, maxMetadataBytes, storageRequest } from "./build-record.mjs";
+import { deploymentRequestPrefix, parseDeploymentRequestKey } from "./deployment-request-record.mjs";
+import { fail, hasExactKeys, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+
+const storageApi = "https://storage.googleapis.com/storage/v1";
+const bucket = previewEnvironmentState.bucket;
+const itemKeys = ["bucket", "name", "generation"];
+
+const listVersions = async (request, accessToken, prefix, flag, limit, maxBytes) => {
+  const url = `${storageApi}/b/${encodeURIComponent(bucket)}/o?${new URLSearchParams({
+    prefix,
+    [flag]: "true",
+    maxResults: String(limit),
+    projection: "noAcl",
+    fields: "items(bucket,name,generation),nextPageToken",
+  })}`;
+  const response = await storageRequest(request, accessToken, url, { reason: "unverified" });
+  if (response.status !== 200) {
+    await response.body?.cancel().catch(() => {});
+    fail("unverified");
+  }
+  const body = parseJson(await readBounded(response, maxBytes, "unverified"), "unverified");
+  if (!isObject(body) || Object.keys(body).some((field) => field !== "items")) fail("unverified");
+  const items = body.items === undefined ? [] : body.items;
+  if (!Array.isArray(items) || items.length >= limit) fail("unverified");
+  return items.map((item) => {
+    if (!isObject(item) || !hasExactKeys(item, itemKeys)) fail("unverified");
+    if (item.bucket !== bucket || typeof item.name !== "string" || !item.name.startsWith(prefix)) fail("history-present");
+    if (typeof item.generation !== "string" || !decimalPattern.test(item.generation)) fail("unverified");
+    return item;
+  });
+};
+
+async function listHistory(request, accessToken, key, flag) {
+  const versions = await listVersions(request, accessToken, key, flag, 10, maxMetadataBytes);
+  return versions.map(item => {
+    // A longer name under the same prefix is not an empty history.
+    if (item.name !== key) fail("history-present");
+    return item.generation;
+  });
+}
+
+/** Both histories of `key`: every stored generation, then every soft-deleted one. */
+export const readHistories = async (request, accessToken, key) => ({
+  stored: await listHistory(request, accessToken, key, "versions"),
+  softDeleted: await listHistory(request, accessToken, key, "softDeleted"),
+});
+
+// One outstanding request on a different commit could still create a
+// deployment and a database for this branch. Account for the whole PR.
+export async function deploymentRequestVersions(request, accessToken, environmentId) {
+  const prefix = deploymentRequestPrefix(environmentId);
+  const versions = flag => listVersions(request, accessToken, prefix, flag, 1000, 256 * 1024);
+  const stored = await versions("versions");
+  if ((await versions("softDeleted")).length) return;
+  const heads = new Map();
+  for (const { name, generation } of stored) {
+    const key = parseDeploymentRequestKey(name);
+    if (!key || key.environmentId !== environmentId || heads.has(key.headSha)) return;
+    heads.set(key.headSha, generation);
+  }
+  return heads;
+}

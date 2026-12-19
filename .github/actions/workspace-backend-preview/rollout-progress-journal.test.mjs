@@ -4,6 +4,7 @@ import { approvalRecordKey } from "./approval-record.mjs";
 import { approvalReleaseKey } from "./approval-release-record.mjs";
 import { releaseFor } from "./approval-release.test-utils.mjs";
 import { buildRecordKey } from "./build-record.mjs";
+import { deploymentRequestKey } from "./deployment-request-record.mjs";
 import { deploymentPlanKey, deploymentRemovalKey } from "./deployment-retirement-record.mjs";
 import {
   accessToken,
@@ -990,6 +991,7 @@ describe("storage keeps rollout progress apart from every other record", () => {
     readDeploymentRemovalHistory: deploymentRemovalKey(environmentId, "dpl_outgoing42"),
     readApprovalReleaseHistory: approvalReleaseKey(environmentId),
     readPreviewChangeHistory: previewChangeKey(environmentId, incomingHead),
+    readDeploymentRequestHistory: deploymentRequestKey(environmentId, incomingHead),
     readRolloutProgressHistory: key,
   };
   const writers = Object.keys(storage).filter((name) => name.startsWith("create"));
