@@ -132,7 +132,7 @@ export const syntheticSandbox = (prNumbers: ReadonlyArray<number>) => {
       return storage.request(input, init);
     const call = { method: init.method ?? "GET", url, init };
     google.push(call);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const intercepted = await intercept?.(call);
     if (intercepted) return intercepted;
     for (const prNumber of prNumbers) {

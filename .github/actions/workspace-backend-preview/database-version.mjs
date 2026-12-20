@@ -35,12 +35,15 @@ import { isDeepStrictEqual } from "node:util";
 import { accessTokenPattern, hasExactKeys, isEmptyRecord, isObject, isString, isUtcTimestamp, parseJson, readBounded, sameDistinctValues, secretVersionPattern } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import {
+  previewDeploymentSecret,
   previewEnvironmentSecretId,
   previewSandboxProject as project,
   previewSandboxProjectNumber as projectNumber,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 
 const responseLimit = 64 * 1024;
+// Secret Manager's secret ID alphabet and length.
+const secretIdPattern = /^[A-Za-z0-9_-]{1,255}$/;
 export const isSecretCreateTime = (value) =>
   isUtcTimestamp(value, { fractionalSeconds: true }) && value >= "1970";
 export const etagPattern = /^[!-~]{1,256}$/;
@@ -76,15 +79,18 @@ const verified = (body, { secretId, version, region }) => {
 };
 
 /**
- * The PR's own database secret in the fixed sandbox project, rebuilt from the
- * canonical desired environment, or `undefined`. Synchronous, so a caller can
- * take it before its first await.
+ * One secret the PR's environment owns in the fixed sandbox project, named by
+ * the project ID, rebuilt from the canonical desired environment, or
+ * `undefined`. `secretIdOf` derives the ID from the canonical environment.
+ * Synchronous, so a caller can take it before its first await.
  * @param {unknown} desired
+ * @param {(canonical: NonNullable<ReturnType<typeof canonicalDesired>>) => string | undefined} secretIdOf
  */
-export const databaseSecretScope = (desired) => {
+const previewSecretScope = (desired, secretIdOf) => {
   const canonical = canonicalDesired(desired);
   if (!canonical || canonical.resources.project !== project) return undefined;
-  const secretId = previewEnvironmentSecretId(canonical.environment_id, "database");
+  const secretId = secretIdOf(canonical);
+  if (!isString(secretId) || !secretIdPattern.test(secretId)) return undefined;
   return {
     canonical,
     secretId,
@@ -92,14 +98,32 @@ export const databaseSecretScope = (desired) => {
   };
 };
 
-// One bounded, read-only GET of a resource under the PR's own database secret.
-// `path` is appended to the secret name. Returns the canonical desired
-// environment, the secret ID and the parsed body, or `undefined`.
-const readDatabaseSecret = async ({ desired, accessToken, request }, path) => {
-  const scope = databaseSecretScope(desired);
+/**
+ * The PR's own database secret in the fixed sandbox project, rebuilt from the
+ * canonical desired environment, or `undefined`. Synchronous, so a caller can
+ * take it before its first await.
+ * @param {unknown} desired
+ */
+export const databaseSecretScope = (desired) =>
+  previewSecretScope(desired, (canonical) => previewEnvironmentSecretId(canonical.environment_id, "database"));
+
+// A deployment is a selector for its own PR-scoped record. An invalid
+// selector must never resolve to the database secret.
+export const deploymentSecretScope = (desired, deploymentId) => {
+  try {
+    return previewSecretScope(desired, (canonical) =>
+      previewDeploymentSecret(canonical.environment_id, deploymentId).secretId);
+  } catch {
+    return undefined;
+  }
+};
+
+// One bounded, read-only GET of a resource under the scope's secret. `path`
+// is appended to the secret name. Returns the scope with the parsed body, or
+// `undefined`.
+const readSecretResource = async (scope, { accessToken, request }, path) => {
   if (!scope || typeof request !== "function" ||
       !isString(accessToken) || !accessTokenPattern.test(accessToken)) return undefined;
-  const { canonical, secretId } = scope;
   const signal = AbortSignal.timeout(15_000);
   const response = await request(`${scope.url}${path}`, {
     method: "GET",
@@ -112,8 +136,11 @@ const readDatabaseSecret = async ({ desired, accessToken, request }, path) => {
     return undefined;
   }
   const body = parseJson(await readBounded(response, responseLimit, "secret-unavailable", signal), "secret-invalid");
-  return { canonical, secretId, body };
+  return { ...scope, body };
 };
+
+// The same read under the PR's own database secret.
+const readDatabaseSecret = (options, path) => readSecretResource(databaseSecretScope(options.desired), options, path);
 
 /**
  * Creation time and etag of the PR's database secret version, or `undefined`.
@@ -227,6 +254,8 @@ const soleListedVersion = (body) => {
   return Array.isArray(versions) && versions.length === 1 ? versions[0] : undefined;
 };
 
+const readInitialVersion = async (read) => read && verifiedInitialVersion(soleListedVersion(read.body), read);
+
 /**
  * Version 1 when it is the only version in a complete listing, or `undefined`.
  * Listing is eventually consistent. An exclusive writer is still required.
@@ -239,11 +268,29 @@ const soleListedVersion = (body) => {
  */
 export const readInitialDatabaseVersion = async (options) => {
   try {
-    const read = await readDatabaseSecret(options, `/versions?${initialListingQuery}`);
-    if (!read) return undefined;
-    return verifiedInitialVersion(soleListedVersion(read.body), read);
+    return await readInitialVersion(await readDatabaseSecret(options, `/versions?${initialListingQuery}`));
   } catch {
     return undefined;
+  }
+};
+
+/**
+ * Whether the scope's secret holds exactly `expected` as its sole version 1,
+ * both in a complete listing and in the numbered resource itself, including
+ * the checksum acknowledgement. Never fetches the payload. Never throws.
+ * @param {ReturnType<typeof previewSecretScope>} scope
+ * @param {{ accessToken: string, request: typeof fetch }} transport
+ * @param {{ version: "1", createTime: string, etag: string }} expected
+ * @returns {Promise<boolean>}
+ */
+const confirmInitialSecretVersion = async (scope, transport, expected) => {
+  try {
+    const listed = await readInitialVersion(await readSecretResource(scope, transport, `/versions?${initialListingQuery}`));
+    if (!listed || !isDeepStrictEqual(listed, expected)) return false;
+    const read = await readSecretResource(scope, transport, `/versions/${initialVersion}`);
+    return !!read && isDeepStrictEqual(verifiedInitialVersion(read.body, read), listed);
+  } catch {
+    return false;
   }
 };
 
@@ -252,13 +299,16 @@ export const readInitialDatabaseVersion = async (options) => {
 export const confirmInitialDatabaseVersion = async (options, expected) => {
   try {
     const { desired, request, accessToken } = options;
-    const canonical = canonicalDesired(desired);
-    if (!canonical) return false;
-    const source = { desired: canonical, request, accessToken };
-    const listed = await readInitialDatabaseVersion(source);
-    if (!listed || !isDeepStrictEqual(listed, expected)) return false;
-    const read = await readDatabaseSecret(source, `/versions/${initialVersion}`);
-    return !!read && isDeepStrictEqual(verifiedInitialVersion(read.body, read), listed);
+    return await confirmInitialSecretVersion(databaseSecretScope(desired), { request, accessToken }, expected);
+  } catch {
+    return false;
+  }
+};
+
+export const confirmInitialDeploymentVersion = async (options, expected) => {
+  try {
+    const { desired, deploymentId, request, accessToken } = options;
+    return await confirmInitialSecretVersion(deploymentSecretScope(desired, deploymentId), { request, accessToken }, expected);
   } catch {
     return false;
   }

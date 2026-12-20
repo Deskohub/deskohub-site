@@ -764,7 +764,6 @@ const objectBackend = (
   /** Every row where the removal leaves it, with no change in flight. */
   const removalStands = () =>
     !closed &&
-    stage.hasLease() &&
     [...rows.values()].every(
       (row) =>
         !row.busy &&
@@ -780,7 +779,7 @@ const objectBackend = (
     Effect.suspend(() => {
       if (!removalStands()) return Effect.succeed(false);
       return Effect.gen(function* () {
-        if (!removalStands()) return false;
+        if (!removalStands() || !stage.hasLease()) return false;
         const current = yield* listStage;
         const now = yield* Clock.currentTimeMillis;
         const owned =

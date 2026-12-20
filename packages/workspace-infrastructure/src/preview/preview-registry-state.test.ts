@@ -432,6 +432,29 @@ describe("row writes", () => {
     expect(failureOf(exit.value.after).message).toBe(failures.closed);
     expect(storage.calls.filter(isRowUpload(prNumber))).toHaveLength(1);
   });
+
+  test("keeps an unintercepted synthetic storage write in flight across microtasks", async () => {
+    const storage = syntheticStorage(bucket);
+    const uploadUrl = `https://storage.googleapis.com/upload/storage/v1/b/${bucket}/o?uploadType=media&name=${encodeURIComponent(rowKeyOf(prNumber))}&ifGenerationMatch=0`;
+    let settled = false;
+    const pending = storage
+      .request(uploadUrl, { method: "POST", body: rowText() })
+      .then((response) => {
+        settled = true;
+        return response;
+      });
+    expect(storage.calls).toHaveLength(1);
+    expect(settled).toBe(false);
+    expect(storage.objects.has(rowKeyOf(prNumber))).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(storage.objects.has(rowKeyOf(prNumber))).toBe(false);
+    const response = await pending;
+    expect(settled).toBe(true);
+    expect(response.status).toBe(200);
+    expect(storage.objects.has(rowKeyOf(prNumber))).toBe(true);
+  });
 });
 
 describe("the stage", () => {

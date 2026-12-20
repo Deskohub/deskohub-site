@@ -525,8 +525,7 @@ const objectBackend = (
    * row where this store accounts for it, under its own unexpired lease.
    */
   const ownsStage = Effect.suspend(() => {
-    if (closed || anyWriting() || !stage.hasLease())
-      return Effect.succeed(false);
+    if (closed || anyWriting()) return Effect.succeed(false);
     return Effect.gen(function* () {
       if (closed || anyWriting() || !stage.hasLease()) return false;
       const current = yield* listStage;

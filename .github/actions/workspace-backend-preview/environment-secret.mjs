@@ -192,6 +192,29 @@ export const markedDatabaseSecret = async (reader) => {
   };
 };
 
+// A retired deployment's secret has no reader grant left: its row lists no
+// dependent and none of its reader keys exists. Read the marked leaf with
+// every reader key pinned absent on both sides, under one record stack lease
+// whose holder must stay the same across every call of the returned check.
+export const markedDeploymentSecret = async (reader, deploymentId) => {
+  const record = deploymentReaderRows(reader.desired, deploymentId, "empty");
+  if (!record || record.children.length !== 0 || record.rows.some(({ required }) => required)) {
+    return fail("contract-invalid");
+  }
+  const container = { stack: previewRecordStack, secretId: record.secretId, logicalId: record.logicalId };
+  const held = await requireSameLease({ ...reader, state: reader.desired.resources.state, stack: previewRecordStack });
+  return async () => {
+    let secret;
+    const readers = await readStableReaders(reader, record.rows, true, async () => {
+      secret = await readSecret(reader, container, true);
+      return true;
+    });
+    if (!readers || !secret || Object.keys(readers).length !== 0) return fail("state-changing");
+    await held();
+    return secret;
+  };
+};
+
 const deploymentFields = ["desired", "phase", "deploymentId", "accessToken", "request"];
 
 // Only a deployment principal has a direct read grant. The API invoker

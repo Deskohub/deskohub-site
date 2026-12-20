@@ -17,6 +17,7 @@ import type { StateService, StateStoreError } from "alchemy/State/State";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 import { evaluate } from "../stack-evaluation.test-utils";
@@ -31,6 +32,12 @@ import {
   type PreviewGrantRetirementChecks,
   type PreviewGrantRetirementStateOptions,
 } from "./preview-grant-retirement-state";
+import {
+  checkDuringRenewal,
+  storageGate as gate,
+  isStageListing as isListing,
+  renewalOutcomes,
+} from "./preview-lease-renewal.test-utils";
 import {
   type SyntheticStorage,
   syntheticStorage,
@@ -1153,6 +1160,101 @@ describe("the removal checks", () => {
     );
     expect(value).toEqual({ owned: false, released: false });
     expect(rowDeletes(storage.calls)).toEqual([]);
+  });
+
+  for (const method of ["ownsRemoval", "confirmRemoval"] as const) {
+    for (const outcome of renewalOutcomes) {
+      test(`${method} during lease renewal waits for the result (${outcome})`, async () => {
+        const storage = syntheticStorage(bucket);
+        const receipt = seed(storage);
+        const exit = await run(
+          storage,
+          (state) =>
+            Effect.gen(function* () {
+              yield* prepare(state, receiptIds(all), cacheGrants);
+              const check =
+                method === "ownsRemoval"
+                  ? state.ownsRemoval()
+                  : state.confirmRemoval();
+              const confirmed = yield* checkDuringRenewal(
+                storage,
+                leaseKey,
+                outcome,
+                check
+              );
+              const deleted =
+                method === "confirmRemoval" &&
+                Exit.isSuccess(
+                  yield* Effect.exit(deleteRows(state, cacheGrants))
+                );
+              return {
+                confirmed,
+                deleted,
+                settled: state.confirmed() !== undefined,
+              };
+            }).pipe(Effect.provide(TestClock.layer())),
+          { generations: receipt }
+        );
+        const confirmed = outcome === "renewed";
+        const deleted = method === "confirmRemoval" && confirmed;
+        expect(finished(exit)).toEqual({
+          confirmed,
+          deleted,
+          settled: deleted,
+        });
+        if (!deleted) expect(rowDeletes(storage.calls)).toBeEmpty();
+      });
+    }
+  }
+
+  test("refuse early without waiting while a retired row mark is in flight", async () => {
+    const storage = syntheticStorage(bucket);
+    const receipt = seed(storage);
+    const [first = "", second = ""] = cacheGrants;
+    const arrived = gate();
+    const released = gate();
+    storage.intercept(async (call) => {
+      if (
+        call.method === "POST" &&
+        call.url.searchParams.get("name") === rowKeyOf(second)
+      ) {
+        arrived.open();
+        await released.opened;
+      }
+      return undefined;
+    });
+    const exit = await run(
+      storage,
+      (state) =>
+        Effect.gen(function* () {
+          const rows = yield* planRows(state, receiptIds(all));
+          yield* commitRetained(state, rows, cacheGrants);
+          yield* markDeleting(state, rows, [first]);
+          const marking = yield* Effect.forkChild(
+            markDeleting(state, rows, [second])
+          );
+          yield* Effect.promise(() => arrived.opened);
+          const listed = storage.calls.filter(isListing).length;
+          const ownsDuring = yield* state.ownsRemoval();
+          const confirmDuring = yield* state.confirmRemoval();
+          const listedDuring = storage.calls.filter(isListing).length > listed;
+          released.open();
+          yield* Fiber.join(marking);
+          return {
+            ownsDuring,
+            confirmDuring,
+            listedDuring,
+            ownsAfter: yield* state.ownsRemoval(),
+          };
+        }),
+      { generations: receipt }
+    );
+    expect(finished(exit)).toEqual({
+      ownsDuring: false,
+      confirmDuring: false,
+      listedDuring: false,
+      ownsAfter: true,
+    });
   });
 });
 

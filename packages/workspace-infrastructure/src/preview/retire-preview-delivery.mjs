@@ -1,7 +1,7 @@
 // Synthetic-only integration boundary. No workflow loads these operations.
 import { Redacted } from "effect";
 import { deleteRetiredPreviewAccount } from "../../../../.github/actions/workspace-backend-preview/account-deletion.mjs";
-import { deleteDrainedDatabaseSecret } from "../../../../.github/actions/workspace-backend-preview/database-secret-deletion.mjs";
+import { deleteDrainedDatabaseSecret } from "../../../../.github/actions/workspace-backend-preview/secret-deletion.mjs";
 import { retireDelivery } from "../../../../.github/actions/workspace-backend-preview/delivery-controller.mjs";
 import { deletingRow } from "../../../../.github/actions/workspace-backend-preview/queue-removal-history.mjs";
 import { deleteChangedPreviewService, deleteDrainedPreviewService } from "../../../../.github/actions/workspace-backend-preview/service-deletion.mjs";
