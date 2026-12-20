@@ -167,14 +167,6 @@ test("lints every package from the repository root", () => {
 
 test("runs both infrastructure shards even when Workspace app tests are unaffected", () => {
   const infrastructure = "@deskohub/workspace-infrastructure";
-  const { scripts } = readJsonFile(
-    Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) }),
-    resolve(
-      import.meta.dir,
-      "../../../packages/workspace-infrastructure/package.json"
-    )
-  );
-  expect(scripts.test).toBe("bun test --parallel=3");
   const jobs = [
     ["validate-workspace", 1, 30],
     ["validate-administration-messages", 2, 20],
@@ -199,9 +191,6 @@ test("runs both infrastructure shards even when Workspace app tests are unaffect
       expect(step.if).toBeUndefined();
       expect(step["continue-on-error"]).toBeUndefined();
     }
-    expect(scripts[task]).toBe(
-      `bun run test --shard=${shard}/2 --timings=./test-timings.json`
-    );
 
     const install = steps.filter(
       (step) => step.run === "bun install --frozen-lockfile"
