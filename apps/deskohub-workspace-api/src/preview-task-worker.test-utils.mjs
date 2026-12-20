@@ -4,7 +4,10 @@ import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proo
 import { Effect, Redacted } from "effect";
 import { host } from "../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
 import { HttpRouter, HttpServerResponse } from "effect/http";
-import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
+import {
+  pilotCallbackOriginVariable, previewCallbackOriginFingerprint, previewCallbackOriginFingerprintVariable,
+  previewQueueTopics,
+} from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewServiceStartup } from "./preview-service-startup.ts";
 import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewCacheReceiver } from "../../deskohub-workspace/shared/rpc/preview-cache-receiver.ts";
@@ -96,6 +99,12 @@ export async function taskWorker(mock, options, signer, startFrontend) {
     assert.equal(records.length, 1);
     return revisionEnvironment(records[0].revision);
   };
+  const fingerprint = runtime("tasks-worker")[previewCallbackOriginFingerprintVariable];
+  assert.equal(fingerprint, previewCallbackOriginFingerprint(origin));
+  for (const role of ["api", "scheduler-worker", "tasks-worker"]) {
+    assert.equal(Object.hasOwn(runtime(role), pilotCallbackOriginVariable), false);
+    assert.equal(Object.hasOwn(runtime(role), previewCallbackOriginFingerprintVariable), role === "tasks-worker");
+  }
   const events = recordingExpiry();
   const { submit, submitted, take } = simulatedTasks(resources);
   const tokens = [];
@@ -139,7 +148,7 @@ export async function taskWorker(mock, options, signer, startFrontend) {
     })]));
   const routes = previewServiceStartup({
     role: "tasks-worker", binding: record, databaseUrl,
-    env: { ...runtime("tasks-worker"), WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: origin },
+    env: runtime("tasks-worker"),
     consumers,
     transport: {
     keys: signer.keys,
@@ -165,7 +174,7 @@ export async function taskWorker(mock, options, signer, startFrontend) {
   const status = async response => (await Effect.runPromise(response)).status;
   return {
     api, frontend, take, tokens, pending:submitted,
-    expired:events.calls, sent, minted, origin, generation,
+    expired:events.calls, sent, minted, origin, generation, fingerprint,
     deliveries, dispose, publish, refused:(role, topic, message) => publish(role, topic, message, true),
     health: async () => (await handler(new Request("https://worker.invalid/healthz"))).status,
     unserved: () => Promise.all(["/rpc","/api/queues/workspace/fio-account-poll",

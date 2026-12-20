@@ -4,7 +4,7 @@ import { publishedRollout } from "./completed-rollout.mjs";
 import { accessToken, bucket, digest, json, sha, world } from "./drain-receipt.test-utils.mjs";
 import { evidenceDigest } from "./inventory-evidence.mjs";
 import { readPreviewChange, writePreviewChange } from "./preview-change-journal.mjs";
-import { changeFor, incomingFor, successiveChangeFor } from "./preview-change-journal.test-utils.mjs";
+import { callbackOriginDigest, changeFor, incomingFor, successiveChangeFor } from "./preview-change-journal.test-utils.mjs";
 import { approvalsOf } from "./preview-change-record.mjs";
 import { finishProgress, readProgress } from "./rollout-progress.mjs";
 import { rolloutProgressKey } from "./rollout-progress-journal.mjs";
@@ -76,6 +76,10 @@ test("prove each served commit back to the first approved rollout", async () => 
     assert.equal(result.identity, version.published.entry.identity_digest);
     assert.equal(result.image, version.image);
     assert.deepEqual(result.history.map(head => head.head_sha), ["a", "b", "c"].slice(0, index + 1).map(sha));
+    // Each outgoing head keeps its own origin digest; the served one is the last change's incoming digest.
+    assert.deepEqual(result.history.map(head => head.callback_origin_digest),
+      ["a", "b", "c"].slice(0, index + 1).map(letter => callbackOriginDigest("42", sha(letter))));
+    assert.equal(result.change.entry.callback_origin_digest, callbackOriginDigest("42", version.desired.version.head_sha));
   }
   const last = versions.at(-1);
   const proof = await last.read();
@@ -95,11 +99,11 @@ test("prove each served commit back to the first approved rollout", async () => 
 
 for (const [reason, change] of Object.entries({
   "a first update claiming a predecessor": (entry, index) => {
-    if (index === 0) Object.assign(entry, { schema: "workspace-preview-change/v2", previous_publication_digest: digest("e") });
+    if (index === 0) Object.assign(entry, { schema: "workspace-preview-change/v4", previous_publication_digest: digest("e") });
   },
   "a later update omitting its predecessor": (entry, index) => {
     if (index === 1) {
-      entry.schema = "workspace-preview-change/v1";
+      entry.schema = "workspace-preview-change/v3";
       delete entry.previous_publication_digest;
     }
   },
@@ -111,6 +115,19 @@ for (const [reason, change] of Object.entries({
   },
   "a different previous build": (entry, index) => {
     if (index === 1) entry.build_generation = "931";
+  },
+  "a broken callback origin continuity": (entry, index) => {
+    if (index === 1) entry.previous_callback_origin_digest = callbackOriginDigest("42", sha("e"));
+  },
+  "a substituted incoming callback origin": (entry, index) => {
+    if (index === 1) entry.callback_origin_digest = callbackOriginDigest("42", sha("e"));
+  },
+  "an outgoing callback origin aliasing an older head": (entry, index) => {
+    if (index === 1) entry.callback_origin_digest = callbackOriginDigest("42", sha("a"));
+    if (index === 2) entry.previous_callback_origin_digest = callbackOriginDigest("42", sha("a"));
+  },
+  "a served callback origin aliasing an older head": (entry, index) => {
+    if (index === 2) entry.callback_origin_digest = callbackOriginDigest("42", sha("b"));
   },
   "a different previous image": (entry, index) => {
     if (index === 1) entry.previous_image_digest = "sha256:" + digest("9");

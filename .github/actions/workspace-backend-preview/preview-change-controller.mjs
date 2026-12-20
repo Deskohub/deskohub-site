@@ -1,3 +1,4 @@
+import { previewCallbackOriginFingerprint } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 // A push changes which PR head can authorize a dispatch. It does not
 // change the identity of the services, tasks or approval still in use.
 // Keep both sides pinned until the old worker has finished its work.
@@ -150,9 +151,11 @@ function distinctHead({ change, approval }, publication) {
   const current = {
     head_sha: approval.head_sha, deployment_id: approval.vercel_deployment_id,
     image_digest: publication.image, database_branch_id: approval.neon_branch_id,
-    writer_endpoint: publication.writer,
+    writer_endpoint: publication.writer, callback_origin_digest: publication.callbackOriginDigest,
   };
-  return !!extendRolloutHistory(publication.history, current, change.nextApproval);
+  const next = previewCallbackOriginFingerprint(change.nextBinding.deployment_origin);
+  const prior = extendRolloutHistory(publication.history, current, change.nextApproval);
+  return !!prior && !prior.some(head => head.callback_origin_digest === next);
 }
 
 async function previousScope(options, review, before, { action, inspecting, entry, build }) {
@@ -173,6 +176,7 @@ async function previousScope(options, review, before, { action, inspecting, entr
   if (!publication || !distinctHead(review, publication)) return;
   if (entry && (entry.previous_publication_digest !== publication.link ||
       entry.previous_image_digest !== publication.image || entry.writer_endpoint !== publication.writer ||
+      entry.previous_callback_origin_digest !== publication.callbackOriginDigest ||
       Date.parse(entry.observed_at) < Date.parse(publication.createdAt))) return;
   return verified;
 }

@@ -19,7 +19,7 @@ export function publishedIdentity(target, stage, pins) {
   const accounts = Object.fromEntries(Object.entries(foundation.accounts).map(([role, row]) => [role, row.uniqueId]));
   const invokers = ["tasks-worker", "scheduler-worker"].map(role => services.grants[previewServiceInvokerLogicalIds[role]]);
   return evidenceDigest({
-    approval: expected.approval, rollout: expected.rollout, repository: expected.repository, writer: expected.writerEndpoint,
+    approval: expected.approval, rollout: expected.rollout, repository: expected.repository, writer: expected.writerEndpoint, callback: expected.callbackOriginDigest,
     created, database: foundation.database, access: foundation.access, accounts, invokers, pins,
   });
 }
@@ -74,13 +74,15 @@ export async function publishedRollout(input, desired, approval, build) {
   const change = chain.records.at(-1);
   return {
     history: chain.history, change, image: last.entry.image_digest, writer: change.entry.writer_endpoint,
+    callbackOriginDigest: change.entry.callback_origin_digest,
     identity: last.entry.identity_digest, original: last.entry.stage_digest, createdAt: last.createdAt,
     digest: evidenceDigest({ chain, settled }), link,
   };
 }
 
 const matchesPublishedHead = ({ publication }, { expected }) =>
-  expected.rollout.image_digest === publication.image && expected.writerEndpoint === publication.writer;
+  expected.rollout.image_digest === publication.image && expected.writerEndpoint === publication.writer &&
+  expected.callbackOriginDigest === publication.callbackOriginDigest;
 
 export async function publishedAssets(scope, target) {
   const { publication, reader } = scope;

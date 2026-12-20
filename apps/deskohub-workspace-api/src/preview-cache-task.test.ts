@@ -11,6 +11,7 @@ import {
   type PreviewProofTarget,
   previewProofIdentity,
 } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import { Data, Effect, Redacted } from "effect";
 import {
   type PreviewCacheTaskTransport,
@@ -56,7 +57,7 @@ const identityOf = (expected: PreviewProofTarget) => {
 const originOf = (expected: PreviewProofTarget) =>
   `https://workspace-${expected.deploymentId.slice(4).toLowerCase()}.vercel.app`;
 
-/** The role’s declared settings and a synthetic callback origin pin. */
+/** The role’s declared settings and a synthetic callback origin fingerprint. */
 const envFor = (
   expected: PreviewProofTarget,
   role: PreviewRole = "tasks-worker"
@@ -75,8 +76,15 @@ const envFor = (
     WORKSPACE_PREVIEW_NEON_BRANCH_ID: expected.neonBranchId,
     WORKSPACE_PREVIEW_DATABASE_ENDPOINT: expected.databaseEndpoint,
     WORKSPACE_PREVIEW_WORKER_ORIGIN: workerOrigin,
-    WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: originOf(expected),
+    WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(originOf(expected)),
   };
+};
+
+/** The tasks worker's settings without its callback origin fingerprint. */
+const unpinnedEnv = (): Record<string, string> => {
+  const env = envFor(own);
+  delete env.WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256;
+  return env;
 };
 
 const inputFor = (
@@ -587,12 +595,89 @@ const unverified: readonly [string, () => PreviewCacheCallbackInput][] = [
       }),
   ],
   [
-    "a worker without a pinned callback destination",
+    "a worker without a callback origin fingerprint",
+    () => inputFor(own, { env: unpinnedEnv() }),
+  ],
+  [
+    "a worker that only inherits its callback origin fingerprint",
+    () =>
+      inputFor(own, {
+        env: Object.setPrototypeOf(unpinnedEnv(), {
+          WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(originOf(own)),
+        }),
+      }),
+  ],
+  [
+    "an uppercase callback origin fingerprint",
     () =>
       inputFor(own, {
         env: {
           ...envFor(own),
-          WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: undefined,
+          WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(
+            originOf(own)
+          ).toUpperCase(),
+        },
+      }),
+  ],
+  [
+    "a malformed callback origin fingerprint",
+    () =>
+      inputFor(own, {
+        env: {
+          ...envFor(own),
+          WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: "not-a-digest",
+        },
+      }),
+  ],
+  [
+    "the sibling PR's callback origin fingerprint",
+    () =>
+      inputFor(own, {
+        env: {
+          ...envFor(own),
+          WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(
+            originOf(sibling)
+          ),
+        },
+      }),
+  ],
+  [
+    "a stale deployment's callback origin fingerprint",
+    () =>
+      inputFor(later, {
+        env: {
+          ...envFor(later),
+          WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(originOf(own)),
+        },
+      }),
+  ],
+  [
+    "a raw frontend origin beside a matching fingerprint",
+    () =>
+      inputFor(own, {
+        env: {
+          ...envFor(own),
+          WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: originOf(own),
+        },
+      }),
+  ],
+  [
+    "a raw frontend origin overriding the approved destination",
+    () =>
+      inputFor(own, {
+        env: {
+          ...envFor(own),
+          WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: originOf(sibling),
+        },
+      }),
+  ],
+  [
+    "a raw frontend origin without a fingerprint",
+    () =>
+      inputFor(own, {
+        env: {
+          ...unpinnedEnv(),
+          WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: originOf(own),
         },
       }),
   ],

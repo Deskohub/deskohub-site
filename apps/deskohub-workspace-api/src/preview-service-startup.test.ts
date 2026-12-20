@@ -11,6 +11,7 @@ import {
   previewRpcPath,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import type { PreviewProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
 import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
@@ -63,7 +64,9 @@ const containerEnv = (
 ): Record<string, string | undefined> => ({
   ...envFor(expected, role),
   ...(role === "tasks-worker"
-    ? { WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: originOf(expected) }
+    ? {
+        WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(originOf(expected)),
+      }
     : {}),
 });
 
@@ -518,20 +521,49 @@ describe("previewServiceStartup fails closed", () => {
     }
   );
 
-  test("tasks worker without the pinned frontend origin", async () => {
+  test("tasks worker without its callback origin fingerprint", async () => {
     const w = world();
     const input = w.tasks();
     Reflect.deleteProperty(
       input.env,
-      "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN"
+      "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256"
     );
     await expectUnavailable(w, start(input));
   });
 
-  test("tasks worker pinned to another frontend", async () => {
+  test.each([
+    ["another PR's frontend", () => sha256Hex(originOf(sibling))],
+    [
+      "a prior deployment of the same PR",
+      () =>
+        sha256Hex(
+          `https://workspace-synthetic-${own.prNumber}-prior.vercel.app`
+        ),
+    ],
+    ["an uppercase digest", () => sha256Hex(origin).toUpperCase()],
+    ["a malformed digest", () => "not-a-digest"],
+    ["the raw origin", () => origin],
+  ])("tasks worker fingerprinting %s", async (_, digest) => {
     const w = world();
     const input = w.tasks();
-    input.env.WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN = originOf(sibling);
+    input.env.WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256 = digest();
+    await expectUnavailable(w, start(input));
+  });
+
+  test.each([
+    ["beside its fingerprint", origin, true],
+    ["redirecting to another frontend", originOf(sibling), true],
+    ["in place of its fingerprint", origin, false],
+  ])("tasks worker with a raw frontend origin %s", async (_, raw, pinned) => {
+    const w = world();
+    const input = w.tasks();
+    if (!pinned) {
+      Reflect.deleteProperty(
+        input.env,
+        "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256"
+      );
+    }
+    input.env.WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN = raw;
     await expectUnavailable(w, start(input));
   });
 
@@ -560,7 +592,10 @@ describe("previewServiceStartup snapshots once", () => {
     const tasks = w.tasks();
     const worker = start(tasks);
     tasks.binding.set(bindingFor(sibling).subarray(0, tasks.binding.length));
-    tasks.env.WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN = originOf(sibling);
+    tasks.env.WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256 = sha256Hex(
+      originOf(sibling)
+    );
+    tasks.env.WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN = origin;
     Reflect.deleteProperty(tasks.consumers, paid);
     Reflect.deleteProperty(tasks.transport, "keys");
     await expectHealthy(worker);

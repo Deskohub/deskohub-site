@@ -227,6 +227,8 @@ describe("readDeliveryServices", () => {
       (expected) => { expected.rollout.environment_id = desiredFor(18).environment_id; },
       (expected) => { expected.writerEndpoint = "c".repeat(64); },
       (expected) => { expected.writerEndpoint = undefined; },
+      (expected) => { expected.callbackOriginDigest = undefined; },
+      (expected) => { expected.callbackOriginDigest = "0".repeat(64); },
       (expected) => { delete expected.rollout; },
     ];
     for (const edit of edits) {
@@ -268,6 +270,10 @@ describe("readDeliveryServices", () => {
     "a revision bound to another deployment": (world, desired) => {
       const env = liveOf(world, desired, "api").revision.containers[0].env;
       env.find((item) => item.name === "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "dpl_other";
+    },
+    "a worker bound to another callback": (world, desired) => {
+      const env = liveOf(world, desired, "tasks-worker").revision.containers[0].env;
+      env.find((item) => item.name === "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256").value = "a".repeat(64);
     },
     "a revision bound to another writer": (world, desired) => {
       const env = liveOf(world, desired, "api").revision.containers[0].env;

@@ -1,3 +1,4 @@
+import { expectedServicesAt } from "./service-rollout-evidence.mjs";
 // Verify a complete updated rollout during admission and withdrawal.
 import { isDeepStrictEqual } from "node:util";
 import { previewFrontendGrantLogicalId, previewQueueTopics, remainingPreviewQueues } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -59,8 +60,7 @@ async function sampleStage(reader, target, snapshot, history, {
 }) {
   const phase = admissions.get(admission);
   if (!foundation || !phase) return;
-  const { rollout, writerEndpoint } = target.expected;
-  const expected = { through: "api", history, rollout, writerEndpoint };
+  const expected = expectedServicesAt(target, history, "api");
   const services = await phase.read(reader, expected, foundation.accounts);
   if (!services) return;
   const { identities, grants, generations } = services;

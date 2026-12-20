@@ -120,6 +120,8 @@ describe("readChangedServices", () => {
         expected: { ...expected, rollout: { ...expected.rollout, image: `${world.desired.resources.image_repository}@sha256:${"7".repeat(64)}` } },
       },
       "another writer": { expected: { ...expected, writerEndpoint: "f".repeat(64) } },
+      "a reused callback": { expected: { ...expected, callbackOriginDigest: expected.history[0].callback_origin_digest } },
+      "no callback": { expected: { ...expected, callbackOriginDigest: undefined } },
       "no accounts": { accounts: undefined },
       "a missing account": { accounts: (({ worker, ...rest }) => rest)(world.accounts()) },
       "an account without a unique ID": { accounts: { ...world.accounts(), api: { generation: "1" } } },
@@ -211,6 +213,10 @@ describe("readChangedServices", () => {
     refuses("an unmoved service serving another image", (world) => {
       const [container] = world.live.api.revisions.at(-1).containers;
       container.image = `${container.image.split("@")[0]}@sha256:${"7".repeat(64)}`;
+    });
+    refuses("a moved worker bound to another callback", (world) => {
+      const [container] = world.live["tasks-worker"].revisions.at(-1).containers;
+      container.env.find(({ name }) => name === "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256").value = "f".repeat(64);
     });
     refuses("a moved service bound to another writer", (world) => {
       const [container] = world.live["tasks-worker"].revisions.at(-1).containers;

@@ -36,8 +36,16 @@ async function trace(source, approval, workflow) {
 export const outgoingHead = (entry) => ({
   head_sha:entry.previous_head_sha, deployment_id:entry.previous_deployment_id,
   image_digest:entry.previous_image_digest, database_branch_id:entry.neon_branch_id,
-  writer_endpoint:entry.writer_endpoint,
+  writer_endpoint:entry.writer_endpoint, callback_origin_digest:entry.previous_callback_origin_digest,
 });
+
+// Each change hands over from the origin the previous change brought in, and
+// no outgoing head serves the current origin. The current origin digest is
+// the last record's `callback_origin_digest`.
+const continuousOrigins = (records, history) =>
+  records.every(({entry}, index) =>
+    index === 0 || entry.previous_callback_origin_digest === records[index - 1].entry.callback_origin_digest) &&
+  !history.some(({callback_origin_digest}) => callback_origin_digest === records.at(-1)?.entry.callback_origin_digest);
 
 // The original rollout had no handoff. Require both histories empty at
 // that head. Every later link must be read back at its original generation.
@@ -54,7 +62,8 @@ export async function readRolloutHistory(reader, approval, workflow) {
     if (!chain) return;
     const {root, records}=chain;
     const history=records.length?copyRolloutHistory(records.map(({entry})=>outgoingHead(entry)), current.head_sha):[];
-    if (!history || history.some(({deployment_id})=>deployment_id===current.vercel_deployment_id)) return;
+    if (!history || history.some(({deployment_id})=>deployment_id===current.vercel_deployment_id) ||
+        !continuousOrigins(records, history)) return;
     for (const original of records) {
       const journal=storage(source, original.entry);
       if (!isDeepStrictEqual(original,await readPreviewChange(journal))) return;

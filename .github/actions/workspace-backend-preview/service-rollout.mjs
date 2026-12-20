@@ -1,3 +1,4 @@
+import { expectedServicesAt } from "./service-rollout-evidence.mjs";
 // Independent observation for the point between two service moves. The
 // previous and incoming deployments must stay bound to the same database.
 // Only provider reads run while Apply has a service marked as updating.
@@ -49,6 +50,8 @@ export async function rolloutEvidence(source) {
       !isDeepStrictEqual(previous.expected.repository, next.expected.repository) ||
       previous.bindings.rollout.image_digest !== entry.previous_image_digest ||
       next.bindings.rollout.image_digest !== image.image_digest ||
+      previous.expected.callbackOriginDigest !== entry.previous_callback_origin_digest ||
+      next.expected.callbackOriginDigest !== entry.callback_origin_digest ||
       next.expected.writerEndpoint !== entry.writer_endpoint) return;
   const verify = () => verifyRolloutSources({
     context: { approval, stillCurrent: scope.stillCurrent }, workflowId: context.workflowId, sandbox, discover,
@@ -84,8 +87,7 @@ export async function readServiceMove(evidence, through) {
   if (snapshot.plan.remove.length || (through !== null && !previewRolloutOrder.includes(through))) return;
   const foundation = await readDrainingFoundation(sandbox, next.created, undefined, []);
   if (!foundation) return;
-  const { rollout, writerEndpoint } = next.expected;
-  const expected = { through, history: chain.history, rollout, writerEndpoint };
+  const expected = expectedServicesAt(next, chain.history, through);
   const services = await readChangedServices(sandbox, expected, foundation.accounts);
   if (!services) return;
   const { pins, ...rows } = services;
@@ -93,7 +95,7 @@ export async function readServiceMove(evidence, through) {
   const stage = assembleStage(snapshot, foundation, rows, closed);
   if (!stage) return;
   const exact = () => matchesSettledStage(sandbox, stage.generations, Object.keys(stage.generations));
-  const digest = changedStageDigest(change, rollout, stage, pins, through);
+  const digest = changedStageDigest(change, expected.rollout, stage, pins, through);
   const sample = { evidence, expected, stage, services, digest };
   if (await exact() && await liveServiceMove(sample) &&
       isDeepStrictEqual(snapshot, await observe()) && await exact()) return sample;

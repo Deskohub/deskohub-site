@@ -23,6 +23,7 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-probe-exchange";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { previewTaskRouting } from "@deskohub/workspace-cloud-run/preview-task-destination";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import * as Alchemy from "alchemy";
 import { adopt } from "alchemy/AdoptPolicy";
 import { upstream } from "alchemy/Output";
@@ -106,6 +107,7 @@ const inputFor = async (pr: number): Promise<PreviewServiceBindings> => {
     { role: "api", name: env.services.api, change: "create" },
   ]);
   return {
+    callback: { originDigest: sha256Hex(`https://workspace-${pr}.vercel.app`) },
     approval: exactApprovalRow({
       repository_id: "1015951989",
       pr_number: String(pr),
@@ -392,6 +394,7 @@ test("provider IDs wider than the API runtime accepts cannot reach a service", a
     expect(approval).toBeDefined();
     const { exit, resources } = await declare({
       approval,
+      callback: input.callback,
       rollout: { ...input.rollout, database_branch_id: id },
       database: { ...input.database, neonBranchId: id },
     });

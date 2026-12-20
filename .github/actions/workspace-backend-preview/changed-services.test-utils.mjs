@@ -37,6 +37,7 @@ export const expectedFor = (desired, { history, incoming, through }) => ({
     image: `${desired.resources.image_repository}@${incoming.image_digest}`,
   },
   writerEndpoint: incoming.writer_endpoint,
+  callbackOriginDigest: incoming.callback_origin_digest,
 });
 
 const policyFor = (desired, role) => role === "api"

@@ -93,10 +93,18 @@ test("rotate a published preview a second time under a new review, preserving th
   expect(attempted.approvals).toEqual([]);
   const third = await afterMoves(current);
   const latest = third.sample.evidence.change.entry;
-  expect(latest.schema).toBe("workspace-preview-change/v2");
+  expect(latest.schema).toBe("workspace-preview-change/v4");
+  const prior = second.sample.evidence.change.entry;
+  expect(latest.previous_callback_origin_digest).toBe(
+    prior.callback_origin_digest
+  );
+  expect(latest.callback_origin_digest).not.toBe(prior.callback_origin_digest);
+  expect(latest.callback_origin_digest).not.toBe(
+    prior.previous_callback_origin_digest
+  );
   expect(latest.previous_publication_digest).toMatch(/^[a-f0-9]{64}$/);
   expect(second.sample.evidence.change.entry.schema).toBe(
-    "workspace-preview-change/v1"
+    "workspace-preview-change/v3"
   );
   expect(third.patches.map(({ role }: { role: string }) => role)).toEqual([
     ...previewRolloutOrder,

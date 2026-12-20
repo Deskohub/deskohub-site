@@ -1,3 +1,4 @@
+import { previewCallbackOriginFingerprint } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 // Trusted main only. No CLI, default transport, workflow, or automatic release.
 // All readers come from the controller, never from a candidate checkout.
 import { isDeepStrictEqual } from "node:util";
@@ -355,7 +356,9 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   // Keep the observed services private even for provision. Replacing a
   // stale revision can leave the public list of changes identical.
   let identities = {};
+  const callbackOriginDigest = previewCallbackOriginFingerprint(current.deployment_origin);
   if (plan.action === "reuse") {
+    if (services["tasks-worker"]?.value?.callback_origin_digest !== callbackOriginDigest) return refuse("binding-changed");
     identities = await readServingIdentities(sandbox, services, observation.servingDatabase, plan.deployment_id);
     if (identities.state === "refused") return identities;
   }
@@ -365,7 +368,7 @@ export async function planPreviewBuildRollout(options, neonProjectId) {
   if (!(await context.stillCurrent())) return refuse("checkpoint-stale");
   return {
     ...observation, ...identities, repository: repository.value, approval,
-    deploymentOrigin: current.deployment_origin, sameDeployment: context.sameDeployment,
+    deploymentOrigin: current.deployment_origin, callbackOriginDigest, sameDeployment: context.sameDeployment,
   };
 }
 

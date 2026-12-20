@@ -1961,6 +1961,23 @@ describe("per-PR build ownership across sandbox reads", () => {
     }
   });
 
+  test("a tasks worker cannot substitute a sibling callback at planning or reuse", async () => {
+    const { suite, runs, plans } = concurrentPreviews(undefined, false, [sha("a"), sha("a")]);
+    const [own, sibling] = runs;
+    const pin = run => run.deployed["tasks-worker"].revision.containers[0].env
+      .find(item => item.name === "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256");
+    const [first, second] = await plans();
+    assert.equal(first.action, "reuse");
+    assert.equal(second.action, "reuse");
+    assert.notEqual(pin(own).value, pin(sibling).value);
+    pin(own).value = pin(sibling).value;
+    const refusal = { state: "refused", reason: "binding-changed" };
+    assert.deepEqual(await own.controller.planRollout(), refusal);
+    assert.deepEqual(await own.controller.prepareProbe(first), refusal);
+    assert.equal((await sibling.controller.prepareProbe(second)).state, "prepared");
+    assert.deepEqual(suite.writes, []);
+  });
+
   test("a database pin cannot change between planning and a probe, even on every role", async () => {
     const { suite, runs, plans } = concurrentPreviews();
     const [own, sibling] = runs;

@@ -1,5 +1,10 @@
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import {
+  previewCallbackOriginFingerprint,
+  previewCallbackOriginFingerprintVariable,
+  pilotCallbackOriginVariable as rawFrontendOriginVariable,
+} from "./preview-environment.mjs";
 import { verifyPreviewRuntime } from "./preview-environment-proof";
 import { verifyPreviewFrontendRuntime } from "./preview-frontend-runtime";
 import { PreviewPublicOrigin } from "./preview-generation";
@@ -74,11 +79,14 @@ export const previewCacheCallbackTarget = (
     const snapshot = snapshotInput(input);
     if (!snapshot) return undefined;
     const { expected, origin, env, databaseUrl } = snapshot;
-    // A worker has no Vercel system URL of its own. Check the origin
-    // pinned on this revision before using the controller's destination.
+    // A worker has no Vercel system URL of its own. Check the fingerprint
+    // pinned on this revision before using the controller's destination, and
+    // refuse a raw origin that could stand in for that destination.
     if (
-      !Object.hasOwn(env, "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN") ||
-      env.WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN !== origin
+      Object.hasOwn(env, rawFrontendOriginVariable) ||
+      !Object.hasOwn(env, previewCallbackOriginFingerprintVariable) ||
+      env[previewCallbackOriginFingerprintVariable] !==
+        previewCallbackOriginFingerprint(origin)
     )
       return undefined;
     const verified = verifyPreviewRuntime({

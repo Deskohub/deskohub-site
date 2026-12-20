@@ -41,6 +41,7 @@ const targetFor = ({
     neonBranchId: `br-synthetic-${prNumber}`,
     databaseVersion: "3",
     databaseEndpoint: endpointFill.repeat(64),
+    callbackOriginDigest: "7".repeat(64),
   };
 };
 
@@ -142,6 +143,14 @@ describe("previewEnvironmentServiceProps", () => {
                 name: "WORKSPACE_PREVIEW_WORKER_ORIGIN",
                 value: `https://c-${headA.slice(0, 16)}---${resources.services["tasks-worker"]}-759037106024.europe-west1.run.app`,
               },
+              ...(role === "tasks-worker"
+                ? [
+                    {
+                      name: "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256",
+                      value: "7".repeat(64),
+                    },
+                  ]
+                : []),
               {
                 name: "DATABASE_URL",
                 valueSource: {
@@ -174,16 +183,42 @@ describe("previewEnvironmentServiceProps", () => {
   });
 
   test.each(roles)(
-    "binds %s with eight plain values and one secret",
+    "binds %s to only its declared values and one secret",
     (role) => {
       const env = envOf(previewEnvironmentServiceProps(role, targetFor()));
       const plain = env.filter((item) => !("valueSource" in item));
       expect(plain.map((item) => item.name).sort()).toEqual(
-        [...bindingNames].sort()
+        [
+          ...bindingNames,
+          ...(role === "tasks-worker"
+            ? ["WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256"]
+            : []),
+        ].sort()
       );
       expect(
         env.filter((item) => "valueSource" in item).map((item) => item.name)
       ).toEqual(["DATABASE_URL"]);
+    }
+  );
+
+  test.each(roles)(
+    "only the tasks worker reacts to a changed callback origin, checked on %s",
+    (role) => {
+      const target = targetFor();
+      const previous = previewEnvironmentServiceProps(role, target);
+      const changed = previewEnvironmentServiceProps(role, {
+        ...target,
+        callbackOriginDigest: "8".repeat(64),
+      });
+      if (role === "tasks-worker") {
+        expect(envOf(changed)).toContainEqual({
+          name: "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256",
+          value: "8".repeat(64),
+        });
+        expect(changed).not.toEqual(previous);
+      } else {
+        expect(changed).toEqual(previous);
+      }
     }
   );
 

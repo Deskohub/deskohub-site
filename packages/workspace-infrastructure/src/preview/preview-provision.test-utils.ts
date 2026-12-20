@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import {
   previewAction as action,
   scope,
@@ -72,6 +73,11 @@ export const prepareCreate = async (
     action: "create",
     approval: approvalFor(pr),
     rollout,
+    callback: {
+      originDigest: sha256Hex(
+        `https://workspace-pr${pr}-${head.slice(0, 6)}.vercel.app`
+      ),
+    },
     writerEndpoint,
   };
 };

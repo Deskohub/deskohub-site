@@ -22,9 +22,11 @@ export async function publishedChange(current) {
   assert.equal(result.state,"published");
   const { desired, decision }=prior;
   const approval=decision.approval;
-  const next={approval,rollout:approvedRollout(desired,build,approval,result.digest),database:{
+  const entry=JSON.parse(new TextDecoder().decode(journal.live.bytes));
+  const next={approval,rollout:approvedRollout(desired,build,approval,result.digest),
+    callback:{originDigest:entry.callback_origin_digest},database:{
     secretId:previewEnvironmentSecretId(desired.environment_id,"database"),version:"1",
-    endpoint:JSON.parse(new TextDecoder().decode(journal.live.bytes)).writer_endpoint,
+    endpoint:entry.writer_endpoint,
     neonProjectId:approval.neon_project_id,neonBranchId:approval.neon_branch_id,
   }};
   const services=await Effect.runPromise(previewInitialServices(next));

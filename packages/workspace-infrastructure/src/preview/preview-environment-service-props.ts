@@ -8,8 +8,9 @@
 // as this environment's revision: the canonical labels with the full head
 // commit on service and template, the revision `<service>-c-<16 hex>` taking
 // all traffic under its own tag, the role's runtime account, an image by
-// digest, a private invoker policy, the eight plain binding values and the
-// database URL pinned from the PR's own secret. Nothing else is bound.
+// digest, a private invoker policy, the shared plain bindings and the
+// database URL pinned from the PR's own secret. Only the tasks worker
+// receives the fingerprint of the approved frontend origin.
 //
 // The worker origin is the tasks worker's own head revision tag, derived only
 // from the environment's declared worker origin and revision tag; it reads no
@@ -17,6 +18,7 @@
 
 import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
 import {
+  previewCallbackOriginFingerprintVariable,
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
   previewServiceAccounts,
@@ -104,6 +106,14 @@ export const previewEnvironmentServiceProps = (
               value: target.databaseEndpoint,
             },
             { name: "WORKSPACE_PREVIEW_WORKER_ORIGIN", value: workerOrigin },
+            ...(role === "tasks-worker"
+              ? [
+                  {
+                    name: previewCallbackOriginFingerprintVariable,
+                    value: target.callbackOriginDigest,
+                  },
+                ]
+              : []),
             {
               name: "DATABASE_URL",
               valueSource: {

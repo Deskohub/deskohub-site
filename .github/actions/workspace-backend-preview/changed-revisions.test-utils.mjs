@@ -1,4 +1,4 @@
-import { previewEnvironmentLabels } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewCallbackOriginFingerprint, previewEnvironmentLabels } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { deployed, desiredFor, digest, parent, roles as allRoles, sha } from "./cloud-run.test-utils.mjs";
 
 // A synthetic Cloud Run region for successive pushes of one PR. Every value
@@ -14,6 +14,7 @@ export const headOf = (char, overrides = {}) => ({
   image_digest: digest(char),
   database_branch_id: "br-preview-branch",
   writer_endpoint: "e".repeat(64),
+  callback_origin_digest: previewCallbackOriginFingerprint(`https://workspace-${char}.vercel.app`),
   ...overrides,
 });
 
@@ -24,6 +25,7 @@ export const revisionAt = (pr, role, head) => {
   const { revision } = deployed(desiredFor(pr, head.head_sha), role, {
     digest: head.image_digest,
     deployment: head.deployment_id,
+    callbackOriginDigest: head.callback_origin_digest,
   });
   const [container] = revision.containers;
   env(container, "WORKSPACE_PREVIEW_NEON_BRANCH_ID").value = head.database_branch_id;

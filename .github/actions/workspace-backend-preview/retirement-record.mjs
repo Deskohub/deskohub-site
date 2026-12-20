@@ -3,7 +3,10 @@
 // remaining delivery one step at a time, and finally its image repository.
 // Each step keeps one intent, written before the step acts, and one
 // completion, written after. The key identifies a PR's step and phase. The
-// controller also pins its approved head.
+// controller also pins its approved head. Each record keeps the SHA-256 of the
+// approved canonical deployment origin as `callback_origin_digest`, never the
+// origin itself, so the whole history stays bound to it after the worker is
+// gone. A v1 record has no such digest and is never read.
 import {
   environmentIdPattern,
   previewDeliveryStep,
@@ -17,7 +20,7 @@ import { shaPattern } from "./target.mjs";
 // A record is written once and never replaced; only
 // `createRetirementRecord` may store one. The field order is the canonical
 // byte order.
-export const retirementSchema = "workspace-preview-retirement/v1";
+export const retirementSchema = "workspace-preview-retirement/v2";
 const intentFields = Object.freeze([
   "schema",
   "repository_id",
@@ -31,6 +34,7 @@ const intentFields = Object.freeze([
   "approval_digest",
   "build_generation",
   "writer_endpoint",
+  "callback_origin_digest",
   "image_digest",
   "before_digest",
   "marker_digest",
@@ -105,6 +109,7 @@ export const canonicalRetirement = (entry, scope) => {
     hexDigestPattern.test(copy.approval_digest) &&
     decimalPattern.test(copy.build_generation) &&
     hexDigestPattern.test(copy.writer_endpoint) &&
+    hexDigestPattern.test(copy.callback_origin_digest) &&
     digestPattern.test(copy.image_digest) &&
     hexDigestPattern.test(copy.before_digest) &&
     hexDigestPattern.test(copy.marker_digest) &&

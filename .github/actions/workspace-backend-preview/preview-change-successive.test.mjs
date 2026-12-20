@@ -66,8 +66,18 @@ const malformedSuccessive = () => {
   return {
     "the successive schema without the linkage": missing,
     "the first schema with the linkage": successiveChangeFor(desired, { schema: previewChangeSchema }),
-    "an unknown schema with the linkage": successiveChangeFor(desired, { schema: "workspace-preview-change/v3" }),
-    "an unknown schema without the linkage": changeFor(desired, { schema: "workspace-preview-change/v3" }),
+    "an unknown schema with the linkage": successiveChangeFor(desired, { schema: "workspace-preview-change/v5" }),
+    "an unknown schema without the linkage": changeFor(desired, { schema: "workspace-preview-change/v5" }),
+    "the retired successive schema": successiveChangeFor(desired, { schema: "workspace-preview-change/v2" }),
+    "the retired successive shape": (({ previous_callback_origin_digest: _p, callback_origin_digest: _c, ...rest }) =>
+      ({ ...rest, schema: "workspace-preview-change/v2" }))(successive),
+    "the successive schema without callback origins": (({ previous_callback_origin_digest: _p, callback_origin_digest: _c, ...rest }) =>
+      rest)(successive),
+    "equal callback origins": successiveChangeFor(desired, { callback_origin_digest: successive.previous_callback_origin_digest }),
+    "a raw incoming callback origin": successiveChangeFor(desired, { callback_origin_digest: "https://wp-42-bbbbbbbbbbbbbbbb.preview.invalid" }),
+    "a prefixed outgoing callback origin": successiveChangeFor(desired, {
+      previous_callback_origin_digest: `sha256:${successive.previous_callback_origin_digest}`,
+    }),
     "the linkage before observed_at": moved(successive, "previous_publication_digest", "observed_at"),
     "the linkage first": moved(successive, "previous_publication_digest", "schema"),
     "a field after the linkage": { ...successive, extra: "x" },
@@ -101,9 +111,9 @@ const malformedSuccessive = () => {
 
 describe("successive preview change schema", () => {
   test("is its own schema, re-exported by the journal, under the same key", () => {
-    assert.equal(successivePreviewChangeSchema, "workspace-preview-change/v2");
+    assert.equal(successivePreviewChangeSchema, "workspace-preview-change/v4");
     assert.equal(recordSchema, successivePreviewChangeSchema);
-    assert.equal(previewChangeSchema, "workspace-preview-change/v1");
+    assert.equal(previewChangeSchema, "workspace-preview-change/v3");
     assert.equal(key, `preview-changes/v1/${environmentId}/${incomingHead}.json`);
     assert.ok(successiveBytes.byteLength < maxPreviewChangeBytes);
   });

@@ -17,6 +17,7 @@ import {
   type PreviewProofTarget,
   previewProofIdentity,
 } from "./preview-proof-target";
+import { sha256Hex } from "./sha256.mjs";
 
 // Synthetic Neon URLs and Vercel hosts: no real endpoint or credential.
 const directUrl =
@@ -68,8 +69,9 @@ const workerEnv = (
     WORKSPACE_PREVIEW_DEPLOYMENT_ID: expected.deploymentId,
     WORKSPACE_PREVIEW_BRANCH_TAG: previewBackendBranchTag(expected.headRef),
     WORKSPACE_PREVIEW_NEON_BRANCH_ID: expected.neonBranchId,
-    WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN:
-      deploymentFor(expected).origin,
+    WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(
+      deploymentFor(expected).origin
+    ),
     WORKSPACE_PREVIEW_DATABASE_ENDPOINT: expected.databaseEndpoint,
     WORKSPACE_PREVIEW_WORKER_ORIGIN: taggedCloudRunOrigin(
       resources.service_origins["tasks-worker"],
@@ -138,6 +140,9 @@ const untyped = (
   ...args: unknown[]
 ): unknown => Reflect.apply(derive, undefined, args);
 
+const fingerprintKey = "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256";
+const rawOriginKey = "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN";
+
 const sides = [
   ["tasks worker", previewCacheCallbackTarget, workerInput],
   ["frontend", previewCacheInvalidator, frontendInput],
@@ -161,35 +166,114 @@ describe("previewCacheCallbackTarget", () => {
     ).toEqual(result);
   });
 
-  test("requires an independent runtime pin even if the deployment ID agrees", () => {
+  test("requires the revision's own fingerprint of the approved origin", () => {
+    const own = workerInput();
+    const { origin } = own.deployment;
+    const digest = sha256Hex(origin);
+    const sibling = deploymentFor(
+      target({
+        prNumber: 1879,
+        headRef: "feat/1879-sibling",
+        deploymentId: "dpl_Synthetic1879",
+      })
+    ).origin;
+    const stale = deploymentFor(
+      target({ deploymentId: "dpl_Synthetic1878Older" })
+    ).origin;
+    const withDigest = (value: string | undefined) =>
+      previewCacheCallbackTarget({
+        ...own,
+        env: { ...own.env, [fingerprintKey]: value },
+      });
+    expect(withDigest(digest)).toBeDefined();
+    for (const value of [
+      undefined,
+      "",
+      "not-a-digest",
+      digest.slice(0, 63),
+      `${digest}0`,
+      ` ${digest}`,
+      `${digest}\n`,
+      `sha256:${digest}`,
+      digest.toUpperCase(),
+      sha256Hex(sibling),
+      sha256Hex(stale),
+      sha256Hex(`${origin}/`),
+      sha256Hex(origin.toUpperCase()),
+      origin,
+    ]) {
+      expect(withDigest(value)).toBeUndefined();
+    }
+    const env = { ...own.env };
+    delete env[fingerprintKey];
+    expect(previewCacheCallbackTarget({ ...own, env })).toBeUndefined();
+  });
+
+  test("refuses a fingerprint the revision only inherits", () => {
+    const own = workerInput();
+    const env = { ...own.env };
+    delete env[fingerprintKey];
+    Object.setPrototypeOf(env, {
+      [fingerprintKey]: sha256Hex(own.deployment.origin),
+    });
+    expect(previewCacheCallbackTarget({ ...own, env })).toBeUndefined();
+  });
+
+  test("refuses any own raw frontend origin, even a matching one", () => {
+    const own = workerInput();
+    const { origin } = own.deployment;
+    const foreign = deploymentFor(
+      target({ deploymentId: "dpl_Sibling" })
+    ).origin;
+    // Combined: a correct fingerprint does not excuse a raw setting.
+    for (const value of [origin, foreign, "", undefined]) {
+      expect(
+        previewCacheCallbackTarget({
+          ...own,
+          env: { ...own.env, [rawOriginKey]: value },
+        })
+      ).toBeUndefined();
+    }
+    const unpinned = { ...own.env };
+    delete unpinned[fingerprintKey];
+    expect(
+      previewCacheCallbackTarget({
+        ...own,
+        env: { ...unpinned, [rawOriginKey]: origin },
+      })
+    ).toBeUndefined();
+    // An inherited raw setting is not the revision's own and changes nothing.
+    const env = { ...own.env };
+    Object.setPrototypeOf(env, { [rawOriginKey]: foreign });
+    expect(previewCacheCallbackTarget({ ...own, env })).toEqual(
+      previewCacheCallbackTarget(own)
+    );
+  });
+
+  test("takes the callback URL and audience from the controller, never the runtime", () => {
     const own = workerInput();
     const foreign = deploymentFor(
       target({ deploymentId: "dpl_Sibling" })
     ).origin;
-    const key = "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN";
-    for (const origin of [
-      undefined,
-      "",
-      foreign,
-      own.deployment.origin + "/",
-    ]) {
-      expect(
-        previewCacheCallbackTarget({
-          ...own,
-          env: { ...own.env, [key]: origin },
-        })
-      ).toBeUndefined();
-    }
-    const env = workerEnv();
-    delete env[key];
-    Object.setPrototypeOf(env, { [key]: own.deployment.origin });
-    expect(previewCacheCallbackTarget({ ...own, env })).toBeUndefined();
+    // A runtime that fingerprints another origin cannot redirect the callback.
     expect(
       previewCacheCallbackTarget({
         ...own,
         deployment: { ...own.deployment, origin: foreign },
       })
     ).toBeUndefined();
+    const result = previewCacheCallbackTarget({
+      ...own,
+      env: {
+        ...own.env,
+        WORKSPACE_API_ORIGIN: foreign,
+        VERCEL_URL: hostFor(target({ deploymentId: "dpl_Sibling" })),
+      },
+    });
+    expect(result?.url).toBe(
+      `${own.deployment.origin}/api/internal/cache-invalidations`
+    );
+    expect(result?.audience).toBe(own.deployment.origin);
   });
 
   test.each(["api", "scheduler-worker"] as const)(

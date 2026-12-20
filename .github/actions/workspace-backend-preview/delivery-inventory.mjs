@@ -23,7 +23,7 @@ export async function deliveryTarget(scope, build, progress) {
   const first = progress.completed[0]?.intent.entry;
   if (!first) return closedDrainTarget(scope, build);
   const hasSecret = !progress.completed.some(({ intent }) => intent.entry.step_id === "database-secret");
-  const target = await deliveryTargetFromHistory(scope, build, first.writer_endpoint, hasSecret);
+  const target = await deliveryTargetFromHistory(scope, build, first, hasSecret);
   if (target?.expected.rollout.image_digest === first.image_digest) return target;
 }
 
