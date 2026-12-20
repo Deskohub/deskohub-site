@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { previewRecordPlan } from "@deskohub/workspace-cloud-run/preview-environment";
 import { applyPreviewRecord } from "./preview-record-deploy";
 import { applyPreviewRecordRemoval } from "./preview-record-retirement";
 
@@ -170,24 +171,209 @@ test("the permission ends with the decision even while the old frontend marker a
   expect(await available?.()).toBe(false);
 }, 30000);
 
-test("a surviving replacement row that changes during revocation stops the policy write", async () => {
-  const { first, receipts, retire, proposal, hooks, mock } =
-    await publishedRecord();
+type Call = { url: URL; method: string };
+
+const replacing = async () => {
+  const operation = await publishedRecord();
+  const { first, receipts, retire } = operation;
   await retire("frontend");
   const [empty, services] = first.phases("dpl_Superseding");
   const prior = receipts.deployments;
   await first.create(prior, [...prior, empty]);
   receipts.stage = await first.create([...prior, empty], [...prior, services]);
   receipts.deployments = [...prior, services];
-  const id = Object.keys(receipts.stage.records[1].secret.grants)[0];
-  const key = first.prefix + id + ".json";
+  const [, next] = previewRecordPlan(
+    first.prNumber,
+    receipts.deployments
+  ).records;
+  if (!next) throw new Error("Missing replacement");
+  return { ...operation, incoming: next.identity };
+};
+
+test("a replacement requires its own live receipt and a separate reader before any write", async () => {
+  const { first, actions, mock, proposal } = await replacing();
+  const original = proposal("services");
+  const pin = original.replacement;
+  const before = first.calls.length;
+  let reads = 0;
+  for (const replacement of [
+    undefined,
+    null,
+    { ...pin, deploymentId: first.id },
+    { ...pin, accessToken: original.accessToken },
+    { ...pin, accessToken: original.stateAccessToken },
+    { ...pin, extra: "unexpected" },
+    {
+      ...pin,
+      get etag() {
+        reads++;
+        return pin.etag;
+      },
+    },
+  ]) {
+    expect(
+      await applyPreviewRecordRemoval({ ...original, replacement })
+    ).toBeUndefined();
+  }
+  expect(reads).toBe(0);
+  expect(first.calls.length).toBe(before);
   const writes = mock.writes.length;
+  for (const replacement of [
+    { ...pin, createTime: "2024-01-02T03:04:05Z" },
+    { ...pin, etag: '"other"' },
+    { ...pin, policyEtag: btoa("changed") },
+  ])
+    expect(
+      await applyPreviewRecordRemoval({ ...original, replacement })
+    ).toBeUndefined();
+  expect(actions).toEqual(["frontend"]);
+  expect(mock.writes.length).toBe(writes);
+  expect(
+    first.calls.slice(before).every(({ method }: Call) => method === "GET")
+  ).toBe(true);
+}, 30000);
+
+for (const fault of [
+  "row",
+  "missing",
+  "recreated",
+  "policy",
+  "reader",
+] as const) {
+  test("replacement drift during authorization prevents revocation of the outgoing readers on " +
+    fault, async () => {
+    const { first, hooks, proposal, mock, actions, incoming } =
+      await replacing();
+    const key = `${first.prefix}${incoming.logicalIds.api}.json`;
+    const before = mock.writes.length;
+    let changed = false;
+    hooks.authorize = () => {
+      const row = first.rows.get(key);
+      const container = mock.sandbox.secrets.get(incoming.name);
+      switch (fault) {
+        case "row":
+          first.rows.set(key, { ...row, generation: "984837" });
+          break;
+        case "missing":
+          mock.sandbox.secrets.delete(incoming.name);
+          mock.resources.delete(incoming.name);
+          break;
+        case "recreated":
+          container.secret.live.createTime = "2024-01-02T03:04:05Z";
+          break;
+        case "policy":
+          container.accessPolicy.etag = btoa("changed");
+          break;
+        case "reader":
+          container.accessPolicy.bindings[0].members.pop();
+          break;
+      }
+      changed = true;
+      return true;
+    };
+    expect(
+      await applyPreviewRecordRemoval(proposal("services"))
+    ).toBeUndefined();
+    expect(changed).toBe(true);
+    expect(actions).toEqual(["frontend", "services"]);
+    expect(mock.writes.length).toBe(before);
+    if (fault === "row") expect(first.rows.get(key).generation).toBe("984837");
+  }, 30000);
+}
+
+test("losing the record lease during a dependency upload prevents the deleting marker", async () => {
+  const { first, identity, proposal, actions } = await publishedRecord();
+  const key = (id: string) => `${first.prefix}${id}.json`;
+  let lost = false;
+  first.hooks.after = ({ url, method }: Call) => {
+    if (
+      method === "POST" &&
+      url.searchParams.get("name") === key(identity.logicalIds.secret)
+    ) {
+      lost = first.rows.delete(first.lease);
+    }
+  };
+  expect(await applyPreviewRecordRemoval(proposal("frontend"))).toBeUndefined();
+  expect(lost).toBe(true);
+  expect(
+    JSON.parse(first.rows.get(key(identity.logicalIds.frontend)).text).status
+  ).toBe("created");
+  expect(actions).toEqual([]);
+}, 30000);
+
+for (const fault of ["lease", "marker"] as const) {
+  test("refuse container deletion after the final empty policy read changes the " +
+    fault, async () => {
+    const { first, identity, hooks, retire, proposal, deleted } =
+      await publishedRecord();
+    await retire("frontend");
+    await retire("services");
+    let changed = false;
+    const key = `${first.prefix}${identity.logicalIds.secret}.json`;
+    hooks.authorize = () => {
+      first.hooks.after = ({ url, method }: Call) => {
+        if (
+          changed ||
+          method !== "GET" ||
+          !url.pathname.endsWith(":getIamPolicy")
+        )
+          return;
+        if (fault === "lease") first.rows.delete(first.lease);
+        else
+          first.rows.set(key, { ...first.rows.get(key), generation: "984617" });
+        changed = true;
+      };
+      return true;
+    };
+    expect(
+      await applyPreviewRecordRemoval(proposal("container"))
+    ).toBeUndefined();
+    expect(changed).toBe(true);
+    expect(deleted).toEqual([]);
+  }, 30000);
+}
+
+for (const fault of ["lease", "row"] as const) {
+  test("withhold the retirement receipt when the final marker DELETE changes the " +
+    fault, async () => {
+    const { first, identity, receipts, retire, proposal, deleted } =
+      await replacing();
+    await retire("services");
+    const survivor = Object.keys(receipts.stage.records[1].secret.grants)[0];
+    const key = `${first.prefix}${survivor}.json`;
+    const marker = `${first.prefix}${identity.logicalIds.secret}.json`;
+    let changed = false;
+    first.hooks.after = ({ url, method }: Call) => {
+      if (
+        method !== "DELETE" ||
+        decodeURIComponent(url.pathname.split("/o/")[1] ?? "") !== marker
+      )
+        return;
+      if (fault === "lease") first.rows.delete(first.lease);
+      else
+        first.rows.set(key, { ...first.rows.get(key), generation: "984838" });
+      changed = true;
+    };
+    expect(
+      await applyPreviewRecordRemoval(proposal("container"))
+    ).toBeUndefined();
+    expect(changed).toBe(true);
+    expect(deleted).toEqual([identity.secretId]);
+  }, 30000);
+}
+
+test("keep the outgoing container when the replacement loses a reader during deletion approval", async () => {
+  const { mock, hooks, retire, incoming, deleted, proposal, actions } =
+    await replacing();
+  await retire("services");
+  const { accessPolicy } = mock.sandbox.secrets.get(incoming.name);
   hooks.authorize = () => {
-    const row = first.rows.get(key);
-    first.rows.set(key, { ...row, generation: "984837" });
+    accessPolicy.bindings[0].members.pop();
     return true;
   };
-  expect(await applyPreviewRecordRemoval(proposal("services"))).toBeUndefined();
-  expect(mock.writes.length).toBe(writes);
-  expect(first.rows.get(key).generation).toBe("984837");
+  expect(
+    await applyPreviewRecordRemoval(proposal("container"))
+  ).toBeUndefined();
+  expect(actions).toEqual(["frontend", "services", "container"]);
+  expect(deleted).toEqual([]);
 }, 30000);

@@ -156,7 +156,7 @@ const retire = Effect.fn("RetirePreviewDelivery")(function* (
     Effect.provideService(Stack, stack)
   );
   if (!applied) return;
-  const result = state.confirmed();
+  const result = yield* state.verifiedGenerations;
   const etag = removal.policyEtag();
   return result && etag
     ? Object.freeze({ generations: result, policyEtag: etag })

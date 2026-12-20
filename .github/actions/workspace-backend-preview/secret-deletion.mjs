@@ -50,7 +50,7 @@ const databaseTarget = Object.freeze({
   }),
 });
 const deploymentTarget = Object.freeze({
-  fields: ["deploymentId"],
+  fields: ["deploymentId", "owned"],
   target: (canonical, { deploymentId }) => ({
     scope: deploymentSecretScope(canonical, deploymentId),
     marker: (source) => markedDeploymentSecret(source, deploymentId),
@@ -60,7 +60,7 @@ const deploymentTarget = Object.freeze({
 
 const snapshot = (input, { fields, target }) => {
   const copy = copyFields(input, [...sharedFields, ...fields]);
-  if (!copy) return;
+  if (!copy || (fields.includes("owned") && typeof copy.owned !== "function")) return;
   const { desired, secret, version, policyEtag, accessToken, request, authorize } = copy;
   const canonical = canonicalPreviewStage(desired);
   const chosen = canonical && target(canonical, copy);
@@ -79,6 +79,7 @@ const snapshot = (input, { fields, target }) => {
     expectedVersion,
     policyEtag,
     authorize,
+    owned: fields.includes("owned") ? copy.owned : undefined,
   };
 };
 
@@ -98,6 +99,10 @@ const retire = async (input, target) => {
   const readMarker = await plan.marker(source);
   if (!await isDrained(plan, readMarker) || !await authorizeRecordWrite(plan.authorize) ||
       !await isDrained(plan, readMarker)) return false;
+  // The final version and policy reads can outlive the executing store's
+  // lease. Pin the marker again and ask that store about its own generation.
+  if (plan.owned && (!isDeepStrictEqual(await readMarker(), expectedSecret) ||
+      !await authorizeRecordWrite(plan.owned))) return false;
   const query = new URLSearchParams({ etag: expectedSecret.etag });
   if (!await deleteExpectingEmpty(source.request, source.accessToken, `${scope.url}?${query}`, reason)) return false;
   return await readResource(source.request, source.accessToken, scope.url, { reason }) === undefined;
@@ -139,6 +144,7 @@ export const deleteDrainedDatabaseSecret = (input) => deleteDrainedSecret(input,
  * @param {{
  *   desired: ReturnType<typeof import("../../../packages/workspace-cloud-run/src/preview-environment.mjs").desiredPreviewEnvironment>,
  *   deploymentId: string,
+ *   owned: () => Promise<boolean>,
  *   secret: { generation: string, createTime: string, etag: string },
  *   version: { version: "1", createTime: string, etag: string },
  *   policyEtag: string,

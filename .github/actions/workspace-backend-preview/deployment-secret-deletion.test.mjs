@@ -62,6 +62,7 @@ describe("deleteDrainedDeploymentSecret", () => {
     assert.deepEqual(secretCalls(world.calls.slice(0, authorized[0])), pass);
     assert.deepEqual(secretCalls(world.calls.slice(authorized[0])), [
       ...pass,
+      "GET ",
       `DELETE ?${new URLSearchParams({ etag })}`,
       "GET ",
     ]);
@@ -71,9 +72,27 @@ describe("deleteDrainedDeploymentSecret", () => {
     assert.ok(readerListings.every(({ url }) => !decoded(url).includes("alt=media")));
   });
 
+  test("consults the executing store after the final provider read, before deleting", async () => {
+    for (const result of [false, undefined, "true", new Error("unavailable")]) {
+      const { world, input, authorized } = drainedDeployment();
+      let checked = false;
+      const owned = async () => {
+        checked = world.calls.filter(({url}) => url.includes(":getIamPolicy")).length === 2;
+        if (result instanceof Error) throw result;
+        return result;
+      };
+      assert.equal(await deleteDrainedDeploymentSecret({...input, owned}), false);
+      assert.equal(authorized.length, 1);
+      assert.equal(checked, true);
+      assert.deepEqual(deletes(world), []);
+    }
+  });
+
   test("rejects invalid input without a request or authorization", async () => {
     const cases = [
       () => undefined,
+      (input) => ({...input, owned: undefined}),
+      (input) => ({...input, owned: true}),
       () => null,
       (input) => Object.assign(Object.create(null), input),
       (input) => ({ ...input, url: "https://example.invalid" }),

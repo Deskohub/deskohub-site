@@ -241,7 +241,7 @@ const retire = Effect.fn("PreviewDelivery.retireLeaf")(function* (
     Effect.provideService(Stack, stack)
   );
   if (!applied) return;
-  const result = state.confirmed();
+  const result = yield* state.verifiedGenerations;
   return result ? Object.freeze({ generations: result }) : undefined;
 });
 

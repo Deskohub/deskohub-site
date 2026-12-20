@@ -691,6 +691,8 @@ const objectBackend = (
     );
   };
 
+  const requireLease = stage.requireLease(() => !closed);
+
   const writeRow = (
     row: Row,
     key: string,
@@ -709,7 +711,8 @@ const objectBackend = (
       const next: Phase =
         row.role.kind === "retired" ? "deleting" : "committed";
       return change(row, () =>
-        stage.upload(key, body, row.receipt).pipe(
+        requireLease.pipe(
+          Effect.andThen(() => stage.upload(key, body, row.receipt)),
           Effect.flatMap((result) =>
             "written" in result
               ? Effect.sync(() => {
@@ -817,6 +820,16 @@ const objectBackend = (
     return Object.freeze(generations);
   };
 
+  // Alchemy may have received the last row DELETE after losing the
+  // lease. Before returning a receipt, check the surviving rows afresh.
+  const verifiedGenerations = Effect.gen(function* () {
+    if (!confirmed() || !stage.hasLease()) return;
+    const current = yield* listStage;
+    const now = yield* Clock.currentTimeMillis;
+    if (stage.holdsLease(current, now) && generationsMatch(current))
+      return confirmed();
+  }).pipe(leaseAccess.withPermit, rowAccess.withPermits(rows.size));
+
   const objects: BucketObjects = {
     listKeys: (prefix) =>
       prefix === scope.prefix
@@ -841,11 +854,23 @@ const objectBackend = (
     // Never a stage-wide delete.
     deleteMany: () => close("scope"),
   };
-  return { objects, ownsRemoval, confirmRemoval, confirmed };
+  return {
+    objects,
+    ownsRemoval,
+    confirmRemoval,
+    confirmed,
+    verifiedGenerations,
+  };
 };
 
 export type RetirementState = Effect.Effect<
-  StateService & PreviewGrantRetirementChecks,
+  StateService &
+    PreviewGrantRetirementChecks & {
+      readonly verifiedGenerations: Effect.Effect<
+        ReturnType<PreviewGrantRetirementChecks["confirmed"]>,
+        StateStoreError
+      >;
+    },
   StateStoreError,
   Scope.Scope | SecureRandom.SecureRandom
 >;
@@ -876,7 +901,7 @@ export const retirementState = (
     catch: () => scopeFailure,
   }).pipe(
     Effect.flatMap((scope) => {
-      const { objects, ownsRemoval, confirmRemoval, confirmed } = objectBackend(
+      const { objects, ...checks } = objectBackend(
         scope,
         { accessToken, request },
         receipt,
@@ -887,14 +912,7 @@ export const retirementState = (
         id,
         label: "Cloud Storage",
         objects: Effect.succeed(objects),
-      }).pipe(
-        Effect.map((service) => ({
-          ...service,
-          ownsRemoval,
-          confirmRemoval,
-          confirmed,
-        }))
-      );
+      }).pipe(Effect.map((service) => ({ ...service, ...checks })));
     })
   );
 };

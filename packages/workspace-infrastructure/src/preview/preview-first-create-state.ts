@@ -409,16 +409,7 @@ const objectBackend = (
     return Option.isSome(value) && policy.creates(cursor, value.value);
   };
 
-  // BucketState can reuse a recent lease check across provider I/O.
-  // Refresh our own generation at the upload boundary. Release this
-  // permit before the upload so distinct rows and renewals can overlap.
-  const requireLease = Effect.gen(function* () {
-    if (closed || !stage.hasLease()) return yield* failure("changing");
-    const current = yield* stage.list;
-    const now = yield* Clock.currentTimeMillis;
-    if (closed || !stage.holdsLease(current, now))
-      return yield* failure("changing");
-  }).pipe(leaseAccess.withPermits(1));
+  const requireLease = stage.requireLease(() => !closed);
 
   const writeRow = (
     row: Row,

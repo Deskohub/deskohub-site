@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import * as Redacted from "effect/Redacted";
 import { previewRecordPlan, previewRecordRemoval } from "@deskohub/workspace-cloud-run/preview-environment";
 import { deleteDrainedDeploymentSecret } from "../../../../.github/actions/workspace-backend-preview/secret-deletion.mjs";
 import { markedDeploymentSecret } from "../../../../.github/actions/workspace-backend-preview/environment-secret.mjs";
@@ -47,8 +48,14 @@ export async function publishedRecord() {
   };
   const proposal=remove=>{
     const {secret}=receipts.stage.records[0];
+    const next = receipts.stage.records[1]?.secret;
     const common={prNumber:first.prNumber,accessToken,stateAccessToken,request,
-      generations:receipts.stage.generations,deployments:receipts.deployments,remove};
+      generations:receipts.stage.generations,deployments:receipts.deployments,remove,
+      ...(next ? {replacement: {
+        deploymentId:receipts.stage.records[1].deploymentId,
+        accessToken:Redacted.make(first.options.sandboxAccessToken),
+        createTime:next.createTime,etag:next.etag,policyEtag:next.policyEtag,
+      }} : {})};
     const authorize=async owned=>{
       assert.ok(await owned());
       assert.ok(first.rows.has(first.lease));
@@ -61,7 +68,7 @@ export async function publishedRecord() {
     return {...common,secretEtag:secret.etag,deleteContainer:async owned=>{
       const read={desired,accessToken:first.options.sandboxAccessToken,request:requestDeletion};
       const current=await (await markedDeploymentSecret(read,first.id))();
-      return deleteDrainedDeploymentSecret({...read,deploymentId:first.id,
+      return deleteDrainedDeploymentSecret({...read,owned,deploymentId:first.id,
         secret:{generation:current.generation,createTime:secret.createTime,etag:secret.etag},
         version:versionPin,policyEtag:secret.policyEtag,authorize:()=>authorize(owned)});
     }};

@@ -460,8 +460,21 @@ export const makeStageObjects = ({
     current.get(keys.leaseKey) === lease.generation &&
     lease.expiresAt > now;
 
+  // BucketState can reuse a recent check across provider I/O. Wait for
+  // any renewal and check its actual generation before dispatching a row
+  // write. Release the permit so uploads and lease renewals can overlap.
+  const requireLease = Effect.fn("PreviewStageObjects.requireLease")(function* (
+    open: () => boolean
+  ) {
+    if (!open() || !lease) return yield* failure("changing");
+    const current = yield* list;
+    const now = yield* Clock.currentTimeMillis;
+    if (!open() || !holdsLease(current, now)) return yield* failure("changing");
+  }, leaseAccess.withPermit);
+
   return {
     failure,
+    requireLease,
     allowedKey,
     list,
     leaseGeneration,

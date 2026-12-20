@@ -18,6 +18,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { verifyReplacementAccess } from "../../../../.github/actions/workspace-backend-preview/replacement-access.mjs";
 import { declarePreviewDeploymentSecrets } from "./preview-deployment-secret";
 import { blockedFetch, previewStack } from "./preview-environment-deploy";
 import {
@@ -41,6 +42,7 @@ import {
   previewProviderFields,
   previewProviderHttp,
 } from "./preview-provider-http";
+import { providerTimestampPattern } from "./preview-provider-time";
 import { previewRecordTypes, recordStageFields } from "./preview-record-deploy";
 import { makePreviewRecordRetirementState } from "./preview-record-retirement-state";
 import { previewEtagPattern } from "./preview-secret-identity";
@@ -53,6 +55,17 @@ const action = Schema.declare((fn): fn is AuthorizedStep =>
 const common = {
   ...recordStageFields,
   accessToken: previewProviderFields.accessToken,
+  replacement: Schema.optionalKey(
+    Schema.Struct({
+      accessToken: previewProviderFields.accessToken,
+      deploymentId: Schema.String,
+      createTime: Schema.String.check(
+        Schema.isPattern(providerTimestampPattern)
+      ),
+      etag: Schema.String.check(Schema.isPattern(previewEtagPattern)),
+      policyEtag: Schema.String.check(Schema.makeFilter(isIamPolicyEtag)),
+    })
+  ),
 };
 const removal = Schema.Union([
   Schema.Struct({
@@ -77,10 +90,37 @@ type RecordState = Effect.Success<
   ReturnType<typeof makePreviewRecordRetirementState>
 >;
 
+// The replacement's rows cannot show an out-of-band provider change.
+// Use its approved metadata and a separate reader, never a writer, to
+// check the container and the exact service policy around each decision.
+const replacementCheck = (input: Input, before: Steps["before"]) => {
+  const next = before.records[1];
+  const pin = input.replacement;
+  if (!next) return pin ? undefined : async () => true;
+  if (!pin || pin.deploymentId !== next.deploymentId || next.phase === "empty")
+    return;
+  const accessToken = Redacted.value(pin.accessToken);
+  if (
+    accessToken === Redacted.value(input.accessToken) ||
+    accessToken === Redacted.value(input.stateAccessToken)
+  )
+    return;
+  const { phase } = next;
+  return () =>
+    verifyReplacementAccess({
+      ...pin,
+      accessToken,
+      phase,
+      prNumber: input.prNumber,
+      request: input.request,
+    });
+};
+
 const operation = Effect.fn("PreviewRecord.removal")(function* (
   input: Input,
   steps: Steps,
-  state: RecordState
+  state: RecordState,
+  replacementStands: () => Promise<boolean>
 ) {
   const { accessToken, prNumber, request, remove } = input;
   const { before, retired } = steps;
@@ -88,6 +128,11 @@ const operation = Effect.fn("PreviewRecord.removal")(function* (
   if (!record) return;
   const { identity, deploymentId } = record;
   const provider = { accessToken, prNumber, request };
+  const stillOwned = (held: () => Promise<boolean>) =>
+    input.replacement
+      ? async () =>
+          (await held()) && (await replacementStands()) && (await held())
+      : held;
   if (remove === "container") {
     const http = previewProviderHttp(
       provider,
@@ -103,7 +148,15 @@ const operation = Effect.fn("PreviewRecord.removal")(function* (
     if (retired.length !== 1 || retired[0] !== contract.id) return;
     const absent = confirmLeafAbsence(http, contract.url);
     const { foundation, services } = leafRemovalProviders(
-      removeOnce(contract, state, input.deleteContainer, absent)
+      removeOnce(
+        contract,
+        state,
+        async (held) => {
+          const owned = stillOwned(held);
+          return (await owned()) && input.deleteContainer(owned);
+        },
+        absent
+      )
     );
     return {
       state,
@@ -145,7 +198,8 @@ const operation = Effect.fn("PreviewRecord.removal")(function* (
       deploymentId,
       authorize: async () => {
         let active = true;
-        const owned = async () => active && (await held()) && active;
+        const check = stillOwned(held);
+        const owned = async () => active && (await check()) && active;
         try {
           return (
             (await owned()) &&
@@ -183,6 +237,8 @@ const retire = Effect.fn("PreviewRecord.retire")(function* (
   const { before, after, retired } = steps;
   const { prNumber, generations, stateAccessToken, request, remove } = input;
   const stack = { ...previewStack(prNumber), name: previewRecordStack };
+  const replacementStands = replacementCheck(input, before);
+  if (!replacementStands || !(yield* Effect.promise(replacementStands))) return;
   const state = yield* makePreviewRecordRetirementState({
     prNumber,
     generations,
@@ -191,7 +247,7 @@ const retire = Effect.fn("PreviewRecord.retire")(function* (
     deployments: declarations(before),
     accessToken: stateAccessToken,
   });
-  const step = yield* operation(input, steps, state);
+  const step = yield* operation(input, steps, state, replacementStands);
   if (!step) return;
   const applied = yield* Effect.gen(function* () {
     yield* declarePreviewDeploymentSecrets(prNumber, declarations(after));
@@ -216,8 +272,8 @@ const retire = Effect.fn("PreviewRecord.retire")(function* (
     Effect.provideService(Stage, stack.stage),
     Effect.provideService(Stack, stack)
   );
-  if (!applied) return;
-  const result = state.confirmed();
+  if (!applied || !(yield* Effect.promise(replacementStands))) return;
+  const result = yield* state.verifiedGenerations;
   return result ? step.result(result) : undefined;
 });
 
@@ -227,6 +283,11 @@ export const applyPreviewRecordRemoval = async (input: Input) => {
     if (!data) return;
     const generations = ownDataFields(data.generations);
     if (!generations) return;
+    if (Object.hasOwn(data, "replacement")) {
+      const replacement = ownDataFields(data.replacement);
+      if (!replacement) return;
+      data.replacement = replacement;
+    }
     const result = decode({ ...data, generations });
     if (Option.isNone(result)) return;
     const options = result.value;

@@ -260,6 +260,17 @@ async function deploymentSecret(input, held) {
   }
 }
 
+// A removal step marks its rows before any provider change. Until then the
+// live secret keeps its metadata and the phase's exact readers, at the policy
+// etag observed before the step.
+export async function verifyLiveDeploymentAccess(reader, deploymentId, phase, { createTime, etag, policyEtag }) {
+  const container = deploymentContainer(reader, deploymentId, phase);
+  if (!container) return false;
+  await checkSecret(reader, container, { createTime, etag });
+  const current = await readDeploymentPolicy(reader, container);
+  return current.policyEtag === policyEtag;
+}
+
 // The lease reader checks continuity. Only the stage store can establish that
 // the executing run itself owns the lease before it permits a write.
 export const readPreviewDeploymentSecret = (input) => deploymentSecret(input, false);

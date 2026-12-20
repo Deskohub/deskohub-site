@@ -195,6 +195,7 @@ export const drainedDeployment = ({ pr = 17, deploymentId = sampleDeploymentId }
     policyEtag,
     accessToken,
     request: world.request,
+    owned: async () => true,
     authorize: async () => {
       authorized.push(world.calls.length);
       return true;
