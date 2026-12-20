@@ -39,7 +39,8 @@ function migrationScope(proof, options, receiptAccessToken) {
     await active() && await matches(schema) &&
     (!needsApproval || await authorize(permission) === true) &&
     await stillPublished() && await matches(schema) &&
-    (!needsApproval || await authorize(permission) === true) &&
+    // A trusted decision can still outlive the publication it approved.
+    (!needsApproval || (await authorize(permission) === true && await stillPublished())) &&
     (!checkHistory || await checkHistory()) && await active();
   return { ...evidence, current };
 }

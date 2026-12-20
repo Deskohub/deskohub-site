@@ -9,12 +9,17 @@ const {
 } = await import(
   new URL("./first-preview-publication.test-utils.mjs", import.meta.url).href
 );
+const { dispatchFixture } = await import(
+  new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
+);
 const { publishFixture } = await import(
   new URL("./publish-preview-e2e-status.test-utils.mjs", import.meta.url).href
 );
-const { planRequestedPreviewE2E, publishPreviewE2EStatus } = await import(
-  new URL("./plan-preview-e2e.mjs", import.meta.url).href
-);
+const {
+  planRequestedPreviewE2E,
+  dispatchRequestedPreviewE2E,
+  publishPreviewE2EStatus,
+} = await import(new URL("./plan-preview-e2e.mjs", import.meta.url).href);
 const { migrationRequest } = await import(
   new URL("./migrate-requested-preview.test-utils.mjs", import.meta.url).href
 );
@@ -198,3 +203,118 @@ for (const continuous of [true, false]) {
     expect(run.status.posts).toHaveLength(continuous ? 1 : 0);
   }, 60000);
 }
+
+// Exercise the last decision before each mutation. Returning true approves
+// that operation only. It cannot replace the independent live PR approval.
+for (const stage of ["intent", "writer", "confirmation"] as const) {
+  test(`approval withdrawal at the final migration ${stage} decision stops that write`, async () => {
+    const world = firstPublicationWorld(1);
+    await publishFirstPreview(world);
+    const coverage = await firstCoverage(world);
+    const migration = migrationRequest(
+      coverage.sample.options,
+      world.desired,
+      world.journal
+    );
+    const { hooks, applied, uploads, options } = migration;
+    let atWriter = false;
+    hooks.atWriter = () => {
+      atWriter = true;
+    };
+    let decisions = 0;
+    // Journal writes check both before and inside the storage adapter.
+    const last = stage === "writer" ? 2 : 4;
+    hooks.decision = () => {
+      const pending = {
+        intent: uploads.length === 0,
+        writer: atWriter && applied.length === 0,
+        confirmation: applied.length > 0,
+      };
+      if (pending[stage] && ++decisions === last) {
+        world.ledger.put(approvalRecordBytes([]));
+      }
+      return true;
+    };
+    expect(await migrateRequestedPreview(options)).toEqual({
+      state: "unknown",
+      reason: "migration-unverified",
+    });
+    expect(world.approvals().approvals).toEqual([]);
+    expect(decisions).toBe(last);
+    expect(applied).toHaveLength(stage === "confirmation" ? 1 : 0);
+    expect(uploads).toEqual(stage === "intent" ? [] : ["intent"]);
+  }, 60000);
+}
+
+test("approval withdrawal at the final dispatch decision leaves only an intent", async () => {
+  const world = firstPublicationWorld(1, { flows: "admin" });
+  await publishFirstPreview(world);
+  const { journal, options, posts, dispatchHooks, starts } =
+    await dispatchFixture(await firstCoverage(world), world.journal);
+  let decisions = 0;
+  dispatchHooks.approve = () => {
+    if (
+      journal.uploads().length === 1 &&
+      posts.length === 0 &&
+      ++decisions === 3
+    ) {
+      world.ledger.put(approvalRecordBytes([]));
+    }
+    return true;
+  };
+  expect(await dispatchRequestedPreviewE2E(options)).toEqual({
+    state: "unknown",
+    reason: "dispatch-unverified",
+  });
+  expect(world.approvals().approvals).toEqual([]);
+  expect(journal.uploads()).toHaveLength(1);
+  expect(posts).toHaveLength(0);
+  expect(starts.uploads()).toHaveLength(0);
+}, 60000);
+
+test("approval withdrawal at the final status decision leaves only an intent", async () => {
+  const world = firstPublicationWorld(1, { flows: "none" });
+  await publishFirstPreview(world);
+  const { status, writer, decisionsForStatus } = await publishFixture(
+    "label",
+    await firstCoverage(world),
+    world.journal
+  );
+  let decisions = 0;
+  decisionsForStatus.allow = () => {
+    if (
+      status.intents().length === 1 &&
+      status.posts.length === 0 &&
+      ++decisions === 4
+    ) {
+      world.ledger.put(approvalRecordBytes([]));
+    }
+    return true;
+  };
+  expect(await publishPreviewE2EStatus(writer)).toEqual({
+    state: "unknown",
+    reason: "status-unverified",
+  });
+  expect(world.approvals().approvals).toEqual([]);
+  expect(status.intents()).toHaveLength(1);
+  expect(status.posts).toHaveLength(0);
+  expect(status.receipts()).toHaveLength(0);
+}, 60000);
+
+test("the final dispatch decision must keep the original live generation even when this PR is unchanged", async () => {
+  const { coverage, unrelated } = await sharedLedgerCoverage();
+  const { options, dispatchHooks, posts, journal } =
+    await dispatchFixture(coverage);
+  let decisions = 0;
+  dispatchHooks.approve = () => {
+    if (!journal.uploads().length && ++decisions === 2) unrelated();
+    return true;
+  };
+  expect(await dispatchRequestedPreviewE2E(options)).toEqual({
+    state: "unknown",
+    reason: "dispatch-unverified",
+  });
+  expect(decisions).toBe(2);
+  expect(journal.uploads()).toHaveLength(0);
+  expect(posts).toHaveLength(0);
+}, 60000);

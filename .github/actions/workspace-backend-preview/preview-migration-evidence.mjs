@@ -1,7 +1,7 @@
 // Canonical evidence for one approved change to one PR's database. Only a
 // full matching pair can show success. An intent always prevents a replay.
-import { publishedApprovalCovers } from "./publication-approval.mjs";
 import { isDeepStrictEqual } from "node:util";
+import { verifyApprovalContinuity } from "./approval-continuity.mjs";
 import { evidenceDigest } from "./inventory-evidence.mjs";
 import {
   previewMigrationSchema, readPreviewMigration, unusedPreviewMigration, writePreviewMigration,
@@ -73,9 +73,14 @@ export function migrationEvidence(source, publication, plan, generation) {
     const completion = await readPreviewMigration(last);
     if (!intent || !completion || (firstIntent && !isDeepStrictEqual(intent, firstIntent))) return false;
     const original = intent.entry.approval_generation;
-    const sameApproval = () => original === subject.approval_generation ||
-      (!written && readers && publishedApprovalCovers(readers, publication.target.expected.approval,
-        original, subject.approval_generation));
+    // Even matching generations are snapshots. Re-read the live ledger on
+    // both sides of the journal check, including after a human decision.
+    if (!readers || (written && original !== subject.approval_generation)) return false;
+    const sameApproval = () => verifyApprovalContinuity({
+      approval: publication.target.expected.approval,
+      fromGeneration: original, toGeneration: subject.approval_generation,
+      accessToken: readers.approvalAccessToken, request: readers.request,
+    });
     if (Date.parse(completion.createdAt) > Date.now() ||
         Date.parse(intent.createdAt) > Date.parse(completion.entry.observed_at) ||
         !isDeepStrictEqual(intent.entry, { ...subject, approval_generation: original, observed_at: intent.entry.observed_at }) ||
