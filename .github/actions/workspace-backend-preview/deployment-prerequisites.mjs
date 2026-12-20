@@ -40,7 +40,7 @@ async function beforePush(input, project, approval, record, stillCurrent) {
   const outgoing = {
     head_sha: approval.head_sha, deployment_id: approval.vercel_deployment_id,
     image_digest: rollout.image_digest, database_branch_id: approval.neon_branch_id,
-    writer_endpoint: writerEndpoint,
+    writer_endpoint: writerEndpoint, callback_origin_digest: target.expected.callbackOriginDigest,
   };
   const heads = copyRolloutHistory([...(publication?.history ?? []), outgoing], incoming.version.head_sha);
   if (!heads) return;

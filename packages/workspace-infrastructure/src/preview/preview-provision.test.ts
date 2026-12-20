@@ -74,6 +74,7 @@ const prepareUpdate = async (pr: number) => {
     approval: approvalFor(pr),
     rollout: planned.rollout,
     writerEndpoint: planned.writerEndpoint,
+    callback: { originDigest: "7".repeat(64) },
     servingDatabase: prior.servingDatabase,
   };
 };
@@ -214,7 +215,12 @@ describe("update rollout registration", () => {
     const { stage, stack } = ownStack(1878);
     const reference = await evaluate(
       declarePreviewEnvironmentServices(
-        { approval: prepared.approval, rollout: prepared.rollout, database },
+        {
+          approval: prepared.approval,
+          rollout: prepared.rollout,
+          database,
+          callback: prepared.callback,
+        },
         "publishing"
       ).pipe(Effect.provideService(Alchemy.Stage, stage)),
       stack
@@ -423,7 +429,12 @@ describe("initial service registration", () => {
     const { stage, stack } = ownStack(1878);
     const reference = await evaluate(
       declarePreviewEnvironmentServices(
-        { approval: prepared.approval, rollout: prepared.rollout, database },
+        {
+          approval: prepared.approval,
+          rollout: prepared.rollout,
+          database,
+          callback: prepared.callback,
+        },
         "draining"
       ).pipe(Effect.provideService(Alchemy.Stage, stage)),
       stack

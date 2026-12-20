@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { AgentToolViewDocuments } from "@deskohub/workspace-backend/features/agent-tools/agent-tool-view";
 import { runtimeFor } from "@deskohub/workspace-backend/shared/backend/queue/preview-task.test-utils";
+import { encodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { invokePreviewUnsubscribe } from "@deskohub/workspace-infrastructure/src/preview/preview-rpc.test-utils";
 import {
@@ -11,7 +12,7 @@ import {
 import { ConfigProvider, Effect, Exit, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { applicationRpcRoutes } from "./application-rpc";
-import { previewEnvironmentRoutes } from "./preview-environment-routes";
+import { previewServiceStartup } from "./preview-service-startup";
 
 const api = applicationRpcRoutes(
   Layer.succeed(AgentToolViewDocuments, new Map())
@@ -35,9 +36,23 @@ const setup = (prNumber: number) => {
       VERCEL_URL: host,
     },
   };
+  const binding = encodePreviewEnvironmentBinding({
+    expected,
+    deployment: {
+      id: expected.deploymentId,
+      origin: frontend.deploymentOrigin,
+    },
+  });
+  if (!binding) throw new Error("Missing controller handoff");
   return {
     frontend,
-    input,
+    input: {
+      binding,
+      role: "api" as const,
+      env: input.env,
+      databaseUrl,
+      apiRoutes: api,
+    },
     env: { ...input.env, DATABASE_URL: Redacted.value(databaseUrl) },
   };
 };
@@ -47,12 +62,17 @@ test("a database binding without the preview's independent signing configuration
   const { input, env } = setup(75);
   const start = (config: Readonly<Record<string, string>>) =>
     Effect.runPromiseExit(
-      HttpRouter.toHttpEffect(previewEnvironmentRoutes(input, api)).pipe(
+      HttpRouter.toHttpEffect(
+        previewServiceStartup({ ...input, env: config })
+      ).pipe(
         Effect.asVoid,
         Effect.scoped,
         Effect.provideService(
           ConfigProvider.ConfigProvider,
-          ConfigProvider.fromEnvRecord(config)
+          ConfigProvider.fromEnvRecord({
+            ...env,
+            BETTER_AUTH_SECRETS: signer(),
+          })
         )
       )
     );
@@ -69,16 +89,10 @@ const signer = () => `1:${randomBytes(32).toString("base64url")}`;
 
 const serve = (prNumber: number) => {
   const { frontend, input, env } = setup(prNumber);
-  const routes = previewEnvironmentRoutes(input, api).pipe(
-    Layer.provide(
-      ConfigProvider.layer(
-        ConfigProvider.fromEnvRecord({
-          ...env,
-          BETTER_AUTH_SECRETS: signer(),
-        })
-      )
-    )
-  );
+  const routes = previewServiceStartup({
+    ...input,
+    env: { ...env, BETTER_AUTH_SECRETS: signer() },
+  });
   return {
     frontend,
     ...HttpRouter.toWebHandler(routes, { disableLogger: true }),

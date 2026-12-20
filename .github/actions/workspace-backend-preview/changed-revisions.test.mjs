@@ -160,6 +160,9 @@ describe("verifyChangedRevisions", () => {
     const body = (bodies) => bodies.get(revisionName("tasks-worker", first));
     const env = (revision, name) => revision.containers[0].env.find((item) => item.name === name);
     const drifts = {
+      "a newer callback": (revision) => {
+        env(revision, "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256").value = second.callback_origin_digest;
+      },
       "another deployment": (revision) => { env(revision, "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "dpl_other"; },
       "another image digest": (revision) => { revision.containers[0].image = revision.containers[0].image.replace(/@.*/, `@${digest("f")}`); },
       "another image repository": (revision) => { revision.containers[0].image = `europe-west1-docker.pkg.dev/x/y/z@${first.image_digest}`; },

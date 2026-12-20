@@ -22,14 +22,23 @@ import { shaPattern } from "./target.mjs";
 // URL. `head_sha` and `vercel_deployment_id` are the incoming head's; the
 // `previous_*` fields are the outgoing head's.
 //
+// `previous_callback_origin_digest` and `callback_origin_digest` are the
+// `sha256Hex` digests of the outgoing and incoming heads' verified canonical
+// callback origins: bare lowercase hex, never the origins themselves, and
+// never equal. A history links each change's outgoing digest to the previous
+// change's incoming one.
+//
 // The first handoff of a preview keeps the original form. A handoff after an
 // earlier completed one uses the successive form: the same fields under its
 // own schema, then `previous_publication_digest`, the digest of the previous
 // change and publishing record. Both forms share one key per incoming head,
 // so neither can replay or replace the other; the caller decides which form a
 // history needs.
-export const previewChangeSchema = "workspace-preview-change/v1";
-export const successivePreviewChangeSchema = "workspace-preview-change/v2";
+//
+// Changes under the earlier schemas, without callback origin digests, are
+// never read; their key stays taken.
+export const previewChangeSchema = "workspace-preview-change/v3";
+export const successivePreviewChangeSchema = "workspace-preview-change/v4";
 const changeFields = Object.freeze([
   "schema",
   "repository_id",
@@ -43,6 +52,8 @@ const changeFields = Object.freeze([
   "previous_head_sha",
   "previous_deployment_id",
   "previous_image_digest",
+  "previous_callback_origin_digest",
+  "callback_origin_digest",
   "writer_endpoint",
   "approval_generation",
   "build_generation",
@@ -133,8 +144,8 @@ const changeForm = (entry) => {
  * A copy of `entry`, only when it is a plain object of exactly the canonical
  * string fields of one form in canonical order, each read once, bound to
  * `scope`, whose incoming and outgoing approvals are rows the approval reader
- * accepts for this repository, with distinct heads, deployments and revision
- * tags.
+ * accepts for this repository, with distinct heads, deployments, revision
+ * tags and callback origin digests.
  * @param {unknown} entry
  * @param {{ repositoryId: string, prNumber: string, environmentId: string,
  *   headSha: string, headRef?: string }} scope
@@ -160,6 +171,9 @@ export const canonicalPreviewChange = (entry, scope) => {
     copy.previous_deployment_id !== copy.vercel_deployment_id &&
     tags !== undefined && tags[0] !== tags[1] &&
     imageDigestPattern.test(copy.previous_image_digest) &&
+    hexDigestPattern.test(copy.previous_callback_origin_digest) &&
+    hexDigestPattern.test(copy.callback_origin_digest) &&
+    copy.previous_callback_origin_digest !== copy.callback_origin_digest &&
     hexDigestPattern.test(copy.writer_endpoint) &&
     decimalPattern.test(copy.approval_generation) &&
     decimalPattern.test(copy.build_generation) &&

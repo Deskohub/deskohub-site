@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { isIamPolicyEtag } from "../../../packages/workspace-cloud-run/src/preview-provider.mjs";
 import {
-  previewAccountLogicalIds, previewAdmissionGrants, previewEnvironmentSecretId, previewFrontendGrantLogicalId,
+  previewAccountLogicalIds, previewAdmissionGrants, previewCallbackOriginFingerprint, previewEnvironmentSecretId, previewFrontendGrantLogicalId,
   previewPublishingGrants, previewQueueEnqueuers, previewQueueLogicalIds, previewQueueTopics,
   previewServiceInvokerLogicalIds, previewServiceLogicalIds, remainingPreviewQueues,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -14,7 +14,7 @@ import { matchesSettledStage, readDrainingFoundation, readServingFoundation, rea
 import { readPreviewFrontendAccess } from "./frontend-access.mjs";
 import { observePreviewImage } from "./image-inventory.mjs";
 import { livePostDrainStage, verifyRetirementPrerequisites } from "./initial-service-inventory.mjs";
-import { hasExactKeys, isObject } from "./inventory-evidence.mjs";
+import { hasExactKeys, hexDigestPattern, isObject } from "./inventory-evidence.mjs";
 import { observeManagedRegistry } from "./managed-registry.mjs";
 import { readClosedApiGrants, readPreviewServiceGrants } from "./service-grants.mjs";
 import { matchesServiceRuntimes, readPreviewServiceIdentities } from "./service-state.mjs";
@@ -27,16 +27,23 @@ export const retirementTarget = ({ reader, discover, approval }, build) =>
 // Do not query a departed integration for a writer. This corroborates the
 // approved endpoint only after matching the digest taken while it was live.
 export async function closedDrainTarget({ reader, approval }, build) {
-  const { api } = await observeRetiringServices(reader);
+  const { api, "tasks-worker": worker } = await observeRetiringServices(reader);
   if (api?.state !== "present" || !api.value.closed || !api.value.database_endpoint) return;
-  return targetFrom(reader, approval, build, { ...approval, database_endpoint: api.value.database_endpoint });
+  if (worker?.state !== "present" || !worker.value.callback_origin_digest) return;
+  // Both fingerprints are candidates only. The caller must match the drain
+  // evidence recorded while the approved frontend and writer were live.
+  return targetFrom(reader, approval, build, {
+    ...approval, database_endpoint: api.value.database_endpoint,
+  }, { retainedOrigin: worker.value.callback_origin_digest });
 }
 
 // This target is usable only after the caller matches a completed journal
 // chain. After a service is gone there is no approved API to rediscover.
 // The writer is its original fingerprint. Never read a connection string.
-export const deliveryTargetFromHistory = ({ reader, approval }, build, writer, hasSecret) =>
-  targetFrom(reader, approval, build, { ...approval, database_endpoint: writer }, hasSecret);
+export const deliveryTargetFromHistory = ({ reader, approval }, build, first, hasSecret) =>
+  targetFrom(reader, approval, build, {
+    ...approval, database_endpoint: first.writer_endpoint,
+  }, { retainedOrigin: first.callback_origin_digest, hasSecret });
 
 export const approvedRollout = (desired, build, binding, digest) => ({
     state: "planned", action: "provision", environment_id: desired.environment_id,
@@ -45,7 +52,7 @@ export const approvedRollout = (desired, build, binding, digest) => ({
     image_digest: digest, image: desired.resources.image_repository + "@" + digest,
   });
 
-async function targetFrom(reader, approval, build, bindingEvidence, hasSecret = true) {
+async function targetFrom(reader, approval, build, bindingEvidence, { retainedOrigin, hasSecret = true } = {}) {
   const { desired } = reader;
   const [binding, registry, image, created] = await Promise.all([
     bindingEvidence, observeManagedRegistry(reader), observePreviewImage(reader),
@@ -56,14 +63,17 @@ async function targetFrom(reader, approval, build, bindingEvidence, hasSecret = 
       binding.neon_project_id !== approval.neon_project_id ||
       binding.neon_branch_id !== approval.neon_branch_id) return;
   const rollout = approvedRollout(desired, build, binding, image.value.digest);
-  const expected = { approval, rollout, repository: registry.value,
+  if (retainedOrigin === undefined && typeof binding.deployment_origin !== "string") return;
+  const callbackOriginDigest = retainedOrigin ?? previewCallbackOriginFingerprint(binding.deployment_origin);
+  if (typeof callbackOriginDigest !== "string" || !hexDigestPattern.test(callbackOriginDigest)) return;
+  const expected = { approval, rollout, repository: registry.value, callbackOriginDigest,
     writerEndpoint: binding.database_endpoint, deploymentOrigin: binding.deployment_origin };
   const database = {
     secretId: previewEnvironmentSecretId(desired.environment_id, "database"),
     endpoint: binding.database_endpoint, version: created?.version ?? initialVersion,
     neonProjectId: binding.neon_project_id, neonBranchId: binding.neon_branch_id,
   };
-  return { expected, created, bindings: { approval, rollout, database } };
+  return { expected, created, bindings: { approval, rollout, database, callback: { originDigest: callbackOriginDigest } } };
 }
 
 const serviceReceipt = async (reader, deploymentId, foundation, admission) => {

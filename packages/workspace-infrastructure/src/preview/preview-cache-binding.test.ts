@@ -1,9 +1,16 @@
 import { expect, test } from "bun:test";
+import { decodePreviewEnvironmentBinding } from "@deskohub/workspace-cloud-run/preview-environment-binding";
 import { previewProofIdentity } from "@deskohub/workspace-cloud-run/preview-proof-target";
 
-const { readPreviewCacheBinding } = await import(
-  new URL("./preview-cache-binding.mjs", import.meta.url).href
+const { readPreviewRuntimeRecord } = await import(
+  new URL("./preview-runtime-binding.mjs", import.meta.url).href
 );
+const readPreviewCacheBinding = async (
+  input: Parameters<typeof readPreviewRuntimeRecord>[0]
+) => {
+  const bytes = await readPreviewRuntimeRecord(input);
+  return bytes && decodePreviewEnvironmentBinding(bytes);
+};
 const { migrationFixture } = await import(
   new URL("./verify-preview-migration.test-utils.mjs", import.meta.url).href
 );
@@ -18,8 +25,8 @@ test("only the approved and freshly probed origin can receive a callback from ea
   const before = mock.writes.length;
   const origins: string[] = [];
   const results = await Promise.all(
-    [first, second].map(({ options }, index) =>
-      readPreviewCacheBinding({
+    [first, second].map(async ({ run, options }, index) => {
+      const record = await readPreviewRuntimeRecord({
         ...options,
         expected: { prNumber: 3 },
         deployment: {
@@ -30,13 +37,19 @@ test("only the approved and freshly probed origin can receive a callback from ea
           origins[index] = new URL(url).origin;
           return options.sendFrontend(url, init);
         },
-      })
-    )
+      });
+      expect(record).toEqual(run.runtime.record);
+      const result = decodePreviewEnvironmentBinding(record);
+      if (!result) throw new Error("Missing controller handoff");
+      return result;
+    })
   );
   for (const [index, result] of results.entries()) {
     const row = suite.approvals[index];
+    const origin = origins[index];
+    if (!origin) throw new Error("Missing controller probe");
     expect(result).toEqual({
-      deployment: { id: row.vercel_deployment_id, origin: origins[index] },
+      deployment: { id: row.vercel_deployment_id, origin },
       expected: {
         prNumber: index + 1,
         headRef: row.head_ref,
@@ -74,7 +87,10 @@ test("only the approved and freshly probed origin can receive a callback from ea
 test("an updated destination depends on the intact publication after the probe", async () => {
   const ready = await independentReopenings("publishing");
   const stage = ready();
-  const bound = await readPreviewCacheBinding(stage.options);
+  const record = await readPreviewRuntimeRecord(stage.options);
+  expect(record).toEqual(stage.runtime.record);
+  const bound = decodePreviewEnvironmentBinding(record);
+  if (!bound) throw new Error("Missing updated handoff");
   const { bindings, expected } = stage.sample.evidence.next;
   expect(bound.deployment.id).toBe(bindings.rollout.deployment_id);
   expect(bound.deployment.origin).toBe(expected.deploymentOrigin);

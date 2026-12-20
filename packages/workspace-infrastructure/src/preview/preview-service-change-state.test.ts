@@ -88,6 +88,7 @@ const targetFor = ({
     neonBranchId: `br-synthetic-${pr}`,
     databaseVersion: "3",
     databaseEndpoint: "d".repeat(64),
+    callbackOriginDigest: "7".repeat(64),
   };
 };
 

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { approvalKeys } from "./approval-record.mjs";
 import { accessToken, bucket, digest, encode, json, sha, world } from "./drain-receipt.test-utils.mjs";
 import { previewChangeKey } from "./preview-change-journal.mjs";
-import { changeFor, incomingFor } from "./preview-change-journal.test-utils.mjs";
+import { callbackOriginDigest, changeFor, incomingFor } from "./preview-change-journal.test-utils.mjs";
+import { copyRolloutHistory, extendRolloutHistory } from "./rollout-history.mjs";
 import { readRolloutHistory } from "./rollout-ledger.mjs";
 
 const time=(minute)=>new Date(Date.UTC(2026,11,16,10,minute,30)).toISOString();
@@ -38,7 +39,12 @@ test("walks the approved handoffs back to an unused root, then checks them again
     assert.deepEqual(result.records.map(x=>x.entry),[first,recent]);
     assert.deepEqual(result.history,[first,recent].map(e=>({head_sha:e.previous_head_sha,
       deployment_id:e.previous_deployment_id,image_digest:e.previous_image_digest,
-      database_branch_id:e.neon_branch_id,writer_endpoint:e.writer_endpoint})));
+      database_branch_id:e.neon_branch_id,writer_endpoint:e.writer_endpoint,
+      callback_origin_digest:e.previous_callback_origin_digest})));
+    // Every head's own origin digest, oldest first; the latest is the last record's incoming one.
+    const origin=(letter)=>callbackOriginDigest(String(number),sha(letter));
+    assert.deepEqual(result.history.map(head=>head.callback_origin_digest),[origin("a"),origin("b")]);
+    assert.equal(result.records.at(-1).entry.callback_origin_digest,origin("c"));
     const keys=[];
     for(const {url,init} of store.calls){
       assert.equal(init.method,"GET");
@@ -63,6 +69,15 @@ for (const [label,change] of Object.entries({
   "a different incoming deployment":({approval})=>{approval.vercel_deployment_id="dpl_other";},
   "another PR's approval":({approval})=>{approval.pr_number="420";},
   "a substituted earlier deployment":({first})=>{first.vercel_deployment_id="dpl_other";},
+  "a substituted outgoing origin":({recent})=>{recent.previous_callback_origin_digest=digest("e");},
+  "a substituted incoming origin":({first})=>{first.callback_origin_digest=digest("e");},
+  "an outgoing origin of a sibling head":({recent})=>{recent.previous_callback_origin_digest=callbackOriginDigest("42",sha("d"));},
+  "an incoming origin aliasing an older head":({recent,first})=>{recent.callback_origin_digest=first.previous_callback_origin_digest;},
+  "a retired change shape":({first})=>{
+    first.schema="workspace-preview-change/v1";
+    delete first.previous_callback_origin_digest;
+    delete first.callback_origin_digest;
+  },
   "a reused deployment":({first,recent})=>{first.previous_deployment_id=recent.vercel_deployment_id;},
   "a different database branch":({first})=>{first.neon_branch_id="br-other";},
   "a different writer":({first})=>{first.writer_endpoint=digest("f");},
@@ -87,9 +102,33 @@ for (const [label,change] of Object.entries({
   test("does not accept "+label, async()=>{
     const scenario=fixture();
     change(scenario);
-    const {first,store,key,read}=scenario;
+    const {first,recent,store,key,read}=scenario;
     store.at(key("b")).live.bytes=encode(first);
+    store.at(key("c")).live.bytes=encode(recent);
     assert.equal(await read(),undefined);
     assert.equal(store.uploads().length,0);
   });
 }
+
+const headOf=(letter,overrides={})=>({head_sha:sha(letter),deployment_id:"dpl_"+letter,image_digest:"sha256:"+digest(letter==="a"?"1":"9"),
+  database_branch_id:"br-stub-42",writer_endpoint:digest("2"),callback_origin_digest:callbackOriginDigest("42",sha(letter)),...overrides});
+
+test("a rollout history keeps each head's callback origin digest, distinct across the whole trail",()=>{
+  const history=[headOf("a"),headOf("b")];
+  assert.deepEqual(copyRolloutHistory(history,sha("c")),history);
+  assert.deepEqual(extendRolloutHistory(history.slice(0,1),history[1],{head_sha:sha("c"),vercel_deployment_id:"dpl_c"}),history);
+  const {callback_origin_digest:_origin,...bare}=headOf("b");
+  for(const second of [
+    bare,
+    headOf("b",{callback_origin_digest:undefined}),
+    headOf("b",{callback_origin_digest:history[0].callback_origin_digest}),
+    headOf("b",{callback_origin_digest:history[0].callback_origin_digest.toUpperCase()}),
+    headOf("b",{callback_origin_digest:"sha256:"+history[1].callback_origin_digest}),
+    headOf("b",{callback_origin_digest:"https://wp-42-bbbbbbbbbbbbbbbb.preview.invalid"}),
+  ]){
+    assert.equal(copyRolloutHistory([history[0],second],sha("c")),undefined);
+    assert.equal(extendRolloutHistory([history[0]],second,{head_sha:sha("c"),vercel_deployment_id:"dpl_c"}),undefined);
+  }
+  // The duplicate may sit anywhere in a longer trail.
+  assert.equal(copyRolloutHistory([headOf("a"),headOf("b"),headOf("d",{callback_origin_digest:history[0].callback_origin_digest})],sha("c")),undefined);
+});

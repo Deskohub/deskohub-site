@@ -56,6 +56,7 @@ describe("readChangedPreviewService", () => {
           deploymentId: incoming.deployment_id,
           branchId: incoming.database_branch_id,
           databaseEndpoint: incoming.writer_endpoint,
+          callbackOriginDigest: role === "tasks-worker" ? incoming.callback_origin_digest : null,
         });
         assert.deepEqual(Object.keys(evidence), drainedServiceKeys);
         assert.ok(world.calls.every(({ options }) => options.method === "GET" && options.redirect === "error"));

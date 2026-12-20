@@ -1,3 +1,4 @@
+import { expectedServicesAt } from "./service-rollout-evidence.mjs";
 // The approved change records fix the inventoried generation. Never use a
 // caller-supplied mode or list of former heads to bypass initial rollout checks.
 import { previewFrontendGrantLogicalId } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
@@ -40,8 +41,7 @@ export async function liveDrainedStage({reader,publication},target,stage) {
 }
 
 function verifySurvivors(reader,publication,target,stage,verify) {
-  const { rollout, writerEndpoint } = target.expected;
-  const expected = { through: "api", history: publication.history, rollout, writerEndpoint };
+  const expected = expectedServicesAt(target, publication.history, "api");
   const grants = { ...stage.services.grants };
   delete grants[previewFrontendGrantLogicalId];
   const services = { ...stage.services, grants, pins: stage.pins };

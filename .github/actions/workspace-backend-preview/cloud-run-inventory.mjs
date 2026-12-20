@@ -13,7 +13,8 @@
 // - `present` when the service serves one revision of this environment, with
 //   the actual commit, image digest, Vercel deployment, Neon branch, branch
 //   tag, database secret version and database endpoint fingerprint that
-//   revision is bound to, the service's own uid, generation and create time
+//   revision is bound to, and for the tasks-worker the sha256 of the
+//   frontend origin it calls back, unchecked against any origin here, the service's own uid, generation and create time
 //   exactly as Cloud Run reports them (unchecked here: only a reuse gate
 //   relies on them, and validates them itself), and `ready` only when that
 //   revision is routed, tagged, ready and privately invokable at its commit;
@@ -21,6 +22,8 @@
 //   conflicting, ambiguous, public or malformed. Provider messages, origins
 //   and extra labels never leave this module.
 import {
+  pilotCallbackOriginVariable,
+  previewCallbackOriginFingerprintVariable,
   previewEnvironmentLabels,
   previewServiceAccounts,
   previewEnvironmentSecretId,
@@ -28,7 +31,7 @@ import {
   previewSandboxProject as project,
   sandboxSecretIdFromName,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
-import { absent, accessTokenPattern, databaseEndpointPattern, digestPattern, secretVersionPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
+import { absent, accessTokenPattern, databaseEndpointPattern, digestPattern, hexDigestPattern, secretVersionPattern, fail, isObject, isString, present, Unknown, unknown } from "./inventory-evidence.mjs";
 import { canonicalDesired } from "./inventory-scope.mjs";
 import { branchIdPattern, deploymentPattern, shaPattern } from "./target.mjs";
 
@@ -127,14 +130,32 @@ const ownedBy = (labels, desired) =>
     ([key, value]) => labels[key] === value
   );
 
+/** Whether `item` holds `key` only through its prototype. */
+const inherits = (item, key) => key in item && !Object.hasOwn(item, key);
+
 /** The one plain value of each binding variable; malformed on any doubt. */
-const bindingsOf = (container, desired) => {
+const bindingsOf = (container, desired, role) => {
   const env = container.env ?? [];
   if (!Array.isArray(env)) return fail("service-malformed");
   const seen = new Map();
   for (const item of env) {
-    if (!isObject(item) || !isString(item.name) || seen.has(item.name)) {
+    if (
+      !isObject(item) ||
+      inherits(item, "name") ||
+      inherits(item, "value") ||
+      inherits(item, "valueSource") ||
+      !isString(item.name) ||
+      seen.has(item.name)
+    ) {
       return fail("service-malformed");
+    }
+    // Checked by name before any value: these settings are refused in every
+    // form, plain, empty or secret.
+    if (
+      item.name === pilotCallbackOriginVariable ||
+      (item.name === previewCallbackOriginFingerprintVariable && role !== "tasks-worker")
+    ) {
+      return fail("service-conflicting");
     }
     const source = item.valueSource;
     if (source === undefined) {
@@ -163,6 +184,11 @@ const bindingsOf = (container, desired) => {
   if (typeof database.version !== "string" || !secretVersionPattern.test(database.version)) {
     return fail("service-unscoped");
   }
+  const callbackOriginDigest =
+    role === "tasks-worker" ? plain(previewCallbackOriginFingerprintVariable) : undefined;
+  if (callbackOriginDigest !== undefined && !hexDigestPattern.test(callbackOriginDigest)) {
+    return fail("service-malformed");
+  }
   return {
     databaseVersion: database.version,
     role: plain(previewBindingEnvironment.role),
@@ -173,6 +199,7 @@ const bindingsOf = (container, desired) => {
     neonBranch: plain(previewBindingEnvironment.neonBranch),
     workerOrigin: plain(previewBindingEnvironment.workerOrigin),
     databaseEndpoint: plain(previewBindingEnvironment.databaseEndpoint),
+    ...(role === "tasks-worker" ? { callbackOriginDigest } : {}),
   };
 };
 
@@ -293,8 +320,10 @@ const taggedRevisionOrigin = (base, commitTag) => base.replace("https://", `http
  * labels, a single container from the PR's own image repository at a
  * digest, only the PR's own secrets and volumes, the role's runtime
  * identity, well-formed bindings to its own commit, branch and tagged
- * worker, and a revision ID and commit label at that commit. Returns the
- * bindings, image digest and commit tag. Throws `Unknown` on any doubt.
+ * worker, and a revision ID and commit label at that commit. Only a
+ * tasks-worker binds, and must bind, `callbackOriginDigest`; no role carries
+ * the pilot's raw callback origin. Returns the bindings, image digest and
+ * commit tag. Throws `Unknown` on any doubt.
  * The caller passes a canonical `desired` and a validated role.
  * @param {object} revision
  * @param {{ role: string, desired: object, revisionId: string }} scope
@@ -318,7 +347,7 @@ export const checkServiceRevision = (revision, { role, desired, revisionId }) =>
   }
   checkVolumes(revision.volumes, desired);
   const [container] = containers;
-  const bindings = bindingsOf(container, desired);
+  const bindings = bindingsOf(container, desired, role);
   const [repository, digest, extra] = String(container.image ?? "").split("@");
   if (
     repository !== desired.resources.image_repository ||
@@ -436,6 +465,7 @@ const observeService = async ({ role, desired, accessToken, request }, mode) => 
     branch_tag: bindings.branchTag,
     database_version: bindings.databaseVersion,
     database_endpoint: bindings.databaseEndpoint,
+    ...(role === "tasks-worker" ? { callback_origin_digest: bindings.callbackOriginDigest } : {}),
   };
   if (mode !== "drained") return present(value);
   // A guarded delete pins the complete resources too, and checks the

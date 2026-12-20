@@ -1,5 +1,6 @@
 import { desiredPreviewEnvironment } from "@deskohub/workspace-cloud-run/preview-environment";
 import { previewDatabaseEndpoint } from "@deskohub/workspace-cloud-run/preview-generation";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import type { PreviewServiceBindings } from "./preview-environment-target";
 
 const repositoryId = "1015951989";
@@ -36,6 +37,11 @@ export const headBindings = (
   );
   if (!endpoint) throw new Error("Invalid synthetic endpoint");
   return {
+    callback: {
+      originDigest: sha256Hex(
+        `https://workspace-pr${pr}-${head.sha.slice(0, 6)}.vercel.app`
+      ),
+    },
     approval,
     rollout: {
       state: "planned",

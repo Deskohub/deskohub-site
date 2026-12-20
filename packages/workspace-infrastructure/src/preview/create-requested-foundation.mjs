@@ -1,6 +1,7 @@
 // Protected main only. Each operation starts a fresh request and stops at
 // its named phase. There is no default provider, CLI or automatic retry.
 import * as Redacted from "effect/Redacted";
+import { initialRuntimeRecord } from "./preview-runtime-record.ts";
 import { refuse } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { inspectPreviewSandbox } from "../../../../.github/actions/workspace-backend-preview/sandbox-setup.mjs";
 import { createPreviewFoundation } from "./preview-foundation-creation.ts";
@@ -75,6 +76,12 @@ async function applyServices(current, stage, applied, frontend) {
   const checkpoint = await pin.beginServices();
   if (!stillRequested()) return refuse("request-stale-after-create");
   if (checkpoint.state !== "prepared") return checkpoint;
+  // Only an independent, in-memory startup channel receives the record.
+  // Never send it over the probe transport or put it in a provider request.
+  const bytes = await initialRuntimeRecord(stage.prepared, pin.database, checkpoint.deploymentOrigin);
+  const { acceptRuntimeBinding } = frontend;
+  if (!bytes || !stillRequested() || await acceptRuntimeBinding(bytes) !== true) return refuse("services-unconfirmed");
+  if (!stillRequested()) return refuse("request-stale-after-create");
   const receipt = await createInitialPreviewServices({
     prepared: stage.prepared,
     database: pin.database,
@@ -130,6 +137,7 @@ async function create(input, finish, frontend) {
   const current = await requestedPreview(input);
   if (current.state !== "requested") return current;
   if (frontend && typeof frontend.send !== "function") return refuse("probe-unconfigured");
+  if (frontend && typeof frontend.acceptRuntimeBinding !== "function") return refuse("runtime-unconfigured");
   if (!await sandboxReady(current.scope)) return refuse("sandbox-unverified");
   const stage = await prepare(current.controller);
   if (stage.state !== "ready") return stage;
@@ -147,7 +155,7 @@ export const createRequestedFoundationAndDatabase = (input) =>
 // recovery. The queues stay in draining mode even on success.
 export async function createRequestedInitialServices(input) {
   try {
-    return await create(input, applyServices, { send: input?.sendFrontend });
+    return await create(input, applyServices, { acceptRuntimeBinding: input?.acceptRuntimeBinding, send: input?.sendFrontend });
   } catch {
     return refuse("services-unconfirmed");
   }
@@ -157,7 +165,7 @@ export async function createRequestedInitialServices(input) {
 // request routing, reports status or dispatches an E2E run.
 export async function createRequestedPublishingPreview(input) {
   try {
-    return await create(input, applyServices, { send: input?.sendFrontend, publishing: true });
+    return await create(input, applyServices, { acceptRuntimeBinding: input?.acceptRuntimeBinding, send: input?.sendFrontend, publishing: true });
   } catch {
     return refuse("publishing-unconfirmed");
   }

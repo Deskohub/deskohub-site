@@ -5,12 +5,14 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessToken, bucket, desiredFor, digest, encode, json, receiptFor, sha, world } from "./drain-receipt.test-utils.mjs";
 import { retirementKey } from "./retirement-journal.mjs";
-import { retirementProgress } from "./retirement-history.mjs";
+import { retirementCompletion, retirementIntent, retirementProgress } from "./retirement-history.mjs";
+import { canonicalRetirement } from "./retirement-record.mjs";
 
 const steps = [...previewDeliverySteps.map(({ id }) => id), "image-repository"];
 const instant = (ms) => new Date(Date.parse("2026-09-10T08:03:00Z") + ms).toISOString();
 const entryTime = (index, phase) => instant(10 * index + (phase === "intent" ? 1 : 2));
 const encodeDigest = (n) => n.toString(16).padStart(64, "0");
+const callbackOriginDigest = digest("c");
 
 const fixture = (count, { pending = false, number = 42, storage } = {}) => {
   const desired = desiredFor(number);
@@ -45,7 +47,7 @@ const fixture = (count, { pending = false, number = 42, storage } = {}) => {
   };
   for (let i=0;i<count+Number(pending);i++) {
     intent = save(i,{
-      schema:"workspace-preview-retirement/v1",
+      schema:"workspace-preview-retirement/v2",
       repository_id:recorded.repository_id,
       pr_number:recorded.pr_number,
       environment_id:recorded.environment_id,
@@ -57,6 +59,7 @@ const fixture = (count, { pending = false, number = 42, storage } = {}) => {
       approval_digest:recorded.approval_digest,
       build_generation:recorded.build_generation,
       writer_endpoint:digest("7"),
+      callback_origin_digest:callbackOriginDigest,
       image_digest:"sha256:"+digest("a"),
       before_digest:previous.digest,
       marker_digest:encodeDigest(100+i),
@@ -137,6 +140,7 @@ test("each link checks the preceding generation and digest and binds the same dr
   for (const update of [
     {previous_generation:"411"}, {drain_generation:"411"}, {build_generation:"411"},
     {approval_digest:digest("8")}, {before_digest:digest("b")}, {writer_endpoint:digest("5")},
+    {callback_origin_digest:digest("5")},
     {image_digest:"sha256:"+digest("8")}, {workflow_id:"42"}, {closed_at:"2026-09-10T08:02:59Z"},
   ]){
     for(const phase of ["intent","completion"])patch(phase,update);
@@ -146,6 +150,7 @@ test("each link checks the preceding generation and digest and binds the same dr
   for (const update of [
     {run_id:"42"}, {controller_sha:sha("a")}, {marker_digest:digest("9")}, {intent_generation:"421"},
     {after_digest:digest("9")}, {observed_at:instant(10)}, {observed_at:instant(50)},
+    {callback_origin_digest:digest("9")},
   ]){
     patch("completion",update);
     assert.equal(await read(),undefined,Object.keys(update)[0]);
@@ -157,4 +162,93 @@ test("each link checks the preceding generation and digest and binds the same dr
   }
   patch("intent",{});
   assert.ok(await read());
+});
+
+test("every step of the history keeps the first step's exact callback origin digest, without the worker",async()=>{
+  const {read,stored,completed}=fixture(steps.length);
+  const progress=await read();
+  assert.ok(progress);
+  for (const {intent,completion} of progress.completed){
+    assert.equal(intent.entry.callback_origin_digest,callbackOriginDigest);
+    assert.equal(completion.entry.callback_origin_digest,callbackOriginDigest);
+  }
+  for (const index of [1,steps.length-1]){
+    for (const phase of ["intent","completion"]){
+      const row=stored(index,phase);
+      const original=row.live.bytes;
+      row.live.bytes=encode({...completed[index][phase].entry,callback_origin_digest:digest("d")});
+      assert.equal(await read(),undefined,`${index} ${phase}`);
+      row.live.bytes=original;
+    }
+  }
+  assert.ok(await read());
+});
+
+test("a v1 record or a record without a callback origin digest anywhere in the history blocks progress",async()=>{
+  const {read,stored,completed}=fixture(4);
+  for (const index of [0,3]){
+    for (const phase of ["intent","completion"]){
+      const row=stored(index,phase);
+      const original=row.live.bytes;
+      const {callback_origin_digest:_origin,...legacy}=completed[index][phase].entry;
+      for (const entry of [
+        {...legacy,schema:"workspace-preview-retirement/v1"},
+        legacy,
+        {...completed[index][phase].entry,schema:"workspace-preview-retirement/v1"},
+      ]){
+        row.live.bytes=encode(entry);
+        assert.equal(await read(),undefined,`${index} ${phase}`);
+      }
+      row.live.bytes=original;
+    }
+  }
+  assert.ok(await read());
+});
+
+const intentSource = (callback, {afterStep=null,next=steps[0]}={}) => {
+  const desired=desiredFor(42);
+  const recorded=receiptFor(desired,{observed_at:instant(-2000)});
+  const claim={
+    repository_id:recorded.repository_id, pr_number:recorded.pr_number, environment_id:recorded.environment_id,
+    head_sha:recorded.head_sha, workflow_id:recorded.workflow_id, run_id:"2000", run_attempt:"1", workflow_sha:sha("d"),
+  };
+  const before={
+    snapshot:{claim,closure:{closed_at:"2026-09-10T08:03:00Z"},build:{generation:recorded.build_generation}},
+    queues:{stored:{receipt:recorded,generation:"14"}},
+    progress:{afterStep,next,previous:{generation:"15",digest:encodeDigest(0)}},
+    target:{expected:{writerEndpoint:digest("7"),callbackOriginDigest:callback,rollout:{image_digest:"sha256:"+digest("a")}}},
+  };
+  const scope=(phase)=>({
+    repositoryId:recorded.repository_id, prNumber:recorded.pr_number, environmentId:recorded.environment_id,
+    headSha:recorded.head_sha, stepId:next, phase,
+  });
+  return {before,scope};
+};
+
+test("an intent records the approved callback origin digest right after the writer endpoint, and its completion keeps it",()=>{
+  const {before,scope}=intentSource(callbackOriginDigest);
+  const intent=retirementIntent(before,encodeDigest(100));
+  const keys=Object.keys(intent);
+  assert.equal(keys[keys.indexOf("writer_endpoint")+1],"callback_origin_digest");
+  assert.equal(intent.callback_origin_digest,callbackOriginDigest);
+  assert.deepEqual(canonicalRetirement(intent,scope("intent")),intent);
+  before.target.expected.callbackOriginDigest=digest("d");
+  assert.equal(intent.callback_origin_digest,callbackOriginDigest);
+  const stored={generation:"16",createdAt:intent.observed_at,entry:intent};
+  const completion=retirementCompletion(stored,encodeDigest(1),intent.observed_at);
+  assert.notEqual(completion,intent);
+  assert.equal(completion.callback_origin_digest,callbackOriginDigest);
+  assert.deepEqual(canonicalRetirement(completion,scope("completion")),completion);
+  completion.callback_origin_digest=digest("e");
+  assert.equal(intent.callback_origin_digest,callbackOriginDigest);
+});
+
+test("an intent with a missing, raw or malformed callback origin is never canonical",()=>{
+  for (const callback of [
+    undefined, null, "", "https://pr-42.preview.example.test", "https://pr-42.preview.example.test/",
+    digest("C"), "sha256:"+digest("c"), digest("c").slice(1), digest("c")+"0", {toString:()=>digest("c")},
+  ]){
+    const {before,scope}=intentSource(callback);
+    assert.equal(canonicalRetirement(retirementIntent(before,encodeDigest(100)),scope("intent")),undefined,String(callback));
+  }
 });

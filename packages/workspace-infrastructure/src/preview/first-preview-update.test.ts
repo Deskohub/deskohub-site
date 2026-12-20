@@ -78,6 +78,23 @@ test("a push carries the first publication through every change controller while
   expect(await verifyUpdatedPreview(pushed.reopening.readonly)).toEqual({
     state: "updated",
   });
+  const next = pushed.reopening.runtime;
+  const previous = original.publication.provisioned.runtime.record;
+  expect(next.record).not.toEqual(previous);
+  for (const side of ["frontend", "api"] as const) {
+    const read = next[side];
+    try {
+      next[side] = () => previous;
+      expect(
+        (await verifyUpdatedPreview(pushed.reopening.readonly)).state
+      ).toBe("unknown");
+    } finally {
+      next[side] = read;
+    }
+  }
+  expect(await verifyUpdatedPreview(pushed.reopening.readonly)).toEqual({
+    state: "updated",
+  });
   const current = await sibling.observe();
   expect(current).toMatchObject({
     state: "observed",

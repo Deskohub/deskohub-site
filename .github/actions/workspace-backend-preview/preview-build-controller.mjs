@@ -154,6 +154,7 @@ export function createPreviewBuildController({
       const { rollout, approval, writerEndpoint } = current;
       const prepared = structuredClone({
         state: "prepared", action: check.action, approval, rollout, writerEndpoint,
+        callback: { originDigest: current.callbackOriginDigest },
         ...(check.action === "update" && { servingDatabase: result.evidence.prior.servingDatabase }),
       });
       provisions.set(prepared, {

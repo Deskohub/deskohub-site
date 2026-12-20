@@ -84,6 +84,7 @@ test("an update keeps the same queue but stops the previous revision's signed ta
   try {
     const pending = await prior.publish("api", paid, { marker: "previous" });
     const replacement = await current.publish("api", paid, { marker: "new" });
+    expect(prior.fingerprint).not.toBe(current.fingerprint);
     expect(replacement.queue).toBe(pending.queue);
     expect(replacement.target).not.toBe(pending.target);
     expect(await current.deliver(pending)).toBe(503);

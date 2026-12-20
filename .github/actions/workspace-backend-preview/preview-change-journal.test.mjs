@@ -27,7 +27,13 @@ import {
   unusedPreviewChange,
   writePreviewChange,
 } from "./preview-change-journal.mjs";
-import { changeFor, incomingFor, incomingHead, outgoingHead } from "./preview-change-journal.test-utils.mjs";
+import {
+  callbackOriginDigest,
+  changeFor,
+  incomingFor,
+  incomingHead,
+  outgoingHead,
+} from "./preview-change-journal.test-utils.mjs";
 import { parsePreviewChangeKey } from "./preview-change-record.mjs";
 import { queueRemovalKey } from "./queue-removal-record.mjs";
 import * as storage from "./record-storage-write.mjs";
@@ -85,7 +91,7 @@ const sameRevision = (head) => `${head.slice(0, 16)}${"0".repeat(24)}`;
 describe("previewChangeKey", () => {
   test("names one incoming head of one environment outside every other record and stack prefix", () => {
     assert.equal(key, `preview-changes/v1/${environmentId}/${incomingHead}.json`);
-    assert.equal(previewChangeSchema, "workspace-preview-change/v1");
+    assert.equal(previewChangeSchema, "workspace-preview-change/v3");
     const keys = [
       key,
       previewChangeKey(environmentId, outgoingHead),
@@ -170,11 +176,13 @@ describe("writePreviewChange", () => {
     await write(w);
     assert.equal(
       new TextDecoder().decode(w.uploads()[0].bytes),
-      `{"schema":"workspace-preview-change/v1","repository_id":"${repositoryId}","pr_number":"42",` +
+      `{"schema":"workspace-preview-change/v3","repository_id":"${repositoryId}","pr_number":"42",` +
         `"environment_id":"${environmentId}","head_sha":"${incomingHead}","head_ref":"feat/pr-42",` +
         `"vercel_deployment_id":"dpl_incoming42","neon_project_id":"stub-project","neon_branch_id":"br-stub-42",` +
         `"previous_head_sha":"${outgoingHead}","previous_deployment_id":"dpl_outgoing42",` +
-        `"previous_image_digest":"sha256:${digest("1")}","writer_endpoint":"${digest("2")}",` +
+        `"previous_image_digest":"sha256:${digest("1")}",` +
+        `"previous_callback_origin_digest":"${callbackOriginDigest("42", outgoingHead)}",` +
+        `"callback_origin_digest":"${callbackOriginDigest("42", incomingHead)}","writer_endpoint":"${digest("2")}",` +
         `"approval_generation":"1680000000000001","build_generation":"1690000000000001",` +
         `"previous_digest":"${digest("3")}","workflow_id":"321","run_id":"9001","run_attempt":"1",` +
         `"controller_sha":"${sha("c")}","observed_at":"2026-12-16T10:11:12.345Z"}`
@@ -215,9 +223,13 @@ describe("writePreviewChange", () => {
     Object.defineProperty(hidden, "extra", { enumerable: false, value: "x" });
     const nullPrototype = Object.assign(Object.create(null), entry);
     const decimals = ["approval_generation", "build_generation", "workflow_id", "run_id"];
-    const hexDigests = ["writer_endpoint", "previous_digest"];
+    const hexDigests = [
+      "writer_endpoint", "previous_digest", "previous_callback_origin_digest", "callback_origin_digest",
+    ];
     const cases = [
       ...[
+        { schema: "workspace-preview-change/v4" },
+        { schema: "workspace-preview-change/v1" },
         { schema: "workspace-preview-change/v2" },
         { schema: "workspace-preview-approval-release/v1" },
         { repository_id: "1" },
@@ -257,6 +269,11 @@ describe("writePreviewChange", () => {
         { previous_image_digest: `SHA256:${digest("1")}` },
         { previous_image_digest: `sha512:${digest("1")}` },
         { previous_image_digest: `sha256:${digest("1")}\n` },
+        // Outgoing and incoming callback origins are distinct digests, never URLs.
+        { callback_origin_digest: entry.previous_callback_origin_digest },
+        { previous_callback_origin_digest: entry.callback_origin_digest },
+        { callback_origin_digest: "https://wp-42-bbbbbbbbbbbbbbbb.preview.invalid" },
+        { previous_callback_origin_digest: "https://wp-42-aaaaaaaaaaaaaaaa.preview.invalid" },
         ...decimals.flatMap((field) => [
           { [field]: "0" },
           { [field]: "01" },
@@ -696,7 +713,9 @@ describe("readPreviewChange", () => {
     "the outgoing head as incoming": encode(changeFor(desired, { head_sha: outgoingHead, previous_head_sha: incomingHead })),
     "another PR": encode(changeFor(incomingFor(43))),
     "another branch": encode(changeFor(desired, { head_ref: "feat/other" })),
-    "another schema": encode(changeFor(desired, { schema: "workspace-preview-change/v2" })),
+    "another schema": encode(changeFor(desired, { schema: "workspace-preview-change/v4" })),
+    "the retired first schema": encode(changeFor(desired, { schema: "workspace-preview-change/v1" })),
+    "equal callback origins": encode(changeFor(desired, { callback_origin_digest: entry.previous_callback_origin_digest })),
     "a drain receipt": encode(receiptFor(desired)),
     "an approval release": encode(releaseFor("42", { head_sha: incomingHead })),
     "a second run attempt": encode(changeFor(desired, { run_attempt: "2" })),

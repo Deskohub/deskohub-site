@@ -72,7 +72,7 @@ const validEvidence = (proof) =>
   new Set(Object.values(proof.identities)).size === serviceIds.length &&
   hasStringFields(proof.grants, invokerIds);
 
-const matchesService = (role, value, { desired }, { rollout, writerEndpoint }, receipt, closed) =>
+const matchesService = (role, value, { desired }, { rollout, writerEndpoint, callbackOriginDigest }, receipt, closed) =>
   (closed && role === "api" ? value?.closed === true : value?.ready === true) &&
   value.name === desired.resources.services[role] &&
   value.service_uid === receipt.identities[previewServiceLogicalIds[role]] &&
@@ -83,7 +83,8 @@ const matchesService = (role, value, { desired }, { rollout, writerEndpoint }, r
   value.database_branch_id === rollout.database_branch_id &&
   value.branch_tag === desired.branch.backend_branch_tag &&
   value.database_version === "1" &&
-  value.database_endpoint === writerEndpoint;
+  value.database_endpoint === writerEndpoint &&
+  (role !== "tasks-worker" || value.callback_origin_digest === callbackOriginDigest);
 
 const readyServices = async (reader, expected, receipt, closed = false) => {
   const [inventory, exact] = await Promise.all([

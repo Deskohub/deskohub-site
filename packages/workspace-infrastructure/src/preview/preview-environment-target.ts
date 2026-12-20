@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   desiredPreviewEnvironment,
+  previewCallbackOriginFingerprint,
   previewEnvironmentSecretId,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
@@ -48,7 +49,12 @@ const databaseVersion = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,9}$/)
 );
 
+const callback = Schema.Struct({
+  originDigest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+});
+
 const bindings = Schema.Struct({
+  callback,
   approval,
   rollout: plannedRollout,
   database: Schema.Struct({
@@ -68,7 +74,8 @@ const servingDatabase = Schema.Struct({
 });
 
 const probeBindings = Schema.Struct({
-  ...bindings.fields,
+  approval,
+  database: bindings.fields.database,
   state: Schema.Literal("prepared"),
   deploymentOrigin: PreviewPublicOrigin,
   servingDatabase,
@@ -111,6 +118,7 @@ const provisionPreparation = Schema.Union([
       queues: queueCreation,
     }),
     writerEndpoint: databaseEndpoint,
+    callback,
   }),
   Schema.Struct({
     state: Schema.Literal("prepared"),
@@ -122,6 +130,7 @@ const provisionPreparation = Schema.Union([
       queues: Schema.Tuple([]),
     }),
     writerEndpoint: databaseEndpoint,
+    callback,
     servingDatabase,
   }),
 ]);
@@ -144,6 +153,7 @@ export interface PreviewEnvironmentTarget {
   readonly neonBranchId: string;
   readonly databaseVersion: string;
   readonly databaseEndpoint: string;
+  readonly callbackOriginDigest: string;
 }
 
 // The approval and the rollout fields every planned action shares.
@@ -182,7 +192,9 @@ const checkedTarget = Effect.fnUntraced(function* ({
   approval,
   rollout,
   database,
-}: ApprovedRolloutBindings & Pick<PreviewServiceBindings, "database">) {
+  callback,
+}: ApprovedRolloutBindings &
+  Pick<PreviewServiceBindings, "database" | "callback">) {
   const target = yield* approvedRollout({ approval, rollout });
   if (
     database.neonProjectId !== approval.neon_project_id ||
@@ -194,6 +206,7 @@ const checkedTarget = Effect.fnUntraced(function* ({
   }
   return {
     ...target,
+    callbackOriginDigest: callback.originDigest,
     databaseVersion: database.version,
     databaseEndpoint: database.endpoint,
   } satisfies PreviewEnvironmentTarget;
@@ -262,7 +275,14 @@ export const previewProbeBinding = Effect.fn(
 )(
   function* (input: typeof probeBindings.Type) {
     const decoded = yield* Schema.decodeEffect(probeBindings)(input);
-    const target = yield* checkedTarget(decoded);
+    const target = yield* checkedTarget({
+      ...decoded,
+      callback: {
+        originDigest: previewCallbackOriginFingerprint(
+          decoded.deploymentOrigin
+        ),
+      },
+    });
     if (!servesPin(decoded.servingDatabase, target)) {
       return yield* Effect.fail("Serving database differs from its pin");
     }
@@ -325,6 +345,7 @@ export const previewProvisionTarget = Effect.fn(
     const input = {
       approval,
       rollout,
+      callback: decoded.callback,
       database: yield* Schema.decodeEffect(bindings.fields.database)(
         database,
         exactly
@@ -370,6 +391,7 @@ const initialServicesTarget = Effect.fnUntraced(function* (
   const input = {
     approval: decoded.approval,
     rollout: decoded.rollout,
+    callback: decoded.callback,
     database: yield* Schema.decodeEffect(bindings.fields.database)(
       database,
       exactly
@@ -427,6 +449,13 @@ export const previewInitialProbeBinding = Effect.fn(
     const { target } = yield* initialServicesTarget(prepared, database);
     const origin =
       yield* Schema.decodeUnknownEffect(PreviewPublicOrigin)(deploymentOrigin);
+    if (
+      target.callbackOriginDigest !== previewCallbackOriginFingerprint(origin)
+    ) {
+      return yield* Effect.fail(
+        "Preview callback origin differs from the deployment"
+      );
+    }
     return probeBinding(target, origin);
   },
   Effect.mapError(() => "Invalid initial preview probe bindings")
@@ -446,6 +475,13 @@ export const previewUpdatedProbeBinding = Effect.fn(
       return yield* Effect.fail("Unexpected updated database version");
     const origin =
       yield* Schema.decodeUnknownEffect(PreviewPublicOrigin)(deploymentOrigin);
+    if (
+      target.callbackOriginDigest !== previewCallbackOriginFingerprint(origin)
+    ) {
+      return yield* Effect.fail(
+        "Preview callback origin differs from the deployment"
+      );
+    }
     return probeBinding(target, origin);
   },
   Effect.mapError(() => "Invalid updated preview probe bindings")

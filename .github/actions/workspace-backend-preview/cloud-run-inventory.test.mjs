@@ -6,10 +6,13 @@ import {
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
-import { observePreviewServices, observeRetiringServices } from "./cloud-run-inventory.mjs";
+import { sha256Hex } from "../../../packages/workspace-cloud-run/src/sha256.mjs";
+import {
+  checkServiceRevision, observeDrainedService, observePreviewServices, observeRetiringServices,
+} from "./cloud-run-inventory.mjs";
 
 import {
-  accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName,
+  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName,
   serviceUid, sha,
 } from "./cloud-run.test-utils.mjs";
 
@@ -46,6 +49,9 @@ describe("observePreviewServices", () => {
           branch_tag: desired.branch.backend_branch_tag,
           database_version: "4",
           database_endpoint: "b".repeat(64),
+          ...(role === "tasks-worker"
+            ? { callback_origin_digest: sha256Hex("https://workspace-pr17-aaaaaa.vercel.app") }
+            : {}),
         },
       });
     }
@@ -398,6 +404,11 @@ describe("observePreviewServices", () => {
         assert.equal(observed[role].value.ready, true);
         assert.equal(observed[role].value.commit_sha, sha("a"));
       }
+      // A stale worker reports the callback origin its own head bound.
+      assert.equal(
+        observed["tasks-worker"].value.callback_origin_digest,
+        sha256Hex("https://workspace-pr17-aaaaaa.vercel.app")
+      );
     });
   });
 
@@ -826,6 +837,214 @@ describe("closed API inventory", () => {
       change(live);
       const observed = await observeRetiringServices({ desired, accessToken, request: world.request });
       assert.notEqual(observed.api.value?.closed, true);
+    }
+  });
+});
+
+describe("tasks-worker callback origin digest", () => {
+  const digestName = "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256";
+  const pilotName = "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN";
+  const envOf = (revision) => revision.containers[0].env;
+  const withoutDigest = (revision) => {
+    revision.containers[0].env = envOf(revision).filter(({ name }) => name !== digestName);
+  };
+  const ownSecret = (desired) => ({
+    secretKeyRef: {
+      secret: `projects/deskohub-workspace-sandbox/secrets/${desired.resources.secret_prefix}callback`,
+      version: "1",
+    },
+  });
+  const otherRoles = roles.filter((role) => role !== "tasks-worker");
+
+  test("only the tasks-worker reports the digest its own head bound, in every mode", async () => {
+    const world = sandbox();
+    const desired = desiredFor(4321, sha("c"));
+    world.putAll(desired);
+    const expected = sha256Hex(`https://workspace-pr4321-cccccc.vercel.app`);
+    assert.equal(callbackOriginDigest(desired), expected);
+    const options = { desired, accessToken, request: world.request };
+    for (const observed of [await observePreviewServices(options), await observeRetiringServices(options)]) {
+      assert.equal(observed["tasks-worker"].state, "present");
+      assert.equal(observed["tasks-worker"].value.callback_origin_digest, expected);
+      for (const role of otherRoles) {
+        assert.equal(observed[role].state, "present");
+        assert.equal(Object.hasOwn(observed[role].value, "callback_origin_digest"), false, role);
+      }
+    }
+    for (const role of roles) {
+      const drained = await observeDrainedService({ ...options, role });
+      assert.equal(
+        drained.value.callback_origin_digest,
+        role === "tasks-worker" ? expected : undefined,
+        role
+      );
+      assert.equal(Object.hasOwn(drained.value, "callback_origin_digest"), role === "tasks-worker", role);
+    }
+  });
+
+  test("checkServiceRevision binds the digest only for the tasks-worker", () => {
+    const desired = desiredFor(17, sha("a"));
+    for (const role of roles) {
+      const { revision } = deployed(desired, role);
+      const revisionId = revision.name.split("/").at(-1);
+      const { bindings } = checkServiceRevision(revision, { role, desired, revisionId });
+      if (role === "tasks-worker") {
+        assert.equal(bindings.callbackOriginDigest, callbackOriginDigest(desired));
+      } else {
+        assert.equal(Object.hasOwn(bindings, "callbackOriginDigest"), false, role);
+      }
+    }
+  });
+
+  test("a superseded worker keeps its own head's digest beside the current head's", async () => {
+    const world = sandbox();
+    const stale = desiredFor(17, sha("a"));
+    const current = desiredFor(17, sha("b"));
+    world.putAll(stale);
+    const before = await observe(world, current);
+    assert.equal(before["tasks-worker"].value.commit_sha, sha("a"));
+    assert.equal(before["tasks-worker"].value.callback_origin_digest, callbackOriginDigest(stale));
+    world.putAll(current);
+    const after = await observe(world, current);
+    assert.equal(after["tasks-worker"].value.commit_sha, sha("b"));
+    assert.equal(after["tasks-worker"].value.callback_origin_digest, callbackOriginDigest(current));
+    assert.notEqual(callbackOriginDigest(stale), callbackOriginDigest(current));
+    // A superseded revision is checked by its own head, and still needs it.
+    const { revision } = deployed(stale, "tasks-worker");
+    const revisionId = revision.name.split("/").at(-1);
+    assert.equal(
+      checkServiceRevision(revision, { role: "tasks-worker", desired: current, revisionId }).bindings
+        .callbackOriginDigest,
+      callbackOriginDigest(stale)
+    );
+    withoutDigest(revision);
+    assert.throws(
+      () => checkServiceRevision(revision, { role: "tasks-worker", desired: current, revisionId }),
+      { reason: "service-malformed" }
+    );
+  });
+
+  test("reports a changed well-formed value as is, for the controller to compare", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    const changed = sha256Hex("https://workspace-pr17-other.vercel.app");
+    world.putAll(desired, { callbackOriginDigest: changed });
+    const callsBefore = world.calls.length;
+    const observed = await observe(world, desired);
+    assert.equal(observed["tasks-worker"].state, "present");
+    assert.equal(observed["tasks-worker"].value.ready, true);
+    assert.equal(observed["tasks-worker"].value.callback_origin_digest, changed);
+    assert.notEqual(changed, callbackOriginDigest(desired));
+    // The digest never chooses what is read.
+    const reference = sandbox();
+    reference.putAll(desired);
+    await observe(reference, desired);
+    assert.deepEqual(
+      world.calls.slice(callsBefore).map(({ url }) => url).sort(),
+      reference.calls.map(({ url }) => url).sort()
+    );
+  });
+
+  test("never carries the frontend origin", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    const text = JSON.stringify(await observe(world, desired));
+    for (const leak of ["vercel.app", "workspace-pr17", "https://"]) {
+      assert.ok(!text.includes(leak), leak);
+    }
+  });
+
+  describe("a tasks-worker without exactly one plain lowercase digest is malformed", () => {
+    const valid = (desired) => callbackOriginDigest(desired);
+    const setDigest = (revision, entry) => {
+      const env = envOf(revision);
+      env[env.findIndex(({ name }) => name === digestName)] = entry;
+    };
+    const cases = {
+      missing: (revision) => withoutDigest(revision),
+      empty: (revision) => setDigest(revision, { name: digestName, value: "" }),
+      "omitted value": (revision) => setDigest(revision, { name: digestName }),
+      uppercase: (revision, desired) =>
+        setDigest(revision, { name: digestName, value: valid(desired).toUpperCase() }),
+      short: (revision, desired) => setDigest(revision, { name: digestName, value: valid(desired).slice(1) }),
+      long: (revision, desired) => setDigest(revision, { name: digestName, value: `${valid(desired)}0` }),
+      prefixed: (revision, desired) =>
+        setDigest(revision, { name: digestName, value: `sha256:${valid(desired)}` }),
+      padded: (revision, desired) => setDigest(revision, { name: digestName, value: ` ${valid(desired)}` }),
+      "raw origin": (revision) =>
+        setDigest(revision, { name: digestName, value: "https://workspace-pr17-aaaaaa.vercel.app" }),
+      number: (revision) => setDigest(revision, { name: digestName, value: 1 }),
+      array: (revision, desired) => setDigest(revision, { name: digestName, value: [valid(desired)] }),
+      duplicate: (revision, desired) => envOf(revision).push({ name: digestName, value: valid(desired) }),
+      "own secret": (revision, desired) =>
+        setDigest(revision, { name: digestName, valueSource: ownSecret(desired) }),
+    };
+    for (const [label, mutate] of Object.entries(cases)) {
+      test(label, async () => {
+        const world = sandbox();
+        const desired = desiredFor(17, sha("a"));
+        world.putAll(desired);
+        mutate(world.put(desired, "tasks-worker").revision, desired);
+        const observed = await observe(world, desired);
+        assert.deepEqual(observed["tasks-worker"], { state: "unknown", reason: "service-malformed" });
+        for (const role of otherRoles) assert.equal(observed[role].state, "present", role);
+      });
+    }
+
+    test("inherited", () => {
+      const desired = desiredFor(17, sha("a"));
+      const { revision } = deployed(desired, "tasks-worker");
+      const revisionId = revision.name.split("/").at(-1);
+      setDigest(revision, Object.assign(Object.create({ value: valid(desired) }), { name: digestName }));
+      assert.throws(
+        () => checkServiceRevision(revision, { role: "tasks-worker", desired, revisionId }),
+        { reason: "service-malformed" }
+      );
+    });
+  });
+
+  describe("other roles carry no digest in any form", () => {
+    for (const role of otherRoles) {
+      for (const [label, entry] of Object.entries({
+        plain: (desired) => ({ name: digestName, value: callbackOriginDigest(desired) }),
+        empty: () => ({ name: digestName, value: "" }),
+        secret: (desired) => ({ name: digestName, valueSource: ownSecret(desired) }),
+      })) {
+        test(`${role} ${label}`, async () => {
+          const world = sandbox();
+          const desired = desiredFor(17, sha("a"));
+          world.putAll(desired);
+          envOf(world.put(desired, role).revision).push(entry(desired));
+          const observed = await observe(world, desired);
+          assert.deepEqual(observed[role], { state: "unknown", reason: "service-conflicting" });
+        });
+      }
+    }
+  });
+
+  describe("no role carries the pilot's frontend origin in any form", () => {
+    for (const role of roles) {
+      for (const [label, entry] of Object.entries({
+        plain: () => ({ name: pilotName, value: "https://workspace-pr17-aaaaaa.vercel.app" }),
+        empty: () => ({ name: pilotName, value: "" }),
+        omitted: () => ({ name: pilotName }),
+        secret: (desired) => ({ name: pilotName, valueSource: ownSecret(desired) }),
+        "foreign secret": () => ({
+          name: pilotName,
+          valueSource: { secretKeyRef: { secret: "shared-frontend-origin", version: "1" } },
+        }),
+      })) {
+        test(`${role} ${label}`, async () => {
+          const world = sandbox();
+          const desired = desiredFor(17, sha("a"));
+          world.putAll(desired);
+          envOf(world.put(desired, role).revision).push(entry(desired));
+          const observed = await observe(world, desired);
+          assert.deepEqual(observed[role], { state: "unknown", reason: "service-conflicting" });
+          assert.ok(!JSON.stringify(observed).includes("vercel.app"));
+        });
+      }
     }
   });
 });

@@ -82,6 +82,7 @@
     "src/preview/preview-reopening-state.test.ts": 2639,
     "src/preview/preview-reopening.test.ts": 29128,
     "src/preview/preview-run-start.test.ts": 34874,
+    "src/preview/preview-runtime-record.test.ts": 26011,
     "src/preview/preview-service-change-policy.test.ts": 1042,
     "src/preview/preview-service-change-state.test.ts": 4767,
     "src/preview/preview-service-change.test.ts": 799,

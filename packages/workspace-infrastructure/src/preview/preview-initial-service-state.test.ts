@@ -99,6 +99,7 @@ const declaredDownstream = async () => {
     )
   );
   const input: PreviewServiceBindings = {
+    callback: { originDigest: "7".repeat(64) },
     approval: exactApprovalRow({
       repository_id: "1015951989",
       pr_number: String(prNumber),

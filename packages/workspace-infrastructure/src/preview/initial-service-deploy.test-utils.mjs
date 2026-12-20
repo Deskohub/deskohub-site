@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { previewSandboxProject } from "@deskohub/workspace-cloud-run/preview-environment";
 import { initialDatabaseFixture } from "../../../../.github/actions/workspace-backend-preview/initial-database.test-utils.mjs";
 import { firstRollout } from "../../../../.github/actions/workspace-backend-preview/provider-inventory.test-utils.mjs";
-import { serveFrontend } from "./preview-frontend.test-utils.ts";
+import { runtimeDelivery, serveFrontend } from "./preview-frontend.test-utils.ts";
 import { foundationProvider } from "./foundation-deploy.test-utils.mjs";
 import {
   syntheticDoneOperation,
@@ -101,20 +101,21 @@ export const initialServiceSandbox = () => {
     const { project, region, services, pr_number } = run.desired.resources;
     const api = `projects/${project}/locations/${region}/services/${services.api}`;
     const probes = [];
+    const runtime = runtimeDelivery();
     // The API exists only after the actual provider POST. Serve the
     // resulting revision, independently of the caller's expected binding.
     const sendFrontend = async (url, init) => {
       probes.push({ url, method: init.method, headers: Array.from(new Headers(init.headers).keys()),
         observedAt: foundation.calls.length });
       const { revision } = running.get(api);
-      const frontend = serveFrontend(Number(pr_number), run.desired.version.head_sha, revision);
+      const frontend = serveFrontend(Number(pr_number), run.desired.version.head_sha, revision, undefined, runtime);
       try {
         return await frontend.sendFrontend(url, init);
       } finally {
         await frontend.dispose();
       }
     };
-    return { ...run, db, probes, options: { ...run.options, request: db.request, sendFrontend } };
+    return { ...run, db, probes, runtime, options: { ...run.options, request: db.request, sendFrontend, acceptRuntimeBinding: runtime.accept } };
   };
   const forPr = (suite, number, before, after) => forBuild(firstRollout(suite, number), before, after);
   return { ...foundation, running, operations, forPr, forBuild };

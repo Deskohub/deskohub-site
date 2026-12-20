@@ -12,6 +12,14 @@
 import { previewBackendBranchTag, previewDeploymentIdPattern } from "./preview-identity.mjs";
 import { sha256Hex } from "./sha256.mjs";
 
+// Only the approved origin's fingerprint goes in a worker revision. The
+// runtime receives the actual destination through the controller's binding.
+export const previewCallbackOriginFingerprintVariable = "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256";
+export const pilotCallbackOriginVariable = "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN";
+
+/** @param {string} origin Canonical HTTPS deployment origin without a slash. */
+export const previewCallbackOriginFingerprint = (origin) => sha256Hex(origin);
+
 export const previewEnvironmentSchema = "workspace-preview-environment/v1";
 
 const project = "deskohub-workspace-sandbox";

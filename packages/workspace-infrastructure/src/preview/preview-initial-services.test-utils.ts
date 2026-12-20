@@ -10,6 +10,7 @@ import {
   taggedCloudRunOrigin,
 } from "@deskohub/workspace-cloud-run/preview-generation";
 import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import * as Effect from "effect/Effect";
 import type { PreviewServiceBindings } from "./preview-environment-target";
 import {
@@ -43,6 +44,11 @@ export const initialServiceBindings = (
   );
   if (!endpoint) throw new Error("Invalid synthetic endpoint");
   return {
+    callback: {
+      originDigest: sha256Hex(
+        `https://workspace-pr${prNumber}-${headSha.slice(0, 6)}.vercel.app`
+      ),
+    },
     approval,
     rollout: {
       state: "planned",

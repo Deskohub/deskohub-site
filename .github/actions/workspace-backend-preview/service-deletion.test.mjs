@@ -1,3 +1,4 @@
+import { callbackOriginDigest } from "./cloud-run.test-utils.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
@@ -40,6 +41,7 @@ describe("readDrainedPreviewService", () => {
         deploymentId: "dpl_pr17",
         branchId: "br-pr-17",
         databaseEndpoint: "b".repeat(64),
+        callbackOriginDigest: role === "tasks-worker" ? callbackOriginDigest(readerOptions(world, role).desired) : null,
       });
       assert.deepEqual(Object.keys(evidence), drainedServiceKeys);
     }

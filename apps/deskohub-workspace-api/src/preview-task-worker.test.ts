@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
 import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
+import { sha256Hex } from "@deskohub/workspace-cloud-run/sha256";
 import { workspaceQueueContracts } from "@deskohub/workspace-infrastructure/src/contracts/queue-contracts";
 import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
 import { Effect } from "effect";
@@ -46,7 +47,7 @@ const fixture = () => {
     deployment: { id: own.deploymentId, origin },
     env: {
       ...envFor(own),
-      WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN: origin,
+      WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256: sha256Hex(origin),
     },
   };
   return { input, transport, consumers, calls };
@@ -63,8 +64,14 @@ test("bind every route together before reporting ready", async () => {
   try {
     Reflect.deleteProperty(world.consumers, paid);
     world.input.deployment.origin = "https://changed.vercel.app";
-    world.input.env.WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN =
-      "https://changed.vercel.app";
+    world.input.env.WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256 = sha256Hex(
+      "https://changed.vercel.app"
+    );
+    Reflect.set(
+      world.input.env,
+      "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+      origin
+    );
     expect((await worker.handler(health())).status).toBe(200);
     expect((await worker.handler(taskRequest(paid))).status).toBe(200);
     expect(world.calls).toEqual(["keys", paid]);
@@ -125,6 +132,33 @@ const failures: [string, (world: Fixture) => void][] = [
     "an unexpected frontend",
     ({ input }) => {
       input.deployment.origin = "https://other.vercel.app";
+    },
+  ],
+  [
+    "no callback origin fingerprint",
+    ({ input }) => {
+      Reflect.deleteProperty(
+        input.env,
+        "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256"
+      );
+    },
+  ],
+  [
+    "another frontend's callback origin fingerprint",
+    ({ input }) => {
+      input.env.WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256 = sha256Hex(
+        "https://other.vercel.app"
+      );
+    },
+  ],
+  [
+    "a raw frontend origin beside the fingerprint",
+    ({ input }) => {
+      Reflect.set(
+        input.env,
+        "WORKSPACE_CACHE_INVALIDATION_FRONTEND_ORIGIN",
+        origin
+      );
     },
   ],
   [

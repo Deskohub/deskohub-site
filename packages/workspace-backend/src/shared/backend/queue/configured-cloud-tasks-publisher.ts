@@ -19,6 +19,10 @@ import {
   CloudTasksQueuePublisher,
   type CloudTasksQueueSettings,
 } from "./cloud-tasks-queue-publisher";
+import {
+  PreviewTaskPublication,
+  publishPreviewTask,
+} from "./preview-task-publication";
 import { QueueMessageSendError, QueuePublisher } from "./queue-publisher";
 import type { WorkspaceQueueTopic } from "./workspace-queue-topics";
 
@@ -204,11 +208,17 @@ const taskDestination = Effect.fn("workspace.taskDestination")(function* (
 
 /**
  * Publishes through the deployment's Cloud Tasks settings. Only the dedicated
- * per-PR publisher may reach a PR's preview environment: a PR runtime refuses
- * every topic here, and no other runtime may name a PR's destination.
+ * per-PR publication may reach a PR's preview environment: when the caller
+ * provides `PreviewTaskPublication`, every topic goes through it alone.
+ * Without it a PR runtime refuses every topic here, and no other runtime may
+ * name a PR's destination.
  */
 export const ConfiguredCloudTasksPublisher = Layer.succeed(QueuePublisher, {
   publish: Effect.fn("workspace.publishCloudTask")(function* (publication) {
+    const preview = yield* Effect.serviceOption(PreviewTaskPublication);
+    if (Option.isSome(preview)) {
+      return yield* publishPreviewTask(preview.value, publication);
+    }
     if (
       yield* isPreviewEnvironmentRuntime.pipe(Effect.orElseSucceed(() => true))
     ) {

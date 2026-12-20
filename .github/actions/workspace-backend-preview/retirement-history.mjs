@@ -28,7 +28,8 @@ function links({ entry, createdAt }, previous, snapshot, stored, first) {
     entry.approval_digest === stored.receipt.approval_digest &&
     entry.closed_at === snapshot.closure.closed_at && entry.workflow_id === snapshot.claim.workflow_id &&
     Date.parse(entry.observed_at) >= Date.parse(previous.createdAt) && Date.parse(createdAt) <= Date.now() &&
-    (!first || (entry.writer_endpoint === first.writer_endpoint && entry.image_digest === first.image_digest));
+    (!first || (entry.writer_endpoint === first.writer_endpoint &&
+      entry.callback_origin_digest === first.callback_origin_digest && entry.image_digest === first.image_digest));
 }
 
 export const retirementCompletion = (intent, digest, observedAt = new Date().toISOString()) => ({
@@ -80,6 +81,7 @@ export const retirementIntent = (before, markerDigest) => {
     approval_digest: queues.stored.receipt.approval_digest,
     build_generation: snapshot.build.generation,
     writer_endpoint: target.expected.writerEndpoint,
+    callback_origin_digest: target.expected.callbackOriginDigest,
     image_digest: target.expected.rollout.image_digest,
     before_digest: progress.previous.digest,
     marker_digest: markerDigest,

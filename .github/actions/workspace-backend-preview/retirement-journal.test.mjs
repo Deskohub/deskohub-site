@@ -50,7 +50,7 @@ const createdAt = "2026-12-16T10:11:12.529Z";
 
 /** A canonical record for `target`, `entryStep` and `entryPhase`, fields in canonical order. */
 const entryFor = (target = desired, entryStep = stepId, entryPhase = phase, overrides = {}) => ({
-  schema: "workspace-preview-retirement/v1",
+  schema: "workspace-preview-retirement/v2",
   repository_id: String(repositoryId),
   pr_number: target.resources.pr_number,
   environment_id: target.environment_id,
@@ -62,6 +62,7 @@ const entryFor = (target = desired, entryStep = stepId, entryPhase = phase, over
   approval_digest: digest("1"),
   build_generation: "1690000000000003",
   writer_endpoint: digest("2"),
+  callback_origin_digest: digest("7"),
   image_digest: `sha256:${digest("3")}`,
   before_digest: digest("4"),
   marker_digest: digest("5"),
@@ -245,11 +246,12 @@ describe("writeRetirementRecord", () => {
     await write(w);
     assert.equal(
       text(w.uploads()[0].bytes),
-      `{"schema":"workspace-preview-retirement/v1","repository_id":"${entry.repository_id}","pr_number":"42",` +
+      `{"schema":"workspace-preview-retirement/v2","repository_id":"${entry.repository_id}","pr_number":"42",` +
         `"environment_id":"${desired.environment_id}","head_sha":"${sha("a")}","step_id":"${stepId}",` +
         `"phase":"intent","drain_generation":"1690000000000001","previous_generation":"1690000000000002",` +
         `"approval_digest":"${digest("1")}","build_generation":"1690000000000003",` +
-        `"writer_endpoint":"${digest("2")}","image_digest":"sha256:${digest("3")}",` +
+        `"writer_endpoint":"${digest("2")}","callback_origin_digest":"${digest("7")}",` +
+        `"image_digest":"sha256:${digest("3")}",` +
         `"before_digest":"${digest("4")}","marker_digest":"${digest("5")}",` +
         `"workflow_id":"321","run_id":"9001","run_attempt":"1","controller_sha":"${sha("c")}",` +
         `"closed_at":"2026-12-16T10:11:12Z","observed_at":"2026-12-16T10:11:12.345Z"}`
@@ -298,7 +300,7 @@ describe("writeRetirementRecord", () => {
   });
 
   const generationFields = ["drain_generation", "previous_generation", "build_generation"];
-  const hexFields = ["approval_digest", "writer_endpoint", "before_digest", "marker_digest"];
+  const hexFields = ["approval_digest", "writer_endpoint", "callback_origin_digest", "before_digest", "marker_digest"];
   const badDecimals = (field) => [
     { [field]: "0" },
     { [field]: "01" },
@@ -318,7 +320,8 @@ describe("writeRetirementRecord", () => {
     { [field]: "" },
   ];
   const sharedOverrides = [
-    { schema: "workspace-preview-retirement/v2" },
+    { schema: "workspace-preview-retirement/v1" },
+    { schema: "workspace-preview-retirement/v3" },
     { schema: "workspace-preview-queue-removal/v1" },
     { schema: "workspace-preview-drain/v1" },
     { repository_id: "1" },
@@ -339,6 +342,12 @@ describe("writeRetirementRecord", () => {
     { phase: undefined },
     ...generationFields.flatMap(badDecimals),
     ...hexFields.flatMap(badHex),
+    { callback_origin_digest: "https://pr-42.preview.example.test" },
+    { callback_origin_digest: "https://pr-42.preview.example.test/" },
+    { callback_origin_digest: undefined },
+    { callback_origin_digest: null },
+    { callback_origin_digest: Number.parseInt(digest("7").slice(0, 8), 16) },
+    { callback_origin_digest: ` ${digest("7")}` },
     { image_digest: digest("3") },
     { image_digest: `sha256:${digest("A")}` },
     { image_digest: `sha256:${digest("3").slice(1)}` },
@@ -505,6 +514,7 @@ describe("writeRetirementRecord", () => {
       authorize: async () => true };
     const pending = writeRetirementRecord(input);
     mutableEntry.before_digest = digest("f");
+    mutableEntry.callback_origin_digest = digest("f");
     mutableDesired.resources.pr_number = "43";
     input.stepId = otherStepId;
     input.phase = "completion";
@@ -527,6 +537,15 @@ describe("writeRetirementRecord", () => {
       assert.equal(w.uploads().length, 0);
     });
   }
+
+  test("refuses a v2 record over a stored v1 record, which is neither readable nor unused", async () => {
+    const { callback_origin_digest: _origin, ...legacy } = { ...entry, schema: "workspace-preview-retirement/v1" };
+    const w = stored(encode(legacy));
+    assert.equal(await read(w), undefined);
+    assert.equal(await unused(w), false);
+    assertRefused(await write(w), "history-present");
+    assert.equal(w.uploads().length, 0);
+  });
 
   test("refuses another object under the same prefix", async () => {
     const w = world({ objects: { [`${key}.bak`]: { softDeleted: ["1600000000000001"] } } });
@@ -867,7 +886,29 @@ describe("readRetirementRecord", () => {
     "another step": encode(entryFor(desired, otherStepId)),
     "the completion": completionBytes,
     "an intent claiming completion fields": encode({ ...entry, intent_generation: "1", after_digest: digest("6") }),
-    "another schema": encode(entryFor(desired, stepId, phase, { schema: "workspace-preview-retirement/v2" })),
+    "another schema": encode(entryFor(desired, stepId, phase, { schema: "workspace-preview-retirement/v3" })),
+    "a v1 record without a callback origin digest": encode(
+      (({ callback_origin_digest: _origin, ...legacy }) => ({ ...legacy, schema: "workspace-preview-retirement/v1" }))(entry)
+    ),
+    "a v2 record without a callback origin digest": encode({ ...entry, callback_origin_digest: undefined }),
+    "a v1 record with a callback origin digest": encode({ ...entry, schema: "workspace-preview-retirement/v1" }),
+    "a raw callback origin": encode(
+      entryFor(desired, stepId, phase, { callback_origin_digest: "https://pr-42.preview.example.test" })
+    ),
+    "an uppercase callback origin digest": encode(entryFor(desired, stepId, phase, { callback_origin_digest: digest("A") })),
+    "a prefixed callback origin digest": encode(
+      entryFor(desired, stepId, phase, { callback_origin_digest: `sha256:${digest("7")}` })
+    ),
+    "a callback origin digest before the writer endpoint": tamper(
+      entryBytes,
+      `"writer_endpoint":"${digest("2")}","callback_origin_digest":"${digest("7")}"`,
+      `"callback_origin_digest":"${digest("7")}","writer_endpoint":"${digest("2")}"`
+    ),
+    "a callback origin digest after the image digest": tamper(
+      entryBytes,
+      `"callback_origin_digest":"${digest("7")}","image_digest":"sha256:${digest("3")}"`,
+      `"image_digest":"sha256:${digest("3")}","callback_origin_digest":"${digest("7")}"`
+    ),
     "a drain receipt": encode(receiptFor(desired)),
     "a second run attempt": encode(entryFor(desired, stepId, phase, { run_attempt: "2" })),
     "an uppercase digest": encode(entryFor(desired, stepId, phase, { marker_digest: digest("A") })),
@@ -896,6 +937,11 @@ describe("readRetirementRecord", () => {
       `"after_digest":"${digest("6")}","intent_generation":"1690000000000004"`
     ),
     "a missing appended field": encode({ ...completion, after_digest: undefined }),
+    "no callback origin digest": encode({ ...completion, callback_origin_digest: undefined }),
+    "a raw callback origin": encode(
+      entryFor(desired, stepId, "completion", { callback_origin_digest: "https://pr-42.preview.example.test" })
+    ),
+    "the v1 schema": encode({ ...completion, schema: "workspace-preview-retirement/v1" }),
   })) {
     test(`is undefined for a completion holding ${name}`, async () => {
       const completionKey = retirementKey(desired.environment_id, stepId, "completion");

@@ -131,7 +131,8 @@ async function leafIdentity({ scope, stage, target }, step) {
         service.imageDigest !== target.expected.rollout.image_digest ||
         service.deploymentId !== target.expected.rollout.deployment_id ||
         service.branchId !== target.expected.rollout.database_branch_id ||
-        service.databaseEndpoint !== target.expected.writerEndpoint) return;
+        service.databaseEndpoint !== target.expected.writerEndpoint ||
+        service.callbackOriginDigest !== (step.target === "tasks-worker" ? target.expected.callbackOriginDigest : null)) return;
     return { identity: service.uid, service };
   }
 }

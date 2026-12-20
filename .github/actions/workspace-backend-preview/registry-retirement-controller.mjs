@@ -150,10 +150,12 @@ export async function verifyRemovedAssets(history, sample) {
   const { intent, completion } = progress.completed.at(-1);
   if (completion.entry.after_digest !== removedDigest(intent, scope) ||
       (scope.publication && (scope.publication.image !== intent.entry.image_digest ||
-        scope.publication.writer !== intent.entry.writer_endpoint)) ||
+        scope.publication.writer !== intent.entry.writer_endpoint ||
+        scope.publication.callbackOriginDigest !== intent.entry.callback_origin_digest)) ||
       intent.entry.approval_digest !== evidenceDigest(scope.approval)) return;
   const rollout = approvedRollout(scope.reader.desired, snapshot.build, scope.approval, intent.entry.image_digest);
-  const target = { expected: { rollout, writerEndpoint: intent.entry.writer_endpoint } };
+  const target = { expected: { rollout, writerEndpoint: intent.entry.writer_endpoint,
+    callbackOriginDigest: intent.entry.callback_origin_digest } };
   const before = { ...history, target };
   const permission = Object.freeze({ ...permissionFor(before), before_digest: intent.entry.before_digest });
   return confirmedGone(before, permission, undefined, sample);

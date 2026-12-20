@@ -25,6 +25,7 @@ export const record = (char, imageDigest, fields = {}) => ({
   image_digest: imageDigest,
   database_branch_id: branchId,
   writer_endpoint: writerEndpoint,
+  callback_origin_digest: sha(char).padEnd(64, "0"),
   ...fields,
 });
 

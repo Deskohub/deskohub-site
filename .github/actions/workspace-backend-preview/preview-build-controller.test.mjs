@@ -1,5 +1,6 @@
 import { foundationGrantLogicalIds as grants } from "./foundation-grants.test-utils.mjs";
 import assert from "node:assert/strict";
+import { callbackOriginDigest } from "./cloud-run.test-utils.mjs";
 import { describe, test } from "node:test";
 import { queueName } from "./queue.test-utils.mjs";
 import { createPreviewBuildController } from "./preview-build-controller.mjs";
@@ -9,7 +10,7 @@ import {
 
 const invalid = { state: "refused", reason: "rollout-unverified" };
 const unchanged = { state: "unchanged" };
-const createKeys = ["action", "approval", "rollout", "state", "writerEndpoint"];
+const createKeys = ["action", "approval", "callback", "rollout", "state", "writerEndpoint"];
 const updateKeys = [...createKeys, "servingDatabase"].sort();
 
 const assertHidden = (value, hidden) => {
@@ -53,6 +54,7 @@ describe("provision preparation", () => {
     assert.deepEqual(prepared, {
       state: "prepared", action: "create", approval: approvalOf(suite, 0), rollout: expected,
       writerEndpoint: writerFingerprint(1),
+      callback: { originDigest: callbackOriginDigest(desired) },
     });
     assert.equal(prepared.rollout.environment_id, desired.environment_id);
     assertHidden(prepared, []);
@@ -107,6 +109,7 @@ describe("provision preparation", () => {
     assert.deepEqual(prepared, {
       state: "prepared", action: "update", approval: approvalOf(suite, 0), rollout: expected,
       writerEndpoint: writerFingerprint(1),
+      callback: { originDigest: callbackOriginDigest(own.desired) },
       servingDatabase: { version: prepared.servingDatabase.version, endpoint: writerFingerprint(1) },
     });
     assert.match(prepared.servingDatabase.version, /^[1-9][0-9]*$/);
@@ -334,6 +337,7 @@ describe("provision proofs", () => {
   for (const [name, mutate] of [
     ["rollout", (prepared) => { prepared.rollout.services.length = 0; }],
     ["writer", (prepared) => { prepared.writerEndpoint = writerFingerprint(2); }],
+    ["callback", (prepared) => { prepared.callback.originDigest = "0".repeat(64); }],
     ["serving pin", (prepared) => { prepared.servingDatabase.version = "999"; }],
     ["approval", (prepared) => { prepared.approval.vercel_deployment_id = "dpl_other"; }],
     ["extra field", (prepared) => { prepared.deploymentOrigin = "https://example.invalid"; }],

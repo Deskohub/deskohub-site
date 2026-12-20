@@ -7,6 +7,7 @@ import {
   previewEnvironmentSecretId,
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { sha256Hex } from "../../../packages/workspace-cloud-run/src/sha256.mjs";
 
 // A synthetic Cloud Run. Every value is a stub; nothing here reaches Google.
 const repositoryId = 1015951989;
@@ -23,6 +24,16 @@ const desiredFor = (pr, headSha, headRef = `feat/pr-${pr}`) =>
     head_sha: headSha,
     head_ref: headRef,
   });
+
+/**
+ * The digest of the frontend origin a PR head's tasks-worker calls back,
+ * spelled as provider-inventory.test-utils `host` spells that head's
+ * deployment. Inlined here: that module imports this one.
+ */
+const callbackOriginDigest = (desired) => {
+  const { head_sha: headSha } = desired.version;
+  return sha256Hex(`https://workspace-pr${desired.resources.pr_number}-${headSha.slice(0, 6)}.vercel.app`);
+};
 
 /** A lowercase version 4 UUID, fixed per PR and role. */
 const serviceUid = (desired, role) => {
@@ -117,6 +128,14 @@ const deployed = (desired, role, overrides = {}) => {
             value: desired.resources.service_origins["tasks-worker"].replace("https://", `https://${tag}---`),
           },
           { name: "WORKSPACE_PREVIEW_DATABASE_ENDPOINT", value: "b".repeat(64) },
+          ...(role === "tasks-worker"
+            ? [
+                {
+                  name: "WORKSPACE_PREVIEW_CALLBACK_ORIGIN_SHA256",
+                  value: overrides.callbackOriginDigest ?? callbackOriginDigest(desired),
+                },
+              ]
+            : []),
           {
             name: "DATABASE_URL",
             valueSource: {
@@ -208,5 +227,5 @@ export const putServiceRow = (store, desired, logicalId, { service, revision }, 
 };
 
 export {
-  accessToken, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName, serviceUid, sha,
+  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName, serviceUid, sha,
 };

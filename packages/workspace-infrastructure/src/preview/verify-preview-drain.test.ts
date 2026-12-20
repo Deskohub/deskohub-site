@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  previewCallbackOriginFingerprintVariable,
   previewEnvironmentState,
   previewQueueTopics,
   previewServiceInvokerLogicalIds,
@@ -73,6 +74,26 @@ test("two same-head previews hand off distinct drains across a merge and a close
           !url.hostname.endsWith("vercel.app")
       )
   ).toBe(true);
+  // A sibling's valid fingerprint cannot reconstruct the drain proof.
+  const workerPin = (candidate: typeof first) => {
+    const { services, project, region } = candidate.desired.resources;
+    const name = `projects/${project}/locations/${region}/services/${services["tasks-worker"]}`;
+    return mock.running
+      .get(name)
+      .revision.containers[0].env.find(
+        (setting: { name: string }) =>
+          setting.name === previewCallbackOriginFingerprintVariable
+      );
+  };
+  const ownPin = workerPin(first);
+  const oldDigest = ownPin.value;
+  ownPin.value = workerPin(sibling).value;
+  expect(ownPin.value).not.toBe(oldDigest);
+  expect((await verifyClosedPreviewDrain(first.options)).state).toBe("unknown");
+  expect(await verifyClosedPreviewDrain(sibling.options)).toEqual(
+    planned(false)
+  );
+  ownPin.value = oldDigest;
   const changed = suite.approvals[1];
   const saved = changed.vercel_deployment_id;
   changed.vercel_deployment_id = "dpl_OtherReleasedPreview";

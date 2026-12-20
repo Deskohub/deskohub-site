@@ -62,7 +62,7 @@ export const deletionPollBudget = Object.freeze({ reads: 10, intervalMs: 3_000 }
 
 export const drainedServiceKeys = Object.freeze([
   "uid", "etag", "createTime", "policyEtag", "commitSha", "imageDigest", "deploymentId", "branchId",
-  "databaseEndpoint",
+  "databaseEndpoint", "callbackOriginDigest",
 ]);
 
 const readerKeys = ["desired", "role", "accessToken", "request"];
@@ -115,7 +115,8 @@ const changedServiceHolds = (target, value, service, generation) => {
   const tag = target.desired.version.revision_tag;
   return (
     service.observedGeneration === generation &&
-    target.heads.every((head) => head.deployment_id !== value.deployment_id) &&
+    target.heads.every((head) => head.deployment_id !== value.deployment_id &&
+      head.callback_origin_digest !== value.callback_origin_digest) &&
     value.database_branch_id === first.database_branch_id &&
     value.database_endpoint === first.writer_endpoint &&
     routesOnly(service.traffic, target.desired, target.id, tag) &&
@@ -166,6 +167,7 @@ const readSnapshot = async (target) => {
       deploymentId: value.deployment_id,
       branchId: value.database_branch_id,
       databaseEndpoint: value.database_endpoint,
+      callbackOriginDigest: value.callback_origin_digest ?? null,
     };
     // Compare the complete resources again, not only what the caller pins.
     return { evidence, value, service, revision, policy };
@@ -195,7 +197,7 @@ const observe = async (target) => {
  *   request: typeof fetch,
  * }} options
  * @returns {Promise<{ uid: string, etag: string, createTime: string, policyEtag: string, commitSha: string,
- *   imageDigest: string, deploymentId: string, branchId: string, databaseEndpoint: string } | undefined>}
+ *   imageDigest: string, deploymentId: string, branchId: string, databaseEndpoint: string, callbackOriginDigest: string | null } | undefined>}
  */
 export const readDrainedPreviewService = async (options) => {
   try {
@@ -218,7 +220,7 @@ export const readDrainedPreviewService = async (options) => {
  * throws.
  * @param {Parameters<typeof readDrainedPreviewService>[0] & {
  *   history: readonly { head_sha: string, deployment_id: string, image_digest: string, database_branch_id: string,
- *     writer_endpoint: string }[],
+ *     writer_endpoint: string, callback_origin_digest: string }[],
  * }} options
  * @returns {ReturnType<typeof readDrainedPreviewService>}
  */
@@ -286,9 +288,11 @@ const deleteService = async (target, evidence, pause) => {
   return readback === undefined;
 };
 
-const validEvidence = (service) =>
+const validEvidence = (service, role) =>
   service !== undefined &&
-  drainedServiceKeys.every((key) => typeof service[key] === "string");
+  drainedServiceKeys.every((key) => key === "callbackOriginDigest" && role !== "tasks-worker"
+    ? service[key] === null
+    : typeof service[key] === "string");
 
 /**
  * Deletes one role's drained preview service. `service` must equal what
@@ -335,7 +339,7 @@ const guardedDelete = async (options, optionKeys, changed) => {
     const { authorize } = copy;
     const service = copyDataFields(copy.service, drainedServiceKeys);
     const pause = keys.length > optionKeys.length ? copy.wait : wait;
-    if (!target || typeof authorize !== "function" || typeof pause !== "function" || !validEvidence(service)) {
+    if (!target || typeof authorize !== "function" || typeof pause !== "function" || !validEvidence(service, target.role)) {
       return false;
     }
     const before = await observe(target);

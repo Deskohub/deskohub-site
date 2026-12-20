@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
-import { previewServiceLogicalIds } from "../../../workspace-cloud-run/src/preview-environment.mjs";
+import { previewCallbackOriginFingerprint, previewServiceLogicalIds } from "../../../workspace-cloud-run/src/preview-environment.mjs";
 import { copyChange, inspectChangeStage } from "../../../../.github/actions/workspace-backend-preview/preview-change-controller.mjs";
 import { approvedRollout } from "../../../../.github/actions/workspace-backend-preview/queue-retirement-inventory.mjs";
 import { drainedForChange } from "./preview-change-handoff.test-utils.mjs";
@@ -11,9 +11,10 @@ import { previewInitialServices } from "./preview-initial-services.ts";
 export async function changing(number=1) {
   const current = await drainedForChange({number});
   const { desired, input, mock, run, decision }=current;
-  const { target, stage } = await inspectChangeStage(copyChange(input));
+  const { target, stage, review } = await inspectChangeStage(copyChange(input));
   const previous=target.bindings;
   const next={approval:decision.approval,database:previous.database,
+    callback:{originDigest:previewCallbackOriginFingerprint(review.change.nextBinding.deployment_origin)},
     rollout:approvedRollout(desired,{generation:"967128"},decision.approval,"sha256:"+"d".repeat(64))};
   const contracts=await Effect.runPromise(previewInitialServices(next));
   const rows=mock.storage.objects;
