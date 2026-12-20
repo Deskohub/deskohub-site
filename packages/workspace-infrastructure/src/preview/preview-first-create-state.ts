@@ -98,6 +98,8 @@ export interface FirstCreateStateSpec {
   readonly stack: string;
   /** The top-level logical IDs whose rows this store creates. */
   readonly logicalIds: ReadonlyArray<string>;
+  /** A deployment that adds only leaves must also match this resource type. */
+  readonly leafType?: string;
   /**
    * The top-level logical IDs whose rows the stage already holds as
    * `created`, each with the FQNs a write may add to its `downstream`:
@@ -362,7 +364,9 @@ const objectBackend = (
     // to read and conditionally release its own lease. It checks the
     // holder and the pinned lease generation before deletion.
     const releasing = key === scope.leaseKey && stage.hasLease();
-    const generation = (yield* releasing ? stage.list : listStage).get(key);
+    const generation = releasing
+      ? yield* stage.leaseGeneration
+      : (yield* listStage).get(key);
     if (generation === undefined) return undefined;
     const answer = yield* stage.readAt(key, generation);
     const text = yield* checkContents(key, generation, answer);
@@ -626,7 +630,13 @@ export const makeFirstCreateState = (
   StateStoreError,
   Scope.Scope | SecureRandom.SecureRandom
 > =>
-  makeStageState(spec, options, firstCreatePolicy).pipe(
+  makeStageState(
+    spec,
+    options,
+    spec.leafType === undefined
+      ? firstCreatePolicy
+      : leafPolicy(spec.leafType, firstCreatePolicy.settledStatus)
+  ).pipe(
     Effect.map(({ service, checks: { ownsPending, confirmed } }) => ({
       ...service,
       ownsPending,
@@ -685,20 +695,27 @@ export const previewReopeningStateFailures: Readonly<
 > = reopeningFailures;
 
 const memberType = "GCP.IAM.Member";
-const reopeningPolicy: RowPolicy = {
-  settledStatus: statusAfterUpdate,
+// Both the record and reopening stacks add only leaves. The existing
+// parents keep their receipts apart from the edges admitted by the spec.
+const leafPolicy = (
+  resourceType: string,
+  settledStatus: RowPolicy["settledStatus"]
+): RowPolicy => ({
+  settledStatus,
   settledValue: isStandingRow,
-  // A new IAM Member is checkpointed `creating`, then written `created`
+  // A new leaf is checkpointed `creating`, then written `created`
   // once, with no dependents of its own.
   creates: (cursor, value) =>
     (cursor === "unwritten"
       ? value.status === "creating"
       : cursor.status === "creating" &&
         (value.status === "creating" || value.status === "created")) &&
-    value.resourceType === memberType &&
+    value.resourceType === resourceType &&
     isStandingRow(value) &&
     isDeepStrictEqual(value.downstream, []),
-};
+});
+
+const reopeningPolicy = leafPolicy(memberType, statusAfterUpdate);
 
 /** Each starting row, with only the edges one admission grant adds. */
 const admissionEdges = (

@@ -65,6 +65,17 @@ export interface PreviewProviderInput {
   readonly request: (url: string, init: RequestInit) => Promise<Response>;
 }
 
+export const previewProviderFields = {
+  prNumber: Schema.Int,
+  accessToken: Schema.declare(
+    (u): u is PreviewProviderInput["accessToken"] =>
+      Redacted.isRedacted(u) && Option.isSome(decodeToken(Redacted.value(u)))
+  ),
+  request: Schema.declare(
+    (u): u is PreviewProviderInput["request"] => u instanceof Function
+  ),
+};
+
 export const previewProviderHttp = <E>(
   input: PreviewProviderInput,
   refused: () => E

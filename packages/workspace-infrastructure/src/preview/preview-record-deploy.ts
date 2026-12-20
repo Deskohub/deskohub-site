@@ -1,0 +1,231 @@
+// One protected apply of a PR's separate record stack. The first step
+// creates an ungranted container. Installation and version verification
+// happen outside Alchemy. Every later step only adds the next readers.
+import { Member } from "@alchemy.run/gcp/IAM";
+import { Secret } from "@alchemy.run/gcp/SecretManager";
+import { ownDataFields } from "@deskohub/workspace-cloud-run/data-fields";
+import {
+  previewRecordPlan,
+  previewRecordStack,
+} from "@deskohub/workspace-cloud-run/preview-environment";
+import * as GcpRetry from "@distilled.cloud/gcp/Retry";
+import { apply } from "alchemy/Apply";
+import * as Plan from "alchemy/Plan";
+import { Stack } from "alchemy/Stack";
+import { Stage } from "alchemy/Stage";
+import { State } from "alchemy/State";
+import * as Effect from "effect/Effect";
+import { FetchHttpClient } from "effect/http";
+import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { previewDeploymentAccessProvider } from "./preview-deployment-access";
+import { previewDeploymentContainerProvider } from "./preview-deployment-container";
+import {
+  declarePreviewDeploymentSecrets,
+  type PreviewDeploymentRecord,
+  type PreviewRecordPlan,
+} from "./preview-deployment-secret";
+import {
+  pendingWrite,
+  previewStack,
+  resourcesOfType,
+} from "./preview-environment-deploy";
+import {
+  type FirstCreateFailure,
+  makeFirstCreateState,
+} from "./preview-first-create-state";
+import { onlyNewResources, runPreviewDeploy } from "./preview-first-deploy";
+import {
+  type PreviewProviderInput,
+  previewProviderFields,
+} from "./preview-provider-http";
+import { serviceProviders } from "./preview-service-deploy";
+
+interface RecordApply extends PreviewProviderInput {
+  readonly stateAccessToken: Redacted.Redacted<string>;
+  /** The complete ordered stage after this step, including the previous
+   * deployment whenever its services still need a reader. */
+  readonly deployments: ReadonlyArray<PreviewDeploymentRecord>;
+  readonly generations: Readonly<Record<string, string>>;
+  readonly policyEtag?: string;
+  readonly authorize: (
+    logicalId: string,
+    owned: () => Promise<boolean>
+  ) => Promise<boolean>;
+}
+
+const failures = {
+  scope: "Invalid preview record stage",
+  unreadable: "Could not read the preview record stage",
+  foreign: "Unexpected preview record row",
+  malformed: "Invalid preview record row",
+  changing: "The preview record stage changed",
+  unwritable: "Could not write the preview record stage",
+  conflict: "A preview record row changed outside this apply",
+  closed: "The preview record stage is closed after an uncertain write",
+  undeletable: "Could not release the preview record lease",
+} as const satisfies Record<FirstCreateFailure, string>;
+
+const types = (plan: PreviewRecordPlan) =>
+  Object.fromEntries(
+    plan.records.flatMap(({ identity, readers }) => [
+      [identity.logicalIds.secret, Secret.Type],
+      ...readers.map((reader) => [identity.logicalIds[reader], Member.Type]),
+    ])
+  );
+
+const transition = (prNumber: number, desired: PreviewRecordPlan) => {
+  const deployments = desired.records.map(({ deploymentId, phase }) => ({
+    deploymentId,
+    phase,
+  }));
+  const next = deployments.at(-1);
+  if (!next) return;
+  const { phase, deploymentId } = next;
+  const previous = deployments.slice(0, -1);
+  if (phase !== "empty")
+    previous.push({
+      deploymentId,
+      phase: phase === "services" ? "empty" : "services",
+    });
+  const before = previewRecordPlan(prNumber, previous);
+  const settled = types(before);
+  const logicalIds = desired.logicalIds.filter(
+    (id) => !Object.hasOwn(settled, id)
+  );
+  const newEdges = Object.fromEntries(
+    desired.records.flatMap(({ dependents }) =>
+      Object.entries(dependents)
+        .filter(([id]) => Object.hasOwn(settled, id))
+        .map(([id, children]) => [
+          id,
+          children.filter((child) => logicalIds.includes(child)),
+        ])
+    )
+  );
+  const leafType = phase === "empty" ? Secret.Type : Member.Type;
+  return {
+    deployments,
+    phase,
+    deploymentId,
+    settled,
+    additions: resourcesOfType(logicalIds, leafType),
+    spec: {
+      id: "deskohub-preview-record",
+      userAgent: "deskohub-preview-record",
+      stack: previewRecordStack,
+      failures,
+      logicalIds,
+      settled: newEdges,
+      leafType,
+    },
+  };
+};
+
+const deploy = Effect.fn("PreviewRecord.deploy")(function* (
+  input: RecordApply,
+  desired: PreviewRecordPlan
+) {
+  const {
+    prNumber,
+    accessToken,
+    stateAccessToken,
+    request,
+    generations,
+    authorize: approve,
+    policyEtag,
+  } = input;
+  const step = transition(prNumber, desired);
+  if (!step || (step.phase === "empty") === Object.hasOwn(input, "policyEtag"))
+    return;
+  const { deploymentId, phase, settled, additions, spec, deployments } = step;
+  const stack = { ...previewStack(prNumber), name: previewRecordStack };
+  const state = yield* makeFirstCreateState(spec, {
+    prNumber,
+    accessToken: stateAccessToken,
+    request,
+    generations,
+  });
+  const held = yield* pendingWrite(state);
+  const authorize = async (id: string) => {
+    if (!Object.hasOwn(additions, id) || !(await held(id))) return false;
+    let active = true;
+    const owned = async () => active && (await held(id)) && active;
+    try {
+      return (await approve(id, owned)) === true && (await owned());
+    } finally {
+      active = false;
+    }
+  };
+  const scope = { prNumber, deploymentId, accessToken, request, authorize };
+  const provider =
+    phase === "empty"
+      ? previewDeploymentContainerProvider(scope)
+      : policyEtag &&
+        previewDeploymentAccessProvider({ ...scope, phase, policyEtag });
+  if (!provider) return;
+  const applied = yield* Effect.gen(function* () {
+    yield* declarePreviewDeploymentSecrets(prNumber, deployments);
+    const plan = yield* Plan.make(stack);
+    if (
+      !provider.planned() ||
+      !onlyNewResources(plan, stack, additions, settled, "checked")
+    )
+      return false;
+    yield* apply(plan);
+    return true;
+  }).pipe(
+    Effect.provideService(State, Effect.succeed(state)),
+    Effect.provide(serviceProviders(accessToken)),
+    GcpRetry.none,
+    Effect.provideService(FetchHttpClient.Fetch, provider.fetch),
+    Effect.provideService(Stage, stack.stage),
+    Effect.provideService(Stack, stack)
+  );
+  if (!applied) return;
+  const rows = state.confirmed();
+  const result = provider.confirmed();
+  if (!rows || !result) return;
+  return Predicate.isString(result)
+    ? Object.freeze({ generations: rows, policyEtag: result })
+    : Object.freeze({ generations: rows, container: result });
+});
+
+const decodeRequest = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...previewProviderFields,
+    stateAccessToken: previewProviderFields.accessToken,
+    deployments: Schema.declare((value): value is RecordApply["deployments"] =>
+      Array.isArray(value)
+    ),
+    generations: Schema.Record(Schema.String, Schema.String),
+    policyEtag: Schema.optionalKey(Schema.String),
+    authorize: Schema.declare((value): value is RecordApply["authorize"] =>
+      Predicate.isFunction(value)
+    ),
+  }),
+  { onExcessProperty: "error" }
+);
+
+export const applyPreviewRecord = async (input: RecordApply) => {
+  try {
+    const data = ownDataFields(input);
+    if (!data) return;
+    const generations = ownDataFields(data.generations);
+    if (!generations) return;
+    const result = decodeRequest({ ...data, generations });
+    if (Option.isNone(result)) return;
+    const options = result.value;
+    if (
+      Redacted.value(options.accessToken) ===
+      Redacted.value(options.stateAccessToken)
+    )
+      return;
+    const desired = previewRecordPlan(options.prNumber, options.deployments);
+    return await runPreviewDeploy(deploy(options, desired));
+  } catch {
+    return;
+  }
+};

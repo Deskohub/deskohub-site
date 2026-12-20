@@ -748,9 +748,7 @@ describe("the starting stage", () => {
       );
       expect(confirmed).toBeUndefined();
       expect(rowUploads(storage.calls)).toHaveLength(0);
-      if (failureOf(result).message === failures.changing) {
-        expect(storage.objects.has(leaseKeyOf())).toBe(false);
-      }
+      expect(storage.objects.has(leaseKeyOf())).toBe(false);
     });
   }
 });

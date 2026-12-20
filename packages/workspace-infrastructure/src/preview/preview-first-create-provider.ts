@@ -3,16 +3,26 @@
 // reading, retrying or adopting the resource.
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type { PreviewDirectGrantPolicy } from "./preview-direct-grant-policy";
 import {
   jsonResponse,
   type PreviewProviderInput,
+  previewProviderFields,
   previewProviderHttp,
 } from "./preview-provider-http";
 
 export interface FirstCreateRequest extends PreviewProviderInput {
   readonly authorize: (logicalId: string) => Promise<boolean>;
 }
+
+export const deploymentProviderFields = {
+  ...previewProviderFields,
+  deploymentId: Schema.String,
+  authorize: Schema.declare(
+    (u): u is FirstCreateRequest["authorize"] => u instanceof Function
+  ),
+};
 
 class CreationRefused extends Data.TaggedError("CreationRefused")<{
   readonly message: string;
@@ -40,7 +50,7 @@ const policyEndpoint = (url: URL) =>
 export const firstCreateTransport = (
   input: FirstCreateRequest,
   ids: ReadonlyArray<string>,
-  phase: "foundation" | "services" | "publishing"
+  phase: "foundation" | "services" | "publishing" | "record"
 ) => {
   const refused = () =>
     new CreationRefused({ message: `Preview ${phase} request refused` });
