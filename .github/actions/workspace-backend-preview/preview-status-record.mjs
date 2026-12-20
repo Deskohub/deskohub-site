@@ -13,12 +13,12 @@
 // concludes nothing: `approval_generation` names the ledger the controller
 // read, and only a later operation with fresh authority can act on it.
 import { types } from "node:util";
-import { environmentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { diffFlowIds } from "../workspace-e2e-flows/flows.mjs";
 import { decimalPattern } from "./build-record.mjs";
 import { canonicalFields, decodeCanonical, hexDigestPattern, isIsoInstant } from "./immutable-record.mjs";
 import { requestableRef } from "./inventory-scope.mjs";
 import { canonicalCoverageFlows } from "./preview-flow-coverage.mjs";
+import { previewStatuses } from "./preview-status-history-scope.mjs";
 import { deploymentPattern, isGitHubIdString, shaPattern } from "./target.mjs";
 
 // An intent is written once and never replaced; only
@@ -51,7 +51,6 @@ const statusFields = Object.freeze([
   "observed_at",
 ]);
 export const maxPreviewStatusBytes = 4 * 1024;
-const statusPrefix = "preview-e2e-statuses/v1/";
 
 const isHexDigest = (value) => typeof value === "string" && hexDigestPattern.test(value);
 
@@ -63,28 +62,10 @@ const isHexDigest = (value) => typeof value === "string" && hexDigestPattern.tes
  * @param {string} headSha a full lowercase commit SHA
  * @param {string} beforeDigest the observed pre-POST status history: 64 lowercase hex characters
  */
-export const previewStatusKey = (environmentId, headSha, beforeDigest) => {
-  if (typeof environmentId !== "string" || !environmentIdPattern.test(environmentId)) {
-    throw new TypeError("Invalid environment ID.");
-  }
-  if (typeof headSha !== "string" || !shaPattern.test(headSha)) throw new TypeError("Invalid head SHA.");
-  if (!isHexDigest(beforeDigest)) throw new TypeError("Invalid status history digest.");
-  return `${statusPrefix}${environmentId}/${headSha}/${beforeDigest}.json`;
-};
+export const previewStatusKey = previewStatuses.key;
 
 /** The environment, head and pre-POST status history digest of exactly a status intent key, else `undefined`. */
-export const parsePreviewStatusKey = (key) => {
-  if (typeof key !== "string" || !key.startsWith(statusPrefix) || !key.endsWith(".json")) return undefined;
-  const parts = key.slice(statusPrefix.length, -".json".length).split("/");
-  if (parts.length !== 3) return undefined;
-  const [environmentId, headSha, beforeDigest] = parts;
-  try {
-    if (previewStatusKey(environmentId, headSha, beforeDigest) !== key) return undefined;
-  } catch {
-    return undefined;
-  }
-  return { environmentId, headSha, beforeDigest };
-};
+export const parsePreviewStatusKey = previewStatuses.parse;
 
 /**
  * Whether `kind`, `requested` and `flows` form a canonical status verdict:

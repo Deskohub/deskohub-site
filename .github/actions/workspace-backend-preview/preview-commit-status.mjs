@@ -280,8 +280,14 @@ export async function readPreviewStatusEvidence(input) {
     if (!scope) return undefined;
     const history = await readHistory(scope);
     if (!history) return undefined;
-    const [newest] = history.relevant;
-    return Object.freeze({ before: newest ? publicStatus(newest) : null,
+    // At most one page. Bind each relevant row to the exact preceding
+    // history so neither an inserted status nor a missing one can count
+    // as the result recorded by an earlier controller.
+    const rows = history.relevant.map((row, index, relevant) => Object.freeze({
+      status: publicStatus(row), digest: evidenceDigest(row),
+      beforeDigest: evidenceDigest(relevant.slice(index + 1)),
+    }));
+    return Object.freeze({ before: rows[0]?.status ?? null, history: Object.freeze(rows),
       digest: evidenceDigest(history.relevant), canSkip: permitsSkip(history.relevant) });
   } catch {
     return undefined;

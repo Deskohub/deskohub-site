@@ -378,7 +378,7 @@ test("a new controller cannot retry an invisible write, even after the decision 
     id: first.activeController.id + 1,
   });
   expect(await publish(later.writer)).toEqual(refused);
-  expect(later.status.decisions[0].run_id).toBe(later.writer.env.GITHUB_RUN_ID);
+  expect(later.status.decisions).toBeEmpty();
   expect(later.status.intents()).toHaveLength(1);
   expect(later.status.posts).toBeEmpty();
 }, 90000);
@@ -526,7 +526,6 @@ test("a confirmed preview clears its label request and waiting status without cl
       import.meta.url
     ).href
   );
-  const f = await publishFixture("label");
   const waiting = status(51, "2026-12-01T10:00:00Z", {
     state: "pending",
     description: "Waiting for Vercel preview to resolve E2E",
@@ -541,6 +540,7 @@ test("a confirmed preview clears its label request and waiting status without cl
     description: "Protected preview E2E failed [flows: admin]",
   });
   for (const placeholder of [label, waiting]) {
+    const f = await publishFixture("label");
     f.status.state.statuses = [placeholder, failure];
     expect(await publish(f.writer)).toEqual(refused);
     f.status.state.statuses = [placeholder];
@@ -549,7 +549,7 @@ test("a confirmed preview clears its label request and waiting status without cl
       kind: "skipped-none",
       flows: "none",
     });
+    expect(f.status.posts).toHaveLength(1);
+    expect(f.posts).toHaveLength(0);
   }
-  expect(f.status.posts).toHaveLength(2);
-  expect(f.posts).toHaveLength(0);
 }, 60000);

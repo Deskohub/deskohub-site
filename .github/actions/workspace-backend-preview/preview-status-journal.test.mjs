@@ -29,6 +29,7 @@ import { previewRunPermission } from "./preview-run-permission.mjs";
 import { previewRunStartKey } from "./preview-run-start-journal.mjs";
 import {
   previewStatusKey,
+  previewStatusReceiptKey,
   previewStatusSchema,
   readPreviewStatusIntent,
   unusedPreviewStatusIntent,
@@ -108,6 +109,7 @@ const otherKeys = [
   deploymentConfirmationKey(environmentId, statusHead),
   previewDispatchKey(environmentId, statusHead, runtimeGeneration, historyDigest),
   previewRunStartKey(environmentId, statusHead, runtimeGeneration, "1351"),
+  previewStatusReceiptKey(environmentId, statusHead, beforeDigest),
 ];
 
 describe("previewStatusKey", () => {
@@ -958,9 +960,15 @@ describe("storage keeps status intents apart from every other record", () => {
   const writers = Object.keys(storage).filter((name) => name.startsWith("create"));
   const histories = Object.keys(storage).filter((name) => /^read[A-Za-z]*History$/.test(name));
 
-  test("exposes exactly one status intent writer and one status intent history", () => {
-    assert.deepEqual(writers.filter((name) => /Status/.test(name)), ["createPreviewStatusRecord"]);
-    assert.deepEqual(histories.filter((name) => /Status/.test(name)), ["readPreviewStatusHistory"]);
+  test("exposes status intent and status receipt writers and histories", () => {
+    assert.deepEqual(
+      writers.filter((name) => /Status/.test(name)).sort(),
+      ["createPreviewStatusReceiptRecord", "createPreviewStatusRecord"],
+    );
+    assert.deepEqual(
+      histories.filter((name) => /Status/.test(name)).sort(),
+      ["readPreviewStatusHistory", "readPreviewStatusReceiptHistory"],
+    );
   });
 
   test("the status intent history reports both histories, soft-deleted generations included", async () => {

@@ -17,6 +17,8 @@ export function attachStatusPublisher(f,controller) {
   const statusJournalToken = "synthetic-status-journal";
   const intents = () => f.journalStore.uploads().filter(({ url }) =>
     url.searchParams.get("name")?.startsWith("preview-e2e-statuses/v1/"));
+  const receipts = () => f.journalStore.uploads().filter(({ url }) =>
+    url.searchParams.get("name")?.startsWith("preview-e2e-status-receipts/v1/"));
   const intent = () => JSON.parse(new TextDecoder().decode(intents()[0].bytes));
   state.statuses=[];
   const decisions=[];
@@ -35,11 +37,19 @@ export function attachStatusPublisher(f,controller) {
       assert.equal(url.host, "storage.googleapis.com");
       const key = url.searchParams.get("prefix") ?? url.searchParams.get("name") ??
         decodeURIComponent(url.pathname.split("/o/")[1] ?? "");
-      if (key) assert.ok(key.startsWith("preview-e2e-statuses/v1/"));
+      const receipt = key.startsWith("preview-e2e-status-receipts/v1/");
+      if (key) assert.ok(receipt || key.startsWith("preview-e2e-statuses/v1/"));
+      if (receipt && init.method === "POST") {
+        const response = await hooks.beforeReceipt?.(key);
+        if (response) return response;
+      }
       const answer = await f.journalStore.request(target, {
         ...init, headers: { ...init.headers, Authorization: "Bearer " + accessToken },
       });
-      if (init.method === "POST") return await hooks.stored?.(key, f.journalStore.at(key)) ?? answer;
+      if (init.method === "POST") {
+        const stored = receipt ? hooks.receipt : hooks.stored;
+        return await stored?.(key, f.journalStore.at(key)) ?? answer;
+      }
       return await hooks.intentRead?.(url) ?? answer;
     }
     if(url.href===root+"commits/"+sha+"/statuses?per_page=100") {
@@ -59,7 +69,7 @@ export function attachStatusPublisher(f,controller) {
     return options.request(target,init);
   };
   return {...f, activeController:controller, writer:{...options,env,request,statusToken,statusJournalToken,authorizeStatus},
-    decisionsForStatus, status:{posts,calls,state,hooks,decisions,intents,intent}};
+    decisionsForStatus, status:{posts,calls,state,hooks,decisions,intents,intent,receipts}};
 }
 
 // Feed the same versioned approval store to live checks and pinned history

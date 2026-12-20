@@ -29,10 +29,15 @@ import { decodePreviewChange, maxPreviewChangeBytes, parsePreviewChangeKey } fro
 import { decodePreviewDispatch, maxPreviewDispatchBytes, parsePreviewDispatchKey } from "./preview-dispatch-record.mjs";
 import { decodePreviewRunStart, maxPreviewRunStartBytes, parsePreviewRunStartKey } from "./preview-run-start-record.mjs";
 import { decodePreviewStatus, maxPreviewStatusBytes, parsePreviewStatusKey } from "./preview-status-record.mjs";
+import {
+  decodePreviewStatusReceipt,
+  maxPreviewStatusReceiptBytes,
+  parsePreviewStatusReceiptKey,
+} from "./preview-status-receipt.mjs";
 import { decodeQueueRemoval, maxQueueRemovalBytes, parseQueueRemovalKey } from "./queue-removal-record.mjs";
 import { decodeRetirement, maxRetirementBytes, parseRetirementKey } from "./retirement-record.mjs";
 import { decodeRolloutProgress, maxRolloutProgressBytes, parseRolloutProgressKey } from "./rollout-progress-record.mjs";
-import { isUnused, readHistories } from "./record-storage-history.mjs";
+import { isUnused, readHistories, recordPrNumber } from "./record-storage-history.mjs";
 import { repositoryId } from "./target.mjs";
 
 const uploadApi = "https://storage.googleapis.com/upload/storage/v1";
@@ -209,8 +214,8 @@ export const createInitialRecord = (input) =>
 
 /** The PR scope and the rest of a parsed write-once key, only for this repository. */
 const parsedScope = (parsed) => {
-  const prNumber = parsed && /-([1-9][0-9]{0,8})$/.exec(parsed.environmentId)?.[1];
-  if (!prNumber || previewEnvironmentId({ repositoryId, prNumber }) !== parsed.environmentId) return undefined;
+  const prNumber = recordPrNumber(parsed?.environmentId);
+  if (!prNumber) return undefined;
   return { repositoryId: String(repositoryId), prNumber, ...parsed };
 };
 
@@ -294,6 +299,14 @@ const previewStatusTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parsePreviewStatusKey(key)),
   limit: maxPreviewStatusBytes,
   decode: decodePreviewStatus,
+});
+// An E2E status receipt binds its PR, head and pre-POST commit status history
+// through the key itself, so even a direct call stores only a receipt for the
+// status history its key names.
+const previewStatusReceiptTarget = Object.freeze({
+  scopeOf: (key) => parsedScope(parsePreviewStatusReceiptKey(key)),
+  limit: maxPreviewStatusReceiptBytes,
+  decode: decodePreviewStatusReceipt,
 });
 const deploymentPlanTarget = Object.freeze({
   scopeOf: (key) => parsedScope(parseDeploymentPlanKey(key)),
@@ -537,3 +550,20 @@ export const createPreviewStatusRecord = (input) =>
  */
 export const readPreviewStatusHistory = (input) =>
   readImmutableHistory(previewStatusTarget, isObject(input) ? input : {});
+
+/**
+ * Stores a canonical E2E status receipt as the first and only generation of
+ * its unused key, with the same guards and reasons as `createDrainRecord`. The
+ * receipt must name the PR, head and pre-POST status history its key names.
+ * Never retries and never throws; never reaches the approval ledger, the
+ * status intent or any other record.
+ */
+export const createPreviewStatusReceiptRecord = (input) =>
+  createImmutable(previewStatusReceiptTarget, input).catch(() => refuse("invalid-input"));
+
+/**
+ * Both histories of an E2E status receipt key: every stored generation, then
+ * every soft-deleted one. Fails with a fixed reason on any doubt.
+ */
+export const readPreviewStatusReceiptHistory = (input) =>
+  readImmutableHistory(previewStatusReceiptTarget, isObject(input) ? input : {});

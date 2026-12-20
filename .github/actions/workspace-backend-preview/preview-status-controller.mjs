@@ -3,17 +3,14 @@
 // a write, but can never count as coverage.
 import { publishedApprovalCovers } from "./publication-approval.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { formatE2EStatusDescription } from "../workspace-e2e-flows/flows.mjs";
 import { confirmedPreviewRun, requestRunClaim, startedInTime } from "./confirmed-preview-run.mjs";
 import { successfulApprovedRequest } from "./controller-evidence.mjs";
 import { evidenceDigest } from "./inventory-evidence.mjs";
-import { previewStatusRunUrl, readPreviewStatusEvidence, writePreviewCommitStatus } from "./preview-commit-status.mjs";
+import { readPreviewStatusEvidence, writePreviewCommitStatus } from "./preview-commit-status.mjs";
 import { previewHistoryDigest } from "./preview-run-history.mjs";
 import { previewRunTargetKey } from "./preview-run-jobs.mjs";
-import {
-  previewStatusSchema, readPreviewStatusIntent, unusedPreviewStatusIntent, writePreviewStatusIntent,
-} from "./preview-status-journal.mjs";
-import { previewRunAuthority, previewRunPermission, recordRunPermission } from "./preview-run-permission.mjs";
+import { matchesStatus, statusPublication } from "./preview-status-publication.mjs";
+import { previewRunAuthority, previewRunPermission } from "./preview-run-permission.mjs";
 
 function verdict(plan, requested) {
   if (plan.state === "covered") return { kind: "passed", flows: requested.flows };
@@ -86,37 +83,27 @@ export async function publishVerifiedStatus(reader, history, plan, write) {
   const { before } = source;
   const decision = Object.freeze({ ...expected, evidence_digest: digest, before_digest: source.digest });
   const allowed = () => validate(decision);
-  const sameSource = async () => isDeepStrictEqual(source, await readPreviewStatusEvidence(scope));
   const valid = async () => await allowed() && await reader.stillPublished() &&
     digest === await evidence() && isDeepStrictEqual(history, await reader.sample()) && await allowed();
-  const state = result.kind === "failed" ? "failure" : "success";
-  if (before?.state === state && before.description === formatE2EStatusDescription(result) &&
-      before.target_url === previewStatusRunUrl(decision.run_id)) {
-    if (await valid() && await sameSource() && await allowed()) {
+  const ledger = await statusPublication({ desired: scope.desired, target: reader.target, request,
+    accessToken: statusJournalToken }, source);
+  if (!ledger) return;
+  const current = async (expectedHistory) => await valid() &&
+    isDeepStrictEqual(expectedHistory, await readPreviewStatusEvidence(scope)) &&
+    await reader.owner() === "unique" && await allowed();
+  if (matchesStatus(before, decision)) {
+    if (await current(source) && await ledger.confirmed() && await allowed()) {
       return { state: "unchanged", ...result };
     }
     return;
   }
-  // Competing controllers at the same head and unchanged GitHub status
-  // history consume the same key, even if the request or run ID changed.
-  const journal = { desired: scope.desired, target: reader.target, request,
-    beforeDigest: source.digest, accessToken: statusJournalToken };
-  const current = async () => await valid() && await sameSource() &&
-    await reader.owner() === "unique" && await allowed();
-  let stored;
-  const original = async () => !!stored && isDeepStrictEqual(stored, await readPreviewStatusIntent(journal));
-  const recheck = async () => {
-    stored = await recordRunPermission(journal, decision, current, {
-      schema: previewStatusSchema, unused: unusedPreviewStatusIntent,
-      write: writePreviewStatusIntent, read: readPreviewStatusIntent,
-    });
-    return !!stored && await current() && await original() && await allowed();
-  };
   const status = await writePreviewCommitStatus({
-    ...scope, before, runId: decision.run_id, statusToken, authorize: valid, recheck, ...result,
+    ...scope, before, runId: decision.run_id, statusToken, authorize: valid, ...result,
+    recheck: async () => await ledger.reserve(decision, () => current(source)) && await allowed(),
   });
-  if (status && await valid() && isDeepStrictEqual(status, (await readPreviewStatusEvidence(scope))?.before) &&
-      await original() && await allowed()) {
+  if (!status) return;
+  const observed = await readPreviewStatusEvidence(scope);
+  if (await ledger.confirm(status, observed, () => current(observed)) && await allowed()) {
     return { state: "published", ...result };
   }
 }

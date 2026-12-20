@@ -1,9 +1,14 @@
 // Strict projections for immutable record history. A partial page or an
 // unexpected field can never establish that an operation is safe to start.
-import { previewEnvironmentState } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import {
+  previewEnvironmentId,
+  previewEnvironmentState,
+} from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { decimalPattern, maxMetadataBytes, storageRequest } from "./build-record.mjs";
 import { deploymentRequests, deploymentConfirmations } from "./deployment-record-scope.mjs";
-import { fail, hasExactKeys, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { accessTokenPattern, fail, hasExactKeys, isObject, parseJson, readBounded } from "./inventory-evidence.mjs";
+import { previewStatuses, previewStatusReceipts } from "./preview-status-history-scope.mjs";
+import { repositoryId, shaPattern } from "./target.mjs";
 
 const storageApi = "https://storage.googleapis.com/storage/v1";
 const bucket = previewEnvironmentState.bucket;
@@ -72,3 +77,42 @@ export const deploymentRequestVersions = (request, accessToken, environmentId) =
 
 export const deploymentConfirmationVersions = (request, accessToken, environmentId) =>
   deploymentVersions(request, accessToken, environmentId, deploymentConfirmations);
+
+const maxStatusLedgerItems = 100;
+const maxStatusLedgerBytes = 128 * 1024;
+
+// Derive the PR from the full key and verify the repository as well.
+export const recordPrNumber = (environmentId) => {
+  const prNumber = typeof environmentId === "string" && /-([1-9][0-9]{0,8})$/.exec(environmentId)?.[1];
+  if (prNumber && previewEnvironmentId({ repositoryId, prNumber }) === environmentId) return prNumber;
+};
+
+async function statusVersions(request, accessToken, environmentId, headSha, records) {
+  if (
+    typeof request !== "function" ||
+    typeof accessToken !== "string" ||
+    !accessTokenPattern.test(accessToken) ||
+    !recordPrNumber(environmentId) ||
+    typeof headSha !== "string" ||
+    !shaPattern.test(headSha)
+  ) {
+    return;
+  }
+  const prefix = records.prefix(environmentId, headSha);
+  const versions = (flag) => listVersions(request, accessToken, prefix, flag, maxStatusLedgerItems, maxStatusLedgerBytes);
+  const stored = await versions("versions");
+  if ((await versions("softDeleted")).length) return;
+  const digests = new Map();
+  for (const { name, generation } of stored) {
+    const key = records.parse(name);
+    if (!key || key.environmentId !== environmentId || key.headSha !== headSha || digests.has(key.beforeDigest)) return;
+    digests.set(key.beforeDigest, generation);
+  }
+  return digests;
+}
+
+export const previewStatusVersions = (request, accessToken, environmentId, headSha) =>
+  statusVersions(request, accessToken, environmentId, headSha, previewStatuses);
+
+export const previewStatusReceiptVersions = (request, accessToken, environmentId, headSha) =>
+  statusVersions(request, accessToken, environmentId, headSha, previewStatusReceipts);

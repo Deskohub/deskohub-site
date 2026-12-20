@@ -5,7 +5,7 @@ import { Buffer } from "node:buffer";
 import { checkRecordBucket, readPinnedBytes } from "./build-record.mjs";
 import { accessTokenPattern, isObject, isUtcTimestamp, parseJson, refuse } from "./inventory-evidence.mjs";
 
-export const hexDigestPattern = /^[0-9a-f]{64}$/;
+export { hexDigestPattern } from "./inventory-evidence.mjs";
 
 /** An exact JavaScript `toISOString()` value: UTC with milliseconds. */
 export const isIsoInstant = (value) =>
