@@ -1,3 +1,4 @@
+import { deployReaders } from "./deployment-reader-state.test-utils.mjs";
 import { createHash } from "node:crypto";
 import { previewFrontendPrincipal } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { accessToken, desiredFor, project, projectNumber, rowFor, sandbox, secretFor, stack } from "./secret-container.test-utils.mjs";
@@ -30,6 +31,9 @@ export function deploymentSecretWorld({ pr = 17, deploymentId = sampleDeployment
   const policy={etag:"BwYHCAkK",version:1};
   if(members.length)policy.bindings=[{role:"roles/secretmanager.secretAccessor",members}];
   const url = "https://secretmanager.googleapis.com/v1/projects/" + project + "/secrets/" + secretId;
+  const {keys,names} = deployReaders(world,desired,deploymentId,phase);
+  const grants = Object.fromEntries(Object.entries(keys).map(([role, path])=>
+    [names.logicalIds[role],world.objects.get(path).generation]));
   const calls = [];
   const hooks = [];
   const request = async (target,init) => {
@@ -40,6 +44,6 @@ export function deploymentSecretWorld({ pr = 17, deploymentId = sampleDeployment
     for(const hook of hooks)hook(target,init);
     return result;
   };
-  return { desired, world, row, key, lease, secretId, name, principal, secret, policy, calls, hooks, url,
+  return { desired, world, row, key, lease, keys,names,grants, secretId, name, principal, secret, policy, calls, hooks, url,
     input:{desired,deploymentId,phase,accessToken,request} };
 }

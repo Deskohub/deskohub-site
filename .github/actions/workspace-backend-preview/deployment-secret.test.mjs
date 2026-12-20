@@ -13,9 +13,10 @@ for(const phase of ["empty","services","frontend"]) {
     const sample=deploymentSecretWorld({phase});
     const {world,key,secret,policy,url}=sample;
     const answer=await inspect(sample);
-    const expected = {generation:world.objects.get(key).generation,createTime:secret.createTime,etag:secret.etag,policyEtag:policy.etag};
+    const expected = {generation:world.objects.get(key).generation,createTime:secret.createTime,etag:secret.etag,policyEtag:policy.etag,grants:sample.grants};
     assert.deepEqual(answer,expected);
     assert.ok(Object.isFrozen(answer));
+    assert.ok(Object.isFrozen(answer.grants));
     assert.deepEqual(sample.calls.filter(({target})=>target.startsWith("https://secretmanager.")).map(({target})=>target),[
       url,url+":getIamPolicy?options.requestedPolicyVersion=3"
     ]);
@@ -114,4 +115,29 @@ test("an invalid target never reads the bucket or the secret",async()=>{
    assert.equal(await readPreviewDeploymentSecret({...sample.input,...delta}),undefined);
  }
  assert.deepEqual(sample.calls,[]);
+});
+
+test("the observed member rows must match the secret's own policy in the same lease",async()=>{
+  for (const phase of ["empty","services","frontend"]) {
+    const sample=deploymentSecretWorld({phase});
+    const {world,keys,names,key}=sample;
+    const reader=keys.api??key.replace(sample.row.logicalId,names.logicalIds.api);
+    assert.notEqual(reader,key);
+    if(phase==="empty")world.putObject(reader,{});
+    else world.objects.delete(reader);
+    assert.equal(await inspect(sample),undefined);
+    putLease(sample);
+    assert.equal(await heldPreviewDeploymentSecret(sample.input),undefined);
+  }
+});
+test("changing a reader during the provider policy read invalidates the combined observation",async()=>{
+  const sample=deploymentSecretWorld({phase:"frontend"});
+  const {world,keys}=sample;
+  const original=world.objects.get(keys.worker);
+  sample.hooks.push(target=>{
+    if(target.includes(":getIamPolicy"))world.putObject(keys.worker,original.body);
+  });
+  assert.equal(await inspect(sample),undefined);
+  putLease(sample);
+  assert.equal(await heldPreviewDeploymentSecret(sample.input),undefined);
 });

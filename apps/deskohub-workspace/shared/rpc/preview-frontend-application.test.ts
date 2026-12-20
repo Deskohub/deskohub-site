@@ -35,13 +35,13 @@ test("only the approved frontend can reach its published application handler bef
   const first = await start(1);
   const second = await start(2);
   const before = mock.writes.length;
-  const one = await publishedApplication(mock, first.options);
-  const two = await publishedApplication(mock, second.options);
+  const firstVersion = await publishedRecordVersion(first.options);
+  const secondVersion = await publishedRecordVersion(second.options);
+  const one = await publishedApplication(mock, first.options, firstVersion);
+  const two = await publishedApplication(mock, second.options, secondVersion);
   try {
     expect(one.expected.commitSha).toBe(two.expected.commitSha);
     expect(one.expected.deploymentId).not.toBe(two.expected.deploymentId);
-    const firstVersion = await publishedRecordVersion(first.options);
-    const secondVersion = await publishedRecordVersion(second.options);
     expect(firstVersion.bytes).toEqual(one.frontend.binding);
     expect(secondVersion.bytes).toEqual(two.frontend.binding);
     const records = recordsFor(firstVersion.bytes, secondVersion.bytes);

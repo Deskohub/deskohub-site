@@ -1,3 +1,4 @@
+import { deploymentReaderRows, readStableReaders } from "./deployment-reader-state.mjs";
 // Prove one declared, top-level regional secret against its Alchemy row.
 // The PR database and each deployment record have separate names and
 // logical IDs. Neither reader ever accesses the version payload.
@@ -195,20 +196,13 @@ const deploymentFields = ["desired", "phase", "deploymentId", "accessToken", "re
 // Only a deployment principal has a direct read grant. The API invoker
 // account is deliberately absent. IAM order does not affect the proof.
 function deploymentContainer({ desired }, deploymentId, phase) {
-  const { secretId, principal, logicalIds } = previewDeploymentSecret(desired.environment_id, deploymentId);
-  const children = [];
-  const members = [];
-  if (phase === "services" || phase === "frontend") {
-    for (const role of ["api", "worker"]) {
-      children.push(logicalIds[role]);
-      members.push("serviceAccount:" + desired.resources.service_accounts[role]);
-    }
-    if (phase === "frontend") {
-      children.push(logicalIds.frontend);
-      members.push(principal);
-    }
-  } else if (phase !== "empty") return;
-  return { secretId, logicalId: logicalIds.secret, access: { children, members } };
+  const rows = deploymentReaderRows(desired, deploymentId, phase);
+  if (!rows) return;
+  const { secretId, logicalIds } = previewDeploymentSecret(desired.environment_id, deploymentId);
+  const required = rows.filter(row => row.required);
+  const children = required.map(row => row.logicalId);
+  const members = required.map(row => row.grants[0].member);
+  return { secretId, logicalId: logicalIds.secret, rows, access: { children, members } };
 }
 
 async function readDeploymentPolicy({ request, accessToken }, { secretId, access }) {
@@ -233,12 +227,12 @@ async function deploymentSecret(input, held) {
     if (!reader) return;
     const container = deploymentContainer(reader, copy.deploymentId, copy.phase);
     if (!container) return;
-    const scope = { ...reader, state: reader.desired.resources.state };
-    const recheck = held ? await requireSameLease(scope) : () => checkLease(scope);
-    if (!held) await recheck();
-    const evidence = await readSecret(reader, container);
-    await recheck();
-    return evidence;
+    let evidence;
+    const grants = await readStableReaders(reader, container.rows, held, async () => {
+      evidence = await readSecret(reader, container);
+      return !!evidence;
+    });
+    if (grants && evidence) return Object.freeze({ ...evidence, grants: Object.freeze(grants) });
   } catch {
     return undefined;
   }

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   desiredPreviewEnvironment,
+  previewDeploymentSecret,
   previewEnvironmentLabels,
+  previewEnvironmentSecretId,
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { planPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment-plan.mjs";
@@ -12,8 +14,8 @@ import {
 } from "./cloud-run-inventory.mjs";
 
 import {
-  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName,
-  serviceUid, sha,
+  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, runtimeBindingName, sandbox, serviceCreateTime,
+  serviceName, serviceUid, sha,
 } from "./cloud-run.test-utils.mjs";
 
 const observe = (world, desired, extra = {}) =>
@@ -1045,6 +1047,246 @@ describe("tasks-worker callback origin digest", () => {
           assert.ok(!JSON.stringify(observed).includes("vercel.app"));
         });
       }
+    }
+  });
+});
+
+describe("per-deployment runtime binding", () => {
+  const envOf = (revision) => revision.containers[0].env;
+  const bindingOf = (revision) => envOf(revision).find(({ name }) => name === runtimeBindingName);
+  const setBinding = (revision, entry) => {
+    const env = envOf(revision);
+    env[env.findIndex(({ name }) => name === runtimeBindingName)] = entry;
+  };
+  const withoutBinding = (revision) => {
+    revision.containers[0].env = envOf(revision).filter(({ name }) => name !== runtimeBindingName);
+  };
+  const runtimeSecretId = (desired, deployment) => previewDeploymentSecret(desired.environment_id, deployment).secretId;
+  const pinned = (secret, version = "1") => ({ name: runtimeBindingName, valueSource: { secretKeyRef: { secret, version } } });
+  const revisionIdOf = (revision) => revision.name.split("/").at(-1);
+  const check = (revision, role, desired) =>
+    checkServiceRevision(revision, { role, desired, revisionId: revisionIdOf(revision) });
+
+  test("every role's fixture pins its own deployment's runtime secret at version 1", () => {
+    const desired = desiredFor(17, sha("a"));
+    for (const role of roles) {
+      const { revision } = deployed(desired, role, { deployment: "dpl_Own17" });
+      assert.deepEqual(bindingOf(revision).valueSource.secretKeyRef, {
+        secret: runtimeSecretId(desired, "dpl_Own17"),
+        version: "1",
+      });
+      assert.equal(check(revision, role, desired).bindings.deployment, "dpl_Own17");
+    }
+  });
+
+  test("a fixture with a malformed deployment ID still sets up and is refused as malformed", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    world.put(desired, "api", { deployment: "https://evil.invalid" });
+    const observed = await observe(world, desired);
+    assert.deepEqual(observed.api, { state: "unknown", reason: "service-malformed" });
+    assert.equal(observed["tasks-worker"].value.ready, true);
+  });
+
+  test("serving revisions are ready with the binding and report it nowhere", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    world.putAll(desired);
+    const observed = await observe(world, desired);
+    for (const role of roles) {
+      assert.equal(observed[role].value.ready, true, role);
+      assert.equal(observed[role].value.deployment_id, "dpl_pr17", role);
+    }
+    const text = JSON.stringify(observed);
+    for (const leak of [runtimeBindingName, "runtime-", runtimeSecretId(desired, "dpl_pr17")]) {
+      assert.ok(!text.includes(leak), leak);
+    }
+    // The pin is checked by name; its payload is never read.
+    assert.ok(world.calls.every(({ url }) => url.startsWith("https://run.googleapis.com/v2/projects/")));
+  });
+
+  test("accepts only the short, project ID and project number spellings", async () => {
+    const desired = desiredFor(17, sha("a"));
+    const id = runtimeSecretId(desired, "dpl_pr17");
+    for (const secret of [
+      id,
+      `projects/deskohub-workspace-sandbox/secrets/${id}`,
+      `projects/759037106024/secrets/${id}`,
+    ]) {
+      for (const role of roles) {
+        const { revision } = deployed(desired, role);
+        bindingOf(revision).valueSource.secretKeyRef.secret = secret;
+        assert.equal(check(revision, role, desired).bindings.deployment, "dpl_pr17", secret);
+      }
+    }
+  });
+
+  for (const role of roles) {
+    describe(`${role} refuses anything but exactly one pin of its own deployment`, () => {
+      const desired = desiredFor(17, sha("a"));
+      const own = runtimeSecretId(desired, "dpl_pr17");
+      const cases = {
+        "service-unscoped": {
+          missing: (revision) => withoutBinding(revision),
+          "plain value": (revision) => setBinding(revision, { name: runtimeBindingName, value: own }),
+          "empty plain value": (revision) => setBinding(revision, { name: runtimeBindingName }),
+          "inline binding": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, value: JSON.stringify({ deployment: "dpl_pr17" }) }),
+          "sibling deployment": (revision) => setBinding(revision, pinned(runtimeSecretId(desired, "dpl_Sibling17"))),
+          "another PR's secret for the same deployment": (revision) =>
+            setBinding(revision, pinned(runtimeSecretId(desiredFor(18, sha("a")), "dpl_pr17"))),
+          "a prefix PR's secret for the same deployment": (revision) =>
+            setBinding(revision, pinned(runtimeSecretId(desiredFor(1, sha("a")), "dpl_pr17"))),
+          "the database secret": (revision) =>
+            setBinding(revision, pinned(previewEnvironmentSecretId(desired.environment_id, "database"))),
+          "a foreign project number": (revision) => setBinding(revision, pinned(`projects/759037106025/secrets/${own}`)),
+          "a foreign project ID": (revision) => setBinding(revision, pinned(`projects/deskohub-workspace-production/secrets/${own}`)),
+          "a version resource name": (revision) => setBinding(revision, pinned(`projects/759037106024/secrets/${own}/versions/1`)),
+          "a shared secret": (revision) => setBinding(revision, pinned("workspace-preview-runtime-binding")),
+          latest: (revision) => setBinding(revision, pinned(own, "latest")),
+          "an alias": (revision) => setBinding(revision, pinned(own, "current")),
+          "version 2": (revision) => setBinding(revision, pinned(own, "2")),
+          "padded version": (revision) => setBinding(revision, pinned(own, "01")),
+          "spaced version": (revision) => setBinding(revision, pinned(own, " 1")),
+          "numeric version": (revision) => setBinding(revision, pinned(own, 1)),
+          "array version": (revision) => setBinding(revision, pinned(own, ["1"])),
+          "full version name": (revision) => setBinding(revision, pinned(own, `${previewDeploymentSecret(desired.environment_id, "dpl_pr17").version}`)),
+          "missing version": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef: { secret: own } } }),
+          "stale pin beside an otherwise current deployment": (revision) => {
+            envOf(revision).find(({ name }) => name === "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "dpl_Next17";
+          },
+        },
+        "service-malformed": {
+          duplicated: (revision) => envOf(revision).push(pinned(own)),
+          "conflicting plain and secret entries": (revision) => envOf(revision).push({ name: runtimeBindingName, value: own }),
+          "value beside its source": (revision) => {
+            bindingOf(revision).value = own;
+          },
+          "source without a secret reference": (revision) => setBinding(revision, { name: runtimeBindingName, valueSource: {} }),
+          "null secret reference": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef: null } }),
+          "array secret reference": (revision) =>
+            setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef: [own, "1"] } }),
+        },
+      };
+      for (const [reason, group] of Object.entries(cases)) {
+        for (const [label, mutate] of Object.entries(group)) {
+          test(`${reason}: ${label}`, async () => {
+            const world = sandbox();
+            world.putAll(desired);
+            mutate(world.put(desired, role).revision);
+            const observed = await observe(world, desired);
+            assert.deepEqual(observed[role], { state: "unknown", reason }, label);
+            for (const other of roles.filter((name) => name !== role)) {
+              assert.equal(observed[other].value.ready, true, other);
+            }
+          });
+        }
+      }
+    });
+  }
+
+  test("refuses inherited secret reference fields", () => {
+    // Only reachable in memory: Cloud Run's JSON has no prototypes.
+    const desired = desiredFor(17, sha("a"));
+    for (const role of roles) {
+      const { revision } = deployed(desired, role);
+      const own = runtimeSecretId(desired, "dpl_pr17");
+      for (const secretKeyRef of [
+        Object.create({ secret: own, version: "1" }),
+        Object.assign(Object.create({ version: "1" }), { secret: own }),
+        Object.assign(Object.create({ secret: own }), { version: "1" }),
+      ]) {
+        setBinding(revision, { name: runtimeBindingName, valueSource: { secretKeyRef } });
+        assert.throws(() => check(revision, role, desired), { reason: "service-malformed" }, role);
+      }
+    }
+  });
+
+  test("each role is checked against its own revision's deployment", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("a"));
+    const deployments = { api: "dpl_Api17", "tasks-worker": "dpl_Tasks17", "scheduler-worker": "dpl_Scheduler17" };
+    for (const role of roles) world.put(desired, role, { deployment: deployments[role] });
+    const observed = await observe(world, desired);
+    for (const role of roles) {
+      assert.equal(observed[role].value.ready, true, role);
+      assert.equal(observed[role].value.deployment_id, deployments[role], role);
+    }
+    // Pinning a sibling role's deployment is refused.
+    setBinding(world.put(desired, "api", { deployment: deployments.api }).revision, pinned(runtimeSecretId(desired, deployments["tasks-worker"])));
+    assert.deepEqual((await observe(world, desired)).api, { state: "unknown", reason: "service-unscoped" });
+  });
+
+  test("retiring and drained revisions use their own deployment", async () => {
+    const world = sandbox();
+    const desired = desiredFor(17, sha("b"));
+    world.putAll(desired, { deployment: "dpl_Retiring17" });
+    const options = { desired, accessToken, request: world.request };
+    const retiring = await observeRetiringServices(options);
+    for (const role of roles) {
+      assert.equal(retiring[role].state, "present", role);
+      assert.equal(retiring[role].value.deployment_id, "dpl_Retiring17", role);
+      const drained = await observeDrainedService({ ...options, role });
+      assert.equal(drained.healthy, true, role);
+      assert.equal(drained.value.deployment_id, "dpl_Retiring17", role);
+    }
+    for (const role of roles) {
+      setBinding(world.put(desired, role, { deployment: "dpl_Retiring17" }).revision, pinned(runtimeSecretId(desired, "dpl_pr17")));
+    }
+    const refused = await observeRetiringServices(options);
+    for (const role of roles) {
+      assert.deepEqual(refused[role], { state: "unknown", reason: "service-unscoped" }, role);
+      await assert.rejects(observeDrainedService({ ...options, role }), { reason: "service-unscoped" });
+    }
+  });
+
+  test("a superseded revision keeps its own deployment's pin, never the current head's", () => {
+    const stale = desiredFor(17, sha("a"));
+    const current = desiredFor(17, sha("b"));
+    for (const role of roles) {
+      const { revision } = deployed(stale, role, { deployment: "dpl_Stale17" });
+      assert.equal(check(revision, role, current).bindings.deployment, "dpl_Stale17", role);
+      setBinding(revision, pinned(runtimeSecretId(current, "dpl_Current17")));
+      assert.throws(() => check(revision, role, current), { reason: "service-unscoped" }, role);
+      withoutBinding(revision);
+      assert.throws(() => check(revision, role, current), { reason: "service-unscoped" }, role);
+    }
+  });
+
+  test("returns the same bindings as before, without the pin", () => {
+    const desired = desiredFor(17, sha("a"));
+    const { revision } = deployed(desired, "api");
+    assert.deepEqual(Object.keys(check(revision, "api", desired).bindings).sort(), [
+      "branchTag", "commit", "databaseEndpoint", "databaseVersion", "deployment", "neonBranch", "role", "stage", "workerOrigin",
+    ]);
+  });
+
+  test("other guards keep their refusal reasons over a broken pin", async () => {
+    const cases = {
+      "service-malformed": (revision) => {
+        envOf(revision).find(({ name }) => name === "WORKSPACE_PREVIEW_DEPLOYMENT_ID").value = "https://evil.invalid";
+      },
+      "service-conflicting": (revision) => {
+        envOf(revision).find(({ name }) => name === "WORKSPACE_SERVICE_ROLE").value = "api";
+      },
+      "service-foreign": (revision) => {
+        revision.labels[previewEnvironmentLabels.environment] = "wp-000000-17";
+      },
+      "service-ambiguous": (revision) => {
+        revision.containers.push(structuredClone(revision.containers[0]));
+      },
+    };
+    for (const [reason, mutate] of Object.entries(cases)) {
+      const world = sandbox();
+      const desired = desiredFor(17, sha("a"));
+      world.putAll(desired);
+      const { revision } = world.put(desired, "tasks-worker");
+      withoutBinding(revision);
+      mutate(revision);
+      assert.deepEqual((await observe(world, desired))["tasks-worker"], { state: "unknown", reason }, reason);
     }
   });
 });

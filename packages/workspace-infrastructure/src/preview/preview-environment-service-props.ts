@@ -9,7 +9,7 @@
 // commit on service and template, the revision `<service>-c-<16 hex>` taking
 // all traffic under its own tag, the role's runtime account, an image by
 // digest, a private invoker policy, the shared plain bindings and the
-// database URL pinned from the PR's own secret. Only the tasks worker
+// database and runtime record pinned to separate secrets. Only the tasks worker
 // receives the fingerprint of the approved frontend origin.
 //
 // The worker origin is the tasks worker's own head revision tag, derived only
@@ -19,8 +19,10 @@
 import type { ServiceProps } from "@alchemy.run/gcp/Run/Service";
 import {
   previewCallbackOriginFingerprintVariable,
+  previewDeploymentSecret,
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
+  previewRuntimeBindingVariable,
   previewServiceAccounts,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import {
@@ -114,6 +116,18 @@ export const previewEnvironmentServiceProps = (
                   },
                 ]
               : []),
+            {
+              name: previewRuntimeBindingVariable,
+              valueSource: {
+                secretKeyRef: {
+                  secret: previewDeploymentSecret(
+                    desired.environment_id,
+                    target.deploymentId
+                  ).secretId,
+                  version: "1",
+                },
+              },
+            },
             {
               name: "DATABASE_URL",
               valueSource: {

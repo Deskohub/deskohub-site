@@ -3,10 +3,13 @@ import { previewStateKey } from "./preview-state.mjs";
 import { createHash } from "node:crypto";
 import {
   desiredPreviewEnvironment,
+  previewDeploymentSecret,
+  previewRuntimeBindingVariable as runtimeBindingName,
   previewEnvironmentLabels,
   previewEnvironmentSecretId,
   previewImageRegistry,
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
+import { previewDeploymentIdPattern } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
 import { sha256Hex } from "../../../packages/workspace-cloud-run/src/sha256.mjs";
 
 // A synthetic Cloud Run. Every value is a stub; nothing here reaches Google.
@@ -51,6 +54,24 @@ const serviceCreateTime = (desired, role) => {
   return `2026-11-${day}T08:${minute}:42.518392741Z`;
 };
 
+
+/**
+ * The pinned runtime binding a revision bound to `deployment` carries. A
+ * fixture whose deployment ID is malformed on purpose carries none: the
+ * deployment check refuses that revision first.
+ */
+const runtimeBindingEnv = (desired, deployment) =>
+  typeof deployment === "string" && previewDeploymentIdPattern.test(deployment)
+    ? [
+        {
+          name: runtimeBindingName,
+          valueSource: {
+            secretKeyRef: { secret: previewDeploymentSecret(desired.environment_id, deployment).secretId, version: "1" },
+          },
+        },
+      ]
+    : [];
+
 const serviceName = (desired, role) =>
   `${parent}/services/${desired.resources.services[role]}`;
 
@@ -61,6 +82,7 @@ const deployed = (desired, role, overrides = {}) => {
   const name = serviceName(desired, role);
   const tag = desired.version.revision_tag;
   const revision = `${id}-${tag}`;
+  const deployment = overrides.deployment ?? `dpl_pr${desired.resources.pr_number}`;
   const labels = {
     ...desired.resources.labels,
     [previewEnvironmentLabels.commit]: headSha,
@@ -113,7 +135,7 @@ const deployed = (desired, role, overrides = {}) => {
           { name: "WORKSPACE_PREVIEW_COMMIT_SHA", value: headSha },
           {
             name: "WORKSPACE_PREVIEW_DEPLOYMENT_ID",
-            value: overrides.deployment ?? `dpl_pr${desired.resources.pr_number}`,
+            value: deployment,
           },
           {
             name: "WORKSPACE_PREVIEW_BRANCH_TAG",
@@ -145,6 +167,7 @@ const deployed = (desired, role, overrides = {}) => {
               },
             },
           },
+          ...runtimeBindingEnv(desired, deployment),
           {
             name: "BETTER_AUTH_SECRETS",
             valueSource: {
@@ -227,5 +250,6 @@ export const putServiceRow = (store, desired, logicalId, { service, revision }, 
 };
 
 export {
-  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, sandbox, serviceCreateTime, serviceName, serviceUid, sha,
+  accessToken, callbackOriginDigest, deployed, desiredFor, digest, parent, repositoryId, roles, runtimeBindingName, sandbox, serviceCreateTime,
+  serviceName, serviceUid, sha,
 };
