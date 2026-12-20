@@ -9,6 +9,7 @@ import { confirmedPreviewRun, requestRunClaim, startedInTime } from "./confirmed
 import { createLeaseReader } from "./coordinator-reader.mjs";
 import { distinctAccessTokens, evidenceDigest } from "./inventory-evidence.mjs";
 import { planPreviewCoverage } from "./preview-flow-coverage.mjs";
+import { priorRunEvidence } from "./preview-outcome-evidence.mjs";
 import { previewHistoryDigest, readPreviewCoverageHistory } from "./preview-run-history.mjs";
 import { previewJobProof } from "./preview-run-jobs.mjs";
 import { readPreviewStatusOwner } from "./preview-status-owner.mjs";
@@ -92,7 +93,13 @@ async function currentCoverage(scope, publication, confirmation) {
       current.flows !== entry.flows) return;
   const earlier = history.runs.filter(run => run !== current);
   const plan = planPreviewCoverage({ target, flows: entry.requested_flows, runs: earlier });
-  if (plan.state === "missing" && plan.flows === entry.flows) return history;
+  if (plan.state !== "missing" || plan.flows !== entry.flows) return;
+  const earlierEvidence = await priorRunEvidence({
+    context: scope.readers, target, workflowId: scope.e2eWorkflowId,
+    desired: scope.journal.desired, approval: publication.target.expected.approval,
+  }, { started: history.started, runs: earlier },
+  { ...entry, approval_generation: publication.approvalGeneration }, scope.journal.accessToken);
+  if (earlierEvidence) return { history, earlierEvidence };
 }
 
 export async function readPreviewRun(input) {

@@ -7,13 +7,16 @@ import { connectionsFor } from "./verify-preview-migration.test-utils.mjs";
 import { dispatchFixture } from "./dispatch-preview-e2e.test-utils.mjs";
 
 export async function activeRun(coverage, journal) {
-  const dispatched = await dispatchFixture(coverage, journal);
+  return await activeFromDispatch(await dispatchFixture(coverage, journal));
+}
+
+export async function activeFromDispatch(dispatched) {
   const { options, history, target, posts, sample } = dispatched;
   const { dispatchToken, authorizeDispatch, ...readers } = options;
   assert.equal((await dispatchRequestedPreviewE2E(options)).state, "dispatched");
   const { run } = history.records.at(-1);
   const { candidate, lease } = sample.run;
-  const controller = candidate.run;
+  const controller = dispatched.controllers.get(options.env.GITHUB_RUN_ID) ?? candidate.run;
   controller.status = "completed";
   controller.conclusion = "success";
   lease.run_id = String(run.id);

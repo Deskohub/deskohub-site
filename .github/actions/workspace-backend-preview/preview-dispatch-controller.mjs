@@ -12,6 +12,7 @@ import {
   previewDispatchSchema, readPreviewDispatch, unusedPreviewDispatch, writePreviewDispatch,
 } from "./preview-dispatch-journal.mjs";
 import { dispatchPreviewE2E } from "./preview-e2e-dispatch.mjs";
+import { outcomeEvidence } from "./preview-outcome-evidence.mjs";
 
 
 // The API reply and the current attempt must agree. Keep the original run
@@ -48,7 +49,8 @@ async function confirmRun(journal, requested, run, recheck) {
   if (result?.state !== "created" || !await recheck()) return false;
   const proof = await confirmedPreviewRun(source);
   return !!proof && result.generation === proof.started.generation &&
-    isDeepStrictEqual(proof.started.entry, entry) && isDeepStrictEqual(proof.requested, requested);
+    isDeepStrictEqual(proof.started.entry, entry) && isDeepStrictEqual(proof.requested, requested) &&
+    await recheck();
 }
 
 export async function dispatchMissingFlows(reader, history, flows, write) {
@@ -57,12 +59,19 @@ export async function dispatchMissingFlows(reader, history, flows, write) {
   const allowed = previewRunAuthority(reader.proof, permission,
     write.dispatchJournalToken, write.dispatchToken, write.authorizeDispatch);
   if (!allowed) return;
+  const evidence = () => outcomeEvidence(reader, history, permission, write.dispatchJournalToken);
+  const digest = await evidence();
+  if (!digest) return;
   const { request } = context;
   const journal = { desired: demand.scope.desired, target, request,
     historyDigest: history.historyDigest, accessToken: write.dispatchJournalToken };
   const current = async () => await allowed() && await reader.stillPublished() &&
-    isDeepStrictEqual(history, await reader.sample());
-  const stored = await recordRunPermission(journal, permission, async () => await current() && await allowed(), {
+    digest === await evidence() &&
+    isDeepStrictEqual(history, await reader.sample()) &&
+    await reader.stillPublished() &&
+    digest === await evidence() &&
+    await allowed();
+  const stored = await recordRunPermission(journal, permission, current, {
     schema: previewDispatchSchema, unused: unusedPreviewDispatch, write: writePreviewDispatch, read: readPreviewDispatch,
   });
   if (!stored) return;
@@ -76,7 +85,10 @@ export async function dispatchMissingFlows(reader, history, flows, write) {
   });
   if (!run) return;
   const recheck = async () => await original() && await reader.stillPublished() &&
+    digest === await evidence() &&
     startedOnly(history, await reader.sample(), run, stored, target) &&
+    await reader.stillPublished() &&
+    digest === await evidence() &&
     await original() && await allowed();
   if (await recheck() && await confirmRun(journal, stored, run, recheck)) {
     return { state: "dispatched", run_id: run.run_id, flows };

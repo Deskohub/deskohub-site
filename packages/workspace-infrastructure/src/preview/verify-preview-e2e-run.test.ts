@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-const { activeRun } = await import(
+const { activeRun, activeFromDispatch } = await import(
   new URL("./verify-preview-e2e-run.test-utils.mjs", import.meta.url).href
 );
 const { verifyPreviewE2ERun: verify } = await import(
@@ -170,13 +170,16 @@ test("the current main run, isolated readers and submitted request must agree be
 }, 60000);
 
 test("only missing flows run and no new matching run may enter after the recorded request", async () => {
-  const { requestedFlows } = await import(
-    new URL("./plan-preview-e2e.test-utils.mjs", import.meta.url).href
-  );
-  const coverage = await requestedFlows();
-  coverage.pr.body = "## E2E flows\n- admin\n- payments\n";
-  const old = coverage.history.make({ flows: "admin" });
-  const f = await activeRun(coverage);
+  const { dispatchFixture, completeConfirmedRun, waitNextSecond } =
+    await import(
+      new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
+    );
+  const prior = await dispatchFixture();
+  const previous = await completeConfirmedRun(prior);
+  const old = prior.history.records[0];
+  prior.pr.body = "## E2E flows\n- admin\n- payments\n";
+  await waitNextSecond(previous.run.updated_at);
+  const f = await activeFromDispatch(prior);
   const { verify: input, history, pr, owners, run, sample } = f;
   expect(await verify(input)).toEqual(f.expected());
   expect(f.expected().flows).toBe("payments");
@@ -206,6 +209,16 @@ test("only missing flows run and no new matching run may enter after the recorde
   history.make({ flows: "payments", revision: "5".repeat(40), id: 104 });
   await refusedNow();
   history.records.pop();
+  // A selected subset still depends on the earlier authorized start.
+  for (const { stored } of [prior.started(), prior.record()]) {
+    const live = stored.live;
+    stored.live = undefined;
+    await refusedNow();
+    stored.live = live;
+  }
+  previous.controller.conclusion = "failure";
+  await refusedNow();
+  previous.controller.conclusion = "success";
   const originalAttempt = structuredClone(old.run);
   old.run.run_attempt++;
   old.run.status = "in_progress";

@@ -1,14 +1,9 @@
 // An active protected controller collects proof from completed, separately
 // authorized runs. No workflow calls this adapter. Status history can block
 // a write, but can never count as coverage.
-import { publishedApprovalCovers } from "./publication-approval.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { confirmedPreviewRun, requestRunClaim, startedInTime } from "./confirmed-preview-run.mjs";
-import { successfulApprovedRequest } from "./controller-evidence.mjs";
-import { evidenceDigest } from "./inventory-evidence.mjs";
 import { readPreviewStatusEvidence, writePreviewCommitStatus } from "./preview-commit-status.mjs";
-import { previewHistoryDigest } from "./preview-run-history.mjs";
-import { previewRunTargetKey } from "./preview-run-jobs.mjs";
+import { outcomeEvidence } from "./preview-outcome-evidence.mjs";
 import { matchesStatus, statusPublication } from "./preview-status-publication.mjs";
 import { previewRunAuthority, previewRunPermission } from "./preview-run-permission.mjs";
 
@@ -16,51 +11,6 @@ function verdict(plan, requested) {
   if (plan.state === "covered") return { kind: "passed", flows: requested.flows };
   if (plan.state === "rerun-required") return { kind: "failed", flows: plan.flows };
   if (plan.state === "preview-only") return { kind: "skipped-none", flows: "none" };
-}
-
-// Only the original start time orders dispatches. A retry of an existing
-// ID cannot move an approved start, and two indistinguishable timestamps
-// cannot establish which history the controller saw.
-function matchesPriorStarts(target, started, runId, proof) {
-  const created = started.get(runId);
-  if (!startedInTime(proof, created)) return false;
-  const prior = [];
-  for (const [id, time] of started) {
-    if (id === runId) continue;
-    if (time === created) return false;
-    if (time < created) prior.push(id);
-  }
-  return previewHistoryDigest(previewRunTargetKey(target), prior) === proof.requested.entry.history_digest;
-}
-
-// All credited outcomes must come from controller-confirmed runs of this
-// publication, including flows credited before an edit to the selection.
-async function outcomeEvidence(reader, history, permission, accessToken) {
-  const { target, proof: { context, demand } } = reader;
-  const { request, credentials } = context;
-  const evidence = [];
-  for (const run of history.runs) {
-    if (run.state === "superseded") continue;
-    if (run.state === "running") return;
-    if (permission.kind === "skipped-none") {
-      if (run.state === "failed") return;
-      continue;
-    }
-    const proof = await confirmedPreviewRun({ desired: demand.scope.desired, target,
-      request, accessToken, runId: run.run_id });
-    if (!proof || !matchesPriorStarts(target, history.started, run.run_id, proof)) return;
-    const { entry } = proof.requested;
-    if (entry.run_id === permission.run_id || entry.e2e_workflow_id !== reader.workflowId ||
-        entry.workflow_id !== permission.workflow_id || entry.controller_sha !== permission.controller_sha ||
-        entry.publication_digest !== permission.publication_digest || entry.flows !== run.flows ||
-        !await publishedApprovalCovers(context, reader.proof.publication.target.expected.approval,
-          entry.approval_generation, permission.approval_generation) ||
-        !await successfulApprovedRequest({
-          claim: requestRunClaim(entry), githubToken: credentials.GH_TOKEN, request,
-        })) return;
-    evidence.push([proof, run]);
-  }
-  return evidenceDigest(evidence);
 }
 
 export async function publishVerifiedStatus(reader, history, plan, write) {

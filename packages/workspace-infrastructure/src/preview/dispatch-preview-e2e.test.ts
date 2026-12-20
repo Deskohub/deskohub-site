@@ -1,19 +1,25 @@
 import { expect, test } from "bun:test";
 
-const { dispatchRequestedPreviewE2E: dispatch } = await import(
-  new URL("./plan-preview-e2e.mjs", import.meta.url).href
-);
-const { dispatchFixture } = await import(
+const { dispatchRequestedPreviewE2E: dispatch, planRequestedPreviewE2E: plan } =
+  await import(new URL("./plan-preview-e2e.mjs", import.meta.url).href);
+const {
+  dispatchFixture,
+  completeConfirmedRun,
+  updateApprovalLedger,
+  waitNextSecond,
+} = await import(
   new URL("./dispatch-preview-e2e.test-utils.mjs", import.meta.url).href
 );
 
 const refused = { state: "unknown", reason: "dispatch-unverified" };
 
 test("only the untested part of a live request can start on the approved generation", async () => {
-  const { options, pr, history, journal, record, target, decisions, posts } =
-    await dispatchFixture();
+  const f = await dispatchFixture();
+  const { options, pr, journal, record, target, decisions, posts } = f;
+  const { run: firstRun } = await completeConfirmedRun(f);
   pr.body = "## E2E flows\n- admin\n- payments\n";
-  history.make({ flows: "admin" });
+  await waitNextSecond(firstRun.updated_at);
+  const decisionsBefore = decisions.length;
   expect(
     await dispatch({
       ...options,
@@ -27,9 +33,9 @@ test("only the untested part of a live request can start on the approved generat
     run_id: "101",
     flows: "payments",
   });
-  expect(journal.uploads()).toHaveLength(1);
-  expect(posts).toHaveLength(1);
-  const { name, entry, stored } = record();
+  expect(journal.uploads()).toHaveLength(2);
+  expect(posts).toHaveLength(2);
+  const { name, entry, stored } = record(1);
   expect(name).toBe(
     [
       "preview-e2e-dispatches/v1",
@@ -39,7 +45,7 @@ test("only the untested part of a live request can start on the approved generat
       `${entry.history_digest}.json`,
     ].join("/")
   );
-  expect(posts[0].inputs).toEqual({
+  expect(posts[1].inputs).toEqual({
     sha: pr.head.sha,
     ref: pr.head.ref,
     url: expect.stringMatching(/^https:\/\/[a-z\d-]+\.vercel\.app$/),
@@ -57,10 +63,11 @@ test("only the untested part of a live request can start on the approved generat
   expect(entry.run_id).toBe(options.env.GITHUB_RUN_ID);
   expect(entry.e2e_workflow_id).toBe(options.e2eWorkflowId);
   expect(entry.publication_digest).toMatch(/^[a-f0-9]{64}$/);
-  expect(decisions.length).toBeGreaterThanOrEqual(2);
-  for (const decision of decisions) {
+  const latestDecisions = decisions.slice(decisionsBefore);
+  expect(latestDecisions.length).toBeGreaterThanOrEqual(2);
+  for (const decision of latestDecisions) {
     expect(Object.isFrozen(decision)).toBe(true);
-    expect(decision).toEqual(decisions[0]);
+    expect(decision).toEqual(latestDecisions[0]);
     expect(decision).toEqual({
       ...target,
       head_ref: pr.head.ref,
@@ -78,9 +85,9 @@ test("only the untested part of a live request can start on the approved generat
     });
   }
   expect(await dispatch(options)).toEqual({ state: "wait" });
-  expect(journal.uploads()).toHaveLength(1);
-  expect(posts).toHaveLength(1);
-}, 60000);
+  expect(journal.uploads()).toHaveLength(2);
+  expect(posts).toHaveLength(2);
+}, 90000);
 
 test("a lost response cannot be replayed by editing the selected flows", async () => {
   const { options, dispatchHooks, pr, journal, posts } =
@@ -98,8 +105,8 @@ test("a lost response cannot be replayed by editing the selected flows", async (
 }, 60000);
 
 test("a label alone proves readiness and a body alone can request tests, while a shared head cannot dispatch", async () => {
-  const { options, pr, journal, posts, history, decisions, owners, sample } =
-    await dispatchFixture();
+  const f = await dispatchFixture();
+  const { options, pr, journal, posts, history, decisions, owners, sample } = f;
   const probes = sample.probes.length;
   pr.body = "## E2E flows\n- none\n";
   expect(await dispatch(options)).toEqual({
@@ -118,20 +125,34 @@ test("a label alone proves readiness and a body alone can request tests, while a
     state: "blocked",
     reason: "shared-head",
   });
-  owners.pop();
-  history.make({ flows: "all" });
-  expect(await dispatch(options)).toEqual({ state: "covered" });
-  history.make({ flows: "admin", state: "failed" });
-  expect(await dispatch(options)).toEqual({
-    state: "rerun-required",
-    flows: "admin",
-  });
-  history.make({ state: "running" });
-  expect(await dispatch(options)).toEqual({ state: "wait" });
   expect(posts).toEqual([]);
   expect(decisions).toEqual([]);
   expect(journal.calls).toEqual([]);
-}, 60000);
+  owners.pop();
+  await completeConfirmedRun(f);
+  const postsAfterPass = posts.length;
+  const decisionsAfterPass = decisions.length;
+  const uploadsAfterPass = journal.uploads().length;
+  expect(await dispatch(options)).toEqual({ state: "covered" });
+  expect(posts).toHaveLength(postsAfterPass);
+  expect(decisions).toHaveLength(decisionsAfterPass);
+  expect(journal.uploads()).toHaveLength(uploadsAfterPass);
+
+  const failed = await dispatchFixture();
+  await completeConfirmedRun(failed, { state: "failed" });
+  const failedPosts = failed.posts.length;
+  const failedDecisions = failed.decisions.length;
+  const failedUploads = failed.journal.uploads().length;
+  expect(await dispatch(failed.options)).toEqual({
+    state: "rerun-required",
+    flows: "admin",
+  });
+  failed.history.make({ state: "running" });
+  expect(await dispatch(failed.options)).toEqual({ state: "wait" });
+  expect(failed.posts).toHaveLength(failedPosts);
+  expect(failed.decisions).toHaveLength(failedDecisions);
+  expect(failed.journal.uploads()).toHaveLength(failedUploads);
+}, 90000);
 
 test("concurrent dispatchers see one journal generation and send at most once", async () => {
   const { options, journal, posts } = await dispatchFixture();
@@ -369,24 +390,18 @@ test("the next approved publication runs its own selection even when the previou
 }, 90000);
 
 test("a dispatch after an actual earlier pass covers only what changed in the selection", async () => {
-  const { options, history, pr, journal, record, posts } =
-    await dispatchFixture();
-  expect(await dispatch(options)).toEqual({
+  const f = await dispatchFixture();
+  const { options, pr, journal, record, posts } = f;
+  const { result, run } = await completeConfirmedRun(f);
+  expect(result).toEqual({
     state: "dispatched",
     run_id: "100",
     flows: "admin",
   });
-  const [{ run, jobs }] = history.records;
   expect(run.id).toBe(100);
-  expect(run.status).toBe("in_progress");
-  run.status = "completed";
-  run.conclusion = "success";
-  for (const job of jobs) {
-    job.started_at = run.run_started_at;
-    job.completed_at = run.updated_at;
-  }
   expect(await dispatch(options)).toEqual({ state: "covered" });
   pr.body = "## E2E flows\n- admin\n- payments\n";
+  await waitNextSecond(run.updated_at);
   expect(await dispatch(options)).toEqual({
     state: "dispatched",
     run_id: "101",
@@ -402,4 +417,143 @@ test("a dispatch after an actual earlier pass covers only what changed in the se
   expect(
     posts.map((post: { inputs: { flows: string } }) => post.inputs.flows)
   ).toEqual(["admin", "payments"]);
-}, 60000);
+}, 90000);
+
+test("sibling-only approval moves keep confirmed coverage usable for plan and partial dispatch", async () => {
+  const f = await dispatchFixture();
+  const { run } = await completeConfirmedRun(f);
+  await updateApprovalLedger(f);
+  expect(await plan(f.options)).toEqual({ state: "covered" });
+  expect(await dispatch(f.options)).toEqual({ state: "covered" });
+  f.pr.body = "## E2E flows\n- admin\n- payments\n";
+  expect(await plan(f.options)).toEqual({
+    state: "missing",
+    flows: "payments",
+  });
+  await waitNextSecond(run.updated_at);
+  expect(await dispatch(f.options)).toEqual({
+    state: "dispatched",
+    run_id: "101",
+    flows: "payments",
+  });
+  expect(
+    f.posts.map((post: { inputs: { flows: string } }) => post.inputs.flows)
+  ).toEqual(["admin", "payments"]);
+}, 90000);
+
+test.each(["removed", "replaced", "unreadable"] as const)(
+  "interrupted approval history (%s) refuses plan, covered dispatch and partial dispatch",
+  async (interruption) => {
+    const f = await dispatchFixture();
+    await completeConfirmedRun(f);
+    await updateApprovalLedger(f, interruption);
+    const uploadsBefore = f.journal.uploads().length;
+    const postsBefore = f.posts.length;
+    const decisionsBefore = f.decisions.length;
+
+    expect(await plan(f.options)).toEqual({
+      state: "unknown",
+      reason: "coverage-unverified",
+    });
+    expect(await dispatch(f.options)).toEqual(refused);
+
+    f.pr.body = "## E2E flows\n- admin\n- payments\n";
+    expect(await plan(f.options)).toEqual({
+      state: "unknown",
+      reason: "coverage-unverified",
+    });
+    expect(await dispatch(f.options)).toEqual(refused);
+    expect(f.journal.uploads()).toHaveLength(uploadsBefore);
+    expect(f.posts).toHaveLength(postsBefore);
+    expect(f.decisions).toHaveLength(decisionsBefore);
+  },
+  90000
+);
+
+test.each([
+  "before intent",
+  "before dispatch",
+  "before confirm",
+  "after confirm",
+] as const)(
+  "losing prior approval or start proof %s fails closed on partial dispatch",
+  async (stage) => {
+    const f = await dispatchFixture();
+    const { run } = await completeConfirmedRun(f);
+    await updateApprovalLedger(f);
+    f.pr.body = "## E2E flows\n- admin\n- payments\n";
+    await waitNextSecond(run.updated_at);
+
+    const priorStart = f.started(0).stored;
+    const uploadsBefore = f.journal.uploads().length;
+    const startsBefore = f.starts.uploads().length;
+    const postsBefore = f.posts.length;
+
+    if (stage === "before intent") {
+      f.dispatchHooks.approve = () => {
+        priorStart.live = undefined;
+        return true;
+      };
+    }
+    if (stage === "before dispatch") {
+      f.dispatchHooks.stored = () => {
+        priorStart.live = undefined;
+      };
+    }
+    if (stage === "before confirm") {
+      f.dispatchHooks.sent = () => {
+        priorStart.live = undefined;
+      };
+    }
+    if (stage === "after confirm") {
+      f.dispatchHooks.started = () => {
+        priorStart.live = undefined;
+      };
+    }
+
+    expect(await dispatch(f.options)).toEqual(refused);
+    if (stage === "before intent") {
+      expect(f.journal.uploads()).toHaveLength(uploadsBefore);
+      expect(f.posts).toHaveLength(postsBefore);
+    }
+    if (stage === "before dispatch") {
+      expect(f.journal.uploads()).toHaveLength(uploadsBefore + 1);
+      expect(f.posts).toHaveLength(postsBefore);
+    }
+    if (stage === "before confirm") {
+      expect(f.posts).toHaveLength(postsBefore + 1);
+      expect(f.starts.uploads()).toHaveLength(startsBefore);
+    }
+    if (stage === "after confirm") {
+      expect(f.posts).toHaveLength(postsBefore + 1);
+      expect(f.starts.uploads()).toHaveLength(startsBefore + 1);
+    }
+  },
+  90000
+);
+
+test("unconfirmed completed runs and duplicate tokens on covered runs receive no credit in dispatch", async () => {
+  const unconfirmed = await dispatchFixture();
+  unconfirmed.pr.body = "## E2E flows\n- admin\n- payments\n";
+  unconfirmed.history.make({ flows: "admin" });
+  expect(await dispatch(unconfirmed.options)).toEqual(refused);
+  expect(unconfirmed.journal.uploads()).toHaveLength(0);
+  expect(unconfirmed.posts).toHaveLength(0);
+  expect(unconfirmed.decisions).toHaveLength(0);
+
+  const covered = await dispatchFixture();
+  await completeConfirmedRun(covered);
+  let startReads = 0;
+  covered.dispatchHooks.startRead = () => {
+    startReads++;
+  };
+  for (const bad of [
+    { dispatchToken: covered.options.dispatchJournalToken },
+    { dispatchJournalToken: covered.options.approvalAccessToken },
+    { dispatchJournalToken: undefined },
+    { authorizeDispatch: undefined },
+  ]) {
+    expect(await dispatch({ ...covered.options, ...bad })).toEqual(refused);
+  }
+  expect(startReads).toBe(0);
+}, 90000);

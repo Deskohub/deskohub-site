@@ -2,7 +2,9 @@
 // branch lease. No operation accepts an earlier plan or an event's URL.
 import { isDeepStrictEqual } from "node:util";
 import { planPreviewCoverage } from "../../../../.github/actions/workspace-backend-preview/preview-flow-coverage.mjs";
+import { outcomeEvidence } from "../../../../.github/actions/workspace-backend-preview/preview-outcome-evidence.mjs";
 import { readPreviewCoverageHistory } from "../../../../.github/actions/workspace-backend-preview/preview-run-history.mjs";
+import { previewRunAuthority, previewRunPermission } from "../../../../.github/actions/workspace-backend-preview/preview-run-permission.mjs";
 import { readPreviewStatusOwner } from "../../../../.github/actions/workspace-backend-preview/preview-status-owner.mjs";
 import { dispatchMissingFlows } from "../../../../.github/actions/workspace-backend-preview/preview-dispatch-controller.mjs";
 import { publishVerifiedStatus } from "../../../../.github/actions/workspace-backend-preview/preview-status-controller.mjs";
@@ -26,9 +28,30 @@ function coverageReader(proof, workflowId) {
   return { proof, target, workflowId, owner, history, sample, stillPublished };
 }
 
+async function verifyCoverageOutcome(reader, history, plan, accessToken, write, status) {
+  const permission = previewRunPermission(reader, history, plan.flows ?? reader.proof.demand.requested.flows);
+  if (write && !previewRunAuthority(reader.proof, permission,
+      write.dispatchJournalToken, write.dispatchToken, write.authorizeDispatch)) return false;
+  if (status && !previewRunAuthority(reader.proof, permission,
+      status.dispatchJournalToken, status.statusToken, status.authorizeStatus, status.statusJournalToken)) return false;
+  const evidence = () => outcomeEvidence(reader, history, permission, accessToken);
+  const digest = await evidence();
+  if (!digest) return false;
+  if (history.runs.some((run) => run.state !== "superseded")) {
+    if (!await reader.stillPublished() ||
+        !isDeepStrictEqual(history, await reader.sample()) ||
+        !await reader.stillPublished() ||
+        digest !== await evidence() ||
+        !isDeepStrictEqual(history, await reader.sample()) ||
+        !await reader.stillPublished()) return false;
+  }
+  return true;
+}
+
 async function coverage(input, write, status) {
   try {
     const { e2eWorkflowId } = input;
+    const journalToken = write ? write.dispatchJournalToken : status ? status.dispatchJournalToken : input.dispatchJournalToken;
     const proof = await readProbedPreview(input);
     if (!proof || proof.state === "skipped") return proof;
     const { requested } = proof.demand;
@@ -46,7 +69,9 @@ async function coverage(input, write, status) {
     if (status && ["covered", "rerun-required", "preview-only"].includes(plan.state)) {
       return await publishVerifiedStatus(reader, history, plan, status);
     }
+    if (plan.state === "wait") return plan;
     if (write && plan.state === "missing") return await dispatchMissingFlows(reader, history, plan.flows, write);
+    if (!await verifyCoverageOutcome(reader, history, plan, journalToken, write, status)) return;
     return plan;
   } catch {
     return undefined;

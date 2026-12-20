@@ -31,11 +31,17 @@ export async function recordRunPermission(journal, permission, authorize, { sche
       Date.parse(stored.createdAt) <= Date.now()) return stored;
 }
 
+export function separateRunAccess(context, ...additional) {
+  const { credentials } = context;
+  if (!credentials) return false;
+  const tokens = [context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
+    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, ...additional];
+  return distinctAccessTokens(tokens) && !tokens.includes(credentials.VERCEL_CLIENT_SECRET);
+}
+
 export function previewRunAuthority({ context, publication, demand }, selection, dispatchJournalToken, writer, approve, ...additionalWriters) {
   const { workflowId, env, request, credentials, connectCoordinator } = context;
-  const tokens = [context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
-    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, writer, dispatchJournalToken, ...additionalWriters];
-  if (!distinctAccessTokens(tokens) || tokens.includes(credentials.VERCEL_CLIENT_SECRET) ||
+  if (!separateRunAccess(context, dispatchJournalToken, writer, ...additionalWriters) ||
       typeof approve !== "function" || selection.e2e_workflow_id === workflowId ||
       selection.controller_sha === selection.head_sha) return;
   const run = { workflowId, env, request, githubToken: credentials.GH_TOKEN, desired: demand.scope.desired,
