@@ -315,6 +315,10 @@ const unroutedRequests: readonly [string, () => Request][] = [
     () => taskRequest({ url: `${ownIdentity.workerOrigin}${queuePath}?x=1` }),
   ],
   [
+    "a fragment",
+    () => taskRequest({ url: `${ownIdentity.workerOrigin}${queuePath}#x` }),
+  ],
+  [
     "no queue header",
     () => taskRequest({ headers: { "x-cloudtasks-queuename": undefined } }),
   ],

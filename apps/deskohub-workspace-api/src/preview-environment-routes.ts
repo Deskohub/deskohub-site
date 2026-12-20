@@ -19,10 +19,10 @@ const unavailable = HttpServerResponse.empty({
 
 const healthy = HttpServerResponse.text("ok", { headers: previewCacheHeaders });
 
-const healthRoutes = (response: HttpServerResponse.HttpServerResponse) =>
+export const previewHealthRoutes = (verified: boolean) =>
   Layer.merge(
-    HttpRouter.add("GET", "/healthz", response),
-    HttpRouter.add("GET", "/health", response)
+    HttpRouter.add("GET", "/healthz", verified ? healthy : unavailable),
+    HttpRouter.add("GET", "/health", verified ? healthy : unavailable)
   );
 
 /** The preview API's own paths, refused on a worker or an unproven runtime. */
@@ -74,14 +74,14 @@ export const previewEnvironmentRoutes = <E, R>(
   const frozen = snapshot(input);
   const verified = frozen && verifyPreviewRuntime(frozen);
   if (!frozen || !verified) {
-    return Layer.merge(healthRoutes(unavailable), unavailablePreviewApi);
+    return Layer.merge(previewHealthRoutes(false), unavailablePreviewApi);
   }
   if (frozen.role !== "api") {
-    return Layer.merge(healthRoutes(healthy), unavailablePreviewApi);
+    return Layer.merge(previewHealthRoutes(true), unavailablePreviewApi);
   }
   const { expected, env, databaseUrl } = frozen;
   return Layer.merge(
-    healthRoutes(healthy),
+    previewHealthRoutes(true),
     previewApiRoutes({ expected, env, databaseUrl }, apiRoutes)
   );
 };

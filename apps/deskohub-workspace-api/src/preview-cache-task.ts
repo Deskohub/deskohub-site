@@ -1,8 +1,4 @@
 import {
-  authenticateGoogleInvoker,
-  GoogleIdentityKeys,
-} from "@deskohub/google-oidc";
-import {
   isPreviewTaskRouted,
   previewTaskRoute,
 } from "@deskohub/workspace-backend/shared/backend/queue/preview-task-delivery";
@@ -17,7 +13,11 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-probe-response";
 import { snapshotProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { CacheInvalidationRequest } from "@deskohub/workspace-rpc/cache-tags";
-import { type Context, Effect, Option, Redacted, Schema } from "effect";
+import { Effect, Option, Redacted, Schema } from "effect";
+import {
+  authenticatePreviewTaskCaller,
+  type PreviewTaskKeys,
+} from "./preview-queue-task";
 
 const topic = "workspace-cache-invalidation";
 
@@ -29,7 +29,7 @@ const topic = "workspace-cache-invalidation";
  */
 export interface PreviewCacheTaskTransport {
   /** The Google signing keys incoming task tokens are verified against. */
-  readonly keys: Context.Service.Shape<typeof GoogleIdentityKeys>;
+  readonly keys: PreviewTaskKeys;
   /** A Google ID token for this worker's identity, minted for `audience`. */
   readonly mintIdToken: (
     audience: string
@@ -51,7 +51,7 @@ const emptyResponse = (status: number) =>
   });
 
 /** Own copies of the input and transport, read once. */
-const snapshot = (
+export const snapshotPreviewWorker = (
   input: PreviewCacheCallbackInput,
   transport: PreviewCacheTaskTransport
 ) => {
@@ -84,7 +84,7 @@ const verify = (
   transport: PreviewCacheTaskTransport
 ) => {
   try {
-    const taken = snapshot(input, transport);
+    const taken = snapshotPreviewWorker(input, transport);
     if (!taken) return undefined;
     const callback = previewCacheCallbackTarget(taken.input);
     const route = previewTaskRoute(taken.input, topic);
@@ -118,10 +118,11 @@ const deliver = Effect.fnUntraced(function* (
   request: Request,
   { callback, route, transport }: Verified
 ) {
-  const auth = yield* authenticateGoogleInvoker(request, route.invoker).pipe(
-    Effect.provideService(GoogleIdentityKeys, transport.keys),
-    Effect.result
-  );
+  const auth = yield* authenticatePreviewTaskCaller(
+    request,
+    route,
+    transport.keys
+  ).pipe(Effect.result);
   if (auth._tag === "Failure") {
     return emptyResponse(auth.failure.status);
   }

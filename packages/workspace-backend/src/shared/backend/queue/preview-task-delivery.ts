@@ -56,9 +56,10 @@ export const previewTaskRoute = (
 };
 
 /**
- * The Cloud Run proxy rewrites the origin, so only the path is compared. The
- * queue header is the short queue ID Cloud Tasks sends; a repeated header
- * reads as a comma-joined value and never matches.
+ * The Cloud Run proxy rewrites the origin, so only the path is compared, and
+ * a query or fragment, even an empty one, never matches. The queue header is
+ * the short queue ID Cloud Tasks sends; a repeated header reads as a
+ * comma-joined value and never matches.
  */
 export const isPreviewTaskRouted = (
   request: Request,
@@ -70,6 +71,7 @@ export const isPreviewTaskRouted = (
       request.method === "POST" &&
       url.pathname === route.path &&
       !request.url.includes("?") &&
+      !request.url.includes("#") &&
       request.headers.get("x-cloudtasks-queuename") === route.queueId &&
       request.headers.get(previewGenerationHeader) === route.generation
     );
