@@ -26,6 +26,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { runWorkspaceEffect } from "@/shared/backend/workspace-effect";
 import type { PreviewCacheReceiverDependencies } from "./preview-cache-receiver";
 import {
+  frontendIdentityDependencies,
   type PreviewFrontendIdentity,
   type PreviewFrontendIdentityDependencies,
   previewFrontendIdentity,
@@ -40,7 +41,7 @@ import {
   withPreviewBackendDeadline,
 } from "./workspace-backend-preview.server";
 
-interface SessionDependencies
+export interface SessionDependencies
   extends PreviewFrontendIdentityDependencies,
     PreviewCacheReceiverDependencies {
   readonly sendApi: typeof globalThis.fetch;
@@ -63,6 +64,39 @@ const unavailable = () =>
 const closed = () =>
   new Response(null, { status: 503, headers: previewCacheHeaders });
 
+export const frontendSessionDependencies = (
+  dependencies: SessionDependencies
+) => {
+  try {
+    for (const field of [
+      "sendApi",
+      "googleIdentityKeys",
+      "expireTag",
+      "expirePath",
+    ]) {
+      if (!Object.hasOwn(dependencies, field)) return;
+    }
+    const { sendApi, googleIdentityKeys, expireTag, expirePath } = dependencies;
+    if (
+      ![sendApi, googleIdentityKeys, expireTag, expirePath].every(
+        Predicate.isFunction
+      )
+    )
+      return;
+    const identity = frontendIdentityDependencies(dependencies);
+    if (!identity) return;
+    return Object.freeze({
+      sendApi,
+      googleIdentityKeys,
+      expireTag,
+      expirePath,
+      ...identity,
+    });
+  } catch {
+    return;
+  }
+};
+
 const deploymentSnapshot = (
   input: PreviewStartupInput,
   dependencies: SessionDependencies
@@ -79,16 +113,8 @@ const deploymentSnapshot = (
       databaseUrl,
     });
     if (!binding || !target) return;
-    for (const field of [
-      "sendApi",
-      "googleIdentityKeys",
-      "expireTag",
-      "expirePath",
-      "getSubjectToken",
-      "httpClient",
-    ]) {
-      if (!Object.hasOwn(dependencies, field)) return;
-    }
+    const deps = frontendSessionDependencies(dependencies);
+    if (!deps) return;
     const {
       sendApi,
       googleIdentityKeys,
@@ -96,13 +122,7 @@ const deploymentSnapshot = (
       expirePath,
       getSubjectToken,
       httpClient,
-    } = dependencies;
-    if (
-      ![sendApi, googleIdentityKeys, expireTag, expirePath].every(
-        Predicate.isFunction
-      )
-    )
-      return;
+    } = deps;
     return {
       input: { binding, env, databaseUrl },
       target,

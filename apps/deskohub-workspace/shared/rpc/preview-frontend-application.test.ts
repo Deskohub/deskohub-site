@@ -4,8 +4,10 @@ import {
   CampaignUnsubscribeToken,
 } from "@deskohub/workspace-rpc";
 import { Effect } from "effect";
+import { previewFrontendBootstrap } from "./preview-frontend-bootstrap";
+import { bootWorld, recordsFor } from "./preview-frontend-bootstrap.test-utils";
 import { previewFrontendSession } from "./preview-frontend-session";
-import { frontendWorld } from "./preview-frontend-session.test-utils";
+
 import { previewCaller } from "./preview-frontend-startup.test-utils";
 import { PreviewBackendUnavailable } from "./workspace-backend-preview.server";
 
@@ -32,19 +34,25 @@ test("only the approved frontend can reach its published application handler bef
   try {
     expect(one.expected.commitSha).toBe(two.expected.commitSha);
     expect(one.expected.deploymentId).not.toBe(two.expected.deploymentId);
+    const records = recordsFor(one.frontend.binding, two.frontend.binding);
     for (const [active, other] of [
       [one, two],
       [two, one],
     ]) {
-      const world = frontendWorld(active.expected);
+      const world = bootWorld(
+        active.expected,
+        records,
+        active.expected.deploymentId,
+        active.frontend
+      );
       try {
         const send = (request: Request) => active.handler(request);
         world.provider.answer = send;
         await Effect.runPromise(
           Effect.scoped(
             Effect.gen(function* () {
-              const session = yield* previewFrontendSession(
-                active.frontend,
+              const session = yield* previewFrontendBootstrap(
+                world.input,
                 world.dependencies
               );
               const result = session
@@ -58,6 +66,8 @@ test("only the approved frontend can reach its published application handler bef
                 .pipe(Effect.flip);
               expect(yield* result).toEqual(new CampaignUnsubscribeRejected());
               expect(world.stages).toEqual([
+                "subject",
+                "exchange",
                 "subject",
                 "exchange",
                 "identity",
@@ -86,6 +96,8 @@ test("only the approved frontend can reach its published application handler bef
               expect(world.stages).toEqual([
                 "subject",
                 "exchange",
+                "subject",
+                "exchange",
                 "identity",
                 "probe",
                 "rpc",
@@ -100,6 +112,7 @@ test("only the approved frontend can reach its published application handler bef
         await world.dispose();
       }
     }
+    expect(records.reads).toEqual([...records.versions.keys()]);
     expect(mock.writes).toHaveLength(before);
   } finally {
     await Promise.all([one.dispose(), two.dispose()]);

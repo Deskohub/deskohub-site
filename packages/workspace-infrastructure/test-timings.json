@@ -43,6 +43,7 @@
     "src/preview/preview-delivery-revocation.test.ts": 127,
     "src/preview/preview-deployment.test.ts": 271,
     "src/preview/preview-direct-grant-policy.test.ts": 55,
+    "src/preview/preview-e2e-history.test.ts": 13047,
     "src/preview/preview-e2e-migration.test.ts": 44571,
     "src/preview/preview-environment-accounts.test.ts": 660,
     "src/preview/preview-environment-database.test.ts": 604,

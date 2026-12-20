@@ -42,6 +42,8 @@ export interface PreviewFrontendIdentity {
 const unavailable = () => new BackendUnavailable({ reason: "authorization" });
 
 /** The Google identity the approved binding assigns this deployment. */
+export const frontendWorkloadIdentityProvider = `//iam.googleapis.com/${previewFrontendProvider}`;
+
 const resolveIdentity = (input: PreviewStartupInput) => {
   const snapshot = snapshotPreviewStartup(input);
   if (!snapshot) return undefined;
@@ -55,12 +57,12 @@ const resolveIdentity = (input: PreviewStartupInput) => {
   return Object.freeze({
     serviceAccount: target.invoker,
     audience: target.audience,
-    workloadIdentityProvider: `//iam.googleapis.com/${previewFrontendProvider}`,
+    workloadIdentityProvider: frontendWorkloadIdentityProvider,
   });
 };
 
 /** Reads each own dependency once; undefined unless both are usable. */
-const snapshotDependencies = (
+export const frontendIdentityDependencies = (
   dependencies: PreviewFrontendIdentityDependencies
 ) => {
   if (
@@ -92,7 +94,7 @@ export const previewFrontendIdentity = (
 ): Effect.Effect<PreviewFrontendIdentity, BackendUnavailable, Scope.Scope> => {
   try {
     const identity = resolveIdentity(input);
-    const injected = identity && snapshotDependencies(dependencies);
+    const injected = identity && frontendIdentityDependencies(dependencies);
     if (!identity || !injected) return Effect.fail(unavailable());
     const { getSubjectToken, httpClient } = injected;
     const request = Object.freeze({

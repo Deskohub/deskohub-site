@@ -3,7 +3,7 @@ import { Buffer } from "node:buffer";
 import { test } from "node:test";
 import { desiredPreviewEnvironment } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { previewDatabaseEndpoint } from "../../../packages/workspace-cloud-run/src/preview-identity.mjs";
-import { crc32c } from "./crc32c.mjs";
+import { crc32c } from "../../../packages/workspace-cloud-run/src/crc32c.mjs";
 import { writeInitialDatabaseVersion } from "./initial-database-version.mjs";
 
 // A synthetic sandbox and Neon endpoint. Nothing here reaches Google or Neon.

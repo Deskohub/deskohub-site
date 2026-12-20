@@ -43,11 +43,13 @@ export const PreviewHeadRef = Schema.String.check(
   )
 );
 
+export const PreviewPrNumber = Schema.Number.check(
+  Schema.isInt(),
+  Schema.isBetween({ minimum: 1, maximum: 999_999_999 })
+);
+
 const proofTarget = Schema.Struct({
-  prNumber: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isBetween({ minimum: 1, maximum: 999999999 })
-  ),
+  prNumber: PreviewPrNumber,
   headRef: PreviewHeadRef,
   commitSha: PreviewCommitSha,
   deploymentId: PreviewDeploymentId,

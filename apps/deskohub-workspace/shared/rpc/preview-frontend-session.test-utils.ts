@@ -37,7 +37,10 @@ export const updated = previewTarget({
 
 const localSigner = await makeGoogleSigner();
 
-export const frontendWorld = (expected: PreviewProofTarget = own) => {
+export const frontendWorld = (
+  expected: PreviewProofTarget = own,
+  exchange?: () => Effect.Effect<Response>
+) => {
   const api = servePreviewApi(expected);
   const expiry = recordingExpiry();
   const identity = apiCallerOf(expected);
@@ -62,7 +65,7 @@ export const frontendWorld = (expected: PreviewProofTarget = own) => {
     stages.push(phase === "sts" ? "exchange" : "identity");
     if (!provider.enabled)
       return Effect.succeed(new Response(null, { status: 403 }));
-    if (phase === "sts") return;
+    if (phase === "sts") return exchange?.();
     issued = idTokenFor(++issue, expected.deploymentId);
     return Effect.succeed(Response.json({ token: issued }));
   });

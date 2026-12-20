@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { ownDataFields } from "./data-fields";
 import type { PreviewCacheDeployment } from "./preview-cache-callback";
 import { PreviewPublicOrigin } from "./preview-generation";
 import {
@@ -20,7 +21,7 @@ export interface PreviewEnvironmentBinding {
 }
 
 const schemaVersion = "workspace-preview-environment-binding/v1";
-const maxBytes = 4096;
+export const maxPreviewBindingBytes = 4096;
 
 // Field types only. previewProofIdentity owns every target value rule.
 const BindingTarget = Schema.Struct({
@@ -48,27 +49,6 @@ const decodeRecord = Schema.decodeUnknownOption(
   }),
   strict
 );
-
-/**
- * A fresh plain copy of an object's own fields when the object is plain and
- * every own property is an enumerable string-keyed data field. Reads each
- * descriptor once and never runs a getter. Leaves field values as they are.
- */
-const ownDataFields = <Value extends object>(value: Value) => {
-  const prototype = Object.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) return undefined;
-  const descriptors = Object.getOwnPropertyDescriptors(value);
-  if (Object.getOwnPropertySymbols(descriptors).length > 0) return undefined;
-  const fields = Object.entries(descriptors);
-  return fields.every(
-    ([, descriptor]) =>
-      descriptor.enumerable && Object.hasOwn(descriptor, "value")
-  )
-    ? Object.fromEntries(
-        fields.map(([key, descriptor]) => [key, descriptor.value])
-      )
-    : undefined;
-};
 
 /** A frozen copy of a valid binding read from plain data, or undefined. */
 const snapshotBinding = <Value extends object>(value: Value) => {
@@ -125,7 +105,7 @@ export const encodePreviewEnvironmentBinding = (
     const binding = snapshotBinding(input);
     if (!binding) return undefined;
     const bytes = new TextEncoder().encode(canonicalText(binding));
-    return bytes.length <= maxBytes ? bytes : undefined;
+    return bytes.length <= maxPreviewBindingBytes ? bytes : undefined;
   } catch {
     return undefined;
   }
@@ -139,7 +119,9 @@ const typedArrayByteLength = Object.getOwnPropertyDescriptor(
 /** An own copy of a bounded Uint8Array, read through the intrinsic accessors. */
 const copyBoundedBytes = (bytes: Uint8Array) => {
   const length = typedArrayByteLength?.call(bytes);
-  return bytes instanceof Uint8Array && length >= 1 && length <= maxBytes
+  return bytes instanceof Uint8Array &&
+    length >= 1 &&
+    length <= maxPreviewBindingBytes
     ? Uint8Array.prototype.slice.call(bytes)
     : undefined;
 };
