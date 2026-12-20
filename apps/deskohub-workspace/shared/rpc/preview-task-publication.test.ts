@@ -73,7 +73,7 @@ test("the verified API and its worker publish only into their PR, through to fro
         expect(own.expired).toEqual(["tag:workspace-availability-tables"]);
         expect(own.minted).toEqual([own.origin]);
         expect(own.sent).toEqual([
-          own.origin + "/api/internal/cache-invalidations",
+          `${own.origin}/api/internal/cache-invalidations`,
         ]);
         expect(own.pending).toEqual([]);
         expect(own.deliveries).toEqual([
@@ -89,3 +89,49 @@ test("the verified API and its worker publish only into their PR, through to fro
     await first.dispose();
   }
 });
+
+test("a later delivery repeats the tag expiry and acknowledges the same task only after the path succeeds", async () => {
+  const { start, mock } = migrationFixture();
+  const signer = await signTasks();
+  const { options } = await start(1);
+  const before = mock.writes.length;
+  let paths = 0;
+  const startWithInterruptedExpiry: typeof previewFrontendStartup = (
+    input,
+    dependencies
+  ) =>
+    previewFrontendStartup(input, {
+      ...dependencies,
+      expirePath: (path) => {
+        if (++paths === 1) throw new Error("synthetic expiry interruption");
+        return dependencies.expirePath(path);
+      },
+    });
+  const worker = await taskWorker(
+    mock,
+    options,
+    signer,
+    startWithInterruptedExpiry
+  );
+  try {
+    const task = await worker.publish("api");
+    const tag = "tag:workspace-availability-tables";
+    expect(await worker.deliver(task)).toBe(500);
+    expect(worker.expired).toEqual([tag]);
+    expect(paths).toBe(1);
+    expect(worker.sent).toHaveLength(1);
+    expect(worker.minted).toEqual([worker.origin]);
+    expect(worker.pending).toEqual([]);
+    expect(await worker.deliver(task)).toBe(204);
+    expect(worker.expired).toEqual([tag, tag, "path:/en-US/faq"]);
+    expect(paths).toBe(2);
+    expect(worker.sent).toEqual(
+      Array(2).fill(`${worker.origin}/api/internal/cache-invalidations`)
+    );
+    expect(worker.minted).toEqual([worker.origin, worker.origin]);
+    expect(worker.pending).toEqual([]);
+    expect(mock.writes).toHaveLength(before);
+  } finally {
+    await worker.dispose();
+  }
+}, 60000);
