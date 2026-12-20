@@ -207,10 +207,10 @@ export async function publishFirstPreview(journey, { after, until = "observe" } 
 }
 
 
-export function firstPreviewPair({ installed = false } = {}) {
+export function firstPreviewPair({ installed = false, recordCalls = false } = {}) {
   const numbers = [1, 2];
   const scope = firstDeploymentScope(numbers);
-  const sandbox = initialServiceSandbox();
+  const sandbox = initialServiceSandbox({ recordCalls });
   return numbers.map(number => firstPublicationWorld(number, { installed, scope, sandbox }));
 }
 

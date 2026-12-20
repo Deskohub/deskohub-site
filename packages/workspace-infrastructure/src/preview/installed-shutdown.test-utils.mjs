@@ -11,14 +11,14 @@ import { closePreviewApi, withdrawPreviewFrontend } from "./stop-preview-admissi
 import { retirePreviewQueue } from "./retire-preview-queue.mjs";
 
 export function installedShutdown() {
-  const { suite, sandbox, forPr } = installedSandbox();
-  const journals = timedRecordWorld();
+  const { suite, sandbox, forPr } = installedSandbox({ recordCalls: false });
+  const journals = timedRecordWorld({ recordCalls: false });
   const start = async (number = 1) => {
     const run = forPr(number);
     assert.equal((await createInstalledPreview(run.options)).state, "publishing-configured");
     const pr = suite.world.prs.get(number);
     const published = publishedInstalledRun(run);
-    const current = drainStorageFixture(published, pr, run.desired, closingOptions(published));
+    const current = drainStorageFixture(published, pr, run.desired, closingOptions(published), { recordCalls: false });
     const { options } = current;
     const stop = async () => {
       assert.deepEqual(await withdrawPreviewFrontend(options), { state: "frontend-withdrawn" });
