@@ -5,6 +5,7 @@ import { isSecretCreateTime } from "./database-version.mjs";
 import { protectedDispatchState, readGitHubEvidence } from "./github-evidence.mjs";
 import { accessTokenPattern, evidenceDigest, isUtcTimestamp } from "./inventory-evidence.mjs";
 import { canonicalCoverageFlows, copyCoverageTarget } from "./preview-flow-coverage.mjs";
+import { runPageLengths, runPageSize } from "./preview-run-pages.mjs";
 import { activePreviewWorkflow, previewRunName, previewRunOutcome, previewRunTargetKey, previewWorkflow, previewWorkflowPath } from "./preview-run-jobs.mjs";
 import { isGitHubIdString, isPositiveGitHubId, shaPattern } from "./target.mjs";
 
@@ -21,12 +22,13 @@ function historyScope(input) {
       typeof githubToken !== "string" || !accessTokenPattern.test(githubToken) ||
       typeof request !== "function") return;
   const since = created.slice(0, 19) + "Z";
+  const page = path => readGitHubEvidence(request, githubToken, "actions/" + path);
   const read = async path => {
-    const { body, paginated } = await readGitHubEvidence(request, githubToken, "actions/" + path);
+    const { body, paginated } = await page(path);
     if (paginated) throw new Error("Incomplete workflow evidence");
     return body;
   };
-  return { target: copy, key: previewRunTargetKey(copy), workflowId, workflowSha, since, now, read };
+  return { target: copy, key: previewRunTargetKey(copy), workflowId, workflowSha, since, now, read, page };
 }
 
 const complete = (page, field) => {
@@ -64,12 +66,31 @@ function summary(run, scope) {
   return entry;
 }
 
-async function listing(scope) {
+// The first page fixes the total. Later pages come only from this same scoped
+// URL with a page number; Link targets are never followed. A Link header must
+// be present exactly when the listing spans several pages.
+async function listedRuns(scope) {
   const query = new URLSearchParams({
-    branch: "main", event: "workflow_dispatch", created: ">=" + scope.since, per_page: "100",
+    branch: "main", event: "workflow_dispatch", created: ">=" + scope.since, per_page: String(runPageSize),
   });
-  const result = await scope.read("workflows/" + scope.workflowId + "/runs?" + query);
-  const runs = complete(result, "workflow_runs");
+  const path = "workflows/" + scope.workflowId + "/runs?" + query;
+  const first = await scope.page(path);
+  const total = first.body?.total_count;
+  const lengths = runPageLengths(total);
+  if (!lengths) return;
+  const runs = [];
+  for (const [index, length] of lengths.entries()) {
+    const { body, paginated } = index ? await scope.page(path + "&page=" + (index + 1)) : first;
+    const items = body?.workflow_runs;
+    if (paginated !== lengths.length > 1 || body?.total_count !== total ||
+        !Array.isArray(items) || items.length !== length) return;
+    runs.push(...items);
+  }
+  return runs;
+}
+
+async function listing(scope) {
+  const runs = await listedRuns(scope);
   if (!runs) return;
   const listed = new Map();
   for (const run of runs) {
@@ -116,6 +137,9 @@ async function matchingAttempts(scope, entries) {
   return history;
 }
 
+// Map equality ignores insertion order. Both listings must agree on order too.
+const sameListing = (first, second) => second instanceof Map && isDeepStrictEqual([...first], [...second]);
+
 // Titles only locate a candidate. The job proofs decide actual coverage.
 // Keep the dispatch key stable across a flow edit, main change, retry and
 // status update. None of those proves a previously lost dispatch arrived.
@@ -138,7 +162,7 @@ export async function readPreviewCoverageHistory(input) {
     const entries = await listing(scope);
     if (!entries) return;
     const history = await matchingAttempts(scope, entries);
-    if (history && isDeepStrictEqual(entries, await listing(scope)) &&
+    if (history && sameListing(entries, await listing(scope)) &&
         await activeWorkflow(scope)) return coverageHistory(scope, entries, history);
   } catch {
     return undefined;
