@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import type { QueueConsumer } from "@deskohub/workspace-backend/shared/backend/queue/queue-consumer";
 import { previewQueueTopics } from "@deskohub/workspace-cloud-run/preview-environment";
+import { workspaceQueueContracts } from "@deskohub/workspace-infrastructure/src/contracts/queue-contracts";
+import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
 import { Effect } from "effect";
 import { HttpRouter } from "effect/http";
 import type { PreviewCacheTaskTransport } from "./preview-cache-task";
@@ -166,3 +168,28 @@ test.each(failures)(
     }
   }
 );
+
+test("a healthy preview task worker never handles cron or production-only topics", async () => {
+  const world = fixture();
+  const worker = build(world);
+  try {
+    expect((await worker.handler(health())).status).toBe(200);
+    for (const { handlerPath } of workspaceScheduleContracts) {
+      const request = new Request(`https://worker.invalid${handlerPath}`);
+      expect((await worker.handler(request)).status).toBe(404);
+    }
+    const allowed = new Set<string>(previewQueueTopics);
+    for (const { topic, handlerPath } of workspaceQueueContracts) {
+      if (allowed.has(topic)) continue;
+      const request = new Request(`https://worker.invalid${handlerPath}`, {
+        method: "POST",
+        body: "{}",
+      });
+      expect((await worker.handler(request)).status).toBe(404);
+      expect(request.bodyUsed).toBe(false);
+    }
+    expect(world.calls).toEqual([]);
+  } finally {
+    await worker.dispose();
+  }
+});

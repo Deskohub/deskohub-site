@@ -8,6 +8,8 @@ import {
   previewProbePath,
   previewRpcPath,
 } from "@deskohub/workspace-cloud-run/preview-generation";
+import { workspaceQueueContracts } from "@deskohub/workspace-infrastructure/src/contracts/queue-contracts";
+import { workspaceScheduleContracts } from "@deskohub/workspace-infrastructure/src/contracts/schedule-contracts";
 import { Redacted } from "effect";
 import {
   build,
@@ -100,10 +102,11 @@ const foreignRequests = (generation = generationOf()) =>
     ["POST", `${previewRpcPath}/other`],
     ["GET", "/"],
     ["POST", "/webhooks/dotypos"],
-    ["POST", "/tasks/cache-invalidation"],
-    ["POST", "/tasks/email-campaign-send"],
-    ["POST", "/cron/auth-cleanup"],
-    ["POST", "/cron/pass-purchases"],
+    ...workspaceQueueContracts.map(({ handlerPath }) => ["POST", handlerPath]),
+    ...workspaceScheduleContracts.map(({ handlerPath }) => [
+      "GET",
+      handlerPath,
+    ]),
     ["GET", "/api/internal/other"],
   ].map(
     ([method, path]) =>
