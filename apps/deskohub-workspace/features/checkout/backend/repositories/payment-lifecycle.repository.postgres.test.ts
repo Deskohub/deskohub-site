@@ -16,7 +16,16 @@ import { testEmailAddress } from "@deskohub/test-email";
 import { WorkspaceReservationRepository } from "@deskohub/workspace-backend/features/reservation/backend/workspace-reservation.repository";
 import * as PgClient from "@effect/sql-pg/PgClient";
 import { eq, sql } from "drizzle-orm";
-import { Cause, Context, Effect, Exit, Layer, Predicate, Schema } from "effect";
+import {
+  Cause,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+  Schema,
+} from "effect";
 import { WorkspaceDatabase } from "@/db/database.service";
 import { type DatabasePool, makeDatabaseClient } from "@/db/database-client";
 import { WorkspaceDatabaseAdvisoryLock } from "@/db/postgres-advisory-lock";
@@ -725,6 +734,176 @@ describe.skipIf(!testDatabase)(
         attempt: { id: card.id, state: "paid", refundState: "required" },
       });
     });
+
+    test.each(["card", "qr"] as const)(
+      "a verified card decline preserves the accepted summary until the same order settles by QR (%s first)",
+      async (firstMethod) => {
+        const { ReservationCheckoutStatus } = await import(
+          "@deskohub/workspace-backend/features/checkout/backend/checkout/reservation-checkout-status.service"
+        );
+        const { AdvisoryAvailabilityInventory } = await import(
+          "@/features/reservation/backend/availability-inventory"
+        );
+        const { ReservationRecords } = await import(
+          "@/features/reservation/backend/reservation-records"
+        );
+        const { dotyposHoldFixture } = await import(
+          "@/features/reservation/backend/workspace-reservation.test-utils"
+        );
+        const { SeatingMapReleaseGate } = await import(
+          "@/features/reservation/backend/seating-map-release-gate"
+        );
+        const { NoReservationInvitees } = await import(
+          "@/features/reservation-invitees/backend/reservation-invitees.test-utils"
+        );
+        const { PaymentPageProviderStatus } = await import(
+          "@/features/checkout/backend/checkout/payment-page-provider-status"
+        );
+        const { LatePaymentVerificationService } = await import(
+          "@/features/checkout/backend/payment/late-payment-verification.service"
+        );
+        const { ProviderPaymentFinalizationService } = await import(
+          "@/features/checkout/backend/payment/provider-payment-finalization.service"
+        );
+        const { PaymentAttemptRepository } = await import(
+          "@/features/checkout/backend/repositories/payment-attempt.repository"
+        );
+        const { QrPaymentRepository } = await import(
+          "@/features/checkout/backend/repositories/qr-payment.repository"
+        );
+        const repository = await makeRepository();
+        const customer = paymentLifecycleCustomerId();
+        const reservation = await createHeldReservation(customer);
+        const input = makeOrdinaryAdmission(reservation, customer);
+        const orderId = standaloneReservationOrderId(reservation.id);
+        const accountKey = "synthetic-fio-account";
+        const { amount } = input.admission;
+        const startTransfer = () =>
+          Effect.runPromise(
+            repository
+              .createPendingQrAttempt({
+                orderId,
+                locale: input.locale,
+                amount,
+                ...(firstMethod === "qr"
+                  ? {
+                      accountingSnapshot: input.snapshot,
+                      commitment: input.admission.commitment,
+                      publicPayment: { accountKey },
+                    }
+                  : {
+                      publicPayment: {
+                        accountKey,
+                        useAcceptedCommitment: true,
+                      },
+                    }),
+              })
+              .pipe(
+                Effect.provideService(FioPollWake, { wake: () => Effect.void })
+              )
+          );
+        const firstTransfer =
+          firstMethod === "qr" ? await startTransfer() : undefined;
+        const card = await Effect.runPromise(
+          firstTransfer
+            ? repository.createPendingProviderAttempt({
+                orderId,
+                amount,
+                locale: input.locale,
+                provider: "nexi",
+                providerOrderId: `order-${uniqueId()}`,
+                publicPayment: { accountKey, useAcceptedCommitment: true },
+              })
+            : admit(repository, reservation, input, { accountKey })
+        );
+        const services = Layer.mergeAll(
+          WorkspaceReservationRepository.Default,
+          LatePaymentRecoveryRepository.Default,
+          PaymentAttemptRepository.Default,
+          QrPaymentRepository.Default,
+          NoReservationInvitees,
+          SeatingMapReleaseGate.fromDecision(false),
+          Layer.mock(PaymentPageProviderStatus, {}),
+          Layer.mock(ProviderPaymentFinalizationService, {}),
+          Layer.mock(LatePaymentVerificationService, {}),
+          Layer.mock(AdvisoryAvailabilityInventory, {
+            tables: Effect.succeed([]),
+          }),
+          Layer.mock(DotyposService, {}),
+          Layer.mock(ReservationRecords, {
+            get: (id) => Effect.succeed(dotyposHoldFixture(id)),
+          })
+        ).pipe(Layer.provide(testDatabase.layer));
+        const readStatus = () =>
+          ReservationCheckoutStatus.pipe(
+            Effect.flatMap((service) =>
+              service.refreshStatus({
+                orderId: reservation.id,
+                returnOutcome: "success",
+                includeSupportContact: false,
+              })
+            ),
+            Effect.provide(
+              ReservationCheckoutStatus.withVerificationTimeout(
+                Duration.seconds(5)
+              ).pipe(Layer.provide(services))
+            ),
+            Effect.runPromise
+          );
+        const readWindow = () =>
+          QrPaymentRepository.pipe(
+            Effect.flatMap((payments) =>
+              payments.findPaymentWindow(reservation.id)
+            ),
+            Effect.provide(services),
+            Effect.runPromise
+          );
+        const before = await readWindow();
+        assert(before);
+        await Effect.runPromise(
+          repository.markTerminal({
+            orderId,
+            id: card.id,
+            state: "failed",
+            failureCode: "nexi_payment_failed",
+            providerOperationId: `synthetic-decline-${firstMethod}`,
+            providerStatus: "DECLINED",
+          })
+        );
+
+        const declined = {
+          status: "pending",
+          paymentStatus: "pending",
+          cardDeclined: true,
+          summary: { kind: "cowork", price: amount },
+        };
+        const first = await readStatus();
+        expect(first).toMatchObject(declined);
+        expect(first).not.toHaveProperty("paymentPageReopenable");
+        expect(first).not.toHaveProperty("retrySelectionSource");
+        expect(await readWindow()).toEqual(before);
+
+        const qr = firstTransfer ?? (await startTransfer());
+        const switched = await readWindow();
+        expect(switched?.expiresAt.equals(before.expiresAt)).toBe(true);
+        expect(await readStatus()).toMatchObject(declined);
+
+        await Effect.runPromise(
+          repository.recordVerifiedQrPayment({
+            orderId,
+            id: qr.id,
+            providerOperationId: `synthetic-qr-after-decline-${firstMethod}`,
+            paidAt: Temporal.Now.instant(),
+          })
+        );
+        const settled = await readStatus();
+        expect(settled).toMatchObject({
+          paymentStatus: "paid",
+          summary: { kind: "cowork", price: amount },
+        });
+        expect(settled).not.toHaveProperty("cardDeclined");
+      }
+    );
 
     test("a concurrent verified card settlement and QR credit produce one winner", async () => {
       const repository = await makeRepository();

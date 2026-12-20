@@ -13,6 +13,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { testEmailAddress } from "@deskohub/test-email";
 import type { ComponentProps, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -32,6 +33,8 @@ import {
   registerWorkspaceComponentTestEnv,
   unregisterWorkspaceComponentTestEnv,
 } from "@/shared/testing/workspace-component-test-env";
+import { workspaceSiteConstants } from "@/shared/utils";
+import { formatInstantDateTime } from "@/shared/utils/date-time-format";
 
 const testEmailAddressForAda = testEmailAddress("ada");
 
@@ -1995,4 +1998,323 @@ describe("CheckoutStatusPage payment page reopening", () => {
       expect(view.container.querySelector(openPaymentPageSelector)).toBeNull();
     }
   );
+});
+
+describe("CheckoutStatusPage after a confirmed card decline", () => {
+  beforeAll(registerWorkspaceComponentTestEnv);
+  afterAll(unregisterWorkspaceComponentTestEnv);
+  afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
+    jest.useRealTimers();
+  });
+
+  const expiresAt = "2026-11-20T14:30:00Z";
+  const pending = {
+    ...reconstructedCoworkStatus,
+    status: "pending",
+    paymentStatus: "pending",
+    fulfillmentStatus: "not_started",
+    cardDeclined: true,
+  } as const;
+
+  const deadline = (locale: Locale) =>
+    formatInstantDateTime({
+      instant: Temporal.Instant.from(expiresAt),
+      locale,
+      timeZone: workspaceSiteConstants.location.timeZone,
+    });
+
+  const paymentMethods = (locale: Locale, withQr: boolean) => ({
+    cardAvailable: false,
+    continuePaymentAction: mock(async () => ({})),
+    expiresAt,
+    ...(withQr && {
+      qrPayment: {
+        accountNumber: "19-2000145399/0800",
+        amount: "CZK 550.00",
+        deadline: deadline(locale),
+        expiresAt,
+        qrCodeSource: "data:image/png;base64,iVBORw0KGgo=",
+        variableSymbol: "0012345678",
+      },
+    }),
+  });
+
+  const expectPendingWithoutPayment = (view: ReturnType<typeof render>) => {
+    const locale = "en-US";
+    expect(
+      view.getByRole("heading", {
+        name: m.checkoutStatusCardDeclinedTitle({}, { locale }),
+      })
+    ).toBeTruthy();
+    expect(
+      view.getByText(m.checkoutStatusCardDeclinedLead({}, { locale }))
+    ).toBeTruthy();
+    expect(view.getByText("Profi Workstation")).toBeTruthy();
+    expect(view.container.textContent).not.toContain(deadline(locale));
+    expect(view.container.textContent).not.toMatch(
+      /QR|bank transfer|0012345678|not charged/i
+    );
+    expect(view.queryByRole("img")).toBeNull();
+    expect(view.queryByRole("button", { name: /payment|card/i })).toBeNull();
+  };
+
+  test("keeps the payment step current instead of announcing it as completed", () => {
+    const locale = "en-US";
+    const view = render(
+      <CheckoutStatusPage locale={locale} status={pending} />
+    );
+    const payment = view
+      .getByText(m.checkoutOrderStepPayment({}, { locale }))
+      .closest("li");
+    expect(payment?.getAttribute("aria-current")).toBe("step");
+    expect(payment?.textContent).not.toContain(
+      m.checkoutOrderStepCompleted({}, { locale })
+    );
+  });
+
+  test.each([
+    ["page", false],
+    ["page", true],
+    ["modal", false],
+    ["modal", true],
+  ] as const)(
+    "offers only QR until the original deadline in the %s (QR issued %s)",
+    (presentation, withQr) => {
+      jest.useFakeTimers({ now: new Date("2026-11-20T14:29:59Z") });
+      const locale = "en-US";
+      const view = render(
+        <CheckoutStatusPage
+          locale={locale}
+          presentation={presentation}
+          status={pending}
+          paymentMethods={paymentMethods(locale, withQr)}
+        />
+      );
+      expect(
+        view.getByRole("heading", {
+          name: m.checkoutStatusCardDeclinedTitle({}, { locale }),
+        })
+      ).toBeTruthy();
+      expect(view.getByText("Profi Workstation")).toBeTruthy();
+      expect(view.getByText(pending.orderId)).toBeTruthy();
+      expect(view.container.textContent).toContain(deadline(locale));
+      expect(
+        view.getByRole("button", {
+          name: withQr ? "Payment sent" : "Show QR payment",
+        })
+      ).toBeTruthy();
+      if (withQr) {
+        expect(
+          view.getByRole("img", { name: "Bank transfer QR code" })
+        ).toBeTruthy();
+        expect(
+          view.queryByRole("button", { name: "Show QR payment" })
+        ).toBeNull();
+      } else {
+        expect(view.queryByRole("img")).toBeNull();
+      }
+      expect(view.queryByRole("button", { name: /card/i })).toBeNull();
+      expect(
+        view.container.querySelector(
+          "#checkout-status-try-payment-again, #checkout-status-reserve-again, #checkout-status-open-payment-page, main ol > li:nth-child(1) > a"
+        )
+      ).toBeNull();
+      act(() => jest.advanceTimersByTime(1000));
+      expectPendingWithoutPayment(view);
+    }
+  );
+
+  test.each(["page", "modal"] as const)(
+    "keeps a decline that arrives after Payment sent visible while waiting in the %s",
+    (presentation) => {
+      jest.useFakeTimers({ now: new Date("2026-11-20T14:29:00Z") });
+      const locale = "en-US";
+      const methods = paymentMethods(locale, true);
+      const statusPage = (cardDeclined: true | undefined) => (
+        <CheckoutStatusPage
+          locale={locale}
+          presentation={presentation}
+          status={{ ...pending, cardDeclined }}
+          paymentMethods={methods}
+        />
+      );
+      // Only a decline opens the payment window in an account modal.
+      const view = render(
+        statusPage(presentation === "page" ? undefined : true)
+      );
+      fireEvent.click(view.getByRole("button", { name: "Payment sent" }));
+      act(() => jest.advanceTimersByTime(1000));
+      view.rerender(statusPage(true));
+      const notice = m.checkoutStatusCardDeclinedTitle({}, { locale });
+      const lead = m.checkoutStatusCardDeclinedQrIssuedLead(
+        { deadline: deadline(locale) },
+        { locale }
+      );
+      expect(view.getByText(`${notice} ${lead}`)).toBeTruthy();
+      expect(
+        view.getByRole("heading", {
+          name: m.checkoutQrWaitTitle({}, { locale }),
+        })
+      ).toBeTruthy();
+      expect(view.getByRole("timer").textContent).toBe("0:59");
+      expect(view.getByText("Profi Workstation")).toBeTruthy();
+      expect(view.queryByRole("button", { name: /payment|card/i })).toBeNull();
+      expect(methods.continuePaymentAction).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(59_000));
+      expect(view.queryByRole("timer")).toBeNull();
+      expectPendingWithoutPayment(view);
+    }
+  );
+
+  test.each(["page", "modal"] as const)(
+    "keeps the same payment support link through local expiry and the next pending response in the %s",
+    (presentation) => {
+      jest.useFakeTimers({ now: new Date("2026-11-20T14:20:00Z") });
+      const locale = "en-US";
+      const screen = (
+        <CheckoutStatusPage
+          locale={locale}
+          presentation={presentation}
+          paymentMethods={paymentMethods(locale, true)}
+          status={pending}
+        />
+      );
+      const before = render(screen);
+      fireEvent.click(before.getByRole("button", { name: "Payment sent" }));
+      before.unmount();
+      jest.setSystemTime(new Date("2026-11-20T14:29:59Z"));
+      const waiting = render(screen);
+      const contact = () =>
+        waiting
+          .getByRole("link", {
+            name: /Contact support|Send support request/i,
+          })
+          .getAttribute("href");
+      const href = contact();
+      expect(href).toMatch(/^\/en-US\/contact/);
+      act(() => jest.advanceTimersByTime(1000));
+      expectPendingWithoutPayment(waiting);
+      expect(contact()).toBe(href);
+      waiting.rerender(
+        <CheckoutStatusPage
+          locale={locale}
+          presentation={presentation}
+          status={pending}
+        />
+      );
+      expectPendingWithoutPayment(waiting);
+      expect(contact()).toBe(href);
+      waiting.rerender(
+        <CheckoutStatusPage
+          locale={locale}
+          presentation={presentation}
+          status={reconstructedCoworkStatus}
+        />
+      );
+      expect(
+        waiting.queryByRole("link", {
+          name: /Contact support|Send support request/i,
+        })
+      ).toBeNull();
+    }
+  );
+
+  test("never embeds expired transfer details in the initial document", () => {
+    jest.useFakeTimers({ now: new Date(expiresAt) });
+    const locale = "en-US";
+    const html = renderToStaticMarkup(
+      <CheckoutStatusPage
+        locale={locale}
+        paymentMethods={paymentMethods(locale, true)}
+        status={pending}
+      />
+    );
+    expect(html).toContain(m.checkoutStatusCardDeclinedTitle({}, { locale }));
+    expect(html).not.toContain(deadline(locale));
+    expect(html).not.toMatch(/Show QR payment|Payment sent|0012345678/);
+    expect(html).toContain("Profi Workstation");
+  });
+
+  test.each(["page", "modal"] as const)(
+    "keeps the summary and shows no QR instructions without an author window in the %s",
+    (presentation) => {
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          presentation={presentation}
+          status={{ ...pending, status: "payment_pending_delayed" }}
+        />
+      );
+      expectPendingWithoutPayment(view);
+      expect(
+        view.getByRole("link", { name: "Send support request" })
+      ).toBeTruthy();
+    }
+  );
+
+  test.each(["page", "modal"] as const)(
+    "a closed card page or a cancelled return alone is not a decline in the %s",
+    (presentation) => {
+      jest.useFakeTimers({ now: new Date("2026-11-20T14:00:00Z") });
+      const ordinary = {
+        ...reconstructedCoworkStatus,
+        returnOutcome: "cancelled",
+        status: "pending",
+        paymentStatus: "pending",
+        fulfillmentStatus: "not_started",
+      } as const;
+      const view = render(
+        <CheckoutStatusPage
+          locale="en-US"
+          status={ordinary}
+          presentation={presentation}
+          paymentMethods={paymentMethods("en-US", false)}
+        />
+      );
+      expect(view.queryByText(/declined/i)).toBeNull();
+      expect(
+        Boolean(view.queryByRole("button", { name: "Show QR payment" }))
+      ).toBe(presentation === "page");
+    }
+  );
+
+  test.each(supportedLocales)(
+    "uses the localized deadline and instructions for each QR state in %s",
+    (locale) => {
+      jest.useFakeTimers({ now: new Date("2026-11-20T14:00:00Z") });
+      for (const withQr of [false, true]) {
+        const view = render(
+          <CheckoutStatusPage
+            locale={locale}
+            status={pending}
+            paymentMethods={paymentMethods(locale, withQr)}
+          />
+        );
+        const lead = withQr
+          ? m.checkoutStatusCardDeclinedQrIssuedLead
+          : m.checkoutStatusCardDeclinedQrAvailableLead;
+        const text = lead({ deadline: deadline(locale) }, { locale });
+        expect(text).toContain(deadline(locale));
+        expect(view.getByText(text)).toBeTruthy();
+        view.unmount();
+      }
+    }
+  );
+
+  test("keeps the decline visible when the booking summary is unavailable", () => {
+    const view = render(
+      <CheckoutStatusPage
+        locale="en-US"
+        status={{ ...pending, summary: undefined }}
+      />
+    );
+    expect(
+      view.getByRole("heading", {
+        name: m.checkoutStatusCardDeclinedTitle({}, { locale: "en-US" }),
+      })
+    ).toBeTruthy();
+    expect(view.queryByText(/confirmation email/i)).toBeNull();
+  });
 });

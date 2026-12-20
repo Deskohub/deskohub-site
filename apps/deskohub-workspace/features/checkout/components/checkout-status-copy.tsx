@@ -11,7 +11,10 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CheckoutStatusViewModel } from "@/features/checkout/backend/checkout";
-import type { CheckoutStatusKind } from "@/features/checkout/checkout-status-kind";
+import {
+  type CheckoutStatusKind,
+  hasPendingCardDecline,
+} from "@/features/checkout/checkout-status-kind";
 import { type Locale, m } from "@/features/i18n";
 
 type CheckoutStatusTone =
@@ -204,6 +207,14 @@ export const getCheckoutStatusCopy = (
   status: CheckoutStatusViewModel,
   locale: Locale
 ): CheckoutStatusCopy => {
+  if (hasPendingCardDecline(status)) {
+    return {
+      title: m.checkoutStatusCardDeclinedTitle({}, { locale }),
+      lead: m.checkoutStatusCardDeclinedLead({}, { locale }),
+      tone: "warning",
+      Icon: AlertTriangle,
+    };
+  }
   const { title, lead, tone, Icon } = statusCopy[status.status];
   return {
     title: title({}, { locale }),

@@ -102,6 +102,8 @@ const reservationFields = {
     })
   ),
   retrySelectionSource: Schema.optional(bookedSelectionSourceSchema),
+  /** The card was declined while the order can still settle by bank transfer. */
+  cardDeclined: Schema.optional(Schema.Literal(true)),
   paymentPageReopenable: Schema.optional(Schema.Literal(true)),
   bookedSelectionSource: Schema.optional(bookedSelectionSourceSchema),
 };

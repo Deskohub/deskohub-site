@@ -177,10 +177,67 @@ const addReservationInvitees = mock(async () => ({
 mock.module("@/features/reservation/actions/add-reservation-invitees", () => ({
   addReservationInvitees,
 }));
+let paymentAccountAvailable = true;
+let authorPaymentStatus: Effect.Effect<
+  | {
+      readonly cardAvailable: boolean;
+      readonly expiresAt: string;
+      readonly qrPayment?: {
+        readonly accountNumber: string;
+        readonly amount: string;
+        readonly deadline: string;
+        readonly expiresAt: string;
+        readonly qrCodeSource: string;
+        readonly variableSymbol: string;
+      };
+    }
+  | undefined,
+  Error
+> = Effect.succeed(undefined);
+let authorPaymentStatusReads = 0;
+
+const fioAccountsModule = await import(
+  "@/features/checkout/backend/fio/fio-accounts.service"
+);
+class FioAccounts extends Context.Service<FioAccounts, object>()(
+  "FioAccounts"
+) {
+  static Default = Layer.succeed(this, {});
+}
+mock.module("@/features/checkout/backend/fio/fio-accounts.service", () => ({
+  ...fioAccountsModule,
+  FioAccounts,
+}));
+mock.module(
+  "@/features/checkout/backend/checkout/public-reservation-payment-account",
+  () => ({
+    getPublicReservationPaymentAccount: () =>
+      Effect.succeed(
+        paymentAccountAvailable ? { accountKey: "default" } : undefined
+      ),
+  })
+);
+const paymentStatusModule = await import(
+  "@/features/checkout/backend/checkout/public-reservation-payment-status.server"
+);
+mock.module(
+  "@/features/checkout/backend/checkout/public-reservation-payment-status.server",
+  () => ({
+    ...paymentStatusModule,
+    publicReservationPaymentStatusServices: Layer.empty,
+    readAuthorPaymentStatus: () =>
+      Effect.suspend(() => {
+        authorPaymentStatusReads += 1;
+        return authorPaymentStatus;
+      }),
+  })
+);
+
 mock.module("@/features/checkout/components/checkout-status-page", () => ({
   CheckoutStatusPage: ({
     addInvitees,
     locale,
+    paymentMethods,
     presentation,
     resendInvitation,
     status,
@@ -188,6 +245,11 @@ mock.module("@/features/checkout/components/checkout-status-page", () => ({
   }: {
     readonly addInvitees?: typeof addReservationInvitees;
     readonly locale: string;
+    readonly paymentMethods?: {
+      readonly cardAvailable: boolean;
+      readonly expiresAt: string;
+      readonly qrPayment?: { readonly variableSymbol: string };
+    };
     readonly presentation: string;
     readonly resendInvitation?: typeof resendReservationInvitation;
     readonly status: CheckoutStatusViewModel;
@@ -199,6 +261,8 @@ mock.module("@/features/checkout/components/checkout-status-page", () => ({
       }
       data-locale={locale}
       data-order={status.orderId}
+      data-payment-methods-expires-at={paymentMethods?.expiresAt}
+      data-payment-methods-qr={paymentMethods?.qrPayment?.variableSymbol}
       data-presentation={presentation}
       data-status={status.status}
       data-withdrawal={withdrawal?.status}
@@ -312,6 +376,16 @@ const orderId = Schema.decodeSync(workspaceReservationIdSchema)(
   "reservation-route"
 );
 
+const declinedPendingStatus = (): CheckoutStatusViewModel => ({
+  kind: "cowork",
+  orderId,
+  returnOutcome: "success",
+  status: "pending",
+  paymentStatus: "pending",
+  fulfillmentStatus: "not_started",
+  cardDeclined: true,
+});
+
 const statusOf = (
   status: CheckoutStatusViewModel["status"]
 ): CheckoutStatusViewModel =>
@@ -367,6 +441,9 @@ describe("CheckoutStatusRoute", () => {
     signedOutReads = 0;
     withdrawalEntry = { status: "none" };
     withdrawalEntryReads.length = 0;
+    paymentAccountAvailable = true;
+    authorPaymentStatus = Effect.succeed(undefined);
+    authorPaymentStatusReads = 0;
   });
 
   test("shows a recorded withdrawal and offers withdrawal on a confirmed reservation only", async () => {
@@ -827,5 +904,79 @@ describe("CheckoutStatusRoute", () => {
     expect(errors).toHaveLength(1);
     expect(html).not.toContain("data-status=");
     expect(signedOutReads).toBe(0);
+  });
+
+  test.each(["page", "modal"] as const)(
+    "supplies the live payment window in %s when a pending card payment was confirmed declined",
+    async (presentation) => {
+      const expiresAt = "2026-11-20T14:30:00Z";
+      loadResult = Effect.succeed(declinedPendingStatus());
+      authorPaymentStatus = Effect.succeed({
+        cardAvailable: false,
+        expiresAt,
+      });
+
+      const { errors, html } = await renderRoute({ presentation });
+
+      expect(errors).toEqual([]);
+      expect(authorPaymentStatusReads).toBe(1);
+      expect(html).toContain(`data-presentation="${presentation}"`);
+      expect(html).toContain(`data-payment-methods-expires-at="${expiresAt}"`);
+      expect(html).toContain('data-auto-refresh="true"');
+      expect(html).toContain(`data-refresh-at="${expiresAt}"`);
+    }
+  );
+
+  test.each([
+    ["unauthorized or expired", Effect.succeed(undefined)],
+    ["account read unavailable", Effect.fail(new Error("Account read failed"))],
+  ] as const)(
+    "omits payment methods when %s on a declined pending order while keeping polling",
+    async (_reason, paymentResult) => {
+      loadResult = Effect.succeed(declinedPendingStatus());
+      authorPaymentStatus = paymentResult;
+
+      const { errors, html } = await renderRoute({ presentation: "modal" });
+
+      expect(errors).toEqual([]);
+      expect(authorPaymentStatusReads).toBe(1);
+      expect(html).not.toContain("data-payment-methods-expires-at=");
+      expect(html).toContain('data-auto-refresh="true"');
+    }
+  );
+
+  test.each(["page", "modal"] as const)(
+    "keeps checking a delayed decline after the payment window closes in the %s",
+    async (presentation) => {
+      loadResult = Effect.succeed({
+        ...declinedPendingStatus(),
+        status: "payment_pending_delayed",
+      });
+      authorPaymentStatus = Effect.succeed(undefined);
+      const { errors, html } = await renderRoute({ presentation });
+      expect(errors).toEqual([]);
+      expect(html).not.toContain("data-payment-methods-expires-at=");
+      expect(html).not.toContain("data-refresh-at=");
+      expect(html).toContain('data-auto-refresh="true"');
+    }
+  );
+
+  test("keeps payment methods unloaded in modal presentation for ordinary non-decline pending orders", async () => {
+    loadResult = Effect.succeed({
+      ...statusOf("pending"),
+      paymentStatus: "pending",
+      fulfillmentStatus: "not_started",
+    });
+    authorPaymentStatus = Effect.succeed({
+      cardAvailable: true,
+      expiresAt: "2026-11-20T14:30:00Z",
+    });
+
+    const { errors, html } = await renderRoute({ presentation: "modal" });
+
+    expect(errors).toEqual([]);
+    expect(authorPaymentStatusReads).toBe(0);
+    expect(html).not.toContain("data-payment-methods-expires-at=");
+    expect(html).toContain('data-auto-refresh="true"');
   });
 });

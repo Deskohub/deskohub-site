@@ -458,6 +458,8 @@ export const CustomerOrderState = Schema.Struct({
   reservationCancelled: Schema.optional(Schema.Literal(true)),
   /** Marks a review account's sample or simulated hold. */
   reviewSandbox: Schema.optional(Schema.Literal(true)),
+  /** The card was declined. The order is still pending and a transfer can still settle. */
+  cardDeclined: Schema.optional(Schema.Literal(true)),
   /**
    * Marks a pending order whose payment page can be opened again
    * (`reopenPaymentPage`): the payment provider's order still shows no

@@ -4,7 +4,10 @@ import {
   agentToolMoneySchema,
   toAgentToolMoney,
 } from "@deskohub/workspace-domain/features/agent-tools/agent-tool-money";
-import { checkoutStatusKinds } from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
+import {
+  checkoutStatusKinds,
+  hasPendingCardDecline,
+} from "@deskohub/workspace-domain/features/checkout/checkout-status-kind";
 import {
   coworkStaySchema,
   getBookedCoworkStay,
@@ -48,6 +51,12 @@ const outputSchema = Schema.Struct({
   }),
   payment_status: Schema.Literals(paymentStates),
   fulfillment_status: Schema.Literals(fulfillmentStates),
+  card_declined: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "A card attempt was declined. The order is still pending. Direct the customer to status_url to check the order and avoid a duplicate payment.",
+    })
+  ),
   starts_at: Schema.optionalKey(
     Schema.String.annotate({ description: "Start, as an ISO 8601 instant." })
   ),
@@ -157,6 +166,9 @@ const toReservationStatusResult = ({
         status: reservation.status,
         payment_status: reservation.paymentStatus,
         fulfillment_status: reservation.fulfillmentStatus,
+        ...(hasPendingCardDecline(reservation) && {
+          card_declined: true as const,
+        }),
         ...Option.match(Option.fromNullishOr(reservation.summary), {
           onNone: () => ({}),
           onSome: (summary) => ({

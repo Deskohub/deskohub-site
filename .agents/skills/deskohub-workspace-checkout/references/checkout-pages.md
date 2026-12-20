@@ -87,6 +87,8 @@ Booking modes:
 
 One payment button activation starts checkout (`features/checkout/components/checkout-pay-page.tsx`). When both methods are available, the Pay page shows the signed total above separate card and QR buttons. QR opens the Workspace status page with transfer instructions.
 
+The shared payment window can outlive a declined card. Recover the booking summary from the original active attempt at the accepted price, whichever method came first. Only the same window’s failed Nexi attempt with verified status `DECLINED` sets `cardDeclined` on a pending order. A redirect outcome or an unavailable card button is insufficient. Keep the notice visible after **Payment sent**. Only the signed-in author can see the transfer instructions and deadline. Hide both as soon as the original window closes. Continue pending-order checks while the order is delayed, within the app’s usual automatic read budget. The app ticket and signed-in status tool report the attempt separately from the order without offering another charge.
+
 1. Only when the action returns a hosted provider session, open the hosted page in a new tab while activation remains, mark the original tab as owner in tab-local session storage, and navigate it to status.
 2. If the browser blocks the tab or activation has expired, navigate the current tab to the provider.
 

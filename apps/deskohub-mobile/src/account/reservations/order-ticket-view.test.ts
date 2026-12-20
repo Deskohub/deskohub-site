@@ -7,6 +7,7 @@ import {
 import { DateTime, Option } from "effect";
 import { monitorOptionName } from "../../booking/ui/price-line-description";
 import { m } from "../../i18n/messages";
+import { formatMoney } from "../../i18n/money-format";
 import { bookingTicketOf, orderTicketModel } from "./booking-ticket-model";
 import { bookingTimeLine } from "./booking-ticket-text";
 import { dateTileParts } from "./booking-time";
@@ -162,6 +163,82 @@ describe("orderTicketView", () => {
     expect(view.lines).toEqual([
       m.reservations_value_unavailable({}, { locale }),
     ]);
+  });
+
+  test.each(["pending", "payment_pending_delayed"] as const)(
+    "a %s order with cardDeclined shows the warning reason alongside date and unlabelled total",
+    (status) => {
+      const pendingTotal = { value: 53_000, exponent: 2, currency: "CZK" };
+      const pendingOrder: CustomerOrderState = {
+        orderId: CustomerReservationOrderId.make(`order-declined-${status}`),
+        kind: "cowork",
+        status,
+        paymentStatus: "pending",
+        fulfillmentStatus: "not_started",
+        cardDeclined: true,
+        startsAt: "2026-11-26T08:00:00.000Z",
+        endsAt: "2026-11-26T16:00:00.000Z",
+        total: pendingTotal,
+      };
+      const view = orderTicketView({
+        order: pendingOrder,
+        model: orderTicketModel(pendingOrder, "checking"),
+        reservation: Option.none(),
+        establishment: Option.none(),
+        now: DateTime.makeUnsafe("2026-11-20T08:00:00.000Z"),
+        locale,
+      });
+
+      expect(view.lead).toEqual({
+        kind: "reason",
+        text: m.reservations_reason_card_declined({}, { locale }),
+        tone: "warning",
+      });
+      expect(view.date).toEqual(
+        dateTileParts(DateTime.makeUnsafe(pendingOrder.startsAt!), locale)
+      );
+      expect(view.meta.find(({ key }) => key === "price")?.text).toBe(
+        formatMoney(pendingTotal, locale)
+      );
+    }
+  );
+
+  test("a pending Team Table with cardDeclined keeps its summary, total, and seats", () => {
+    const tableTotal = { value: 40_000, exponent: 2, currency: "CZK" };
+    const table: CustomerTeamTableStatus = {
+      orderId: CustomerReservationOrderId.make("order-table-declined"),
+      kind: "table",
+      status: "pending",
+      paymentStatus: "pending",
+      fulfillmentStatus: "not_started",
+      cardDeclined: true,
+      startsAt: "2026-11-26T13:00:00.000Z",
+      endsAt: "2026-11-26T14:15:00.000Z",
+      total: tableTotal,
+      product: { kind: "table", seats: 4, durationMinutes: 75 },
+    };
+    const view = orderTicketView({
+      order: table,
+      model: orderTicketModel(table, "checking"),
+      reservation: Option.none(),
+      establishment: Option.none(),
+      now: DateTime.makeUnsafe("2026-11-20T08:00:00.000Z"),
+      locale,
+    });
+
+    expect(view.lead).toEqual({
+      kind: "reason",
+      text: m.reservations_reason_card_declined({}, { locale }),
+      tone: "warning",
+    });
+    expect(view.title).toBe(m.booking_checkout_line_team_table({}, { locale }));
+    expect(view.date).toEqual(
+      dateTileParts(DateTime.makeUnsafe(table.startsAt!), locale)
+    );
+    expect(view.meta.find(({ key }) => key === "seats")).toBeDefined();
+    expect(view.meta.find(({ key }) => key === "price")?.text).toBe(
+      formatMoney(tableTotal, locale)
+    );
   });
 });
 

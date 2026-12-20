@@ -6659,6 +6659,17 @@
               }
             ]
           },
+          "cardDeclined": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "paymentPageReopenable": {
             "anyOf": [
               {
@@ -10864,6 +10875,17 @@
             ]
           },
           "reviewSandbox": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "enum": [true]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cardDeclined": {
             "anyOf": [
               {
                 "type": "boolean",

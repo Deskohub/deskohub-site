@@ -258,6 +258,30 @@ test("expires the refresh's tags and records its payment analytics without publi
   ]);
 });
 
+test("keeps a card decline and the accepted price on a pending status across the RPC boundary", async () => {
+  respond({
+    authorized: true,
+    status: {
+      ...failedTableStatus,
+      status: "pending",
+      paymentStatus: "pending",
+      cardDeclined: true,
+      retrySelectionSource: undefined,
+    },
+  });
+
+  const exit = await load();
+  if (Exit.isFailure(exit)) throw new Error("Expected the status to load");
+  expect(exit.value).toMatchObject({
+    status: "pending",
+    paymentStatus: "pending",
+    cardDeclined: true,
+    summary: { price: attempt.amount },
+  });
+  expect(exit.value).not.toHaveProperty("retrySelection");
+  expect(exit.value).not.toHaveProperty("paymentPageReopenable");
+});
+
 test("turns the backend's booked selection sources into reservation links", async () => {
   respond({ authorized: true, status: failedTableStatus });
   const exit = await load();

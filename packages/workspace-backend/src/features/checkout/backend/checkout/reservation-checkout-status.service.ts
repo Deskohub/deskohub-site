@@ -15,6 +15,7 @@ import type { StoredMeetingRoomReservationDetails } from "@deskohub/workspace-do
 import type { StoredOfficeReservationDetails } from "@deskohub/workspace-domain/features/reservation/office-reservation";
 import {
   findReservationOrderId,
+  reservationIdForOrder,
   type StoredWorkspaceReservationDetails,
   type WorkspaceReservationId,
 } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
@@ -23,7 +24,10 @@ import {
   type ReservationPeopleView,
   toReservationPeopleView,
 } from "@deskohub/workspace-domain/features/reservation-invitees/reservation-people-view";
-import type { Money } from "@deskohub/workspace-domain/shared/money/money";
+import {
+  type Money,
+  moneyEquals,
+} from "@deskohub/workspace-domain/shared/money/money";
 import { currentInstant } from "@deskohub/workspace-domain/shared/utils/temporal";
 import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import { Clock, Context, Duration, Effect, Layer, Match, Option } from "effect";
@@ -31,6 +35,7 @@ import { workspaceStatementConcurrency } from "../../../../db/database.service";
 import type {
   FulfillmentState,
   PaymentState,
+  reservationPaymentWindows,
 } from "../../../../db/schema/index";
 import { AdvisoryAvailabilityInventory } from "../../../reservation/backend/availability-inventory";
 import {
@@ -161,6 +166,8 @@ type CheckoutReservationStatusViewModelBase = CheckoutStatusViewModelBase &
      * cancels an abandoned page.
      */
     readonly paymentPageReopenable?: true;
+    /** A verified decline of the card only, while the order remains pending. */
+    readonly cardDeclined?: true;
     /**
      * What booking the order's reservation again sends, read from the same
      * stored details and Dotypos reservation as the summary.
@@ -246,6 +253,16 @@ type CheckoutStatusError =
   | PaymentLifecycleRepositoryError
   | WorkspaceReservationDetailsMalformedError;
 
+type StatusPayment = {
+  readonly attempt: PaymentAttempt | null;
+  readonly sharedWindow: boolean;
+  readonly windowCard: PaymentAttempt | null;
+};
+
+type ReadStatusPayment = Effect.Effect<StatusPayment, EffectDrizzleQueryError>;
+
+type PaymentWindow = typeof reservationPaymentWindows.$inferSelect;
+
 type CheckoutStatusLookup = {
   readonly orderId: WorkspaceReservationId;
   readonly returnOutcome: CheckoutStatusReturnOutcome;
@@ -278,6 +295,39 @@ const canUseAttemptForSummary = (
   }
 
   return reservation.paymentState === "paid" && attempt.state === "paid";
+};
+
+const isDeclinedCard = (card: PaymentAttempt | null) =>
+  card?.state === "failed" && card.lastProviderStatus === "DECLINED";
+
+const isWindowCard = (
+  card: PaymentAttempt | null,
+  window: PaymentWindow,
+  active: PaymentAttempt
+): card is PaymentAttempt =>
+  card !== null &&
+  card.id === window.cardAttemptId &&
+  card.provider === "nexi" &&
+  card.orderId === window.orderId &&
+  card.workspaceReservationId === active.workspaceReservationId &&
+  moneyEquals(card.amount, active.amount);
+
+/** Releasing an unpaid hold keeps its payment outcome for an eligible retry. */
+const isReservationCancelled = (
+  reservation: WorkspaceReservation,
+  loadDotyposReservation: Effect.Effect<ReservationRecord | undefined>
+) => {
+  const cancelled = reservation.reservationState === "cancelled";
+  if (cancelled && reservation.cancellationCause === "operator")
+    return Effect.succeed(true);
+  if (isEndedUnpaidPaymentState(reservation.paymentState))
+    return Effect.succeed(false);
+  if (cancelled || reservation.reservationState === "hold_expired")
+    return Effect.succeed(true);
+  return Effect.map(
+    loadDotyposReservation,
+    (record) => record?.status === "CANCELLED"
+  );
 };
 
 /** The Dotypos reservation a retry reopens, for a payment that ended unpaid. */
@@ -493,13 +543,79 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
           Effect.orElseSucceed(() => undefined)
         );
 
+  const readWindowCard = Effect.fnUntraced(function* (
+    window: PaymentWindow,
+    attempt: PaymentAttempt
+  ) {
+    if (
+      !window.cardAttemptId ||
+      attempt.orderId !== window.orderId ||
+      attempt.workspaceReservationId !== reservationIdForOrder(window.orderId)
+    )
+      return null;
+    if (
+      attempt.id !== window.cardAttemptId &&
+      !(attempt.id === window.qrAttemptId && attempt.provider === "fio")
+    )
+      return null;
+    const card =
+      attempt.id === window.cardAttemptId
+        ? attempt
+        : yield* paymentAttempts.findById(window.cardAttemptId);
+    return isWindowCard(card, window, attempt) ? card : null;
+  });
+
+  const readPendingAttempt = Effect.fnUntraced(function* (
+    reservation: WorkspaceReservation
+  ) {
+    const active = reservation.activePaymentAttemptId;
+    if (!active) return null;
+    const attempt = yield* paymentAttempts.findById(active);
+    if (
+      attempt?.id !== active ||
+      attempt.workspaceReservationId !== reservation.id
+    )
+      return null;
+    return attempt;
+  });
+
   /**
-   * Loads what the summary needs at once: the displayable payment attempt, the
+   * Switching methods keeps the first attempt as the accepted price of the
+   * pending order. Its card can end separately, even when QR came first.
+   * Only a card linked to this same window may supply that outcome.
+   */
+  const readStatusPayment = Effect.fnUntraced(function* (
+    reservation: WorkspaceReservation,
+    knownWindow?: PaymentWindow
+  ) {
+    if (reservation.paymentState !== "pending") {
+      const attempt = yield* paymentAttempts.findDisplayableForReservation({
+        workspaceReservationId: reservation.id,
+        activePaymentAttemptId: reservation.activePaymentAttemptId ?? undefined,
+        paymentState: reservation.paymentState,
+      });
+      return { attempt, sharedWindow: false, windowCard: null };
+    }
+
+    const attempt = yield* readPendingAttempt(reservation);
+    if (!attempt) return { attempt, sharedWindow: false, windowCard: null };
+    const window =
+      knownWindow ?? (yield* qrPayments.findPaymentWindow(reservation.id));
+    if (!window) return { attempt, sharedWindow: false, windowCard: null };
+    const windowCard =
+      reservation.reservationState === "held"
+        ? yield* readWindowCard(window, attempt)
+        : null;
+    return { attempt, sharedWindow: true, windowCard };
+  });
+
+  /**
+   * Loads what the summary needs at once: the status payment, the
    * Dotypos reservation when the attempt is likely usable, the table
    * inventory, and the seating-map release.
    */
   const loadSummarySources = (input: {
-    readonly reservation: WorkspaceReservation;
+    readonly payment: ReadStatusPayment;
     readonly loadDotyposReservation: Effect.Effect<
       ReservationRecord | undefined
     >;
@@ -508,12 +624,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     Effect.flatMap(workspaceStatementConcurrency, (concurrency) =>
       Effect.all(
         [
-          paymentAttempts.findDisplayableForReservation({
-            workspaceReservationId: input.reservation.id,
-            activePaymentAttemptId:
-              input.reservation.activePaymentAttemptId ?? undefined,
-            paymentState: input.reservation.paymentState,
-          }),
+          input.payment,
           input.prefetchDotyposReservation
             ? input.loadDotyposReservation
             : Effect.void,
@@ -536,7 +647,8 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
   )(
     function* (
       reservation: WorkspaceReservation,
-      loadDotyposReservation: Effect.Effect<ReservationRecord | undefined>
+      loadDotyposReservation: Effect.Effect<ReservationRecord | undefined>,
+      payment: ReadStatusPayment
     ) {
       yield* Effect.logDebug("Checkout status summary reconstruction started");
       const emptyReconstruction: CheckoutStatusReconstruction = {
@@ -555,12 +667,16 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       const prefetchDotyposReservation =
         isSummaryLikelyDisplayable(reservation);
 
-      const [attempt, prefetchedDotyposReservation, tables, seatingMapEnabled] =
-        yield* loadSummarySources({
-          reservation,
-          loadDotyposReservation,
-          prefetchDotyposReservation,
-        });
+      const [
+        { attempt, windowCard },
+        prefetchedDotyposReservation,
+        tables,
+        seatingMapEnabled,
+      ] = yield* loadSummarySources({
+        payment,
+        loadDotyposReservation,
+        prefetchDotyposReservation,
+      });
       yield* Effect.logDebug(
         "Checkout status summary attempt lookup completed"
       );
@@ -576,7 +692,10 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         paymentAttemptState: attempt.state,
       });
 
-      if (!canUseAttemptForSummary(attempt, reservation)) {
+      if (
+        windowCard?.id !== attempt.id &&
+        !canUseAttemptForSummary(attempt, reservation)
+      ) {
         yield* Effect.logWarning(
           "Checkout status summary unusable payment attempt"
         );
@@ -771,28 +890,27 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
   )(function* (
     reservation: WorkspaceReservation,
     now: Temporal.Instant,
-    refreshed: PaymentPageProviderObservation | undefined
+    refreshed: PaymentPageProviderObservation | undefined,
+    payment: ReadStatusPayment
   ) {
-    const unknown = { overdue: false, paymentPageReopenable: false };
-    if (!reservation.activePaymentAttemptId) return unknown;
+    const { attempt, sharedWindow, windowCard } = yield* payment;
+    if (!attempt) return undefined;
 
-    const attempt = yield* paymentAttempts.findById(
-      reservation.activePaymentAttemptId
-    );
-    if (!attempt) return unknown;
-
-    return {
-      overdue:
-        Temporal.Instant.compare(
-          now,
-          getPaymentAttemptAbandonmentCutoff(attempt)
-        ) >= 0,
-      paymentPageReopenable: yield* isPaymentPageReopenable(
-        reservation,
-        attempt,
+    const overdue =
+      Temporal.Instant.compare(
         now,
-        refreshed
-      ),
+        getPaymentAttemptAbandonmentCutoff(attempt)
+      ) >= 0;
+    const reopenable =
+      !sharedWindow &&
+      !overdue &&
+      (yield* isPaymentPageReopenable(reservation, attempt, now, refreshed));
+    return {
+      overdue,
+      details: {
+        ...(isDeclinedCard(windowCard) && { cardDeclined: true as const }),
+        ...(reopenable && { paymentPageReopenable: true as const }),
+      },
     };
   });
 
@@ -803,11 +921,6 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
     refreshed: PaymentPageProviderObservation | undefined
   ) {
     if ("closed" in getPaymentPageToReopen(attempt, now)) return false;
-    // The shared continuation authorizes the author and enforces the original
-    // deadline. The attempt's age alone applies only to legacy card orders.
-    if (yield* qrPayments.findPaymentWindow(reservation.id)) {
-      return false;
-    }
     const observation =
       refreshed ??
       (yield* paymentPageProviderStatus.observe({ attempt, reservation }));
@@ -824,7 +937,8 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
   )(function* (
     reservation: WorkspaceReservation,
     refreshed: PaymentPageProviderObservation | undefined,
-    loadDotyposReservation: Effect.Effect<ReservationRecord | undefined>
+    loadDotyposReservation: Effect.Effect<ReservationRecord | undefined>,
+    payment: ReadStatusPayment
   ) {
     const latePaymentRecovery =
       yield* latePaymentRecoveries.findLatestByWorkspaceReservationId(
@@ -834,43 +948,31 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       reservation,
       latePaymentRecovery
     );
-    const paymentEndedUnpaid = isEndedUnpaidPaymentState(
-      reservation.paymentState
+    if (latePaymentStatusKind) {
+      return {
+        showPlacement: false,
+        statusKind: latePaymentStatusKind,
+        paymentDetails: {},
+      };
+    }
+    const cancelled = yield* isReservationCancelled(
+      reservation,
+      loadDotyposReservation
     );
-    const recordedCancellation =
-      (reservation.reservationState === "cancelled" &&
-        reservation.cancellationCause === "operator") ||
-      (!paymentEndedUnpaid &&
-        (reservation.reservationState === "cancelled" ||
-          reservation.reservationState === "hold_expired"));
-    // An unpaid hold released after a failed, cancelled or expired payment
-    // keeps its payment outcome so the customer can retry where eligible.
-    const cancelledInDotypos =
-      !latePaymentStatusKind &&
-      !recordedCancellation &&
-      !paymentEndedUnpaid &&
-      (yield* loadDotyposReservation)?.status === "CANCELLED";
     const now = yield* currentInstant;
-    const reservationStatusKind =
-      recordedCancellation || cancelledInDotypos
-        ? "reservation_cancelled"
-        : toCheckoutStatusKind(reservation, now);
-    const pendingPaymentTiming =
-      !latePaymentStatusKind && reservationStatusKind === "pending"
-        ? yield* getPendingPaymentTiming(reservation, now, refreshed)
+    const statusKind = cancelled
+      ? ("reservation_cancelled" as const)
+      : toCheckoutStatusKind(reservation, now);
+    const timing =
+      statusKind === "pending"
+        ? yield* getPendingPaymentTiming(reservation, now, refreshed, payment)
         : undefined;
-    const statusKind =
-      latePaymentStatusKind ??
-      (pendingPaymentTiming?.overdue
-        ? "payment_pending_delayed"
-        : reservationStatusKind);
-    const paymentPageReopenable =
-      statusKind === "pending" &&
-      pendingPaymentTiming?.paymentPageReopenable === true;
     return {
-      latePaymentStatusKind,
-      statusKind,
-      paymentPageReopenable,
+      showPlacement: !cancelled,
+      statusKind: timing?.overdue
+        ? ("payment_pending_delayed" as const)
+        : statusKind,
+      paymentDetails: timing?.details,
     };
   });
 
@@ -881,7 +983,8 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
   const lookUpStatus = Effect.fn("CheckoutStatusService.getStatus")(
     function* (
       input: CheckoutStatusLookup,
-      refreshed: PaymentPageProviderObservation | undefined
+      refreshed: PaymentPageProviderObservation | undefined,
+      knownWindow?: PaymentWindow
     ) {
       yield* Effect.logInfo("Checkout status lookup started");
 
@@ -910,11 +1013,14 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
       const loadDotyposReservation = yield* Effect.cached(
         loadReservationRecord(reservation.dotyposReservationId)
       );
+      const payment = yield* Effect.cached(
+        readStatusPayment(reservation, knownWindow)
+      );
       const [
         {
-          latePaymentStatusKind,
+          showPlacement,
           statusKind,
-          paymentPageReopenable,
+          paymentDetails,
           supportContactPrefill,
           reservationPeople,
         },
@@ -929,7 +1035,8 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
                   resolveStatusKind(
                     reservation,
                     refreshed,
-                    loadDotyposReservation
+                    loadDotyposReservation,
+                    payment
                   ),
                   reservation.reservationDetails.kind === "office" ||
                   reservation.reservationDetails.kind === "table"
@@ -950,7 +1057,11 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
                 supportContactPrefill,
               };
             }),
-            reconstructSummary(reservation, loadDotyposReservation).pipe(
+            reconstructSummary(
+              reservation,
+              loadDotyposReservation,
+              payment
+            ).pipe(
               Effect.timeoutOrElse({
                 duration: summaryTimeout,
                 orElse: () =>
@@ -968,10 +1079,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
 
       // A cancelled reservation or one still in late-payment recovery has no
       // place to show. A slow overlap read should leave the summary intact.
-      const source =
-        !latePaymentStatusKind && statusKind !== "reservation_cancelled"
-          ? reconstruction.placement
-          : undefined;
+      const source = showPlacement ? reconstruction.placement : undefined;
       const openSpaceExcludedTableIds = source?.tables.length
         ? yield* loadOpenSpaceTableExclusions(
             [
@@ -1012,9 +1120,7 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         fulfillmentStatus: reservation.fulfillmentState,
         ...placement,
         ...(supportContactPrefill && { supportContactPrefill }),
-        ...(paymentPageReopenable && {
-          paymentPageReopenable: true as const,
-        }),
+        ...paymentDetails,
         // A late payment that settled takes over the status, and with it the
         // retry of the payment it replaced.
         ...(checkoutStatusTraits[statusKind].offersReservationRetry &&
@@ -1061,8 +1167,9 @@ const makeReservationCheckoutStatus = Effect.fnUntraced(function* (
         const orderId = ownOrderId.value;
         // Shared orders settle through payment notifications and the Fio
         // worker. A browser refresh reads their stored outcome.
-        if (yield* qrPayments.findPaymentWindow(input.orderId)) {
-          return yield* lookUpStatus(input, undefined);
+        const window = yield* qrPayments.findPaymentWindow(input.orderId);
+        if (window) {
+          return yield* lookUpStatus(input, undefined, window);
         }
         const verificationStartedAt = yield* Clock.currentTimeMillis;
         const remainingVerificationBudget = Clock.currentTimeMillis.pipe(

@@ -18,7 +18,7 @@ import type {
   TicketPriceNote,
   TicketReason,
   TicketStep,
-  TicketStepName,
+  TicketStepNote,
 } from "./booking-ticket-model";
 import { type BookingCountdown, formatDayCount } from "./booking-time";
 
@@ -74,6 +74,7 @@ export const historyBadgeKind = (
 /** Red only for a failure; neutral when nothing went wrong on their side. */
 const reasonTone = {
   "payment-failed": "danger",
+  "card-declined": "warning",
   "time-ran-out": "neutral",
   cancelled: "neutral",
   refund: "warning",
@@ -83,6 +84,7 @@ const reasonTone = {
 const reasonText = (reason: TicketReason, locale: AppLocale) =>
   ({
     "payment-failed": m.reservations_reason_payment_failed,
+    "card-declined": m.reservations_reason_card_declined,
     "time-ran-out": m.reservations_reason_time_ran_out,
     cancelled: m.reservationStatusCancelled,
     refund: m.reservations_reason_refund,
@@ -147,14 +149,15 @@ const stepTitle = ({ name, state }: TicketStep, locale: AppLocale): string =>
       m.reservations_step_booking_or_refund({}, { locale }),
   })[name]();
 
-const stepExplanation = (name: TicketStepName, locale: AppLocale) =>
+const stepNoteText = (note: TicketStepNote, locale: AppLocale) =>
   ({
-    payment: () => m.reservations_step_payment_unconfirmed({}, { locale }),
-    confirm: () => m.reservations_step_confirm_delayed({}, { locale }),
-    pin: () => undefined,
-    "manual-check": () => m.reservations_step_manual_check_body({}, { locale }),
-    "booking-or-refund": () => undefined,
-  })[name]();
+    "payment-unconfirmed": m.reservations_step_payment_unconfirmed,
+    "card-declined-pending": m.reservations_step_payment_card_declined,
+    "card-declined-unconfirmed":
+      m.reservations_step_payment_card_declined_unconfirmed,
+    "confirm-delayed": m.reservations_step_confirm_delayed,
+    "manual-check": m.reservations_step_manual_check_body,
+  })[note]({}, { locale });
 
 const stepStates = {
   done: "done",
@@ -172,9 +175,9 @@ export const ticketSteps = (
     key: step.name,
     state: stepStates[step.state],
     title: stepTitle(step, locale),
-    description: step.explained
-      ? stepExplanation(step.name, locale)
-      : undefined,
+    description: Option.getOrUndefined(
+      Option.map(step.note, (note) => stepNoteText(note, locale))
+    ),
   }));
 
 /** The price line: the total, and what happened to the money. */

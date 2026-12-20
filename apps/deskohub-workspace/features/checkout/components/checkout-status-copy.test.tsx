@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { supportedLocales } from "@deskohub/i18n/locale-registry";
 import { testEmailAddress } from "@deskohub/test-email";
 import { workspaceReservationIdSchema } from "@deskohub/workspace-domain/features/reservation/persistence-contracts";
 import { Schema } from "effect";
@@ -274,5 +275,61 @@ describe("getCheckoutStatusCopy", () => {
     expect(lead).toBe(
       m.checkoutStatusFulfillmentFailedLeadWithoutEmail({}, { locale: "en-US" })
     );
+  });
+
+  test.each(
+    supportedLocales.flatMap((locale) =>
+      (["pending", "payment_pending_delayed"] as const).map((status) => ({
+        locale,
+        status,
+      }))
+    )
+  )(
+    "uses explicit card-declined fallback copy for $status in $locale when cardDeclined is confirmed",
+    ({ locale, status }) => {
+      const copy = getCheckoutStatusCopy(
+        {
+          ...reservationStatus(status, "cowork"),
+          paymentStatus: "pending",
+          fulfillmentStatus: "not_started",
+          cardDeclined: true,
+        },
+        locale
+      );
+
+      expect(copy).toEqual({
+        title: m.checkoutStatusCardDeclinedTitle({}, { locale }),
+        lead: m.checkoutStatusCardDeclinedLead({}, { locale }),
+        tone: "warning",
+        Icon: AlertTriangle,
+      });
+    }
+  );
+
+  test("a settled payment cannot announce a stale card decline", () => {
+    const order = reservationStatus("pending", "cowork");
+    const paid = { ...order, paymentStatus: "paid" as const };
+    expect(
+      getCheckoutStatusCopy({ ...paid, cardDeclined: true }, "en-US")
+    ).toEqual(getCheckoutStatusCopy(paid, "en-US"));
+  });
+
+  test("ignores cardDeclined on terminal and non-pending statuses", () => {
+    for (const status of ["payment_failed", "fulfilled", "expired"] as const) {
+      const copy = getCheckoutStatusCopy(
+        {
+          ...reservationStatus(status, "cowork"),
+          cardDeclined: true,
+        },
+        "en-US"
+      );
+
+      expect(copy.title).toBe(
+        expectedCopy[status].title({}, { locale: "en-US" })
+      );
+      expect(copy.lead).toBe(
+        expectedCopy[status].lead({}, { locale: "en-US" })
+      );
+    }
   });
 });

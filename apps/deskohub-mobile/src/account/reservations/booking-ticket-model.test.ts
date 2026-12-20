@@ -178,6 +178,90 @@ describe("bookingTicketOf", () => {
       expect(actionOf(ticket.stub)).toBe("contact");
     }
   });
+
+  test("a pending decline keeps the normal checking steps but never reopens a card", () => {
+    for (const recovery of [noRecovery, reopenable, retryRefused]) {
+      const ticket = bookingTicketOf("pending", "checking", recovery, true);
+      expect(ticket.badge).toBe("pending");
+      expect(ticket.reason).toEqual(Option.some("card-declined"));
+      expect(stepsOf(ticket.stub)).toEqual(stepsOf(awaiting.stub));
+      expect(actionOf(ticket.stub)).toBeUndefined();
+      expect(ticket.followUp).toBe("none");
+      expect(ticket.price).toBe("none");
+    }
+  });
+
+  test("an overdue decline keeps support available but waits for automatic checks before offering a manual one", () => {
+    const ticket = bookingTicketOf(
+      "payment_pending_delayed",
+      "checking",
+      noRecovery,
+      true
+    );
+    expect(ticket.badge).toBe("attention");
+    expect(ticket.reason).toEqual(Option.some("card-declined"));
+    expect(ticket.followUp).toBe("contact");
+    expect(actionOf(ticket.stub)).toBeUndefined();
+  });
+
+  test("after automatic checks stop a decline allows a status check and support", () => {
+    for (const ticket of [
+      bookingTicketOf("pending", "stopped", noRecovery, true),
+      bookingTicketOf("pending", "stopped", reopenable, true),
+      bookingTicketOf("payment_pending_delayed", "stopped", reopenable, true),
+    ]) {
+      expect(ticket.badge).toBe("attention");
+      expect(ticket.reason).toEqual(Option.some("card-declined"));
+      expect(actionOf(ticket.stub)).toBe("check-again");
+      expect(ticket.followUp).toBe("contact");
+      expect(ticket.price).toBe("none");
+      expect(ticket.stub).toMatchObject({
+        _tag: "Steps",
+        steps: [
+          {
+            name: "payment",
+            state: "warning",
+            note: Option.some("card-declined-unconfirmed"),
+          },
+          { name: "confirm", state: "todo" },
+          { name: "pin", state: "todo" },
+        ],
+      });
+    }
+  });
+
+  test("a missing reopen link alone keeps the ordinary pending message", () => {
+    for (const checking of checkings) {
+      const ticket = bookingTicketOf("pending", checking, noRecovery);
+      expect(ticket.reason).toEqual(Option.none());
+      if (ticket.stub._tag !== "Steps")
+        throw new Error("Missing booking progress");
+      expect(ticket.stub.steps[0]?.note).toEqual(
+        checking === "checking"
+          ? Option.none()
+          : Option.some("payment-unconfirmed")
+      );
+    }
+  });
+
+  test("ignores cardDeclined on every status outside pending and payment_pending_delayed", () => {
+    for (const status of statuses) {
+      if (status === "pending" || status === "payment_pending_delayed") {
+        continue;
+      }
+      for (const checking of checkings) {
+        for (const recovery of [
+          noRecovery,
+          reopenable,
+          retryRefused,
+        ] as const) {
+          expect(bookingTicketOf(status, checking, recovery, true)).toEqual(
+            bookingTicketOf(status, checking, recovery, false)
+          );
+        }
+      }
+    }
+  });
 });
 
 describe("orderCheckingOf", () => {
@@ -241,5 +325,41 @@ describe("orderTicketModel", () => {
             noRecovery
           )
         ).toEqual(bookingTicketOf(status, checking, noRecovery));
+  });
+
+  test("a settled payment supersedes a stale card decline", () => {
+    const paid = { status: "pending", paymentStatus: "paid" } as const;
+    expect(
+      orderTicketModel({ ...paid, cardDeclined: true }, "checking")
+    ).toEqual(orderTicketModel(paid, "checking"));
+  });
+
+  test("withdrawal and cancellation supersede card decline", () => {
+    for (const status of ["pending", "payment_pending_delayed"] as const) {
+      const order = {
+        status,
+        paymentStatus: "pending",
+        cardDeclined: true,
+      } as const;
+      for (const checking of checkings) {
+        expect(orderTicketModel(order, checking)).toEqual(
+          bookingTicketOf(status, checking, noRecovery, true)
+        );
+        expect(
+          orderTicketModel({ ...order, withdrawal }, checking)
+        ).toMatchObject({
+          badge: "withdrawn",
+          reason: Option.none(),
+          stub: { _tag: "Withdrawn", refundAmount },
+        });
+        expect(
+          orderTicketModel({ ...order, reservationCancelled: true }, checking)
+        ).toMatchObject({
+          badge: "cancelled",
+          reason: Option.none(),
+          stub: { _tag: "BookAgain", refundNote: false },
+        });
+      }
+    }
   });
 });
