@@ -9,6 +9,13 @@ import { deliveryFixture } from "./delivery-progress.test-utils.mjs";
 import { retireNextPreviewDelivery } from "./retire-preview-delivery.mjs";
 import { syntheticSandbox, registryOf } from "./preview-registry-retirement.test-utils.ts";
 
+// A synthetic sandbox stores the Alchemy row as text; the provider
+// inventory's state bucket keeps the parsed body.
+export const storedRow = (registry, key) => {
+  const object = registry.storage.objects.get(key);
+  return object.body ?? JSON.parse(object.text);
+};
+
 // Seed the serving rollout with the exact repository and Alchemy row that
 // the pinned create provider produced, before the drain is recorded.
 export const registrySuite = async (numbers, active = queueRemovalFixture()) => {
@@ -66,16 +73,18 @@ export const registryFixture = async ({number=1,merged=true,ready,steps=previewD
       if(method==="GET")return registry.request(input,init);
       assert.equal(method,"DELETE");
       assert.ok(registry.storage.objects.has(leaseKey));
-      assert.equal(JSON.parse(registry.storage.objects.get(rowKey).text).status,"deleting");
+      assert.equal(storedRow(registry,rowKey).status,"deleting");
       assert.ok(pair(step,"intent").live);
       assert.equal(pair(step,"completion").live,undefined);
-      assert.equal(steps,previewDeliverySteps.length);
+      for(const {id} of previewDeliverySteps)assert.ok(pair(id,"completion").live);
       assert.equal(journals.uploads().length>=previewQueueTopics.length+2*steps+1,true);
       assert.ok(registry.forget(number));
       return (await hooks.deleted?.())??Response.json(done());
     }
     if(path===endpoint+"/dockerImages" || path===endpoint+"/packages/backend/tags"){
       if(isGone())return notFound();
+      // A registry that published its own images lists exactly those.
+      if(registry.collection)return registry.collection(url);
       const key=path.endsWith("/dockerImages")?"dockerImages":"tags";
       return Response.json({[key]:imageCollections(repo,images)[key]});
     }

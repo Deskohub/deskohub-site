@@ -207,3 +207,12 @@ export async function firstCoverage(journey) {
   }
   return result;
 }
+
+/** Publish both branches against one initially empty ledger. */
+export async function publishPreviewPair(pair = firstPreviewPair()) {
+  const [original, sibling] = pair;
+  await publishFirstPreview(original, { until: "approve" });
+  await publishFirstPreview(sibling, { after: "ledger", until: "approve" });
+  const published = await Promise.all(pair.map(journey => publishFirstPreview(journey, { after: "approve" })));
+  return { original, sibling, published };
+}

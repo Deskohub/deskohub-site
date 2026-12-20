@@ -317,6 +317,16 @@ Keep the Vercel build independent of the database. For both label-only and selec
 
 The disposable PostgreSQL tests use two synthetic branches with incompatible schemas. Cancel one lease inside the database operation and check rollback while the other migration succeeds. In a separate run, update one PR and verify both schemas and their respective rows. The simulation covers no live credentials, arbitrary PR SQL execution or transfer of migration authority to a hosted job.
 
+#### Verify a previous approval across unrelated ledger edits
+
+A change to another PR advances the shared ledger. When reading a previously confirmed migration, a running E2E attempt or a completed run, keep the current ledger generation fixed throughout the observation. If the stored proof names an older generation, require the same complete approval row in every intervening version, including both ends.
+
+- List the original key's versions and soft deletes twice. Pin each historical read to its generation. Require uninterrupted replacement times from the recorded version through the live one. Never infer order from generation numbers.
+- Refuse a missing or rewritten row even if it later returns, ambiguous timestamps, gaps, soft deletes, unreadable versions, a full page or a changed listing. An unrelated PR edit cannot renew an expired approval.
+- Never extend permission to write across a ledger change during a decision. A new decision needs the current generation. Read access to historical versions and the provider's replacement timestamps still need verification before live use.
+
+To check the whole lifecycle in simulation, begin with two requests at the same commit and an empty ledger. Use the actual frontend request, integration readiness, approval, image publication and service deployment in order. Push one PR, migrate its new generation and verify the other PR's original schema and approval. Separately, close a published PR with and without merging. Keep the Git branch present. Verify that only the integration can remove its database branch, check cleanup from the recorded provider identities, and probe the sibling again after release.
+
 #### Identify which preview flows have run offline
 
 Exercise `readPreviewRunHistory`, `planPreviewCoverage` and `readPreviewStatusOwner` with synthetic GitHub responses only. The existing E2E workflow does not emit this evidence. Keep scheduling, the pilot, required checks and nightly behavior unchanged.
@@ -356,14 +366,6 @@ Exercise `verifyPreviewE2ERun` with synthetic data before migration and on both 
 4. Only the matching attempt can yield a job proof. Keep approval, journal, coordinator and provider credentials in protected jobs. Never forward them to a checkout running PR code. The returned proof carries no authority for a later invocation.
 
 The adapters have no workflow caller. Before rollout, verify GitHub’s run metadata and timing, the transfer of the branch lease, job isolation, actual migrations, Vercel routing and delivery to the intended generation. Check both simultaneous PRs and an update to only one.
-
-#### Verify a previous approval across unrelated ledger edits
-
-A change to another PR advances the shared ledger. When reading a running E2E attempt or a completed run, keep the current ledger generation fixed throughout the observation. If the stored proof names an older generation, require the same complete approval row in every intervening version, including both ends.
-
-- List the original key's versions and soft deletes twice. Pin each historical read to its generation. Require uninterrupted replacement times from the recorded version through the live one. Never infer order from generation numbers.
-- Refuse a missing or rewritten row even if it later returns, ambiguous timestamps, gaps, soft deletes, unreadable versions, a full page or a changed listing. An unrelated PR edit cannot renew an expired approval.
-- Never extend permission to write across a ledger change during a decision. A new decision needs the current generation. Read access to historical versions and the provider's replacement timestamps still need verification before live use.
 
 #### Check a preview verdict offline
 

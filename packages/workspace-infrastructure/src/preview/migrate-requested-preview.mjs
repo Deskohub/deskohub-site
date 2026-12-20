@@ -100,7 +100,7 @@ async function run(input, write) {
     if (!completion) return unverified();
     written = { intent, completion };
   }
-  if (!await confirmed(() => current(after_digest, false), written)) return unverified();
+  if (!await confirmed(() => current(after_digest, false), written, proof.context)) return unverified();
   const { pr_number, head_sha } = proof.demand.requested;
   return { state: write ? "migrated" : "confirmed", pr_number, head_sha, generation: proof.generation };
 }

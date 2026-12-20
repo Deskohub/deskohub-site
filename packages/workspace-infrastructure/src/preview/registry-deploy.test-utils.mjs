@@ -167,11 +167,11 @@ export const reviewedBuilds = (suite, numbers) => {
       if (host === "api.github.com" && pathname.endsWith("/approvals")) return Response.json([review]);
       if (host === "storage.googleapis.com") {
         const token = new Headers(init.headers).get("authorization");
-        if (role === "owner" && pathname === base + "/o") return record.listing(url);
-        if (pathname === path) {
+        const listing = pathname === base + "/o" && (role === "owner" || searchParams.get("prefix") === key);
+        if (listing || pathname === path) {
           assert.equal(init.method, "GET");
           if (role !== "owner") assert.equal(token, "Bearer " + (role === "writer" ? writer : approvalAccessToken));
-          return record.object(url);
+          return listing ? record.listing(url) : record.object(url);
         }
         if (pathname === "/upload" + base + "/o" && searchParams.get("name") === key) {
           assert.equal(init.method, "POST");

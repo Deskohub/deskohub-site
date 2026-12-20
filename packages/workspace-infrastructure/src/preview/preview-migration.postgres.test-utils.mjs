@@ -4,11 +4,9 @@
 import assert from "node:assert/strict";
 import * as Redacted from "effect/Redacted";
 import { connection, pgClient } from "../../../../.github/actions/workspace-backend-preview/preview-postgres.test-utils.mjs";
-import { drainServingPreview } from "./preview-change-handoff.test-utils.mjs";
-import { afterMoves } from "./reopen-updated-preview.test-utils.mjs";
-import { reopenUpdatedPreview } from "./reopen-updated-preview.mjs";
-import { connectionsFor, migrationFixture } from "./verify-preview-migration.test-utils.mjs";
-import { timedRecordWorld } from "../../../../.github/actions/workspace-backend-preview/drain-receipt.test-utils.mjs";
+import { publishPreviewPair } from "./first-preview-publication.test-utils.mjs";
+import { pushFirstPreview } from "./first-preview-update.test-utils.mjs";
+import { connectionsFor, migrationSample } from "./verify-preview-migration.test-utils.mjs";
 import { evidenceDigest } from "../../../../.github/actions/workspace-backend-preview/inventory-evidence.mjs";
 import { previewDatabaseEndpoint } from "../../../workspace-cloud-run/src/preview-identity.mjs";
 import { migrationRequest } from "./migrate-requested-preview.test-utils.mjs";
@@ -37,7 +35,9 @@ async function query(client, sql) {
   }
 }
 
-const records = timedRecordWorld();
+const pair = await publishPreviewPair();
+const records = pair.original.journal;
+assert.equal(records, pair.sibling.journal);
 const integer = [["quantity", "integer", "NO", null]];
 const text = [["quantity", "text", "NO", null]];
 const extended = [...integer, ["changed", "boolean", "NO", "true"]];
@@ -98,9 +98,8 @@ function localMigration(input, desired, sql, before, after, beforeWrite) {
   return sample;
 }
 
-const { start, mock, suite, change } = migrationFixture();
-const a = await start(1);
-const b = await start(2);
+const [a, b] = [pair.original, pair.sibling].map(journey =>
+  migrationSample(journey.publication.provisioned, journey.pr, records));
 const cancel = process.argv[3] === "cancel";
 const firstA = localMigration(a.options, a.run.desired, "create table units (quantity integer not null)", [], integer, cancel ? release : undefined);
 const firstB = localMigration(b.options, b.run.desired, "create table units (quantity text not null)", [], text);
@@ -142,11 +141,9 @@ async function update() {
     "insert into units values ('wrong branch')", text, text);
   assert.deepEqual(await hold(swapped), unverified);
   assert.equal(swapped.applied.length, 0);
-  const handoff = await drainServingPreview({ ...await change(a.run), mock, suite });
-  const stage = await afterMoves(handoff);
-  for (const step of ["api-access", "frontend-access", "publishing"]) {
-    assert.deepEqual(await reopenUpdatedPreview(stage.options), { state: "access-restored", step });
-  }
+  const { pushed: { reopening: stage, deploymentId } } = await pushFirstPreview(pair);
+  assert.equal(firstA.entry("confirmed").vercel_deployment_id, pair.original.deploymentId);
+  assert.equal(firstB.entry("confirmed").vercel_deployment_id, pair.sibling.deploymentId);
   const updated = { ...stage.options, ...connectionsFor(1) };
   assert.deepEqual(await inspectRequestedMigration(firstA.options), unverified);
   const next = localMigration(updated, stage.prior.desired,
@@ -157,6 +154,7 @@ async function update() {
   assert.notEqual(third.generation, first.generation);
   assert.notEqual(third.head_sha, first.head_sha);
   assert.equal(next.applied.length, 1);
+  assert.equal(next.entry("confirmed").vercel_deployment_id, deploymentId);
   assert.deepEqual(await inspectRequestedMigration(next.options), { ...third, state: "confirmed" });
 
   let released = false;

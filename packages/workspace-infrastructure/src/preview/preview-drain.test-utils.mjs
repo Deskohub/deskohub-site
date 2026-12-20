@@ -20,10 +20,12 @@ export const drainStorageFixture = (run, pr, desired, dispatch) => {
   const confirmation = approvalStorage({ bucket, key: confirmationKey, hooks: confirmationHooks });
   const calls = [];
   const capture = { retired: false, stopped: true, approvals: [], uploads: 0, confirmations: 0 };
-  const close = (merged = true) => {
+  // By default a merge also removes the integration's database branch at
+  // once. Pass `retired: false` to model that removal separately.
+  const close = (merged = true, retired = merged) => {
     const closed = new Date(Date.now() + 2_000).toISOString().replace(/\.\d+Z$/, "Z");
     Object.assign(pr, { state: "closed", closed_at: closed, merged, merged_at: merged ? closed : null });
-    capture.retired = merged;
+    capture.retired = retired;
   };
   const request = async (input, init) => {
     const url = new URL(input);

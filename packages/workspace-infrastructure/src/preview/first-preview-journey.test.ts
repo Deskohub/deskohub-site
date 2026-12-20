@@ -4,6 +4,7 @@ const {
   firstPublicationWorld,
   publishFirstPreview,
   firstPreviewPair,
+  publishPreviewPair,
   firstCoverage,
 } = await import(
   new URL("./first-preview-publication.test-utils.mjs", import.meta.url).href
@@ -91,11 +92,9 @@ test("two same-head requests share the approval ledger but no deployment, writer
   expect(a.ledger.versions).toHaveLength(0);
   expect(a.pr.head.sha).toBe(b.pr.head.sha);
   expect(a.pr.head.ref).not.toBe(b.pr.head.ref);
-  await publishFirstPreview(a, { until: "approve" });
-  await publishFirstPreview(b, { after: "ledger", until: "approve" });
-  const [first, second] = await Promise.all(
-    [a, b].map((world) => publishFirstPreview(world, { after: "approve" }))
-  );
+  const {
+    published: [first, second],
+  } = await publishPreviewPair([a, b]);
   expect(first.observed.generation).not.toBe(second.observed.generation);
   expect(first.deploymentId).not.toBe(second.deploymentId);
   expect(a.approvals().approvals).toHaveLength(2);
@@ -125,3 +124,71 @@ test("two same-head requests share the approval ledger but no deployment, writer
   }
   expect(a.sandbox.writes).toHaveLength(before);
 }, 60000);
+
+const { approvalRecordBytes } = await import(
+  new URL(
+    "../../../../.github/actions/workspace-backend-preview/approval-record.mjs",
+    import.meta.url
+  ).href
+);
+const { activeRun } = await import(
+  new URL("./verify-preview-e2e-run.test-utils.mjs", import.meta.url).href
+);
+const { verifyPreviewE2ERun } = await import(
+  new URL("./verify-preview-e2e-run.mjs", import.meta.url).href
+);
+
+async function sharedLedgerCoverage() {
+  const world = firstPublicationWorld(1);
+  await publishFirstPreview(world);
+  const [mine] = world.approvals().approvals;
+  const other = {
+    ...mine,
+    pr_number: "2",
+    head_ref: "feat/pr-2",
+    head_sha: "b".repeat(40),
+    vercel_deployment_id: "dpl_2xbbbbbb",
+    neon_branch_id: "br-pr-2",
+  };
+  const replace = (rows: unknown[]) =>
+    world.ledger.put(approvalRecordBytes(rows));
+  const unrelated = () => replace([mine, other]);
+  const lapse = () => {
+    replace([other]);
+    replace([mine, other]);
+  };
+  const coverage = await firstCoverage(world);
+  return { coverage, unrelated, lapse };
+}
+
+test("a sibling approval cannot invalidate the active E2E run but a removed and re-added approval does", async () => {
+  const { coverage, unrelated, lapse } = await sharedLedgerCoverage();
+  const run = await activeRun(coverage);
+  expect(await verifyPreviewE2ERun(run.verify)).toEqual(run.expected());
+  unrelated();
+  expect(await verifyPreviewE2ERun(run.verify)).toEqual(run.expected());
+  lapse();
+  expect(await verifyPreviewE2ERun(run.verify)).toEqual({
+    state: "unknown",
+    reason: "run-unverified",
+  });
+}, 60000);
+
+for (const continuous of [true, false]) {
+  test("verify the recorded approval up to the status write after " +
+    (continuous ? "another PR update" : "an approval lapse"), async () => {
+    const { coverage, unrelated, lapse } = await sharedLedgerCoverage();
+    const run = await publishFixture("success", coverage);
+    if (continuous) unrelated();
+    else lapse();
+    const answer = await publishPreviewE2EStatus(run.writer);
+    if (continuous)
+      expect(answer).toEqual({
+        state: "published",
+        kind: "passed",
+        flows: "admin",
+      });
+    else expect(answer.state).toBe("unknown");
+    expect(run.status.posts).toHaveLength(continuous ? 1 : 0);
+  }, 60000);
+}

@@ -1,5 +1,6 @@
 // Canonical evidence for one approved change to one PR's database. Only a
 // full matching pair can show success. An intent always prevents a replay.
+import { publishedApprovalCovers } from "./publication-approval.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { evidenceDigest } from "./inventory-evidence.mjs";
 import {
@@ -67,16 +68,22 @@ export function migrationEvidence(source, publication, plan, generation) {
     return save(last, entry, async () => isDeepStrictEqual(intent, await readPreviewMigration(first)) && await current());
   };
 
-  const confirmed = async (authorized, written) => {
+  const confirmed = async (authorized, written, readers) => {
     const intent = await readPreviewMigration(first);
     const completion = await readPreviewMigration(last);
-    if (!intent || !completion || Date.parse(completion.createdAt) > Date.now() ||
+    if (!intent || !completion) return false;
+    const original = intent.entry.approval_generation;
+    const sameApproval = () => original === subject.approval_generation ||
+      (!written && readers && publishedApprovalCovers(readers, publication.target.expected.approval,
+        original, subject.approval_generation));
+    if (Date.parse(completion.createdAt) > Date.now() ||
         Date.parse(intent.createdAt) > Date.parse(completion.entry.observed_at) ||
-        !isDeepStrictEqual(intent.entry, { ...subject, observed_at: intent.entry.observed_at }) ||
+        !isDeepStrictEqual(intent.entry, { ...subject, approval_generation: original, observed_at: intent.entry.observed_at }) ||
         !isDeepStrictEqual(completion.entry, confirmation(intent, completion.entry.observed_at)) ||
         (written && (!isDeepStrictEqual(intent, written.intent) || !isDeepStrictEqual(completion, written.completion)))) return false;
-    return await authorized() && isDeepStrictEqual(intent, await readPreviewMigration(first)) &&
-      isDeepStrictEqual(completion, await readPreviewMigration(last));
+    return await sameApproval() && await authorized() &&
+      isDeepStrictEqual(intent, await readPreviewMigration(first)) &&
+      isDeepStrictEqual(completion, await readPreviewMigration(last)) && await sameApproval();
   };
   return { permission, begin, intentOnly, finish, confirmed };
 }
