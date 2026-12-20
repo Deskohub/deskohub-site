@@ -106,8 +106,10 @@ export const readPinnedPreviewFoundation = (options, created, recordDeployment) 
 
 // A drain can begin with only part of the environment still publishing.
 // Each queue must have its complete canonical policy or no enqueuers.
-export const readServingFoundation = (reader, created, deploymentId) =>
-  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing: previewQueueTopics, serving: true });
+export const readServingFoundation = (reader, created, deploymentId, recordDeployment) =>
+  observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, {
+    publishing: previewQueueTopics, serving: true, recordDeployment,
+  });
 
 export const readDrainingFoundation = (reader, created, deploymentId, publishing) =>
   observe(reader, (scope) => confirmInitialDatabaseVersion(scope, created), deploymentId, { publishing });

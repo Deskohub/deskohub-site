@@ -1,6 +1,7 @@
 // Read a complete migration again under the consumer's own authority.
 // A later run can rely on another controller only after that controller
 // has finished successfully, under the same protected workflow revision.
+import { publicationTokens } from "./published-preview.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { successfulApprovedRequest } from "./controller-evidence.mjs";
 import { unusedClosureDrain } from "./drain-receipt.mjs";
@@ -15,8 +16,10 @@ export function migrationAccess(input) {
   if (reader) return { reader, receiptAccessToken };
 }
 
-export const publicationDigest = ({ target, stage }, migration) =>
-  evidenceDigest({ target, stage, migration });
+// Include the verified installation and its reader generations in the
+// dispatch. Regranting the same readers cannot revive an earlier attempt.
+export const publicationDigest = ({ target, stage, record }, migration) =>
+  evidenceDigest({ target, stage, migration, ...(record && { record }) });
 
 // The live publication, claim and generation come from a new protected
 // inspection. The immutable journal cannot select an endpoint or a plan.
@@ -25,8 +28,7 @@ export async function confirmedMigration({ access, context, desired, publication
   const { reader, receiptAccessToken } = access;
   const { plan, accessToken, readSchema } = reader;
   const { request, credentials } = context;
-  const tokens = [context.approvalAccessToken, context.sandboxAccessToken, context.changeAccessToken,
-    context.progressAccessToken, credentials.GH_TOKEN, credentials.NEON_API_KEY, accessToken,
+  const tokens = [...publicationTokens(context), credentials.GH_TOKEN, credentials.NEON_API_KEY, accessToken,
     receiptAccessToken, ...otherTokens];
   if (!distinctAccessTokens(tokens) || tokens.includes(credentials.VERCEL_CLIENT_SECRET)) return;
   const { claim } = publication;

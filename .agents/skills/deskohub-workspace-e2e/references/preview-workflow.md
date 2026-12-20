@@ -360,6 +360,16 @@ Run the `first-preview-publication` and `first-preview-journey` tests in Workspa
 
 Carry the observed generation into the migration target check and the simulated GitHub jobs. Selected flows require the matching run and its linked records. A label-only request can reach its verified preview verdict without an E2E dispatch. Exercise sibling PRs on the same commit against one ledger and shared service inventory. Check each PR's own writer and independently deny a swapped pool and any ambiguous commit verdict. The fixture emulates the integration, reviews and provider replies. It supplies no live rollout authority.
 
+#### Verify a published installation from a later run
+
+For a preview created with `createInstalledPreview`, supply a separate read-only `bindingJournalToken` with the protected readers. Do this for migration, flow selection, dispatch and status, and again for the protected jobs on either side of the exercise. Keep this credential out of the PR checkout. If there is no demand, skip before reading it.
+
+The controller verifies the active approval, PR and lease. `verifyPublishedRecord` recovers the original installation claim and the earlier approval generation from the intent for this PR and commit. Require the exact approved deployment, uninterrupted approval for this PR, and one settled deployment with its own frontend reader. Verify the original ungranted container row, the service accounts, the current reader rows and policy, the sole version’s metadata and the matching confirmation. The controller never reads the secret payload back.
+
+Repeat the installation check around the environment inventory and the frontend probe. Include the installation digest and the observed account, policy and row versions in the dispatch’s publication digest. Verify that same evidence under the E2E run’s own lease and again before publishing a status. A replacement reader grant with the same members invalidates the earlier dispatch.
+
+Standalone phase tests without an installer require an empty record stack and no runtime secret. Never omit a broken reader to recover an installation. No workflow invokes this simulation.
+
 #### Check the migration target offline
 
 Use `verifyPreviewMigration` only with synthetic connections and injected readers in a protected main simulation. It verifies the current deployment before a separate migration decision. No workflow calls it. It runs no SQL and grants no permission to migrate, start E2E or set a status.

@@ -181,29 +181,31 @@ export const livePostDrainStage = (reader, target, stage) =>
   stage.admission === "api-closed" && stage.serving === false && stage.publishing.length === 0 &&
   verifyWorkers(reader, target, stage, verifyPostDrainQueues);
 
-async function verifyWorkers(reader, { expected, created }, stage, verifyQueues) {
+async function verifyWorkers(reader, { expected, created, recordDeployment }, stage, verifyQueues) {
   const { admission, services } = stage;
   const verifyInvokers = admission === "api-closed" ? verifyLiveClosedApiGrants : verifyLiveServiceGrants;
-  return await liveDependencies(reader, expected, created, stage, verifyQueues) &&
+  return await liveDependencies(reader, expected, created, stage, verifyQueues, recordDeployment) &&
     !!await readyServices(reader, expected, services, admission === "api-closed") && await verifyInvokers(reader, services.grants);
 }
 
 // A service that has been updated has a different generation check and
 // retains its prior revisions. Share all foundation and queue checks.
-export const verifyUpdatedDependencies = (reader, { expected, created }, stage) =>
-  liveDependencies(reader, expected, created, stage, stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues);
+export const verifyUpdatedDependencies = (reader, { expected, created, recordDeployment }, stage) =>
+  liveDependencies(reader, expected, created, stage,
+    stage.serving ? verifyLiveServingQueues : verifyLivePublishingQueues, recordDeployment);
 
 export const verifyUpdatedDrain = (reader, {expected,created}, stage) =>
   stage.admission === "api-closed" && stage.serving === false && stage.publishing.length === 0 &&
   liveDependencies(reader, expected, created, stage, verifyPostDrainQueues);
 
-function liveDependencies(reader, expected, created, stage, verifyQueues) {
+function liveDependencies(reader, expected, created, stage, verifyQueues, recordDeployment) {
   const { admission, foundation, services, progress } = stage;
   const deploymentId = admission === "open" ? expected.rollout.deployment_id : undefined;
   const options = {
     ...accountCheck(foundation, deploymentId, services.grants[previewFrontendGrantLogicalId]),
     progress,
     verifyQueues,
+    recordDeployment,
   };
   return verifyLiveFoundation(reader, foundation, created, options);
 }

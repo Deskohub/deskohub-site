@@ -14,7 +14,7 @@ import { priorRunEvidence } from "./preview-outcome-evidence.mjs";
 import { previewHistoryDigest, readPreviewCoverageHistory } from "./preview-run-history.mjs";
 import { previewJobProof } from "./preview-run-jobs.mjs";
 import { readPreviewStatusOwner } from "./preview-status-owner.mjs";
-import { inspectRunPublication } from "./published-preview.mjs";
+import { bindingReaders, inspectRunPublication, publicationTokens } from "./published-preview.mjs";
 import { isGitHubIdString, repositoryId } from "./target.mjs";
 
 function runScope(input) {
@@ -28,8 +28,10 @@ function runScope(input) {
   const providers = structuredClone(credentials);
   const git = { githubToken: providers.GH_TOKEN, request };
   const readLease = createLeaseReader(connectCoordinator);
-  const tokens = [dispatchJournalToken, approvalAccessToken, sandboxAccessToken,
-    changeAccessToken, progressAccessToken, git.githubToken, providers.NEON_API_KEY];
+  const readers = { credentials: providers, approvalAccessToken, sandboxAccessToken, changeAccessToken,
+    progressAccessToken, request, neonProjectId, workflowId, ...bindingReaders(input) };
+  const tokens = [dispatchJournalToken, ...publicationTokens(readers), git.githubToken, providers.NEON_API_KEY,
+    access.receiptAccessToken,access.reader.accessToken];
   if (!readLease || typeof readPr !== "function" || !isGitHubIdString(workflowId) || workflowId === e2eWorkflowId ||
       !distinctAccessTokens(tokens) || tokens.includes(providers.VERCEL_CLIENT_SECRET)) return;
   const desired = desiredPreviewEnvironment({ repository_id: repositoryId,
@@ -48,8 +50,6 @@ function runScope(input) {
     const branch = desired.branch.lease_branch;
     return ownsPreviewLease(await readLease(branch), { run_id: runId, run_attempt: attempt }, branch);
   };
-  const readers = { credentials: providers, approvalAccessToken, sandboxAccessToken, changeAccessToken,
-    progressAccessToken, request, neonProjectId, workflowId };
   return { access, readers, active, git, journal, lease, readPr, env, inputs, e2eWorkflowId };
 }
 
@@ -105,7 +105,7 @@ async function currentCoverage(scope, publication, confirmation, migration) {
   if (earlierEvidence) return { history, earlierEvidence };
 }
 
-export async function readPreviewRun(input) {
+export async function readPreviewRun(input, verifyRecord) {
   const scope = runScope(input);
   if (!scope || !await scope.active() || !await scope.lease()) return;
   const { journal, readers, inputs, env } = scope;
@@ -117,7 +117,7 @@ export async function readPreviewRun(input) {
   const { entry } = confirmed.requested;
   const inspect = async () => {
     if (!await eligible()) return;
-    const publication = await inspectRunPublication(readers, journal.desired, entry.approval_generation, eligible);
+    const publication = await inspectRunPublication(readers, journal.desired, entry.approval_generation, eligible, verifyRecord);
     if (!publication || publication.target.expected.deploymentOrigin !== inputs.url) return;
     const migration = await confirmedMigration({
       access: scope.access, context: readers, desired: journal.desired, publication: { ...publication, claim },
