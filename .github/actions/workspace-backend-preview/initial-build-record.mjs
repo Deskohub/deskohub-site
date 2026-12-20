@@ -8,17 +8,35 @@ import { inspectBeforeFirstBuild } from "./initial-repository.mjs";
 import { refuse } from "./inventory-evidence.mjs";
 import { inspectPreviewSandbox } from "./sandbox-setup.mjs";
 
-export async function createInitialBuildRecord(input) {
-  const { context: { claim }, sandbox, workflowId } = input;
-  const { desired, accessToken, request } = sandbox;
+const initialBuildTarget = ({ context: { claim }, sandbox: { desired, accessToken, request }, workflowId }) => {
   const scope = buildRecordScope(desired);
   const bytes = scope && initialBuildBytes(claim, scope, workflowId);
-  if (!bytes) return refuse("build-unverified");
-  const target = { accessToken, request, key: scope.key };
-  const observe = async () => {
-    const setup = await inspectPreviewSandbox({ accessToken, request });
-    return setup.state === "verified" ? inspectBeforeFirstBuild(input) : refuse("sandbox-unverified");
-  };
+  return bytes && { bytes, target: { accessToken, request, key: scope.key } };
+};
+
+const verifiedSandbox = async ({ accessToken, request }) =>
+  (await inspectPreviewSandbox({ accessToken, request })).state === "verified";
+
+const observeBeforeBuildRecord = async (input) =>
+  await verifiedSandbox(input.sandbox) ? inspectBeforeFirstBuild(input) : refuse("sandbox-unverified");
+
+export async function inspectInitialBuildRecord(input) {
+  const prepared = initialBuildTarget(input);
+  if (!prepared) return refuse("build-unverified");
+  if (!await unusedRecordKey(prepared.target)) return refuse("build-history-unverified");
+  const result = await observeBeforeBuildRecord(input);
+  if (result.state !== "empty") return result;
+  if (!await verifiedSandbox(input.sandbox)) return refuse("sandbox-unverified");
+  if (!await unusedRecordKey(prepared.target)) return refuse("build-history-unverified");
+  return await input.context.stillCurrent() ? result : refuse("checkpoint-stale");
+}
+
+export async function createInitialBuildRecord(input) {
+  const { sandbox, workflowId } = input;
+  const prepared = initialBuildTarget(input);
+  if (!prepared) return refuse("build-unverified");
+  const { bytes, target } = prepared;
+  const observe = () => observeBeforeBuildRecord(input);
   if (!await unusedRecordKey(target)) return refuse("build-history-unverified");
   const before = await observe();
   if (before.state !== "empty") return before;

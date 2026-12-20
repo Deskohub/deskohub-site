@@ -131,7 +131,9 @@ export const servingDatabase = (desired, observed) => {
   return pin;
 };
 
-export async function observePreviewRollout(input = {}) {
+// Both the first image review and the rollout use the exact inventory the
+// planner judged. Only the latter needs a published image.
+export async function observeEnvironmentPlan(input = {}) {
   try {
     const { requested, live, inventory } = input;
     const captured = capturingInventory(inventory);
@@ -146,6 +148,17 @@ export async function observePreviewRollout(input = {}) {
     }
     const { calls, desired, observed } = captured.capture;
     if (calls !== 1 || !isObject(observed) || !desired || !canonicalDesired(desired)) return unverified;
+    return { state: "observed", plan, desired, observed };
+  } catch {
+    return unverified;
+  }
+}
+
+export async function observePreviewRollout(input = {}) {
+  try {
+    const evidence = await observeEnvironmentPlan(input);
+    if (evidence.state !== "observed") return evidence;
+    const { plan, desired, observed } = evidence;
     const rollout = verifiedRollout(plan, desired, observed);
     if (rollout.state !== "planned") return rollout;
     const writerEndpoint = presentValue(observed.database)?.database_endpoint;

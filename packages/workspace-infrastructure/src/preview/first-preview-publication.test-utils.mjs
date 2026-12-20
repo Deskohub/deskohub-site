@@ -6,6 +6,8 @@
 // services and publishers. Every value is a stub; nothing reaches a real
 // provider, and no step activates queue publishing.
 import assert from "node:assert/strict";
+import { prepareBuildReceipt } from "../../../../.github/actions/workspace-backend-preview/build-receipt.mjs";
+import { receiptForJob } from "./preview-build-jobs.test-utils.mjs";
 import { createLeaseReader } from "../../../../.github/actions/workspace-backend-preview/coordinator-reader.mjs";
 import { readPreviewApprovals } from "../../../../.github/actions/workspace-backend-preview/approval-record.mjs";
 import { publishPreviewBuild } from "../../../../.github/actions/workspace-backend-preview/build-publication.mjs";
@@ -97,19 +99,21 @@ export function firstPublicationWorld(number = 1, { flows, installed = false, sa
   }
 
   const createRegistry = () => createRequestedRegistry(options);
-  const state = { claimed: undefined, provisioned: undefined };
+  const state = { claimed: undefined, handoff: undefined, provisioned: undefined };
+  const readReceipt = (output) => receiptForJob(output, "initial", options, desired);
   async function claim() {
-    const controller = journey.controller();
-    const claimed = await controller.claim();
-    const verified = claimed.state === "claimed" ? await controller.beforeBuild(claimed.receipt) : undefined;
+    const claimed = await journey.controller().claim();
     state.claimed = claimed;
+    state.handoff = prepareBuildReceipt(claimed, "initial");
+    const verified = claimed.state === "claimed"
+      ? await journey.controller().beforeBuild(readReceipt(state.handoff)) : undefined;
     return { claimed, verified };
   }
   const pushImage = async (target) => {
     assert.deepEqual(target.desired, desired);
     return suite.publish(journey.candidate);
   };
-  const publish = ({ receipt = state.claimed?.receipt, stageArtifact = syntheticArtifact, pushImage: push = pushImage } = {}) =>
+  const publish = ({ handoff = state.handoff, receipt = readReceipt(handoff), stageArtifact = syntheticArtifact, pushImage: push = pushImage } = {}) =>
     publishPreviewBuild({
       ...options, receipt,
       readLease: createLeaseReader(options.connectCoordinator),
