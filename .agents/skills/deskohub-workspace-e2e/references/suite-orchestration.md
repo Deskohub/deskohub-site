@@ -113,6 +113,16 @@ Supported concurrency is three simultaneous exact-SHA runs (`workspaceE2EConcurr
 - **Credentials.** CI holds only the allocator's direct URL, never an admin URL or Neon API credential. Allocator jobs need `actions: read` and `contents: read` plus status publication, not repository writes. Never pass the allocator URL or role to exact-SHA code.
 - Don't restore a global workflow lock on the Dotypos sandbox while the allocator and permits stay healthy.
 
+### Dedicated preview lease reader
+
+The on-demand preview path is offline. The normal coordination provisioner, allocator and provider verification permit still use the existing roles. Neither that provisioner nor a workflow runs `provisionPreviewLeaseReader`.
+
+Before activation, obtain separate approval for operator setup on the coordinator. Verify the project, default branch, direct primary host and database independently. Use a dedicated ordinary login named `workspace_e2e_lease_reader` with no memberships, owned objects or elevated attributes. Never reuse an allocator, permit or database owner login. Keep credentials and their delivery out of PR runs.
+
+The standalone `provisionPreviewLeaseReader` effect expects the migrated coordinator and that pre-existing role. It resets that role's direct database and coordination schema grants in a transaction. It grants database connect, schema usage and column reads for the fixed `branch-lease.mjs` lookup. The check must roll back if those grants cannot be confirmed or wider coordination privileges remain. It leaves other schemas, PUBLIC and unrelated roles untouched. Check inherited database defaults, temporary object privileges and any unrelated access separately with the operator. [PostgreSQL applies database-wide default privileges as well as schema-specific defaults](https://www.postgresql.org/docs/current/catalog-pg-default-acl.html).
+
+Keep the reader URI separate from the independently pinned primary endpoint digest. Use the [preview workflow](preview-workflow.md) connection contract. Before enabling the adapter, verify the protected runner's pinned driver and TLS path, read-only client options, role grants and live lease changes. A queued or released request must never authorize work. The disposable PostgreSQL exercises cannot establish live Neon behavior.
+
 ## Webhook replay permit
 
 The synthetic `replay-payment-webhook` step confirms the Dotypos hold and sends the paid-reservation emails through the deployed handler. Nexi and mock replays both hold the distributed permit because they share Dotypos and fulfillment work.
