@@ -2,6 +2,7 @@
 // While Alchemy owns that stage, check the original authority and build
 // independently at every mutation. Only a complete receipt can finish it.
 import { firstWritePermissions } from "./first-write-permissions.mjs";
+import { initialRecordCheckpoint } from "./initial-record-controller.mjs";
 import { initialServiceCheckpoint } from "./initial-service-controller.mjs";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -106,7 +107,7 @@ export function foundationCheckpoint(input, expected, intact) {
     async prepareDatabase(result) {
       const completed = await finish(result);
       if (!completed) return refuse("foundation-unconfirmed");
-      return pinDatabase(input.context, expected, completed)
+      return pinDatabase(input, expected, completed)
         .catch(() => refuse("database-unconfirmed"));
     },
   });
@@ -115,7 +116,7 @@ export function foundationCheckpoint(input, expected, intact) {
 // Only this protected, in-process continuation can take the PR from an empty
 // secret to its first version. Neither the connection nor its encoding goes
 // to Alchemy. A lost operation must be inspected, never retried here.
-async function pinDatabase(context, expected, completed) {
+async function pinDatabase({ context, approvalGeneration }, expected, completed) {
   const { writerEndpoint: databaseEndpoint } = expected;
   const { reader, foundation, unchanged } = completed;
   const { desired, accessToken, request } = reader;
@@ -147,6 +148,13 @@ async function pinDatabase(context, expected, completed) {
       neonProjectId: projectId,
       neonBranchId: branchId,
     }),
+    async beginRecord() {
+      if (spent) return refuse("database-consumed");
+      spent = true;
+      if (!await current().catch(() => false)) return refuse("database-unconfirmed");
+      return initialRecordCheckpoint({ ...completed, expected, created }, context.claim, approvalGeneration)
+        .catch(() => refuse("deployment-binding-unverified"));
+    },
     async beginServices() {
       if (spent) return refuse("database-consumed");
       spent = true;

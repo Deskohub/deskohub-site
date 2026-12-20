@@ -302,7 +302,7 @@ export async function beginFoundation(options, neonProjectId, expected, intact) 
       !await expected.sameDeployment() || !intact()) return refuse("rollout-changed");
   const { stillCurrent } = input.context;
   return foundationCheckpoint({
-    ...input,
+    ...input, approvalGeneration: options.approvalGeneration,
     context: {
       ...input.context,
       stillCurrent: async () => await expected.sameDeployment() && await stillCurrent(),

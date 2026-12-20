@@ -4,6 +4,7 @@
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import type { PreviewDirectGrantPolicy } from "./preview-direct-grant-policy";
 import {
   jsonResponse,
@@ -69,6 +70,13 @@ export const firstCreateTransport = (
   const pending = new Set<string>();
   let closed = false;
   const active = () => !closed;
+  // Service roles share one installed record. Finish checking the reply to
+  // each create or grant before allowing another role to recheck that
+  // record and send a write. Operation polling can continue concurrently.
+  const serviceWrite = Semaphore.makeUnsafe(1);
+  const close = Effect.sync(() => {
+    closed = true;
+  });
 
   // Independent resources may be in flight together. An ambiguous outcome
   // closes the provider globally, including a sibling still in authorize.
@@ -127,13 +135,23 @@ export const firstCreateTransport = (
     ) {
       const { url, method, body } = yield* incoming(input, init);
       if (closed) return yield* refuse;
-      if (policyEndpoint(url)) {
-        return yield* exclusive(
-          "policy",
-          grantExchange(url.href, method, body)
-        );
-      }
-      return yield* resource({ url, method, body });
+      // IAM reads can also use POST. Reject overlapping policy requests
+      // before waiting for a service write, including while a grant is pending.
+      const policyRequest = policyEndpoint(url);
+      const action = policyRequest
+        ? grantExchange(url.href, method, body)
+        : resource({ url, method, body });
+      const writing =
+        phase === "services" &&
+        method === "POST" &&
+        !url.pathname.endsWith(":getIamPolicy");
+      const operation = writing
+        ? action.pipe(
+            Effect.onError(() => close),
+            serviceWrite.withPermits(1)
+          )
+        : action;
+      return yield* policyRequest ? exclusive("policy", operation) : operation;
     });
 
     const fetch = async (source: RequestInfo | URL, init?: RequestInit) => {

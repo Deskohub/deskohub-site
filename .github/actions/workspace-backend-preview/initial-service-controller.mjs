@@ -13,7 +13,7 @@ import {
 // observed and the original approval and database have been rechecked.
 export function initialServiceCheckpoint(context) {
   const { reader, foundation, unchanged, expected, created } = context;
-  const current = async () => await verifyServicePrerequisites(reader, foundation, created) && await unchanged();
+  const current = async () => await verifyServicePrerequisites(reader, foundation, created, context.recordDeployment) && await unchanged();
   let granted;
   const permissions = firstWritePermissions(previewInitialServiceLogicalIds, current, {
     logicalId: previewFrontendGrantLogicalId,
@@ -62,6 +62,12 @@ function serviceProbe(context, receipt, first, stillCurrent) {
   return Object.freeze({
     deploymentOrigin: context.expected.deploymentOrigin,
     recheck,
+    ...(context.recordDeployment && {
+      async beforeRecordGrant() {
+        return !consumed && isDeepStrictEqual(first, await readInitialServices(context,receipt)) &&
+          await stillCurrent() && !consumed;
+      },
+    }),
     async beginPublishing() {
       if (await recheck()) return publishingCheckpoint(context, receipt, first, stillCurrent);
     },

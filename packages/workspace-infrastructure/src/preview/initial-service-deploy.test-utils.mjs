@@ -105,18 +105,19 @@ export const initialServiceSandbox = () => {
     const runtime = runtimeDelivery(recordVersions);
     // The API exists only after the actual provider POST. Serve the
     // resulting revision, independently of the caller's expected binding.
-    const sendFrontend = async (url, init) => {
+    const probe = async (delivery, url, init) => {
       probes.push({ url, method: init.method, headers: Array.from(new Headers(init.headers).keys()),
         observedAt: foundation.calls.length });
       const { revision } = running.get(api);
-      const frontend = serveFrontend(Number(pr_number), run.desired.version.head_sha, revision, undefined, runtime);
+      const frontend = serveFrontend(Number(pr_number), run.desired.version.head_sha, revision, undefined, delivery);
       try {
         return await frontend.sendFrontend(url, init);
       } finally {
         await frontend.dispose();
       }
     };
-    return { ...run, db, probes, runtime, options: { ...run.options, request: db.request, sendFrontend, acceptRuntimeBinding: runtime.accept } };
+    const sendFrontend = (url,init) => probe(runtime,url,init);
+    return { ...run, db, probes, runtime, probe, options: { ...run.options, request: db.request, sendFrontend, acceptRuntimeBinding: runtime.accept } };
   };
   const forPr = (suite, number, before, after) => forBuild(firstRollout(suite, number), before, after);
   return { ...foundation, running, operations, forPr, forBuild, recordVersions };

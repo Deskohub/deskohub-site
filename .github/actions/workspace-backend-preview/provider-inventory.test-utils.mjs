@@ -473,7 +473,7 @@ export const protectedRun = (suite, candidate) => {
 };
 
 export const rollout = (suite, candidate, onPolicy = () => {}) => {
-  const { options, lease, reads } = protectedRun(suite, candidate);
+  const { options, lease, reads, record: approvalRecord } = protectedRun(suite, candidate);
   const request = options.request;
   let policies = 0;
   options.request = async (input, init) => {
@@ -489,11 +489,11 @@ export const rollout = (suite, candidate, onPolicy = () => {}) => {
     onPolicy(++policies, policy, lease);
     return Response.json(policy);
   };
-  return { options, reads, lease, plan: () => createPreviewBuildController(options).planRollout() };
+  return { options, reads, lease, approvalRecord, plan: () => createPreviewBuildController(options).planRollout() };
 };
 
 const initialEnvironment = (suite, candidate, metadata, onStage) => {
-  const { options, lease, reads } = rollout(suite, candidate);
+  const { options, lease, reads, approvalRecord } = rollout(suite, candidate);
   const desired = candidate.requested.environment;
   const calls = [];
   let stages = 0;
@@ -527,7 +527,7 @@ const initialEnvironment = (suite, candidate, metadata, onStage) => {
     }
     return request(input, init);
   };
-  return { controller: createPreviewBuildController(options), desired, calls, reads, options, lease, candidate };
+  return { controller: createPreviewBuildController(options), desired, calls, reads, options, lease, approvalRecord, candidate };
 };
 
 export const firstRollout = (suite, pr, metadata = {}, onStage = () => {}) => {
