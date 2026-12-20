@@ -36,3 +36,10 @@ export const nextServerFeatureFlagSources: WorkspaceFeatureFlagSources = {
     };
   },
 };
+
+/** Only readers inside a Next cache can cap that cache's own lifetime. */
+export const snapshotFeatureFlagSources: WorkspaceFeatureFlagSources = {
+  ...nextServerFeatureFlagSources,
+  constancy: (key) =>
+    evaluationMode.getWorkspaceFeatureFlagConstancy(key, "snapshot"),
+};
