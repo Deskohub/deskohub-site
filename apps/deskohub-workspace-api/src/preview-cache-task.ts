@@ -13,7 +13,18 @@ import {
 } from "@deskohub/workspace-cloud-run/preview-probe-response";
 import { snapshotProofTarget } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import { CacheInvalidationRequest } from "@deskohub/workspace-rpc/cache-tags";
-import { Cause, Data, Effect, Option, Redacted, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Data,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
 import {
   authenticatePreviewTaskCaller,
   type PreviewTaskKeys,
@@ -152,86 +163,122 @@ const withRequestSignal = <A, E, R>(
   return Effect.raceFirst(effect, awaitAbort(signal));
 };
 
-const sendCallback = (
-  callback: Verified["callback"],
-  send: PreviewCacheTaskTransport["send"],
-  bearer: string,
-  payload: string
+interface CacheDelivery {
+  readonly callback: Verified["callback"];
+  readonly transport: Verified["transport"];
+  readonly payload: string;
+}
+
+type TimedDelivery = CacheDelivery & { readonly deadline: bigint };
+
+// The transport may wait for its own request to stop while releasing resources.
+// Abort first and signal interruption immediately. Waiting for that finalizer
+// would let it hold the worker's response past the delivery deadline.
+const runCallbackStep = <A>(
+  stage: "mint" | "send",
+  deadline: bigint,
+  start: (signal: AbortSignal) => Effect.Effect<A, unknown>
 ) =>
-  Effect.suspend(() => {
+  Effect.flatMap(Clock.monotonicTimeNanos, (now) => {
+    const expired = () =>
+      Effect.fail(new PreviewCacheCallbackTimeout({ stage }));
+    if (now >= deadline) return expired();
+
     const controller = new AbortController();
-    return Effect.suspend(() =>
-      send(
-        new Request(callback.url, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${bearer}`,
-            "content-type": "application/json",
-            [previewGenerationHeader]: callback.generation,
-          },
-          body: payload,
-          redirect: "error",
-          signal: controller.signal,
-        })
-      )
+    return Effect.acquireUseRelease(
+      Effect.forkDetach(
+        Effect.suspend(() => start(controller.signal)),
+        {
+          startImmediately: true,
+        }
+      ),
+      Fiber.join,
+      (operation, exit) =>
+        Effect.sync(() => controller.abort()).pipe(
+          Effect.andThen(
+            Effect.forkDetach(Fiber.interrupt(operation), {
+              startImmediately: true,
+            })
+          ),
+          Effect.when(Effect.succeed(Exit.hasInterrupts(exit))),
+          Effect.asVoid
+        )
     ).pipe(
-      Effect.onInterrupt(() => Effect.sync(() => controller.abort())),
-      Effect.mapError(() => new PreviewCacheCallbackFailed({ stage: "send" }))
-    );
-  });
-
-const deliverWithinBudget = (
-  callback: Verified["callback"],
-  transport: Verified["transport"],
-  payload: string
-) =>
-  Effect.suspend(() => {
-    let stage: "mint" | "send" = "mint";
-    return Effect.gen(function* () {
-      const token = yield* Effect.suspend(() =>
-        transport.mintIdToken(callback.audience)
-      ).pipe(
-        Effect.mapError(() => new PreviewCacheCallbackFailed({ stage: "mint" }))
-      );
-      if (!Redacted.isRedacted(token)) {
-        return yield* new PreviewCacheCallbackFailed({ stage: "mint" });
-      }
-
-      const bearer = Redacted.value(token);
-      if (!isBearer(bearer)) {
-        return yield* new PreviewCacheCallbackFailed({ stage: "mint" });
-      }
-
-      stage = "send";
-      const response = yield* sendCallback(
-        callback,
-        transport.send,
-        bearer,
-        payload
-      );
-      if (!(response instanceof Response)) {
-        return yield* new PreviewCacheCallbackFailed({ stage: "send" });
-      }
-      if (!isDirectPreviewResponse(response, callback.url)) {
-        return yield* new PreviewCacheCallbackFailed({ stage: "response" });
-      }
-      const status = response.status;
-      // A slow cancellation hook cannot hold up the retry response.
-      void response.body?.cancel().catch(() => undefined);
-      if (status !== 204) {
-        return yield* new PreviewCacheCallbackFailed({
-          stage: "response",
-          status,
-        });
-      }
-      return emptyResponse(204);
-    }).pipe(
+      Effect.mapError(() => new PreviewCacheCallbackFailed({ stage })),
       Effect.timeoutOrElse({
-        duration: deliveryTimeout,
-        orElse: () => Effect.fail(new PreviewCacheCallbackTimeout({ stage })),
+        duration: Duration.nanos(deadline - now),
+        orElse: expired,
       })
     );
   });
+
+const callbackDeadline = Clock.monotonicTimeNanos.pipe(
+  Effect.map((now) => now + Duration.toNanosUnsafe(deliveryTimeout))
+);
+
+const mintCallbackIdentity = ({
+  callback,
+  transport,
+  deadline,
+}: TimedDelivery) =>
+  runCallbackStep("mint", deadline, () =>
+    transport.mintIdToken(callback.audience)
+  ).pipe(
+    Effect.filterOrFail(
+      (token) => Redacted.isRedacted(token) && isBearer(Redacted.value(token)),
+      () => new PreviewCacheCallbackFailed({ stage: "mint" })
+    )
+  );
+
+const sendCallback = ({
+  callback,
+  transport,
+  identity,
+  payload,
+  deadline,
+}: TimedDelivery & { readonly identity: Redacted.Redacted<string> }) =>
+  runCallbackStep("send", deadline, (signal) =>
+    transport.send(
+      new Request(callback.url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${Redacted.value(identity)}`,
+          "content-type": "application/json",
+          [previewGenerationHeader]: callback.generation,
+        },
+        body: payload,
+        redirect: "error",
+        signal,
+      })
+    )
+  );
+
+const verifyCallbackResponse = ({
+  callback,
+  response,
+}: CacheDelivery & { readonly response: Response }) => {
+  if (!(response instanceof Response)) {
+    return Effect.fail(new PreviewCacheCallbackFailed({ stage: "send" }));
+  }
+  if (!isDirectPreviewResponse(response, callback.url)) {
+    return Effect.fail(new PreviewCacheCallbackFailed({ stage: "response" }));
+  }
+  // Body cleanup must not delay a retry response.
+  void response.body?.cancel().catch(() => undefined);
+  const status = response.status;
+  return Effect.fail(
+    new PreviewCacheCallbackFailed({ stage: "response", status })
+  ).pipe(Effect.when(Effect.succeed(status !== 204)));
+};
+
+const deliverWithinBudget = (delivery: CacheDelivery) =>
+  Effect.succeed(delivery).pipe(
+    Effect.bind("deadline", () => callbackDeadline),
+    Effect.bind("identity", mintCallbackIdentity),
+    Effect.bind("response", sendCallback),
+    Effect.tap(verifyCallbackResponse),
+    Effect.map(() => emptyResponse(204))
+  );
 
 const deliver = Effect.fnUntraced(function* (
   request: Request,
@@ -255,11 +302,11 @@ const deliver = Effect.fnUntraced(function* (
     return emptyResponse(204);
   }
 
-  return yield* deliverWithinBudget(
+  return yield* deliverWithinBudget({
     callback,
     transport,
-    JSON.stringify(encodeRequest(body.value))
-  ).pipe(
+    payload: JSON.stringify(encodeRequest(body.value)),
+  }).pipe(
     Effect.catchTags({
       PreviewCacheCallbackFailed: ({ stage, status }) => failed(stage, status),
       PreviewCacheCallbackTimeout: ({ stage }) => failed(stage),

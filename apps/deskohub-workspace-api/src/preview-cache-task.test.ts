@@ -1409,3 +1409,110 @@ test.each(["4", "5", "10"] as const)(
     expect(ok.sent).toHaveLength(1);
   }
 );
+
+test.each(["deadline", "disconnect"] as const)(
+  "%s aborts the outbound request and settles before the transport finishes cleanup",
+  async (trigger) => {
+    const incoming = new AbortController();
+    const aborted = Promise.withResolvers<void>();
+    const joining = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const cleaned = Promise.withResolvers<void>();
+    const { sent, awaitSend, transport } = recorder((request) => {
+      request.signal.addEventListener("abort", () => aborted.resolve(), {
+        once: true,
+      });
+      return Effect.never.pipe(
+        Effect.onInterrupt(() =>
+          Effect.promise(async () => {
+            joining.resolve();
+            await aborted.promise;
+            await release.promise;
+            cleaned.resolve();
+          })
+        )
+      );
+    });
+    const handler = previewCacheTask(inputFor(), transport);
+    const { result, captured } = await runWithClock(() =>
+      Effect.gen(function* () {
+        const delivery = yield* handler(
+          taskRequest({ signal: incoming.signal })
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* awaitSend();
+        if (trigger === "deadline") {
+          yield* TestClock.adjust("20 seconds");
+        } else {
+          incoming.abort();
+        }
+        yield* Effect.promise(() => joining.promise);
+        yield* Effect.yieldNow;
+        const observed = {
+          aborted: sent[0]?.signal.aborted,
+          settled: delivery.pollUnsafe() !== undefined,
+        };
+        // Always release the simulated transport, including on regression.
+        aborted.resolve();
+        release.resolve();
+        yield* Effect.promise(() => cleaned.promise);
+        return { observed, exit: yield* Fiber.await(delivery) };
+      })
+    );
+    expect(result.observed).toEqual({ aborted: true, settled: true });
+    expect(sent).toHaveLength(1);
+    if (trigger === "deadline") {
+      if (!Exit.isSuccess(result.exit))
+        throw new Error("Missing retry response");
+      expect(result.exit.value.status).toBe(500);
+      expect(result.exit.value.headers.get("cache-control")).toBe(
+        "private, no-store"
+      );
+      expect(captured).toHaveLength(1);
+      expect(captured[0]?.annotations.stage).toBe("send");
+    } else {
+      expect(Exit.hasInterrupts(result.exit)).toBe(true);
+      expect(captured).toEqual([]);
+    }
+    expectNoSensitiveTelemetry(captured);
+  }
+);
+
+test("the mint deadline does not join delayed cleanup or start a late send", async () => {
+  const joining = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const cleaned = Promise.withResolvers<void>();
+  const { transport, sent, awaitMint } = recorder(undefined, () =>
+    Effect.never.pipe(
+      Effect.onInterrupt(() =>
+        Effect.promise(async () => {
+          joining.resolve();
+          await release.promise;
+          cleaned.resolve();
+        })
+      )
+    )
+  );
+  const handler = previewCacheTask(inputFor(), transport);
+  const { result, captured } = await runWithClock(() =>
+    Effect.gen(function* () {
+      const delivery = yield* handler(taskRequest()).pipe(
+        Effect.forkChild({ startImmediately: true })
+      );
+      yield* awaitMint();
+      yield* TestClock.adjust("20 seconds");
+      yield* Effect.promise(() => joining.promise);
+      yield* Effect.yieldNow;
+      const settled = delivery.pollUnsafe() !== undefined;
+      release.resolve();
+      yield* Effect.promise(() => cleaned.promise);
+      return { settled, reply: yield* Fiber.join(delivery) };
+    })
+  );
+  expect(result.settled).toBe(true);
+  expect(result.reply.status).toBe(500);
+  expect(result.reply.headers.get("cache-control")).toBe("private, no-store");
+  expect(sent).toEqual([]);
+  expect(captured).toHaveLength(1);
+  expect(captured[0]?.annotations.stage).toBe("mint");
+  expectNoSensitiveTelemetry(captured);
+});
