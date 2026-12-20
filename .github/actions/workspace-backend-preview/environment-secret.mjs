@@ -4,7 +4,7 @@ import { deploymentReaderRows, readStableReaders } from "./deployment-reader-sta
 // logical IDs. Neither reader ever accesses the version payload.
 import {
   previewDatabaseSecretLogicalIds,
-  previewDeploymentSecret,
+  previewRecordStack,
   previewEnvironmentSecretId,
   previewEnvironmentState,
   previewSandboxProject as project,
@@ -12,7 +12,7 @@ import {
 } from "../../../packages/workspace-cloud-run/src/preview-environment.mjs";
 import { etagPattern, isOnlyReplica, isSecretCreateTime } from "./database-version.mjs";
 import { copyDataFields, sameDistinctValues, fail, hasExactKeys, isEmptyRecord, isObject, isString } from "./inventory-evidence.mjs";
-import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, readObject, requireSameLease } from "./preview-state.mjs";
+import { checkLease, checkResourceRow, listGeneration, previewStageReader, previewStateKey, previewStackKey, readObject, requireSameLease } from "./preview-state.mjs";
 import { emptyPolicyEtag, checkPolicyEnvelope, policyEtag } from "./iam-policy.mjs";
 import { readResource } from "./provider-read.mjs";
 
@@ -44,8 +44,8 @@ export const previewDatabaseSecretStateKey = (environmentId) => previewStateKey(
 
 // Canonical stack, stage and logical ID already fit the label alphabet and
 // length limit. Only the case changes.
-const ownershipLabels = (stage, logicalId) => ({
-  "alchemy-stack": previewEnvironmentState.stack.toLowerCase(),
+const ownershipLabels = (stack, stage, logicalId) => ({
+  "alchemy-stack": stack.toLowerCase(),
   "alchemy-stage": stage,
   "alchemy-id": logicalId.toLowerCase(),
 });
@@ -103,11 +103,12 @@ const checkLiveSecret = (secret, recorded, labels) => {
 // apply the receipt holds its creation time and etag, and the live name
 // must belong to this same sandbox secret under the project ID or number.
 const databaseContainer = (desired) => ({
+  stack: previewEnvironmentState.stack,
   secretId: previewEnvironmentSecretId(desired.environment_id, "database"),
   logicalId,
 });
 
-const checkSecret = async ({ desired, request, accessToken }, { secretId, logicalId }, recorded) => {
+const checkSecret = async ({ desired, request, accessToken }, { secretId, logicalId, stack }, recorded) => {
   const { state } = desired.resources;
   const secret = await readResource(
     request,
@@ -117,7 +118,7 @@ const checkSecret = async ({ desired, request, accessToken }, { secretId, logica
   );
   if (secret === undefined) return fail("secret-missing");
   if (sandboxSecretIdFromName(secret.name) !== secretId) return fail("secret-foreign");
-  checkLiveSecret(secret, { name: secret.name, ...recorded }, ownershipLabels(state.stage, logicalId));
+  checkLiveSecret(secret, { name: secret.name, ...recorded }, ownershipLabels(stack, state.stage, logicalId));
 };
 
 export const verifyLiveDatabaseSecret = (reader, recorded) =>
@@ -127,7 +128,7 @@ const readSecret = async (reader, container, marked = false) => {
   const { desired, accessToken, request } = reader;
   const { secretId, logicalId } = container;
   const { state } = desired.resources;
-  const key = previewStateKey(desired.environment_id, logicalId);
+  const key = previewStackKey(container.stack, desired.environment_id, logicalId);
   const generation = await listGeneration(request, accessToken, state.bucket, key);
   if (generation === undefined) return fail("state-missing");
   const row = await readObject(request, accessToken, state.bucket, key, generation);
@@ -196,13 +197,11 @@ const deploymentFields = ["desired", "phase", "deploymentId", "accessToken", "re
 // Only a deployment principal has a direct read grant. The API invoker
 // account is deliberately absent. IAM order does not affect the proof.
 function deploymentContainer({ desired }, deploymentId, phase) {
-  const rows = deploymentReaderRows(desired, deploymentId, phase);
-  if (!rows) return;
-  const { secretId, logicalIds } = previewDeploymentSecret(desired.environment_id, deploymentId);
-  const required = rows.filter(row => row.required);
-  const children = required.map(row => row.logicalId);
-  const members = required.map(row => row.grants[0].member);
-  return { secretId, logicalId: logicalIds.secret, rows, access: { children, members } };
+  const record = deploymentReaderRows(desired, deploymentId, phase);
+  if (!record) return;
+  const { secretId, logicalId, rows, children } = record;
+  const members = rows.filter(row => row.required).map(row => row.grants[0].member);
+  return { stack: previewRecordStack, secretId, logicalId, rows, access: { children, members } };
 }
 
 async function readDeploymentPolicy({ request, accessToken }, { secretId, access }) {

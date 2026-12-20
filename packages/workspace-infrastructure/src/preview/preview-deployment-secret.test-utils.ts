@@ -1,17 +1,11 @@
 import {
-  previewAccountLogicalIds,
   previewDeploymentSecret,
-  previewEnvironmentState,
+  previewRecordStack,
 } from "@deskohub/workspace-cloud-run/preview-environment";
-import type * as Effect from "effect/Effect";
-import { outputsFor, scope } from "./preview-environment.test-utils";
-import type { declarePreviewEnvironmentAccounts } from "./preview-environment-accounts";
-
-export type PreviewAccountFoundation = Effect.Success<
-  ReturnType<typeof declarePreviewEnvironmentAccounts>
->;
+import { scope } from "./preview-environment.test-utils";
 
 export const syntheticDeploymentId = "dpl_Synthetic1878";
+export const incomingDeploymentId = "dpl_Synthetic1879";
 
 export const identityOf = (prNumber: number, deploymentId: string) =>
   previewDeploymentSecret(scope(prNumber).environment_id, deploymentId);
@@ -19,15 +13,12 @@ export const identityOf = (prNumber: number, deploymentId: string) =>
 export const ownStack = (
   prNumber: number,
   stage = scope(prNumber).environment_id
-) => ({ name: previewEnvironmentState.stack, stage });
+) => ({ name: previewRecordStack, stage });
 
-/** The account IDs every declaration registers before its secret. */
-export const accountIds = Object.values(previewAccountLogicalIds);
-
-/** Simulated outputs of the accounts, the secret and its reader grants. */
+/** Simulated outputs of one deployment's secret and its reader grants. */
 interface DeploymentOutput {
   readonly name: string;
-  readonly email?: string;
+  readonly role?: string;
   readonly member?: string;
 }
 export type DeploymentOutputs = Readonly<
@@ -40,16 +31,14 @@ export const deploymentOutputsFor = (
 ): DeploymentOutputs => {
   const env = scope(prNumber);
   const identity = identityOf(prNumber, deploymentId);
+  const reader = (account: "api" | "worker") => ({
+    name: identity.name,
+    role: "roles/secretmanager.secretAccessor",
+    member: `serviceAccount:${env.service_accounts[account]}`,
+  });
   return {
-    ...outputsFor(prNumber),
     [identity.logicalIds.secret]: { name: identity.name },
-    [identity.logicalIds.api]: {
-      name: identity.name,
-      member: `serviceAccount:${env.service_accounts.api}`,
-    },
-    [identity.logicalIds.worker]: {
-      name: identity.name,
-      member: `serviceAccount:${env.service_accounts.worker}`,
-    },
+    [identity.logicalIds.api]: reader("api"),
+    [identity.logicalIds.worker]: reader("worker"),
   };
 };

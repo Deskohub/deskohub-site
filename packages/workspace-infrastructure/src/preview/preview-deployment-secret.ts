@@ -1,166 +1,93 @@
-// The runtime secret of one Vercel deployment of one PR's on-demand preview
-// environment, as an Alchemy declaration for the per-PR stack. Only offline
-// tests apply it.
+// The runtime secrets of a PR's Vercel deployments, as the Alchemy
+// declaration of the PR's record stack. Only offline tests apply it.
 //
-// The stack declares the secret container alone: no version, payload,
-// database URL, controller signer or frontend origin passes through it. The
-// secret and its grants sit at the top level of the PR's stack under logical
-// IDs derived from the deployment, at the secret ID derived from the PR's
-// environment ID and the deployment, replicated only in the environment's
-// region. Each phase adds access on this secret alone: `empty` grants
-// nothing, `services` lets the PR's API and worker runtimes read it, and
-// `frontend` also lets exactly that deployment's federated principal read it.
+// The record stack (`previewRecordStack`) shares the per-PR state bucket and
+// the PR's stage with its environment stack, but declares nothing else: no
+// account, so adding or retiring a deployment's secret never changes an
+// environment row or an account's downstream edges. Each secret is a
+// container alone: no version, payload, database URL, controller signer or
+// frontend origin passes through it. Each sits at the top level of the stack
+// under logical IDs derived from the deployment, at the secret ID derived
+// from the PR's environment ID and the deployment, replicated only in the
+// environment's region. Each phase adds access on its own secret alone:
+// `empty` grants nothing, `services` lets the PR's API and worker runtimes
+// read it, and `frontend` also lets exactly that deployment's federated
+// principal read it. No record depends on another.
 
-import { isDeepStrictEqual } from "node:util";
 import * as IAM from "@alchemy.run/gcp/IAM";
 import { Secret } from "@alchemy.run/gcp/SecretManager";
 import {
-  previewAccountLogicalIds,
-  previewDeploymentSecret,
-  previewEnvironmentResources,
-  previewEnvironmentState,
   previewFrontendPool,
   previewFrontendProvider,
+  previewRecordPlan,
+  previewRecordStack,
   sandboxSecretIdFromName,
 } from "@deskohub/workspace-cloud-run/preview-environment";
-import { deskohubRepositoryId } from "@deskohub/workspace-cloud-run/preview-proof-target";
 import * as Alchemy from "alchemy";
 import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import { Stack } from "alchemy/Stack";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Record from "effect/Record";
-
-import type { declarePreviewEnvironmentAccounts } from "./preview-environment-accounts";
 
 /** How much access one deployment's runtime secret grants. */
 export type PreviewDeploymentSecretPhase = "empty" | "services" | "frontend";
 
-const phases: ReadonlyArray<PreviewDeploymentSecretPhase> = [
-  "empty",
-  "services",
-  "frontend",
-];
+/** One deployment's entry in the record stack, oldest first. */
+export interface PreviewDeploymentRecord {
+  readonly deploymentId: string;
+  readonly phase: PreviewDeploymentSecretPhase;
+}
 
-/** The accounts and names `declarePreviewEnvironmentAccounts` declared. */
-export type PreviewDeploymentSecretFoundation = Pick<
-  Effect.Success<ReturnType<typeof declarePreviewEnvironmentAccounts>>,
-  "resources" | "accounts"
->;
+/** The whole record stack's plan, as `previewRecordPlan` derives it. */
+export type PreviewRecordPlan = ReturnType<typeof previewRecordPlan>;
 
-type PreviewResources = PreviewDeploymentSecretFoundation["resources"];
-type PreviewAccounts = PreviewDeploymentSecretFoundation["accounts"];
+type PlannedRecord = PreviewRecordPlan["records"][number];
 type PreviewReader = "api" | "worker";
 
 const accessorRole = "roles/secretmanager.secretAccessor";
-const accountType = "GCP.IAM.ServiceAccount";
 
 const refuse = (message: string) => Effect.die(new Error(message));
 
-/** True when `resources` are exactly the Deskohub PR's canonical names. */
-const isCanonical = (resources: PreviewResources) => {
-  try {
-    return isDeepStrictEqual(
-      resources,
-      previewEnvironmentResources({
-        repositoryId: deskohubRepositoryId,
-        prNumber: resources.pr_number,
-      })
-    );
-  } catch {
-    return false;
-  }
-};
-
-/** True when `accounts` holds exactly the PR's own declared accounts. */
-const areCanonicalAccounts = (
-  resources: PreviewResources,
-  accounts: PreviewAccounts
-) =>
-  isDeepStrictEqual(
-    Object.keys(accounts).sort(),
-    Object.keys(previewAccountLogicalIds).sort()
-  ) &&
-  Record.toEntries(previewAccountLogicalIds).every(([role, logicalId]) => {
-    const [accountId, domain, ...rest] =
-      resources.service_accounts[role].split("@");
-    return Option.exists(
-      Record.get(accounts, role),
-      (account) =>
-        rest.length === 0 &&
-        domain === `${resources.project}.iam.gserviceaccount.com` &&
-        account.Type === accountType &&
-        account.LogicalId === logicalId &&
-        account.FQN === logicalId &&
-        isDeepStrictEqual(account.Props, {
-          project: resources.project,
-          accountId,
-        })
-    );
-  });
-
-/** Validate the whole contract before registering anything. */
-const checkDeclaration = Effect.fn("PreviewDeploymentSecret.check")(function* (
-  { resources, accounts }: PreviewDeploymentSecretFoundation,
-  deploymentId: string,
-  phase: PreviewDeploymentSecretPhase
+/** Validate the plan, the stage and the stack before registering anything. */
+const checkDeclaration = Effect.fn("PreviewDeploymentSecrets.check")(function* (
+  prNumber: number | string,
+  deployments: ReadonlyArray<PreviewDeploymentRecord>
 ) {
-  if (!phases.includes(phase)) {
-    return yield* refuse("Unknown preview deployment secret phase");
-  }
-  if (!isCanonical(resources) || !areCanonicalAccounts(resources, accounts)) {
-    return yield* refuse(
-      "The preview deployment secret requires its PR's own accounts"
-    );
-  }
+  const plan = yield* Effect.try(() =>
+    previewRecordPlan(prNumber, deployments)
+  ).pipe(Effect.orDie);
   const stage = yield* Alchemy.Stage;
   const stack = yield* Stack;
   if (
-    stage !== resources.state.stage ||
+    stage !== plan.resources.environment_id ||
+    stage !== plan.resources.state.stage ||
     stack.stage !== stage ||
-    stack.name !== previewEnvironmentState.stack ||
-    stack.name !== resources.state.stack
+    stack.name !== previewRecordStack
   ) {
     return yield* refuse(
-      "The preview deployment secret requires its PR's own stage"
+      "The preview deployment secrets require their PR's own record stack"
     );
   }
-  const identity = yield* Effect.try(() =>
-    previewDeploymentSecret(resources.environment_id, deploymentId)
-  ).pipe(Effect.orDie);
-  if (
-    !previewFrontendProvider.startsWith(`${previewFrontendPool}/providers/`) ||
-    identity.principal !==
-      `principal://iam.googleapis.com/${previewFrontendPool}/subject/${deploymentId}`
-  ) {
-    return yield* refuse("Unexpected preview deployment principal");
+  for (const { deploymentId, identity } of plan.records) {
+    if (
+      !previewFrontendProvider.startsWith(
+        `${previewFrontendPool}/providers/`
+      ) ||
+      identity.principal !==
+        `principal://iam.googleapis.com/${previewFrontendPool}/subject/${deploymentId}`
+    ) {
+      return yield* refuse("Unexpected preview deployment principal");
+    }
   }
-  return { resources, accounts, identity };
+  return plan;
 });
 
-/**
- * Declares the runtime secret of one Vercel deployment of one PR, and the
- * access its phase grants, on the accounts `declarePreviewEnvironmentAccounts`
- * declared in the same stack. Validates the accounts, the stage, the
- * deployment ID and the phase before registering anything. Neither the secret
- * nor any grant is ever adopted, even under an ambient adopt policy such as
- * `--adopt`.
- */
-export const declarePreviewDeploymentSecret = Effect.fn(
-  "PreviewDeploymentSecret.declare"
-)(function* (
-  foundation: PreviewDeploymentSecretFoundation,
-  deploymentId: string,
-  phase: PreviewDeploymentSecretPhase
+/** Declares one planned record: its secret, then the readers its phase grants. */
+const declareRecord = Effect.fn("PreviewDeploymentSecrets.record")(function* (
+  resources: PreviewRecordPlan["resources"],
+  { identity, phase }: PlannedRecord
 ) {
-  const { resources, accounts, identity } = yield* checkDeclaration(
-    foundation,
-    deploymentId,
-    phase
-  );
   const { logicalIds } = identity;
-
   const secret = yield* Secret(logicalIds.secret, {
     secretId: identity.secretId,
     replication: {
@@ -180,23 +107,10 @@ export const declarePreviewDeploymentSecret = Effect.fn(
     return { secret, accessors: {}, identity };
   }
 
-  const readerMember = (reader: PreviewReader) => {
-    const account = accounts[reader];
-    const email = resources.service_accounts[reader];
-    return Output.map(
-      Output.all(account.name, account.email),
-      ([accountName, accountEmail]) => {
-        if (
-          accountEmail !== email ||
-          accountName !==
-            `projects/${resources.project}/serviceAccounts/${email}`
-        ) {
-          throw new Error("Unexpected preview runtime account");
-        }
-        return `serviceAccount:${email}`;
-      }
-    );
-  };
+  // The canonical runtime account, by its literal email: the record stack
+  // declares no account, so no account row gains an edge.
+  const readerMember = (reader: PreviewReader) =>
+    `serviceAccount:${resources.service_accounts[reader]}`;
   const readerGrant = (reader: PreviewReader) =>
     IAM.Member(logicalIds[reader], {
       kind: "secretmanager.secret",
@@ -219,16 +133,28 @@ export const declarePreviewDeploymentSecret = Effect.fn(
       Output.all(
         secretName,
         readerGrants.api.name,
+        readerGrants.api.role,
         readerGrants.api.member,
         readerGrants.worker.name,
+        readerGrants.worker.role,
         readerGrants.worker.member
       ),
-      ([name, apiName, apiMember, workerName, workerMember]) => {
+      ([
+        name,
+        apiName,
+        apiRole,
+        apiMember,
+        workerName,
+        workerRole,
+        workerMember,
+      ]) => {
         if (
           !isOwnSecret(apiName) ||
           !isOwnSecret(workerName) ||
-          apiMember !== `serviceAccount:${resources.service_accounts.api}` ||
-          workerMember !== `serviceAccount:${resources.service_accounts.worker}`
+          apiRole !== accessorRole ||
+          workerRole !== accessorRole ||
+          apiMember !== readerMember("api") ||
+          workerMember !== readerMember("worker")
         ) {
           throw new Error("Unexpected preview deployment reader");
         }
@@ -243,4 +169,25 @@ export const declarePreviewDeploymentSecret = Effect.fn(
     accessors: { ...readerGrants, frontend: frontendGrant },
     identity,
   };
+});
+
+/**
+ * Declares the record stack of one Deskohub PR: each deployment's runtime
+ * secret and the access its phase grants, in plan order. Validates the PR
+ * number, the deployments, the stage and the stack before registering
+ * anything. `[]` declares nothing, which retires every record. Neither a
+ * secret nor any grant is ever adopted, even under an ambient adopt policy
+ * such as `--adopt`.
+ */
+export const declarePreviewDeploymentSecrets = Effect.fn(
+  "PreviewDeploymentSecrets.declare"
+)(function* (
+  prNumber: number | string,
+  deployments: ReadonlyArray<PreviewDeploymentRecord>
+) {
+  const plan = yield* checkDeclaration(prNumber, deployments);
+  const records = yield* Effect.forEach(plan.records, (record) =>
+    declareRecord(plan.resources, record)
+  );
+  return { plan, records };
 }, adopt(false));

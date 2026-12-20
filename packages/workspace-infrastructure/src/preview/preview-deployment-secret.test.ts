@@ -1,97 +1,87 @@
 import { describe, expect, test } from "bun:test";
 import {
   previewAccountLogicalIds,
+  previewEnvironmentState,
   previewFrontendPrincipal,
+  previewRecordPlan,
+  previewRegistryStack,
 } from "@deskohub/workspace-cloud-run/preview-environment";
 import * as Alchemy from "alchemy";
 import { adopt } from "alchemy/AdoptPolicy";
-import { isOutput, upstream } from "alchemy/Output";
-import { Stack } from "alchemy/Stack";
+import { isOutput, resolveUpstream } from "alchemy/Output";
+import type { ResourceLike } from "alchemy/Resource";
 import * as Effect from "effect/Effect";
 import { evaluate } from "../stack-evaluation.test-utils";
 import {
-  declarePreviewDeploymentSecret,
+  declarePreviewDeploymentSecrets,
+  type PreviewDeploymentRecord,
   type PreviewDeploymentSecretPhase,
 } from "./preview-deployment-secret";
 import {
-  accountIds,
+  type DeploymentOutputs,
   deploymentOutputsFor,
   identityOf,
+  incomingDeploymentId,
   ownStack,
-  type PreviewAccountFoundation,
   syntheticDeploymentId,
 } from "./preview-deployment-secret.test-utils";
 import { resolve, scope } from "./preview-environment.test-utils";
-import { declarePreviewEnvironmentAccounts } from "./preview-environment-accounts";
-
-interface DeclareOptions {
-  readonly stage?: string;
-  readonly stack?: { readonly name: string; readonly stage: string };
-  /** Hands the declaration another foundation, as a confused caller might. */
-  readonly substitute?: (foundation: PreviewAccountFoundation) => unknown;
-  /** More deployments of the same PR, declared after the first one. */
-  readonly more?: ReadonlyArray<string>;
-  /** Another stage or stack name for the secret alone, after the accounts. */
-  readonly secretScope?: {
-    readonly stage?: string;
-    readonly stack?: string;
-    readonly stackStage?: string;
-  };
-}
 
 /** Lets a test pass what a caller outside the type system could. */
 const loose = <A>(...args: ReadonlyArray<unknown>): A => Reflect.get(args, "0");
 
-/**
- * Declares a PR's accounts, then one deployment's secret on them, in the
- * PR's own stack unless the options say otherwise.
- */
-const declareSecret = (
+interface DeclareOptions {
+  readonly stage?: string;
+  readonly stack?: { readonly name: string; readonly stage: string };
+  readonly ambientAdopt?: boolean;
+}
+
+/** Declares a PR's record stack, in its own stack unless told otherwise. */
+const declareRecords = (
   prNumber: number,
-  deploymentId: string,
-  phase: PreviewDeploymentSecretPhase,
+  deployments: ReadonlyArray<PreviewDeploymentRecord>,
   {
     stage = scope(prNumber).environment_id,
     stack = ownStack(prNumber, stage),
-    substitute = (foundation) => foundation,
-    more = [],
-    secretScope = {},
+    ambientAdopt = false,
   }: DeclareOptions = {}
 ) =>
   evaluate(
-    Effect.gen(function* () {
-      const foundation = yield* declarePreviewEnvironmentAccounts(prNumber);
-      const own = yield* Stack;
-      const declared = yield* declarePreviewDeploymentSecret(
-        loose(substitute(foundation)),
-        deploymentId,
-        phase
-      ).pipe(
-        Effect.provideService(Alchemy.Stage, secretScope.stage ?? stage),
-        Effect.provideService(Stack, {
-          ...own,
-          name: secretScope.stack ?? own.name,
-          stage: secretScope.stackStage ?? own.stage,
-        })
-      );
-      for (const other of more) {
-        yield* declarePreviewDeploymentSecret(foundation, other, "frontend");
-      }
-      return { foundation, declared };
-    }).pipe(Effect.provideService(Alchemy.Stage, stage)),
+    declarePreviewDeploymentSecrets(prNumber, deployments).pipe(
+      adopt(ambientAdopt),
+      Effect.provideService(Alchemy.Stage, stage)
+    ),
     stack
   );
 
 const phases = ["empty", "services", "frontend"] as const;
+const readers = ["api", "worker"] as const;
 const identity = identityOf(1878, syntheticDeploymentId);
 const ids = identity.logicalIds;
-const readers = ["api", "worker"] as const;
+const incoming = identityOf(1878, incomingDeploymentId);
 
-const declaredIds = {
-  empty: [ids.secret],
-  services: [ids.secret, ids.api, ids.worker],
-  frontend: [ids.secret, ids.api, ids.worker, ids.frontend],
-};
+const declaredIds = (
+  { logicalIds }: typeof identity,
+  phase: PreviewDeploymentSecretPhase
+) =>
+  ({
+    empty: [logicalIds.secret],
+    services: [logicalIds.secret, logicalIds.api, logicalIds.worker],
+    frontend: [
+      logicalIds.secret,
+      logicalIds.api,
+      logicalIds.worker,
+      logicalIds.frontend,
+    ],
+  })[phase];
+
+const single = (phase: PreviewDeploymentSecretPhase) => [
+  { deploymentId: syntheticDeploymentId, phase },
+];
+const handover = (phase: PreviewDeploymentSecretPhase) => [
+  { deploymentId: syntheticDeploymentId, phase: "services" as const },
+  { deploymentId: incomingDeploymentId, phase },
+];
 
 const secretProps = (
   prNumber: number,
@@ -123,20 +113,49 @@ const frontendProps = (
 });
 
 const outputs = deploymentOutputsFor(1878, syntheticDeploymentId);
+const bothOutputs: DeploymentOutputs = {
+  ...outputs,
+  ...deploymentOutputsFor(1878, incomingDeploymentId),
+};
 
-describe("per-deployment preview runtime secret", () => {
+/** Each row's direct upstream rows through its props, as Alchemy plans them. */
+const upstreamOf = (resources: Record<string, ResourceLike>) =>
+  new Map(
+    Object.entries(resources).map(([id, entry]) => [
+      id,
+      Object.keys(resolveUpstream(entry.Props)).filter((up) => up !== id),
+    ])
+  );
+
+/** Inverts upstream edges in registration order, as Alchemy persists them. */
+const downstreamOf = (resources: Record<string, ResourceLike>) => {
+  const downstream = new Map<string, Array<string>>(
+    Object.keys(resources).map((id) => [id, []])
+  );
+  for (const [id, ups] of upstreamOf(resources)) {
+    for (const up of ups) downstream.get(up)?.push(id);
+  }
+  return downstream;
+};
+
+const combinations = [
+  ...phases.map((phase) => [`a ${phase} record`, single(phase)] as const),
+  ...phases.map(
+    (phase) =>
+      [
+        `an outgoing record and an incoming ${phase} record`,
+        handover(phase),
+      ] as const
+  ),
+];
+
+describe("preview record stack", () => {
   for (const phase of phases) {
-    test(`the ${phase} phase adds exactly its resources at the top level of the PR's stack`, async () => {
-      const { exit, resources } = await declareSecret(
-        1878,
-        syntheticDeploymentId,
-        phase
-      );
+    test(`a ${phase} record adds exactly its resources at the top level of the record stack`, async () => {
+      const { exit, resources } = await declareRecords(1878, single(phase));
       expect(exit._tag).toBe("Success");
-      expect(Object.keys(resources).sort()).toEqual(
-        [...accountIds, ...declaredIds[phase]].sort()
-      );
-      for (const id of declaredIds[phase]) {
+      expect(Object.keys(resources)).toEqual(declaredIds(identity, phase));
+      for (const id of declaredIds(identity, phase)) {
         const entry = resources[id];
         expect(entry?.LogicalId).toBe(id);
         expect(entry?.FQN).toBe(id);
@@ -145,23 +164,67 @@ describe("per-deployment preview runtime secret", () => {
       expect(resources[ids.secret]?.Type).toBe("GCP.SecretManager.Secret");
       expect(resources[ids.secret]?.Props).toEqual(secretProps(1878));
       if (exit._tag === "Success") {
-        const { declared } = exit.value;
-        expect(Object.keys(declared).sort()).toEqual(
+        const { plan, records } = exit.value;
+        expect(plan).toEqual(previewRecordPlan(1878, single(phase)));
+        expect(records).toHaveLength(1);
+        const [record] = records;
+        expect(Object.keys(record ?? {}).sort()).toEqual(
           ["accessors", "identity", "secret"].sort()
         );
-        expect(declared.identity).toEqual(identity);
-        expect<unknown>(declared.secret).toBe(resources[ids.secret]);
-        const accessors = {
-          empty: [],
-          services: readers,
-          frontend: [...readers, "frontend"],
-        } satisfies Record<PreviewDeploymentSecretPhase, ReadonlyArray<string>>;
-        expect(Object.keys(declared.accessors).sort()).toEqual(
-          [...accessors[phase]].sort()
-        );
+        expect(record?.identity).toEqual(identity);
+        expect<unknown>(record?.secret).toBe(resources[ids.secret]);
+        expect(Object.keys(record?.accessors ?? {})).toEqual([
+          ...(plan.records[0]?.readers ?? []),
+        ]);
       }
     });
   }
+
+  test.each(phases)(
+    "keeps an outgoing services record beside an incoming %s record",
+    async (phase) => {
+      const { exit, resources } = await declareRecords(1878, handover(phase));
+      expect(exit._tag).toBe("Success");
+      expect(Object.keys(resources)).toEqual([
+        ...declaredIds(identity, "services"),
+        ...declaredIds(incoming, phase),
+      ]);
+      expect(resources[incoming.logicalIds.secret]?.Props).toEqual(
+        secretProps(1878, incomingDeploymentId)
+      );
+      for (const reader of readers) {
+        expect(
+          await resolve(resources[ids[reader]]?.Props, bothOutputs)
+        ).toEqual(readerProps(1878, reader));
+      }
+      if (phase === "frontend") {
+        expect(
+          await resolve(
+            resources[incoming.logicalIds.frontend]?.Props,
+            bothOutputs
+          )
+        ).toEqual(frontendProps(1878, incomingDeploymentId));
+      }
+      if (exit._tag === "Success") {
+        expect(exit.value.records.map((record) => record.identity)).toEqual([
+          identity,
+          incoming,
+        ]);
+        expect(exit.value.plan).toEqual(
+          previewRecordPlan(1878, handover(phase))
+        );
+      }
+    }
+  );
+
+  test("declares nothing for an empty plan", async () => {
+    const { exit, resources } = await declareRecords(1878, []);
+    expect(exit._tag).toBe("Success");
+    expect(resources).toEqual({});
+    if (exit._tag === "Success") {
+      expect(exit.value.records).toEqual([]);
+    }
+  });
 
   test("keeps the declared logical IDs stable", () => {
     expect(ids.secret).toMatch(/^PreviewRecord[0-9a-f]{40}$/);
@@ -176,109 +239,127 @@ describe("per-deployment preview runtime secret", () => {
     );
   });
 
-  for (const phase of phases) {
-    test(`never adopts the ${phase} phase, even under an ambient adopt policy`, async () => {
-      const stage = scope(1878).environment_id;
-      const { exit, resources } = await evaluate(
-        Effect.gen(function* () {
-          const foundation = yield* declarePreviewEnvironmentAccounts(1878);
-          return yield* declarePreviewDeploymentSecret(
-            foundation,
-            syntheticDeploymentId,
-            phase
-          );
-        }).pipe(adopt(true), Effect.provideService(Alchemy.Stage, stage)),
-        ownStack(1878)
-      );
+  test.each(combinations)(
+    "never adopts %s, even under an ambient adopt policy",
+    async (_, deployments) => {
+      const { exit, resources } = await declareRecords(1878, deployments, {
+        ambientAdopt: true,
+      });
       expect(exit._tag).toBe("Success");
-      for (const id of declaredIds[phase]) {
-        expect(resources[id]?.Adopt).toBe(false);
+      expect(Object.keys(resources).length).toBeGreaterThan(0);
+      for (const entry of Object.values(resources)) {
+        expect(entry.Adopt).toBe(false);
       }
-    });
-  }
+    }
+  );
 
-  test("declares a regional container alone: no version, payload or other secret", async () => {
-    for (const phase of phases) {
-      const { resources } = await declareSecret(
-        1878,
-        syntheticDeploymentId,
-        phase
-      );
+  test.each(combinations)(
+    "declares %s as regional containers and their grants alone: no version, payload or account",
+    async (_, deployments) => {
+      const { resources } = await declareRecords(1878, deployments);
       const types = Object.values(resources).map((entry) => entry.Type);
-      expect(
-        types.filter((type) => type.startsWith("GCP.SecretManager."))
-      ).toEqual(["GCP.SecretManager.Secret"]);
-      for (const type of types) {
-        expect(type).not.toMatch(/Version|Key$|Payload/);
-      }
-      const props = JSON.stringify(resources[ids.secret]?.Props);
-      expect(props).not.toMatch(/payload|data|postgres|signer|https:/i);
       expect(new Set(types)).toEqual(
         new Set(
-          phase === "empty"
-            ? ["GCP.IAM.ServiceAccount", "GCP.SecretManager.Secret"]
-            : [
-                "GCP.IAM.ServiceAccount",
-                "GCP.SecretManager.Secret",
-                "GCP.IAM.Member",
-              ]
+          types.length === deployments.length
+            ? ["GCP.SecretManager.Secret"]
+            : ["GCP.SecretManager.Secret", "GCP.IAM.Member"]
         )
       );
+      expect(
+        types.filter((type) => type === "GCP.SecretManager.Secret")
+      ).toHaveLength(deployments.length);
+      for (const entry of Object.values(resources)) {
+        if (entry.Type !== "GCP.SecretManager.Secret") continue;
+        const props = JSON.stringify(entry.Props);
+        expect(props).not.toMatch(/payload|data|postgres|signer|https:/i);
+      }
     }
-  });
+  );
 
-  test("the services phase grants only the PR's API and worker, on this secret, after it and their accounts", async () => {
-    const { resources } = await declareSecret(
-      1878,
-      syntheticDeploymentId,
-      "services"
-    );
+  test.each(combinations)(
+    "reads no account output in %s",
+    async (_, deployments) => {
+      const { resources } = await declareRecords(1878, deployments);
+      const accountIds = new Set<string>(
+        Object.values(previewAccountLogicalIds)
+      );
+      for (const [id, ups] of upstreamOf(resources)) {
+        expect(ups.every((up) => up in resources)).toBe(true);
+        expect(ups.some((up) => accountIds.has(up))).toBe(false);
+        expect(accountIds.has(id)).toBe(false);
+      }
+      for (const [id, entry] of Object.entries(resources)) {
+        if (entry.Type !== "GCP.IAM.Member") continue;
+        // Every member is a literal: an account or the deployment principal.
+        expect(isOutput(entry.Props.member)).toBe(false);
+        expect(entry.Props.member).toBeTypeOf("string");
+        // Resolves from the records' own outputs alone.
+        expect(await resolve(entry.Props, bothOutputs)).toMatchObject({
+          role: "roles/secretmanager.secretAccessor",
+        });
+        expect(id).toStartWith("PreviewRecord");
+      }
+    }
+  );
+
+  test.each(combinations)(
+    "records exactly the planned direct edges for %s, none across deployments",
+    async (_, deployments) => {
+      const { exit, resources } = await declareRecords(1878, deployments);
+      expect(exit._tag).toBe("Success");
+      const plan = previewRecordPlan(1878, deployments);
+      expect(Object.keys(resources)).toEqual([...plan.logicalIds]);
+      const planned = Object.assign(
+        {},
+        ...plan.records.map(({ dependents }) => dependents)
+      );
+      expect(Object.fromEntries(downstreamOf(resources))).toEqual(planned);
+      for (const record of plan.records) {
+        const own = new Set(Object.keys(record.dependents));
+        for (const id of own) {
+          for (const up of upstreamOf(resources).get(id) ?? []) {
+            expect(own.has(up)).toBe(true);
+          }
+        }
+      }
+    }
+  );
+
+  test("the services phase grants only the PR's API and worker, on this secret, after it", async () => {
+    const { resources } = await declareRecords(1878, single("services"));
     const grants = Object.entries(resources).filter(
       ([, entry]) => entry.Type === "GCP.IAM.Member"
     );
-    expect(grants.map(([id]) => id).sort()).toEqual(
-      [ids.api, ids.worker].sort()
-    );
+    expect(grants.map(([id]) => id)).toEqual([ids.api, ids.worker]);
     for (const reader of readers) {
       const props = resources[ids[reader]]?.Props;
       expect(isOutput(props?.name)).toBe(true);
-      expect(Object.keys(upstream(props?.name))).toEqual([ids.secret]);
-      expect(Object.keys(upstream(props?.member))).toEqual([
-        previewAccountLogicalIds[reader],
-      ]);
+      expect(Object.keys(resolveUpstream(props))).toEqual([ids.secret]);
+      expect(props?.member).toBe(
+        `serviceAccount:${scope(1878).service_accounts[reader]}`
+      );
       expect(await resolve(props, outputs)).toEqual(readerProps(1878, reader));
     }
   });
 
   test("the frontend phase adds exactly the deployment principal, after both readers", async () => {
-    const { resources } = await declareSecret(
-      1878,
-      syntheticDeploymentId,
-      "frontend"
-    );
+    const { resources } = await declareRecords(1878, single("frontend"));
     const props = resources[ids.frontend]?.Props;
     expect(resources[ids.frontend]?.Type).toBe("GCP.IAM.Member");
-    expect(Object.keys(upstream(props?.name)).sort()).toEqual(
-      [ids.secret, ids.api, ids.worker].sort()
-    );
+    expect(Object.keys(resolveUpstream(props))).toEqual([
+      ids.secret,
+      ids.api,
+      ids.worker,
+    ]);
     expect(props?.member).toBe(
       `principal://iam.googleapis.com/projects/759037106024/locations/global/workloadIdentityPools/workspace-vercel-deployments/subject/${syntheticDeploymentId}`
     );
     expect(await resolve(props, outputs)).toEqual(frontendProps(1878));
-    for (const reader of readers) {
-      expect(await resolve(resources[ids[reader]]?.Props, outputs)).toEqual(
-        readerProps(1878, reader)
-      );
-    }
   });
 
   test("grants nothing on the project or with another role", async () => {
-    const { resources } = await declareSecret(
-      1878,
-      syntheticDeploymentId,
-      "frontend"
-    );
-    for (const [, entry] of Object.entries(resources)) {
+    const { resources } = await declareRecords(1878, handover("frontend"));
+    for (const entry of Object.values(resources)) {
       if (entry.Type !== "GCP.IAM.Member") continue;
       expect(entry.Props.kind).toBe("secretmanager.secret");
       expect(entry.Props.role).toBe("roles/secretmanager.secretAccessor");
@@ -288,18 +369,12 @@ describe("per-deployment preview runtime secret", () => {
     }
   });
 
-  test("rejects a substituted secret, account or reader output before use", async () => {
-    const { resources } = await declareSecret(
-      1878,
-      syntheticDeploymentId,
-      "frontend"
-    );
+  test("rejects a substituted secret or reader output before use", async () => {
+    const { resources } = await declareRecords(1878, handover("frontend"));
     const sibling = deploymentOutputsFor(1879, syntheticDeploymentId);
-    const otherDeployment = deploymentOutputsFor(1878, "dpl_Synthetic1879");
-    const otherIds = identityOf(1878, "dpl_Synthetic1879").logicalIds;
     const foreignSecrets = [
       { name: identityOf(1879, syntheticDeploymentId).name },
-      otherDeployment[otherIds.secret],
+      { name: incoming.name },
       { name: identity.secretId },
       { name: identity.name.replace("759037106024", "759037106025") },
       { name: `projects/another-project/secrets/${identity.secretId}` },
@@ -307,44 +382,50 @@ describe("per-deployment preview runtime secret", () => {
       { name: identity.version },
       { name: `projects/${scope(1878).environment_id}-database` },
     ];
-    for (const id of [ids.api, ids.worker, ids.frontend]) {
-      const props = resources[id]?.Props;
+    for (const id of [ids.api, ids.worker]) {
       for (const foreign of foreignSecrets) {
         await expect(
-          resolve(props, { ...outputs, [ids.secret]: foreign })
+          resolve(resources[id]?.Props, {
+            ...bothOutputs,
+            [ids.secret]: foreign,
+          })
         ).rejects.toThrow("Unexpected preview");
       }
     }
+    // The incoming frontend grant accepts only its own secret and readers.
+    const frontend = resources[incoming.logicalIds.frontend]?.Props;
+    const own = incoming.logicalIds;
+    for (const foreign of [
+      { name: identity.name },
+      ...foreignSecrets.slice(2),
+    ]) {
+      await expect(
+        resolve(frontend, { ...bothOutputs, [own.secret]: foreign })
+      ).rejects.toThrow("Unexpected preview");
+    }
     for (const reader of readers) {
-      const props = resources[ids[reader]]?.Props;
-      const accountId = previewAccountLogicalIds[reader];
       const other = reader === "api" ? "worker" : "api";
+      const real = {
+        name: incoming.name,
+        role: "roles/secretmanager.secretAccessor",
+        member: `serviceAccount:${scope(1878).service_accounts[reader]}`,
+      };
+      expect(bothOutputs[own[reader]]).toEqual(real);
       for (const foreign of [
-        sibling[accountId],
-        outputs[previewAccountLogicalIds[other]],
-        {
-          email: outputs[accountId]?.email,
-          name: `${sibling[accountId]?.name}`,
-        },
-        { name: `${outputs[accountId]?.name}` },
-      ]) {
-        await expect(
-          resolve(props, { ...outputs, [accountId]: foreign })
-        ).rejects.toThrow("Unexpected preview");
-      }
-    }
-    const frontend = resources[ids.frontend]?.Props;
-    for (const reader of readers) {
-      for (const foreign of [
+        outputs[ids[reader]],
         sibling[identityOf(1879, syntheticDeploymentId).logicalIds[reader]],
-        { ...outputs[ids[reader]], name: identityOf(1878, "dpl_X").name },
+        { ...real, name: identityOf(1878, "dpl_X").name },
         {
-          name: identity.name,
-          member: previewFrontendPrincipal("dpl_X"),
+          ...real,
+          member: `serviceAccount:${scope(1878).service_accounts[other]}`,
         },
+        { ...real, member: previewFrontendPrincipal(incomingDeploymentId) },
+        { ...real, role: "roles/secretmanager.admin" },
+        { ...real, role: "roles/owner" },
+        { name: real.name, member: real.member },
       ]) {
         await expect(
-          resolve(frontend, { ...outputs, [ids[reader]]: foreign })
+          resolve(frontend, { ...bothOutputs, [own[reader]]: foreign })
         ).rejects.toThrow("Unexpected preview");
       }
     }
@@ -352,28 +433,28 @@ describe("per-deployment preview runtime secret", () => {
 
   test("isolates sibling PRs that share a commit and a deployment ID", async () => {
     const [first, second] = await Promise.all([
-      declareSecret(1878, syntheticDeploymentId, "frontend"),
-      declareSecret(1879, syntheticDeploymentId, "frontend"),
+      declareRecords(1878, single("frontend")),
+      declareRecords(1879, single("frontend")),
     ]);
     expect(first.exit._tag).toBe("Success");
     expect(second.exit._tag).toBe("Success");
     const names = async (
       { resources }: typeof first,
       prNumber: number
-    ): Promise<ReadonlyArray<unknown>> => [
-      resources[ids.secret]?.Props.secretId,
-      ...(await resolve(
-        readers.flatMap((reader) => [
-          resources[ids[reader]]?.Props.name,
-          resources[ids[reader]]?.Props.member,
-        ]),
-        deploymentOutputsFor(prNumber, syntheticDeploymentId)
-      )),
-      await resolve(
-        resources[ids.frontend]?.Props.name,
-        deploymentOutputsFor(prNumber, syntheticDeploymentId)
-      ),
-    ];
+    ): Promise<ReadonlyArray<unknown>> => {
+      const own = deploymentOutputsFor(prNumber, syntheticDeploymentId);
+      return [
+        resources[ids.secret]?.Props.secretId,
+        ...(await resolve(
+          readers.flatMap((reader) => [
+            resources[ids[reader]]?.Props.name,
+            resources[ids[reader]]?.Props.member,
+          ]),
+          own
+        )),
+        await resolve(resources[ids.frontend]?.Props.name, own),
+      ];
+    };
     const firstNames = new Set(await names(first, 1878));
     for (const name of await names(second, 1879)) {
       expect(firstNames.has(name)).toBe(false);
@@ -381,218 +462,93 @@ describe("per-deployment preview runtime secret", () => {
     expect(second.resources[ids.secret]?.Props).toEqual(secretProps(1879));
   });
 
-  test("gives several deployments of one PR their own secrets and grants in one stack", async () => {
-    const others = ["dpl_Synthetic1879", "dpl_Synthetic1880"];
-    const { exit, resources } = await declareSecret(
-      1878,
-      syntheticDeploymentId,
-      "frontend",
-      { more: others }
-    );
-    expect(exit._tag).toBe("Success");
-    const all = [syntheticDeploymentId, ...others].map((deploymentId) =>
-      identityOf(1878, deploymentId)
-    );
-    expect(Object.keys(resources).sort()).toEqual(
-      [
-        ...accountIds,
-        ...all.flatMap(({ logicalIds }) => Object.values(logicalIds)),
-      ].sort()
-    );
-    for (const [index, other] of [syntheticDeploymentId, ...others].entries()) {
-      const { logicalIds } = all[index] ?? identity;
-      const own = deploymentOutputsFor(1878, other);
-      expect(resources[logicalIds.secret]?.Props).toEqual(
-        secretProps(1878, other)
-      );
-      expect(await resolve(resources[logicalIds.frontend]?.Props, own)).toEqual(
-        frontendProps(1878, other)
-      );
-    }
-    expect(new Set(all.map(({ secretId }) => secretId)).size).toBe(3);
-  });
-
-  test("declares nothing outside the PR's own stage or stack", async () => {
-    for (const stage of [
-      scope(1879).environment_id,
-      "preview",
-      "sandbox",
-      `${scope(1878).environment_id}-x`,
+  test("declares nothing outside the PR's own stage or record stack", async () => {
+    const own = scope(1878).environment_id;
+    const sibling = scope(1879).environment_id;
+    for (const options of [
+      { stage: sibling },
+      { stage: "preview" },
+      { stage: "sandbox" },
+      { stage: `${own}-x` },
+      { stack: { name: previewEnvironmentState.stack, stage: own } },
+      { stack: { name: previewRegistryStack, stage: own } },
+      { stack: { name: "OtherStack", stage: own } },
+      { stack: { name: `${ownStack(1878).name} `, stage: own } },
+      { stack: ownStack(1878, sibling) },
+      { stage: sibling, stack: ownStack(1878, own) },
+      { stage: sibling, stack: ownStack(1878, sibling) },
     ]) {
-      const { exit, resources } = await declareSecret(
+      const { exit, resources } = await declareRecords(
         1878,
-        syntheticDeploymentId,
-        "frontend",
-        { stage }
+        handover("frontend"),
+        options
       );
       expect(exit._tag).toBe("Failure");
       expect(resources).toEqual({});
     }
-    for (const secretScope of [
-      { stage: scope(1879).environment_id },
-      { stage: "sandbox" },
-      { stack: "DeskohubWorkspacePreviewRegistry" },
-      { stack: "OtherStack" },
-      { stackStage: scope(1879).environment_id },
-      {
-        stage: scope(1879).environment_id,
-        stackStage: scope(1879).environment_id,
-      },
-    ]) {
-      const { exit, resources } = await declareSecret(
-        1878,
-        syntheticDeploymentId,
-        "frontend",
-        { secretScope }
-      );
-      expect(exit._tag).toBe("Failure");
-      expect(Object.keys(resources).sort()).toEqual([...accountIds].sort());
-    }
   });
 
   test.each([
-    ["no deployment", undefined],
-    ["a boxed deployment", new String(syntheticDeploymentId)],
-    ["a deployment with a newline", `${syntheticDeploymentId}\n`],
-    ["another prefix", "DPL_Synthetic1878"],
-    ["a wildcard", "*"],
-    ["a longer deployment", `dpl_${"a".repeat(65)}`],
-  ])(
-    "refuses %s after the accounts and before the secret",
-    async (_, deploymentId) => {
-      const { exit, resources } = await declareSecret(
-        1878,
-        loose(deploymentId),
-        "frontend"
-      );
-      expect(exit._tag).toBe("Failure");
-      expect(Object.keys(resources).sort()).toEqual([...accountIds].sort());
-    }
-  );
-
-  test.each([
-    ["an unknown phase", "deleting"],
-    ["a padded phase", "frontend "],
-    ["a capitalized phase", "Empty"],
-    ["a boxed phase", new String("empty")],
-    ["no phase", undefined],
-  ])("refuses %s rather than fall back to another phase", async (_, phase) => {
-    const { exit, resources } = await declareSecret(
+    ["a boxed PR number", new Number(1878), single("frontend")],
+    ["a sibling repository's PR number", 0, single("frontend")],
+    [
+      "a deployment with a newline",
       1878,
-      syntheticDeploymentId,
-      loose(phase)
-    );
-    expect(exit._tag).toBe("Failure");
-    expect(Object.keys(resources).sort()).toEqual([...accountIds].sort());
-  });
-
-  const substitutions: ReadonlyArray<
-    readonly [string, (foundation: PreviewAccountFoundation) => unknown]
-  > = [
-    ["no foundation", () => undefined],
-    ["a sibling PR's resources", (f) => ({ ...f, resources: scope(1879) })],
-    [
-      "resources with an extra name",
-      (f) => ({ ...f, resources: { ...f.resources, extra: "x" } }),
+      [{ deploymentId: `${syntheticDeploymentId}\n`, phase: "empty" }],
     ],
     [
-      "resources without a name",
-      (f) => {
-        const { secret_prefix: _, ...resources } = f.resources;
-        return { ...f, resources };
-      },
+      "an unknown phase",
+      1878,
+      [{ deploymentId: syntheticDeploymentId, phase: "deleting" }],
     ],
     [
-      "a foreign runtime email",
-      (f) => ({
-        ...f,
-        resources: {
-          ...f.resources,
-          service_accounts: {
-            ...f.resources.service_accounts,
-            api: scope(1879).service_accounts.api,
-          },
-        },
-      }),
+      "an extra field",
+      1878,
+      [{ deploymentId: syntheticDeploymentId, phase: "empty", role: "owner" }],
     ],
     [
-      "another region",
-      (f) => ({ ...f, resources: { ...f.resources, region: "europe-west3" } }),
+      "an outgoing frontend record",
+      1878,
+      [
+        { deploymentId: syntheticDeploymentId, phase: "frontend" },
+        { deploymentId: incomingDeploymentId, phase: "frontend" },
+      ],
     ],
     [
-      "a missing account",
-      (f) => {
-        const { worker: _, ...accounts } = f.accounts;
-        return { ...f, accounts };
-      },
+      "a third record",
+      1878,
+      [
+        ...handover("frontend"),
+        { deploymentId: "dpl_Synthetic1880", phase: "empty" },
+      ],
     ],
     [
-      "an extra account",
-      (f) => ({ ...f, accounts: { ...f.accounts, extra: f.accounts.api } }),
+      "a repeated deployment",
+      1878,
+      [
+        { deploymentId: syntheticDeploymentId, phase: "services" },
+        { deploymentId: syntheticDeploymentId, phase: "frontend" },
+      ],
     ],
     [
-      "swapped accounts",
-      (f) => ({
-        ...f,
-        accounts: {
-          ...f.accounts,
-          api: f.accounts.worker,
-          worker: f.accounts.api,
-        },
-      }),
+      "a record alone",
+      1878,
+      { deploymentId: syntheticDeploymentId, phase: "empty" },
     ],
-    [
-      "an account that is no resource",
-      (f) => ({ ...f, accounts: { ...f.accounts, api: { email: "x" } } }),
-    ],
-    [
-      "an account under another logical ID",
-      (f) => ({
-        ...f,
-        accounts: {
-          ...f.accounts,
-          api: {
-            ...f.accounts.api,
-            LogicalId: "PreviewEnvironmentAccountOther",
-          },
-        },
-      }),
-    ],
-    [
-      "an account of another type",
-      (f) => ({
-        ...f,
-        accounts: {
-          ...f.accounts,
-          api: { ...f.accounts.api, Type: "GCP.IAM.Member" },
-        },
-      }),
-    ],
-    [
-      "an account with another ID",
-      (f) => ({
-        ...f,
-        accounts: {
-          ...f.accounts,
-          worker: {
-            ...f.accounts.worker,
-            Props: { ...f.accounts.worker.Props, accountId: "wp-other-worker" },
-          },
-        },
-      }),
-    ],
-  ];
-  test.each(substitutions)(
+  ])(
     "refuses %s before declaring anything",
-    async (_, substitute) => {
-      const { exit, resources } = await declareSecret(
-        1878,
-        syntheticDeploymentId,
-        "frontend",
-        { substitute }
+    async (_, prNumber, deployments) => {
+      const { exit, resources } = await evaluate(
+        declarePreviewDeploymentSecrets(
+          loose(prNumber),
+          loose(deployments)
+        ).pipe(
+          Effect.provideService(Alchemy.Stage, scope(1878).environment_id)
+        ),
+        ownStack(1878)
       );
       expect(exit._tag).toBe("Failure");
-      expect(Object.keys(resources).sort()).toEqual([...accountIds].sort());
+      expect(resources).toEqual({});
     }
   );
 });

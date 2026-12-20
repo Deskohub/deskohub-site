@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { crc32c } from "./crc32c.mjs";
-import { ownDataFields } from "./data-fields";
+import { ownDataFields } from "./data-fields.mjs";
 import {
   previewDeploymentSecret,
   previewEnvironmentId,

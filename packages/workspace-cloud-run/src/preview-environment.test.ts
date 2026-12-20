@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import {
   desiredPreviewEnvironment,
   environmentIdPattern,
@@ -12,6 +12,8 @@ import {
   previewFrontendPrincipal,
   previewFrontendProvider,
   previewImageRegistry,
+  previewRecordPlan,
+  previewRecordStack,
   previewRegistryProps,
   previewRevisionTag,
   sandboxSecretIdFromName,
@@ -26,6 +28,8 @@ import {
   previewTopicQueues,
   taggedCloudRunOrigin,
 } from "./preview-generation";
+import { deskohubRepositoryId } from "./preview-proof-target";
+import * as sha256 from "./sha256.mjs";
 import { sha256Hex } from "./sha256.mjs";
 
 const repositoryId = 1015951989;
@@ -433,5 +437,293 @@ describe("preview deployment secret", () => {
     ["no deployment", environmentId, undefined],
   ])("refuses %s with a TypeError", (_, environment, deployment) => {
     expect(() => untyped(environment, deployment)).toThrow(TypeError);
+  });
+});
+
+describe("preview record plan", () => {
+  const first = "dpl_Synthetic1878";
+  const second = "dpl_Synthetic1879";
+  const untyped = (...args: unknown[]) =>
+    Reflect.apply(previewRecordPlan, undefined, args);
+  const resources = previewEnvironmentResources({
+    repositoryId: deskohubRepositoryId,
+    prNumber: 1878,
+  });
+  const idsOf = (deploymentId: string) =>
+    previewDeploymentSecret(resources.environment_id, deploymentId).logicalIds;
+
+  /** Every own property, at any depth, is frozen. */
+  const isDeeplyFrozen = (plan: ReturnType<typeof previewRecordPlan>) => {
+    const pending: Array<unknown> = [plan];
+    for (const value of pending) {
+      if (!(value instanceof Object)) continue;
+      if (!Object.isFrozen(value)) return false;
+      pending.push(
+        ...Reflect.ownKeys(value).map((key) => Reflect.get(value, key))
+      );
+    }
+    return true;
+  };
+
+  test("names its own stack in the per-PR state bucket", () => {
+    expect(previewRecordStack).toBe("DeskohubWorkspacePreviewRecord");
+    expect(previewRecordPlan(1878, []).resources.state).toEqual({
+      bucket: "deskohub-workspace-sandbox-preview-environments-state",
+      stack: "DeskohubWorkspacePreviewEnvironment",
+      stage: resources.environment_id,
+    });
+  });
+
+  test("retires every record with an empty plan of the PR's canonical names", () => {
+    for (const prNumber of [1878, "1878"]) {
+      const plan = previewRecordPlan(prNumber, []);
+      expect(plan).toEqual({ resources, records: [], logicalIds: [] });
+      expect(isDeeplyFrozen(plan)).toBe(true);
+    }
+  });
+
+  type Reader = "api" | "worker" | "frontend";
+  const phaseEdges: ReadonlyArray<
+    readonly [
+      "empty" | "services" | "frontend",
+      ReadonlyArray<Reader>,
+      ReadonlyArray<readonly [Reader, ReadonlyArray<Reader>]>,
+    ]
+  > = [
+    ["empty", [], []],
+    [
+      "services",
+      ["api", "worker"],
+      [
+        ["api", []],
+        ["worker", []],
+      ],
+    ],
+    [
+      "frontend",
+      ["api", "worker", "frontend"],
+      [
+        ["api", ["frontend"]],
+        ["worker", ["frontend"]],
+        ["frontend", []],
+      ],
+    ],
+  ];
+  test.each(phaseEdges)(
+    "declares the %s phase's secret and readers with their direct edges",
+    (phase, readers, readerEdges) => {
+      const ids = idsOf(first);
+      const plan = previewRecordPlan(1878, [{ deploymentId: first, phase }]);
+      expect(plan.records).toEqual([
+        {
+          deploymentId: first,
+          phase,
+          identity: previewDeploymentSecret(resources.environment_id, first),
+          readers,
+          dependents: {
+            [ids.secret]: readers.map((reader) => ids[reader]),
+            ...Object.fromEntries(
+              readerEdges.map(([reader, downs]) => [
+                ids[reader],
+                downs.map((down) => ids[down]),
+              ])
+            ),
+          },
+        },
+      ]);
+      expect(plan.logicalIds).toEqual([
+        ids.secret,
+        ...readers.map((reader) => ids[reader]),
+      ]);
+      expect(Object.keys(plan.records[0]?.dependents ?? {})).toEqual(
+        plan.logicalIds
+      );
+      expect(isDeeplyFrozen(plan)).toBe(true);
+    }
+  );
+
+  test.each(["empty", "services", "frontend"] as const)(
+    "keeps an outgoing services record before an incoming %s record, with no edge between them",
+    (phase) => {
+      const plan = previewRecordPlan(1878, [
+        { deploymentId: first, phase: "services" },
+        { deploymentId: second, phase },
+      ]);
+      const [outgoing, incoming] = plan.records;
+      expect(plan.records.map(({ deploymentId }) => deploymentId)).toEqual([
+        first,
+        second,
+      ]);
+      expect(outgoing).toEqual(
+        previewRecordPlan(1878, [{ deploymentId: first, phase: "services" }])
+          .records[0]
+      );
+      expect(incoming).toEqual(
+        previewRecordPlan(1878, [{ deploymentId: second, phase }]).records[0]
+      );
+      expect(plan.logicalIds).toEqual([
+        ...Object.keys(outgoing?.dependents ?? {}),
+        ...Object.keys(incoming?.dependents ?? {}),
+      ]);
+      const own = (record: typeof outgoing) =>
+        new Set(Object.keys(record?.dependents ?? {}));
+      for (const record of plan.records) {
+        for (const downs of Object.values(record.dependents)) {
+          for (const down of downs) expect(own(record).has(down)).toBe(true);
+        }
+      }
+      expect(isDeeplyFrozen(plan)).toBe(true);
+    }
+  );
+
+  test("accepts null-prototype records and ignores the input once planned", () => {
+    const record = Object.assign(Object.create(null), {
+      deploymentId: first,
+      phase: "frontend",
+    });
+    const input = [record];
+    const plan = previewRecordPlan(1878, input);
+    record.phase = "empty";
+    input.push({ deploymentId: second, phase: "empty" });
+    expect(plan.records.map(({ phase }) => phase)).toEqual(["frontend"]);
+  });
+
+  const valid = { deploymentId: first, phase: "frontend" };
+  const accessor = Object.defineProperty(
+    { phase: "frontend" },
+    "deploymentId",
+    {
+      enumerable: true,
+      get: () => first,
+    }
+  );
+  const hidden = Object.defineProperty({ phase: "frontend" }, "deploymentId", {
+    enumerable: false,
+    value: first,
+  });
+  const inherited = Object.assign(Object.create({ deploymentId: first }), {
+    phase: "frontend",
+  });
+  const sparse: unknown[] = [];
+  sparse.length = 1;
+  const accessorElement = Object.defineProperty([], "0", {
+    enumerable: true,
+    get: () => valid,
+  });
+  const extendedArray = Object.assign([valid], { extra: 1 });
+  class Subclassed extends Array {}
+  test.each([
+    ["no PR number", undefined, []],
+    ["a boxed PR number", new Number(1878), []],
+    ["a PR number object", { toString: () => "1878" }, []],
+    ["a zero PR number", 0, []],
+    ["a padded PR number", "01878", []],
+    ["a fractional PR number", 1878.5, []],
+    ["a negative PR number", -1878, []],
+    ["a ten-digit PR number", 1_000_000_000, []],
+    ["no deployments", 1878, undefined],
+    ["a record alone", 1878, valid],
+    ["an array-like", 1878, { 0: valid, length: 1 }],
+    ["a sparse array", 1878, sparse],
+    ["an array with another field", 1878, extendedArray],
+    ["an array subclass", 1878, Subclassed.from([valid])],
+    ["an accessor element", 1878, accessorElement],
+    [
+      "three deployments",
+      1878,
+      [
+        { deploymentId: first, phase: "services" },
+        { deploymentId: second, phase: "services" },
+        { deploymentId: "dpl_Synthetic1880", phase: "frontend" },
+      ],
+    ],
+    [
+      "a repeated deployment",
+      1878,
+      [
+        { deploymentId: first, phase: "services" },
+        { deploymentId: first, phase: "frontend" },
+      ],
+    ],
+    [
+      "an outgoing frontend record",
+      1878,
+      [
+        { deploymentId: first, phase: "frontend" },
+        { deploymentId: second, phase: "services" },
+      ],
+    ],
+    [
+      "an outgoing empty record",
+      1878,
+      [
+        { deploymentId: first, phase: "empty" },
+        { deploymentId: second, phase: "frontend" },
+      ],
+    ],
+    ["an unknown phase", 1878, [{ deploymentId: first, phase: "deleting" }]],
+    [
+      "an inherited phase name",
+      1878,
+      [{ deploymentId: first, phase: "toString" }],
+    ],
+    ["a padded phase", 1878, [{ deploymentId: first, phase: "frontend " }]],
+    [
+      "a boxed phase",
+      1878,
+      [{ deploymentId: first, phase: new String("empty") }],
+    ],
+    [
+      "a boxed deployment",
+      1878,
+      [{ deploymentId: new String(first), phase: "empty" }],
+    ],
+    [
+      "a deployment with a newline",
+      1878,
+      [{ deploymentId: `${first}\n`, phase: "empty" }],
+    ],
+    ["a wildcard deployment", 1878, [{ deploymentId: "*", phase: "empty" }]],
+    ["a missing phase", 1878, [{ deploymentId: first }]],
+    ["an unknown field", 1878, [{ ...valid, extra: true }]],
+    ["a symbol field", 1878, [{ ...valid, [Symbol("x")]: true }]],
+    ["an accessor field", 1878, [accessor]],
+    ["a hidden field", 1878, [hidden]],
+    ["an inherited field", 1878, [inherited]],
+    ["an array record", 1878, [Object.assign([], valid)]],
+    [
+      "a class instance",
+      1878,
+      [
+        new (class {
+          deploymentId = first;
+          phase = "frontend";
+        })(),
+      ],
+    ],
+  ])("refuses %s with a TypeError", (_, prNumber, deployments) => {
+    expect(() => untyped(prNumber, deployments)).toThrow(TypeError);
+  });
+
+  test("refuses deployments whose logical IDs collide in the truncated hash", () => {
+    const hash = sha256.sha256Hex;
+    const prefix = sha256Hex(first).slice(0, 40);
+    mock.module("./sha256.mjs", () => ({
+      ...sha256,
+      sha256Hex: (value: string) =>
+        value === second ? `${prefix}${"0".repeat(24)}` : hash(value),
+    }));
+    try {
+      expect(idsOf(second)).toEqual(idsOf(first));
+      expect(() =>
+        previewRecordPlan(1878, [
+          { deploymentId: first, phase: "services" },
+          { deploymentId: second, phase: "empty" },
+        ])
+      ).toThrow(TypeError);
+    } finally {
+      mock.module("./sha256.mjs", () => ({ ...sha256, sha256Hex: hash }));
+    }
+    expect(idsOf(second)).not.toEqual(idsOf(first));
   });
 });

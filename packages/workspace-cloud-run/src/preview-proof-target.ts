@@ -1,5 +1,8 @@
 import * as Schema from "effect/Schema";
-import { desiredPreviewEnvironment } from "./preview-environment.mjs";
+import {
+  desiredPreviewEnvironment,
+  deskohubRepositoryId,
+} from "./preview-environment.mjs";
 import {
   PreviewCommitSha,
   PreviewDeploymentId,
@@ -9,7 +12,7 @@ import {
 } from "./preview-generation";
 import { sha256Hex } from "./sha256.mjs";
 
-export const deskohubRepositoryId = 1015951989;
+export { deskohubRepositoryId };
 
 // Keep this check portable to the frontend. The protected approval reader
 // also runs git check-ref-format before accepting a provider record.

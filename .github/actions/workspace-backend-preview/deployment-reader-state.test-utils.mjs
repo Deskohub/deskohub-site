@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { accessToken, desiredFor, project, projectNumber, sandbox, stack } from "./secret-container.test-utils.mjs";
+import { accessToken, desiredFor, project, projectNumber, sandbox } from "./secret-container.test-utils.mjs";
 
 // A synthetic stage holding one deployment's reader grant rows. Logical IDs,
 // names and members are spelled out as the per-PR stack declares them,
 // independent of the shared helpers. Nothing here reaches Google.
+export const stack = "DeskohubWorkspacePreviewRecord";
 export const sampleDeploymentId = "dpl_syntheticReader17";
 export const siblingDeploymentId = "dpl_syntheticSibling17";
 
